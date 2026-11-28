@@ -347,11 +347,10 @@ def test_factor_b_and_a_numeric_x_are_kept_per_observation_and_sample() -> None:
     assert [item["factorB"] for item in prepared["samples"]] == ["Vehicle", "Drug", "Drug"]
     assert prepared["plan"]["mapping"]["xUnit"] == "mg/kg"
 
-    # Undeclared, both stay unknown; a plan stored before they existed reads the same way.
+    # Undeclared, neither is written, so results and their hashes stay as V2.4 made them.
     unmapped = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
-    assert {(item["factorB"], item["xValue"]) for item in unmapped["observations"]} == {
-        (None, None)
-    }
+    assert not any({"factorB", "xValue"} & set(item) for item in unmapped["observations"])
+    assert not any("factorB" in item for item in unmapped["samples"])
     assert unmapped["plan"]["mapping"]["xUnit"] == "unspecified"
 
     stacked = parse_sources(

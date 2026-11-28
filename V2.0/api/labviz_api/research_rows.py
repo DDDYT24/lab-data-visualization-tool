@@ -7,8 +7,9 @@ sample and source row. The snapshot stays as the cache that charts read whole; t
 are what pages, filters and provenance queries read.
 
 Columns mirror ``research_preparation.prepare`` field for field, so a row rebuilds the
-exact object the snapshot holds. Rows of revisions prepared before migration 0111 read
-``factorB`` and ``xValue`` as null, which their snapshots do not hold.
+exact object the snapshot holds, except that ``factorB`` and ``xValue`` read as null where
+the snapshot has none: a revision has them only when it maps their roles (and none before
+migration 0111).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import json
 import sqlite3
 from typing import Any
 
+#: Snapshot keys ``prepare`` writes only when their role is mapped; their rows hold null otherwise.
+MAPPED_ONLY = frozenset({"factorB", "xValue"})
 #: (snapshot key, column) in the order ``prepare`` writes an observation.
 OBSERVATION_FIELDS = (
     ("id", "observation_id"),
@@ -68,6 +71,10 @@ TABLES = (
 Fields = tuple[tuple[str, str], ...]
 
 
+def value(item: dict[str, Any], key: str) -> Any:
+    return item.get(key) if key in MAPPED_ONLY else item[key]
+
+
 def write_rows(
     connection: sqlite3.Connection,
     revision_id: str,
@@ -86,7 +93,7 @@ def write_rows(
     connection.executemany(
         f"INSERT INTO research_observations (revision_id,ordinal,{columns}) VALUES (?,?,{marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in observation_fields))
+            (revision_id, ordinal, *(value(item, key) for key, _ in observation_fields))
             for ordinal, item in enumerate(prepared["observations"])
         ),
     )
@@ -105,7 +112,7 @@ def write_rows(
         f"INSERT INTO research_samples (revision_id,ordinal,{sample_columns}) "
         f"VALUES (?,?,{sample_marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in sample_fields))
+            (revision_id, ordinal, *(value(item, key) for key, _ in sample_fields))
             for ordinal, item in enumerate(prepared["samples"])
         ),
     )

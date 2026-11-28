@@ -313,7 +313,8 @@ upgrade.
 
 Research revisions are stored as rows (`research_observations`, `research_samples`,
 `research_lineage`, `research_steps`, `research_analyses`) beside their JSON snapshot. The
-rows mirror the snapshot field for field; rows of revisions prepared before `0111` read factor
-B and x as null. `0111` holds every schema change of V2.5: analysis results are stored in the
+rows mirror the snapshot field for field. A snapshot holds factor B and x only when its revision
+maps them, so a chart of data without them keeps the result and hash V2.4 gave; their rows then
+read null. `0111` holds every schema change of V2.5: analysis results are stored in the
 chart's `result_json`, survival censoring is an observation state, and contingency counts are
 values with the outcome as factor B.

@@ -599,6 +599,11 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         if unit_label is not None and sample_label is None:
             fail("unit-without-sample", "Declare a sample identifier before its experimental unit.")
         sample_id = stable_id(raw["namespace"], "sample", sample_label) if sample_label else None
+        # Chart results copy every key of an observation into their fingerprint, so the keys
+        # V2.5 added appear only when their role is mapped: data without them gives the result,
+        # and the hash, that V2.4 gave.
+        factor_b = {"factorB": get("factor_b")} if mapping.factor_b else {}
+        x = {"xValue": number(cells[mapping.x], mapping.x)} if mapping.x else {}
         if sample_id:
             sample = {
                 "id": sample_id,
@@ -606,7 +611,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
                 "experimentalUnit": unit_label,
                 "parentSample": get("parent_sample"),
                 "group": get("group"),
-                "factorB": get("factor_b"),
+                **factor_b,
             }
             if sample_id in samples and samples[sample_id] != sample:
                 fail(
@@ -630,9 +635,9 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "sampleLabel": sample_label,
             "experimentalUnit": unit_label,
             "group": get("group"),
-            "factorB": get("factor_b"),
+            **factor_b,
             "time": get("time"),
-            "xValue": number(cells[mapping.x], mapping.x) if mapping.x else None,
+            **x,
             "batch": get("batch"),
             "technicalRepeat": repeat,
             "pairKey": get("pair"),
