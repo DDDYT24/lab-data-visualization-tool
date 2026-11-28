@@ -862,5 +862,43 @@
     "sample-catalog-unavailable": "The bundled examples are unavailable.",
     "sample-invalid": "This example could not be loaded.",
     "sample-not-found": "This example does not exist."
+  },
+  "researchTable": {
+    "source": "Source",
+    "files": "Files",
+    "table": "Table",
+    "tableType": "Table type",
+    "type": {
+      "column": "Column",
+      "grouped": "Grouped",
+      "xy": "XY"
+    },
+    "typeTipLabel": "About table types",
+    "typeTip": "Column: one group per column; each row is one experimental unit.\nGrouped: groups of factor A across, factor B levels in the first column.\nXY: X values in the first column, one data set per group of columns.\nThe first row names the groups. A blank or repeated name adds a replicate column to the group on its left.\nPaste a range copied from a spreadsheet with Ctrl+V, or type in the cells.",
+    "replicates": "Replicate columns",
+    "replicate": {
+      "experimental_units": "Separate experimental units",
+      "technical_repeats": "Technical repeats of one unit",
+      "repeated_units": "One unit measured in every row"
+    },
+    "replicatesTipLabel": "About replicate columns",
+    "replicatesTip": "Separate experimental units: every value is its own unit (animal, well, culture).\nTechnical repeats: the columns of a group measure the same unit again; the unit is analysed once.\nOne unit measured in every row: each column is one unit followed across the rows, such as an animal over time.",
+    "grid": "Table cells",
+    "addRow": "Add row",
+    "addColumn": "Add column",
+    "clear": "Clear table",
+    "unit": "Unit of the values",
+    "xUnit": "Unit of X",
+    "batchLabel": "Batch label",
+    "defaultBatch": "Pasted table",
+    "pastedTable": "Pasted table",
+    "templateGroupA": "Group A",
+    "templateGroupB": "Group B",
+    "templateFactorB": "Factor B",
+    "templateX": "X",
+    "roleFactorB": "Factor B",
+    "roleX": "Numeric X",
+    "roleXUnit": "Unit of X",
+    "factorB": "Factor B"
   }
 }

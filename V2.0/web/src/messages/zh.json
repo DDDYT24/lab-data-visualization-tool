@@ -862,5 +862,43 @@
     "sample-catalog-unavailable": "内置示例不可用。",
     "sample-invalid": "这个示例无法载入。",
     "sample-not-found": "这个示例不存在。"
+  },
+  "researchTable": {
+    "source": "数据来源",
+    "files": "文件",
+    "table": "表格",
+    "tableType": "表格类型",
+    "type": {
+      "column": "列表",
+      "grouped": "分组表",
+      "xy": "XY 表"
+    },
+    "typeTipLabel": "关于表格类型",
+    "typeTip": "列表：每列一组，每行是一个实验单位。\n分组表：横向为因素 A 的各组，第一列为因素 B 的水平。\nXY 表：第一列为 X 值，每组列是一个数据集。\n第一行为组名。名称留空或与左侧相同，表示左侧那一组的又一个重复列。\n可以用 Ctrl+V 粘贴从表格软件复制的区域，也可以直接在单元格中输入。",
+    "replicates": "重复列",
+    "replicate": {
+      "experimental_units": "各自独立的实验单位",
+      "technical_repeats": "同一单位的技术重复",
+      "repeated_units": "每行测量的是同一单位"
+    },
+    "replicatesTipLabel": "关于重复列",
+    "replicatesTip": "各自独立的实验单位：每个数值都是一个单位（动物、孔、培养物）。\n技术重复：同一组的几列是对同一单位的重复测量，分析时该单位只计一次。\n每行测量的是同一单位：每列是一个单位，逐行追踪，例如同一只动物在不同时间。",
+    "grid": "表格单元格",
+    "addRow": "添加行",
+    "addColumn": "添加列",
+    "clear": "清空表格",
+    "unit": "数值的单位",
+    "xUnit": "X 的单位",
+    "batchLabel": "批次标签",
+    "defaultBatch": "粘贴的表格",
+    "pastedTable": "粘贴的表格",
+    "templateGroupA": "A 组",
+    "templateGroupB": "B 组",
+    "templateFactorB": "因素 B",
+    "templateX": "X",
+    "roleFactorB": "因素 B",
+    "roleX": "数值 X",
+    "roleXUnit": "X 的单位",
+    "factorB": "因素 B"
   }
 }
