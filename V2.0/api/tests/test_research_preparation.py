@@ -325,3 +325,51 @@ def test_batch_is_unknown_until_declared_and_unmapped_values_cannot_be_relabelle
     with pytest.raises(PreparationError) as error:
         prepare(raw, p)
     assert error.value.code == "unit-mapping-mismatch"
+
+
+def test_factor_b_and_a_numeric_x_are_kept_per_observation_and_sample() -> None:
+    raw = parse_sources(
+        "project",
+        [
+            (
+                "two-factor.csv",
+                b"animal,genotype,treatment,dose,value\n"
+                b"a1,WT,Vehicle,0,1.5\na2,WT,Drug,2.5,2\na3,KO,Drug,,3\n",
+            )
+        ],
+    )
+    mapping = {"value": "value", "sample": "animal", "experimentalUnit": "animal"}
+    roles = {"group": "genotype", "factorB": "treatment", "x": "dose", "xUnit": "mg/kg"}
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping | roles}))
+    observations = prepared["observations"]
+    assert [item["factorB"] for item in observations] == ["Vehicle", "Drug", "Drug"]
+    assert [item["xValue"] for item in observations] == [0.0, 2.5, None]
+    assert [item["factorB"] for item in prepared["samples"]] == ["Vehicle", "Drug", "Drug"]
+    assert prepared["plan"]["mapping"]["xUnit"] == "mg/kg"
+
+    # Undeclared, both stay unknown; a plan stored before they existed reads the same way.
+    unmapped = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    assert {(item["factorB"], item["xValue"]) for item in unmapped["observations"]} == {
+        (None, None)
+    }
+    assert unmapped["plan"]["mapping"]["xUnit"] == "unspecified"
+
+    stacked = parse_sources(
+        "project",
+        [("conflict.csv", b"animal,treatment,value\na1,Vehicle,1\na1,Drug,2\n")],
+    )
+    with pytest.raises(PreparationError) as conflict:
+        prepare(
+            stacked,
+            PreparationPlan.model_validate(
+                {"mapping": {"value": "value", "sample": "animal", "factorB": "treatment"}}
+            ),
+        )
+    assert conflict.value.code == "conflicting-sample"
+
+    with pytest.raises(PreparationError) as invalid:
+        prepare(
+            parse_sources("project", [("x.csv", b"dose,value\nhigh,1\n")]),
+            PreparationPlan.model_validate({"mapping": {"value": "value", "x": "dose"}}),
+        )
+    assert (invalid.value.code, invalid.value.params) == ("invalid-number", {"field": "dose"})

@@ -7,7 +7,8 @@ sample and source row. The snapshot stays as the cache that charts read whole; t
 are what pages, filters and provenance queries read.
 
 Columns mirror ``research_preparation.prepare`` field for field, so a row rebuilds the
-exact object the snapshot holds.
+exact object the snapshot holds. Rows of revisions prepared before migration 0111 read
+``factorB`` and ``xValue`` as null, which their snapshots do not hold.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ OBSERVATION_FIELDS = (
     ("sampleLabel", "sample_label"),
     ("experimentalUnit", "experimental_unit"),
     ("group", "group_label"),
+    ("factorB", "factor_b_label"),
     ("time", "time_label"),
+    ("xValue", "x_value"),
     ("batch", "batch"),
     ("technicalRepeat", "technical_repeat"),
     ("pairKey", "pair_key"),
@@ -45,6 +48,7 @@ SAMPLE_FIELDS = (
     ("experimentalUnit", "experimental_unit"),
     ("parentSample", "parent_sample"),
     ("group", "group_label"),
+    ("factorB", "factor_b_label"),
 )
 LINEAGE_FIELDS = (
     ("sourceId", "source_id"),

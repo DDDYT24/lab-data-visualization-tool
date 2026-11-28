@@ -291,3 +291,29 @@ Implementation order:
    and real 50 MB boundary behavior.
 9. Remove the SQLite BLOB production path after parity tests pass. Keep SQLite as a local/test
    adapter only.
+
+## 7. Local SQLite Profile
+
+The desktop keeps one SQLite database per profile. Its schema is a separate Alembic chain,
+`api/labviz_api/local_migrations` (revisions `0100`–`0111`), run by
+`local_schema.prepare_local_database` at startup. Binaries live in the content-addressed
+`objects/` store; every table column that names one is listed in `artifacts.REFERENCES`, and
+the sweep deletes any object none of them names.
+
+A profile records the data epoch of the newest release that opened it. A release refuses a
+profile with a higher epoch before touching it, and the way back is the backup taken before an
+upgrade.
+
+| Epoch | Release | Local revisions |
+| --- | --- | --- |
+| 1 | V2.3.0-rc.1 | the baseline, `0100` |
+| 2 | V2.3.0 | `0101`–`0108`: binaries out of SQLite, Parquet dataset versions, research rows, frozen decision rows |
+| 3 | V2.4.0 | `0109`–`0110`: the RenderPlan of each chart and figure panel |
+| 4 | V2.5 | `0111`: factor B and a numeric x per observation, factor B per sample, the image of a figure panel |
+
+Research revisions are stored as rows (`research_observations`, `research_samples`,
+`research_lineage`, `research_steps`, `research_analyses`) beside their JSON snapshot. The
+rows mirror the snapshot field for field; rows of revisions prepared before `0111` read factor
+B and x as null. `0111` holds every schema change of V2.5: analysis results are stored in the
+chart's `result_json`, survival censoring is an observation state, and contingency counts are
+values with the outcome as factor B.

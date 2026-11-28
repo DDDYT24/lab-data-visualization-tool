@@ -727,6 +727,18 @@
           "default": null,
           "title": "Group"
         },
+        "factorB": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Factorb"
+        },
         "time": {
           "anyOf": [
             {
@@ -738,6 +750,23 @@
           ],
           "default": null,
           "title": "Time"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "xUnit": {
+          "default": "unspecified",
+          "title": "Xunit",
+          "type": "string"
         },
         "batch": {
           "anyOf": [

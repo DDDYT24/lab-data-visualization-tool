@@ -33,7 +33,10 @@ def test_generated_schema_and_fixture_bytes_have_not_drifted() -> None:
 def test_synthetic_answer_keys_and_source_cell_lineage() -> None:
     data = read("research.valid.json")
     parsed = ResearchContractV1.model_validate(data)
-    assert parsed.model_dump(mode="json", by_alias=True) == data
+    # Fields added since V2.3 are optional, so a document written then reads back as it was.
+    assert parsed.model_dump(mode="json", by_alias=True, exclude_unset=True) == data
+    assert all(sample.factor_b is None for sample in parsed.samples)
+    assert all(item.x_value is None for item in parsed.observations)
     source_rows = {}
     for source in parsed.sources:
         payload = (FIXTURES / source.name).read_bytes()

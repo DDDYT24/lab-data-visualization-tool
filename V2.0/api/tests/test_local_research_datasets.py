@@ -248,3 +248,29 @@ def test_applied_and_copied_revisions_keep_their_rows(tmp_path: Path) -> None:
     with store.connect() as connection:
         assert count(connection, applied, "observations") == 0
         assert count(connection, copied["id"], "observations") == 2
+
+
+def test_factor_b_and_x_are_written_and_paged_as_rows(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    prepare_local_database(database, project_ttl_seconds=TTL)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO projects (id, title, source_json, storage_mode, updated_at) "
+            "VALUES ('p', 'Doses', '{}', 'saved-local', '2026-11-27T00:00:00Z')"
+        )
+    table = b"sample,group,treatment,dose,v\nA,WT,Drug,0.5,1\nB,KO,Vehicle,2,3\n"
+    raw = sources(("dose.csv", table))
+    mapping = {"sample": "sample", "group": "group", "factorB": "treatment", "x": "dose"}
+    mapping["value"] = "v"
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    store = ResearchStore(database)
+    revision = store.apply("p", store.stage("p", None, raw, prepared), None)
+
+    with store.connect() as connection:
+        observations = observation_page(connection, revision, 0, 200)
+        assert observations == prepared["observations"]
+        assert [(item["factorB"], item["xValue"]) for item in observations] == [
+            ("Drug", 0.5),
+            ("Vehicle", 2.0),
+        ]
+        assert sample_page(connection, revision, 0, 200) == prepared["samples"]

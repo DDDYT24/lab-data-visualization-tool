@@ -57,7 +57,10 @@ class RoleMapping(ResearchModel):
     experimental_unit: str | None = None
     parent_sample: str | None = None
     group: str | None = None
+    factor_b: str | None = None
     time: str | None = None
+    x: str | None = None
+    x_unit: str = "unspecified"
     batch: str | None = None
     technical_repeat: str | None = None
     pair: str | None = None
@@ -390,7 +393,9 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     if mapping.value.startswith("__labviz_"):
         fail("reserved-value-field", "A generated source label is not a measurement.")
     required = [
-        value for key, value in mapped.items() if key != "default_unit" and value is not None
+        value
+        for key, value in mapped.items()
+        if key not in {"default_unit", "x_unit"} and value is not None
     ]
     absent = ", ".join(sorted(set(required) - set(columns)))
     if absent:
@@ -478,6 +483,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
                 "experimentalUnit": unit_label,
                 "parentSample": get("parent_sample"),
                 "group": get("group"),
+                "factorB": get("factor_b"),
             }
             if sample_id in samples and samples[sample_id] != sample:
                 fail(
@@ -501,7 +507,9 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "sampleLabel": sample_label,
             "experimentalUnit": unit_label,
             "group": get("group"),
+            "factorB": get("factor_b"),
             "time": get("time"),
+            "xValue": number(cells[mapping.x], mapping.x) if mapping.x else None,
             "batch": get("batch"),
             "technicalRepeat": repeat,
             "pairKey": get("pair"),
