@@ -373,6 +373,91 @@
       "title": "RoleMapping",
       "type": "object"
     },
+    "TableBlock": {
+      "additionalProperties": false,
+      "description": "One group of a table: its label and its columns, replicates in order.",
+      "properties": {
+        "label": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "columns"
+      ],
+      "title": "TableBlock",
+      "type": "object"
+    },
+    "TableStep": {
+      "additionalProperties": false,
+      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row.",
+      "properties": {
+        "kind": {
+          "const": "table_to_long",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "column",
+            "grouped",
+            "xy"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/TableBlock"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "rowField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rowfield"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "blocks"
+      ],
+      "title": "TableStep",
+      "type": "object"
+    },
     "WideStep": {
       "additionalProperties": false,
       "properties": {
@@ -427,6 +512,7 @@
             "convert_unit": "#/$defs/ConvertStep",
             "filter": "#/$defs/FilterStep",
             "long_to_wide": "#/$defs/LongStep",
+            "table_to_long": "#/$defs/TableStep",
             "wide_to_long": "#/$defs/WideStep"
           },
           "propertyName": "kind"
@@ -443,6 +529,9 @@
           },
           {
             "$ref": "#/$defs/LongStep"
+          },
+          {
+            "$ref": "#/$defs/TableStep"
           }
         ]
       },

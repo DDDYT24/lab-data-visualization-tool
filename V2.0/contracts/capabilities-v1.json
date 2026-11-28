@@ -209,6 +209,20 @@
     "strip-invalid-value": [],
     "strip-mixed-units": [],
     "strip-non-observed": [],
+    "table-block-label": [],
+    "table-duplicate-block": [
+      "block"
+    ],
+    "table-invalid-number": [
+      "row",
+      "column"
+    ],
+    "table-invalid-x": [
+      "row"
+    ],
+    "table-row-label": [
+      "row"
+    ],
     "template-blocked": [],
     "template-field": [
       "field"

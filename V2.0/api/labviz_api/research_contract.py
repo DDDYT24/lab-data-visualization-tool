@@ -79,7 +79,13 @@ class Observation(ResearchModel):
 class ProcessingStep(ResearchModel):
     id: Identifier
     operation: Literal[
-        "stack", "map_roles", "wide_to_long", "long_to_wide", "filter", "convert_unit"
+        "stack",
+        "map_roles",
+        "wide_to_long",
+        "long_to_wide",
+        "filter",
+        "convert_unit",
+        "table_to_long",
     ]
     input_revision: Identifier
     output_revision: Identifier

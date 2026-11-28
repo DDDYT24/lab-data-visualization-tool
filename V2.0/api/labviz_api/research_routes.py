@@ -15,11 +15,13 @@ from .config import Settings
 from .refusals import PreparationError
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
+from .research_dataset import version_sources
 from .research_figure_routes import register_figure_routes
 from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
+from .research_tables import PASTED_NAME, TableRequest, read_pasted, saved_table
 
 
 class ApplyResearch(ResearchModel):
@@ -176,6 +178,7 @@ def register_research_routes(
         project_id: str,
         plan_json: str = Form(alias="plan"),
         expected_revision: str | None = Form(default=None, alias="expectedRevision"),
+        batch_label: str | None = Form(default=None, alias="batchLabel", max_length=128),
         files: list[UploadFile] | None = upload_dep,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
@@ -210,7 +213,9 @@ def register_research_routes(
                                 "aggregate-byte-limit", "The combined input exceeds 100 MiB."
                             )
                         inputs.append((file.filename or "data.csv", payload))
-                    raw = parse_sources(project_id, inputs)
+                    raw = parse_sources(
+                        project_id, inputs, batch=(batch_label or "").strip() or None
+                    )
                 else:
                     with active_store.connect() as connection:
                         head = connection.execute(
@@ -232,6 +237,49 @@ def register_research_routes(
                 }
         finally:
             slots.release()
+
+    @app.post("/api/v1/projects/{project_id}/research/table")
+    def read_table(
+        project_id: str,
+        body: TableRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """Give a pasted or typed table its canonical headers and the plan that reads it."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        return read_pasted(body)
+
+    @app.get("/api/v1/projects/{project_id}/research/table")
+    def read_saved_table(
+        project_id: str,
+        revision: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """The table the applied revision was pasted or typed from, or null for files."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        active_store = available()
+        with active_store.connect() as connection:
+            head = connection.execute(
+                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
+            ).fetchone()
+            if head is None or head["revision_id"] != revision:
+                raise PreparationError(
+                    "research-conflict", "The revision changed. Reload research."
+                )
+            version = active_store.revision(connection, project_id, revision)
+            # Only a pasted table is read whole; a large file is never loaded here.
+            names = [
+                item["name"] for item in version_sources(connection, version["dataset_version_id"])
+            ]
+            if names != [PASTED_NAME]:
+                return {"table": None}
+            raw = active_store.raw(connection, project_id, revision)
+            plan = json.loads(active_store.prepared(connection, project_id, revision))["plan"]
+        return {"table": saved_table(raw, plan)}
 
     @app.post("/api/v1/projects/{project_id}/research/apply")
     def apply_research(

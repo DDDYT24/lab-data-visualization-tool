@@ -525,7 +525,8 @@
             "wide_to_long",
             "long_to_wide",
             "filter",
-            "convert_unit"
+            "convert_unit",
+            "table_to_long"
           ],
           "title": "Operation",
           "type": "string"
