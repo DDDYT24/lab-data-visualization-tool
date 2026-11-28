@@ -61,18 +61,28 @@ TABLES = (
 )
 
 
-def write_rows(connection: sqlite3.Connection, revision_id: str, prepared: dict[str, Any]) -> None:
+Fields = tuple[tuple[str, str], ...]
+
+
+def write_rows(
+    connection: sqlite3.Connection,
+    revision_id: str,
+    prepared: dict[str, Any],
+    *,
+    observation_fields: Fields = OBSERVATION_FIELDS,
+    sample_fields: Fields = SAMPLE_FIELDS,
+) -> None:
     """Record a prepared revision's contents; a revision is written once.
 
-    Migration 0104 backfills existing revisions through this function, so a later change
-    to these tables needs a migration that stops relying on it.
+    Migration 0104 backfills existing revisions through this function with the fields its
+    tables had then, so later columns do not break an upgrade that starts before them.
     """
-    columns = ",".join(column for _, column in OBSERVATION_FIELDS)
-    marks = ",".join("?" for _ in OBSERVATION_FIELDS)
+    columns = ",".join(column for _, column in observation_fields)
+    marks = ",".join("?" for _ in observation_fields)
     connection.executemany(
         f"INSERT INTO research_observations (revision_id,ordinal,{columns}) VALUES (?,?,{marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in OBSERVATION_FIELDS))
+            (revision_id, ordinal, *(item[key] for key, _ in observation_fields))
             for ordinal, item in enumerate(prepared["observations"])
         ),
     )
@@ -85,12 +95,13 @@ def write_rows(connection: sqlite3.Connection, revision_id: str, prepared: dict[
             for index, ref in enumerate(item["lineage"])
         ),
     )
-    sample_columns = ",".join(column for _, column in SAMPLE_FIELDS)
+    sample_columns = ",".join(column for _, column in sample_fields)
+    sample_marks = ",".join("?" for _ in sample_fields)
     connection.executemany(
         f"INSERT INTO research_samples (revision_id,ordinal,{sample_columns}) "
-        "VALUES (?,?,?,?,?,?,?)",
+        f"VALUES (?,?,{sample_marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in SAMPLE_FIELDS))
+            (revision_id, ordinal, *(item[key] for key, _ in sample_fields))
             for ordinal, item in enumerate(prepared["samples"])
         ),
     )
