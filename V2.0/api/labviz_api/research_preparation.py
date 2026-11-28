@@ -444,9 +444,11 @@ def read_table(
     if set(TABLE_FIELDS) & set(remaining):
         fail("reshape-collision", "A column is named like a field the table writes.")
     expanded = []
-    # Rows are numbered as the table shows them, continuing across stacked files.
+    # Units are numbered by their row among the table's rows, continuing across stacked files.
+    # Refusals name the row as lineage and the grid do: the line of the source, the header 1.
     for number_in_table, row in enumerate(rows, 1):
         cells = row["cells"]
+        line = row["origins"][fields[0]][0]["row"]
         filled = [field for field in fields if cells[field].strip()]
         if filled and step.table_type == "xy":
             x_text = cells[step.row_field or ""]
@@ -457,14 +459,14 @@ def read_table(
             if not math.isfinite(x):
                 fail(
                     "table-invalid-x",
-                    f"Row {number_in_table}: X must be a number.",
-                    row=number_in_table,
+                    f"Row {line}: X must be a number.",
+                    row=line,
                 )
         if filled and step.table_type == "grouped" and not cells[step.row_field or ""].strip():
             fail(
                 "table-row-label",
-                f"Row {number_in_table}: name its factor B level.",
-                row=number_in_table,
+                f"Row {line}: name its factor B level.",
+                row=line,
             )
         for block in step.blocks:
             for replicate, field in enumerate(block.columns, 1):
@@ -478,8 +480,8 @@ def read_table(
                 if not math.isfinite(reading):
                     fail(
                         "table-invalid-number",
-                        f"Row {number_in_table}, {field}: expected a number.",
-                        row=number_in_table,
+                        f"Row {line}, {field}: expected a number.",
+                        row=line,
                         column=field,
                     )
                 if step.replicates == "repeated_units":

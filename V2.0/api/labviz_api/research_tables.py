@@ -84,7 +84,11 @@ def grid(request: TableRequest) -> list[list[str]]:
 
 
 def canonical(table_type: str, header: list[str]) -> tuple[list[str], str | None, list[TableBlock]]:
-    """Name every column. A blank header, or the one to its left repeated, continues a block."""
+    """Name every column. A blank header, or the one to its left repeated, continues a block.
+
+    So does the name this gives that column (``WT (2)`` after ``WT``), so a canonical table,
+    shown in the grid and read again, keeps its blocks.
+    """
     labels = [cell.strip() for cell in header]
     row_field = None
     if table_type != "column":
@@ -93,9 +97,9 @@ def canonical(table_type: str, header: list[str]) -> tuple[list[str], str | None
             fail("reshape-collision", "A column is named like a field the table writes.")
     blocks: list[tuple[str, list[str]]] = []
     for label in labels:
-        if blocks and label in ("", blocks[-1][0]):
-            name, columns = blocks[-1]
-            columns.append(f"{name} ({len(columns) + 1})")
+        following = f"{blocks[-1][0]} ({len(blocks[-1][1]) + 1})" if blocks else None
+        if blocks and label in ("", blocks[-1][0], following):
+            blocks[-1][1].append(str(following))
         elif not label:
             fail("table-block-label", "Name the first column of each group in the header row.")
         elif any(name == label for name, _ in blocks):

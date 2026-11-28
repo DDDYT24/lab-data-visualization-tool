@@ -87,12 +87,12 @@ def test_tables_the_importer_could_not_read_are_refused(
 @pytest.mark.parametrize(
     ("table_type", "text", "code", "params"),
     [
-        ("column", "WT\n1\nhigh\n", "table-invalid-number", {"row": 2, "column": "WT"}),
-        ("xy", "Dose\tA\n0\t1\nlow\t2\n", "table-invalid-x", {"row": 2}),
-        ("grouped", "Time\tWT\n0 h\t1\n\t2\n", "table-row-label", {"row": 2}),
+        ("column", "WT\n1\nhigh\n", "table-invalid-number", {"row": 3, "column": "WT"}),
+        ("xy", "Dose\tA\n0\t1\nlow\t2\n", "table-invalid-x", {"row": 3}),
+        ("grouped", "Time\tWT\n0 h\t1\n\t2\n", "table-row-label", {"row": 3}),
     ],
 )
-def test_cells_that_are_not_numbers_are_refused_by_their_row(
+def test_cells_that_are_not_numbers_are_refused_by_their_row_as_lineage_counts_it(
     table_type: str, text: str, code: str, params: dict[str, Any]
 ) -> None:
     with pytest.raises(PreparationError) as refused:
@@ -256,3 +256,15 @@ def test_a_revision_from_files_has_no_table_to_edit(tmp_path: Path) -> None:
             f"/api/v1/projects/{identifier}/research/table", params={"revision": revision}
         )
         assert saved.status_code == 200 and saved.json() == {"table": None}
+
+
+@pytest.mark.parametrize(
+    ("table_type", "text"), [("column", COLUMN), ("grouped", GROUPED), ("xy", XY)]
+)
+def test_a_canonical_table_read_again_is_the_same_table(table_type: str, text: str) -> None:
+    # The grid shows the canonical cells, and a preview sends them back.
+    first = read(table_type, text)
+    again = read_pasted(
+        TableRequest.model_validate({"tableType": table_type, "cells": first["cells"]})
+    )
+    assert again == first
