@@ -108,6 +108,7 @@ RefusalCode = Literal[
     "schema-mismatch",
     "single-file-limit",
     "stats-choose-groups",
+    "stats-follow-up",
     "stats-method-kind",
     "stats-too-few",
     "stats-unknown-group",

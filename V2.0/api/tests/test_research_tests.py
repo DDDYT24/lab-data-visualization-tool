@@ -216,3 +216,54 @@ def test_a_saved_chart_reopens_with_its_stored_analysis(tmp_path: Path) -> None:
         assert reopened.status_code == 200, reopened.text
         assert reopened.json()["analysis"] == stored["analysis"]
         assert reopened.json()["resultSha256"] == stored["resultSha256"]
+
+
+GROUP_KEYS = {
+    case["case"]: case
+    for case in json.loads(
+        (ROOT / "tests/fixtures/answer_keys/groups.json").read_text(encoding="utf-8")
+    )["cases"]
+}
+
+
+def test_several_groups_compare_every_group_and_store_their_comparisons() -> None:
+    prepared = reference(
+        "R06_all_pairs",
+        {"value": "value", "group": "treatment", "sample": "sample", "experimentalUnit": "sample"},
+    )
+    result = chart(prepared, test={"method": "one_way_anova", "comparisons": "tukey"})
+    analysis = result["analysis"]
+    key = GROUP_KEYS["R06 ANOVA Tukey"]
+    assert analysis["result"]["statistic"]["value"] == pytest.approx(key["statistic"], rel=1e-10)
+    assert analysis["result"]["df"] == key["parameter"]
+    rows = {tuple(row["groups"]): row for row in analysis["result"]["comparisons"]["rows"]}
+    assert len(rows) == 10 and analysis["seed"] == 0
+    first = key["comparisons"][0]
+    assert rows[tuple(first["groups"])]["p"] == pytest.approx(first["p"], abs=1e-8)
+    assert [group["n"] for group in analysis["groups"]] == [6] * 5
+
+
+def test_dunnett_stores_its_seed_and_takes_a_named_control() -> None:
+    prepared = reference(
+        "R05_treatments_vs_control",
+        {"value": "value", "group": "treatment", "sample": "well", "experimentalUnit": "well"},
+    )
+    test = {"method": "one_way_anova", "comparisons": "dunnett", "control": "Untreated"}
+    analysis = chart(prepared, test=test)["analysis"]
+    assert analysis["seed"] == 20261129
+    rows = analysis["result"]["comparisons"]["rows"]
+    assert {row["groups"][1] for row in rows} == {"Untreated"} and len(rows) == 3
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={**test, "control": "Missing"})
+    assert refused.value.code == "stats-unknown-group"
+
+
+def test_comparisons_must_follow_their_test() -> None:
+    with pytest.raises((PreparationError, ValidationError)) as refused:
+        ScientificChartSpec.model_validate(
+            {"test": {"method": "kruskal_wallis", "comparisons": "tukey"}}
+        )
+    assert "stats-follow-up" in str(refused.value) or "do not follow" in str(refused.value)
+    with pytest.raises(PreparationError) as chosen:
+        chart(r01(), test={"method": "one_way_anova", "groups": ["Control", "Treated"]})
+    assert chosen.value.code == "stats-choose-groups"

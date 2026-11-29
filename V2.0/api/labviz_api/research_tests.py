@@ -16,6 +16,7 @@ from pydantic import Field
 
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS, Inputs, MethodKey
+from .engine.stats.methods.base import Adjustment, Comparisons
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 
@@ -33,15 +34,28 @@ class TestSpec(ResearchModel):
     #: The value a single sample is compared with.
     mu: float = Field(default=0.0, allow_inf_nan=False)
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
+    #: Several groups: the comparisons that follow the test, the control (Dunnett; the first group
+    #: unless named) and the adjustment of Dunn's comparisons.
+    comparisons: Comparisons = "none"
+    control: str | None = None
+    adjustment: Adjustment = "holm"
+
+
+#: Dunnett's integration is randomized: a fixed seed makes its result repeat.
+DUNNETT_SEED = 20261129
 
 
 def check_kind(test: TestSpec, kind: str) -> None:
-    paired = METHODS[test.method].family == "paired"
+    method = METHODS[test.method]
     # The kind that draws paired readings is the one whose x axis is the two times.
-    if paired != (LAYERS[kind].x_axis == "pairTimes"):
+    if (method.family == "paired") != (LAYERS[kind].x_axis == "pairTimes"):
         raise PreparationError(
             "stats-method-kind",
             "Paired tests need a paired chart, and group tests a chart of groups.",
+        )
+    if test.comparisons not in method.follow_ups:
+        raise PreparationError(
+            "stats-follow-up", "These comparisons do not follow this test; choose another."
         )
 
 
@@ -95,8 +109,21 @@ def run_test(
     """The analysis of a computed chart result; `summary_values` gives one value per unit."""
     method = METHODS[test.method]
 
-    def inputs_of(x: list[float], y: list[float] | None) -> Inputs:
-        return Inputs(x, y, mu=test.mu, alternative=test.alternative, confidence=test.confidence)
+    seed = DUNNETT_SEED if test.comparisons == "dunnett" else 0
+
+    def inputs_of(x: list[float], y: list[float] | None, **groups: Any) -> Inputs:
+        return Inputs(
+            x,
+            y,
+            mu=test.mu,
+            alternative=test.alternative,
+            confidence=test.confidence,
+            comparisons=test.comparisons,
+            control=test.control,
+            adjustment=test.adjustment,
+            seed=seed,
+            **groups,
+        )
 
     # Repeats analysed as n: the observations and the units they come from.
     repeats: dict[str, int] | None = None
@@ -114,13 +141,30 @@ def run_test(
         unit = "sample"
     else:
         labels = [group["label"] for group in result["groups"]]
-        chosen = _chosen(test, labels, 1 if method.family == "one_sample" else 2)
+        if method.family == "groups":
+            # Several groups are every group of the chart; a filter makes a subset.
+            if test.groups or len(labels) < 2:
+                raise PreparationError(
+                    "stats-choose-groups", "This test compares every group of the chart."
+                )
+            if test.control is not None and test.control not in labels:
+                raise PreparationError(
+                    "stats-unknown-group",
+                    f"{test.control} is not a group of this chart.",
+                    group=test.control,
+                )
+            chosen = labels
+        else:
+            chosen = _chosen(test, labels, 1 if method.family == "one_sample" else 2)
         samples = []
         for label in chosen:
             values = summary_values(groups[label], test.unit)
             _enough(test.method, label, values)
             samples.append(values)
-        inputs = inputs_of(samples[0], samples[1] if len(samples) == 2 else None)
+        if method.family == "groups":
+            inputs = inputs_of([], None, samples=tuple(samples), labels=tuple(chosen))
+        else:
+            inputs = inputs_of(samples[0], samples[1] if len(samples) == 2 else None)
         items = [item for label in chosen for item in groups[label]]
         group_counts = [
             {"group": label, "n": len(values)}
@@ -137,10 +181,10 @@ def run_test(
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         ) from exc
-    if not all(
-        math.isfinite(value)
-        for value in (numbers["statistic"]["value"], numbers["p"], numbers["estimate"]["value"])
-    ):
+    checked = [numbers["statistic"]["value"], numbers["p"]]
+    if numbers["estimate"] is not None:
+        checked.append(numbers["estimate"]["value"])
+    if not all(math.isfinite(value) for value in checked):
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )
@@ -149,7 +193,7 @@ def run_test(
         "method": method.key,
         "methodVersion": method.version,
         "parameters": test.model_dump(),
-        "seed": 0,
+        "seed": seed,
         "analysisUnit": unit,
         "groups": group_counts,
         "inputObservationIds": sorted(included),

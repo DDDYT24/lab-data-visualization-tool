@@ -811,6 +811,7 @@
     "schema-mismatch": "Stacked files need the same headers in the same order.",
     "single-file-limit": "{file} is larger than 50 MiB.",
     "stats-choose-groups": "Choose the groups this test compares.",
+    "stats-follow-up": "These comparisons do not follow this test; choose another.",
     "stats-method-kind": "Paired tests need a paired chart, and group tests a chart of groups.",
     "stats-too-few": "{group}: {n} values; this test needs at least {minimum}.",
     "stats-unknown-group": "{group} is not a group of this chart.",

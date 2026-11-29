@@ -1334,7 +1334,10 @@
             "student_t",
             "mann_whitney",
             "paired_t",
-            "wilcoxon_paired"
+            "wilcoxon_paired",
+            "one_way_anova",
+            "welch_anova",
+            "kruskal_wallis"
           ],
           "title": "Method",
           "type": "string"
@@ -1385,6 +1388,41 @@
           "minimum": 0.5,
           "title": "Confidence",
           "type": "number"
+        },
+        "comparisons": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tukey",
+            "dunnett",
+            "games_howell",
+            "dunn"
+          ],
+          "title": "Comparisons",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "adjustment": {
+          "default": "holm",
+          "enum": [
+            "holm",
+            "sidak",
+            "bonferroni",
+            "bh"
+          ],
+          "title": "Adjustment",
+          "type": "string"
         }
       },
       "required": [

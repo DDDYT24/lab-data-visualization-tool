@@ -811,6 +811,7 @@
     "schema-mismatch": "合并的文件必须表头相同且顺序一致。",
     "single-file-limit": "{file} 超过 50 MiB。",
     "stats-choose-groups": "请选择此检验要比较的组。",
+    "stats-follow-up": "这些比较不能接在此检验之后，请另选。",
     "stats-method-kind": "配对检验需要配对图，组间检验需要分组图。",
     "stats-too-few": "{group}：只有 {n} 个值；此检验至少需要 {minimum} 个。",
     "stats-unknown-group": "{group} 不是此图中的组。",
