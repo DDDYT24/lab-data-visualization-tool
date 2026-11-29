@@ -8,6 +8,7 @@ import {
 } from "@mui/material";
 
 import { InfoTip } from "@/components/common/info-tip";
+import { copyText } from "@/features/help/copy-text";
 import { methods } from "@/domain/capabilities";
 import {
   adjustmentName, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence,
@@ -57,11 +58,12 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   const checks = analysis.assumptions;
   // Tukey-Kramer and Games-Howell rows carry no statistic.
   const statistics = !!comparisons?.rows.some((row) => row.statistic !== null);
-  // Where the clipboard is refused, the sentence is selected so Ctrl+C copies it.
+  // The shared copy (desktop host, then the clipboard, then the document); where all refuse, the
+  // sentence is selected so Ctrl+C copies it.
   const copy = () => {
-    navigator.clipboard.writeText(sentence).then(() => setCopied("done"), () => {
-      if (sentenceRef.current) window.getSelection()?.selectAllChildren(sentenceRef.current);
-      setCopied("failed");
+    void copyText(sentence).then((done) => {
+      if (!done && sentenceRef.current) window.getSelection()?.selectAllChildren(sentenceRef.current);
+      setCopied(done ? "done" : "failed");
     });
   };
   return <Stack spacing={1.5} data-testid="chart-test-results">

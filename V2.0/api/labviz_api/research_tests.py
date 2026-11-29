@@ -65,6 +65,14 @@ def check_kind(test: TestSpec, kind: str) -> None:
         raise PreparationError(
             "stats-follow-up", "These comparisons do not follow this test; choose another."
         )
+    # Only these read a direction; the others (and their comparisons, but Dunnett's) are two-sided.
+    sided = {"one_sample", "two_groups", "paired_readings", "association"}
+    if (
+        test.alternative != "two-sided"
+        and method.family not in sided
+        and test.comparisons != "dunnett"
+    ):
+        raise PreparationError("stats-two-sided-only", "This test is two-sided; choose two-sided.")
     if method.family == "repeated" and test.unit == "observation":
         raise PreparationError(
             "stats-repeated-unit",
@@ -275,15 +283,27 @@ def run_test(
         ]
         group_counts: list[dict[str, Any]] = [{"group": label, "n": len(pairs)}]
         unit = "sample"
+        # Pairs of samples that share an experimental unit are not independent: say how many units.
+        shared = {
+            item["experimentalUnit"]
+            for item in items
+            if item["id"] in {p["firstId"] for p in pairs}
+        }
+        if None not in shared and len(shared) < len(pairs):
+            repeats = {"observations": len(pairs), "units": len(shared)}
         checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
         independent = False
     else:
         labels = [group["label"] for group in result["groups"]]
         if method.family in {"groups", "two_factor", "repeated"}:
             # These compare every group of the chart; a filter makes a subset.
-            if test.groups or len(labels) < (1 if method.family == "repeated" else 2):
+            if test.groups:
                 raise PreparationError(
                     "stats-choose-groups", "This test compares every group of the chart."
+                )
+            if len(labels) < (1 if method.family == "repeated" else 2):
+                raise PreparationError(
+                    "stats-needs-groups", "This test needs at least two groups in the chart."
                 )
             if test.control is not None and test.control not in labels:
                 raise PreparationError(
@@ -310,6 +330,11 @@ def run_test(
                 for (label, level), values in zip(cells, samples, strict=True)
             ]
             design = {"between": ["group", "factorB"], "within": None}
+            if sum(len(values) for values in samples) <= len(samples):
+                raise PreparationError(
+                    "stats-no-replicates",
+                    "Each combination has one value; the error needs more values than cells.",
+                )
             checked_samples = samples
             names = [{"group": label, "level": level} for label, level in cells]
         elif method.family == "repeated":
@@ -350,6 +375,8 @@ def run_test(
                 repeats = {"observations": len(items), "units": len(units)}
     try:
         numbers = method.compute(inputs)
+    except PreparationError:
+        raise  # a method's own refusal (a perfect correlation) keeps its code
     except (ArithmeticError, ValueError) as exc:
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."

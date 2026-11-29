@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Autocomplete, ListSubheader, MenuItem, Stack, TextField } from "@mui/material";
 
 import { InfoTip } from "@/components/common/info-tip";
@@ -33,6 +34,7 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
   language: Language; value: TestSpec | null; onChange: (value: TestSpec | null) => void;
 }) {
   const t = (en: string, zh: string) => (language === "zh" ? zh : en);
+  const [muText, setMuText] = useState<string | null>(null);
   const available = methodsFor(kind, mapping);
   const method = value ? methods[value.method] : undefined;
   const family = method?.family;
@@ -51,7 +53,10 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
   return <Stack spacing={2} data-testid="chart-test">
     <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
       <TextField select fullWidth label={t("Statistical test", "统计检验")} value={value?.method ?? "none"}
-        onChange={(event) => onChange(event.target.value === "none" ? null : defaultTest(event.target.value as MethodKey))}>
+        onChange={(event) => {
+          setMuText(null);
+          onChange(event.target.value === "none" ? null : defaultTest(event.target.value as MethodKey, mapping));
+        }}>
         <MenuItem value="none">{t("None", "无")}</MenuItem>
         {items}
       </TextField>
@@ -66,8 +71,13 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
         <GroupField label={t("First group", "第一组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 2)} />
         <GroupField label={t("Second group", "第二组")} groups={groups} value={groupsOf(1)} onChange={(group) => setGroup(1, group, 2)} />
       </>}
-      {family === "one_sample" && <TextField label={t("Compared with", "比较值")} type="number" value={value.mu} sx={{ minWidth: 140 }}
-        onChange={(event) => update({ mu: Number(event.target.value) })} slotProps={{ htmlInput: { step: "any" } }} />}
+      {family === "one_sample" && <TextField label={t("Compared with", "比较值")} type="number" value={muText ?? String(value.mu)} sx={{ minWidth: 140 }}
+        error={muText !== null && !Number.isFinite(Number(muText))}
+        onChange={(event) => {
+          // The text is kept while it is typed ("-", "1."); the value follows when it reads as a number.
+          setMuText(event.target.value);
+          if (event.target.value.trim() !== "" && Number.isFinite(Number(event.target.value))) update({ mu: Number(event.target.value) });
+        }} slotProps={{ htmlInput: { step: "any" } }} />}
       {method.followUps.length > 1 && <TextField select label={t("Comparisons", "多重比较")} value={value.comparisons} sx={{ minWidth: 200 }}
         onChange={(event) => update({ comparisons: event.target.value as Comparisons })}>
         {method.followUps.map((key) => <MenuItem key={key} value={key}>{key === "none" ? t("None", "无") : comparisonName(key, language)}</MenuItem>)}
@@ -91,7 +101,8 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
       {family !== "paired_readings" && <TextField select label={t("n counts", "n 的单位")} value={value.unit} sx={{ minWidth: 200 }}
         onChange={(event) => update({ unit: event.target.value as TestSpec["unit"] })}>
         <MenuItem value="experimental_unit">{t("Independent units", "独立实验单位")}</MenuItem>
-        <MenuItem value="sample">{t("Samples", "样本")}</MenuItem>
+        {/* A sample holds one level of factor B, so it cannot be followed over factor B. */}
+        {!(family === "repeated" && mapping?.factorB) && <MenuItem value="sample">{t("Samples", "样本")}</MenuItem>}
         {family !== "repeated" && <MenuItem value="observation">{t("Observations", "观测值")}</MenuItem>}
       </TextField>}
     </Stack>}

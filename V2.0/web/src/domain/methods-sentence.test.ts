@@ -60,9 +60,9 @@ describe("the methods sentence", () => {
 
   it("follows the units over the repeated factor and puts normalisation first", () => {
     const repeated = analysis({
-      method: "repeated_anova", design: { between: ["group"], within: "xValue" }, independentUnitCount: 24,
+      method: "repeated_anova", design: { between: ["group"], within: "xValue" }, independentUnitCount: 8,
       groups: [{ group: "Control", n: 8 }, { group: "Diet", n: 8 }, { group: "Diet + drug", n: 8 }],
-      result: { statistic: null, df: null, p: null, exact: null, estimate: null, levels: [0, 15, 30, 60, 90, 120],
+      result: { statistic: null, df: null, p: null, exact: null, estimate: null, levels: [0, 15, 30, 60, 90, 120], units: 24,
         effects: [{ term: "repeated", statistic: { name: "F", value: 755.8 }, df: [3.6, 75.5], p: 1e-58, epsilon: 0.72 }] },
     });
     expect(methodsSentence(repeated, spec, { group: "group", x: "time_min" }, "en")).toBe(
@@ -92,6 +92,9 @@ describe("the tests a chart can carry", () => {
     expect(plain).toContain("welch_t");
     expect(methodsFor("grouped_strip", { factorB: "b" })).toEqual(expect.arrayContaining(["two_way_anova", "repeated_anova"]));
     expect(methodsFor("grouped_strip", { x: "x" })).toEqual(expect.arrayContaining(["pearson", "spearman", "repeated_anova"]));
-    expect(defaultTest("welch_t")).toMatchObject({ method: "welch_t", unit: "experimental_unit", adjustment: "holm" });
+    expect(defaultTest("welch_t", { experimentalUnit: "animal" })).toMatchObject({ method: "welch_t", unit: "experimental_unit", adjustment: "holm" });
+    expect(defaultTest("welch_t", { sample: "well" }).unit).toBe("sample");
+    expect(defaultTest("welch_t", {}).unit).toBe("observation");
+    expect(defaultTest("repeated_anova", {}).unit).toBe("experimental_unit");
   });
 });

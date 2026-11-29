@@ -525,3 +525,59 @@ def test_designs_that_do_not_vary_are_refused(
     with pytest.raises(PreparationError) as refused:
         chart(prepared, test=test)
     assert refused.value.code == "stats-zero-variance"
+
+
+def flat_plan(body: bytes, mapping: dict[str, str]) -> dict[str, Any]:
+    plan = {"mapping": mapping, "analysisUnit": "observation"}
+    return prepare(
+        parse_sources("tests", [("data.csv", body)]), PreparationPlan.model_validate(plan)
+    )
+
+
+def test_degenerate_designs_get_their_own_refusal() -> None:
+    single = flat_plan(
+        b"g,b,v\nA,u,1\nA,w,2\nB,u,3\nB,w,5\n", {"value": "v", "group": "g", "factorB": "b"}
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(single, test={"method": "two_way_anova", "unit": "observation"})
+    assert refused.value.code == "stats-no-replicates"
+    line = flat_plan(b"x,v\n1,2\n2,4\n3,6\n4,8\n", {"value": "v", "x": "x"})
+    with pytest.raises(PreparationError) as refused:
+        chart(line, test={"method": "pearson", "unit": "observation"})
+    assert refused.value.code == "stats-perfect-correlation"
+    one = flat_plan(b"g,v\nA,1\nA,2\nA,4\n", {"value": "v", "group": "g"})
+    with pytest.raises(PreparationError) as refused:
+        chart(one, test={"method": "one_way_anova", "unit": "observation"})
+    assert refused.value.code == "stats-needs-groups"
+    with pytest.raises((PreparationError, ValidationError)) as invalid:
+        ScientificChartSpec.model_validate(
+            {"test": {"method": "one_way_anova", "alternative": "less"}}
+        )
+    assert "stats-two-sided-only" in str(invalid.value) or "two-sided" in str(invalid.value)
+
+
+def test_pairs_sharing_units_record_how_many_units() -> None:
+    rows = ["sample,unit,pair,time,v"]
+    for s in range(6):
+        rows += [f"s{s},U{s // 2},p{s},before,{s}", f"s{s},U{s // 2},p{s},after,{s * 1.5 + 1}"]
+    mapping = {
+        "value": "v",
+        "sample": "sample",
+        "experimentalUnit": "unit",
+        "pair": "pair",
+        "time": "time",
+    }
+    prepared = prepare(
+        parse_sources("tests", [("pairs.csv", "\n".join(rows).encode())]),
+        PreparationPlan.model_validate({"mapping": mapping, "analysisUnit": "sample"}),
+    )
+    analysis = chart(
+        prepared, kind="paired", pair_times=["before", "after"], test={"method": "paired_t"}
+    )["analysis"]
+    assert analysis["groups"] == [{"group": None, "n": 6}]
+    assert analysis["repeats"] == {"observations": 6, "units": 3}
+
+
+def test_repeated_measures_store_the_units_followed() -> None:
+    prepared = reference("R12_time_course", {**R12, "x": "time_min"})
+    assert chart(prepared, test={"method": "repeated_anova"})["analysis"]["result"]["units"] == 24

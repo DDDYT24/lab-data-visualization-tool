@@ -16,6 +16,7 @@ from itertools import permutations
 import numpy as np
 from scipy import stats
 
+from ....refusals import PreparationError
 from ...text import Text
 from .base import Inputs, Method, Outcome, outcome
 
@@ -36,6 +37,12 @@ def pearson(inputs: Inputs) -> Outcome:
     r = float(np.corrcoef(x, y)[0, 1])
     if not math.isfinite(r):
         raise ValueError("A measurement does not vary.")
+    # Rounding can put an exact line a hair from (or past) ±1.
+    if 1 - abs(r) < 1e-12:
+        raise PreparationError(
+            "stats-perfect-correlation",
+            "The values lie exactly on a line; r is ±1 and needs no test.",
+        )
     df = n - 2
     t = math.sqrt(df) * r / math.sqrt(1 - r**2)
     lower = upper = None

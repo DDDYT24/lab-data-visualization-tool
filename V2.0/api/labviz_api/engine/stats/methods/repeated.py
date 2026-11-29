@@ -90,6 +90,7 @@ def repeated_anova(inputs: Inputs) -> Outcome:
         effects.append(_within("interaction", squares, df, error, df_error, epsilon))
 
     outcome = designed(effects, list(inputs.times))
+    outcome["units"] = units  # the units followed, each known within its group
     if inputs.comparisons == "per_time":
         pairs = []
         for k, time in enumerate(inputs.times):

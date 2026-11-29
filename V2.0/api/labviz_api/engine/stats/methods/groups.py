@@ -45,27 +45,33 @@ def _pairs(labels: tuple[str | None, ...]) -> list[tuple[int, int]]:
     return list(combinations(range(len(labels)), 2))
 
 
-def _critical(confidence: float, k: int, df: float) -> float:
-    """The studentized range quantile, found on its survival function from a bracket.
+def _critical(confidence: float, k: int, df: float, low: float) -> float:
+    """The studentized range quantile, by secant steps on its survival function.
 
     SciPy's unequal-variance interval inverts the distribution for every ordered pair, about
-    0.3 s each (2.9 s for five groups); this inverts once per pair, about 0.05 s.
+    0.3 s each (2.9 s for five groups). Each pair here starts from its large-df value `low`, which
+    the quantile exceeds by roughly a share of 1/df, and needs 4 to 8 evaluations (checked against
+    `studentized_range.ppf` for 3 to 12 groups, levels 0.90 to 0.99 and df from 1 to 10^4).
     """
     alpha = 1 - confidence
-    low = float(stats.studentized_range.ppf(confidence, k, 1e6))  # the quantile falls with df
 
     def excess(q: float) -> float:
         return float(stats.studentized_range.sf(q, k, df)) - alpha
 
-    high = low * (1 + 4 / df)
-    while excess(high) > 0:
-        high *= 1.5
-    return float(optimize.brentq(excess, low, high, xtol=1e-10, rtol=1e-12))
+    found = optimize.root_scalar(
+        excess, x0=low * (1 + 1 / df), x1=low * (1 + 2 / df), method="secant", xtol=1e-10
+    )
+    if not found.converged:
+        raise RuntimeError(f"The studentized range quantile did not converge (df {df}).")
+    return float(found.root)
 
 
 def _games_howell_intervals(inputs: Inputs) -> dict[tuple[int, int], tuple[float, float]]:
     """Each pair's difference ± q / √2 × its standard error, on its Welch degrees of freedom."""
     spread = [float(np.var(sample, ddof=1)) / len(sample) for sample in inputs.samples]
+    k = len(inputs.samples)
+    # The quantile falls with df, so its large-df value bounds every pair's from below.
+    low = float(stats.studentized_range.ppf(inputs.confidence, k, 1e6))
     intervals = {}
     for i, j in _pairs(inputs.labels):
         error = math.sqrt(spread[i] + spread[j])
@@ -73,7 +79,7 @@ def _games_howell_intervals(inputs: Inputs) -> dict[tuple[int, int], tuple[float
             spread[i] ** 2 / (len(inputs.samples[i]) - 1)
             + spread[j] ** 2 / (len(inputs.samples[j]) - 1)
         )
-        half = _critical(inputs.confidence, len(inputs.samples), df) * error / math.sqrt(2)
+        half = _critical(inputs.confidence, k, df, low) * error / math.sqrt(2)
         difference = float(np.mean(inputs.samples[i]) - np.mean(inputs.samples[j]))
         intervals[i, j] = (difference - half, difference + half)
     return intervals

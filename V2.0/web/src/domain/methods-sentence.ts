@@ -187,7 +187,7 @@ export function methodsSentence(
   } else if (family === "repeated") {
     const within = withinName(analysis, names, language);
     const levels = analysis.result.levels?.length ?? 0;
-    const units = analysis.independentUnitCount ?? "?";
+    const units = analysis.result.units ?? "?";
     const a = names.group || (zh ? "分组" : "group");
     const between = n.length > 1 ? (zh ? `，分为${a}的 ${n.length} 组` : ` in ${n.length} groups of ${a}`) : "";
     core = zh ? `采用${label}（Greenhouse-Geisser 校正）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${followUp(analysis, names, language)}。`

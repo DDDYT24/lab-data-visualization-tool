@@ -67,6 +67,8 @@ export const analysisSchema = z.object({
     }).nullable().optional(),
     effects: z.array(effect).optional(),
     levels: z.array(level).optional(),
+    // Repeated measures: the units followed, each known within its group.
+    units: z.number().optional(),
   }),
   assumptions: z.object({
     normality: z.array(z.object({
@@ -116,9 +118,11 @@ export function methodsFor(kind: LayerKind, mapping: Record<string, string | nul
   });
 }
 
-export function defaultTest(method: MethodKey): TestSpec {
+/** A new test counts the units the revision declares: experimental units, else samples, else observations. */
+export function defaultTest(method: MethodKey, mapping?: Record<string, string | null | undefined>): TestSpec {
+  const unit = mapping?.experimentalUnit ? "experimental_unit" : mapping?.sample ? "sample" : "observation";
   return {
-    method, unit: "experimental_unit", groups: [], alternative: "two-sided", mu: 0, confidence: 0.95,
+    method, unit: methods[method].family === "repeated" && unit === "observation" ? "experimental_unit" : unit, groups: [], alternative: "two-sided", mu: 0, confidence: 0.95,
     comparisons: "none", control: null, adjustment: "holm",
   };
 }
