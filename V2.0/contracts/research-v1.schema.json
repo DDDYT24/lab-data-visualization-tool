@@ -317,6 +317,18 @@
           ],
           "title": "Timepoint"
         },
+        "xValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xvalue"
+        },
         "technicalRepeat": {
           "anyOf": [
             {
@@ -513,7 +525,8 @@
             "wide_to_long",
             "long_to_wide",
             "filter",
-            "convert_unit"
+            "convert_unit",
+            "table_to_long"
           ],
           "title": "Operation",
           "type": "string"
@@ -591,6 +604,18 @@
             }
           ],
           "title": "Group"
+        },
+        "factorB": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Factorb"
         }
       },
       "required": [

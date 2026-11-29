@@ -1,6 +1,6 @@
 import {
-  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchViewSchema,
-  type PreparationPlan,
+  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
+  researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
 } from "@/domain/research-preparation";
 import { request } from "./labviz-api";
 
@@ -19,11 +19,22 @@ export const researchApi = {
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
-  preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal) {
+  /** Canonical headers and the plan for the cells of the table grid. */
+  table(id: string, options: TableOptions & { rowHeader: string }, cells: string[][]) {
+    return request(path(id) + "/table", researchTableSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...options, cells }),
+    });
+  },
+  savedTable(id: string, revision: string) {
+    return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);
+  },
+  preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);
     const body = new FormData();
     body.append("plan", JSON.stringify(plan));
     if (revision) body.append("expectedRevision", revision);
+    if (batchLabel) body.append("batchLabel", batchLabel);
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/preview", researchPreviewSchema, { method: "POST", body, signal });
   },

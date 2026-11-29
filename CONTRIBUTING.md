@@ -82,6 +82,31 @@ python -m scripts.export_capabilities
 python -m scripts.export_render_plan_schema
 ```
 
+## 研究表格（粘贴或输入）
+
+- **默认**：研究工作台“数据”里选“表格”。类型有列表、分组表和 XY 表；重复列默认是各自独立的实验单位，
+  分析单位默认是独立实验单位。
+- **粘贴**：在网格里按 Ctrl+V，从选中的单元格开始写入，网格按需加行加列；
+  粘贴在未改动的模板上时整体替换模板（从 A1 开始）。多个单元格的粘贴和“清空表格”之后可以撤销。
+- **读表**：预览时网格的单元格交给 API（`POST /api/v1/projects/{id}/research/table`）。它按类型给出规范表头
+  （空白或与左侧相同的组名接在左侧那组之后：`WT`、`WT (2)`），并返回读表的准备方案（步骤 `table_to_long`）；
+  用户自己加的步骤接在后面；表格没有配对键和时间列，表格模式不提供配对。单元格里的换行变成空格。
+- **保存**：表格作为 `pasted-table.tsv` 走原有的预览和应用，批次标签写进每个观测；应用后和文件一样冻结在
+  数据集版本里，重新打开时 `GET .../research/table` 把表格还给网格。撤销、重做和放弃草稿时网格跟着回到
+  对应版本的表格。排除记录只在单元格和表格类型都没变时保留，否则预览时移除并提示。
+- **失败**：表头读不了时，网格保留内容并显示原因；单元格不是数字时，拒绝信息给出行和列，
+  行号与网格左侧的行号一致（表头是第 1 行）。
+- **验证**：在 `V2.0/api` 运行 `python -m pytest tests/test_research_tables.py`；在 `V2.0/web` 运行
+  `npx vitest run src/features/workspace/research-table-entry.test.tsx`。实时 e2e 是
+  `e2e/live-research-tables.spec.ts`（CI 的 `live-charts`）。改了准备方案、研究契约或拒绝代码后，在 `V2.0/api`
+  重新生成：
+
+```powershell
+python -m scripts.export_preparation_schema
+python -m scripts.export_research_schema
+python -m scripts.export_capabilities
+```
+
 ## 桌面候选包验收
 
 先按 `desktop/README.md` 构建并冻结候选包，再从同一检出的根目录运行下面的驱动。`<候选>` 是含

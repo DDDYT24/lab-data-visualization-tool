@@ -40,6 +40,8 @@ class Sample(ResearchModel):
     experimental_unit_id: Identifier | None
     parent_sample_id: Identifier | None
     group: str | None
+    #: The second design factor (rows of a grouped table), next to ``group``.
+    factor_b: str | None = None
 
 
 class Acquisition(ResearchModel):
@@ -53,6 +55,8 @@ class Observation(ResearchModel):
     sample_id: Identifier | None
     acquisition_id: Identifier
     time_point: str | None
+    #: A numeric x (time, dose, concentration); ``time_point`` stays the text label.
+    x_value: float | None = None
     technical_repeat: Annotated[int, Field(ge=1)] | None
     pair_key: Identifier | None
     unit: Annotated[str, Field(min_length=1)]
@@ -75,7 +79,13 @@ class Observation(ResearchModel):
 class ProcessingStep(ResearchModel):
     id: Identifier
     operation: Literal[
-        "stack", "map_roles", "wide_to_long", "long_to_wide", "filter", "convert_unit"
+        "stack",
+        "map_roles",
+        "wide_to_long",
+        "long_to_wide",
+        "filter",
+        "convert_unit",
+        "table_to_long",
     ]
     input_revision: Identifier
     output_revision: Identifier

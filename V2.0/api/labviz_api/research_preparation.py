@@ -14,7 +14,7 @@ from statistics import mean
 from typing import Annotated, Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
@@ -57,7 +57,10 @@ class RoleMapping(ResearchModel):
     experimental_unit: str | None = None
     parent_sample: str | None = None
     group: str | None = None
+    factor_b: str | None = None
     time: str | None = None
+    x: str | None = None
+    x_unit: str = "unspecified"
     batch: str | None = None
     technical_repeat: str | None = None
     pair: str | None = None
@@ -101,7 +104,50 @@ class LongStep(ResearchModel):
     value_field: str
 
 
-Step = Annotated[FilterStep | ConvertStep | WideStep | LongStep, Field(discriminator="kind")]
+class TableBlock(ResearchModel):
+    """One group of a table: its label and its columns, replicates in order."""
+
+    label: Annotated[str, Field(min_length=1, max_length=255)]
+    columns: Annotated[list[str], Field(min_length=1, max_length=128)]
+
+
+#: What ``table_to_long`` writes for each value, in this order.
+TABLE_FIELDS = ("group", "sample", "unit", "repeat", "value")
+
+
+class TableStep(ResearchModel):
+    """A column, grouped or XY table, read cell by cell into one row per value.
+
+    Columns: one group per block, its rows the experimental units. Grouped: factor A in the
+    blocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in
+    ``row_field``. The replicate columns of a block are separate experimental units, technical
+    repeats of one unit, or (grouped and XY) one unit each, measured in every row.
+    """
+
+    kind: Literal["table_to_long"]
+    table_type: Literal["column", "grouped", "xy"]
+    blocks: Annotated[list[TableBlock], Field(min_length=1, max_length=128)]
+    row_field: str | None = None
+    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
+        "experimental_units"
+    )
+
+    @model_validator(mode="after")
+    def check_layout(self) -> TableStep:
+        if (self.table_type == "column") != (self.row_field is None):
+            raise ValueError(
+                "Grouped and XY tables read their rows from one column; columns do not."
+            )
+        if self.table_type == "column" and self.replicates == "repeated_units":
+            raise ValueError("The rows of a column table are its units.")
+        if len({block.label for block in self.blocks}) != len(self.blocks):
+            raise ValueError("Each block needs its own label.")
+        return self
+
+
+Step = Annotated[
+    FilterStep | ConvertStep | WideStep | LongStep | TableStep, Field(discriminator="kind")
+]
 
 
 class ExclusionDecision(ResearchModel):
@@ -127,7 +173,10 @@ def fail(code: RefusalCode, message: str, **params: str | int) -> None:
     raise PreparationError(code, message, **params)
 
 
-def parse_sources(namespace: str, files: list[tuple[str, bytes]]) -> dict[str, Any]:
+def parse_sources(
+    namespace: str, files: list[tuple[str, bytes]], *, batch: str | None = None
+) -> dict[str, Any]:
+    """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table)."""
     if not 1 <= len(files) <= LIMITS["filesPerImport"]:
         fail("file-count-limit", "Choose between one and five CSV/TSV files.")
     if sum(len(payload) for _, payload in files) > LIMITS["aggregateBytes"]:
@@ -187,7 +236,7 @@ def parse_sources(namespace: str, files: list[tuple[str, bytes]]) -> dict[str, A
                     )
                 cells = dict(zip(columns, values, strict=True))
                 cells["__labviz_source"] = name
-                cells["__labviz_batch"] = name
+                cells["__labviz_batch"] = batch or name
                 rows.append(
                     {
                         "id": stable_id(source_id, str(physical_row)),
@@ -319,6 +368,8 @@ def transform(
                     )
             rows = expanded
             columns = remaining + [step.name_field, step.value_field]
+        elif isinstance(step, TableStep):
+            rows, columns = read_table(rows, columns, step)
         elif isinstance(step, LongStep):
             require_fields(columns, step.index_fields + [step.name_field, step.value_field])
             if step.value_field.startswith("__labviz_"):
@@ -383,6 +434,107 @@ def transform(
     return columns, rows, history
 
 
+def read_table(
+    rows: list[dict[str, Any]], columns: list[str], step: TableStep
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """One row per filled cell; a blank cell holds no observation, as in a ragged column."""
+    fields = [field for block in step.blocks for field in block.columns]
+    require_fields(columns, fields + ([step.row_field] if step.row_field else []))
+    remaining = [field for field in columns if field not in fields]
+    if set(TABLE_FIELDS) & set(remaining):
+        fail("reshape-collision", "A column is named like a field the table writes.")
+    # Data a template is applied to can have more columns than the table it was made from;
+    # they would hold values that are never read.
+    unread = [
+        field
+        for field in remaining
+        if field != step.row_field and not field.startswith("__labviz_")
+    ]
+    if unread:
+        fail(
+            "table-unread-column",
+            f"The table does not read {unread[0]}; the data can hold only the table's columns.",
+            column=unread[0],
+        )
+    levels: set[str | float] = set()
+    expanded = []
+    # Units are numbered by their row among the table's rows, continuing across stacked files.
+    # Refusals name the row as lineage and the grid do: the line of the source, the header 1.
+    for number_in_table, row in enumerate(rows, 1):
+        cells = row["cells"]
+        line = row["origins"][fields[0]][0]["row"]
+        filled = [field for field in fields if cells[field].strip()]
+        if filled and step.table_type == "xy":
+            x_text = cells[step.row_field or ""]
+            try:
+                x = float(x_text)
+            except ValueError:
+                x = math.nan
+            if not math.isfinite(x):
+                fail(
+                    "table-invalid-x",
+                    f"Row {line}: X must be a number.",
+                    row=line,
+                )
+        if filled and step.table_type == "grouped" and not cells[step.row_field or ""].strip():
+            fail(
+                "table-row-label",
+                f"Row {line}: name its factor B level.",
+                row=line,
+            )
+        # A unit followed across the rows is measured once at each level.
+        if filled and step.replicates == "repeated_units":
+            level_text = cells[step.row_field or ""].strip()
+            level = x if step.table_type == "xy" else level_text
+            if level in levels:
+                fail(
+                    "table-repeated-level",
+                    f"Row {line}: {level_text} is already a row; a unit is measured once at it.",
+                    row=line,
+                    level=level_text,
+                )
+            levels.add(level)
+        for block in step.blocks:
+            for replicate, field in enumerate(block.columns, 1):
+                value = cells[field].strip()
+                if not value:
+                    continue
+                try:
+                    reading = float(value)
+                except ValueError:
+                    reading = math.nan
+                if not math.isfinite(reading):
+                    fail(
+                        "table-invalid-number",
+                        f"Row {line}, {field}: expected a number.",
+                        row=line,
+                        column=field,
+                    )
+                if step.replicates == "repeated_units":
+                    unit = f"{block.label} {replicate}"
+                    sample = f"{unit} / {number_in_table}"
+                elif step.replicates == "technical_repeats" or len(block.columns) == 1:
+                    unit = sample = f"{block.label} {number_in_table}"
+                else:
+                    unit = sample = f"{block.label} {number_in_table}.{replicate}"
+                repeat = str(replicate) if step.replicates == "technical_repeats" else ""
+                written = dict(
+                    zip(TABLE_FIELDS, (block.label, sample, unit, repeat, value), strict=True)
+                )
+                origins = {key: row["origins"].get(key, []) for key in remaining}
+                origins.update({key: row["origins"][field] for key in TABLE_FIELDS})
+                expanded.append(
+                    {
+                        "id": stable_id(row["id"], field),
+                        "cells": {key: cells[key] for key in remaining} | written,
+                        "origins": origins,
+                    }
+                )
+    if len(expanded) > LIMITS["aggregateRows"]:
+        fail("row-limit", "The table would exceed 100,000 rows.")
+    return expanded, remaining + list(TABLE_FIELDS)
+
+
 def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     columns, rows, history = transform(raw, plan.steps)
     mapping = plan.mapping
@@ -390,7 +542,9 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     if mapping.value.startswith("__labviz_"):
         fail("reserved-value-field", "A generated source label is not a measurement.")
     required = [
-        value for key, value in mapped.items() if key != "default_unit" and value is not None
+        value
+        for key, value in mapped.items()
+        if key not in {"default_unit", "x_unit"} and value is not None
     ]
     absent = ", ".join(sorted(set(required) - set(columns)))
     if absent:
@@ -471,6 +625,11 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         if unit_label is not None and sample_label is None:
             fail("unit-without-sample", "Declare a sample identifier before its experimental unit.")
         sample_id = stable_id(raw["namespace"], "sample", sample_label) if sample_label else None
+        # Chart results copy every key of an observation into their fingerprint, so the keys
+        # V2.5 added appear only when their role is mapped: data without them gives the result,
+        # and the hash, that V2.4 gave.
+        factor_b = {"factorB": get("factor_b")} if mapping.factor_b else {}
+        x = {"xValue": number(cells[mapping.x], mapping.x)} if mapping.x else {}
         if sample_id:
             sample = {
                 "id": sample_id,
@@ -478,6 +637,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
                 "experimentalUnit": unit_label,
                 "parentSample": get("parent_sample"),
                 "group": get("group"),
+                **factor_b,
             }
             if sample_id in samples and samples[sample_id] != sample:
                 fail(
@@ -501,7 +661,9 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "sampleLabel": sample_label,
             "experimentalUnit": unit_label,
             "group": get("group"),
+            **factor_b,
             "time": get("time"),
+            **x,
             "batch": get("batch"),
             "technicalRepeat": repeat,
             "pairKey": get("pair"),

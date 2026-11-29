@@ -3,12 +3,12 @@
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button,
   Chip, Drawer, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, Tabs, Tab, TextField, Typography,
+  TableRow, Tabs, Tab, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import type { PreparationPlan, ResearchPage, ResearchPreview, ResearchView } from "@/domain/research-preparation";
+import { PASTED_TABLE, type PreparationPlan, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
@@ -20,6 +20,7 @@ import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
+import { ResearchTableEntry, newTableDraft, tableHasValues, type TableDraft } from "./research-table-entry";
 
 const SourceDataTools = dynamic(() => import("./source-data-tools").then((module) => module.SourceDataTools));
 
@@ -42,6 +43,8 @@ const roles = [
   ["role", "Sample / blank / standard / control", "样本／空白／标准／对照"],
   ["notes", "Notes", "实验备注"], ["recordLink", "Local record reference", "本地实验记录引用"],
 ] as const;
+// Roles added in V2.5, worded from the messages.
+const newRoles = [["factorB", "roleFactorB"], ["x", "roleX"]] as const;
 const states: Record<string, [string, string]> = {
   observed: ["Observed", "已测得"], missing: ["Missing", "缺失"],
   not_measured: ["Not measured", "未测量"], failed: ["Failed", "测量失败"],
@@ -50,6 +53,16 @@ const states: Record<string, [string, string]> = {
   out_of_range: ["Out of range", "超量程"], saturated: ["Saturated", "饱和"],
 };
 const splitLines = (value: string) => value.split("\n").map((part) => part.trim()).filter(Boolean);
+// The type matters too: in a grouped or XY table the first column holds no observations.
+const cellsKey = (tableType: string, cells: string[][]) => JSON.stringify([tableType, cells]);
+const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_unit" };
+
+/** The table a revision was pasted or typed from; null for one made from files. */
+async function savedTableOf(projectId: string, view: ResearchView) {
+  const sources = view.data?.sources ?? [];
+  if (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE) return null;
+  return (await researchApi.savedTable(projectId, view.revisionId)).table;
+}
 
 export function ResearchWorkspace({ projectId, active = true, initialTask = "data", onFigureStateChange, onTaskChange }: { projectId: string; active?: boolean; initialTask?: ResearchTask; onFigureStateChange?: (state: FigureWorkspaceState) => void; onTaskChange?: (task: ResearchTask) => void }) {
   const zh = useLocale().startsWith("zh");
@@ -81,6 +94,15 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const refusalText = useRefusalText();
+  const tt = useTranslations("researchTable");
+  const [entry, setEntry] = useState<"files" | "table">("files");
+  const [table, setTable] = useState<TableDraft>(() => newTableDraft(tt));
+  // The cells of the table the plan's exclusions name (the applied or the last previewed one).
+  const [tableKey, setTableKey] = useState("");
+  const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
+  const [exclusionsDropped, setExclusionsDropped] = useState(0);
+  // The plan and files of the entry not shown, kept while the user tries the other.
+  const [parked, setParked] = useState<{ plan: PreparationPlan; files: File[] } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [kind, setKind] = useState("filter");
   const [field, setField] = useState("");
@@ -94,13 +116,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [pageOffsets, setPageOffsets] = useState<Partial<Record<"samples" | "observations", number>>>({});
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
-    dirty, kind, field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
+    entry, table, tableKey, parked, dirty, kind, field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
   }, draft => {
     // Recreate the active editor first. Other drafts remain in DesktopSession
     // and hydrate when their tab is opened, without replaying hidden queries.
     setTask(draft.task); setOpenedTasks(new Set([draft.task])); setExpandedSections(draft.expandedSections);
     setRawValues(draft.rawValues); setRowSearch(draft.rowSearch); setPlan(draft.plan); setFiles(draft.files);
     setColumns(draft.columns); setSourceRows(draft.sourceRows); setDirty(draft.dirty); setKind(draft.kind);
+    // Drafts saved before tables existed have none.
+    setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table); setTableKey(draft.tableKey ?? "");
+    setParked(draft.parked ?? null);
     setField(draft.field); setValues(draft.values); setNameField(draft.nameField); setValueField(draft.valueField);
     setTargetUnit(draft.targetUnit); setSelected(draft.selected); setReason(draft.reason); setDetailsOpen(draft.detailsOpen);
     setProjectsOpen(draft.projectsOpen); setProjectsCollapsed(draft.projectsCollapsed);
@@ -121,13 +146,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   useEffect(() => {
     let active = true;
-    researchApi.get(projectId).then((result) => {
+    researchApi.get(projectId).then(async (result) => {
       if (!active) return;
       setView(result);
       if (result.data) {
         setPlan(result.data.plan as PreparationPlan);
         setColumns(result.data.columns);
       }
+      // A revision made from a table opens that table again, to be edited and applied.
+      const saved = await savedTableOf(projectId, result);
+      if (active && saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
     }).catch((cause: unknown) => {
       if (active) setError(cause);
     }).finally(() => { if (active) setBusy(false); });
@@ -151,6 +179,59 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     });
   }
 
+  function changeTable(next: TableDraft) {
+    setCancelled(false);
+    setTable(next); setPreview(null); setDirty(true);
+  }
+  function chooseEntry(next: "files" | "table") {
+    setEntry(next); setPreview(null); setTableProblem(null); setExclusionsDropped(0);
+    // Each entry keeps its own plan and files: a table's plan reads the table's columns. A table
+    // declares its units, so it is analysed by unit unless the user chooses otherwise (P13).
+    const restored = parked ?? { plan: next === "table" ? tablePlan : emptyPlan, files: [] };
+    setParked({ plan, files });
+    setFiles(restored.files); edit(restored.plan);
+  }
+  function previewPreparation() {
+    setExclusionsDropped(0);
+    void run(async () => {
+      let nextPlan = plan, nextFiles = files, nextKey = tableKey, batchLabel: string | undefined;
+      if (entry === "table") {
+        // A blank row header is named in the user's language.
+        const rowHeader = tt(table.tableType === "xy" ? "templateX" : "templateFactorB");
+        const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: table.replicates,
+          unit: table.unit, xUnit: table.xUnit, rowHeader }, table.cells);
+        setTableProblem(read.refusal);
+        if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
+        if (!read.table) return;
+        const readPlan = read.table.plan as PreparationPlan;
+        nextKey = cellsKey(table.tableType, read.cells);
+        nextPlan = {
+          ...readPlan,
+          // The user's own steps follow the table's step. Pairing needs pair and time columns,
+          // which a table has not, so it stays off.
+          steps: [...readPlan.steps, ...plan.steps.filter((step) => step.kind !== "table_to_long")],
+          // Exclusions name the cells of the table they were made on; a changed table has new ones.
+          exclusions: nextKey === tableKey ? plan.exclusions : [], analysisUnit: plan.analysisUnit,
+        };
+        nextFiles = [new File([read.table.text], read.table.name, { type: "text/tab-separated-values" })];
+        batchLabel = table.batchLabel.trim() || tt("defaultBatch");
+      }
+      const controller = new AbortController(); previewAbort.current = controller;
+      setPreviewRunning(true); setCancelled(false);
+      try {
+        const result = await researchApi.preview(projectId, nextPlan, nextFiles, view?.revisionId ?? null, controller.signal, batchLabel);
+        if (!controller.signal.aborted) {
+          // Only a preview made replaces the draft, so a refused one keeps its exclusions.
+          setPlan(nextPlan); setFiles(nextFiles); setTableKey(nextKey);
+          setExclusionsDropped(plan.exclusions.length - nextPlan.exclusions.length);
+          setPreview(result); selectTask("quality"); setDirty(false);
+        }
+      } catch (cause) { if (!controller.signal.aborted) throw cause; }
+      finally { previewAbort.current = null; setPreviewRunning(false); }
+    }, "computing");
+  }
+  const sourceName = (name: string) => name === PASTED_TABLE ? tt("pastedTable") : name;
+
   async function run(action: () => Promise<void>, phase: "loading" | "computing" | "saving" = "loading") {
     setOperation(phase);
     setBusy(true); setError(null);
@@ -162,14 +243,19 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
   }
-  function accept(next: ResearchView) {
+  /** Show a revision applied, undone, redone or returned to; the grid shows its table, if any. */
+  async function accept(next: ResearchView) {
     setCancelled(false);
     setView(next); setPreview(null); setFiles([]); setDirty(false); setSelected("");
-    setPages({}); setPageOffsets({});
+    setPages({}); setPageOffsets({}); setParked(null); setTableProblem(null); setExclusionsDropped(0);
     if (next.data) {
       setPlan(next.data.plan as PreparationPlan);
       setColumns(next.data.columns);
     }
+    const saved = await savedTableOf(projectId, next);
+    setTable(saved ?? newTableDraft(tt)); setTableKey(saved ? cellsKey(saved.tableType, saved.cells) : "");
+    if (saved) setEntry("table");
+    else if (next.data) setEntry("files");
   }
   const data = preview?.data ?? view?.data;
   const pageKey = preview?.token ?? view?.revisionId ?? "";
@@ -178,6 +264,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const pageObservations = observationPage?.observations ?? data?.observations ?? [];
   const visibleObservations = pageObservations.filter((row) => !rowSearch || JSON.stringify(row).toLocaleLowerCase().includes(rowSearch.toLocaleLowerCase()));
   const visibleSamples = samplePage?.samples ?? data?.samples ?? [];
+  const factorBMapped = Boolean((data?.plan as PreparationPlan | undefined)?.mapping.factorB);
+  const xMapped = Boolean((data?.plan as PreparationPlan | undefined)?.mapping.x);
   function pageControls(kind: "samples" | "observations", total: number) {
     const current = kind === "samples" ? samplePage : observationPage;
     const offset = current?.offset ?? 0;
@@ -197,7 +285,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   const allColumns = [...new Set([...columns, ...(data?.columns ?? []), ...plan.steps.flatMap((step) =>
     step.kind === "wide_to_long" ? [String(step.nameField), String(step.valueField)] : [])])];
-  const roleInput = ([key, en, cn]: typeof roles[number]) => (
+  const roleInput = ([key, en, cn]: readonly [string, string, string]) => (
     <Autocomplete key={key} freeSolo options={allColumns}
       inputValue={plan.mapping[key] ?? ""}
       onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null } })}
@@ -241,7 +329,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         </Paper>
         <Stack spacing={2} sx={{ minWidth: 0 }}>
       {!!error && <Alert severity="error" action={
-        <Button onClick={() => void run(async () => { const latest = await researchApi.get(projectId); setView(latest); if (!dirty && !preview) accept(latest); })}>
+        <Button onClick={() => void run(async () => { const latest = await researchApi.get(projectId); setView(latest); if (!dirty && !preview) await accept(latest); })}>
           {text("Reload saved status", "刷新已保存状态")}
         </Button>
       }>{refusalText(error)}</Alert>}
@@ -254,11 +342,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           : dirty ? text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
         {view?.revisionId && <Chip label={text("Revision ", "版本 ") + view.revisionId.slice(0, 8)} />}
         <Button disabled={busy || !view?.canUndo || dirty} onClick={() => void run(async () =>
-          accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
+          await accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
           {text("Undo research change", "撤销研究修改")}
         </Button>
         <Button disabled={busy || !view?.canRedo || dirty} onClick={() => void run(async () =>
-          accept(await researchApi.history(projectId, "redo", view!.revisionId!)))}>
+          await accept(await researchApi.history(projectId, "redo", view!.revisionId!)))}>
           {text("Redo", "重做")}
         </Button>
       </Stack>
@@ -276,7 +364,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </Drawer>
       {previewRunning && <Button onClick={() => { previewAbort.current?.abort(); setCancelled(true); }}>{text("Cancel preparation preview", "取消数据准备预览")}</Button>}
       {cancelled && <Typography variant="caption">{text("No data revision was applied. Server processing may finish its discarded preview.", "未应用数据版本。服务端可能继续完成已放弃的预览计算。")}</Typography>}
-      {(dirty || preview) && <Button disabled={busy} onClick={() => { if (view) accept(view); }}>{text("Discard preparation draft", "放弃数据准备草稿")}</Button>}
+      {(dirty || preview) && <Button disabled={busy} onClick={() => void run(async () => { if (view) await accept(view); })}>{text("Discard preparation draft", "放弃数据准备草稿")}</Button>}
       </Box>
       <Box role="tabpanel" id="research-region-data" aria-labelledby="research-tab-data" hidden={task !== "data"}>
       {active && task === "data" && <Box component="fieldset" disabled={busy} sx={{ m: 0, p: 0, border: 0, minWidth: 0 }}>
@@ -284,6 +372,15 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack spacing={2}>
               <Typography component="h2" variant="h6">{text("1. Sources and field roles", "1. 数据来源与字段含义")}</Typography>
+              <ToggleButtonGroup exclusive size="small" value={entry} aria-label={tt("source")}
+                onChange={(_, next: "files" | "table" | null) => { if (next) chooseEntry(next); }}>
+                <ToggleButton value="files" sx={{ minHeight: 44, px: 2 }}>{tt("files")}</ToggleButton>
+                <ToggleButton value="table" sx={{ minHeight: 44, px: 2 }}>{tt("table")}</ToggleButton>
+              </ToggleButtonGroup>
+              {entry === "table" ? <>
+                <ResearchTableEntry value={table} onChange={changeTable} disabled={busy} />
+                {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
+              </> : <>
               <Typography variant="body2">{text(
                 "Choose 1–5 UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
                 "选择 1–5 个表头一致的 UTF-8 CSV/TSV 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
@@ -302,8 +399,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                   }} />
               </Button>
               <Typography variant="body2">
-                {files.length ? files.map((file) => file.name).join(" + ")
-                  : data?.sources.map((source) => source.name).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
+                {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
+                  : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
               </Typography>
               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
@@ -314,12 +411,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 <AccordionDetails>
                   <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
                     {roles.slice(6).map(roleInput)}
+                    {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
                     <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
                       value={plan.mapping.defaultUnit ?? "unspecified"}
                       onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value } })} />
+                    <TextField label={tt("roleXUnit")} value={plan.mapping.xUnit ?? "unspecified"}
+                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, xUnit: event.target.value } })} />
                   </Box>
                 </AccordionDetails>
               </Accordion>
+              </>}
               <TextField select label={text("Analysis unit", "分析单位")} value={plan.analysisUnit}
                 onChange={(event) => edit({ ...plan, analysisUnit: event.target.value as PreparationPlan["analysisUnit"] })}>
                 <MenuItem value="observation">{text("Observation — each reading", "观测值：每次读数")}</MenuItem>
@@ -332,9 +433,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
             <AccordionSummary>{text("2. Preparation steps and explicit pairing", "2. 数据准备步骤与显式配对")}</AccordionSummary>
             <AccordionDetails>
               <Stack spacing={2}>
-                {plan.steps.map((step, index) => <Stack key={index} direction="row" spacing={2} sx={{ alignItems: "center" }}>
+                {/* In table mode the table's own step is the grid above. */}
+                {plan.steps.filter((step) => entry === "files" || step.kind !== "table_to_long").map((step, index) => <Stack key={index} direction="row" spacing={2} sx={{ alignItems: "center" }}>
                   <Typography>{index + 1}. {String(step.kind)} {String(step.field ?? step.toUnit ?? "")}</Typography>
-                  <Button onClick={() => edit({ ...plan, steps: plan.steps.filter((_, at) => at !== index) })}>{text("Remove", "移除")}</Button>
+                  <Button onClick={() => edit({ ...plan, steps: plan.steps.filter((item) => item !== step) })}>{text("Remove", "移除")}</Button>
                 </Stack>)}
                 <TextField select label={text("Operation", "处理操作")} value={kind} onChange={(event) => setKind(event.target.value)}>
                   <MenuItem value="filter">{text("Keep selected field values", "保留指定字段值")}</MenuItem>
@@ -357,12 +459,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                     .map((unit) => <MenuItem key={unit} value={unit}>{unit}</MenuItem>)}
                 </TextField>}
                 <Button variant="outlined" onClick={addStep}>{text("Add preparation step", "添加准备步骤")}</Button>
-                <TextField select label={text("Pair validation", "配对校验")} value={plan.validatePairs ? "yes" : "no"}
+                {/* Pairing reads mapped pair and time columns, which a table has not. */}
+                {entry === "files" && <TextField select label={text("Pair validation", "配对校验")} value={plan.validatePairs ? "yes" : "no"}
                   onChange={(e) => edit({ ...plan, validatePairs: e.target.value === "yes" })}>
                   <MenuItem value="no">{text("No paired calculation", "不进行配对计算")}</MenuItem>
                   <MenuItem value="yes">{text("Explicit sample + pair + time keys", "使用显式样本、配对键和时间点")}</MenuItem>
-                </TextField>
-                {plan.validatePairs && [0, 1].map((index) => <TextField key={index}
+                </TextField>}
+                {entry === "files" && plan.validatePairs && [0, 1].map((index) => <TextField key={index}
                   label={index === 0 ? text("First time label", "起始时间标签") : text("Second time label (second minus first)", "结束时间标签（结束减起始）")}
                   value={plan.pairTimes[index] ?? ""} onChange={(e) => {
                     const times = [...plan.pairTimes]; times[index] = e.target.value;
@@ -372,16 +475,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
             </AccordionDetails>
           </Accordion>
           <Stack direction="row" spacing={2}>
-            <Button variant="outlined" disabled={!plan.mapping.value || (!files.length && !view?.data)}
-              onClick={() => void run(async () => {
-                const controller = new AbortController(); previewAbort.current = controller;
-                setPreviewRunning(true); setCancelled(false);
-                try {
-                  const result = await researchApi.preview(projectId, plan, files, view?.revisionId ?? null, controller.signal);
-                  if (!controller.signal.aborted) { setPreview(result); selectTask("quality"); setDirty(false); }
-                } catch (cause) { if (!controller.signal.aborted) throw cause; }
-                finally { previewAbort.current = null; setPreviewRunning(false); }
-              }, "computing")}>{text("Preview preparation", "预览数据准备")}</Button>
+            <Button variant="outlined" onClick={previewPreparation}
+              disabled={entry === "table" ? !tableHasValues(table.cells) : !plan.mapping.value || (!files.length && !view?.data)}>
+              {text("Preview preparation", "预览数据准备")}</Button>
             <Button variant="contained" disabled={!preview}
               onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision)), "saving")}>
               {text("Apply preview and save revision", "应用预览并保存版本")}
@@ -393,6 +489,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box role="tabpanel" id="research-region-quality" aria-labelledby="research-tab-quality" hidden={task !== "quality"}>
       <Stack spacing={2}>
       {!data && <Alert severity="info">{text("Apply or preview data in the Data task to inspect quality.", "请先在数据任务中预览或应用数据，再检查质量。")}</Alert>}
+      {preview && exclusionsDropped > 0 && <Alert severity="warning" data-testid="research-exclusions-dropped">{tt("exclusionsDropped", { count: exclusionsDropped })}</Alert>}
       {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="contained" disabled={busy} onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview.token, preview.expectedRevision)), "saving")}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
         <Button disabled={busy} onClick={() => selectTask("data")}>{text("Review field mapping", "返回检查字段映射")}</Button>
@@ -402,7 +499,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           <Stack spacing={1}>
             <Typography component="h2" variant="h6">{text("Samples, observations and QC", "样本、观测与 QC")}</Typography>
             <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
-              {roles.filter(([key]) => (data.plan as PreparationPlan).mapping[key]).map(([key,en,cn]) => <Chip key={key} label={`${text(en,cn)}: ${(data.plan as PreparationPlan).mapping[key]}`} />)}
+              {/* A table's batch is its label, not a column (`__labviz_batch`). */}
+              {roles.filter(([key]) => (data.plan as PreparationPlan).mapping[key] && !(data.plan as PreparationPlan).mapping[key]!.startsWith("__labviz_")).map(([key,en,cn]) => <Chip key={key} label={`${text(en,cn)}: ${(data.plan as PreparationPlan).mapping[key]}`} />)}
+              {newRoles.filter(([key]) => (data.plan as PreparationPlan).mapping[key]).map(([key, label]) => <Chip key={key} label={`${tt(label)}: ${(data.plan as PreparationPlan).mapping[key]}`} />)}
             </Stack>
             <Typography data-testid="research-counts">
               {text("Independent units", "独立实验单位")}: {data.summary.independentUnits ?? text("unknown", "未知")}
@@ -435,12 +534,14 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
             {pageControls("samples", data.summary.samples)}
             <TableContainer><Table size="small" sx={{ minWidth: 600 }}>
               <TableHead><TableRow>
-                {[text("Sample", "样本"), text("Independent unit", "独立单位"), text("Parent", "母样本"), text("Group", "分组")]
+                {[text("Sample", "样本"), text("Independent unit", "独立单位"), text("Parent", "母样本"), text("Group", "分组"),
+                  ...(factorBMapped ? [tt("factorB")] : [])]
                   .map((label) => <TableCell key={label}>{label}</TableCell>)}
               </TableRow></TableHead>
               <TableBody>{active && task === "quality" && visibleSamples.map((sample) => <TableRow key={sample.id}>
                 <TableCell>{sample.label}</TableCell><TableCell>{sample.experimentalUnit ?? "—"}</TableCell>
                 <TableCell>{sample.parentSample ?? "—"}</TableCell><TableCell>{sample.group ?? "—"}</TableCell>
+                {factorBMapped && <TableCell>{sample.factorB ?? "—"}</TableCell>}
               </TableRow>)}</TableBody>
             </Table></TableContainer>
           </AccordionDetails>
@@ -464,14 +565,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               <TableCell><Button size="small" aria-pressed={selected === observation.id}
                 onClick={() => setSelected(selected === observation.id ? "" : observation.id)}>{text("Select", "选择")}</Button></TableCell>
               <TableCell>{observation.sampleLabel ?? "—"} / {observation.experimentalUnit ?? "—"}</TableCell>
-              <TableCell>{observation.batch ?? "—"} / {observation.time ?? "—"} / {observation.technicalRepeat ?? "—"}</TableCell>
+              <TableCell>{observation.batch ?? "—"} / {observation.time ?? "—"} / {observation.technicalRepeat ?? "—"}
+                {factorBMapped && <><br />{tt("factorB")}: {observation.factorB ?? "—"}</>}
+                {xMapped && <><br />X: {observation.xValue ?? "—"}</>}</TableCell>
               <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {rawValues ? observation.reportedUnit : observation.unit}<br />
                 {text("Reported", "原始报告")}: {observation.reportedText || "—"} {observation.reportedUnit}<br />
                 {states[observation.state]?.[zh ? 1 : 0] ?? observation.state}
                 {observation.limit !== null && ` (limit ${observation.limit})`}
               </TableCell>
               <TableCell>{observation.lineage.map((cell, index) => <Box key={index}>
-                {data.sources.find((source) => source.id === cell.sourceId)?.name}: {cell.row}, {cell.column}
+                {sourceName(data.sources.find((source) => source.id === cell.sourceId)?.name ?? "")}: {cell.row}, {cell.column}
               </Box>)}</TableCell>
               <TableCell>{observation.notes} {observation.recordLink} {observation.exclusionReason}</TableCell>
             </TableRow>)}</TableBody>
@@ -501,7 +604,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box role="tabpanel" id="research-region-outputs" aria-labelledby="research-tab-outputs" hidden={task !== "outputs"}>
       {openedTasks.has("outputs") && view?.supported && <ResearchReuseWorkspace projectId={projectId} revision={view.revisionId}
         pending={busy || dirty || preview !== null} refreshKey={figureGeneration} onApplied={async () => {
-          accept(await researchApi.get(projectId)); setReuseGeneration((n) => n + 1); setChartGeneration((n) => n + 1);
+          await accept(await researchApi.get(projectId)); setReuseGeneration((n) => n + 1); setChartGeneration((n) => n + 1);
           setFigureGeneration((n) => n + 1);
         }} />}
       </Box>
