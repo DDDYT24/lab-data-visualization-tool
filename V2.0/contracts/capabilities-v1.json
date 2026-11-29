@@ -204,12 +204,22 @@
     ],
     "source-encoding": [],
     "stats-choose-groups": [],
+    "stats-empty-cell": [
+      "group",
+      "level"
+    ],
     "stats-follow-up": [],
     "stats-method-kind": [],
+    "stats-needs-factor": [],
+    "stats-repeated-unit": [],
     "stats-too-few": [
       "group",
       "n",
       "minimum"
+    ],
+    "stats-unbalanced": [
+      "unit",
+      "level"
     ],
     "stats-unknown-group": [
       "group"

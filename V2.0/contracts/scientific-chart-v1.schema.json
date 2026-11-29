@@ -53,7 +53,9 @@
             "wilcoxon_paired",
             "one_way_anova",
             "welch_anova",
-            "kruskal_wallis"
+            "kruskal_wallis",
+            "two_way_anova",
+            "repeated_anova"
           ],
           "title": "Method",
           "type": "string"
@@ -112,7 +114,9 @@
             "tukey",
             "dunnett",
             "games_howell",
-            "dunn"
+            "dunn",
+            "within_group",
+            "per_time"
           ],
           "title": "Comparisons",
           "type": "string"

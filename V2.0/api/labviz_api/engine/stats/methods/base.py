@@ -11,8 +11,14 @@ from ...text import Text
 Alternative = Literal["two-sided", "less", "greater"]
 
 
-Comparisons = Literal["none", "tukey", "dunnett", "games_howell", "dunn"]
+#: `within_group`: two factors, the factor-B levels compared within each group; `per_time`:
+#: repeated measures, the groups compared at each level of the repeated factor.
+Comparisons = Literal[
+    "none", "tukey", "dunnett", "games_howell", "dunn", "within_group", "per_time"
+]
 Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
+#: A level of factor B (text) or of a numeric x.
+Level = str | float | None
 
 
 @dataclass(frozen=True)
@@ -20,7 +26,10 @@ class Inputs:
     """The values a method reads.
 
     One sample (`x`), two groups (`x` minus `y`), paired readings (`x` the second, `y` the first),
-    or several groups (`samples`, named by `labels`, in the chart's order).
+    or several groups (`samples`, named by `labels`, in the chart's order). Two factors: one
+    sample per cell, its group in `labels` and its factor-B level in `factor_b`. Repeated
+    measures: one sample per unit, its readings at each of `times` in order, its group in
+    `labels`.
     """
 
     x: list[float]
@@ -33,10 +42,12 @@ class Inputs:
     comparisons: Comparisons = "none"
     #: The group the others are compared with (Dunnett).
     control: str | None = None
-    #: The adjustment of Dunn's comparisons.
+    #: The adjustment of Dunn's comparisons and of those after two factors or repeated measures.
     adjustment: Adjustment = "holm"
     #: Seeds the randomized integration of Dunnett's test, so a result repeats.
     seed: int = 0
+    factor_b: tuple[Level, ...] = ()
+    times: tuple[Level, ...] = ()
 
 
 #: The numbers of one test, as stored in the analysis's `resultJson`.
@@ -46,12 +57,12 @@ Outcome = dict[str, Any]
 @dataclass(frozen=True)
 class Method:
     key: str
-    family: Literal["one_sample", "two_groups", "paired", "groups"]
+    family: Literal["one_sample", "two_groups", "paired", "groups", "two_factor", "repeated"]
     label: Text
     #: Bumped whenever the numbers a method returns could change; stored with each result.
     version: str
     compute: Callable[[Inputs], Outcome]
-    #: The fewest values per sample (or pairs) it needs.
+    #: The fewest values per sample (or pairs, or units per group) it needs.
     minimum: int
     #: The comparisons it can be followed by (several groups).
     follow_ups: tuple[Comparisons, ...] = ("none",)

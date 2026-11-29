@@ -267,3 +267,127 @@ def test_comparisons_must_follow_their_test() -> None:
     with pytest.raises(PreparationError) as chosen:
         chart(r01(), test={"method": "one_way_anova", "groups": ["Control", "Treated"]})
     assert chosen.value.code == "stats-choose-groups"
+
+
+def design_keys(name: str) -> dict[str, Any]:
+    path = ROOT / f"tests/fixtures/answer_keys/{name}.json"
+    return {case["case"]: case for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
+
+
+def drop_lines(name: str, *prefixes: str) -> bytes:
+    lines = (FIXTURES / f"{name}.csv").read_bytes().split(b"\n")
+    return b"\n".join(line for line in lines if not line.startswith(prefixes))
+
+
+R09 = {
+    "value": "value",
+    "group": "genotype",
+    "factorB": "treatment",
+    "sample": "animal",
+    "experimentalUnit": "animal",
+}
+R12 = {"value": "glucose", "group": "group", "sample": "animal", "experimentalUnit": "animal"}
+
+
+def assert_effects(result: dict[str, Any], expected: list[dict[str, Any]]) -> None:
+    assert [effect["term"] for effect in result["effects"]] == [e["term"] for e in expected]
+    for mine, theirs in zip(result["effects"], expected, strict=True):
+        assert mine["statistic"]["value"] == pytest.approx(theirs["statistic"], rel=1e-10)
+        assert mine["p"] == pytest.approx(theirs["p"], rel=1e-8)
+
+
+def test_two_factors_are_the_chart_groups_by_factor_b() -> None:
+    key = design_keys("two_factor")["R09 genotype x treatment"]
+    test = {"method": "two_way_anova", "comparisons": "within_group"}
+    analysis = chart(reference("R09_two_factor", R09), test=test)["analysis"]
+    assert analysis["design"] == {"between": ["group", "factorB"], "within": None}
+    assert analysis["groups"] == [
+        {"group": "Knockout", "level": "Drug", "n": 5},
+        {"group": "Knockout", "level": "Vehicle", "n": 6},
+        {"group": "Wild type", "level": "Drug", "n": 6},
+        {"group": "Wild type", "level": "Vehicle", "n": 6},
+    ]
+    assert_effects(analysis["result"], key["effects"])
+    rows = {row["at"]: row for row in analysis["result"]["comparisons"]["rows"]}
+    for expected in key["comparisons"]["holm"]:
+        assert rows[expected["at"]]["groups"] == expected["groups"]
+        assert rows[expected["at"]]["p"] == pytest.approx(expected["p"], rel=1e-8)
+
+
+def test_two_factors_refuse_an_empty_cell_and_a_missing_factor() -> None:
+    # Knockout under Drug is a4-01 to a4-05.
+    raw = parse_sources("tests", [("R09.csv", drop_lines("R09_two_factor", b"a4-"))])
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": R09}))
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "two_way_anova"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-empty-cell",
+        {"group": "Knockout", "level": "Drug"},
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(r01(), test={"method": "two_way_anova"})
+    assert refused.value.code == "stats-needs-factor"
+
+
+def r12_by_reading() -> bytes:
+    """R12 as a grouped table of repeated units gives it: one sample per reading, the animal the
+    unit followed over the rows (factor B)."""
+    lines = (FIXTURES / "R12_time_course.csv").read_text(encoding="utf-8").splitlines()
+    rows = [line.split(",") for line in lines[1:]]
+    return "\n".join(
+        ["animal,group,time_min,glucose,reading"]
+        + [",".join([*row, f"{row[0]} / {row[2]}"]) for row in rows]
+    ).encode()
+
+
+@pytest.mark.parametrize(("role", "within"), [("factorB", "factorB"), ("x", "xValue")])
+def test_repeated_measures_follow_each_unit_over_factor_b_or_x(role: str, within: str) -> None:
+    key = design_keys("repeated")["R12 group x time"]
+    if role == "factorB":
+        mapping = {**R12, "sample": "reading", "factorB": "time_min"}
+        raw = parse_sources("tests", [("R12.csv", r12_by_reading())])
+        prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    else:
+        prepared = reference("R12_time_course", {**R12, "x": "time_min"})
+    test = {"method": "repeated_anova", "comparisons": "per_time", "adjustment": "sidak"}
+    analysis = chart(prepared, test=test)["analysis"]
+    assert analysis["design"] == {"between": ["group"], "within": within}
+    assert [str(level).removesuffix(".0") for level in analysis["result"]["levels"]] == key["times"]
+    assert analysis["groups"] == [{"group": g, "n": 8} for g in key["groups"]]
+    assert_effects(analysis["result"], key["effects"])
+    rows = {
+        (str(row["at"]).removesuffix(".0"), tuple(row["groups"])): row
+        for row in analysis["result"]["comparisons"]["rows"]
+    }
+    for expected in key["comparisons"]["sidak"]:
+        row = rows[expected["at"], tuple(expected["groups"])]
+        assert row["p"] == pytest.approx(expected["p"], rel=1e-8)
+        assert row["lower"] == pytest.approx(expected["lower"], rel=1e-8)
+
+
+def test_one_group_over_time_is_the_one_way_design() -> None:
+    key = design_keys("repeated")["R12 one-way, Control"]
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", b"g2-", b"g3-"))])
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": {**R12, "x": "time_min"}}))
+    analysis = chart(prepared, test={"method": "repeated_anova"})["analysis"]
+    assert_effects(analysis["result"], key["effects"])
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova", "comparisons": "per_time"})
+    assert refused.value.code == "stats-follow-up"
+
+
+def test_repeated_measures_refuse_a_missing_reading_and_observations_as_n() -> None:
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", b"g2-3,Diet,60,"))])
+    assert len(raw["rows"]) == 143
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": {**R12, "x": "time_min"}}))
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-unbalanced",
+        {"unit": "g2-3", "level": "60.0"},
+    )
+    with pytest.raises((PreparationError, ValidationError)) as invalid:
+        ScientificChartSpec.model_validate(
+            {"test": {"method": "repeated_anova", "unit": "observation"}}
+        )
+    assert "stats-repeated-unit" in str(invalid.value) or "not observations" in str(invalid.value)

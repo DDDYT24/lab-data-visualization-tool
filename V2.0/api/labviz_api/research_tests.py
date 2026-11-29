@@ -2,21 +2,25 @@
 
 The test reads the values the chart's summary reads (`summary_values`): one per unit, the mean of
 declared technical repeats. Two groups compare the first named minus the second; paired readings
-compare the second time minus the first, as the paired chart draws them. The stored analysis has
-the shape of research-v1's `Analysis`: method and version, parameters, seed, unit, the input and
-excluded observations, the counts, and the method's numbers.
+compare the second time minus the first, as the paired chart draws them. Two factors are the
+chart's groups by factor B. Repeated measures follow each unit of a group over the levels of the
+repeated factor: factor B when the revision maps it, otherwise x. A unit is known within its group,
+as the summary knows it. The stored analysis has the shape of research-v1's `Analysis`: method and
+version, parameters, seed, unit, the design, the input and excluded observations, the counts, and
+the method's numbers.
 """
 
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS, Inputs, MethodKey
-from .engine.stats.methods.base import Adjustment, Comparisons
+from .engine.stats.methods.base import Adjustment, Comparisons, Level
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 
@@ -34,8 +38,9 @@ class TestSpec(ResearchModel):
     #: The value a single sample is compared with.
     mu: float = Field(default=0.0, allow_inf_nan=False)
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
-    #: Several groups: the comparisons that follow the test, the control (Dunnett; the first group
-    #: unless named) and the adjustment of Dunn's comparisons.
+    #: Several groups, two factors, repeated measures: the comparisons that follow the test, the
+    #: control (Dunnett; the first group unless named) and the adjustment of the comparisons that
+    #: are adjusted together (Dunn's, and those after two factors or repeated measures).
     comparisons: Comparisons = "none"
     control: str | None = None
     adjustment: Adjustment = "holm"
@@ -56,6 +61,11 @@ def check_kind(test: TestSpec, kind: str) -> None:
     if test.comparisons not in method.follow_ups:
         raise PreparationError(
             "stats-follow-up", "These comparisons do not follow this test; choose another."
+        )
+    if method.family == "repeated" and test.unit == "observation":
+        raise PreparationError(
+            "stats-repeated-unit",
+            "Repeated measures follow units over time; choose units, not observations, as n.",
         )
 
 
@@ -88,16 +98,102 @@ def _counts(items: list[dict[str, Any]]) -> dict[str, int | None]:
     }
 
 
-def _enough(method: str, label: str | None, values: list[float]) -> None:
+def _enough(method: str, label: str | None, n: int) -> None:
     minimum = METHODS[method].minimum
-    if len(values) < minimum:
+    if n < minimum:
         raise PreparationError(
             "stats-too-few",
-            f"{label}: {len(values)} values; this test needs at least {minimum}.",
+            f"{label}: {n} values; this test needs at least {minimum}.",
             group=str(label),
-            n=len(values),
+            n=n,
             minimum=minimum,
         )
+
+
+def _ordered(levels: set[Level]) -> list[Level]:
+    """Levels in numeric order when every one is a number (times, doses), else as text."""
+
+    def number(level: Level) -> float | None:
+        try:
+            value = float(level)  # type: ignore[arg-type]
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
+
+    numbers = [number(level) for level in levels]
+    if None not in numbers:
+        pairs = sorted(zip(numbers, levels, strict=True), key=lambda pair: (pair[0], str(pair[1])))
+        return [level for _, level in pairs]
+    return sorted(levels, key=str)
+
+
+def _levels(items: list[dict[str, Any]], field: str) -> list[Level]:
+    found = {item.get(field) for item in items}
+    if None in found or len(found) < 2:
+        raise PreparationError(
+            "stats-needs-factor",
+            "This test needs a factor B or x level on every value, with at least two levels.",
+        )
+    return _ordered(found)
+
+
+def _cells(
+    test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
+) -> tuple[list[list[float]], list[tuple[str | None, Level]], list[Level]]:
+    """Two factors: the unit values of each group at each factor-B level; none may be empty."""
+    levels = _levels([item for label in chosen for item in groups[label]], "factorB")
+    samples, cells = [], []
+    for label in chosen:
+        for level in levels:
+            members = [item for item in groups[label] if item.get("factorB") == level]
+            if not members:
+                raise PreparationError(
+                    "stats-empty-cell",
+                    f"{label} has no values at {level}; every combination needs values.",
+                    group=str(label),
+                    level=str(level),
+                )
+            samples.append(summary_values(members, test.unit))
+            cells.append((label, level))
+    return samples, cells, levels
+
+
+def _subjects(
+    test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
+) -> tuple[list[list[float]], list[str | None], list[Level], str]:
+    """Repeated measures: each unit's value at every level, the units of each group in turn."""
+    items = [item for label in chosen for item in groups[label]]
+    field = "factorB" if any(item.get("factorB") is not None for item in items) else "xValue"
+    levels = _levels(items, field)
+    key = "sampleId" if test.unit == "sample" else "experimentalUnit"
+    readings, members = [], []
+    for label in chosen:
+        units: dict[Any, dict[Level, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+        for item in groups[label]:
+            if item[key] is None:
+                raise PreparationError(
+                    "chart-unknown-summary-unit", "Declare all selected summary-unit identities."
+                )
+            units[item[key]][item[field]].append(item)
+        _enough(test.method, label, len(units))
+        for unit in sorted(units, key=str):
+            first = next(iter(units[unit].values()))[0]
+            name = first["experimentalUnit"] if key == "experimentalUnit" else first["sampleLabel"]
+            values = []
+            for level in levels:
+                if level not in units[unit]:
+                    raise PreparationError(
+                        "stats-unbalanced",
+                        f"{name} has no reading at {level}; repeated measures need every unit "
+                        "at every level.",
+                        unit=str(name),
+                        level=str(level),
+                    )
+                (value,) = summary_values(units[unit][level], test.unit)
+                values.append(value)
+            readings.append(values)
+            members.append(label)
+    return readings, members, levels, field
 
 
 def run_test(
@@ -127,23 +223,25 @@ def run_test(
 
     # Repeats analysed as n: the observations and the units they come from.
     repeats: dict[str, int] | None = None
+    # Which observation fields are the factors, for a design of more than one.
+    design: dict[str, Any] | None = None
     if method.family == "paired":
         labels = list(dict.fromkeys(pair["group"] for pair in result["pairs"]))
         (label,) = _chosen(test, labels, 1) if len(labels) != 1 or test.groups else labels
         pairs = [pair for pair in result["pairs"] if pair["group"] == label]
-        _enough(test.method, label, [pair["delta"] for pair in pairs])
+        _enough(test.method, label, len(pairs))
         inputs = inputs_of([pair["second"] for pair in pairs], [pair["first"] for pair in pairs])
         ids = {pair["firstId"] for pair in pairs} | {pair["secondId"] for pair in pairs}
         items = [
             point["observation"] for point in result["points"] if point["observation"]["id"] in ids
         ]
-        group_counts = [{"group": label, "n": len(pairs)}]
+        group_counts: list[dict[str, Any]] = [{"group": label, "n": len(pairs)}]
         unit = "sample"
     else:
         labels = [group["label"] for group in result["groups"]]
-        if method.family == "groups":
-            # Several groups are every group of the chart; a filter makes a subset.
-            if test.groups or len(labels) < 2:
+        if method.family in {"groups", "two_factor", "repeated"}:
+            # These compare every group of the chart; a filter makes a subset.
+            if test.groups or len(labels) < (1 if method.family == "repeated" else 2):
                 raise PreparationError(
                     "stats-choose-groups", "This test compares every group of the chart."
                 )
@@ -156,20 +254,46 @@ def run_test(
             chosen = labels
         else:
             chosen = _chosen(test, labels, 1 if method.family == "one_sample" else 2)
-        samples = []
-        for label in chosen:
-            values = summary_values(groups[label], test.unit)
-            _enough(test.method, label, values)
-            samples.append(values)
-        if method.family == "groups":
-            inputs = inputs_of([], None, samples=tuple(samples), labels=tuple(chosen))
-        else:
-            inputs = inputs_of(samples[0], samples[1] if len(samples) == 2 else None)
         items = [item for label in chosen for item in groups[label]]
-        group_counts = [
-            {"group": label, "n": len(values)}
-            for label, values in zip(chosen, samples, strict=True)
-        ]
+        if method.family == "two_factor":
+            samples, cells, levels = _cells(test, groups, chosen, summary_values)
+            inputs = inputs_of(
+                [],
+                None,
+                samples=tuple(samples),
+                labels=tuple(label for label, _ in cells),
+                factor_b=tuple(level for _, level in cells),
+            )
+            group_counts = [
+                {"group": label, "level": level, "n": len(values)}
+                for (label, level), values in zip(cells, samples, strict=True)
+            ]
+            design = {"between": ["group", "factorB"], "within": None}
+        elif method.family == "repeated":
+            readings, members, levels, field = _subjects(test, groups, chosen, summary_values)
+            if test.comparisons == "per_time" and len(chosen) < 2:
+                raise PreparationError(
+                    "stats-follow-up", "These comparisons do not follow this test; choose another."
+                )
+            inputs = inputs_of(
+                [], None, samples=tuple(readings), labels=tuple(members), times=tuple(levels)
+            )
+            group_counts = [{"group": label, "n": members.count(label)} for label in chosen]
+            design = {"between": ["group"], "within": field}
+        else:
+            samples = []
+            for label in chosen:
+                values = summary_values(groups[label], test.unit)
+                _enough(test.method, label, len(values))
+                samples.append(values)
+            if method.family == "groups":
+                inputs = inputs_of([], None, samples=tuple(samples), labels=tuple(chosen))
+            else:
+                inputs = inputs_of(samples[0], samples[1] if len(samples) == 2 else None)
+            group_counts = [
+                {"group": label, "n": len(values)}
+                for label, values in zip(chosen, samples, strict=True)
+            ]
         unit = test.unit
         if unit == "observation":
             units = {item["experimentalUnit"] for item in items}
@@ -181,9 +305,11 @@ def run_test(
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         ) from exc
-    checked = [numbers["statistic"]["value"], numbers["p"]]
+    checked = [] if numbers["statistic"] is None else [numbers["statistic"]["value"], numbers["p"]]
     if numbers["estimate"] is not None:
         checked.append(numbers["estimate"]["value"])
+    for effect in numbers.get("effects") or []:
+        checked += [effect["statistic"]["value"], effect["p"]]
     if not all(math.isfinite(value) for value in checked):
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
@@ -195,6 +321,7 @@ def run_test(
         "parameters": test.model_dump(),
         "seed": seed,
         "analysisUnit": unit,
+        "design": design,
         "groups": group_counts,
         "inputObservationIds": sorted(included),
         "excluded": [

@@ -1,8 +1,15 @@
-"""Adjusting several p-values for multiplicity, as R's `p.adjust` does (Šidák written out)."""
+"""Adjusting several p-values for multiplicity, as R's `p.adjust` does (Šidák written out), and the
+t comparisons that are adjusted together after two factors or repeated measures."""
 
 from __future__ import annotations
 
-from .base import Adjustment
+import math
+from collections.abc import Sequence
+from typing import Any
+
+from scipy import stats
+
+from .base import Adjustment, Inputs, Level
 
 
 def adjust(p: list[float], method: Adjustment) -> list[float]:
@@ -26,3 +33,44 @@ def adjust(p: list[float], method: Adjustment) -> list[float]:
         running = min(running, m / (rank + 1) * p[i])
         adjusted[i] = running
     return adjusted
+
+
+def t_comparisons(
+    pairs: Sequence[tuple[Level, Level, Level, float, float]], df: float, inputs: Inputs
+) -> dict[str, Any]:
+    """Two-sided t comparisons `(at, first, second, difference, standard error)` on `df`.
+
+    The p-values are adjusted together. Holm and BH adjust p-values only, so the intervals then
+    take Bonferroni's level, as emmeans gives them; Šidák's intervals take Šidák's.
+    """
+    m = len(pairs)
+    alpha = 1 - inputs.confidence
+    each = 1 - inputs.confidence ** (1 / m) if inputs.adjustment == "sidak" else alpha / m
+    critical = float(stats.t.isf(each / 2, df))
+    rows, raw = [], []
+    for at, first, second, difference, error in pairs:
+        statistic = difference / error
+        if not math.isfinite(statistic):
+            raise ZeroDivisionError("A comparison has no spread.")
+        p = 2 * float(stats.t.sf(abs(statistic), df))
+        raw.append(p)
+        rows.append(
+            {
+                "at": at,
+                "groups": [first, second],
+                "estimate": difference,
+                "lower": difference - critical * error,
+                "upper": difference + critical * error,
+                "statistic": statistic,
+                "df": float(df),
+                "pUnadjusted": p,
+            }
+        )
+    for row, p in zip(rows, adjust(raw, inputs.adjustment), strict=True):
+        row["p"] = p
+    return {
+        "method": inputs.comparisons,
+        "adjustment": inputs.adjustment,
+        "intervalAdjustment": "sidak" if inputs.adjustment == "sidak" else "bonferroni",
+        "rows": rows,
+    }

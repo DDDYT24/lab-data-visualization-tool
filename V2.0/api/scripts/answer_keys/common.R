@@ -28,6 +28,12 @@ htest <- function(case, data, method, groups, test, alternative = "two.sided", m
   )
 }
 
+# The two levels of an emmeans contrast "a - b"; emmeans brackets a level that holds a space.
+contrast_parts <- function(label) {
+  parts <- strsplit(as.character(label), " - ", fixed = TRUE)[[1]]
+  as.list(sub("^[(](.*)[)]$", "\\1", parts))
+}
+
 json <- function(x) {
   if (is.null(x)) return("null")
   if (is.list(x)) {
