@@ -242,15 +242,20 @@ def read_template(store: ResearchStore, project_id: str, template_id: str) -> Wo
 def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
     value = copy.deepcopy(plan.model_dump())
     for role, field in value["mapping"].items():
-        if role != "defaultUnit" and field:
+        # Units are values, not columns.
+        if role not in {"defaultUnit", "xUnit"} and field:
             value["mapping"][role] = mapping.get(field, field)
     for step in value["steps"]:
-        for key in ("field", "valueField", "unitField", "limitField", "nameField"):
+        for key in ("field", "valueField", "unitField", "limitField", "nameField", "rowField"):
             if step.get(key):
                 step[key] = mapping.get(step[key], step[key])
         for key in ("fields", "indexFields"):
             if key in step:
                 step[key] = [mapping.get(field, field) for field in step[key]]
+        # A table's group is named by its first column, so it follows that column's new name.
+        for block in step.get("blocks", []):
+            block["label"] = mapping.get(block["columns"][0], block["label"])
+            block["columns"] = [mapping.get(field, field) for field in block["columns"]]
     return PreparationPlan.model_validate(value)
 
 

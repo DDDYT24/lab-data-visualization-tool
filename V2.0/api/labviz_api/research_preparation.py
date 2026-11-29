@@ -443,6 +443,20 @@ def read_table(
     remaining = [field for field in columns if field not in fields]
     if set(TABLE_FIELDS) & set(remaining):
         fail("reshape-collision", "A column is named like a field the table writes.")
+    # Data a template is applied to can have more columns than the table it was made from;
+    # they would hold values that are never read.
+    unread = [
+        field
+        for field in remaining
+        if field != step.row_field and not field.startswith("__labviz_")
+    ]
+    if unread:
+        fail(
+            "table-unread-column",
+            f"{unread[0]} is not a column of the table; the data holds only the table's columns.",
+            column=unread[0],
+        )
+    levels: set[str | float] = set()
     expanded = []
     # Units are numbered by their row among the table's rows, continuing across stacked files.
     # Refusals name the row as lineage and the grid do: the line of the source, the header 1.
@@ -468,6 +482,18 @@ def read_table(
                 f"Row {line}: name its factor B level.",
                 row=line,
             )
+        # A unit followed across the rows is measured once at each level.
+        if filled and step.replicates == "repeated_units":
+            level_text = cells[step.row_field or ""].strip()
+            level = x if step.table_type == "xy" else level_text
+            if level in levels:
+                fail(
+                    "table-repeated-level",
+                    f"Row {line}: {level_text} is already a row; a unit is measured once at it.",
+                    row=line,
+                    level=level_text,
+                )
+            levels.add(level)
         for block in step.blocks:
             for replicate, field in enumerate(block.columns, 1):
                 value = cells[field].strip()

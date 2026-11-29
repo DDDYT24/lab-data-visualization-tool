@@ -21,7 +21,7 @@ from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepar
 from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
-from .research_tables import PASTED_NAME, TableRequest, read_pasted, saved_table
+from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
 
 
 class ApplyResearch(ResearchModel):
@@ -271,14 +271,14 @@ def register_research_routes(
                     "research-conflict", "The revision changed. Reload research."
                 )
             version = active_store.revision(connection, project_id, revision)
+            plan = json.loads(version["plan_json"])
             # Only a pasted table is read whole; a large file is never loaded here.
             names = [
                 item["name"] for item in version_sources(connection, version["dataset_version_id"])
             ]
-            if names != [PASTED_NAME]:
+            if names != [PASTED_NAME] or not from_table(plan):
                 return {"table": None}
             raw = active_store.raw(connection, project_id, revision)
-            plan = json.loads(active_store.prepared(connection, project_id, revision))["plan"]
         return {"table": saved_table(raw, plan)}
 
     @app.post("/api/v1/projects/{project_id}/research/apply")

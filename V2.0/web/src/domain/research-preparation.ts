@@ -25,7 +25,7 @@ const summary = z.object({
 const observation = z.object({
   id: z.string(), sampleLabel: z.string().nullable(), experimentalUnit: z.string().nullable(),
   group: z.string().nullable(), time: z.string().nullable(), batch: z.string().nullable(),
-  // Revisions prepared before V2.5 have neither.
+  // A revision has them only when it maps factor B or x.
   factorB: z.string().nullable().optional(), xValue: z.number().nullable().optional(),
   technicalRepeat: z.number().nullable(), unit: z.string(), state: z.string(),
   value: z.number().nullable(), limit: z.number().nullable(), reportedText: z.string(), reportedUnit: z.string(),
@@ -76,8 +76,7 @@ export const PASTED_TABLE = "pasted-table.tsv";
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
   table: z.object({
-    name: z.string(), headers: z.array(z.string()), rows: z.array(z.array(z.string())), text: z.string(),
-    plan: preparationPlanSchema,
+    name: z.string(), text: z.string(), plan: preparationPlanSchema,
   }).nullable(),
   refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable(),
 });

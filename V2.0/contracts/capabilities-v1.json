@@ -213,6 +213,7 @@
     "table-duplicate-block": [
       "block"
     ],
+    "table-header-length": [],
     "table-invalid-number": [
       "row",
       "column"
@@ -220,8 +221,15 @@
     "table-invalid-x": [
       "row"
     ],
+    "table-repeated-level": [
+      "row",
+      "level"
+    ],
     "table-row-label": [
       "row"
+    ],
+    "table-unread-column": [
+      "column"
     ],
     "template-blocked": [],
     "template-field": [

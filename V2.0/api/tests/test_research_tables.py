@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -14,22 +16,29 @@ from test_research_chart_api import applied
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_reuse import map_plan
 from labviz_api.research_tables import PASTED_NAME, TableRequest, read_pasted
 
-# As a spreadsheet copies them: tabs, CRLF, merged block headers copied as blanks.
+# As a spreadsheet copies them: tabs, CRLF, merged block headers copied as blanks. The grid
+# splits a paste into cells, as these tests do.
 COLUMN = "Control\tTreated\r\n1.2\t2.3\r\n1.4\t2.1\r\n\t2.6\r\n"
 GROUPED = "Time\tWT\t\t\tKO\tKO\tKO\r\n0 h\t1\t2\t3\t4\t5\t6\r\n24 h\t7\t8\t9\t10\t11\t\r\n"
 XY = "Dose\tVehicle\tVehicle\tDrug\r\n0\t1\t1.5\t2\r\n2.5\t3\t\t4\r\n10\t5\t6\t7\r\n\t\t\t\r\n"
 
 
+def cells(text: str) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(text, newline=""), delimiter="\t"))
+
+
 def read(table_type: str, text: str, **extra: Any) -> dict[str, Any]:
-    return read_pasted(TableRequest.model_validate({"tableType": table_type, "text": text} | extra))
+    request = {"tableType": table_type, "cells": cells(text)} | extra
+    return read_pasted(TableRequest.model_validate(request))
 
 
 def table(table_type: str, text: str, **extra: Any) -> dict[str, Any]:
     result = read(table_type, text, **extra)
-    assert result["refusal"] is None and result["cells"][0] == result["table"]["headers"]
-    return dict(result["table"])
+    assert result["refusal"] is None
+    return dict(result["table"]) | {"cells": result["cells"]}
 
 
 def prepared(read: dict[str, Any], name: str = PASTED_NAME, batch: str | None = None) -> Any:
@@ -39,7 +48,7 @@ def prepared(read: dict[str, Any], name: str = PASTED_NAME, batch: str | None = 
 
 def test_blank_or_repeated_headers_continue_the_block_to_their_left() -> None:
     read = table("grouped", GROUPED)
-    assert read["headers"] == ["Time", "WT", "WT (2)", "WT (3)", "KO", "KO (2)", "KO (3)"]
+    assert read["cells"][0] == ["Time", "WT", "WT (2)", "WT (3)", "KO", "KO (2)", "KO (3)"]
     step = read["plan"]["steps"][0]
     assert [(block["label"], len(block["columns"])) for block in step["blocks"]] == [
         ("WT", 3),
@@ -47,12 +56,14 @@ def test_blank_or_repeated_headers_continue_the_block_to_their_left() -> None:
     ]
     assert step["rowField"] == "Time" and read["plan"]["mapping"]["factorB"] == "Time"
     # The trailing blank row and the final line break are not part of the table.
-    assert table("xy", XY)["rows"] == [
+    assert table("xy", XY)["cells"][1:] == [
         ["0", "1", "1.5", "2"],
         ["2.5", "3", "", "4"],
         ["10", "5", "6", "7"],
     ]
-    assert table("xy", "\tA\n1\t2\n")["headers"][0] == "X"
+    assert table("xy", "\tA\n1\t2\n")["cells"][0][0] == "X"
+    # The browser names a blank row header in the user's language.
+    assert table("xy", "\tA\n1\t2\n", rowHeader="剂量")["cells"][0][0] == "剂量"
     typed = read_pasted(
         TableRequest.model_validate(
             {"tableType": "column", "cells": [["Control", "Treated", ""], ["1.2", "2.3", ""]]}
@@ -70,7 +81,7 @@ def test_blank_or_repeated_headers_continue_the_block_to_their_left() -> None:
         # The blank continues WT as "WT (2)", which the next header also names.
         ("WT\t\tWT (2)\n1\t2\t3\n", "invalid-columns", {}),
         ("WT\n", "empty-input", {}),
-        ('WT\n"1\n', "invalid-csv", {"file": PASTED_NAME}),
+        ("W" * 256 + "\n1\n", "table-header-length", {}),
     ],
 )
 def test_tables_the_importer_could_not_read_are_refused(
@@ -80,8 +91,7 @@ def test_tables_the_importer_could_not_read_are_refused(
     assert result["table"] is None
     assert (result["refusal"]["code"], result["refusal"]["params"]) == (code, params)
     # What was pasted stays, so it can be corrected in the grid.
-    if code in {"table-block-label", "table-duplicate-block", "invalid-columns"}:
-        assert result["cells"][0] == text.split("\n")[0].split("\t")
+    assert result["cells"][0] == text.split("\n")[0].split("\t")
 
 
 @pytest.mark.parametrize(
@@ -98,6 +108,33 @@ def test_cells_that_are_not_numbers_are_refused_by_their_row_as_lineage_counts_i
     with pytest.raises(PreparationError) as refused:
         prepared(table(table_type, text))
     assert (refused.value.code, refused.value.params) == (code, params)
+
+
+def test_a_unit_followed_across_rows_is_measured_once_at_each_level() -> None:
+    for table_type, text, level in (
+        ("grouped", "Time\tA\n0 h\t1\n0 h\t2\n", "0 h"),
+        ("xy", "Dose\tA\n1\t1\n1.0\t2\n", "1.0"),
+    ):
+        with pytest.raises(PreparationError) as refused:
+            prepared(table(table_type, text, replicates="repeated_units"))
+        assert (refused.value.code, refused.value.params) == (
+            "table-repeated-level",
+            {"row": 3, "level": level},
+        )
+    # Separate units may share a level.
+    prepared(table("grouped", "Time\tA\n0 h\t1\n0 h\t2\n"))
+
+
+def test_a_line_break_in_a_cell_keeps_the_rows_on_their_lines() -> None:
+    read = read_pasted(
+        TableRequest.model_validate(
+            {"tableType": "column", "cells": [["WT"], ["1"], ["2\r\nhigh"], ["3"]]}
+        )
+    )
+    assert read["cells"] == [["WT"], ["1"], ["2 high"], ["3"]]
+    with pytest.raises(PreparationError) as refused:
+        prepared(read["table"])
+    assert refused.value.params == {"row": 3, "column": "WT"}
 
 
 def test_each_value_is_one_observation_traced_to_its_cell() -> None:
@@ -153,13 +190,13 @@ def test_replicate_columns_are_units_technical_repeats_or_one_unit_per_column() 
 
     with pytest.raises(ValueError):
         TableRequest.model_validate(
-            {"tableType": "column", "text": COLUMN, "replicates": "repeated_units"}
+            {"tableType": "column", "cells": cells(COLUMN), "replicates": "repeated_units"}
         )
 
 
 def test_the_xy_table_keeps_a_numeric_x_for_every_observation() -> None:
     read = table("xy", XY)
-    grid = [read["headers"], *read["rows"]]
+    grid = read["cells"]
     for item in prepared(read)["observations"]:
         cell = item["lineage"][0]
         row = grid[cell["row"] - 1]
@@ -171,15 +208,49 @@ def test_a_paste_and_the_same_tsv_file_give_the_same_revision() -> None:
     read = table("column", COLUMN)
     pasted = prepared(read, batch="Plate 3")
     filed = prepared(read, name="plate.tsv")
-    for key in ("observations", "samples", "summary", "history", "plan", "columns"):
+    for key in ("samples", "summary", "history", "plan", "columns"):
         assert pasted[key] == filed[key]
+
+    def unbatched(result: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{**item, "batch": None} for item in result["observations"]]
+
+    assert unbatched(pasted) == unbatched(filed)
     assert [source["name"] for source in pasted["sources"]] == [PASTED_NAME]
     assert [source["name"] for source in filed["sources"]] == ["plate.tsv"]
     assert {source["sha256"] for source in pasted["sources"]} == {
         source["sha256"] for source in filed["sources"]
     }
-    assert {row["cells"]["__labviz_batch"] for row in pasted["rows"]} == {"Plate 3"}
-    assert {row["cells"]["__labviz_batch"] for row in filed["rows"]} == {"plate.tsv"}
+    # The batch label reaches every observation.
+    assert {item["batch"] for item in pasted["observations"]} == {"Plate 3"}
+    assert {item["batch"] for item in filed["observations"]} == {"plate.tsv"}
+
+
+def test_a_template_follows_the_table_to_renamed_columns() -> None:
+    read = table("xy", XY, xUnit="h")
+    plan = PreparationPlan.model_validate(read["plan"])
+    renamed = {"Dose": "Hour", "Vehicle": "Saline", "Vehicle (2)": "Saline (2)", "h": "hours"}
+    mapped = map_plan(plan, renamed)
+    step = mapped.model_dump()["steps"][0]
+    assert step["rowField"] == "Hour"
+    assert [(block["label"], block["columns"]) for block in step["blocks"]] == [
+        ("Saline", ["Saline", "Saline (2)"]),
+        ("Drug", ["Drug"]),
+    ]
+    # A unit is a value, not a column.
+    assert (mapped.mapping.x, mapped.mapping.x_unit) == ("Hour", "h")
+    text = "Hour\tSaline\tSaline (2)\tDrug\n0\t1\t1.5\t2\n"
+    raw = parse_sources("project", [("new.tsv", text.encode())])
+    assert {item["group"] for item in prepare(raw, mapped)["observations"]} == {"Saline", "Drug"}
+
+    # A column the table does not read is refused, not dropped.
+    extra = "Hour\tSaline\tSaline (2)\tSaline (3)\tDrug\n0\t1\t1.5\t1.7\t2\n"
+    raw = parse_sources("project", [("new.tsv", extra.encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, mapped)
+    assert (refused.value.code, refused.value.params) == (
+        "table-unread-column",
+        {"column": "Saline (3)"},
+    )
 
 
 @pytest.mark.parametrize(
@@ -192,12 +263,26 @@ def test_each_table_type_goes_from_paste_to_revision_to_chart(
         unlock(client)
         identifier = project(client)
         url = f"/api/v1/projects/{identifier}/research"
-        read = client.post(url + "/table", json={"tableType": table_type, "text": text})
+        read = client.post(url + "/table", json={"tableType": table_type, "cells": cells(text)})
         assert read.status_code == 200, read.text
+        grid = read.json()["cells"]
         body = read.json()["table"]
+        assert set(body) == {"name", "text", "plan"}
+        # A filter after the table step stays the user's, and the table stays editable.
+        plan = body["plan"] | {
+            "steps": [
+                *body["plan"]["steps"],
+                {
+                    "kind": "filter",
+                    "field": "group",
+                    "values": ["Treated", "WT", "Drug"],
+                    "keep": False,
+                },
+            ]
+        }
         preview = client.post(
             url + "/preview",
-            data={"plan": json.dumps(body["plan"]), "batchLabel": "Pasted table"},
+            data={"plan": json.dumps(plan), "batchLabel": "Pasted table"},
             files={"files": (body["name"], body["text"].encode(), "text/tab-separated-values")},
         )
         assert preview.status_code == 200, preview.text
@@ -211,12 +296,14 @@ def test_each_table_type_goes_from_paste_to_revision_to_chart(
             json={"revisionId": view["revisionId"], "spec": {"kind": "grouped_strip"}},
         )
         assert chart.status_code == 200, chart.text
-        grid = [body["headers"], *body["rows"]]
         rows = chart.json()["rows"]
+        kept = [
+            column
+            for column in (grid[0] if table_type == "column" else grid[0][1:])
+            if not column.startswith(("Treated", "WT", "Drug"))
+        ]
         assert len(rows) == sum(
-            bool(cell.strip())
-            for row in body["rows"]
-            for cell in (row if table_type == "column" else row[1:])
+            bool(row[grid[0].index(column)].strip()) for row in grid[1:] for column in kept
         )
         for row in rows:
             cell = row["lineage"][0]
@@ -240,7 +327,7 @@ def test_each_table_type_goes_from_paste_to_revision_to_chart(
             url + "/table",
             json={
                 "tableType": table_type,
-                "text": "\tA\n1\t2\n" if table_type == "column" else "T\t\n1\t2\n",
+                "cells": [["", "A"] if table_type == "column" else ["T", ""], ["1", "2"]],
             },
         )
         assert refused.status_code == 200

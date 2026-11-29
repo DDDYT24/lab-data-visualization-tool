@@ -19,11 +19,11 @@ export const researchApi = {
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
-  /** Canonical headers and the plan for a pasted (text) or typed (cells) table. */
-  table(id: string, options: TableOptions, source: { text: string } | { cells: string[][] }) {
+  /** Canonical headers and the plan for the cells of the table grid. */
+  table(id: string, options: TableOptions & { rowHeader: string }, cells: string[][]) {
     return request(path(id) + "/table", researchTableSchema, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...options, ...source }),
+      body: JSON.stringify({ ...options, cells }),
     });
   },
   savedTable(id: string, revision: string) {

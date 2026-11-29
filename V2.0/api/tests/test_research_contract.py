@@ -65,6 +65,18 @@ def test_synthetic_answer_keys_and_source_cell_lineage() -> None:
     assert all(item.state != "observed" for item in parsed.observations[67:])
 
 
+def test_factor_b_and_x_read_back_where_a_revision_maps_them() -> None:
+    data = read("research.valid.json")
+    data["samples"][0]["factorB"] = "24 h"
+    data["observations"][0]["xValue"] = 2.5
+    parsed = ResearchContractV1.model_validate(data)
+    assert (parsed.samples[0].factor_b, parsed.observations[0].x_value) == ("24 h", 2.5)
+    assert parsed.model_dump(mode="json", by_alias=True, exclude_unset=True) == data
+    data["observations"][0]["xValue"] = "2.5"
+    with pytest.raises(ValidationError):
+        ResearchContractV1.model_validate(data)
+
+
 @pytest.mark.parametrize("fixture", read("research.invalid.json"), ids=lambda item: item["case"])
 def test_shared_invalid_contracts(fixture: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):

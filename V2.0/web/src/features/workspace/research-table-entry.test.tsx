@@ -2,22 +2,22 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
-import { ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
+import { clipboardCells, pasteInto, ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
-const onPaste = vi.fn();
 
 const draft = (cells: string[][], extra: Partial<TableDraft> = {}): TableDraft => ({
   tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
   batchLabel: "Pasted table", cells, ...extra,
 });
+const template = [["Group A", "Group B"], ...Array.from({ length: 5 }, () => ["", ""])];
 
 async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   value = next;
@@ -26,33 +26,82 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} onChange={(changed) => { value = changed; }} onPaste={onPaste} />
+      <ResearchTableEntry value={value} onChange={(changed) => { value = changed; }} />
     </NextIntlClientProvider>,
   ));
 }
 const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name)!;
+const status = () => container.querySelector('[data-testid="research-table-status"]');
+
+/** Paste on a cell of the grid, as the grid marks it: its row's `data-id`, its own `data-field`. */
+async function paste(text: string, at?: { row: number; field: string }) {
+  const grid = container.querySelector('[data-testid="research-table-grid"]')!;
+  let target: Element = grid.querySelector('[role="grid"]')!;
+  if (at) {
+    const row = document.createElement("div"); row.setAttribute("data-id", String(at.row));
+    const cell = document.createElement("div"); cell.setAttribute("data-field", at.field);
+    row.append(cell); grid.append(row); target = cell;
+  }
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+  event.clipboardData = { getData: (kind: string) => kind === "text/plain" ? text : "" };
+  await act(async () => { target.dispatchEvent(event); });
+  return event;
+}
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
-  root = undefined; container?.remove(); onPaste.mockReset();
+  root = undefined; container?.remove();
 });
 
-it("hands a paste outside a cell editor to the API reader as text", async () => {
-  await render(draft([["Group A", "Group B"], ["", ""]]));
-  const grid = container.querySelector('[data-testid="research-table-grid"]')!;
-  const paste = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
-  paste.clipboardData = { getData: (kind: string) => kind === "text/plain" ? "WT\tKO\r\n1\t2\r\n" : "" };
-  await act(async () => { grid.querySelector('[role="grid"]')!.dispatchEvent(paste); });
-  expect(onPaste).toHaveBeenCalledWith("WT\tKO\r\n1\t2\r\n");
-  expect(paste.defaultPrevented).toBe(true);
+it("reads a spreadsheet range from the clipboard, quoted cells included", () => {
+  expect(clipboardCells("WT\tKO\r\n1\t\r\n")).toEqual([["WT", "KO"], ["1", ""]]);
+  expect(clipboardCells('"a\tb"\t"two\nlines"\t"say ""hi"""\n3\t4\t5')).toEqual([["a\tb", "two\nlines", 'say "hi"'], ["3", "4", "5"]]);
+  expect(clipboardCells("7")).toEqual([["7"]]);
+  expect(pasteInto([["WT"], ["1"]], [["5"], ["6"]], 1, 1)).toEqual([["WT", ""], ["1", "5"], ["", "6"]]);
+});
+
+it("writes a paste from the focused cell, and a block can be undone", async () => {
+  const before = [["WT", "KO"], ["1", ""], ["", ""]];
+  await render(draft(before));
+  const event = await paste("5\r\n6\r\n", { row: 1, field: "c1" });
+  expect(event.defaultPrevented).toBe(true);
+  expect(value.cells).toEqual([["WT", "KO"], ["1", "5"], ["", "6"]]);
+
+  await render(value);
+  expect(status()!.textContent).toContain("2 cells pasted");
+  await act(async () => button("Undo").click());
+  expect(value.cells).toBe(before);
+
+  // One value goes into its cell like a typed one.
+  await render(draft(before));
+  await paste("7", { row: 2, field: "c0" });
+  expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
+  await render(value);
+  expect(status()).toBeNull();
 
   // Text pasted into a cell being edited stays in that cell.
-  const input = document.createElement("input"); grid.append(input);
+  const input = document.createElement("input");
+  container.querySelector('[data-testid="research-table-grid"]')!.append(input);
   const inside = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
   inside.clipboardData = { getData: () => "3" };
   await act(async () => { input.dispatchEvent(inside); });
-  expect(onPaste).toHaveBeenCalledTimes(1);
   expect(inside.defaultPrevented).toBe(false);
+  expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
+});
+
+it("replaces an untouched template with a paste, and clearing can be undone", async () => {
+  await render(draft(template));
+  await paste("Time\tWT\r\n0 h\t1\r\n");
+  expect(value.cells).toEqual([["Time", "WT"], ["0 h", "1"]]);
+
+  const typed = [["WT"], ["1"]];
+  await render(draft(typed));
+  await act(async () => button("Clear table").click());
+  expect(value.cells).toEqual(template);
+  await render(value);
+  expect(status()!.textContent).toContain("Table cleared");
+  await act(async () => button("Undo").click());
+  expect(value.cells).toBe(typed);
 });
 
 it("lets an untouched grid follow the table type and keeps typed values", async () => {
