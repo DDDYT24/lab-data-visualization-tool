@@ -3,7 +3,7 @@
 import { Alert, Box, Button, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { tableReplicates, tableTypes, type TableOptions, type TableType } from "@/domain/research-preparation";
@@ -71,11 +71,15 @@ export function pasteInto(cells: string[][], block: string[][], row: number, col
 
 type Status = { kind: "pasted" | "cleared"; before: string[][]; after: string[][]; count: number } | { kind: "row-limit"; after: string[][] };
 
+/** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
+const pasteShortcut = (event: KeyboardEvent) =>
+  (event.ctrlKey || event.metaKey) && String.fromCharCode(event.keyCode) === "V" && !event.shiftKey && !event.altKey;
+
 /**
  * Typing goes to the grid's own cell editor. The grid has no clipboard paste (a commercial
  * feature of MUI X Data Grid), so a paste is written here from the focused cell, as a
- * spreadsheet does; an untouched template's placeholders go first. The API reads the cells at
- * preview.
+ * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
+ * cells at preview.
  */
 export function ResearchTableEntry({ value, onChange, disabled = false }: {
   value: TableDraft; onChange: (next: TableDraft) => void; disabled?: boolean;
@@ -107,8 +111,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     const field = target.closest("[data-field]")?.getAttribute("data-field") ?? "";
     const row = rowId ? Number(rowId) : 0;
     const column = field.startsWith("c") ? Number(field.slice(1)) : 0;
+    // A range pasted on the placeholders is the user's table, header row included.
     const untouched = JSON.stringify(cells) === JSON.stringify(templateTable(value.tableType, t));
-    const next = pasteInto(untouched ? [] : cells, block, row, column);
+    const next = untouched ? pasteInto([], block, 0, 0) : pasteInto(cells, block, row, column);
     if (next.length > MAX_ROWS + 1) { setStatus({ kind: "row-limit", after: cells }); return; }
     const count = block.flat().length;
     // One value is written like a typed one.
@@ -165,6 +170,8 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           onPaginationModelChange={setPage}
           pageSizeOptions={[PAGE]}
           getRowClassName={(params) => params.id === 0 ? "labviz-table-header" : ""}
+          // Left to the grid, Ctrl+V opens the cell's editor and the whole range lands in that cell.
+          onCellKeyDown={(params, event) => { if (params.cellMode === "view" && pasteShortcut(event)) event.defaultMuiPrevented = true; }}
           processRowUpdate={(row: GridValidRowModel) => {
             const next = cells.map((line, index) => index === row.id
               ? Array.from({ length: width }, (_, column) => String(row[`c${column}`] ?? ""))

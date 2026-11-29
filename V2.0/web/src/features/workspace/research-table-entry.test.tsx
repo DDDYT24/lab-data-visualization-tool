@@ -93,6 +93,10 @@ it("replaces an untouched template with a paste, and clearing can be undone", as
   await render(draft(template));
   await paste("Time\tWT\r\n0 h\t1\r\n");
   expect(value.cells).toEqual([["Time", "WT"], ["0 h", "1"]]);
+  // Pasted on a placeholder cell below the header, the range is still the whole table.
+  await render(draft(template));
+  await paste("WT\tKO\r\n1\t2\r\n", { row: 2, field: "c1" });
+  expect(value.cells).toEqual([["WT", "KO"], ["1", "2"]]);
 
   const typed = [["WT"], ["1"]];
   await render(draft(typed));

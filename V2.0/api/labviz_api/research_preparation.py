@@ -453,7 +453,7 @@ def read_table(
     if unread:
         fail(
             "table-unread-column",
-            f"{unread[0]} is not a column of the table; the data holds only the table's columns.",
+            f"The table does not read {unread[0]}; the data can hold only the table's columns.",
             column=unread[0],
         )
     levels: set[str | float] = set()

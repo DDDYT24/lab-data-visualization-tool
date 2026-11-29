@@ -53,7 +53,8 @@ const states: Record<string, [string, string]> = {
   out_of_range: ["Out of range", "超量程"], saturated: ["Saturated", "饱和"],
 };
 const splitLines = (value: string) => value.split("\n").map((part) => part.trim()).filter(Boolean);
-const cellsKey = (cells: string[][]) => JSON.stringify(cells);
+// The type matters too: in a grouped or XY table the first column holds no observations.
+const cellsKey = (tableType: string, cells: string[][]) => JSON.stringify([tableType, cells]);
 const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_unit" };
 
 /** The table a revision was pasted or typed from; null for one made from files. */
@@ -154,7 +155,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       }
       // A revision made from a table opens that table again, to be edited and applied.
       const saved = await savedTableOf(projectId, result);
-      if (active && saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.cells)); }
+      if (active && saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
     }).catch((cause: unknown) => {
       if (active) setError(cause);
     }).finally(() => { if (active) setBusy(false); });
@@ -183,7 +184,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setTable(next); setPreview(null); setDirty(true);
   }
   function chooseEntry(next: "files" | "table") {
-    setEntry(next); setPreview(null); setTableProblem(null);
+    setEntry(next); setPreview(null); setTableProblem(null); setExclusionsDropped(0);
     // Each entry keeps its own plan and files: a table's plan reads the table's columns. A table
     // declares its units, so it is analysed by unit unless the user chooses otherwise (P13).
     const restored = parked ?? { plan: next === "table" ? tablePlan : emptyPlan, files: [] };
@@ -191,8 +192,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setFiles(restored.files); edit(restored.plan);
   }
   function previewPreparation() {
+    setExclusionsDropped(0);
     void run(async () => {
-      let nextPlan = plan, nextFiles = files, batchLabel: string | undefined;
+      let nextPlan = plan, nextFiles = files, nextKey = tableKey, batchLabel: string | undefined;
       if (entry === "table") {
         // A blank row header is named in the user's language.
         const rowHeader = tt(table.tableType === "xy" ? "templateX" : "templateFactorB");
@@ -202,25 +204,28 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
         if (!read.table) return;
         const readPlan = read.table.plan as PreparationPlan;
-        const key = cellsKey(read.cells);
-        // Exclusions name the cells of the table they were made on; a changed table has new ones.
-        const exclusions = key === tableKey ? plan.exclusions : [];
-        setExclusionsDropped(plan.exclusions.length - exclusions.length);
+        nextKey = cellsKey(table.tableType, read.cells);
         nextPlan = {
           ...readPlan,
-          // The user's own steps and pairing follow the table's step.
+          // The user's own steps follow the table's step. Pairing needs pair and time columns,
+          // which a table has not, so it stays off.
           steps: [...readPlan.steps, ...plan.steps.filter((step) => step.kind !== "table_to_long")],
-          exclusions, analysisUnit: plan.analysisUnit, validatePairs: plan.validatePairs, pairTimes: plan.pairTimes,
+          // Exclusions name the cells of the table they were made on; a changed table has new ones.
+          exclusions: nextKey === tableKey ? plan.exclusions : [], analysisUnit: plan.analysisUnit,
         };
         nextFiles = [new File([read.table.text], read.table.name, { type: "text/tab-separated-values" })];
         batchLabel = table.batchLabel.trim() || tt("defaultBatch");
-        setPlan(nextPlan); setFiles(nextFiles); setTableKey(key);
       }
       const controller = new AbortController(); previewAbort.current = controller;
       setPreviewRunning(true); setCancelled(false);
       try {
         const result = await researchApi.preview(projectId, nextPlan, nextFiles, view?.revisionId ?? null, controller.signal, batchLabel);
-        if (!controller.signal.aborted) { setPreview(result); selectTask("quality"); setDirty(false); }
+        if (!controller.signal.aborted) {
+          // Only a preview made replaces the draft, so a refused one keeps its exclusions.
+          setPlan(nextPlan); setFiles(nextFiles); setTableKey(nextKey);
+          setExclusionsDropped(plan.exclusions.length - nextPlan.exclusions.length);
+          setPreview(result); selectTask("quality"); setDirty(false);
+        }
       } catch (cause) { if (!controller.signal.aborted) throw cause; }
       finally { previewAbort.current = null; setPreviewRunning(false); }
     }, "computing");
@@ -248,7 +253,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       setColumns(next.data.columns);
     }
     const saved = await savedTableOf(projectId, next);
-    setTable(saved ?? newTableDraft(tt)); setTableKey(saved ? cellsKey(saved.cells) : "");
+    setTable(saved ?? newTableDraft(tt)); setTableKey(saved ? cellsKey(saved.tableType, saved.cells) : "");
     if (saved) setEntry("table");
     else if (next.data) setEntry("files");
   }
@@ -454,12 +459,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                     .map((unit) => <MenuItem key={unit} value={unit}>{unit}</MenuItem>)}
                 </TextField>}
                 <Button variant="outlined" onClick={addStep}>{text("Add preparation step", "添加准备步骤")}</Button>
-                <TextField select label={text("Pair validation", "配对校验")} value={plan.validatePairs ? "yes" : "no"}
+                {/* Pairing reads mapped pair and time columns, which a table has not. */}
+                {entry === "files" && <TextField select label={text("Pair validation", "配对校验")} value={plan.validatePairs ? "yes" : "no"}
                   onChange={(e) => edit({ ...plan, validatePairs: e.target.value === "yes" })}>
                   <MenuItem value="no">{text("No paired calculation", "不进行配对计算")}</MenuItem>
                   <MenuItem value="yes">{text("Explicit sample + pair + time keys", "使用显式样本、配对键和时间点")}</MenuItem>
-                </TextField>
-                {plan.validatePairs && [0, 1].map((index) => <TextField key={index}
+                </TextField>}
+                {entry === "files" && plan.validatePairs && [0, 1].map((index) => <TextField key={index}
                   label={index === 0 ? text("First time label", "起始时间标签") : text("Second time label (second minus first)", "结束时间标签（结束减起始）")}
                   value={plan.pairTimes[index] ?? ""} onChange={(e) => {
                     const times = [...plan.pairTimes]; times[index] = e.target.value;

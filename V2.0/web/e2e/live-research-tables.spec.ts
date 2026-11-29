@@ -19,12 +19,14 @@ async function researchWorkspace(page: Page) {
 const cell = (grid: Locator, row: number, column: number) =>
   grid.locator(`[role="row"][data-id="${row}"] [data-field="c${column}"]`);
 
-/** A spreadsheet range pasted on the grid's first cell. */
-const paste = (grid: Locator, text: string) => cell(grid, 0, 0).evaluate((target, pasted) => {
-  const data = new DataTransfer();
-  data.setData("text/plain", pasted);
-  target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-}, text);
+/** A spreadsheet range on the clipboard, pasted with Ctrl+V on a cell (the first by default). */
+async function paste(grid: Locator, text: string, row = 0, column = 0) {
+  const page = grid.page();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await cell(grid, row, column).click();
+  await page.keyboard.press("ControlOrMeta+V");
+}
 
 /** The grid cell with keyboard focus: its row (-1 for the letters) and column (-1 for row numbers). */
 const focused = (page: Page) => page.evaluate(() => {

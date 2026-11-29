@@ -241,6 +241,11 @@ def read_template(store: ResearchStore, project_id: str, template_id: str) -> Wo
 
 def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
     value = copy.deepcopy(plan.model_dump())
+    # A table's groups are named by their first columns, so they follow those columns' new names.
+    groups: dict[str, str] = {}
+    for step in value["steps"]:
+        for block in step.get("blocks", []):
+            groups[block["label"]] = mapping.get(block["columns"][0], block["label"])
     for role, field in value["mapping"].items():
         # Units are values, not columns.
         if role not in {"defaultUnit", "xUnit"} and field:
@@ -252,10 +257,12 @@ def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
         for key in ("fields", "indexFields"):
             if key in step:
                 step[key] = [mapping.get(field, field) for field in step[key]]
-        # A table's group is named by its first column, so it follows that column's new name.
         for block in step.get("blocks", []):
-            block["label"] = mapping.get(block["columns"][0], block["label"])
+            block["label"] = groups[block["label"]]
             block["columns"] = [mapping.get(field, field) for field in block["columns"]]
+        # A filter on the groups a table writes keeps the same groups under their new names.
+        if groups and step["kind"] == "filter" and step["field"] == "group":
+            step["values"] = [groups.get(group, group) for group in step["values"]]
     return PreparationPlan.model_validate(value)
 
 

@@ -227,10 +227,13 @@ def test_a_paste_and_the_same_tsv_file_give_the_same_revision() -> None:
 
 def test_a_template_follows_the_table_to_renamed_columns() -> None:
     read = table("xy", XY, xUnit="h")
-    plan = PreparationPlan.model_validate(read["plan"])
+    keep = {"kind": "filter", "field": "group", "values": ["Vehicle", "Drug"], "keep": True}
+    plan = PreparationPlan.model_validate(read["plan"] | {"steps": [*read["plan"]["steps"], keep]})
     renamed = {"Dose": "Hour", "Vehicle": "Saline", "Vehicle (2)": "Saline (2)", "h": "hours"}
     mapped = map_plan(plan, renamed)
     step = mapped.model_dump()["steps"][0]
+    # A filter on the table's groups keeps them under their new names.
+    assert mapped.model_dump()["steps"][1]["values"] == ["Saline", "Drug"]
     assert step["rowField"] == "Hour"
     assert [(block["label"], block["columns"]) for block in step["blocks"]] == [
         ("Saline", ["Saline", "Saline (2)"]),
