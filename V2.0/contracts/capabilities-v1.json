@@ -100,6 +100,10 @@
     "chart-density-small": [],
     "chart-many-groups": [],
     "chart-mixed-measurements": [],
+    "chart-normalise-control": [
+      "batch"
+    ],
+    "chart-normalise-zero": [],
     "chart-not-found": [],
     "chart-numeric-range": [],
     "chart-pair-identity": [],

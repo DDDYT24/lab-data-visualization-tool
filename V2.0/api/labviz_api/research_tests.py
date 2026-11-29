@@ -5,9 +5,11 @@ declared technical repeats. Two groups compare the first named minus the second;
 compare the second time minus the first, as the paired chart draws them. Two factors are the
 chart's groups by factor B. Repeated measures follow each unit of a group over the levels of the
 repeated factor: factor B when the revision maps it, otherwise x. A unit is known within its group,
-as the summary knows it. The stored analysis has the shape of research-v1's `Analysis`: method and
-version, parameters, seed, unit, the design, the input and excluded observations, the counts, and
-the method's numbers.
+as the summary knows it. Association reads each unit's x against its value. Shapiro-Wilk and
+Brown-Forsythe are stored beside the tests they concern (`assumptions`), never used to choose.
+The stored analysis has the shape of research-v1's `Analysis`: method and version, parameters,
+seed, unit, the design, the input and excluded observations, the counts, and the method's
+numbers.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pydantic import Field
 
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS, Inputs, MethodKey
+from .engine.stats.methods.assumptions import checks
 from .engine.stats.methods.base import Adjustment, Comparisons, Level
 from .refusals import PreparationError
 from .research_contract import ResearchModel
@@ -158,6 +161,37 @@ def _cells(
     return samples, cells, levels
 
 
+def _pairs(
+    test: TestSpec, items: list[dict[str, Any]], summary_values: Any
+) -> tuple[list[float], list[float]]:
+    """Association: each unit's x (one per unit) and its value."""
+    if any(item.get("xValue") is None for item in items):
+        raise PreparationError(
+            "stats-needs-factor",
+            "This test needs a factor B or x level on every value, with at least two levels.",
+        )
+    if test.unit == "observation":
+        return [item["xValue"] for item in items], [float(item["value"]) for item in items]
+    key = "sampleId" if test.unit == "sample" else "experimentalUnit"
+    units: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for item in items:
+        if item[key] is None:
+            raise PreparationError(
+                "chart-unknown-summary-unit", "Declare all selected summary-unit identities."
+            )
+        units[item[key]].append(item)
+    x, y = [], []
+    for members in units.values():
+        if len({item["xValue"] for item in members}) != 1:
+            raise PreparationError(
+                "chart-ambiguous-repeat",
+                "Filter to one time/measurement or declare unique technical repeats.",
+            )
+        x.append(members[0]["xValue"])
+        y.extend(summary_values(members, test.unit))
+    return x, y
+
+
 def _subjects(
     test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
 ) -> tuple[list[list[float]], list[str | None], list[Level], str]:
@@ -225,6 +259,10 @@ def run_test(
     repeats: dict[str, int] | None = None
     # Which observation fields are the factors, for a design of more than one.
     design: dict[str, Any] | None = None
+    # The samples the assumption checks read, their names, and whether they are independent.
+    checked_samples: list[list[float]] = []
+    names: list[dict[str, Any]] = []
+    independent = True
     if method.family == "paired":
         labels = list(dict.fromkeys(pair["group"] for pair in result["pairs"]))
         (label,) = _chosen(test, labels, 1) if len(labels) != 1 or test.groups else labels
@@ -237,6 +275,8 @@ def run_test(
         ]
         group_counts: list[dict[str, Any]] = [{"group": label, "n": len(pairs)}]
         unit = "sample"
+        checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
+        independent = False
     else:
         labels = [group["label"] for group in result["groups"]]
         if method.family in {"groups", "two_factor", "repeated"}:
@@ -253,7 +293,8 @@ def run_test(
                 )
             chosen = labels
         else:
-            chosen = _chosen(test, labels, 1 if method.family == "one_sample" else 2)
+            one = method.family in {"one_sample", "association"}
+            chosen = _chosen(test, labels, 1 if one else 2)
         items = [item for label in chosen for item in groups[label]]
         if method.family == "two_factor":
             samples, cells, levels = _cells(test, groups, chosen, summary_values)
@@ -269,6 +310,8 @@ def run_test(
                 for (label, level), values in zip(cells, samples, strict=True)
             ]
             design = {"between": ["group", "factorB"], "within": None}
+            checked_samples = samples
+            names = [{"group": label, "level": level} for label, level in cells]
         elif method.family == "repeated":
             readings, members, levels, field = _subjects(test, groups, chosen, summary_values)
             if test.comparisons == "per_time" and len(chosen) < 2:
@@ -280,6 +323,11 @@ def run_test(
             )
             group_counts = [{"group": label, "n": members.count(label)} for label in chosen]
             design = {"between": ["group"], "within": field}
+        elif method.family == "association":
+            x, y = _pairs(test, items, summary_values)
+            _enough(test.method, chosen[0], len(x))
+            inputs = inputs_of(x, y)
+            group_counts = [{"group": chosen[0], "n": len(x)}]
         else:
             samples = []
             for label in chosen:
@@ -294,6 +342,7 @@ def run_test(
                 {"group": label, "n": len(values)}
                 for label, values in zip(chosen, samples, strict=True)
             ]
+            checked_samples, names = samples, [{"group": label} for label in chosen]
         unit = test.unit
         if unit == "observation":
             units = {item["experimentalUnit"] for item in items}
@@ -332,4 +381,5 @@ def run_test(
         **_counts(items),
         "repeats": repeats,
         "result": numbers,
+        "assumptions": checks(checked_samples, names, independent) if checked_samples else None,
     }

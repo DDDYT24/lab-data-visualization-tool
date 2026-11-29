@@ -732,6 +732,8 @@
     "chart-density-small": "A violin needs at least three observations in each group.",
     "chart-many-groups": "Filter to at most 100 groups before creating a chart.",
     "chart-mixed-measurements": "Filter to one declared measurement type.",
+    "chart-normalise-control": "Batch {batch} has no control value to normalise to.",
+    "chart-normalise-zero": "The control mean is zero, so values cannot be divided by it.",
     "chart-not-found": "This chart or row is not available in this project.",
     "chart-numeric-range": "Some values are outside the range that can be computed; rescale them.",
     "chart-pair-identity": "Pairing needs sample, pair and time fields.",

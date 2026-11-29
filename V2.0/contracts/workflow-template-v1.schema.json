@@ -593,6 +593,31 @@
       "title": "LongStep",
       "type": "object"
     },
+    "Normalisation": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "scale": {
+          "default": "fold",
+          "enum": [
+            "fold",
+            "percent"
+          ],
+          "title": "Scale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control"
+      ],
+      "title": "Normalisation",
+      "type": "object"
+    },
     "PreparationPlan": {
       "additionalProperties": false,
       "properties": {
@@ -1047,6 +1072,17 @@
             }
           ],
           "default": null
+        },
+        "normalise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Normalisation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "ScientificChartSpec",
@@ -1339,7 +1375,9 @@
             "welch_anova",
             "kruskal_wallis",
             "two_way_anova",
-            "repeated_anova"
+            "repeated_anova",
+            "pearson",
+            "spearman"
           ],
           "title": "Method",
           "type": "string"

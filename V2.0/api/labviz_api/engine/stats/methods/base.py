@@ -26,6 +26,7 @@ class Inputs:
     """The values a method reads.
 
     One sample (`x`), two groups (`x` minus `y`), paired readings (`x` the second, `y` the first),
+    two measurements of the same units (`x` against `y`),
     or several groups (`samples`, named by `labels`, in the chart's order). Two factors: one
     sample per cell, its group in `labels` and its factor-B level in `factor_b`. Repeated
     measures: one sample per unit, its readings at each of `times` in order, its group in
@@ -57,7 +58,9 @@ Outcome = dict[str, Any]
 @dataclass(frozen=True)
 class Method:
     key: str
-    family: Literal["one_sample", "two_groups", "paired", "groups", "two_factor", "repeated"]
+    family: Literal[
+        "one_sample", "two_groups", "paired", "groups", "two_factor", "repeated", "association"
+    ]
     label: Text
     #: Bumped whenever the numbers a method returns could change; stored with each result.
     version: str

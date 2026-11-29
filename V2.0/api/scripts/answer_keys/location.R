@@ -62,6 +62,15 @@ treated <- r19[r19$condition == "Treated", "ratio"]
 add("R19 one-sample t", "R19", "one_sample_t", list("Treated"), t.test(treated, mu = 1), mu = 1)
 add("R19 Wilcoxon one sample", "R19", "wilcoxon_one_sample", list("Treated"),
   wilcox.test(treated, mu = 1, conf.int = TRUE), mu = 1)
+# R19 normalised (M4d): each treated lane over the control of its blot, as in R19's figure, and
+# over the mean of every control when no batch is declared; then against 1.
+lane <- function(b, condition) r19$ratio[r19$blot == b & r19$condition == condition]
+fold <- unname(sapply(unique(r19$blot), function(b) lane(b, "Treated") / lane(b, "Control")))
+add("R19 normalised by blot, one-sample t", "synthetic", "one_sample_t", list("x"),
+  t.test(fold, mu = 1), mu = 1, inputs = list(x = fold))
+pooled <- treated / mean(r19$ratio[r19$condition == "Control"])
+add("R19 normalised to the control mean, one-sample t", "synthetic", "one_sample_t", list("x"),
+  t.test(pooled, mu = 1), mu = 1, inputs = list(x = pooled))
 
 # Synthetic cases for the paths the reference data do not reach.
 tx <- c(1, 2, 2, 3, 3, 3, 4, 5)

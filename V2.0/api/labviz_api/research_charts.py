@@ -13,6 +13,7 @@ from pydantic_core import to_json
 
 from .engine.layers import LAYERS, LayerKind
 from .engine.stats import SUMMARIES, SummaryChoice
+from .engine.stats.normalise import normalise
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
@@ -28,6 +29,12 @@ class CategoryStyle(ResearchModel):
     group: str | None
     color: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
     marker: Literal["o", "s", "^", "D", "v"] = "o"
+
+
+class Normalisation(ResearchModel):
+    #: The group every value is divided by (its batch's mean when batches are declared).
+    control: str = Field(min_length=1, max_length=160)
+    scale: Literal["fold", "percent"] = "fold"
 
 
 class ScientificChartSpec(ResearchModel):
@@ -47,6 +54,8 @@ class ScientificChartSpec(ResearchModel):
     category_styles: list[CategoryStyle] = Field(default_factory=list, max_length=100)
     #: A statistical test of the chart's units; charts without one keep their results and hashes.
     test: TestSpec | None = None
+    #: Values drawn and tested over a control's mean; charts without it keep their hashes.
+    normalise: Normalisation | None = None
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -96,11 +105,21 @@ def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
 
 
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+    normalisation = None
+    if spec.normalise is not None:
+        observations, normalisation = normalise(
+            prepared["observations"], spec.normalise.control, spec.normalise.scale
+        )
+        prepared = {**prepared, "observations": observations}
     result = build_strip(
         prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width)
     )
-    # A spec without a test dumps as it did before tests existed, so its hash stays.
-    result["spec"] = spec.model_dump(exclude={"test"} if spec.test is None else None)
+    # A spec without a test or a normalisation dumps as it did before they existed, so its hash
+    # stays.
+    unset = {name for name in ("test", "normalise") if getattr(spec, name) is None}
+    result["spec"] = spec.model_dump(exclude=unset or None)
+    if normalisation is not None:
+        result["normalisation"] = normalisation
     if len(result["groups"]) > MAX_GROUPS:
         reject(
             "chart-many-groups", "Filter to at most 100 groups before creating a readable chart."

@@ -29,6 +29,8 @@ RefusalCode = Literal[
     "chart-density-small",
     "chart-many-groups",
     "chart-mixed-measurements",
+    "chart-normalise-control",
+    "chart-normalise-zero",
     "chart-not-found",
     "chart-numeric-range",
     "chart-pair-identity",
@@ -148,6 +150,7 @@ RefusalCode = Literal[
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
 PARAMS: dict[RefusalCode, tuple[str, ...]] = {
+    "chart-normalise-control": ("batch",),
     "conflicting-sample": ("sample",),
     "figure-capture-failed": ("detail",),
     "figure-incompatible-axis": ("axis",),

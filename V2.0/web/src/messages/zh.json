@@ -732,6 +732,8 @@
     "chart-density-small": "小提琴图每组至少需要 3 个观测。",
     "chart-many-groups": "请先筛选到最多 100 个组，再创建图表。",
     "chart-mixed-measurements": "请筛选到单一的测量类型。",
+    "chart-normalise-control": "批次 {batch} 没有可用于归一化的对照值。",
+    "chart-normalise-zero": "对照均值为零，无法用它做除数。",
     "chart-not-found": "该项目中没有这个图表或数据行。",
     "chart-numeric-range": "部分数值超出可计算范围，请先换算。",
     "chart-pair-identity": "配对需要样本、配对键和时间字段。",

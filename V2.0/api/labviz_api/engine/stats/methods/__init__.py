@@ -1,14 +1,16 @@
 """Statistical methods: one entry per test, listed in the registry.
 
-A method takes the values of the units (one list per group or cell, the paired readings, or each
-unit's readings over the repeated factor) and returns its numbers. Which units and groups, and what
-is stored with the result, is the chart's business (`research_tests.py`); a method only computes.
+A method takes the values of the units (one list per group or cell, the paired readings, each
+unit's readings over the repeated factor, or the x and y of each unit) and returns its numbers.
+Which units and groups, and what is stored with the result, is the chart's business
+(`research_tests.py`); a method only computes.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from .association import ASSOCIATION
 from .base import Inputs, Method, Outcome
 from .factorial import FACTORIAL
 from .groups import GROUPS
@@ -16,7 +18,7 @@ from .location import LOCATION
 from .repeated import REPEATED
 
 METHODS: dict[str, Method] = {
-    entry.key: entry for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED)
+    entry.key: entry for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED, *ASSOCIATION)
 }
 
 # The literal type of the contracts is the registry's own keys.

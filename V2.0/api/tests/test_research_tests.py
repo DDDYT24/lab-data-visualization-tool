@@ -391,3 +391,137 @@ def test_repeated_measures_refuse_a_missing_reading_and_observations_as_n() -> N
             {"test": {"method": "repeated_anova", "unit": "observation"}}
         )
     assert "stats-repeated-unit" in str(invalid.value) or "not observations" in str(invalid.value)
+
+
+ASSOCIATION_KEYS = design_keys("association")
+R18 = {"value": "response", "x": "predictor", "sample": "sample", "experimentalUnit": "sample"}
+
+
+def test_association_reads_each_unit_s_x_against_its_value() -> None:
+    prepared = reference("R18_association", R18)
+    for method, case in (("pearson", "R18 Pearson"), ("spearman", "R18 Spearman")):
+        analysis = chart(prepared, test={"method": method})["analysis"]
+        key = ASSOCIATION_KEYS[case]
+        assert analysis["result"]["estimate"]["value"] == pytest.approx(key["estimate"], rel=1e-12)
+        assert analysis["result"]["p"] == pytest.approx(key["p"], rel=1e-10)
+        assert analysis["groups"] == [{"group": None, "n": 12}]
+        assert analysis["assumptions"] is None
+    with pytest.raises(PreparationError) as refused:
+        chart(r01(), test={"method": "pearson", "groups": ["Control"]})
+    assert refused.value.code == "stats-needs-factor"
+    anonymous = reference("R18_association", {"value": "response", "x": "predictor"})
+    with pytest.raises(PreparationError) as refused:
+        chart(anonymous, test={"method": "pearson"})
+    assert refused.value.code == "chart-unknown-summary-unit"
+
+
+def test_the_assumption_checks_are_stored_beside_the_test() -> None:
+    checks = chart(r01(), test={"method": "welch_t"})["analysis"]["assumptions"]
+    shapiro = {
+        test["group"]: test
+        for test in ASSOCIATION_KEYS["Shapiro-Wilk"]["tests"]
+        if test["data"] == "R01_two_groups_unpaired"
+    }
+    for entry in checks["normality"]:
+        assert entry["n"] == 8
+        assert entry["shapiroWilk"]["p"] == pytest.approx(shapiro[entry["group"]]["p"], rel=1e-10)
+    (spread,) = [
+        test
+        for test in ASSOCIATION_KEYS["Brown-Forsythe"]["tests"]
+        if test["data"] == "R01_two_groups_unpaired"
+    ]
+    assert checks["brownForsythe"]["p"] == pytest.approx(spread["p"], rel=1e-10)
+
+
+R19 = {"value": "ratio", "group": "condition"}
+TREATED = {"method": "one_sample_t", "groups": ["Treated"], "mu": 1, "unit": "observation"}
+
+
+@pytest.mark.parametrize(
+    ("mapping", "by", "case"),
+    [
+        ({**R19, "batch": "blot"}, "batch", "R19 normalised by blot, one-sample t"),
+        (R19, "chart", "R19 normalised to the control mean, one-sample t"),
+    ],
+)
+def test_values_normalised_to_the_control_are_drawn_and_tested(
+    mapping: dict[str, str], by: str, case: str
+) -> None:
+    prepared = reference("R19_normalised", mapping)
+    result = chart(prepared, normalise={"control": "Control"}, test=TREATED)
+    assert result["normalisation"]["by"] == by and result["unit"] == "fold"
+    assert len(result["normalisation"]["divisors"]) == (4 if by == "batch" else 1)
+    key = KEYS[case]
+    assert result["analysis"]["result"]["p"] == pytest.approx(key["p"], rel=1e-10)
+    treated = sorted(p["y"] for p in result["points"] if p["observation"]["group"] == "Treated")
+    assert treated == pytest.approx(sorted(key["inputs"]["x"]), rel=1e-12)
+    controls = [p["y"] for p in result["points"] if p["observation"]["group"] == "Control"]
+    if by == "batch":
+        assert controls == pytest.approx([1.0] * 4, rel=1e-12)
+    percent = chart(
+        prepared, normalise={"control": "Control", "scale": "percent"}, test={**TREATED, "mu": 100}
+    )
+    assert percent["unit"] == "%"
+    assert percent["analysis"]["result"]["p"] == pytest.approx(key["p"], rel=1e-10)
+
+
+def test_a_chart_without_normalisation_keeps_its_values_and_spec() -> None:
+    result = chart(reference("R19_normalised", R19))
+    assert "normalisation" not in result and "normalise" not in result["spec"]
+    assert result["unit"] != "fold"
+
+
+def test_normalisation_refuses_a_batch_without_control_and_a_zero_control() -> None:
+    raw = parse_sources("tests", [("R19.csv", drop_lines("R19_normalised", b"b3,Control"))])
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": {**R19, "batch": "blot"}}))
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, normalise={"control": "Control"})
+    assert (refused.value.code, refused.value.params) == (
+        "chart-normalise-control",
+        {"batch": "b3"},
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(reference("R19_normalised", R19), normalise={"control": "Vehicle"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-unknown-group",
+        {"group": "Vehicle"},
+    )
+    zero = prepare(
+        parse_sources("tests", [("zero.csv", b"g,v\nControl,0\nControl,0\nTreated,2\n")]),
+        PreparationPlan.model_validate({"mapping": {"value": "v", "group": "g"}}),
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(zero, normalise={"control": "Control"})
+    assert refused.value.code == "chart-normalise-zero"
+
+
+@pytest.mark.parametrize(
+    ("body", "mapping", "test"),
+    [
+        (
+            b"g,b,v\nA,u,1\nA,u,1\nA,w,2\nA,w,2\nB,u,3\nB,u,3\nB,w,4\nB,w,4\n",
+            {"value": "v", "group": "g", "factorB": "b"},
+            {"method": "two_way_anova", "unit": "observation"},
+        ),
+        (
+            b"g,u,t,v\nA,1,0,1\nA,1,1,2\nA,2,0,3\nA,2,1,4\nA,3,0,5\nA,3,1,6\n",
+            {"value": "v", "group": "g", "sample": "u", "experimentalUnit": "u", "x": "t"},
+            {"method": "repeated_anova"},
+        ),
+        (
+            b"x,v\n1,1\n1,2\n1,3\n1,4\n",
+            {"value": "v", "x": "x"},
+            {"method": "pearson", "unit": "observation"},
+        ),
+    ],
+)
+def test_designs_that_do_not_vary_are_refused(
+    body: bytes, mapping: dict[str, str], test: dict[str, Any]
+) -> None:
+    plan = {"mapping": mapping, "analysisUnit": "observation"}
+    prepared = prepare(
+        parse_sources("tests", [("flat.csv", body)]), PreparationPlan.model_validate(plan)
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test=test)
+    assert refused.value.code == "stats-zero-variance"
