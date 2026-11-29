@@ -203,6 +203,17 @@
       "file"
     ],
     "source-encoding": [],
+    "stats-choose-groups": [],
+    "stats-method-kind": [],
+    "stats-too-few": [
+      "group",
+      "n",
+      "minimum"
+    ],
+    "stats-unknown-group": [
+      "group"
+    ],
+    "stats-zero-variance": [],
     "strip-duplicate-id": [],
     "strip-empty": [],
     "strip-incomplete-input": [],

@@ -210,6 +210,8 @@ def chart_view(
         "rows": observations[offset : offset + CHART_PAGE_ROWS],
         "pairCount": len(result["pairs"]),
         "pairs": result["pairs"][offset : offset + CHART_PAGE_ROWS],
+        # The chart's test (P13); charts saved without one, V2.4's included, have none.
+        "analysis": result.get("analysis"),
         "hasPlan": row.get("plan_sha256") is not None,
         "densityMethods": [
             {

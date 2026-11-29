@@ -1,0 +1,218 @@
+"""A chart's statistical test reads the chart's units and stores its analysis with the result."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from test_research_api import project, settings, unlock
+
+from labviz_api.main import create_app
+from labviz_api.refusals import PreparationError
+from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT.parent / "contracts/fixtures/v25"
+KEYS = {
+    case["case"]: case
+    for case in json.loads(
+        (ROOT / "tests/fixtures/answer_keys/location.json").read_text(encoding="utf-8")
+    )["cases"]
+}
+
+
+def reference(name: str, mapping: dict[str, str]) -> dict[str, Any]:
+    raw = parse_sources("tests", [(f"{name}.csv", (FIXTURES / f"{name}.csv").read_bytes())])
+    return prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+
+
+def r01() -> dict[str, Any]:
+    return reference(
+        "R01_two_groups_unpaired",
+        {"value": "value", "group": "group", "sample": "animal", "experimentalUnit": "animal"},
+    )
+
+
+def chart(prepared: dict[str, Any], **spec: Any) -> dict[str, Any]:
+    return compute_chart(prepared, ScientificChartSpec.model_validate(spec))
+
+
+def test_a_chart_without_a_test_keeps_its_spec_and_has_no_analysis() -> None:
+    result = chart(r01())
+    assert "analysis" not in result and "test" not in result["spec"]
+
+
+def test_two_groups_read_the_units_and_store_the_analysis() -> None:
+    result = chart(r01(), test={"method": "welch_t", "groups": ["Control", "Treated"]})
+    analysis = result["analysis"]
+    key = KEYS["R01 Welch"]
+    assert analysis["result"]["statistic"]["value"] == pytest.approx(key["statistic"], rel=1e-12)
+    assert analysis["result"]["p"] == pytest.approx(key["p"], rel=1e-12)
+    assert analysis["groups"] == [{"group": "Control", "n": 8}, {"group": "Treated", "n": 8}]
+    assert (analysis["method"], analysis["methodVersion"], analysis["analysisUnit"]) == (
+        "welch_t",
+        "1",
+        "experimental_unit",
+    )
+    assert analysis["observationCount"] == analysis["independentUnitCount"] == 16
+    assert len(analysis["inputObservationIds"]) == 16 and analysis["repeats"] is None
+    # The second group first reverses the difference.
+    reversed_ = chart(r01(), test={"method": "welch_t", "groups": ["Treated", "Control"]})
+    assert reversed_["analysis"]["result"]["statistic"]["value"] == pytest.approx(
+        -key["statistic"], rel=1e-12
+    )
+    # The analysis is part of the fingerprinted result.
+    assert result["resultSha256"] != chart(r01())["resultSha256"]
+
+
+def test_technical_repeats_are_tested_as_unit_means_unless_observations_are_chosen() -> None:
+    prepared = reference(
+        "R10_technical_repeats",
+        {
+            "value": "value",
+            "group": "group",
+            "sample": "animal",
+            "experimentalUnit": "animal",
+            "technicalRepeat": "technical_repeat",
+        },
+    )
+    units = chart(prepared, test={"method": "welch_t"})["analysis"]
+    assert units["result"]["statistic"]["value"] == pytest.approx(
+        KEYS["R10 Welch on unit means"]["statistic"], rel=1e-12
+    )
+    assert [group["n"] for group in units["groups"]] == [5, 5] and units["repeats"] is None
+    repeats = chart(prepared, test={"method": "welch_t", "unit": "observation"})["analysis"]
+    assert [group["n"] for group in repeats["groups"]] == [20, 20]
+    assert repeats["repeats"] == {"observations": 40, "units": 10}
+
+
+def test_paired_readings_compare_the_second_time_minus_the_first() -> None:
+    prepared = reference(
+        "R03_paired",
+        {
+            "value": "value",
+            "sample": "slice",
+            "experimentalUnit": "slice",
+            "pair": "slice",
+            "time": "condition",
+        },
+    )
+    result = chart(
+        prepared, kind="paired", pair_times=["Before", "After"], test={"method": "paired_t"}
+    )
+    key = KEYS["R03 paired t"]
+    assert result["analysis"]["result"]["statistic"]["value"] == pytest.approx(
+        key["statistic"], rel=1e-12
+    )
+    assert result["analysis"]["result"]["estimate"]["value"] == pytest.approx(
+        key["estimate"], rel=1e-12
+    )
+    assert result["analysis"]["analysisUnit"] == "sample"
+
+
+def test_one_sample_compares_a_group_with_a_value() -> None:
+    # A blot holds both conditions, so its ratios are read one per observation.
+    prepared = reference("R19_normalised", {"value": "ratio", "group": "condition"})
+    result = chart(
+        prepared,
+        test={"method": "one_sample_t", "groups": ["Treated"], "mu": 1, "unit": "observation"},
+    )
+    assert result["analysis"]["result"]["p"] == pytest.approx(
+        KEYS["R19 one-sample t"]["p"], rel=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "code", "params"),
+    [
+        (
+            {"test": {"method": "welch_t", "groups": ["Control", "Mutant"]}},
+            "stats-unknown-group",
+            {"group": "Mutant"},
+        ),
+        (
+            {"test": {"method": "welch_t", "groups": ["Control", "Control"]}},
+            "stats-choose-groups",
+            {},
+        ),
+        ({"test": {"method": "one_sample_t"}}, "stats-choose-groups", {}),
+    ],
+)
+def test_groups_the_chart_does_not_have_are_refused(
+    spec: dict[str, Any], code: str, params: dict[str, Any]
+) -> None:
+    with pytest.raises(PreparationError) as refused:
+        chart(r01(), **spec)
+    assert (refused.value.code, refused.value.params) == (code, params)
+
+
+def test_too_few_units_and_no_variation_are_refused() -> None:
+    few = prepare(
+        parse_sources("tests", [("few.csv", b"g,v\nA,1\nB,2\nB,3\n")]),
+        PreparationPlan.model_validate(
+            {"mapping": {"value": "v", "group": "g"}, "analysisUnit": "observation"}
+        ),
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(few, test={"method": "welch_t", "unit": "observation"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-too-few",
+        {"group": "A", "n": 1, "minimum": 2},
+    )
+    flat = prepare(
+        parse_sources("tests", [("flat.csv", b"g,v\nA,1\nA,1\nB,1\nB,1\n")]),
+        PreparationPlan.model_validate(
+            {"mapping": {"value": "v", "group": "g"}, "analysisUnit": "observation"}
+        ),
+    )
+    with pytest.raises(PreparationError) as refused:
+        chart(flat, test={"method": "welch_t", "unit": "observation"})
+    assert refused.value.code == "stats-zero-variance"
+
+
+def test_a_paired_test_needs_a_paired_chart() -> None:
+    with pytest.raises((PreparationError, ValidationError)) as refused:
+        ScientificChartSpec.model_validate({"test": {"method": "paired_t"}})
+    assert "stats-method-kind" in str(refused.value) or "Paired tests" in str(refused.value)
+
+
+def test_a_saved_chart_reopens_with_its_stored_analysis(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        url = f"/api/v1/projects/{identifier}/research"
+        body = (FIXTURES / "R01_two_groups_unpaired.csv").read_bytes()
+        plan = {
+            "mapping": {
+                "value": "value",
+                "group": "group",
+                "sample": "animal",
+                "experimentalUnit": "animal",
+            }
+        }
+        preview = client.post(
+            url + "/preview",
+            data={"plan": json.dumps(plan)},
+            files={"files": ("R01.csv", body, "text/csv")},
+        )
+        assert preview.status_code == 200, preview.text
+        view = client.post(url + "/apply", json={"token": preview.json()["token"]}).json()
+        spec = {
+            "kind": "grouped_strip",
+            "test": {"method": "mann_whitney", "groups": ["Control", "Treated"]},
+        }
+        saved = client.post(url + "/charts", json={"revisionId": view["revisionId"], "spec": spec})
+        assert saved.status_code == 200, saved.text
+        stored = saved.json()
+        assert stored["analysis"]["result"]["p"] == pytest.approx(
+            KEYS["R01 Mann-Whitney"]["p"], rel=1e-12
+        )
+        reopened = client.get(f"{url}/charts/{stored['id']}")
+        assert reopened.status_code == 200, reopened.text
+        assert reopened.json()["analysis"] == stored["analysis"]
+        assert reopened.json()["resultSha256"] == stored["resultSha256"]

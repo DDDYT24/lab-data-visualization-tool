@@ -17,6 +17,7 @@ from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import category_style
+from .research_tests import TestSpec, check_kind, run_test
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -44,6 +45,8 @@ class ScientificChartSpec(ResearchModel):
     bandwidth: float | None = Field(default=None, gt=0)
     density_scale: Literal["equal_width", "common_density"] = "equal_width"
     category_styles: list[CategoryStyle] = Field(default_factory=list, max_length=100)
+    #: A statistical test of the chart's units; charts without one keep their results and hashes.
+    test: TestSpec | None = None
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -51,6 +54,8 @@ class ScientificChartSpec(ResearchModel):
             raise ValueError("Category style keys must be unique.")
         layer = LAYERS[self.kind]
         layer.check(self)
+        if self.test is not None:
+            check_kind(self.test, self.kind)
         for name in KIND_OPTIONS:
             field = type(self).model_fields[name]
             unused = field.get_default(call_default_factory=True)
@@ -94,7 +99,8 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     result = build_strip(
         prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width)
     )
-    result["spec"] = spec.model_dump()
+    # A spec without a test dumps as it did before tests existed, so its hash stays.
+    result["spec"] = spec.model_dump(exclude={"test"} if spec.test is None else None)
     if len(result["groups"]) > MAX_GROUPS:
         reject(
             "chart-many-groups", "Filter to at most 100 groups before creating a readable chart."
@@ -121,6 +127,8 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             group["summary"] = SUMMARIES[spec.summary].compute(values)
             group["summaryN"] = len(values)
     LAYERS[spec.kind].compute(result, groups, spec)
+    if spec.test is not None:
+        result["analysis"] = run_test(result, groups, spec.test, summary_values)
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"

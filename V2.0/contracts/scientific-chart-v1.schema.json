@@ -38,6 +38,76 @@
       ],
       "title": "CategoryStyle",
       "type": "object"
+    },
+    "TestSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one_sample_t",
+            "wilcoxon_one_sample",
+            "welch_t",
+            "student_t",
+            "mann_whitney",
+            "paired_t",
+            "wilcoxon_paired"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "unit": {
+          "default": "experimental_unit",
+          "enum": [
+            "observation",
+            "sample",
+            "experimental_unit"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "title": "Groups",
+          "type": "array"
+        },
+        "alternative": {
+          "default": "two-sided",
+          "enum": [
+            "two-sided",
+            "less",
+            "greater"
+          ],
+          "title": "Alternative",
+          "type": "string"
+        },
+        "mu": {
+          "default": 0.0,
+          "title": "Mu",
+          "type": "number"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "TestSpec",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -159,6 +229,17 @@
       "maxItems": 100,
       "title": "Categorystyles",
       "type": "array"
+    },
+    "test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TestSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "title": "ScientificChartSpec",
