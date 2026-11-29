@@ -212,6 +212,8 @@ def chart_view(
         "pairs": result["pairs"][offset : offset + CHART_PAGE_ROWS],
         # The chart's test (P13); charts saved without one, V2.4's included, have none.
         "analysis": result.get("analysis"),
+        # What each value was divided by, when the chart normalises to a control.
+        "normalisation": result.get("normalisation"),
         "hasPlan": row.get("plan_sha256") is not None,
         "densityMethods": [
             {

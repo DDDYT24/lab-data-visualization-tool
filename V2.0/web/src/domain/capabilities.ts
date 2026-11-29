@@ -4,6 +4,7 @@ import capabilities from "../../../contracts/capabilities-v1.json";
 export type LayerKind = keyof typeof capabilities.layers;
 export type SummaryKey = keyof typeof capabilities.summaries;
 export type RefusalCode = keyof typeof capabilities.refusals;
+export type MethodKey = keyof typeof capabilities.methods;
 
 type Words = { en: string; zh: string };
 type LayerCapability = {
@@ -15,5 +16,13 @@ export const layers: Record<LayerKind, LayerCapability> & Record<string, LayerCa
 export const layerKinds = Object.keys(capabilities.layers) as [LayerKind, ...LayerKind[]];
 export const summaries: Record<SummaryKey, { label: Words }> = capabilities.summaries;
 export const summaryKeys = Object.keys(capabilities.summaries) as SummaryKey[];
+export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association";
+export type Comparisons = "none" | "tukey" | "dunnett" | "games_howell" | "dunn" | "within_group" | "per_time";
+type MethodCapability = {
+  label: Words; family: MethodFamily; followUps: Comparisons[]; minimum: number;
+  assumes: Words; reference: string; note: Words | null;
+};
+export const methods = capabilities.methods as Record<MethodKey, MethodCapability> & Record<string, MethodCapability | undefined>;
+export const methodKeys = Object.keys(capabilities.methods) as MethodKey[];
 // The values each refusal's text needs.
 export const refusals: Record<RefusalCode, string[]> & Record<string, string[] | undefined> = capabilities.refusals;

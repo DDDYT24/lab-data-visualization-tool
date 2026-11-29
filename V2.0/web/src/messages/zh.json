@@ -643,6 +643,7 @@
     "title": "帮助与科研说明",
     "description": "用通俗语言说明从数据到首张科研图表的完整流程。",
     "search": "搜索帮助",
+    "methodsTitle": "统计方法",
     "commonQuestions": "常见问题",
     "noMatchTitle": "没有匹配的帮助内容",
     "noMatchDescription": "可尝试搜索置信区间、抽样或原始文件等更宽泛的词语。",

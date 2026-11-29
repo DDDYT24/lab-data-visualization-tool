@@ -100,6 +100,8 @@ LOCATION = (
         "1",
         one_sample_t,
         2,
+        assumes=Text("Values are independent and roughly normal.", "数值相互独立，近似正态分布。"),
+        reference="t.test(x, mu = mu)",
     ),
     Method(
         "wilcoxon_one_sample",
@@ -108,10 +110,38 @@ LOCATION = (
         "1",
         wilcoxon_one_sample,
         1,
+        assumes=Text(
+            "Values are independent and symmetric about their median. Exact below 50 values, "
+            "ties included, as in R 4.6.",
+            "数值相互独立，关于中位数对称。少于 50 个值时用精确分布（含结，与 R 4.6 相同）。",
+        ),
+        reference="wilcox.test(x, mu = mu, conf.int = TRUE)",
     ),
-    Method("welch_t", "two_groups", Text("Welch's t-test", "Welch t 检验"), "1", welch_t, 2),
     Method(
-        "student_t", "two_groups", Text("Student's t-test", "Student t 检验"), "1", student_t, 2
+        "welch_t",
+        "two_groups",
+        Text("Welch's t-test", "Welch t 检验"),
+        "1",
+        welch_t,
+        2,
+        assumes=Text(
+            "Two independent groups of roughly normal values; their variances may differ.",
+            "两组相互独立，数值近似正态；方差可以不同。",
+        ),
+        reference="t.test(x, y)",
+    ),
+    Method(
+        "student_t",
+        "two_groups",
+        Text("Student's t-test", "Student t 检验"),
+        "1",
+        student_t,
+        2,
+        assumes=Text(
+            "Two independent groups of roughly normal values with equal variances.",
+            "两组相互独立，数值近似正态，方差相等。",
+        ),
+        reference="t.test(x, y, var.equal = TRUE)",
     ),
     Method(
         "mann_whitney",
@@ -120,14 +150,36 @@ LOCATION = (
         "1",
         mann_whitney,
         1,
+        assumes=Text(
+            "Two independent groups; compares their distributions, a shift when they share a "
+            "shape. Exact below 50 values per group.",
+            "两组相互独立；比较两者的分布，形状相同时即为位置偏移。每组少于 50 个值时用精确分布。",
+        ),
+        reference="wilcox.test(x, y, conf.int = TRUE)",
     ),
-    Method("paired_t", "paired", Text("Paired t-test", "配对 t 检验"), "1", paired_t, 2),
+    Method(
+        "paired_t",
+        "paired_readings",
+        Text("Paired t-test", "配对 t 检验"),
+        "1",
+        paired_t,
+        2,
+        assumes=Text(
+            "The differences between paired readings are roughly normal.", "配对读数之差近似正态。"
+        ),
+        reference="t.test(second, first, paired = TRUE)",
+    ),
     Method(
         "wilcoxon_paired",
-        "paired",
+        "paired_readings",
         Text("Wilcoxon signed-rank test", "Wilcoxon 符号秩检验"),
         "1",
         wilcoxon_paired,
         1,
+        assumes=Text(
+            "The differences between paired readings are symmetric about their median.",
+            "配对读数之差关于中位数对称。",
+        ),
+        reference="wilcox.test(second, first, paired = TRUE, conf.int = TRUE)",
     ),
 )

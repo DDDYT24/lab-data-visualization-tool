@@ -46,7 +46,7 @@ def inputs(case: dict[str, Any]) -> Inputs:
     method = METHODS[case["method"]]
     if case["inputs"]:
         given = case["inputs"]
-        if method.family == "paired":
+        if method.family == "paired_readings":
             return Inputs(given["second"], given["first"], **options)
         return Inputs(given["x"], given.get("y"), **options)
     name, group, value, pair = DATA[case["data"]]

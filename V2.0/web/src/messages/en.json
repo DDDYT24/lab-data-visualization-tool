@@ -643,6 +643,7 @@
     "title": "Help and scientific guidance",
     "description": "Plain-language guidance for the complete first-chart workflow.",
     "search": "Search help",
+    "methodsTitle": "Statistical methods",
     "commonQuestions": "Common questions",
     "noMatchTitle": "No help article matches",
     "noMatchDescription": "Try a broader phrase such as confidence interval, sampling, or original file.",

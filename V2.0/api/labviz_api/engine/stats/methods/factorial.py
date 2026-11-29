@@ -103,5 +103,19 @@ FACTORIAL = (
         two_way_anova,
         1,
         ("none", "within_group"),
+        assumes=Text(
+            "Independent cells of roughly normal values with equal variances; every combination "
+            "of the factors has values.",
+            "各组合相互独立，数值近似正态且方差相等；两个因素的每个组合都要有数值。",
+        ),
+        reference="car::Anova(lm(y ~ a * b), type = 3) with contr.sum; emmeans",
+        note=Text(
+            "Type III sums of squares: with cells of different sizes each cell weighs the same, "
+            "as GraphPad Prism reports it. With Holm or BH the intervals take Bonferroni's "
+            "level, as emmeans gives them.",
+            "采用 III 型平方和：各组合样本量不同时每个组合同等加权，"
+            "与 GraphPad Prism 的报告方式相同。"
+            "选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。",
+        ),
     ),
 )

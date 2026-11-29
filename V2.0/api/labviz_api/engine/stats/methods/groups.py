@@ -212,6 +212,17 @@ GROUPS = (
         one_way_anova,
         2,
         ("none", "tukey", "dunnett"),
+        assumes=Text(
+            "Independent groups of roughly normal values with equal variances.",
+            "各组相互独立，数值近似正态，方差相等。",
+        ),
+        reference='aov; TukeyHSD; multcomp::glht(mcp(group = "Dunnett"))',
+        note=Text(
+            "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so "
+            "a result repeats, and agrees with R within 1e-3.",
+            "Dunnett 的积分在 R 和 SciPy 中都是随机化的；"
+            "LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。",
+        ),
     ),
     Method(
         "welch_anova",
@@ -221,6 +232,11 @@ GROUPS = (
         welch_anova,
         2,
         ("none", "games_howell"),
+        assumes=Text(
+            "Independent groups of roughly normal values; their variances may differ.",
+            "各组相互独立，数值近似正态；方差可以不同。",
+        ),
+        reference="oneway.test(var.equal = FALSE); rstatix::games_howell_test",
     ),
     Method(
         "kruskal_wallis",
@@ -230,5 +246,15 @@ GROUPS = (
         kruskal_wallis,
         1,
         ("none", "dunn"),
+        assumes=Text(
+            "Independent groups; compares their distributions.", "各组相互独立；比较各组的分布。"
+        ),
+        reference="kruskal.test; FSA::dunnTest",
+        note=Text(
+            "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's "
+            "dunnTest leaves that step out and can report smaller values.",
+            "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；"
+            "FSA 的 dunnTest 省略这一步，可能给出更小的值。",
+        ),
     ),
 )

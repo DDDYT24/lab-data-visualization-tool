@@ -25,6 +25,7 @@ import { useMemo, useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ContextualTip, resetDismissedTips } from "@/components/common/contextual-tip";
+import { methodKeys, methods } from "@/domain/capabilities";
 
 import { FeedbackCenter } from "./feedback-center";
 
@@ -126,6 +127,41 @@ const questionsZh = [
   },
 ];
 
+// The statistics reference: each test from the API's registry, then the two things around them.
+const statisticsNotes = {
+  en: [
+    {
+      title: "Normalisation to a control",
+      body: "Each value is divided by the mean of the control group in its batch (blot, plate or run) when the data declare batches, so each batch's control averages exactly 1 (or 100%); otherwise by the mean of every control value. The chart draws and tests the normalised values, and records each divisor.",
+    },
+    {
+      title: "Assumption checks",
+      body: "Shapiro-Wilk on each sample a test reads and Brown-Forsythe across independent groups are shown beside the test. They never choose it. Shapiro-Wilk needs 3 to 5000 values that vary.",
+    },
+  ],
+  zh: [
+    {
+      title: "按对照归一化",
+      body: "数据声明了批次（如同一块膜、板或同一次运行）时，每个值除以同批次对照组的均值，使每批对照的均值恰为 1（或 100%）；否则除以全部对照值的均值。图表绘制并检验归一化后的数值，并记录每个除数。",
+    },
+    {
+      title: "前提检验",
+      body: "对检验读取的每个样本做 Shapiro-Wilk 检验，对独立各组做 Brown-Forsythe 检验，结果显示在检验旁，从不用于选择检验方法。Shapiro-Wilk 需要 3 至 5000 个有变化的数值。",
+    },
+  ],
+};
+
+function methodArticles(language: "en" | "zh") {
+  return [
+    ...methodKeys.map((key) => {
+      const method = methods[key];
+      const note = method.note ? `${language === "zh" ? "" : " "}${method.note[language]}` : "";
+      return { title: method.label[language], body: `${method.assumes[language]}${note}`, code: `R: ${method.reference}` };
+    }),
+    ...statisticsNotes[language].map((note) => ({ ...note, code: null })),
+  ];
+}
+
 export function HelpScreen() {
   const t = useTranslations("help");
   const locale = useLocale();
@@ -133,7 +169,8 @@ export function HelpScreen() {
   const [tipsReset, setTipsReset] = useState(false);
   const guides = locale === "zh" ? guidesZh : guidesEn;
   const questions = locale === "zh" ? questionsZh : questionsEn;
-  const articles = useMemo(() => [...guides, ...questions], [guides, questions]);
+  const reference = useMemo(() => methodArticles(locale === "zh" ? "zh" : "en"), [locale]);
+  const articles = useMemo(() => [...guides, ...questions, ...reference], [guides, questions, reference]);
   const matches = useMemo(() => {
     const normalized = search.trim().toLowerCase();
     if (!normalized) return questions;
@@ -307,6 +344,31 @@ export function HelpScreen() {
               {t("browseExamples")}
             </Button>
           </Stack>
+        </Paper>
+      ) : null}
+
+      {!search ? (
+        <Paper sx={{ border: 1, borderColor: "divider", overflow: "hidden" }}>
+          <Typography component="h2" sx={{ fontWeight: 750, px: 3, py: 2.5 }}>
+            {t("methodsTitle")}
+          </Typography>
+          {reference.map((article) => (
+            <Accordion disableGutters elevation={0} key={article.title}>
+              <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+                <Typography sx={{ fontWeight: 650 }}>{article.title}</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Typography color="text.secondary" variant="body2">
+                  {article.body}
+                </Typography>
+                {article.code ? (
+                  <Typography color="text.secondary" component="code" variant="caption" sx={{ display: "block", fontFamily: "monospace", mt: 1 }}>
+                    {article.code}
+                  </Typography>
+                ) : null}
+              </AccordionDetails>
+            </Accordion>
+          ))}
         </Paper>
       ) : null}
 

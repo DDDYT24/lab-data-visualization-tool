@@ -1,6 +1,7 @@
 import { z } from "zod";
 import specJson from "../../../contracts/scientific-chart-v1.schema.json";
 import type { LayerKind, SummaryKey } from "./capabilities";
+import { analysisSchema, normalisationSchema, type TestSpec } from "./research-analysis";
 import { researchDataSchema } from "./research-preparation";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
@@ -11,6 +12,7 @@ export type ScientificChartSpec = {
   categoryStyles?: { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" }[];
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
+  test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
 };
 const chartHeader = z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(),
@@ -20,6 +22,8 @@ export const chartHistorySchema = z.object({ charts: z.array(chartHeader) });
 export const scientificChartSchema = chartHeader.extend({
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
+  // Charts saved without a test or a normalisation, V2.4's included, have none.
+  analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({

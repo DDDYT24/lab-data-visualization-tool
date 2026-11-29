@@ -112,8 +112,35 @@ def spearman(inputs: Inputs) -> Outcome:
 
 
 ASSOCIATION = (
-    Method("pearson", "association", Text("Pearson correlation", "Pearson 相关"), "1", pearson, 3),
     Method(
-        "spearman", "association", Text("Spearman correlation", "Spearman 秩相关"), "1", spearman, 3
+        "pearson",
+        "association",
+        Text("Pearson correlation", "Pearson 相关"),
+        "1",
+        pearson,
+        3,
+        assumes=Text(
+            "Independent pairs; x and y roughly bivariate normal and linearly related.",
+            "各对相互独立；x 与 y 近似二元正态，呈线性关系。",
+        ),
+        reference="cor.test(x, y)",
+    ),
+    Method(
+        "spearman",
+        "association",
+        Text("Spearman correlation", "Spearman 秩相关"),
+        "1",
+        spearman,
+        3,
+        assumes=Text(
+            "Independent pairs; x and y monotonically related.", "各对相互独立；x 与 y 呈单调关系。"
+        ),
+        reference='cor.test(x, y, method = "spearman")',
+        note=Text(
+            "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's "
+            "default series can report p = 0, so LabViz does not follow it.",
+            "不超过 9 对且无结时用精确分布，否则用 t 近似："
+            "10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。",
+        ),
     ),
 )

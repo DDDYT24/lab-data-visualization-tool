@@ -56,7 +56,7 @@ DUNNETT_SEED = 20261129
 def check_kind(test: TestSpec, kind: str) -> None:
     method = METHODS[test.method]
     # The kind that draws paired readings is the one whose x axis is the two times.
-    if (method.family == "paired") != (LAYERS[kind].x_axis == "pairTimes"):
+    if (method.family == "paired_readings") != (LAYERS[kind].x_axis == "pairTimes"):
         raise PreparationError(
             "stats-method-kind",
             "Paired tests need a paired chart, and group tests a chart of groups.",
@@ -263,7 +263,7 @@ def run_test(
     checked_samples: list[list[float]] = []
     names: list[dict[str, Any]] = []
     independent = True
-    if method.family == "paired":
+    if method.family == "paired_readings":
         labels = list(dict.fromkeys(pair["group"] for pair in result["pairs"]))
         (label,) = _chosen(test, labels, 1) if len(labels) != 1 or test.groups else labels
         pairs = [pair for pair in result["pairs"] if pair["group"] == label]

@@ -79,6 +79,267 @@
       }
     }
   },
+  "methods": {
+    "one_sample_t": {
+      "label": {
+        "en": "One-sample t-test",
+        "zh": "单样本 t 检验"
+      },
+      "family": "one_sample",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Values are independent and roughly normal.",
+        "zh": "数值相互独立，近似正态分布。"
+      },
+      "reference": "t.test(x, mu = mu)",
+      "note": null
+    },
+    "wilcoxon_one_sample": {
+      "label": {
+        "en": "Wilcoxon signed-rank test against a value",
+        "zh": "与给定值比较的 Wilcoxon 符号秩检验"
+      },
+      "family": "one_sample",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Values are independent and symmetric about their median. Exact below 50 values, ties included, as in R 4.6.",
+        "zh": "数值相互独立，关于中位数对称。少于 50 个值时用精确分布（含结，与 R 4.6 相同）。"
+      },
+      "reference": "wilcox.test(x, mu = mu, conf.int = TRUE)",
+      "note": null
+    },
+    "welch_t": {
+      "label": {
+        "en": "Welch's t-test",
+        "zh": "Welch t 检验"
+      },
+      "family": "two_groups",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Two independent groups of roughly normal values; their variances may differ.",
+        "zh": "两组相互独立，数值近似正态；方差可以不同。"
+      },
+      "reference": "t.test(x, y)",
+      "note": null
+    },
+    "student_t": {
+      "label": {
+        "en": "Student's t-test",
+        "zh": "Student t 检验"
+      },
+      "family": "two_groups",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Two independent groups of roughly normal values with equal variances.",
+        "zh": "两组相互独立，数值近似正态，方差相等。"
+      },
+      "reference": "t.test(x, y, var.equal = TRUE)",
+      "note": null
+    },
+    "mann_whitney": {
+      "label": {
+        "en": "Mann-Whitney U test",
+        "zh": "Mann-Whitney U 检验"
+      },
+      "family": "two_groups",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Two independent groups; compares their distributions, a shift when they share a shape. Exact below 50 values per group.",
+        "zh": "两组相互独立；比较两者的分布，形状相同时即为位置偏移。每组少于 50 个值时用精确分布。"
+      },
+      "reference": "wilcox.test(x, y, conf.int = TRUE)",
+      "note": null
+    },
+    "paired_t": {
+      "label": {
+        "en": "Paired t-test",
+        "zh": "配对 t 检验"
+      },
+      "family": "paired_readings",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "The differences between paired readings are roughly normal.",
+        "zh": "配对读数之差近似正态。"
+      },
+      "reference": "t.test(second, first, paired = TRUE)",
+      "note": null
+    },
+    "wilcoxon_paired": {
+      "label": {
+        "en": "Wilcoxon signed-rank test",
+        "zh": "Wilcoxon 符号秩检验"
+      },
+      "family": "paired_readings",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "The differences between paired readings are symmetric about their median.",
+        "zh": "配对读数之差关于中位数对称。"
+      },
+      "reference": "wilcox.test(second, first, paired = TRUE, conf.int = TRUE)",
+      "note": null
+    },
+    "one_way_anova": {
+      "label": {
+        "en": "One-way ANOVA",
+        "zh": "单因素方差分析"
+      },
+      "family": "groups",
+      "followUps": [
+        "none",
+        "tukey",
+        "dunnett"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Independent groups of roughly normal values with equal variances.",
+        "zh": "各组相互独立，数值近似正态，方差相等。"
+      },
+      "reference": "aov; TukeyHSD; multcomp::glht(mcp(group = \"Dunnett\"))",
+      "note": {
+        "en": "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so a result repeats, and agrees with R within 1e-3.",
+        "zh": "Dunnett 的积分在 R 和 SciPy 中都是随机化的；LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。"
+      }
+    },
+    "welch_anova": {
+      "label": {
+        "en": "Welch's ANOVA",
+        "zh": "Welch 方差分析"
+      },
+      "family": "groups",
+      "followUps": [
+        "none",
+        "games_howell"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Independent groups of roughly normal values; their variances may differ.",
+        "zh": "各组相互独立，数值近似正态；方差可以不同。"
+      },
+      "reference": "oneway.test(var.equal = FALSE); rstatix::games_howell_test",
+      "note": null
+    },
+    "kruskal_wallis": {
+      "label": {
+        "en": "Kruskal-Wallis test",
+        "zh": "Kruskal-Wallis 检验"
+      },
+      "family": "groups",
+      "followUps": [
+        "none",
+        "dunn"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent groups; compares their distributions.",
+        "zh": "各组相互独立；比较各组的分布。"
+      },
+      "reference": "kruskal.test; FSA::dunnTest",
+      "note": {
+        "en": "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's dunnTest leaves that step out and can report smaller values.",
+        "zh": "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；FSA 的 dunnTest 省略这一步，可能给出更小的值。"
+      }
+    },
+    "two_way_anova": {
+      "label": {
+        "en": "Two-way ANOVA",
+        "zh": "双因素方差分析"
+      },
+      "family": "two_factor",
+      "followUps": [
+        "none",
+        "within_group"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent cells of roughly normal values with equal variances; every combination of the factors has values.",
+        "zh": "各组合相互独立，数值近似正态且方差相等；两个因素的每个组合都要有数值。"
+      },
+      "reference": "car::Anova(lm(y ~ a * b), type = 3) with contr.sum; emmeans",
+      "note": {
+        "en": "Type III sums of squares: with cells of different sizes each cell weighs the same, as GraphPad Prism reports it. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "采用 III 型平方和：各组合样本量不同时每个组合同等加权，与 GraphPad Prism 的报告方式相同。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "repeated_anova": {
+      "label": {
+        "en": "Repeated-measures ANOVA",
+        "zh": "重复测量方差分析"
+      },
+      "family": "repeated",
+      "followUps": [
+        "none",
+        "per_time"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Every unit has one reading at every level, roughly normal. Sphericity is not assumed: the within terms are Greenhouse-Geisser corrected.",
+        "zh": "每个单位在每个水平都有一个读数，近似正态。不假设球形性：组内项采用 Greenhouse-Geisser 校正。"
+      },
+      "reference": "afex::aov_car(type = 3); emmeans(model = \"multivariate\")",
+      "note": {
+        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "pearson": {
+      "label": {
+        "en": "Pearson correlation",
+        "zh": "Pearson 相关"
+      },
+      "family": "association",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 3,
+      "assumes": {
+        "en": "Independent pairs; x and y roughly bivariate normal and linearly related.",
+        "zh": "各对相互独立；x 与 y 近似二元正态，呈线性关系。"
+      },
+      "reference": "cor.test(x, y)",
+      "note": null
+    },
+    "spearman": {
+      "label": {
+        "en": "Spearman correlation",
+        "zh": "Spearman 秩相关"
+      },
+      "family": "association",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 3,
+      "assumes": {
+        "en": "Independent pairs; x and y monotonically related.",
+        "zh": "各对相互独立；x 与 y 呈单调关系。"
+      },
+      "reference": "cor.test(x, y, method = \"spearman\")",
+      "note": {
+        "en": "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's default series can report p = 0, so LabViz does not follow it.",
+        "zh": "不超过 9 对且无结时用精确分布，否则用 t 近似：10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。"
+      }
+    }
+  },
   "refusals": {
     "absent-state-has-value": [],
     "aggregate-byte-limit": [],

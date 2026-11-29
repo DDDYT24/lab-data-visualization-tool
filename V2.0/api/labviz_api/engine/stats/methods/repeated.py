@@ -112,5 +112,19 @@ REPEATED = (
         repeated_anova,
         2,
         ("none", "per_time"),
+        assumes=Text(
+            "Every unit has one reading at every level, roughly normal. Sphericity is not "
+            "assumed: the within terms are Greenhouse-Geisser corrected.",
+            "每个单位在每个水平都有一个读数，近似正态。"
+            "不假设球形性：组内项采用 Greenhouse-Geisser 校正。",
+        ),
+        reference='afex::aov_car(type = 3); emmeans(model = "multivariate")',
+        note=Text(
+            "The groups are compared at each level on that level's own error (df = units minus "
+            "groups), not on an error pooled over the levels. With Holm or BH the intervals take "
+            "Bonferroni's level, as emmeans gives them.",
+            "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。"
+            "选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。",
+        ),
     ),
 )

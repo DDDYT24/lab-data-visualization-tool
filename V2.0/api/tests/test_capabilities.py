@@ -215,10 +215,6 @@ OTHER_MEANINGS = {
     "web/src/components/common/render-plan-option.ts": 2,
     "api/labviz_api/research_charts.py": 1,  # the default kind of a spec
     "api/labviz_api/research_strip.py": 2,  # the spec of the point geometry, not of a chart
-    # The paired design of a statistical test (paired readings), not the paired chart kind.
-    "api/labviz_api/engine/stats/methods/base.py": 1,
-    "api/labviz_api/engine/stats/methods/location.py": 2,
-    "api/labviz_api/research_tests.py": 2,
 }
 
 

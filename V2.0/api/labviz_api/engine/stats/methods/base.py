@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from ...text import Text
@@ -59,7 +59,13 @@ Outcome = dict[str, Any]
 class Method:
     key: str
     family: Literal[
-        "one_sample", "two_groups", "paired", "groups", "two_factor", "repeated", "association"
+        "one_sample",
+        "two_groups",
+        "paired_readings",
+        "groups",
+        "two_factor",
+        "repeated",
+        "association",
     ]
     label: Text
     #: Bumped whenever the numbers a method returns could change; stored with each result.
@@ -69,6 +75,12 @@ class Method:
     minimum: int
     #: The comparisons it can be followed by (several groups).
     follow_ups: tuple[Comparisons, ...] = ("none",)
+    #: What it assumes, shown beside it and never checked to choose it.
+    assumes: Text = field(kw_only=True)
+    #: The R function its answer key calls.
+    reference: str = field(kw_only=True)
+    #: Where LabViz differs from that function's default, or a choice R leaves open.
+    note: Text | None = field(default=None, kw_only=True)
 
 
 def outcome(
