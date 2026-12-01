@@ -1,0 +1,111 @@
+"""The location tests against R's answer keys (scripts/answer_keys/location.R).
+
+Tolerance classes: closed-form and exact results agree to 1e-8 relative; the normal-approximation
+Wilcoxon intervals and estimates are roots on a step function, which R finds to `tol.root`
+(1e-4), so they agree to that.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from labviz_api.engine.stats.methods import METHODS, Inputs
+from labviz_api.engine.stats.methods.location import LOCATION
+from labviz_api.engine.stats.methods.ranks import ROOT_TOL
+
+ROOT = Path(__file__).resolve().parents[1]
+KEYS = json.loads((ROOT / "tests/fixtures/answer_keys/location.json").read_text(encoding="utf-8"))
+FIXTURES = ROOT.parent / "contracts/fixtures/v25"
+# Reference data: file, group column, value column, pairing column.
+DATA = {
+    "R01": ("R01_two_groups_unpaired", "group", "value", None),
+    "R02": ("R02_two_groups_skewed", "group", "count", None),
+    "R03": ("R03_paired", "condition", "value", "slice"),
+    "R04": ("R04_paired_nonnormal", "condition", "value", "mouse"),
+    "R10": ("R10_technical_repeats", "group", "value", None),
+    "R19": ("R19_normalised", "condition", "ratio", None),
+}
+
+
+def rows(name: str) -> list[dict[str, str]]:
+    with (FIXTURES / f"{name}.csv").open(encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def inputs(case: dict[str, Any]) -> Inputs:
+    options = {
+        "mu": case["mu"],
+        "alternative": case["alternative"],
+        "confidence": case["confidence"],
+    }
+    method = METHODS[case["method"]]
+    if case["inputs"]:
+        given = case["inputs"]
+        if method.family == "paired_readings":
+            return Inputs(given["second"], given["first"], **options)
+        return Inputs(given["x"], given.get("y"), **options)
+    name, group, value, pair = DATA[case["data"]]
+    table = rows(name)
+    if method.family == "one_sample":
+        return Inputs([float(r[value]) for r in table if r[group] == case["groups"][0]], **options)
+    first, second = case["groups"]
+    if case["data"] == "R10":
+        # The test reads the animal means, as a chart of units does.
+        means: dict[str, list[float]] = {}
+        for r in table:
+            means.setdefault(r["animal"], []).append(float(r[value]))
+        group_of = {r["animal"]: r[group] for r in table}
+        values = {a: sum(v) / len(v) for a, v in means.items()}
+        x = [values[a] for a in values if group_of[a] == first]
+        y = [values[a] for a in values if group_of[a] == second]
+        return Inputs(x, y, **options)
+    a = [r for r in table if r[group] == first]
+    b = [r for r in table if r[group] == second]
+    if pair:
+        later = {r[pair]: float(r[value]) for r in b}
+        # A paired test compares the second reading minus the first.
+        return Inputs([later[r[pair]] for r in a], [float(r[value]) for r in a], **options)
+    return Inputs([float(r[value]) for r in a], [float(r[value]) for r in b], **options)
+
+
+def close(actual: float | None, expected: float | None, *, absolute: float | None = None) -> bool:
+    if expected is None or actual is None:
+        return actual is None and expected is None
+    if absolute is not None:
+        return abs(actual - expected) <= absolute
+    return actual == pytest.approx(expected, rel=1e-8, abs=1e-12)
+
+
+@pytest.mark.parametrize("case", KEYS["cases"], ids=lambda case: case["case"])
+def test_each_method_matches_its_r_answer_key(case: dict[str, Any]) -> None:
+    result = METHODS[case["method"]].compute(inputs(case))
+    estimate = case["estimate"]
+    # t.test reports both group means for two groups; LabViz reports their difference.
+    if isinstance(estimate, list):
+        estimate = estimate[0] - estimate[1]
+    interval = case["interval"] or [None, None]
+    rooted = result["exact"] is False
+    absolute = ROOT_TOL if rooted else None
+    assert close(result["statistic"]["value"], case["statistic"])
+    assert close(result["df"], case["parameter"])
+    assert close(result["p"], case["p"])
+    assert close(result["estimate"]["value"], estimate, absolute=absolute)
+    assert close(result["estimate"]["lower"], interval[0], absolute=absolute)
+    assert close(result["estimate"]["upper"], interval[1], absolute=absolute)
+    # R's method name says when it used the exact distribution.
+    if result["exact"] is not None:
+        assert result["exact"] == ("exact" in case["rMethod"])
+
+
+def test_the_keys_cover_every_location_method_and_both_wilcoxon_routes() -> None:
+    covered = {case["method"] for case in KEYS["cases"]}
+    assert covered == {entry.key for entry in LOCATION}
+    routes = {
+        ("exact" in case["rMethod"]) for case in KEYS["cases"] if "Wilcoxon" in case["rMethod"]
+    }
+    assert routes == {True, False}

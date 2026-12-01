@@ -1,7 +1,8 @@
 """Generate or check the contracts that follow from the registries.
 
 capabilities-v1.json, which the web pickers and messages read, holds the research chart kinds, the
-summary methods, the limits and every refusal code. The chart and template schemas list the kinds.
+summary methods, the statistical tests, the limits and every refusal code. The chart and template
+schemas list the kinds.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pydantic.alias_generators import to_camel
 
 from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.stats import SUMMARIES
+from labviz_api.engine.stats.methods import METHODS
 from labviz_api.refusals import PARAMS, RefusalCode
 from labviz_api.render_contract import GEOMETRY
 from labviz_api.render_plan import CONTRACT
@@ -42,6 +44,18 @@ def capabilities() -> dict[str, Any]:
         },
         "summaries": {
             key: {"label": summary.label._asdict()} for key, summary in SUMMARIES.items()
+        },
+        "methods": {
+            key: {
+                "label": method.label._asdict(),
+                "family": method.family,
+                "followUps": list(method.follow_ups),
+                "minimum": method.minimum,
+                "assumes": method.assumes._asdict(),
+                "reference": method.reference,
+                "note": None if method.note is None else method.note._asdict(),
+            }
+            for key, method in METHODS.items()
         },
         "refusals": {code: list(PARAMS.get(code, ())) for code in sorted(get_args(RefusalCode))},
     }

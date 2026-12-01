@@ -1,0 +1,128 @@
+import { z } from "zod";
+
+import { layers, methodKeys, methods, type Comparisons, type LayerKind, type MethodKey } from "./capabilities";
+
+// A chart's statistical test as the API stores it with the result (P13). The browser shows these
+// numbers and computes none.
+
+const level = z.union([z.string(), z.number(), z.null()]);
+const statistic = z.object({ name: z.string(), value: z.number() });
+
+const comparisonRow = z.object({
+  groups: z.tuple([level, level]),
+  at: level.optional(),
+  estimate: z.number().nullable(),
+  lower: z.number().nullable(),
+  upper: z.number().nullable(),
+  statistic: z.number().nullable(),
+  df: z.number().optional(),
+  p: z.number(),
+  pUnadjusted: z.number().nullable(),
+});
+
+const effect = z.object({
+  term: z.string(),
+  statistic,
+  df: z.array(z.number()),
+  p: z.number(),
+  epsilon: z.number().nullable().optional(),
+  dfUncorrected: z.array(z.number()).optional(),
+  pUncorrected: z.number().optional(),
+});
+
+const checked = z.object({ statistic: z.number(), p: z.number() });
+
+export const analysisSchema = z.object({
+  method: z.string(),
+  methodVersion: z.string(),
+  parameters: z.object({
+    alternative: z.enum(["two-sided", "less", "greater"]),
+    confidence: z.number(),
+    mu: z.number(),
+    comparisons: z.string(),
+    control: z.string().nullable(),
+    adjustment: z.string(),
+    groups: z.array(z.string().nullable()),
+  }),
+  seed: z.number(),
+  analysisUnit: z.enum(["observation", "sample", "experimental_unit"]),
+  design: z.object({ between: z.array(z.string()), within: z.string().nullable() }).nullable().optional(),
+  groups: z.array(z.object({ group: z.string().nullable(), level: level.optional(), n: z.number() })),
+  independentUnitCount: z.number().nullable(),
+  observationCount: z.number(),
+  repeats: z.object({ observations: z.number(), units: z.number() }).nullable(),
+  result: z.object({
+    statistic: statistic.nullable(),
+    df: z.union([z.number(), z.array(z.number()), z.null()]),
+    p: z.number().nullable(),
+    exact: z.boolean().nullable(),
+    estimate: z.object({
+      name: z.string(), value: z.number(), lower: z.number().nullable(), upper: z.number().nullable(), level: z.number(),
+    }).nullable(),
+    comparisons: z.object({
+      method: z.string(),
+      adjustment: z.string().nullable(),
+      intervalAdjustment: z.string().optional(),
+      rows: z.array(comparisonRow),
+    }).nullable().optional(),
+    effects: z.array(effect).optional(),
+    levels: z.array(level).optional(),
+    // Repeated measures: the units followed, each known within its group.
+    units: z.number().optional(),
+  }),
+  assumptions: z.object({
+    normality: z.array(z.object({
+      group: z.string().nullable(), level: level.optional(), n: z.number(), shapiroWilk: checked.nullable(),
+    })),
+    brownForsythe: checked.extend({ df: z.array(z.number()) }).nullable(),
+  }).nullable().optional(),
+});
+
+export const normalisationSchema = z.object({
+  control: z.string(),
+  scale: z.enum(["fold", "percent"]),
+  by: z.enum(["batch", "chart"]),
+  divisors: z.array(z.object({ batch: z.string().nullable(), value: z.number(), n: z.number() })),
+});
+
+export type Analysis = z.infer<typeof analysisSchema>;
+export type Normalisation = z.infer<typeof normalisationSchema>;
+export type Level = z.infer<typeof level>;
+
+/** What a chart sends to have a test computed with it. */
+export type TestSpec = {
+  method: MethodKey;
+  unit: "observation" | "sample" | "experimental_unit";
+  groups: (string | null)[];
+  alternative: "two-sided" | "less" | "greater";
+  mu: number;
+  confidence: number;
+  comparisons: Comparisons;
+  control: string | null;
+  adjustment: "holm" | "sidak" | "bonferroni" | "bh";
+};
+
+/**
+ * The tests a chart can carry: paired tests on a paired chart, the others on a chart of groups,
+ * and those that need a second factor only when the revision maps one (factor B, or x).
+ */
+export function methodsFor(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined) {
+  const paired = layers[kind].xAxis === "pairTimes";
+  return methodKeys.filter((key) => {
+    const family = methods[key].family;
+    if (paired || family === "paired_readings") return paired && family === "paired_readings";
+    if (family === "two_factor") return !!mapping?.factorB;
+    if (family === "repeated") return !!(mapping?.factorB || mapping?.x);
+    if (family === "association") return !!mapping?.x;
+    return true;
+  });
+}
+
+/** A new test counts the units the revision declares: experimental units, else samples, else observations. */
+export function defaultTest(method: MethodKey, mapping?: Record<string, string | null | undefined>): TestSpec {
+  const unit = mapping?.experimentalUnit ? "experimental_unit" : mapping?.sample ? "sample" : "observation";
+  return {
+    method, unit: methods[method].family === "repeated" && unit === "observation" ? "experimental_unit" : unit, groups: [], alternative: "two-sided", mu: 0, confidence: 0.95,
+    comparisons: "none", control: null, adjustment: "holm",
+  };
+}

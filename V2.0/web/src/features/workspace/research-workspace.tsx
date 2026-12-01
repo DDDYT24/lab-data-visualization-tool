@@ -7,7 +7,7 @@ import {
 } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PASTED_TABLE, type PreparationPlan, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
@@ -258,6 +258,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     else if (next.data) setEntry("files");
   }
   const data = preview?.data ?? view?.data;
+  // The applied revision's groups, offered where a chart's test or normalisation names one.
+  const chartGroups = useMemo(() => [...new Set([...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
+    .map((item) => item.group).filter((group): group is string => group !== null))]
+    .sort((a, b) => a.localeCompare(b)), [view]);
   const pageKey = preview?.token ?? view?.revisionId ?? "";
   const observationPage = pages.observations?.key === pageKey ? pages.observations : null;
   const samplePage = pages.samples?.key === pageKey ? pages.samples : null;
@@ -595,7 +599,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </>}
       <Box role="tabpanel" id="research-region-analysis" aria-labelledby="research-tab-analysis" hidden={task !== "analysis"}>
       {openedTasks.has("analysis") && view?.supported && <ResearchChartWorkspace active={active && task === "analysis"} refreshKey={reuseGeneration} projectId={projectId} revisionId={view.revisionId}
-        mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} pending={busy || dirty || preview !== null} onSaved={() => setChartGeneration((value) => value + 1)} />}
+        mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} pending={busy || dirty || preview !== null} onSaved={() => setChartGeneration((value) => value + 1)} />}
       </Box>
       <Box role="tabpanel" id="research-region-figures" aria-labelledby="research-tab-figures" hidden={task !== "figures"}>
       {openedTasks.has("figures") && view?.supported && <ResearchFigureWorkspace active={active && task === "figures"} projectId={projectId} currentRevision={view.revisionId}

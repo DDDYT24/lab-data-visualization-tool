@@ -1,0 +1,266 @@
+"""Several groups: one-way and Welch ANOVA, Kruskal-Wallis, and the comparisons that follow them.
+
+SciPy computes the omnibus tests, Tukey-Kramer and Games-Howell (`tukey_hsd`, the latter with
+`equal_var=False`) and Dunnett (seeded, as its integration is randomized). Dunn's test and the
+adjustments are written here from their formulas; R is the answer key. Comparisons list every pair
+in the chart's group order, the first minus the second; Dunnett compares each group with the
+control, the group minus the control.
+"""
+
+from __future__ import annotations
+
+import math
+from itertools import combinations
+from typing import Any
+
+import numpy as np
+from scipy import optimize, stats
+
+from ...text import Text
+from .adjust import adjust
+from .base import Inputs, Method, Outcome
+
+
+def _omnibus(name: str, statistic: float, df: list[float], p: float) -> Outcome:
+    return {
+        "statistic": {"name": name, "value": float(statistic)},
+        "df": [float(value) for value in df],
+        "p": float(p),
+        "exact": None,
+        "estimate": None,
+        "comparisons": None,
+    }
+
+
+def _welch_df(samples: tuple[list[float], ...]) -> float:
+    """The denominator degrees of freedom of Welch's ANOVA (as R's `oneway.test`)."""
+    k = len(samples)
+    weights = [len(s) / float(np.var(s, ddof=1)) for s in samples]
+    total = sum(weights)
+    spread = sum((1 - w / total) ** 2 / (len(s) - 1) for w, s in zip(weights, samples, strict=True))
+    return (k**2 - 1) / (3 * spread)
+
+
+def _pairs(labels: tuple[str | None, ...]) -> list[tuple[int, int]]:
+    return list(combinations(range(len(labels)), 2))
+
+
+def _critical(confidence: float, k: int, df: float, low: float) -> float:
+    """The studentized range quantile, by secant steps on its survival function.
+
+    SciPy's unequal-variance interval inverts the distribution for every ordered pair, about
+    0.3 s each (2.9 s for five groups). Each pair here starts from its large-df value `low`, which
+    the quantile exceeds by roughly a share of 1/df, and needs 4 to 8 evaluations (checked against
+    `studentized_range.ppf` for 3 to 12 groups, levels 0.90 to 0.99 and df from 1 to 10^4).
+    """
+    alpha = 1 - confidence
+
+    def excess(q: float) -> float:
+        return float(stats.studentized_range.sf(q, k, df)) - alpha
+
+    found = optimize.root_scalar(
+        excess, x0=low * (1 + 1 / df), x1=low * (1 + 2 / df), method="secant", xtol=1e-10
+    )
+    if not found.converged:
+        raise RuntimeError(f"The studentized range quantile did not converge (df {df}).")
+    return float(found.root)
+
+
+def _games_howell_intervals(inputs: Inputs) -> dict[tuple[int, int], tuple[float, float]]:
+    """Each pair's difference ± q / √2 × its standard error, on its Welch degrees of freedom."""
+    spread = [float(np.var(sample, ddof=1)) / len(sample) for sample in inputs.samples]
+    k = len(inputs.samples)
+    # The quantile falls with df, so its large-df value bounds every pair's from below.
+    low = float(stats.studentized_range.ppf(inputs.confidence, k, 1e6))
+    intervals = {}
+    for i, j in _pairs(inputs.labels):
+        error = math.sqrt(spread[i] + spread[j])
+        df = (spread[i] + spread[j]) ** 2 / (
+            spread[i] ** 2 / (len(inputs.samples[i]) - 1)
+            + spread[j] ** 2 / (len(inputs.samples[j]) - 1)
+        )
+        half = _critical(inputs.confidence, k, df, low) * error / math.sqrt(2)
+        difference = float(np.mean(inputs.samples[i]) - np.mean(inputs.samples[j]))
+        intervals[i, j] = (difference - half, difference + half)
+    return intervals
+
+
+def _tukey(inputs: Inputs, equal_var: bool) -> list[dict[str, Any]]:
+    result = stats.tukey_hsd(*inputs.samples, equal_var=equal_var)
+    if equal_var:
+        interval = result.confidence_interval(confidence_level=inputs.confidence)
+        bounds = {
+            (i, j): (float(interval.low[i, j]), float(interval.high[i, j]))
+            for i, j in _pairs(inputs.labels)
+        }
+    else:
+        bounds = _games_howell_intervals(inputs)
+    return [
+        {
+            "groups": [inputs.labels[i], inputs.labels[j]],
+            "estimate": float(result.statistic[i, j]),
+            "lower": bounds[i, j][0],
+            "upper": bounds[i, j][1],
+            "statistic": None,
+            "p": float(result.pvalue[i, j]),
+            "pUnadjusted": None,
+        }
+        for i, j in _pairs(inputs.labels)
+    ]
+
+
+def _dunnett(inputs: Inputs) -> list[dict[str, Any]]:
+    control = inputs.labels.index(inputs.control) if inputs.control in inputs.labels else 0
+    others = [i for i in range(len(inputs.samples)) if i != control]
+    result = stats.dunnett(
+        *(inputs.samples[i] for i in others),
+        control=inputs.samples[control],
+        alternative=inputs.alternative,
+        rng=np.random.default_rng(inputs.seed),
+    )
+    interval = result.confidence_interval(confidence_level=inputs.confidence)
+    centre = float(np.mean(inputs.samples[control]))
+    return [
+        {
+            "groups": [inputs.labels[i], inputs.labels[control]],
+            "estimate": float(np.mean(inputs.samples[i])) - centre,
+            "lower": _finite(interval.low[k]),
+            "upper": _finite(interval.high[k]),
+            "statistic": float(result.statistic[k]),
+            "p": float(result.pvalue[k]),
+            "pUnadjusted": None,
+        }
+        for k, i in enumerate(others)
+    ]
+
+
+def _finite(value: float) -> float | None:
+    return float(value) if math.isfinite(value) else None
+
+
+def _dunn(inputs: Inputs) -> list[dict[str, Any]]:
+    """Dunn's z for each pair of mean ranks, with the tie correction, then adjusted."""
+    values = np.concatenate([np.asarray(s, float) for s in inputs.samples])
+    ranks = stats.rankdata(values)
+    total = values.size
+    _, ties = np.unique(ranks, return_counts=True)
+    variance = total * (total + 1) / 12 - float(np.sum(ties.astype(float) ** 3 - ties)) / (
+        12 * (total - 1)
+    )
+    means, start = [], 0
+    for sample in inputs.samples:
+        means.append(float(ranks[start : start + len(sample)].mean()))
+        start += len(sample)
+    rows, raw = [], []
+    for i, j in _pairs(inputs.labels):
+        z = (means[i] - means[j]) / math.sqrt(
+            variance * (1 / len(inputs.samples[i]) + 1 / len(inputs.samples[j]))
+        )
+        p = 2 * float(stats.norm.sf(abs(z)))
+        raw.append(p)
+        rows.append(
+            {
+                "groups": [inputs.labels[i], inputs.labels[j]],
+                "estimate": None,
+                "lower": None,
+                "upper": None,
+                "statistic": z,
+                "pUnadjusted": p,
+            }
+        )
+    for row, p in zip(rows, adjust(raw, inputs.adjustment), strict=True):
+        row["p"] = p
+    return rows
+
+
+def _follow(inputs: Inputs, outcome: Outcome) -> Outcome:
+    comparisons = {
+        "tukey": lambda: _tukey(inputs, True),
+        "games_howell": lambda: _tukey(inputs, False),
+        "dunnett": lambda: _dunnett(inputs),
+        "dunn": lambda: _dunn(inputs),
+    }.get(inputs.comparisons)
+    if comparisons is not None:
+        outcome["comparisons"] = {
+            "method": inputs.comparisons,
+            "adjustment": inputs.adjustment if inputs.comparisons == "dunn" else None,
+            "rows": comparisons(),
+        }
+    return outcome
+
+
+def one_way_anova(inputs: Inputs) -> Outcome:
+    result = stats.f_oneway(*inputs.samples)
+    total = sum(len(s) for s in inputs.samples)
+    k = len(inputs.samples)
+    return _follow(inputs, _omnibus("F", result.statistic, [k - 1, total - k], result.pvalue))
+
+
+def welch_anova(inputs: Inputs) -> Outcome:
+    result = stats.f_oneway(*inputs.samples, equal_var=False)
+    df = [len(inputs.samples) - 1, _welch_df(inputs.samples)]
+    return _follow(inputs, _omnibus("F", result.statistic, df, result.pvalue))
+
+
+def kruskal_wallis(inputs: Inputs) -> Outcome:
+    result = stats.kruskal(*inputs.samples)
+    return _follow(
+        inputs, _omnibus("H", result.statistic, [len(inputs.samples) - 1], result.pvalue)
+    )
+
+
+GROUPS = (
+    Method(
+        "one_way_anova",
+        "groups",
+        Text("One-way ANOVA", "单因素方差分析"),
+        "1",
+        one_way_anova,
+        2,
+        ("none", "tukey", "dunnett"),
+        assumes=Text(
+            "Independent groups of roughly normal values with equal variances.",
+            "各组相互独立，数值近似正态，方差相等。",
+        ),
+        reference='aov; TukeyHSD; multcomp::glht(mcp(group = "Dunnett"))',
+        note=Text(
+            "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so "
+            "a result repeats, and agrees with R within 1e-3.",
+            "Dunnett 的积分在 R 和 SciPy 中都是随机化的；"
+            "LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。",
+        ),
+    ),
+    Method(
+        "welch_anova",
+        "groups",
+        Text("Welch's ANOVA", "Welch 方差分析"),
+        "1",
+        welch_anova,
+        2,
+        ("none", "games_howell"),
+        assumes=Text(
+            "Independent groups of roughly normal values; their variances may differ.",
+            "各组相互独立，数值近似正态；方差可以不同。",
+        ),
+        reference="oneway.test(var.equal = FALSE); rstatix::games_howell_test",
+    ),
+    Method(
+        "kruskal_wallis",
+        "groups",
+        Text("Kruskal-Wallis test", "Kruskal-Wallis 检验"),
+        "1",
+        kruskal_wallis,
+        1,
+        ("none", "dunn"),
+        assumes=Text(
+            "Independent groups; compares their distributions.", "各组相互独立；比较各组的分布。"
+        ),
+        reference="kruskal.test; FSA::dunnTest",
+        note=Text(
+            "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's "
+            "dunnTest leaves that step out and can report smaller values.",
+            "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；"
+            "FSA 的 dunnTest 省略这一步，可能给出更小的值。",
+        ),
+    ),
+)

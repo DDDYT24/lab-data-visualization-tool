@@ -1,0 +1,152 @@
+"use client";
+
+import { useRef, useState } from "react";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import {
+  Alert, Box, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Tooltip, Typography,
+} from "@mui/material";
+
+import { InfoTip } from "@/components/common/info-tip";
+import { copyText } from "@/features/help/copy-text";
+import { methods } from "@/domain/capabilities";
+import {
+  adjustmentName, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence,
+  termName,
+  type FactorNames, type Language,
+} from "@/domain/methods-sentence";
+import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
+
+/** A compared level, bracketed when it holds a space ("Control − (Diet + drug)"), as emmeans does. */
+function compared(level: Level, language: Language) {
+  const text = formatLevel(level, language);
+  return /\s/.test(text) ? `(${text})` : text;
+}
+
+function dfText(df: number | number[] | null | undefined) {
+  if (df === null || df === undefined) return "—";
+  return (Array.isArray(df) ? df : [df]).map(formatNumber).join(", ");
+}
+
+function intervalText(lower: number | null, upper: number | null, level: number, language: Language) {
+  if (lower === null && upper === null) return "";
+  const to = language === "zh" ? " 至 " : " to ";
+  const confidence = `${Number((level * 100).toPrecision(4))}% CI`;
+  return ` (${confidence} ${lower === null ? "−∞" : formatNumber(lower)}${to}${upper === null ? "∞" : formatNumber(upper)})`;
+}
+
+/** The stored test of a saved chart: its numbers, its comparisons, the checks and the sentence. */
+export function ChartTestResults({ analysis, normalisation, spec, names, language }: {
+  analysis: Analysis; normalisation: Normalisation | null | undefined; names: FactorNames; language: Language;
+  spec: { pairTimes: string[]; normalise?: { control: string; scale: "fold" | "percent" } | null };
+}) {
+  const t = (en: string, zh: string) => (language === "zh" ? zh : en);
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  const sentenceRef = useRef<HTMLElement>(null);
+  const result = analysis.result;
+  const label = methods[analysis.method]?.label[language] ?? analysis.method;
+  const sentence = methodsSentence(analysis, spec, names, language, normalisation?.by === "batch");
+  const cellName = (group: Analysis["groups"][number]) => group.level === undefined
+    ? formatLevel(group.group, language) : `${formatLevel(group.group, language)} / ${formatLevel(group.level, language)}`;
+  // Data without groups (an association) need only the count.
+  const sizes = analysis.groups.length === 1 && analysis.groups[0]!.group === null ? String(analysis.groups[0]!.n)
+    : analysis.groups.map((group) => `${cellName(group)} ${group.n}`).join(" · ");
+  const estimate = result.estimate;
+  // A design of several effects has no single estimate; its n per cell goes under the table.
+  const single = result.statistic !== null && result.p !== null;
+  const comparisons = result.comparisons;
+  const checks = analysis.assumptions;
+  // Tukey-Kramer and Games-Howell rows carry no statistic.
+  const statistics = !!comparisons?.rows.some((row) => row.statistic !== null);
+  // The shared copy (desktop host, then the clipboard, then the document); where all refuse, the
+  // sentence is selected so Ctrl+C copies it.
+  const copy = () => {
+    void copyText(sentence).then((done) => {
+      if (!done && sentenceRef.current) window.getSelection()?.selectAllChildren(sentenceRef.current);
+      setCopied(done ? "done" : "failed");
+    });
+  };
+  return <Stack spacing={1.5} data-testid="chart-test-results">
+    <Typography component="h3" variant="h6">{t("Statistics", "统计检验")}</Typography>
+    {analysis.repeats && <Alert severity="warning" role="status">{t(
+      `Technical repeats are counted as n: ${analysis.repeats.observations} observations come from ${analysis.repeats.units} independent units.`,
+      `技术重复被计为 n：${analysis.repeats.observations} 个观测来自 ${analysis.repeats.units} 个独立单位。`)}</Alert>}
+    <TableContainer>
+      <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
+        <TableHead><TableRow>
+          {[single ? t("Test", "检验") : t("Effect", "效应"), t("Statistic", "统计量"), "df", "P",
+            ...(single ? [t("Estimate", "效应量"), "n"] : [])].map((name) => <TableCell key={name}>{name}</TableCell>)}
+        </TableRow></TableHead>
+        <TableBody>
+          {single && result.statistic && result.p !== null && <TableRow>
+            <TableCell>{label}</TableCell>
+            <TableCell>{result.statistic.name} = {formatNumber(result.statistic.value)}</TableCell>
+            <TableCell>{dfText(result.df)}</TableCell>
+            <TableCell>{formatPValue(result.p)}{result.exact !== null && ` (${result.exact ? t("exact", "精确") : t("approximate", "近似")})`}</TableCell>
+            <TableCell>{estimate ? `${estimateName(estimate.name, language)} ${formatNumber(estimate.value)}${intervalText(estimate.lower, estimate.upper, estimate.level, language)}` : "—"}</TableCell>
+            <TableCell>{sizes}</TableCell>
+          </TableRow>}
+          {result.effects?.map((effect) => <TableRow key={effect.term}>
+            <TableCell>{termName(effect.term, analysis, names, language)}</TableCell>
+            <TableCell>F = {formatNumber(effect.statistic.value)}</TableCell>
+            <TableCell>{dfText(effect.df)}{effect.epsilon !== null && effect.epsilon !== undefined && ` (ε = ${formatNumber(effect.epsilon)})`}</TableCell>
+            <TableCell>{formatPValue(effect.p)}</TableCell>
+          </TableRow>)}
+        </TableBody>
+      </Table>
+    </TableContainer>
+    {!single && <Typography variant="body2" color="text.secondary">n: {sizes}</Typography>}
+    {comparisons && <>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        {comparisonName(comparisons.method, language)}
+        {comparisons.adjustment && ` · ${adjustmentName(comparisons.adjustment, language)}`}
+        {comparisons.intervalAdjustment && comparisons.intervalAdjustment !== comparisons.adjustment &&
+          ` · ${t("intervals: ", "区间：")}${adjustmentName(comparisons.intervalAdjustment, language)}`}
+      </Typography>
+      <TableContainer>
+        <Table size="small" aria-label={t("Comparisons", "多重比较")} sx={{ minWidth: 640, "& td:not(:nth-of-type(2))": { whiteSpace: "nowrap" } }}>
+          <TableHead><TableRow>
+            {[t("Comparison", "比较"), t("Difference", "差值"), ...(statistics ? [t("Statistic", "统计量")] : []), t("P (adjusted)", "P（校正后）"),
+              ...(comparisons.rows.some((row) => row.pUnadjusted !== null) ? [t("P (unadjusted)", "P（未校正）")] : [])]
+              .map((name) => <TableCell key={name}>{name}</TableCell>)}
+          </TableRow></TableHead>
+          <TableBody>{comparisons.rows.map((row, index) => <TableRow key={index}>
+            <TableCell>{row.at !== undefined && `${formatLevel(row.at, language)}: `}{compared(row.groups[0], language)} − {compared(row.groups[1], language)}</TableCell>
+            <TableCell>{row.estimate === null ? "—" : `${formatNumber(row.estimate)}${intervalText(row.lower, row.upper, analysis.parameters.confidence, language)}`}</TableCell>
+            {statistics && <TableCell>{row.statistic === null ? "—" : formatNumber(row.statistic)}{row.df !== undefined && ` (df ${formatNumber(row.df)})`}</TableCell>}
+            <TableCell>{formatPValue(row.p)}</TableCell>
+            {row.pUnadjusted !== null && <TableCell>{formatPValue(row.pUnadjusted)}</TableCell>}
+          </TableRow>)}</TableBody>
+        </Table>
+      </TableContainer>
+    </>}
+    {checks && <Stack direction="row" spacing={0.5} sx={{ alignItems: "flex-start" }}>
+      <Box>
+        {checks.normality.map((entry, index) => <Typography key={index} variant="body2" color="text.secondary">
+          Shapiro-Wilk · {cellName(entry)} (n = {entry.n}): {entry.shapiroWilk
+            ? `W = ${formatNumber(entry.shapiroWilk.statistic)}, P ${formatP(entry.shapiroWilk.p)}`
+            : t("not computed", "未计算")}
+        </Typography>)}
+        {checks.brownForsythe && <Typography variant="body2" color="text.secondary">
+          Brown-Forsythe: F({dfText(checks.brownForsythe.df)}) = {formatNumber(checks.brownForsythe.statistic)}, P {formatP(checks.brownForsythe.p)}
+        </Typography>}
+      </Box>
+      <InfoTip label={t("About the assumption checks", "关于前提检验")}>{t(
+        "Shown for reference; they never choose the test. Shapiro-Wilk needs 3 to 5000 values that vary.",
+        "仅供参考，不用于选择检验方法。Shapiro-Wilk 需要 3 至 5000 个有变化的数值。")}</InfoTip>
+    </Stack>}
+    <Paper variant="outlined" sx={{ p: 1.5 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+        <Typography ref={sentenceRef} variant="body2" sx={{ flex: 1 }} data-testid="methods-sentence">{sentence}</Typography>
+        <Tooltip title={copied === "done" ? t("Copied", "已复制") : copied === "failed" ? t("Selected: press Ctrl+C to copy", "已选中，按 Ctrl+C 复制") : t("Copy methods sentence", "复制方法说明")}>
+          <IconButton size="small" aria-label={t("Copy methods sentence", "复制方法说明")} onClick={copy}>
+            <ContentCopyRoundedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+      {copied && <Typography role="status" variant="caption" color={copied === "done" ? "success.main" : "error.main"}>
+        {copied === "done" ? t("Copied", "已复制") : t("Selected: press Ctrl+C to copy", "已选中，按 Ctrl+C 复制")}
+      </Typography>}
+    </Paper>
+  </Stack>;
+}

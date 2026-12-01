@@ -1,0 +1,119 @@
+"""What a statistical method brings to the registry, and what it returns."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import numpy as np
+
+from ...text import Text
+
+Alternative = Literal["two-sided", "less", "greater"]
+
+
+#: `within_group`: two factors, the factor-B levels compared within each group; `per_time`:
+#: repeated measures, the groups compared at each level of the repeated factor.
+Comparisons = Literal[
+    "none", "tukey", "dunnett", "games_howell", "dunn", "within_group", "per_time"
+]
+Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
+#: A level of factor B (text) or of a numeric x.
+Level = str | float | None
+
+ROUNDING_TOLERANCE = 64 * float(np.finfo(float).eps)
+
+
+def require_residual_variance(squares: float, values: np.ndarray) -> None:
+    # Allow for rounding introduced by centering and projecting the readings.
+    tolerance = ROUNDING_TOLERANCE * float(np.max(np.abs(values)))
+    if squares <= values.size * tolerance * tolerance:
+        raise ZeroDivisionError
+
+
+@dataclass(frozen=True)
+class Inputs:
+    """The values a method reads.
+
+    One sample (`x`), two groups (`x` minus `y`), paired readings (`x` the second, `y` the first),
+    two measurements of the same units (`x` against `y`),
+    or several groups (`samples`, named by `labels`, in the chart's order). Two factors: one
+    sample per cell, its group in `labels` and its factor-B level in `factor_b`. Repeated
+    measures: one sample per unit, its readings at each of `times` in order, its group in
+    `labels`.
+    """
+
+    x: list[float]
+    y: list[float] | None = None
+    mu: float = 0.0
+    alternative: Alternative = "two-sided"
+    confidence: float = 0.95
+    samples: tuple[list[float], ...] = ()
+    labels: tuple[str | None, ...] = ()
+    comparisons: Comparisons = "none"
+    #: The group the others are compared with (Dunnett).
+    control: str | None = None
+    #: The adjustment of Dunn's comparisons and of those after two factors or repeated measures.
+    adjustment: Adjustment = "holm"
+    #: Seeds the randomized integration of Dunnett's test, so a result repeats.
+    seed: int = 0
+    factor_b: tuple[Level, ...] = ()
+    times: tuple[Level, ...] = ()
+
+
+#: The numbers of one test, as stored in the analysis's `resultJson`.
+Outcome = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Method:
+    key: str
+    family: Literal[
+        "one_sample",
+        "two_groups",
+        "paired_readings",
+        "groups",
+        "two_factor",
+        "repeated",
+        "association",
+    ]
+    label: Text
+    #: Bumped whenever the numbers a method returns could change; stored with each result.
+    version: str
+    compute: Callable[[Inputs], Outcome]
+    #: The fewest values per sample (or pairs, or units per group) it needs.
+    minimum: int
+    #: The comparisons it can be followed by (several groups).
+    follow_ups: tuple[Comparisons, ...] = ("none",)
+    #: What it assumes, shown beside it and never checked to choose it.
+    assumes: Text = field(kw_only=True)
+    #: The R function its answer key calls.
+    reference: str = field(kw_only=True)
+    #: Where LabViz differs from that function's default, or a choice R leaves open.
+    note: Text | None = field(default=None, kw_only=True)
+
+
+def outcome(
+    *,
+    statistic: tuple[str, float],
+    p: float,
+    estimate: tuple[str, float],
+    interval: tuple[float | None, float | None],
+    level: float,
+    df: float | None = None,
+    exact: bool | None = None,
+) -> Outcome:
+    return {
+        "statistic": {"name": statistic[0], "value": float(statistic[1])},
+        "df": None if df is None else float(df),
+        "p": float(p),
+        "exact": exact,
+        "estimate": {
+            "name": estimate[0],
+            "value": float(estimate[1]),
+            "lower": interval[0],
+            "upper": interval[1],
+            "level": float(level),
+        },
+    }

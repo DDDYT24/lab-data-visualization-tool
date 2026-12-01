@@ -3,18 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, FormControlLabel,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Checkbox, FormControlLabel,
   MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   TextField, Typography,
 } from "@mui/material";
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
-import { layerKinds, layers, summaries, summaryKeys } from "@/domain/capabilities";
+import { layerKinds, layers, methods, summaries, summaryKeys } from "@/domain/capabilities";
+import { methodsFor, type TestSpec } from "@/domain/research-analysis";
 import type { ChartHistory, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { densePointThreshold, geometryContract } from "@/domain/chart-render-contract";
 import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useDesktopDraft, desktopDraftValue } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { ChartTestResults } from "./research-chart-results";
+import { ChartTestSettings } from "./research-chart-test";
 import { useRefusalText } from "./use-refusal-text";
 
 /** Interactive when the chart has a plan a browser can hold; otherwise the frozen PNG. */
@@ -45,8 +48,10 @@ function ChartPreview({ alt, chart, onSelect, projectId, selected }: {
   </Stack>;
 }
 
-export function ResearchChartWorkspace({ projectId, revisionId, active = true, pending, onSaved, refreshKey = 0, mapping }: {
-  mapping?: Record<string, string | null>;
+type Normalise = { control: string; scale: "fold" | "percent" };
+
+export function ResearchChartWorkspace({ projectId, revisionId, active = true, pending, onSaved, refreshKey = 0, mapping, groups = [] }: {
+  mapping?: Record<string, string | null>; groups?: string[];
   active?: boolean; projectId: string; revisionId: string | null; pending: boolean; onSaved?: () => void; refreshKey?: number;
 }) {
   const zh = useLocale().startsWith("zh");
@@ -63,6 +68,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const [bandwidth, setBandwidth] = useState("");
   const [scale, setScale] = useState<ScientificChartSpec["densityScale"]>("equal_width");
   const [points, setPoints] = useState(true);
+  const [test, setTest] = useState<TestSpec | null>(null);
+  const [normalise, setNormalise] = useState<Normalise | null>(null);
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [chart, setChart] = useState<ScientificChart | null>(null);
   const [selection, setSelection] = useState<{ chartId: string; ids: string[] } | null>(null);
@@ -75,11 +82,13 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   useEffect(() => { if (chart) initialOffset.current = chart.offset; }, [chart]);
   const initialSelection = useRef(recoveredSelection);
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
-    pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, selectedChartId: chart?.id ?? recoveredSelection ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
+    pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, normalise, selectedChartId: chart?.id ?? recoveredSelection ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
   }, draft => {
     setPointRendering(draft.pointRendering); setKind(layers[draft.kind as string] ? draft.kind : layerKinds[0]); setTitle(draft.title); setSeed(draft.seed);
     setSummary(draft.summary); setSummaryUnit(draft.summaryUnit); setFirst(draft.first); setSecond(draft.second);
     setBandwidth(draft.bandwidth); setScale(draft.scale); setPoints(draft.points);
+    // A draft from a version with other tests keeps only the tests this one knows.
+    setTest(draft.test && methods[draft.test.method] ? draft.test : null); setNormalise(draft.normalise ?? null);
   }, !active || !busy, active && busy);
   useEffect(() => {
     if (!active) return;
@@ -105,6 +114,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const nameOf = (spec: ScientificChartSpec) => spec.title || layers[spec.kind as string]?.title[language] || spec.kind;
   const badBandwidth = takes("bandwidth") && bandwidth !== "" && !(Number(bandwidth) > 0);
   const badSeed = !takes("pairTimes") && !seed;
+  // A test chosen for another kind or design is not sent.
+  const chosenTest = test && methodsFor(kind, mapping).includes(test.method) ? test : null;
+  const badNormalise = normalise !== null && !normalise.control.trim();
   const savedSpec = chart?.spec as ScientificChartSpec | undefined;
   const selected = selection && selection.chartId === chart?.id ? selection.ids : [];
   const selectedRow = chart?.rows.find((row) => row.id === selected[0]);
@@ -187,6 +199,20 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
               `Density describes observations, including technical repeats. It does not increase independent n. At least ${layer.limits.observationsPerGroup} non-constant readings per group are required.`,
               `密度描述观测值（包括技术重复），不增加独立样本数。每组至少需要 ${layer.limits.observationsPerGroup} 个非恒定读数。`)}</Alert>
           </>}
+          <FormControlLabel control={<Checkbox checked={normalise !== null}
+            onChange={(e) => setNormalise(e.target.checked ? { control: "", scale: "fold" } : null)} />}
+            label={t("Normalise to a control", "按对照归一化")} />
+          {normalise && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <Autocomplete freeSolo options={groups} value={normalise.control} sx={{ flex: 1 }}
+              onInputChange={(_, control) => setNormalise({ ...normalise, control })}
+              renderInput={(params) => <TextField {...params} label={t("Control group", "对照组")} />} />
+            <TextField select label={t("Scale", "表示方式")} value={normalise.scale} sx={{ minWidth: 180 }}
+              onChange={(e) => setNormalise({ ...normalise, scale: e.target.value as Normalise["scale"] })}>
+              <MenuItem value="fold">{t("Fold change", "倍数")}</MenuItem>
+              <MenuItem value="percent">{t("Percent of control", "对照百分比")}</MenuItem>
+            </TextField>
+          </Stack>}
+          <ChartTestSettings kind={kind} mapping={mapping} groups={groups} language={language} value={chosenTest} onChange={setTest} />
           <TextField select label={t("Point layer export", "点层导出")} value={pointRendering}
             onChange={(e) => setPointRendering(e.target.value as typeof pointRendering)}
             helperText={t("Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.", "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。")}>
@@ -194,7 +220,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             <MenuItem value="vector">{t("Force vector (slower for large data)", "强制全矢量（大数据较慢）")}</MenuItem>
             <MenuItem value="raster">{t("300 dpi point layer", "300 dpi 点层")}</MenuItem>
           </TextField>
-          <Button variant="contained" disabled={busy || pending || !revisionId || missingRoles || badBandwidth || badSeed}
+          <Button variant="contained" disabled={busy || pending || !revisionId || missingRoles || badBandwidth || badSeed || badNormalise}
             onClick={() => void run(async () => {
               const created = await researchChartApi.create(projectId, revisionId!, {
                 schemaVersion: 1, kind, title, locale: zh ? "zh" : "en", jitterSeed: seed, jitterWidth: geometryContract.jitter.defaultWidth,
@@ -203,6 +229,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 pairTimes: takes("pairTimes") ? [first, second] : [],
                 bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
                 densityScale: scale, pointRendering,
+                test: chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
               });
               initialSelection.current = created.id; setChart(created); onSaved?.(); setHistory(await researchChartApi.list(projectId));
             })}>{busy ? t("Working…", "处理中…") : t("Generate and save chart", "生成并保存图表")}</Button>
@@ -256,6 +283,12 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           "JSON 包含来源身份、原始报告值、排除记录、全部坐标及密度输入／结果。图片导出包含图中标签和数量。")}</Typography>
         <Typography variant="body2">{t("Frozen method", "已保存方法")}: {savedSpec.summary} / {savedSpec.summaryUnit} ·
           {t("Seed", "种子")}: {savedSpec.jitterSeed} · SHA256 {chart.resultSha256.slice(0, 12)}</Typography>
+        {chart.normalisation && <Typography variant="body2">
+          {chart.normalisation.scale === "fold"
+            ? t(`Normalised to ${chart.normalisation.control} (fold change)`, `归一化至 ${chart.normalisation.control}（倍数）`)
+            : t(`Normalised to ${chart.normalisation.control} (percent of control)`, `归一化至 ${chart.normalisation.control}（对照百分比）`)} ·{" "}
+          {chart.normalisation.by === "batch" ? t(`per batch (${chart.normalisation.divisors.length})`, `按批次（${chart.normalisation.divisors.length} 个）`) : t("over the chart", "全图")}
+        </Typography>}
         {chart.groups.map((g, i) => <Typography variant="body2" key={i}>
           {g.label ?? t("Undeclared group", "未声明分组")} · {t("Independent units", "独立单位")}: {g.independentUnits ?? t("unknown", "未知")} ·
           {t("Known samples", "已知样本")}: {g.knownSamples} · {t("Observations", "观测")}: {g.observations}
@@ -274,6 +307,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             <TableCell>{pair.second}</TableCell><TableCell>{pair.delta}</TableCell>
           </TableRow>)}</TableBody>
         </Table></TableContainer>}
+        {chart.analysis && <ChartTestResults analysis={chart.analysis} normalisation={chart.normalisation} spec={savedSpec} language={language}
+          names={chart.revisionId === revisionId ? { group: mapping?.group, factorB: mapping?.factorB, x: mapping?.x } : {}} />}
         <Typography component="h3" variant="h6">{t("Chart source data", "图表来源数据")}</Typography>
         <TableContainer><Table size="small" sx={{ minWidth: 760 }} aria-label={t("Chart source data", "图表来源数据")}>
           <TableHead><TableRow>{[t("Sample / unit", "样本／独立单位"), t("Group / time", "分组／时间"),
