@@ -18,7 +18,7 @@ from scipy import stats
 
 from ....refusals import PreparationError
 from ...text import Text
-from .base import Inputs, Method, Outcome, outcome
+from .base import Inputs, Method, Outcome, outcome, require_residual_variance
 
 EXACT_UP_TO = 9
 
@@ -33,6 +33,9 @@ def _tail(t: float, df: int, alternative: str) -> float:
 
 def pearson(inputs: Inputs) -> Outcome:
     x, y = np.asarray(inputs.x, float), np.asarray(inputs.y, float)
+    for values in (x, y):
+        centred = values - values.mean()
+        require_residual_variance(float(centred @ centred), values)
     n = x.size
     r = float(np.corrcoef(x, y)[0, 1])
     if not math.isfinite(r):

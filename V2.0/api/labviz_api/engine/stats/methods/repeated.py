@@ -21,7 +21,7 @@ from scipy import stats
 
 from ...text import Text
 from .adjust import t_comparisons
-from .base import Inputs, Method, Outcome
+from .base import Inputs, Method, Outcome, require_residual_variance
 from .factorial import designed
 
 
@@ -57,6 +57,7 @@ def repeated_anova(inputs: Inputs) -> Outcome:
         overall = float(sizes @ group_means) / units
         squares = times * float(sizes @ (group_means - overall) ** 2)
         error = times * float(((means - group_means[member]) ** 2).sum())
+        require_residual_variance(error, readings)
         statistic = (squares / (len(groups) - 1)) / (error / df_between)
         effects.append(
             {
@@ -78,6 +79,7 @@ def repeated_anova(inputs: Inputs) -> Outcome:
     deviations = contrasts - centres[member]
     error_matrix = deviations.T @ deviations
     error = float(np.trace(error_matrix))
+    require_residual_variance(error, readings)
     df_error = df_between * (times - 1)
     epsilon = error**2 / ((times - 1) * float(np.trace(error_matrix @ error_matrix)))
     unweighted = centres.mean(axis=0)
@@ -96,7 +98,9 @@ def repeated_anova(inputs: Inputs) -> Outcome:
         for k, time in enumerate(inputs.times):
             at = readings[:, k]
             centre = np.array([at[member == j].mean() for j in range(len(groups))])
-            spread = float(((at - centre[member]) ** 2).sum()) / df_between
+            squares = float(((at - centre[member]) ** 2).sum())
+            require_residual_variance(squares, at)
+            spread = squares / df_between
             for i, j in combinations(range(len(groups)), 2):
                 error_ij = float(np.sqrt(spread * (1 / sizes[i] + 1 / sizes[j])))
                 pairs.append((time, groups[i], groups[j], float(centre[i] - centre[j]), error_ij))

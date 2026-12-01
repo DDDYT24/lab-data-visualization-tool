@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -274,7 +275,7 @@ def design_keys(name: str) -> dict[str, Any]:
     return {case["case"]: case for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
 
 
-def drop_lines(name: str, *prefixes: str) -> bytes:
+def drop_lines(name: str, *prefixes: bytes) -> bytes:
     lines = (FIXTURES / f"{name}.csv").read_bytes().split(b"\n")
     return b"\n".join(line for line in lines if not line.startswith(prefixes))
 
@@ -532,6 +533,68 @@ def flat_plan(body: bytes, mapping: dict[str, str]) -> dict[str, Any]:
     return prepare(
         parse_sources("tests", [("data.csv", body)]), PreparationPlan.model_validate(plan)
     )
+
+
+REPEATED_MAPPING = {"value": "v", "group": "g", "sample": "u", "experimentalUnit": "u", "x": "t"}
+
+
+@pytest.mark.parametrize(
+    ("body", "mapping", "test", "value"),
+    [
+        pytest.param(
+            b"g,b,v\nA,u,1\nA,u,{value}\nA,w,2\nA,w,2\nB,u,3\nB,u,3\nB,w,4\nB,w,4\n",
+            {"value": "v", "group": "g", "factorB": "b"},
+            {"method": "two_way_anova", "unit": "observation"},
+            1.0,
+            id="two-way",
+        ),
+        pytest.param(
+            b"g,u,t,v\nA,1,0,1\nA,1,1,2\nA,2,0,3\nA,2,1,4\nA,3,0,5\nA,3,1,{value}\n",
+            REPEATED_MAPPING,
+            {"method": "repeated_anova"},
+            6.0,
+            id="repeated-within",
+        ),
+        pytest.param(
+            b"g,u,t,v\nA,1,0,0\nA,1,1,4\nA,2,0,0\nA,2,1,{value}\n"
+            b"B,3,0,4\nB,3,1,6\nB,4,0,5\nB,4,1,5\n",
+            REPEATED_MAPPING,
+            {"method": "repeated_anova"},
+            4.0,
+            id="repeated-between",
+        ),
+        pytest.param(
+            b"g,u,t,v\nA,1,0,1\nA,1,1,2\nA,2,0,{value}\nA,2,1,4\n"
+            b"B,3,0,3\nB,3,1,5\nB,4,0,3\nB,4,1,6\n",
+            REPEATED_MAPPING,
+            {"method": "repeated_anova", "comparisons": "per_time"},
+            1.0,
+            id="repeated-per-time",
+        ),
+        pytest.param(
+            b"x,v\n1,1\n1,2\n1,3\n{value},4\n",
+            {"value": "v", "x": "x"},
+            {"method": "pearson", "unit": "observation"},
+            1.0,
+            id="pearson",
+        ),
+    ],
+)
+@pytest.mark.parametrize("rounding_only", [True, False], ids=["one-ulp", "real-variation"])
+def test_rounding_residue_is_distinct_from_real_variation(
+    body: bytes, mapping: dict[str, str], test: dict[str, Any], value: float, rounding_only: bool
+) -> None:
+    reading = math.nextafter(value, math.inf) if rounding_only else value + 1e-6
+    prepared = flat_plan(body.replace(b"{value}", str(reading).encode()), mapping)
+    if rounding_only:
+        with pytest.raises(PreparationError) as refused:
+            chart(prepared, test=test)
+        assert refused.value.code == "stats-zero-variance"
+    else:
+        result = chart(prepared, test=test)["analysis"]["result"]
+        for row in result.get("effects", [result]):
+            assert math.isfinite(row["statistic"]["value"])
+            assert math.isfinite(row["p"])
 
 
 def test_degenerate_designs_get_their_own_refusal() -> None:

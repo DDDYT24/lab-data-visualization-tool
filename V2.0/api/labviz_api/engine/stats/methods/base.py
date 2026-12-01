@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import numpy as np
+
 from ...text import Text
 
 Alternative = Literal["two-sided", "less", "greater"]
@@ -19,6 +21,15 @@ Comparisons = Literal[
 Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
 #: A level of factor B (text) or of a numeric x.
 Level = str | float | None
+
+ROUNDING_TOLERANCE = 64 * float(np.finfo(float).eps)
+
+
+def require_residual_variance(squares: float, values: np.ndarray) -> None:
+    # Allow for rounding introduced by centering and projecting the readings.
+    tolerance = ROUNDING_TOLERANCE * float(np.max(np.abs(values)))
+    if squares <= values.size * tolerance * tolerance:
+        raise ZeroDivisionError
 
 
 @dataclass(frozen=True)

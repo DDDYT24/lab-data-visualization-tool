@@ -16,7 +16,7 @@ from scipy import stats
 
 from ...text import Text
 from .adjust import t_comparisons
-from .base import Inputs, Level, Method, Outcome
+from .base import Inputs, Level, Method, Outcome, require_residual_variance
 
 
 def _contrasts(k: int) -> np.ndarray:
@@ -64,6 +64,7 @@ def two_way_anova(inputs: Inputs) -> Outcome:
     means = np.array([cells[group, level].mean() for group in groups for level in levels])
     counts = np.array([cells[group, level].size for group in groups for level in levels])
     residual = float(sum(((values - values.mean()) ** 2).sum() for values in cells.values()))
+    require_residual_variance(residual, np.concatenate(tuple(cells.values())))
     df_error = int(counts.sum()) - means.size
     error = residual / df_error
     a, b = len(groups), len(levels)

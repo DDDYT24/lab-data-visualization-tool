@@ -21,11 +21,12 @@ import pytest
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.adjust import adjust
+from labviz_api.engine.stats.methods.base import Comparisons
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = json.loads((ROOT / "tests/fixtures/answer_keys/groups.json").read_text(encoding="utf-8"))
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
-DATA = {
+DATA: dict[str, tuple[str, str, Comparisons]] = {
     "R05": ("R05_treatments_vs_control", "treatment", "dunnett"),
     "R06": ("R06_all_pairs", "treatment", "tukey"),
     "R07": ("R07_unequal_variances", "group", "games_howell"),

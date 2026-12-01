@@ -15,6 +15,7 @@ import numpy as np
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.assumptions import checks
+from labviz_api.engine.stats.methods.base import Comparisons
 
 OBSERVATIONS = 10_000
 BUDGET_S = 1.0
@@ -35,18 +36,19 @@ def cases() -> list[tuple[str, Inputs]]:
     labels = tuple("ABCDE")
     cells = [(a, b) for a in "ABC" for b in "uvw"]
     units = OBSERVATIONS // 10
+    group_comparisons: tuple[tuple[str, Comparisons], ...] = (
+        ("one_way_anova", "tukey"),
+        ("one_way_anova", "dunnett"),
+        ("welch_anova", "games_howell"),
+        ("kruskal_wallis", "dunn"),
+    )
     found = [
         *((key, two) for key in ("welch_t", "student_t", "mann_whitney")),
         *((key, paired) for key in ("paired_t", "wilcoxon_paired")),
         *((key, one) for key in ("one_sample_t", "wilcoxon_one_sample")),
         *(
             (key, Inputs([], samples=groups, labels=labels, comparisons=follow))
-            for key, follow in (
-                ("one_way_anova", "tukey"),
-                ("one_way_anova", "dunnett"),
-                ("welch_anova", "games_howell"),
-                ("kruskal_wallis", "dunn"),
-            )
+            for key, follow in group_comparisons
         ),
         (
             "two_way_anova",
