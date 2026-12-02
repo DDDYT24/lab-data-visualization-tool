@@ -12,7 +12,7 @@ describe("privacy-safe feedback diagnostics", () => {
     });
 
     expect(diagnostic).toEqual({
-      appVersion: "2.4.0",
+      appVersion: "2.5.0-preview.1",
       category: "bug",
       platform: "Windows",
       browser: "Chrome",
