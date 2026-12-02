@@ -64,6 +64,52 @@ async function checkAccessibility(page: Page, scope: string) {
   expect(scan.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
 }
 
+test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ page }) => {
+  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
+  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
+  expect((await unlocked).ok()).toBeTruthy();
+  const source = {
+    name: "xy.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("sample,dose,value\na,10,4\nb,10,8\nc,2,1\nd,2,3\n"),
+  };
+  await page.locator('input[type="file"]').setInputFiles(source);
+  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  const research = page.getByTestId("research-workspace");
+  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await expect(research.getByText(/4 source rows/)).toBeVisible();
+  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
+    ["Independent experimental unit", "sample"], ["Numeric X", "dose"]]) {
+    const control = research.getByRole("combobox", { name: label, exact: true });
+    await control.fill(field);
+    await control.press("Tab");
+  }
+  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
+  await research.getByRole("button", { name: "Apply preview and save revision" }).click();
+  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  const charts = page.getByTestId("research-charts");
+  for (const [label, option] of [["Chart family", "XY"], ["Statistical test", "Pearson correlation"]]) {
+    await charts.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  }
+  await charts.getByRole("textbox", { name: "Chart title" }).fill("XY fit");
+  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  const figure = charts.getByRole("img", { name: "XY fit", exact: true });
+  await expect(figure).toBeVisible();
+  const { plan, frozen } = await readSavedChart(page, charts);
+  const panel = plan.panels[0]!;
+  expect(panel.axes.x.scale).toBe("linear");
+  expect(panel.marks.find((mark) => mark.id === "xy-regression")).toMatchObject({
+    kind: "polyline", x: [2, 10], y: [2, 6],
+  });
+  const r = frozen.result.analysis.result.estimate.value as number;
+  expect(panel.notes?.[0]).toMatchObject({ kind: "text", text: expect.stringContaining(`Pearson r = ${r.toPrecision(4)}`) });
+  await expect(figure).toHaveAttribute("data-plan-hash", plan.planHash);
+});
+
 test("new chart families and keyboard selection of a result-bound bracket", async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 1000 });

@@ -1,1 +1,1 @@
-"""The place of every fit: research fits, and the classic fits when they move here."""
+"""The place of every fit: the classic chart fits and the research chart fits."""

@@ -469,6 +469,9 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             {**mark, "id": f"L{rank}:{mark['id']}", "layer": rank} for mark in other["marks"]
         )
         panel["legend"].extend(entry for entry in other["legend"] if entry not in panel["legend"])
+        if other.get("notes"):
+            notes = panel.setdefault("notes", [])
+            notes.extend(note for note in other["notes"] if note not in notes)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
             if merged["geometry"][rule] is None:
@@ -538,6 +541,9 @@ def build_research_plan(
     context = PlanContext(result, colors, use_grayscale, category_counts)
     # Draw order is list order: areas and lines, then points, then summaries on top.
     drawn = layer.plan(context)
+    if drawn.x_axis["scale"] == "linear":
+        x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
+        drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
         field = "factorB" if "factorLevels" in result else "group"
@@ -626,6 +632,17 @@ def build_research_plan(
         ],
         "disclosures": disclosures,
     }
+    if drawn.result_text is not None:
+        x_low, x_high = drawn.x_axis["domain"]
+        y_low, y_high = domain
+        plan["panels"][0]["notes"] = [
+            {
+                "kind": "text",
+                "x": x_low + 0.04 * (x_high - x_low),
+                "y": y_high - 0.07 * (y_high - y_low),
+                "text": drawn.result_text,
+            }
+        ]
     # Tuples and lists encode alike; JSON round trips give the same hash.
     plan = json.loads(json.dumps(plan, allow_nan=False))
     plan["planHash"] = plan_hash(plan)

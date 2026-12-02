@@ -856,6 +856,7 @@
             "box_points",
             "factor_strip",
             "factor_bar",
+            "xy",
             "histogram",
             "box",
             "bar",

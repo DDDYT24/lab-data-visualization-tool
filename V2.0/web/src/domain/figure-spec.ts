@@ -16,7 +16,7 @@ export type BoundBracket = {
 };
 export type FigureLayer = {
   kind: "chart" | "line" | "scatter" | "bar" | "histogram" | "box" | "violin" | "strip" | "paired"
-    | "heatmap" | "contour" | "surface3d" | "fit" | "errorbar" | "band" | "reference";
+    | "heatmap" | "contour" | "surface3d" | "fit" | "errorbar" | "band" | "reference" | "xy";
   chartId: string | null;
   encoding: Record<"x" | "y" | "y2" | "z" | "group" | "error" | "weight" | "sampleId", string | null>;
   method: { id: string; params: Record<string, boolean | number | string | null>; seed: string | null } | null;

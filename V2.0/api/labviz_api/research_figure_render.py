@@ -32,7 +32,7 @@ from .figure_spec import (
     panel_heading,
 )
 from .models import ChartSpec
-from .plan_axes import PLAIN_CONTROL, apply_axis_controls
+from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_notes import apply_notes, comparison, resolve_brackets
 from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font, series_rows
@@ -180,6 +180,20 @@ def check_layers(panels: list[list[dict[str, Any]]]) -> None:
                 )
 
 
+def position_result_notes(
+    panel: dict[str, Any], notes: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    def at(dimension: str, fraction: float) -> float:
+        axis = panel["axes"][dimension]
+        scale = axis["scale"]
+        low, high = (axis_position(scale, edge) for edge in axis["domain"])
+        return axis_value(scale, low + fraction * (high - low))
+
+    return [
+        {**note, "x": at("x", 0.04), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(notes)
+    ]
+
+
 def adjusted(
     plan: dict[str, Any] | None, panel: FigurePanel, charts: dict[str, Any] | None = None
 ) -> dict[str, Any] | None:
@@ -199,7 +213,9 @@ def adjusted(
         if any(isinstance(note, BoundBracket) for note in panel.annotations)
         else [note.model_dump() for note in panel.annotations]
     )
-    return apply_notes(plan, [notes])
+    plotted = plan["panels"][0]
+    generated = position_result_notes(plotted, plotted.get("notes", []))
+    return apply_notes(plan, [generated + notes])
 
 
 def render_board(
@@ -264,7 +280,7 @@ def render_board(
         # Text x values sit at numeric positions, so hit targets need the same mapping.
         x_positions: list[dict[str, float]] = [{} for _ in range(count)]
         stacks = layer_ids(spec)
-        shared_brackets: dict[int, dict[str, Any]] = {}
+        shared_brackets: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             placed = spec.panels[i]
             has_bound = any(isinstance(note, BoundBracket) for note in placed.annotations)
@@ -295,7 +311,7 @@ def render_board(
                 assert drawn is not None
                 plans[i] = drawn
                 if charts is not None and spec.axis_mode in {"shared_y", "shared_xy"}:
-                    shared_brackets[i] = charts
+                    shared_brackets[i] = (charts, planned["panels"][0].get("notes", []))
                     drawn = {**drawn, "panels": [{**drawn["panels"][0], "notes": []}]}
                 draw_plan(drawn, target_figure=figure, target_axis=ax)
             else:
@@ -431,7 +447,7 @@ def render_board(
                 # The added height depends on the shared scale. Find the largest required
                 # domain before fixing each panel's bracket positions on the common axis.
                 required = [high]
-                for index, charts in shared_brackets.items():
+                for index, (charts, _) in shared_brackets.items():
                     plan = plans[index]
                     assert plan is not None
                     merge_axis(plan, "y", low, high)
@@ -449,11 +465,12 @@ def render_board(
                             [tick["label"] for tick in axis["ticks"]],
                         )
                 getattr(ax, setter)((high, low) if reverse else (low, high))
-        for index, charts in shared_brackets.items():
+        for index, (charts, generated) in shared_brackets.items():
             plan = plans[index]
             assert plan is not None
             notes = resolve_brackets(plan, spec.panels[index], charts)
-            plan = apply_notes(plan, [notes])
+            generated = position_result_notes(plan["panels"][0], generated)
+            plan = apply_notes(plan, [generated + notes])
             plans[index] = plan
             panel = plan["panels"][0]
             draw_notes(axes[index], panel["notes"], layer_lift(panel["marks"]))

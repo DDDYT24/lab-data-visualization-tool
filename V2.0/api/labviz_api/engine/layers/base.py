@@ -41,6 +41,8 @@ class LayerPlan:
     above: list[Mark] = field(default_factory=list)
     legend: list[dict[str, Any]] = field(default_factory=list)
     y_values: list[float] = field(default_factory=list)
+    # Text computed from the saved result, placed inside the numeric axes.
+    result_text: str | None = None
 
 
 def nothing(*_: Any) -> None:
@@ -60,7 +62,7 @@ class Layer:
     plan: Callable[[PlanContext], LayerPlan]
     # Column roles the data must map.
     roles: tuple[str, ...] = ()
-    x_axis: Literal["group", "pairTimes", "groupFactorB"] = "group"
+    x_axis: Literal["group", "pairTimes", "groupFactorB", "numeric"] = "group"
     # Geometry rules of chart-render-v2 that the plan names.
     geometry: tuple[str, ...] = ("jitter",)
     limits: Mapping[str, int] = field(default_factory=dict)
@@ -77,6 +79,8 @@ class Layer:
         """Charts can share an x axis when these are equal."""
         if self.x_axis == "pairTimes":
             return ["paired", result["spec"]["pairTimes"]]
+        if self.x_axis == "numeric":
+            return [self.x_axis, result.get("xField", "")]
         labels = [group["label"] for group in result["groups"]]
         if self.x_axis == "groupFactorB":
             return [self.x_axis, labels, result["factorLevels"]]

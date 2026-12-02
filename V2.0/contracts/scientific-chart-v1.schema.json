@@ -206,7 +206,8 @@
         "bar_points",
         "box_points",
         "factor_strip",
-        "factor_bar"
+        "factor_bar",
+        "xy"
       ],
       "title": "Kind",
       "type": "string"

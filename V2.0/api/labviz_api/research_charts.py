@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
+from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
 from .engine.stats import SummaryChoice
 from .engine.stats.normalise import normalise
@@ -18,7 +19,7 @@ from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
-from .research_tests import TestSpec, _ordered, check_kind, run_test
+from .research_tests import TestSpec, _ordered, _pairs, check_kind, run_test
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -121,8 +122,10 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 limit=MAX_GROUPS,
             )
         result["factorLevels"] = _ordered(levels)
+    if layer.x_axis == "numeric":
+        result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
     for group in result["groups"]:
-        if layer.x_axis == "groupFactorB":
+        if layer.x_axis in {"groupFactorB", "numeric"}:
             group.update(summary=None, summaryN=None)
         else:
             group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
@@ -142,6 +145,12 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             used.add(style["color"])
     if spec.test is not None:
         result["analysis"] = run_test(result, groups, spec.test, summary_values)
+        if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
+            inputs = set(result["analysis"]["inputObservationIds"])
+            members = [item for item in observations if item["id"] in inputs]
+            x, y = _pairs(spec.test, members, summary_values)
+            line_x, line_y = regression_line(x, y)
+            result["xyRegression"] = {"x": line_x, "y": line_y}
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"

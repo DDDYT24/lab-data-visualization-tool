@@ -208,6 +208,13 @@ def template_from_board(
                 chart = ScientificChartSpec.model_validate(panel["scientific"]["spec"])
                 analysis = panel["scientific"].get("analysis")
                 if (
+                    "xyRegression" in panel["scientific"]
+                    and analysis
+                    and chart.test
+                    and not chart.test.groups
+                ):
+                    chart.test.groups = [analysis["groups"][0]["group"]]
+                if (
                     brackets
                     and brackets[i]
                     and analysis

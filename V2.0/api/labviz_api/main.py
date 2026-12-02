@@ -103,7 +103,7 @@ from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
 from .repository import ProjectRepository
 from .research_routes import register_research_routes
-from .sample_catalog import SampleCatalogError, catalog_response, sample_payload
+from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
 from .scientific_imports import prefetch
 from .source_data_routes import register_source_data_routes
 
@@ -377,6 +377,7 @@ def _process_project(
     header_row: int = 1,
     preferred_chart_type: str | None = None,
     save_local: bool = False,
+    sample_slug: str | None = None,
 ) -> None:
     try:
         repository.update_job(
@@ -412,9 +413,12 @@ def _process_project(
             available_sheets=available_sheets,
             header_row=resolved_header_row,
         )
+        run_field = sample_run_field(frame, sample_slug)
         preview = build_preview(project_id, frame)
         quality = build_quality_report(project_id, frame)
         chart = default_chart_spec(frame, preferred_chart_type)
+        if run_field is not None:
+            chart["groupField"] = run_field
         repository.complete_project(
             project_id=project_id,
             source=_model_json(source),
@@ -934,6 +938,7 @@ def create_app(
             sample.sheet_name,
             sample.header_row,
             sample.recommended_chart,
+            sample_slug=sample_slug,
         )
         project = _require_project(repository, project_id)
         return _project_session(repository, project)

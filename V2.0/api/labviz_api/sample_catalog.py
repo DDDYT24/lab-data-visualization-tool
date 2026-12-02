@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from .models import SampleCatalogResponse, SampleExample
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 SAMPLES_ROOT = Path(__file__).resolve().parents[1] / "samples" / "v22"
 MANIFEST_PATH = SAMPLES_ROOT / "manifest.json"
@@ -68,3 +71,11 @@ def sample_payload(slug: str) -> tuple[SampleExample, bytes]:
     if not payload:
         raise SampleCatalogError("The bundled synthetic sample payload is empty.")
     return sample, payload
+
+
+def sample_run_field(frame: pd.DataFrame, slug: str | None) -> str | None:
+    """Give the repeated-runs sample a grouping key for both condition and replicate."""
+    if slug != "repeated-runs":
+        return None
+    frame["run"] = frame["condition"].astype(str) + " · " + frame["replicate"].astype(str)
+    return "run"
