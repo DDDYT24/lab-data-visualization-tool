@@ -147,7 +147,9 @@
       },
       "options": [
         "summary",
-        "showPoints"
+        "showPoints",
+        "fit",
+        "auc"
       ],
       "roles": [
         "x"
@@ -460,6 +462,9 @@
     "aggregate-byte-limit": [],
     "annotation-3d": [],
     "annotation-outside": [],
+    "auc-test-kind": [],
+    "auc-too-few-times": [],
+    "auc-window-mismatch": [],
     "axis-control-3d": [],
     "axis-control-category": [],
     "axis-control-invalid": [],
@@ -549,6 +554,12 @@
     "figure-source-changed": [],
     "figure-type": [],
     "file-count-limit": [],
+    "fit-comparison-kind": [],
+    "fit-comparison-undefined": [],
+    "fit-nonconvergent": [],
+    "fit-parameter-boundary": [],
+    "fit-too-few": [],
+    "fit-x-negative": [],
     "incompatible-pair": [],
     "incompatible-unit": [
       "found",

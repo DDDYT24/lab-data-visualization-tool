@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Button, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import type { EChartsType } from "echarts";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
@@ -79,6 +79,23 @@ export function RenderPlanChart({ label, onSelect, plan, selected }: {
       <Button disabled={!zoomed} onClick={() => apply(zoomedWindow(view, ZOOM_STEP))} size="small">{t("zoomOut")}</Button>
       <Button disabled={!zoomed} onClick={() => apply(FULL_VIEW)} size="small">{t("resetView")}</Button>
     </Stack>
+    {plan.panels.flatMap((panel) => (panel.parameterTables ?? []).map((table, index) => (
+      <TableContainer key={`${panel.id}:${index}`}>
+        <Table aria-label={table.title} size="small" sx={{ minWidth: 440, fontVariantNumeric: "tabular-nums" }}>
+          <TableHead><TableRow>{table.columns.map((column, i) => (
+            <TableCell key={column} scope="col" align={i < 2 ? "left" : "right"}>{column}</TableCell>
+          ))}</TableRow></TableHead>
+          <TableBody>{table.rows.map(([group, parameter, estimate, interval], i) => (
+            <TableRow key={`${group}:${parameter}:${i}`}>
+              <TableCell>{group}</TableCell>
+              <TableCell component="th" scope="row">{parameter}</TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{estimate}</TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{interval}</TableCell>
+            </TableRow>
+          ))}</TableBody>
+        </Table>
+      </TableContainer>
+    )))}
     {plan.disclosures.map((text) => <Typography key={text} variant="caption">{text}</Typography>)}
   </Stack>;
 }

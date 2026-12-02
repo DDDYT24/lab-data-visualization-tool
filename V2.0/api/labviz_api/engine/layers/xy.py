@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from ...refusals import PreparationError
+from ..fit.nonlinear import LOGISTIC, Fit, fit_model
+from ..stats.fit_comparison import compare_ec50
 from ..stats.units import summarize
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
@@ -21,17 +24,20 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     if (
         not spec.show_points
         and spec.summary == "none"
+        and spec.fit is None
         and (spec.test is None or spec.test.method != "pearson")
     ):
         raise PreparationError("chart-xy-empty", "Show raw points, means, or a Pearson fit.")
     x_values = [point["observation"].get("xValue") for point in result["points"]]
     if any(x is None or not math.isfinite(x) for x in x_values):
         raise PreparationError("chart-xy-x-missing", "Map finite numeric X for every observation.")
-    if len(set(x_values)) < 2:
+    if spec.fit is None and len(set(x_values)) < 2:
         raise PreparationError("chart-xy-x-distinct", "XY needs at least two distinct X values.")
     result["jitterMethod"] = "none"
     for point, x in zip(result["points"], x_values, strict=True):
         point.update(x=x, jitterOffset=0.0)
+    if spec.fit is not None:
+        fit_curves(result, groups, spec)
     for group in result["groups"]:
         if spec.summary == "none":
             continue
@@ -42,6 +48,72 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
             {"x": x, **summarize(items, spec.summary, spec.summary_unit)}
             for x, items in sorted(by_x.items())
         ]
+
+
+def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
+    request = spec.fit
+    assert request is not None
+    if request.compare_ec50 and len(groups) != 2:
+        raise PreparationError(
+            "fit-comparison-kind", "EC50 comparison needs exactly two 4PL curves."
+        )
+    if request.model == LOGISTIC:
+        result["xScale"] = "log10"
+        if any(point["x"] <= 0 for point in result["points"]):
+            raise PreparationError(
+                "axis-log-nonpositive", "A log dose-response chart requires doses above zero."
+            )
+    curves: list[tuple[list[float], list[float], Fit]] = []
+    frozen = []
+    for group in result["groups"]:
+        label = group["label"]
+        members = groups[label]
+        x = [item["xValue"] for item in members]
+        y = [float(item["value"]) for item in members]
+        fit = fit_model(request.model, x, y, request.confidence)
+        curves.append((x, y, fit))
+        frozen.append(
+            {
+                **asdict(fit),
+                "group": label,
+                "inputObservationIds": sorted(item["id"] for item in members),
+            }
+        )
+    result["fits"] = {
+        "method": "nonlinear-least-squares-v1",
+        **request.model_dump(),
+        "curves": frozen,
+    }
+    if request.compare_ec50:
+        result["fitComparison"] = compare_ec50(curves, request.confidence)
+
+
+def fit_table(fits: Result, context: PlanContext) -> Result:
+    zh = context.result["spec"]["locale"] == "zh"
+    level = f"{fits['confidence'] * 100:g}%"
+    rows = []
+    for curve in fits["curves"]:
+        for parameter in curve["parameters"]:
+            rows.append(
+                [
+                    context.name(curve["group"])
+                    if curve["group"] is not None
+                    else ("全部" if zh else "All"),
+                    parameter["name"],
+                    f"{parameter['estimate']:.5g} ± {parameter['se']:.5g}",
+                    f"[{parameter['lower']:.5g}, {parameter['upper']:.5g}]",
+                ]
+            )
+    return {
+        "title": "拟合参数" if zh else "Fit parameters",
+        "columns": [
+            "分组" if zh else "Group",
+            "参数" if zh else "Parameter",
+            "估计 ± 标准误" if zh else "Estimate ± SE",
+            f"{level} 置信区间" if zh else f"{level} CI",
+        ],
+        "rows": rows,
+    }
 
 
 def line(
@@ -67,12 +139,32 @@ def plan(context: PlanContext) -> LayerPlan:
     points = result["points"]
     built = LayerPlan(
         x_axis={
-            "scale": "linear",
+            "scale": result.get("xScale", "linear"),
             "domain": (min(p["x"] for p in points), max(p["x"] for p in points)),
             "title": result.get("xField", "X"),
             "grid": True,
         }
     )
+    fits = result.get("fits")
+    if fits:
+        built.parameter_tables.append(fit_table(fits, context))
+        for position, curve in enumerate(fits["curves"]):
+            group = curve["group"]
+            color = context.colors[group]
+            legend_parameters = ", ".join(
+                f"{row['name']} = {row['estimate']:.4g}"
+                for row in curve["parameters"]
+                if row["name"] in {"k", "t½", "EC50"}
+            )
+            name = context.name(group) if group is not None else ""
+            label = " · ".join(part for part in (name, legend_parameters) if part)
+            if not label:
+                label = "Michaelis–Menten"
+            built.legend.append({"label": label, "color": color, "symbol": "dashed"})
+            built.below.append(
+                line(f"xy-fit:{position}", label, color, curve["x"], curve["y"], fit=True)
+            )
+            built.y_values.extend(curve["y"])
     for group in result["groups"]:
         label = group["label"]
         name, color = context.name(label), context.colors[label]
@@ -99,8 +191,10 @@ def plan(context: PlanContext) -> LayerPlan:
                     }
                 )
                 built.y_values.extend(bound for cell in cells for bound in cell["interval"])
-        if (cells or result["spec"]["showPoints"]) and (
-            label is not None or len(result["groups"]) > 1
+        if (
+            fits is None
+            and (cells or result["spec"]["showPoints"])
+            and (label is not None or len(result["groups"]) > 1)
         ):
             built.legend.append(
                 {"label": name, "color": color, "symbol": "line" if cells else "marker"}
@@ -135,7 +229,7 @@ LAYER = Layer(
     kind="xy",
     title=Text("XY", "XY 图"),
     short=Text("XY", "XY 图"),
-    options=("summary", "show_points"),
+    options=("summary", "show_points", "fit", "auc"),
     roles=("x",),
     x_axis="numeric",
     geometry=(),

@@ -64,14 +64,14 @@ async function checkAccessibility(page: Page, scope: string) {
   expect(scan.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
 }
 
-test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ page }) => {
+async function openXY(page: Page, csv: string, rowCount: number) {
   const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
   await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
   expect((await unlocked).ok()).toBeTruthy();
   const source = {
     name: "xy.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("sample,dose,value\na,10,4\nb,10,8\nc,2,1\nd,2,3\n"),
+    buffer: Buffer.from(csv),
   };
   await page.locator('input[type="file"]').setInputFiles(source);
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
@@ -79,7 +79,7 @@ test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ 
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
   await research.locator('input[type="file"]').first().setInputFiles(source);
-  await expect(research.getByText(/4 source rows/)).toBeVisible();
+  await expect(research.getByText(new RegExp(`${rowCount} source rows`))).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
     ["Independent experimental unit", "sample"], ["Numeric X", "dose"]]) {
@@ -91,10 +91,15 @@ test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ 
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
   await page.getByRole("tab", { name: "Analysis", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  for (const [label, option] of [["Chart family", "XY"], ["Statistical test", "Pearson correlation"]]) {
-    await charts.getByRole("combobox", { name: label, exact: true }).click();
-    await page.getByRole("option", { name: option, exact: true }).click();
-  }
+  await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
+  await page.getByRole("option", { name: "XY", exact: true }).click();
+  return charts;
+}
+
+test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ page }) => {
+  const charts = await openXY(page, "sample,dose,value\na,10,4\nb,10,8\nc,2,1\nd,2,3\n", 4);
+  await charts.getByRole("combobox", { name: "Statistical test", exact: true }).click();
+  await page.getByRole("option", { name: "Pearson correlation", exact: true }).click();
   await charts.getByRole("textbox", { name: "Chart title" }).fill("XY fit");
   await charts.getByRole("button", { name: "Generate and save chart" }).click();
   const figure = charts.getByRole("img", { name: "XY fit", exact: true });
@@ -108,6 +113,38 @@ test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ 
   const r = frozen.result.analysis.result.estimate.value as number;
   expect(panel.notes?.[0]).toMatchObject({ kind: "text", text: expect.stringContaining(`Pearson r = ${r.toPrecision(4)}`) });
   await expect(figure).toHaveAttribute("data-plan-hash", plan.planHash);
+});
+
+test("a saved nonlinear XY plan draws its curve, legend and parameter table", async ({ page }) => {
+  const charts = await openXY(page, "sample,dose,value\na,0,10.1\nb,1,7.0\nc,2,5.7\nd,3,4.5\ne,4,4.4\nf,6,4.05\n", 6);
+  // Supply the fit through the chart API. The chart renderer consumes the server's saved plan.
+  await page.route("**/api/v1/projects/*/research/charts", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.continue();
+    const data = request.postDataJSON();
+    return route.continue({ postData: { ...data, spec: { ...data.spec, fit: { model: "one_phase_decay" } } } });
+  });
+  await charts.getByRole("textbox", { name: "Chart title" }).fill("Decaying response");
+  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  const figure = charts.getByRole("img", { name: "Decaying response", exact: true });
+  await expect(figure.locator("canvas").first()).toBeVisible();
+  const { plan, frozen } = await readSavedChart(page, charts);
+  await expect(figure).toHaveAttribute("data-plan-hash", plan.planHash);
+  const panel = plan.panels[0]!;
+  const mark = panel.marks.find((item) => item.id === "xy-fit:0");
+  expect(mark).toMatchObject({ kind: "polyline", lineStyle: "dashed", x: frozen.result.fits.curves[0].x, y: frozen.result.fits.curves[0].y });
+  expect(buildPlanOption({ plan, text: planText(false) }).series).toContainEqual(expect.objectContaining({ id: "xy-fit:0", type: "line" }));
+  expect(panel.legend[0]?.label).toMatch(/k = .*t½ = /);
+  const savedTable = panel.parameterTables![0]!;
+  const table = charts.getByRole("table", { name: savedTable.title });
+  await expect(table).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Estimate ± SE" })).toBeVisible();
+  for (const [group, parameter, estimate, interval] of savedTable.rows) {
+    const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: parameter, exact: true }) });
+    await expect(row).toContainText(group);
+    await expect(row).toContainText(estimate);
+    await expect(row).toContainText(interval);
+  }
 });
 
 test("new chart families and keyboard selection of a result-bound bracket", async ({ page }, testInfo) => {

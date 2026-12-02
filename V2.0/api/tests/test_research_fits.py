@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from matplotlib.figure import Figure
+from scipy.special import expit
+from scipy.stats import f, t
+from test_research_api import project, settings, unlock
+from test_research_chart_api import applied
+from test_research_charts import prepared_csv
+
+from labviz_api.engine.fit import nonlinear
+from labviz_api.engine.stats import fit_comparison
+from labviz_api.main import create_app
+from labviz_api.refusals import PreparationError
+from labviz_api.render_plan import build_research_plan, check_stored_plan, plan_bytes
+from labviz_api.research_chart_render import draw_plan
+from labviz_api.research_charts import ScientificChartSpec, compute_chart, result_fingerprint
+
+FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
+ANSWER_KEY = Path(__file__).parent / "fixtures/answer_keys/fits.json"
+PLAN_FIXTURE = FIXTURES / "nonlinear-plans.json"
+
+
+def run(prepared: dict[str, Any], model: nonlinear.Model, **options: Any) -> dict[str, Any]:
+    return compute_chart(
+        prepared,
+        ScientificChartSpec.model_validate(
+            {
+                "kind": "xy",
+                "fit": {"model": model, **options},
+            }
+        ),
+    )
+
+
+def reference(case: str, *, compare: bool = False) -> dict[str, Any]:
+    cases: dict[str, tuple[str, nonlinear.Model, str, str]] = {
+        "R13": ("dose_response", "four_parameter_logistic", "concentration_uM", "viability_pct"),
+        "R14": ("enzyme_kinetics", "michaelis_menten", "substrate_uM", "rate"),
+        "R15": ("decay", "one_phase_decay", "time_h", "abundance"),
+        "R15 reflected": ("decay", "one_phase_growth", "time_h", "abundance"),
+    }
+    name, model, x, y = cases[case]
+    body = (FIXTURES / f"{case[:3]}_{name}.csv").read_text(encoding="utf-8")
+    mapping = {"sample": "replicate", "x": x, "value": y}
+    if case == "R13":
+        mapping["group"] = "compound"
+    if case == "R15 reflected":
+        header, *rows = body.splitlines()
+        body = "\n".join(
+            [header, *(f"{row.rsplit(',', 1)[0]},-{row.rsplit(',', 1)[1]}" for row in rows)]
+        )
+    return run(prepared_csv(body, **mapping), model, compareEc50=compare)
+
+
+def parameters(curve: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {row["name"]: row for row in curve["parameters"]}
+
+
+def test_reference_dose_response_and_nested_model_comparison() -> None:
+    result = reference("R13", compare=True)
+    first, second = result["fits"]["curves"]
+    assert [first["group"], second["group"]] == ["Compound A", "Compound B"]
+    assert [
+        parameters(first)["EC50"]["estimate"],
+        parameters(second)["EC50"]["estimate"],
+    ] == pytest.approx([0.08, 0.6], rel=0.35)
+    analysis = result["analysis"]
+    assert analysis["method"] == "ec50_extra_sum_of_squares"
+    assert len(analysis["inputObservationIds"]) == analysis["observationCount"] == 54
+    assert (
+        sorted(first["inputObservationIds"] + second["inputObservationIds"])
+        == analysis["inputObservationIds"]
+    )
+    numbers = analysis["result"]
+    assert numbers["df"] == [1, 46]
+    shared, separated = numbers["models"]["sharedEC50"], numbers["models"]["separateEC50"]
+    rss = first["rss"] + second["rss"]
+    assert separated["rss"] == pytest.approx(rss)
+    assert shared["rss"] > rss
+    statistic = (shared["rss"] - rss) * 46 / rss
+    assert numbers["statistic"] == {"name": "F", "value": pytest.approx(statistic)}
+    assert numbers["p"] == pytest.approx(f.sf(statistic, 1, 46))
+    assert 0 < numbers["p"] < 0.001
+    assert separated["aic"] == pytest.approx(54 * math.log(2 * math.pi * math.e * rss / 54) + 18)
+    assert separated["aic"] < shared["aic"]
+    assert build_research_plan(result)["panels"][0]["axes"]["x"]["scale"] == "log10"
+
+
+def test_r14_and_r15_reference_models() -> None:
+    mm = parameters(reference("R14")["fits"]["curves"][0])
+    assert mm["Vmax"]["estimate"] == pytest.approx(1500, rel=0.12)
+    assert mm["Km"]["estimate"] == pytest.approx(2, rel=0.4)
+    decay = parameters(reference("R15")["fits"]["curves"][0])
+    growth = parameters(reference("R15 reflected")["fits"]["curves"][0])
+    assert 0 < decay["t½"]["se"] < decay["t½"]["estimate"]
+    assert decay["t½"]["estimate"] == pytest.approx(0.25, rel=0.25)
+    assert growth["Plateau"]["estimate"] == pytest.approx(-decay["Plateau"]["estimate"])
+    for row in ("Span", "k", "t½"):
+        assert growth[row]["estimate"] == pytest.approx(decay[row]["estimate"])
+        assert growth[row]["se"] == pytest.approx(decay[row]["se"])
+
+
+def test_r13_wald_errors_use_the_residual_jacobian() -> None:
+    result = reference("R13")
+    names = ("Hill", "Bottom", "Top", "EC50")
+    for curve in result["fits"]["curves"]:
+        rows = parameters(curve)
+        hill, bottom, top, ec50 = (rows[name]["estimate"] for name in names)
+        points = [
+            point for point in result["points"] if point["observation"]["group"] == curve["group"]
+        ]
+        x, y = (np.array([point[axis] for point in points]) for axis in ("x", "y"))
+        log_ratio = np.log(x / ec50)
+        weight = expit(-hill * log_ratio)
+        slope = (top - bottom) * weight * (1 - weight)
+        jacobian = np.column_stack((-log_ratio * slope, 1 - weight, weight, slope * hill / ec50))
+        residual = bottom + (top - bottom) * weight - y
+        rss = float(residual @ residual)
+        df = len(y) - len(names)
+        errors = np.sqrt(np.diag(np.linalg.inv(jacobian.T @ jacobian)) * rss / df)
+        assert curve["df"] == df
+        assert curve["rss"] == pytest.approx(rss)
+        for name, se in zip(names, errors, strict=True):
+            row = rows[name]
+            assert row["se"] == pytest.approx(se, rel=1e-7)
+            half_width = t.ppf(0.975, df) * se
+            assert (row["lower"], row["upper"]) == pytest.approx(
+                (row["estimate"] - half_width, row["estimate"] + half_width)
+            )
+
+
+def test_4pl_supports_rising_responses_and_equal_ec50_curves() -> None:
+    dose = np.repeat([0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 100.0], 2)
+    mean = 10.0 + 80.0 / (1.0 + (dose / 1.5) ** -1.3)
+    noise = np.tile([-0.4, 0.4], len(dose) // 2)
+    first = (mean + noise).tolist()
+    second = (2 * mean - noise).tolist()
+    x = dose.tolist()
+    fit1 = nonlinear.fit_model(nonlinear.LOGISTIC, x, first, 0.95)
+    fit2 = nonlinear.fit_model(nonlinear.LOGISTIC, x, second, 0.95)
+    assert fit1.parameter("Hill") == pytest.approx(-1.3)
+    assert fit2.parameter("EC50") == pytest.approx(1.5)
+    comparison = fit_comparison.compare_ec50([(x, first, fit1), (x, second, fit2)], 0.95)
+    assert comparison["statistic"]["value"] == pytest.approx(0.0, abs=1e-8)
+    assert comparison["p"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_jacobian_standard_errors_and_wald_interval_match_an_analytic_jacobian() -> None:
+    # Symmetric errors leave the minimum at the known mean at every x.
+    x = np.repeat([0.0, 1.0, 3.0, 8.0, 20.0], 2)
+    vmax, km = 12.0, 2.0
+    y = vmax * x / (km + x) + np.tile([-0.2, 0.2], len(x) // 2)
+    solved = nonlinear.fit_model("michaelis_menten", x.tolist(), y.tolist(), 0.9)
+    jacobian = np.column_stack([x / (km + x), -vmax * x / (km + x) ** 2])
+    expected_rss = len(x) * 0.2**2
+    expected_se = np.sqrt(np.diag(np.linalg.inv(jacobian.T @ jacobian)) * expected_rss / 8)
+    assert solved.rss == pytest.approx(expected_rss)
+    assert solved.df == 8
+    for row, estimate, se in zip(solved.parameters, (vmax, km), expected_se, strict=True):
+        assert row["estimate"] == pytest.approx(estimate, rel=1e-8)
+        assert row["se"] == pytest.approx(se, rel=1e-7)
+        assert [row["lower"], row["upper"]] == pytest.approx(
+            [
+                estimate - t.ppf(0.95, 8) * se,
+                estimate + t.ppf(0.95, 8) * se,
+            ]
+        )
+
+
+@pytest.mark.parametrize(
+    ("model", "rows", "code"),
+    [
+        ("one_phase_decay", "1,3\n2,2\n3,1", "fit-too-few"),
+        ("one_phase_growth", "0,1\n1,1\n2,1\n3,1", "fit-parameter-boundary"),
+        ("one_phase_decay", "-1,5\n0,3\n1,2\n4,1", "fit-x-negative"),
+        ("four_parameter_logistic", "0,5\n1,4\n2,3\n3,2\n4,1", "axis-log-nonpositive"),
+    ],
+)
+def test_fit_refusals(model: nonlinear.Model, rows: str, code: str) -> None:
+    with pytest.raises(PreparationError) as error:
+        run(prepared_csv(f"x,v\n{rows}\n", x="x"), model)
+    assert error.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("solved", "code"),
+    [
+        (SimpleNamespace(success=False), "fit-nonconvergent"),
+        (
+            SimpleNamespace(success=True, fun=np.zeros(6), active_mask=np.array([0, 0, -1])),
+            "fit-parameter-boundary",
+        ),
+    ],
+)
+def test_optimizer_refusals(
+    monkeypatch: pytest.MonkeyPatch, solved: SimpleNamespace, code: str
+) -> None:
+    monkeypatch.setattr(nonlinear, "least_squares", lambda *a, **kw: solved)
+    with pytest.raises(PreparationError) as error:
+        reference("R15")
+    assert error.value.code == code
+
+
+def test_ec50_comparison_requires_two_curves_and_a_4pl_model() -> None:
+    with pytest.raises(PreparationError) as error:
+        reference("R15", compare=True)
+    assert error.value.code == "fit-comparison-kind"
+    with pytest.raises(PreparationError) as error:
+        run(
+            prepared_csv("x,v\n1,5\n2,4\n3,3\n4,2\n5,1\n", x="x"),
+            "four_parameter_logistic",
+            compareEc50=True,
+        )
+    assert error.value.code == "fit-comparison-kind"
+
+
+def test_ec50_refuses_a_restricted_fit_with_an_impossibly_low_rss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fit_comparison, "shared_ec50_rss", lambda curves: 0.0)
+    with pytest.raises(PreparationError) as error:
+        reference("R13", compare=True)
+    assert error.value.code == "fit-comparison-undefined"
+
+
+@pytest.mark.parametrize("case", ["R13", "R15"])
+def test_frozen_nonlinear_plan_hash(case: str) -> None:
+    fixture = json.loads(PLAN_FIXTURE.read_text(encoding="utf-8"))[case]
+    result = reference(case)
+    # Freeze optimizer output as a saved result would. Numerical tolerances are checked separately.
+    result["fits"] = fixture["fits"]
+    result["resultSha256"] = result_fingerprint(result)
+    plan = build_research_plan(result)
+    check_stored_plan(plan_bytes(plan))
+    assert plan["planHash"] == fixture["planHash"]
+    assert plan["source"]["resultSha256"] == result["resultSha256"]
+    panel = plan["panels"][0]
+    curves = [mark for mark in panel["marks"] if mark["id"].startswith("xy-fit:")]
+    assert len(curves) == (2 if case == "R13" else 1)
+    assert all(len(curve["x"]) == nonlinear.CURVE_POINTS for curve in curves)
+    assert panel["parameterTables"][0]["columns"][-2:] == ["Estimate ± SE", "95% CI"]
+    assert ("EC50" if case == "R13" else "t½") in panel["legend"][0]["label"]
+
+
+def test_legend_and_table_take_their_text_and_curve_from_frozen_fit() -> None:
+    result = reference("R15")
+    original = build_research_plan(result)
+    frozen = result["fits"]["curves"][0]
+    parameters(frozen)["k"].update(estimate=2.5, se=0.5, lower=1.5, upper=3.5)
+    frozen["y"][0] = 2.0
+    result["resultSha256"] = result_fingerprint(result)
+    replanned = build_research_plan(result)
+    assert replanned["planHash"] != original["planHash"]
+    panel = replanned["panels"][0]
+    assert "k = 2.5" in panel["legend"][0]["label"]
+    assert panel["marks"][0]["y"][0] == 2.0
+    assert ["All", "k", "2.5 ± 0.5", "[1.5, 3.5]"] in panel["parameterTables"][0]["rows"]
+    artifacts = draw_plan(replanned)
+    assert b"Estimate \xc2\xb1 SE" in artifacts["svg"]
+    assert b"[1.5, 3.5]" in artifacts["svg"]
+    assert artifacts["png"].startswith(b"\x89PNG")
+    assert artifacts["pdf"].startswith(b"%PDF")
+    composed = Figure()
+    draw_plan(replanned, target_figure=composed, target_axis=composed.subplots())
+    assert len(composed.axes) == 2
+    assert "[1.5, 3.5]" in {text.get_text() for text in composed.axes[1].texts}
+
+
+def test_saved_chart_serves_the_frozen_fits_plan_and_comparison(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        revision = applied(
+            client,
+            identifier,
+            (FIXTURES / "R13_dose_response.csv").read_bytes(),
+            {
+                "mapping": {
+                    "sample": "replicate",
+                    "group": "compound",
+                    "x": "concentration_uM",
+                    "value": "viability_pct",
+                }
+            },
+        )
+        base = f"/api/v1/projects/{identifier}/research/charts"
+        saved = client.post(
+            base,
+            json={
+                "revisionId": revision,
+                "spec": {
+                    "kind": "xy",
+                    "fit": {"model": "four_parameter_logistic", "compareEc50": True},
+                },
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        chart = saved.json()
+        url = f"{base}/{chart['id']}"
+        assert client.get(url).json()["analysis"] == chart["analysis"]
+        frozen = client.get(f"{url}/artifact/json").json()["result"]
+        served = client.get(f"{url}/plan")
+        assert served.status_code == 200, served.text
+        check_stored_plan(served.content)
+        assert served.json() == build_research_plan(frozen)
+        assert len(served.json()["panels"][0]["parameterTables"][0]["rows"]) == 8
+
+
+@pytest.fixture(scope="module")
+def r_fit_cases() -> dict[str, Any]:
+    if not ANSWER_KEY.exists():
+        pytest.skip("R fit answer key has not been generated")
+    cases = json.loads(ANSWER_KEY.read_text(encoding="utf-8"))["cases"]
+    return {case["case"]: case for case in cases}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Compound A", "Compound B", "R13 shared vs separate EC50", "R14", "R15", "R15 reflected"],
+)
+def test_r_fit_answer_keys(name: str, r_fit_cases: dict[str, Any]) -> None:
+    case = r_fit_cases[name]
+    if name == "R13 shared vs separate EC50":
+        numbers = reference("R13", compare=True)["analysis"]["result"]
+        assert numbers["df"] == case["df"]
+        assert numbers["p"] == pytest.approx(case["p"], rel=2e-3, abs=1e-12)
+        assert numbers["statistic"]["value"] == pytest.approx(case["statistic"], rel=2e-3)
+        for kind, prefix in (("sharedEC50", "shared"), ("separateEC50", "separate")):
+            assert numbers["models"][kind]["aic"] == pytest.approx(case[f"{prefix}AIC"], rel=2e-4)
+            assert numbers["models"][kind]["rss"] == pytest.approx(case[f"{prefix}RSS"], rel=2e-4)
+        return
+
+    if case["model"] == nonlinear.LOGISTIC:
+        curve = next(fit for fit in reference("R13")["fits"]["curves"] if fit["group"] == name)
+        assert case.get("covariance") == "residual-jacobian", (
+            "R13 needs a residual-Jacobian answer key. "
+            "From api/, run Rscript scripts/answer_keys/fits.R to regenerate fits.json."
+        )
+    else:
+        curve = reference(name)["fits"]["curves"][0]
+    assert curve["df"] == case["df"]
+    for metric in ("rss", "aic"):
+        assert curve[metric] == pytest.approx(case[metric], rel=2e-4), metric
+    by_parameter = parameters(curve)
+    for expected in case["parameters"]:
+        parameter = expected["name"]
+        for field in ("estimate", "se", "lower", "upper"):
+            assert by_parameter[parameter][field] == pytest.approx(
+                expected[field], rel=2e-3, abs=1e-4
+            ), f"{parameter} {field}"

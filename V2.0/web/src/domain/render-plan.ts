@@ -49,6 +49,7 @@ export type RenderPlanPanel = {
   legendCaption?: string | null;
   // Absent on a panel without annotations.
   notes?: RenderPlanNote[];
+  parameterTables?: { title: string; columns: [string, string, string, string]; rows: [string, string, string, string][] }[] | null;
 };
 // The Python RenderPlan model owns this contract; the frontend only draws what it states.
 export type RenderPlan = {

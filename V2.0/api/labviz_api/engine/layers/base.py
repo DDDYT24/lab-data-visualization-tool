@@ -43,6 +43,7 @@ class LayerPlan:
     y_values: list[float] = field(default_factory=list)
     # Text computed from the saved result, placed inside the numeric axes.
     result_text: str | None = None
+    parameter_tables: list[Result] = field(default_factory=list)
 
 
 def nothing(*_: Any) -> None:
@@ -80,6 +81,8 @@ class Layer:
         if self.x_axis == "pairTimes":
             return ["paired", result["spec"]["pairTimes"]]
         if self.x_axis == "numeric":
+            if result.get("xScale") == "log10":
+                return [self.x_axis, result.get("xField", ""), "log10"]
             return [self.x_axis, result.get("xField", "")]
         labels = [group["label"] for group in result["groups"]]
         if self.x_axis == "groupFactorB":

@@ -11,7 +11,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { copyText } from "@/features/help/copy-text";
 import { methods } from "@/domain/capabilities";
 import {
-  adjustmentName, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence,
+  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence,
   termName,
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
@@ -130,7 +130,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
         }
       } };
   }
-  const label = methods[analysis.method]?.label[language] ?? analysis.method;
+  const label = analysisMethodLabel(analysis, language);
   const sentence = methodsSentence(analysis, spec, names, language, normalisation?.by === "batch");
   const cellName = (group: Analysis["groups"][number]) => group.level === undefined
     ? formatLevel(group.group, language) : `${formatLevel(group.group, language)} / ${formatLevel(group.level, language)}`;

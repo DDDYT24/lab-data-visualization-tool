@@ -459,7 +459,7 @@ def render_board(
                     axis = merge_axis(plan, dimension, low, high)
                     if reverse:
                         axis["domain"] = [high, low]
-                    if axis["scale"] == "linear":
+                    if axis["scale"] in {"linear", "log10"}:
                         getattr(ax, f"set_{dimension}ticks")(
                             [tick["value"] for tick in axis["ticks"]],
                             [tick["label"] for tick in axis["ticks"]],

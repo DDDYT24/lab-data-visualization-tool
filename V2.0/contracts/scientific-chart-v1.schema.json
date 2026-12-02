@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "AucSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "default": "zero",
+          "enum": [
+            "zero",
+            "first",
+            "value"
+          ],
+          "title": "Baseline",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "AucSpec",
+      "type": "object"
+    },
     "CategoryStyle": {
       "additionalProperties": false,
       "properties": {
@@ -37,6 +66,38 @@
         "color"
       ],
       "title": "CategoryStyle",
+      "type": "object"
+    },
+    "NonlinearFitSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": [
+            "four_parameter_logistic",
+            "michaelis_menten",
+            "one_phase_decay",
+            "one_phase_growth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "compareEc50": {
+          "default": false,
+          "title": "Compareec50",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "title": "NonlinearFitSpec",
       "type": "object"
     },
     "Normalisation": {
@@ -323,6 +384,28 @@
       "anyOf": [
         {
           "$ref": "#/$defs/Normalisation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "fit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NonlinearFitSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "auc": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AucSpec"
         },
         {
           "type": "null"

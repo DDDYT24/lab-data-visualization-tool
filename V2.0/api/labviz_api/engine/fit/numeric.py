@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from labviz_api.scientific_imports import scientific_module
@@ -25,3 +26,8 @@ def _numeric(frame: pd.DataFrame, columns: list[str]) -> None:
         raise ProcessingError(
             f"Numeric fields are required: {', '.join(non_numeric)}", "invalid-chart-fields"
         )
+
+
+def require_finite_pairs(x: list[float], y: list[float]) -> None:
+    if len(x) != len(y) or not all(map(math.isfinite, x)) or not all(map(math.isfinite, y)):
+        raise ProcessingError("Fit paired finite x and y values.", "invalid-chart-fields")
