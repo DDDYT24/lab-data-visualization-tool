@@ -60,7 +60,7 @@ class Layer:
     plan: Callable[[PlanContext], LayerPlan]
     # Column roles the data must map.
     roles: tuple[str, ...] = ()
-    x_axis: Literal["group", "pairTimes"] = "group"
+    x_axis: Literal["group", "pairTimes", "groupFactorB"] = "group"
     # Geometry rules of chart-render-v2 that the plan names.
     geometry: tuple[str, ...] = ("jitter",)
     limits: Mapping[str, int] = field(default_factory=dict)
@@ -77,4 +77,7 @@ class Layer:
         """Charts can share an x axis when these are equal."""
         if self.x_axis == "pairTimes":
             return ["paired", result["spec"]["pairTimes"]]
-        return ["group", [group["label"] for group in result["groups"]]]
+        labels = [group["label"] for group in result["groups"]]
+        if self.x_axis == "groupFactorB":
+            return [self.x_axis, labels, result["factorLevels"]]
+        return ["group", labels]

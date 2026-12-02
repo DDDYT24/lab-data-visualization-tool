@@ -169,8 +169,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   };
   const chartName = (id: string) => `${chartTitle(id)} · ${id.slice(0, 8)}`;
   // A panel's layers are research charts of its own chart's research revision on the same x axis:
-  // the API compares the same things (paired charts by their two times, others by the revision's groups).
-  const xAxisOf = (chart: FigureSources["charts"][number]) => layers[chart.spec.kind]?.xAxis === "pairTimes" ? `times:${chart.spec.pairTimes?.join("\n")}` : "groups";
+  // Paired charts also require the same ordered time labels.
+  const xAxisOf = (chart: FigureSources["charts"][number]) => layers[chart.spec.kind]?.xAxis === "pairTimes" ? `times:${chart.spec.pairTimes?.join("\n")}` : layers[chart.spec.kind]?.xAxis;
   const fitsWith = (own: string) => (id: string) => {
     const chart = chartOf(id), base = chartOf(own);
     return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base);
@@ -224,7 +224,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       : <ResearchFigurePanelEditor key={`${inspectedIndex}:${inspected.id}`} panel={panels[inspectedIndex]!} label={PANEL_LABELS[inspectedIndex]!}
         axes={sourcePlans[inspected.id]?.panels[0]?.axes ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
         candidates={catalog.charts.filter((chart) => fitsWith(inspected.id)(chart.id) && !panelLayers(panels[inspectedIndex]!).includes(chart.id)).map((chart) => chart.id)}
-        chartName={chartName} chartTitle={chartTitle}
+        chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}
   </Stack>;
   return <Paper variant="outlined" sx={{ p: 2 }} data-testid="figure-workspace">

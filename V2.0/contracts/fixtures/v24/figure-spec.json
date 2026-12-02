@@ -1805,6 +1805,101 @@
           ]
         }
       ]
+    },
+    {
+      "schemaVersion": 2,
+      "title": "",
+      "fontSize": 10,
+      "gridVisible": true,
+      "axisMode": "independent",
+      "pointRendering": "auto",
+      "fontFamily": "DejaVu Sans",
+      "categoryCounts": true,
+      "provenanceOnFigure": false,
+      "canvas": {
+        "sizePreset": "double_column",
+        "width": null,
+        "height": null,
+        "unit": "mm",
+        "dpi": 300,
+        "background": "#ffffff",
+        "transparent": false,
+        "grayscale": false
+      },
+      "layout": {
+        "kind": "grid",
+        "rows": 1,
+        "cols": 1,
+        "mosaic": null,
+        "gutter": 0.08,
+        "labelStyle": "upper"
+      },
+      "palette": {
+        "categorical": "blue_teal",
+        "sequential": "viridis",
+        "diverging": "blue_red"
+      },
+      "panels": [
+        {
+          "id": "p1",
+          "label": "A",
+          "title": "",
+          "datasetRef": null,
+          "axes": {
+            "x": {
+              "scale": "linear",
+              "domain": null,
+              "ticks": null
+            },
+            "y": {
+              "scale": "linear",
+              "domain": null,
+              "ticks": null
+            }
+          },
+          "annotations": [
+            {
+              "kind": "bound_bracket",
+              "chartId": "chart-1",
+              "method": "welch_t",
+              "comparisonMethod": null,
+              "pair": [
+                "control",
+                "treated"
+              ],
+              "at": null,
+              "labelStyle": "stars"
+            }
+          ],
+          "layers": [
+            {
+              "kind": "chart",
+              "chartId": "a",
+              "encoding": {
+                "x": null,
+                "y": null,
+                "y2": null,
+                "z": null,
+                "group": null,
+                "error": null,
+                "weight": null,
+                "sampleId": null
+              },
+              "method": null,
+              "style": {
+                "color": null,
+                "colorBy": null,
+                "marker": null,
+                "size": null,
+                "lineStyle": null,
+                "width": null,
+                "opacity": 1.0,
+                "zIndex": 0
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "invalid": [

@@ -138,7 +138,22 @@ class BracketNote(ResearchModel):
     label: Text = ""
 
 
-Annotation = Annotated[TextNote | LineNote | RectNote | BracketNote, Field(discriminator="kind")]
+Level = str | float | None
+
+
+class BoundBracket(ResearchModel):
+    kind: Literal["bound_bracket"] = "bound_bracket"
+    chart_id: Identifier
+    method: Identifier
+    comparison_method: Identifier | None = None
+    pair: Annotated[list[Level], Field(min_length=2, max_length=2)]
+    at: Level = None
+    label_style: Literal["decimal", "compact", "p", "stars"]
+
+
+Annotation = Annotated[
+    TextNote | LineNote | RectNote | BracketNote | BoundBracket, Field(discriminator="kind")
+]
 
 
 class Encoding(ResearchModel):

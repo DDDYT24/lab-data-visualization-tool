@@ -19,6 +19,10 @@ const chartHeader = z.object({
   spec: scientificChartSpecSchema,
 });
 export const chartHistorySchema = z.object({ charts: z.array(chartHeader) });
+const summaryFields = {
+  summary: z.number().nullable(), summaryN: z.number().nullable(),
+  interval: z.tuple([z.number(), z.number()]).optional(),
+};
 export const scientificChartSchema = chartHeader.extend({
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
@@ -29,7 +33,8 @@ export const scientificChartSchema = chartHeader.extend({
   groups: z.array(z.object({
     label: z.string().nullable(), observations: z.number(), knownSamples: z.number(),
     unknownSamples: z.number(), independentUnits: z.number().nullable(),
-    summary: z.number().nullable(), summaryN: z.number().nullable(),
+    ...summaryFields,
+    cells: z.array(z.object({ label: z.string(), ...summaryFields })).optional(),
   })),
   pairs: z.array(z.object({
     sampleId: z.string(), sampleLabel: z.string().nullable(), pairKey: z.string(),

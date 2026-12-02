@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import {
-  Alert, Box, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Alert, Box, ButtonBase, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Tooltip, Typography,
 } from "@mui/material";
 
@@ -16,6 +16,26 @@ import {
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
 import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
+import type { ScientificChart } from "@/domain/research-charts";
+
+export function ChartSourceTable({ rows, sources, selected = [], t }: {
+  rows: ScientificChart["rows"]; sources: ScientificChart["sources"]; selected?: string[]; t: (en: string, zh: string) => string;
+}) {
+  return (<TableContainer><Table size="small" sx={{ minWidth: 760 }} aria-label={t("Chart source data", "图表来源数据")}>
+          <TableHead><TableRow>{[t("Sample / unit", "样本／独立单位"), t("Group / time", "分组／时间"),
+            t("Value / reported", "值／原始报告"), t("State / exclusion", "状态／排除"), t("Source cells", "来源单元格")]
+            .map((label) => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+          <TableBody>{rows.map((row) => <TableRow key={row.id} selected={selected.includes(row.id)}>
+            <TableCell>{row.sampleLabel ?? "?"} / {row.experimentalUnit ?? "?"}</TableCell>
+            <TableCell>{row.group ?? "?"} / {row.time ?? "—"}</TableCell>
+            <TableCell>{row.value ?? "—"} {row.unit}<br />{row.reportedText} {row.reportedUnit}</TableCell>
+            <TableCell>{row.state} / {row.exclusionReason ?? "—"}</TableCell>
+            <TableCell>{row.lineage.map((cell, i) => <Box key={i}>
+              {sources.find((source) => source.id === cell.sourceId)?.name}: {cell.row}, {cell.column}
+            </Box>)}</TableCell>
+          </TableRow>)}</TableBody>
+        </Table></TableContainer>);
+}
 
 /** A compared level, bracketed when it holds a space ("Control − (Diet + drug)"), as emmeans does. */
 function compared(level: Level, language: Language) {
@@ -36,14 +56,80 @@ function intervalText(lower: number | null, upper: number | null, level: number,
 }
 
 /** The stored test of a saved chart: its numbers, its comparisons, the checks and the sentence. */
-export function ChartTestResults({ analysis, normalisation, spec, names, language }: {
+export type Comparison = { pair: [Level, Level]; at: Level };
+
+export function singleComparison(analysis: Analysis, pairTimes: string[]): Comparison | null {
+  if (analysis.result.p === null) return null;
+  const family = methods[analysis.method]?.family;
+  const groups = analysis.groups.map((entry) => entry.group);
+  const pair = family === "paired_readings" ? pairTimes : family === "two_groups" ? groups : [];
+  return pair.length === 2 ? { pair: [pair[0]!, pair[1]!], at: family === "paired_readings" ? groups[0] ?? null : null } : null;
+}
+
+function sameComparison(a: Comparison | null, b: Comparison | null) {
+  return !!a && !!b && a.at === b.at && a.pair[0] === b.pair[0] && a.pair[1] === b.pair[1];
+}
+
+const focusOutline = { outline: "2px solid", outlineOffset: -2, outlineColor: "primary.main" };
+
+export function ChartTestResults({ analysis, normalisation, spec, names, language, canSelect, onSelect, selection }: {
   analysis: Analysis; normalisation: Normalisation | null | undefined; names: FactorNames; language: Language;
+  canSelect?: (comparison: Comparison) => boolean; onSelect?: (comparison: Comparison) => void; selection?: Comparison | null;
   spec: { pairTimes: string[]; normalise?: { control: string; scale: "fold" | "percent" } | null };
 }) {
   const t = (en: string, zh: string) => (language === "zh" ? zh : en);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const sentenceRef = useRef<HTMLElement>(null);
+  const [picked, setPicked] = useState<Comparison | null>(null);
+  const [focused, setFocused] = useState<Comparison | null>(null);
+  const current = selection === undefined ? picked : selection;
   const result = analysis.result;
+  const comparisons = result.comparisons;
+  const selectable = (comparison: Comparison | null) =>
+    comparison && (!canSelect || canSelect(comparison)) ? comparison : null;
+  const primaryComparison = onSelect ? selectable(singleComparison(analysis, spec.pairTimes)) : null;
+  const choices = onSelect ? comparisons?.rows.map((row) => selectable({ pair: row.groups, at: row.at ?? null })) ?? [] : [];
+  const firstChoice = choices.findIndex((choice) => choice !== null);
+  const grid = choices.length > 1 && firstChoice >= 0;
+  const focusedIndex = choices.findIndex((choice) => sameComparison(choice, focused));
+  const selectedIndex = choices.findIndex((choice) => sameComparison(choice, current));
+  const tabStop = focusedIndex >= 0 ? focusedIndex : selectedIndex >= 0 ? selectedIndex : firstChoice;
+
+  function choose(comparison: Comparison) {
+    if (selection === undefined) setPicked(comparison);
+    onSelect?.(comparison);
+  }
+
+  function comparisonButton(comparison: Comparison | null, label: ReactNode) {
+    return comparison ? <ButtonBase type="button" aria-pressed={sameComparison(current, comparison)}
+      onClick={() => choose(comparison)}
+      sx={{ font: "inherit", textAlign: "left", "&.Mui-focusVisible": focusOutline }}>
+      {label}
+    </ButtonBase> : label;
+  }
+
+  function gridRowProps(comparison: Comparison, index: number) {
+    const selected = sameComparison(current, comparison);
+    return { tabIndex: index === tabStop ? 0 : -1, selected, "aria-selected": selected,
+      onFocus: () => setFocused(comparison),
+      onClick: (event: MouseEvent<HTMLTableRowElement>) => {
+        event.currentTarget.focus();
+        choose(comparison);
+      },
+      sx: { cursor: "pointer", "&:focus-visible": focusOutline },
+      onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          choose(comparison);
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const rows = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLTableRowElement>("tr[tabindex]") ?? []);
+          const next = rows.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1);
+          rows[next]?.focus();
+        }
+      } };
+  }
   const label = methods[analysis.method]?.label[language] ?? analysis.method;
   const sentence = methodsSentence(analysis, spec, names, language, normalisation?.by === "batch");
   const cellName = (group: Analysis["groups"][number]) => group.level === undefined
@@ -54,7 +140,6 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   const estimate = result.estimate;
   // A design of several effects has no single estimate; its n per cell goes under the table.
   const single = result.statistic !== null && result.p !== null;
-  const comparisons = result.comparisons;
   const checks = analysis.assumptions;
   // Tukey-Kramer and Games-Howell rows carry no statistic.
   const statistics = !!comparisons?.rows.some((row) => row.statistic !== null);
@@ -78,8 +163,8 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
             ...(single ? [t("Estimate", "效应量"), "n"] : [])].map((name) => <TableCell key={name}>{name}</TableCell>)}
         </TableRow></TableHead>
         <TableBody>
-          {single && result.statistic && result.p !== null && <TableRow>
-            <TableCell>{label}</TableCell>
+          {single && result.statistic && result.p !== null && <TableRow selected={sameComparison(current, primaryComparison)}>
+            <TableCell>{comparisonButton(primaryComparison, label)}</TableCell>
             <TableCell>{result.statistic.name} = {formatNumber(result.statistic.value)}</TableCell>
             <TableCell>{dfText(result.df)}</TableCell>
             <TableCell>{formatPValue(result.p)}{result.exact !== null && ` (${result.exact ? t("exact", "精确") : t("approximate", "近似")})`}</TableCell>
@@ -104,19 +189,25 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
           ` · ${t("intervals: ", "区间：")}${adjustmentName(comparisons.intervalAdjustment, language)}`}
       </Typography>
       <TableContainer>
-        <Table size="small" aria-label={t("Comparisons", "多重比较")} sx={{ minWidth: 640, "& td:not(:nth-of-type(2))": { whiteSpace: "nowrap" } }}>
+        <Table size="small" role={grid ? "grid" : undefined} aria-label={t("Comparisons", "多重比较")} sx={{ minWidth: 640, "& td:not(:nth-of-type(2))": { whiteSpace: "nowrap" } }}>
           <TableHead><TableRow>
             {[t("Comparison", "比较"), t("Difference", "差值"), ...(statistics ? [t("Statistic", "统计量")] : []), t("P (adjusted)", "P（校正后）"),
               ...(comparisons.rows.some((row) => row.pUnadjusted !== null) ? [t("P (unadjusted)", "P（未校正）")] : [])]
               .map((name) => <TableCell key={name}>{name}</TableCell>)}
           </TableRow></TableHead>
-          <TableBody>{comparisons.rows.map((row, index) => <TableRow key={index}>
-            <TableCell>{row.at !== undefined && `${formatLevel(row.at, language)}: `}{compared(row.groups[0], language)} − {compared(row.groups[1], language)}</TableCell>
-            <TableCell>{row.estimate === null ? "—" : `${formatNumber(row.estimate)}${intervalText(row.lower, row.upper, analysis.parameters.confidence, language)}`}</TableCell>
-            {statistics && <TableCell>{row.statistic === null ? "—" : formatNumber(row.statistic)}{row.df !== undefined && ` (df ${formatNumber(row.df)})`}</TableCell>}
-            <TableCell>{formatPValue(row.p)}</TableCell>
-            {row.pUnadjusted !== null && <TableCell>{formatPValue(row.pUnadjusted)}</TableCell>}
-          </TableRow>)}</TableBody>
+          <TableBody>{comparisons.rows.map((row, index) => {
+            const choice = choices[index] ?? null;
+            const contrast = `${compared(row.groups[0], language)} − ${compared(row.groups[1], language)}`;
+            const label = row.at === undefined ? contrast : `${formatLevel(row.at, language)}: ${contrast}`;
+            return <TableRow key={index} {...(grid && choice
+              ? gridRowProps(choice, index) : { selected: sameComparison(current, choice) })}>
+              <TableCell>{grid ? label : comparisonButton(choice, label)}</TableCell>
+              <TableCell>{row.estimate === null ? "—" : `${formatNumber(row.estimate)}${intervalText(row.lower, row.upper, analysis.parameters.confidence, language)}`}</TableCell>
+              {statistics && <TableCell>{row.statistic === null ? "—" : formatNumber(row.statistic)}{row.df !== undefined && ` (df ${formatNumber(row.df)})`}</TableCell>}
+              <TableCell>{formatPValue(row.p)}</TableCell>
+              {row.pUnadjusted !== null && <TableCell>{formatPValue(row.pUnadjusted)}</TableCell>}
+            </TableRow>;
+          })}</TableBody>
         </Table>
       </TableContainer>
     </>}

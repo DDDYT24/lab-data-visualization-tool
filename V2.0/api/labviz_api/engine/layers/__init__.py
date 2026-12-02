@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from . import grouped_strip, paired, violin
+from . import bar_points, box_points, factor_bar, factor_strip, grouped_strip, paired, violin
 from .base import Layer
 
 LAYERS: dict[str, Layer] = {
-    entry.LAYER.kind: entry.LAYER for entry in (grouped_strip, paired, violin)
+    entry.LAYER.kind: entry.LAYER
+    for entry in (grouped_strip, paired, violin, bar_points, box_points, factor_strip, factor_bar)
 }
 
 # The literal type of the contracts is the registry's own keys.

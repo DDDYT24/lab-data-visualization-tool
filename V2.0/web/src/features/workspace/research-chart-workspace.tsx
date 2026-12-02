@@ -16,7 +16,7 @@ import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useDesktopDraft, desktopDraftValue } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
-import { ChartTestResults } from "./research-chart-results";
+import { ChartSourceTable, ChartTestResults } from "./research-chart-results";
 import { ChartTestSettings } from "./research-chart-test";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -109,6 +109,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
     finally { setBusy(false); }
   }
   const layer = layers[kind];
+  const requiresSummary = !!layer.limits.minimumSummaries;
+  const chosenSummary = requiresSummary && summary === "none" ? "mean" : summary;
   const takes = (option: string) => layer.options.includes(option);
   // A chart saved by a later version can be of a kind this one does not know.
   const nameOf = (spec: ScientificChartSpec) => spec.title || layers[spec.kind as string]?.title[language] || spec.kind;
@@ -118,6 +120,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const chosenTest = test && methodsFor(kind, mapping).includes(test.method) ? test : null;
   const badNormalise = normalise !== null && !normalise.control.trim();
   const savedSpec = chart?.spec as ScientificChartSpec | undefined;
+  const summaryName = savedSpec && savedSpec.summary !== "none"
+    ? summaries[savedSpec.summary]?.label[language] ?? savedSpec.summary : t("None", "无");
   const selected = selection && selection.chartId === chart?.id ? selection.ids : [];
   const selectedRow = chart?.rows.find((row) => row.id === selected[0]);
   function selectObservations(ids: string[]) {
@@ -133,10 +137,13 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   }
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
   function downloadExample(example: ScientificChartSpec["kind"]) {
-    const rows = ["sample,group,repeat,value,unit,time,pair"];
-    for (let s = 1; s <= 6; s++) {
+    const twoFactors = layers[example].roles.includes("factorB");
+    const rows = ["sample,group,repeat,value,unit,time,pair" + (twoFactors ? ",factorB" : "")];
+    for (let s = 1; s <= (twoFactors ? 12 : 6); s++) {
       if (layers[example].options.includes("pairTimes")) {
         rows.push(`s${s},A,1,${s},mV,before,p${s}`, `s${s},A,1,${s + 2},mV,after,p${s}`);
+      } else if (twoFactors) {
+        rows.push(`s${s},${s <= 6 ? "A" : "B"},1,${s},mV,baseline,,${s % 2 ? "2" : "10"}`);
       } else {
         for (let r = 1; r <= 3; r++) rows.push(`s${s},A,${r},${s + r - 2},mV,baseline,`);
       }
@@ -165,6 +172,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             {t("Paired charts require mapped sample, pair and time fields. Review Data before generating. Summary and density settings are retained for other chart families; they do not apply to paired charts.", "配对图需要映射样本、配对键和时间字段，请先在数据任务中检查。汇总与密度设置会保留供其他图表类型使用，不应用于配对图。")}
             <br />{layer.roles.map((key) => `${key}: ${mapping?.[key] || t("unmapped", "未映射")}`).join(" · ")}
           </Alert>}
+          {missingRoles && layer.roles.includes("factorB") && <Alert severity="warning">
+            {t("Map factor B in Data before generating the chart.", "请先在数据中映射因素 B，再生成图表。")}
+          </Alert>}
           <TextField label={t("Chart title", "图表标题")} value={title} slotProps={{ htmlInput: { maxLength: 160 } }}
             onChange={(event) => setTitle(event.target.value)} />
           {takes("pairTimes") ? <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
@@ -173,12 +183,12 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           </Stack> : <>
             <TextField label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
               onChange={(e) => setSeed(e.target.value)} slotProps={{ htmlInput: { maxLength: 128 } }} />
-            <TextField select label={t("Summary mark", "汇总标记")} value={summary}
+            <TextField select label={t("Summary mark", "汇总标记")} value={chosenSummary}
               onChange={(e) => setSummary(e.target.value as ScientificChartSpec["summary"])}>
-              <MenuItem value="none">{t("None", "无")}</MenuItem>{summaryKeys.map((key) =>
+              {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{summaryKeys.map((key) =>
                 <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
             </TextField>
-            {summary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit}
+            {chosenSummary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit}
               onChange={(e) => setSummaryUnit(e.target.value as ScientificChartSpec["summaryUnit"])}>
               <MenuItem value="experimental_unit">{t("Independent experimental unit", "独立实验单位")}</MenuItem>
               <MenuItem value="sample">{t("Sample", "样本")}</MenuItem><MenuItem value="observation">{t("Observation", "观测")}</MenuItem>
@@ -225,7 +235,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
               const created = await researchChartApi.create(projectId, revisionId!, {
                 schemaVersion: 1, kind, title, locale: zh ? "zh" : "en", jitterSeed: seed, jitterWidth: geometryContract.jitter.defaultWidth,
                 showPoints: takes("showPoints") ? points : true,
-                summary: takes("summary") ? summary : "none", summaryUnit,
+                summary: takes("summary") ? chosenSummary : "none", summaryUnit,
                 pairTimes: takes("pairTimes") ? [first, second] : [],
                 bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
                 densityScale: scale, pointRendering,
@@ -239,8 +249,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         <AccordionSummary>{t("Examples and mapping guide", "示例与字段映射说明")}</AccordionSummary>
         <AccordionDetails>
           <Typography variant="body2">{t(
-            "Download a synthetic example, choose it in Sources, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2.",
-            "下载合成示例，在来源中选择文件；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。")}</Typography>
+            "Download a synthetic example, choose it in Sources, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2.",
+            "下载合成示例，在来源中选择文件；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。")}</Typography>
           {layerKinds.map((key) => <Button key={key}
             onClick={() => downloadExample(key)}>{layers[key].title[language]} CSV</Button>)}
         </AccordionDetails>
@@ -281,7 +291,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         <Typography variant="caption">{t(
           "JSON includes source identities, raw reported values, exclusions, all coordinates and density inputs/results. Image exports contain chart labels and counts.",
           "JSON 包含来源身份、原始报告值、排除记录、全部坐标及密度输入／结果。图片导出包含图中标签和数量。")}</Typography>
-        <Typography variant="body2">{t("Frozen method", "已保存方法")}: {savedSpec.summary} / {savedSpec.summaryUnit} ·
+        <Typography variant="body2">{t("Frozen method", "已保存方法")}: {summaryName} / {savedSpec.summaryUnit} ·
           {t("Seed", "种子")}: {savedSpec.jitterSeed} · SHA256 {chart.resultSha256.slice(0, 12)}</Typography>
         {chart.normalisation && <Typography variant="body2">
           {chart.normalisation.scale === "fold"
@@ -292,7 +302,13 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         {chart.groups.map((g, i) => <Typography variant="body2" key={i}>
           {g.label ?? t("Undeclared group", "未声明分组")} · {t("Independent units", "独立单位")}: {g.independentUnits ?? t("unknown", "未知")} ·
           {t("Known samples", "已知样本")}: {g.knownSamples} · {t("Observations", "观测")}: {g.observations}
-          {g.summary !== null && ` · ${savedSpec.summary}=${Number(g.summary.toPrecision(8))}, n=${g.summaryN}`}
+          {(g.cells ?? [g]).map((cell) => {
+            const interval = cell.interval?.map((end) => Number(end.toPrecision(8))).join(", ");
+            const label = g.cells ? `${cell.label} · ` : "";
+            return cell.summary !== null && <span key={cell.label ?? ""}>
+              {` · ${label}${summaryName}=${Number(cell.summary.toPrecision(8))}${interval ? ` [${interval}]` : ""}, n=${cell.summaryN}`}
+            </span>;
+          })}
         </Typography>)}
         {chart.densityMethods.map((d, i) => <Typography variant="body2" key={i}>
           {d.group ?? t("Undeclared", "未声明")} · Gaussian KDE · h={Number(d.bandwidth.toPrecision(8))} ({d.bandwidthRule}) ·
@@ -310,20 +326,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         {chart.analysis && <ChartTestResults analysis={chart.analysis} normalisation={chart.normalisation} spec={savedSpec} language={language}
           names={chart.revisionId === revisionId ? { group: mapping?.group, factorB: mapping?.factorB, x: mapping?.x } : {}} />}
         <Typography component="h3" variant="h6">{t("Chart source data", "图表来源数据")}</Typography>
-        <TableContainer><Table size="small" sx={{ minWidth: 760 }} aria-label={t("Chart source data", "图表来源数据")}>
-          <TableHead><TableRow>{[t("Sample / unit", "样本／独立单位"), t("Group / time", "分组／时间"),
-            t("Value / reported", "值／原始报告"), t("State / exclusion", "状态／排除"), t("Source cells", "来源单元格")]
-            .map((label) => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
-          <TableBody>{active && chart.rows.map((row) => <TableRow key={row.id} selected={selected.includes(row.id)}>
-            <TableCell>{row.sampleLabel ?? "?"} / {row.experimentalUnit ?? "?"}</TableCell>
-            <TableCell>{row.group ?? "?"} / {row.time ?? "—"}</TableCell>
-            <TableCell>{row.value ?? "—"} {row.unit}<br />{row.reportedText} {row.reportedUnit}</TableCell>
-            <TableCell>{row.state} / {row.exclusionReason ?? "—"}</TableCell>
-            <TableCell>{row.lineage.map((cell, i) => <Box key={i}>
-              {chart.sources.find((source) => source.id === cell.sourceId)?.name}: {cell.row}, {cell.column}
-            </Box>)}</TableCell>
-          </TableRow>)}</TableBody>
-        </Table></TableContainer>
+        <ChartSourceTable rows={active ? chart.rows : []} sources={chart.sources} selected={selected} t={t} />
         <Stack direction="row" spacing={1}>
           <Button disabled={busy || chart.offset === 0} onClick={() => void run(async () =>
             setChart(await researchChartApi.get(projectId, chart.id, Math.max(0, chart.offset - 100))))}>{t("Previous chart rows", "上一页图表数据")}</Button>

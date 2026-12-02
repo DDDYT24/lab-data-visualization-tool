@@ -232,17 +232,36 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
                 "label": "Density input subset",
             }
         )
+    by_cell: dict[tuple[Any, Any], list[str]] = {}
+    if result["spec"]["summary"] != "none" or any("box" in g for g in result["groups"]):
+        for row in rows:
+            key = (row["group"], row.get("factorB") if "factorLevels" in result else None)
+            by_cell.setdefault(key, []).append(row["id"])
     for group in result["groups"]:
-        if group["summary"] is not None:
-            marks.append(
-                {
-                    "kind": "aggregate",
-                    "x": group["position"],
-                    "y": group["summary"],
-                    "rowIds": [r["id"] for r in rows if r["group"] == group["label"]],
-                    "label": "Summary input subset",
-                }
-            )
+        for cell in group.get("cells", [group]):
+            if cell["summary"] is None and "box" not in cell:
+                continue
+            members = by_cell[group["label"], cell["label"] if "cells" in group else None]
+            if "box" in cell:
+                marks.append(
+                    {
+                        "kind": "aggregate",
+                        "x": cell["position"],
+                        "y": cell["box"]["median"],
+                        "rowIds": members,
+                        "label": "Box input subset",
+                    }
+                )
+            if cell["summary"] is not None:
+                marks.append(
+                    {
+                        "kind": "aggregate",
+                        "x": cell["position"],
+                        "y": cell["summary"],
+                        "rowIds": members,
+                        "label": "Summary input subset",
+                    }
+                )
     next_index = len(rows) if result["spec"]["showPoints"] else 0
     for mark in marks:
         if mark["kind"] != "point":

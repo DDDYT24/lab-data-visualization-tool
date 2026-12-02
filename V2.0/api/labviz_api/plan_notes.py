@@ -8,15 +8,176 @@ the same thing on any axis scale.
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
-from .plan_axes import axis_position, axis_value
+from .engine.layers import LAYERS
+from .engine.stats.methods import METHODS
+from .figure_spec import BoundBracket, FigurePanel
+from .plan_axes import axis_position, axis_value, controlled_axis, mark_values
 from .refusals import PreparationError
 from .render_contract import GEOMETRY
 from .render_plan import plan_hash
 
 # A bracket's feet drop by this share of the y axis length.
 BRACKET_DROP: float = GEOMETRY["annotation"]["bracketDrop"]
+STAR_LEGEND = "ns > 0.05   * ≤ 0.05   ** ≤ 0.01   *** ≤ 0.001   **** ≤ 0.0001"
+
+
+def bracket_label(p: float, style: str) -> str:
+    if style == "stars":
+        return "*" * sum(p <= level for level in (0.05, 0.01, 0.001, 0.0001)) or "ns"
+    value = f"{max(p, 0.0001):.4f}"
+    if style == "compact":
+        value = value.removeprefix("0")
+    if p < 0.0001:
+        return ("p < " if style == "p" else "< ") + value
+    return ("p = " if style == "p" else "") + value
+
+
+def comparison(note: BoundBracket, charts: dict[str, Any]) -> tuple[list[float], float]:
+    if note.chart_id not in charts:
+        raise PreparationError("bracket-chart", "The bracket's chart is missing from this panel.")
+    chart = charts[note.chart_id]
+    analysis = (chart or {}).get("analysis")
+    if not analysis:
+        raise PreparationError("bracket-no-analysis", "The bracket's chart has no stored test.")
+    result = analysis["result"]
+    comparisons = result.get("comparisons") or {}
+    if analysis["method"] != note.method or (
+        comparisons and comparisons["method"] != note.comparison_method
+    ):
+        raise PreparationError("bracket-method", "The chart uses a different method.")
+    two_sided = analysis["parameters"]["alternative"] == "two-sided"
+    family = METHODS[note.method].family
+    design = LAYERS[chart["spec"]["kind"]].x_axis
+    positions = {g["label"]: g["position"] for g in chart["groups"]}
+    cell = {
+        (g["label"], c["label"]): c["position"] for g in chart["groups"] for c in g.get("cells", [])
+    }
+    p = None
+    xs: list[float | None] = []
+    if comparisons:
+        for row in comparisons["rows"]:
+            same_pair = row["groups"] == note.pair or (
+                two_sided and row["groups"] == note.pair[::-1]
+            )
+            if same_pair and row.get("at") == note.at:
+                p = row["p"]
+                break
+        if comparisons["method"] == "within_group":
+            xs = [cell.get((note.at, level)) for level in note.pair]
+        elif comparisons["method"] == "per_time":
+            xs = [cell.get((group, note.at)) for group in note.pair]
+        elif design == "group":
+            xs = [positions.get(group) for group in note.pair]
+    elif note.comparison_method is None:
+        groups = [g["group"] for g in analysis["groups"]]
+        if (
+            family == "paired_readings"
+            and groups == [note.at]
+            and note.pair == chart["spec"]["pairTimes"]
+        ):
+            p = result["p"]
+            if design == "pairTimes":
+                xs = [0.0, 1.0]
+        elif (
+            family == "two_groups"
+            and note.at is None
+            and (groups == note.pair or (two_sided and groups == note.pair[::-1]))
+        ):
+            p = result["p"]
+            if design == "group":
+                xs = [positions.get(group) for group in note.pair]
+    if p is None:
+        raise PreparationError("bracket-result-gone", "The chart no longer holds this comparison.")
+    p_value = float(p)
+    if not math.isfinite(p_value):
+        raise PreparationError(
+            "bracket-nonfinite-p", "The selected comparison has no finite p-value."
+        )
+    ends = sorted(x for x in xs if x is not None)
+    if len(ends) != 2 or ends[0] == ends[1]:
+        raise PreparationError("bracket-unplaceable", "This comparison has no plotted positions.")
+    return ends, p_value
+
+
+def mark_top(mark: dict[str, Any], left: float, right: float) -> float:
+    if mark["kind"] == "points":
+        return max(
+            (y for x, y in zip(mark["x"], mark["y"], strict=True) if left <= x <= right),
+            default=-math.inf,
+        )
+    xs = mark_values(mark, "x")
+    if xs and min(xs) <= right and max(xs) >= left:
+        return max(mark_values(mark, "y"), default=-math.inf)
+    return -math.inf
+
+
+def resolve_brackets(
+    plan: dict[str, Any], panel: FigurePanel, charts: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Resolve references against this build's immutable layers, after applying axis controls."""
+    drawn = plan["panels"][0]
+    axis = drawn["axes"]["y"]
+    scale = axis["scale"]
+    low, high = (axis_position(scale, edge) for edge in axis["domain"])
+    notes = []
+    bound = []
+    for annotation in panel.annotations:
+        if not isinstance(annotation, BoundBracket):
+            notes.append(annotation.model_dump())
+            continue
+        xs, p = comparison(annotation, charts)
+        left, right = xs
+        # Include jittered observations at both endpoints, even if the dot falls just outside.
+        values = (
+            pt["observation"]["value"]
+            for chart in charts.values()
+            if chart and chart["spec"]["showPoints"]
+            for pt in chart["points"]
+            if left - 1e-10 <= pt["x"] - pt["jitterOffset"] <= right + 1e-10
+        )
+        top = max(
+            max(values, default=-math.inf),
+            max((mark_top(mark, left, right) for mark in drawn["marks"]), default=-math.inf),
+        )
+        base = axis_position(scale, top) if top > -math.inf else low
+        # Each overlapping predecessor contributes a linear constraint in final axis space.
+        # Store the base and how many bracket gaps rise above it, then solve for the span.
+        bound.append((len(notes), left, right, max(low, base)))
+        notes.append(
+            {"kind": "bracket", "x": xs, "label": bracket_label(p, annotation.label_style)}
+        )
+        if annotation.label_style == "stars":
+            drawn["legendCaption"] = STAR_LEGEND
+    span = high - low
+    constraints: list[tuple[float, float, list[tuple[float, int]]]] = []
+    for _, left, right, base in bound:
+        levels = {1: base}
+        for a, b, previous in constraints:
+            if a <= right and b >= left:
+                for start, count in previous:
+                    levels[count + 1] = max(levels.get(count + 1, low), start)
+        constraints.append((left, right, [(start, n) for n, start in levels.items()]))
+        for n, start in levels.items():
+            span = max(span, (start - low) / (1 - (2 * n + 1) * BRACKET_DROP))
+    if span > high - low:
+        if panel.axes.y.domain is not None:
+            raise PreparationError("annotation-outside", "The y limits cannot hold the bracket.")
+        try:
+            domain = [axis["domain"][0], axis_value(scale, low + span)]
+        except OverflowError as error:
+            raise PreparationError(
+                "chart-axis-range", "These values are too extreme to plot."
+            ) from error
+        drawn["axes"]["y"] = controlled_axis(
+            axis, {"scale": scale, "domain": domain, "ticks": panel.axes.y.ticks}, []
+        )
+    for (index, *_), (_, _, levels_for_note) in zip(bound, constraints, strict=True):
+        y = max(start + n * 2 * BRACKET_DROP * span for start, n in levels_for_note)
+        notes[index]["y"] = axis_value(scale, y)
+    return notes
 
 
 def inside(axis: dict[str, Any], *values: float) -> bool:

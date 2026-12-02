@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+
+import { emptyDraft, withChart } from "@/domain/figure-draft";
+import type { BoundBracket } from "@/domain/figure-spec";
+import type { Analysis } from "@/domain/research-analysis";
+import type { ScientificChart } from "@/domain/research-charts";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import { ChartTestResults } from "./research-chart-results";
+import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
+
+vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { get: vi.fn() } }));
+
+const note: BoundBracket = {
+  kind: "bound_bracket", chartId: "chart", method: "two_way_anova", comparisonMethod: "within_group",
+  pair: ["Drug", "Vehicle"], at: "A", labelStyle: "stars",
+};
+const row = (group: string): ScientificChart["rows"][number] => ({
+  id: group, sampleLabel: `Sample ${group}`, experimentalUnit: `Animal ${group}`, group,
+  factorB: "Drug", time: null, batch: null, technicalRepeat: null, unit: "mV", state: "observed",
+  value: 3, limit: null, reportedText: "3", reportedUnit: "mV", role: "measurement",
+  notes: null, recordLink: null, exclusionReason: null, lineage: [{ sourceId: "source", row: 2, column: "v" }],
+});
+const contrast = (at: string): NonNullable<Analysis["result"]["comparisons"]>["rows"][number] => ({
+  groups: ["Drug", "Vehicle"], at, estimate: 1, lower: 0, upper: 2, statistic: 2, p: 0.05, pUnadjusted: 0.03,
+});
+const analysis: Analysis = {
+  method: "two_way_anova", methodVersion: "1", seed: 0, analysisUnit: "experimental_unit",
+  parameters: { alternative: "two-sided", confidence: 0.95, mu: 0, comparisons: "within_group", control: null, adjustment: "holm", groups: [] },
+  groups: [{ group: "A", level: "Drug", n: 3 }, { group: "B", level: "Drug", n: 4 }],
+  independentUnitCount: 7, observationCount: 7, repeats: null,
+  result: { statistic: null, p: null, df: null, exact: null, estimate: null,
+    comparisons: { method: "within_group", adjustment: "holm", rows: [contrast("A"), contrast("Unavailable"), contrast("B")] } },
+  assumptions: { normality: [{ group: "A", level: "Drug", n: 3, shapiroWilk: { statistic: 0.98, p: 0.7 } }], brownForsythe: null },
+};
+
+it("keeps report rows plain and uses a button for a selectable single result", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    const spec = { pairTimes: [] };
+    const single: Analysis = {
+      ...analysis, method: "welch_t", groups: [{ group: "A", n: 3 }, { group: "B", n: 4 }],
+      result: { statistic: { name: "t", value: 2 }, p: 0.05, df: 3, exact: null, estimate: null },
+    };
+    for (const report of [single, analysis]) {
+      await act(async () => root.render(<ChartTestResults analysis={report} spec={spec}
+        names={{}} language="en" normalisation={null} />));
+      expect(container.querySelector('[role="grid"]')).toBeNull();
+      const rows = [...container.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+      expect(rows.length).toBeGreaterThan(0);
+      await act(async () => rows.forEach((row) => row.click()));
+      expect(container.querySelector("tr[tabindex], tr[aria-selected], tr.Mui-selected, tbody button")).toBeNull();
+    }
+    const onSelect = vi.fn();
+    await act(async () => root.render(<ChartTestResults analysis={single} spec={spec}
+      names={{}} language="en" normalisation={null} onSelect={onSelect} />));
+    expect(container.querySelector('[role="grid"]')).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>("tbody button")!;
+    expect(button.tabIndex).toBe(0);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => button.click());
+    expect(onSelect).toHaveBeenCalledWith({ pair: ["A", "B"], at: null });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens bracket details and selects only plotted comparisons with the keyboard", async () => {
+  const groups = ["A", "B"].map((label) => ({ label, observations: 1, knownSamples: 1, unknownSamples: 0,
+    independentUnits: 1, summary: null, summaryN: null,
+    cells: ["Drug", "Vehicle"].map((label) => ({ label, summary: null, summaryN: null })),
+  }));
+  vi.mocked(researchChartApi.get).mockResolvedValue({ id: "chart", revisionId: "revision", createdAt: "",
+    spec: { kind: "factor_strip", pairTimes: [] }, analysis, groups, observations: 2, excluded: 0,
+    rows: [row("A"), row("B")], sources: [{ id: "source", name: "measurements.csv", sha256: "digest", bytes: 10 }],
+    pairs: [], densityMethods: [], offset: 0, totalRows: 2, pairCount: 0, hasPlan: false, resultSha256: "hash",
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    const panel = { ...emptyDraft().panels[0]!, chartId: "chart", notes: [note] };
+    await act(async () => root.render(<ResearchFigurePanelEditor projectId="project" language="en"
+      panel={panel} label="A" axes={null} sharedX={false} sharedY={false} candidates={[]}
+      chartName={(id) => id} chartTitle={(id) => id} disabled={false} onChange={vi.fn()} t={(en) => en} />));
+    const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Drug − Vehicle (A)")!;
+    await act(async () => button.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const lineage = dialog.querySelector('[aria-label="Chart source data"]')!;
+    expect(dialog.textContent).toContain("Two-way ANOVA");
+    expect(dialog.textContent).toContain("Shapiro-Wilk");
+    expect(dialog.textContent).toContain("n: A / Drug 3 · B / Drug 4");
+    expect(lineage.textContent).toContain("Animal A");
+    expect(lineage.textContent).toContain("measurements.csv: 2, v");
+    const grid = dialog.querySelector('[aria-label="Comparisons"][role="grid"]')!;
+    const [first, unavailable, last] = [...grid.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+    expect(first?.getAttribute("aria-selected")).toBe("true");
+    expect(first?.tabIndex).toBe(0);
+    expect(unavailable?.hasAttribute("tabindex")).toBe(false);
+    expect(unavailable?.hasAttribute("aria-selected")).toBe(false);
+    expect(last?.tabIndex).toBe(-1);
+    expect(getComputedStyle(first!).cursor).toBe("pointer");
+    expect(getComputedStyle(unavailable!).cursor).not.toBe("pointer");
+    await act(async () => first!.focus());
+    const press = async (target: HTMLTableRowElement, key: string) => {
+      await act(async () => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    };
+    await press(first!, "ArrowDown");
+    expect(document.activeElement).toBe(last);
+    expect(first?.tabIndex).toBe(-1);
+    expect(last?.tabIndex).toBe(0);
+    expect(first?.getAttribute("aria-selected")).toBe("true");
+    await press(last!, "ArrowDown");
+    expect(document.activeElement).toBe(last);
+    await press(last!, " ");
+    expect(first?.getAttribute("aria-selected")).toBe("false");
+    expect(last?.getAttribute("aria-selected")).toBe("true");
+    expect(lineage.textContent).toContain("Animal B");
+    expect(lineage.textContent).not.toContain("Animal A");
+    await press(last!, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+    expect(first?.tabIndex).toBe(0);
+    expect(last?.tabIndex).toBe(-1);
+    await press(first!, "Enter");
+    expect(first?.getAttribute("aria-selected")).toBe("true");
+    expect(first?.classList.contains("Mui-selected")).toBe(true);
+    await act(async () => last!.click());
+    expect(last?.tabIndex).toBe(0);
+    expect(last?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(last);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rebinds only the replaced chart's bracket references", () => {
+  const layerNote = { ...note, chartId: "layer" };
+  const panel = { ...emptyDraft().panels[0]!, chartId: "chart", layers: ["layer", "chart"], notes: [note, layerNote] };
+  expect(withChart(panel, "replacement", () => true).notes).toEqual([
+    { ...note, chartId: "replacement" }, layerNote,
+  ]);
+});

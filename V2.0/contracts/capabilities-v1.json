@@ -63,6 +63,78 @@
       "limits": {
         "observationsPerGroup": 3
       }
+    },
+    "bar_points": {
+      "title": {
+        "en": "Bar with points",
+        "zh": "柱状图叠加原始点"
+      },
+      "short": {
+        "en": "Bar with points",
+        "zh": "柱状图叠加原始点"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {
+        "minimumSummaries": 1
+      }
+    },
+    "box_points": {
+      "title": {
+        "en": "Box with points",
+        "zh": "箱线图叠加原始点"
+      },
+      "short": {
+        "en": "Box with points",
+        "zh": "箱线图叠加原始点"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {}
+    },
+    "factor_strip": {
+      "title": {
+        "en": "Grouped strip",
+        "zh": "双因素分组散点图"
+      },
+      "short": {
+        "en": "Grouped strip",
+        "zh": "双因素分组散点图"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [
+        "factorB"
+      ],
+      "xAxis": "groupFactorB",
+      "limits": {}
+    },
+    "factor_bar": {
+      "title": {
+        "en": "Grouped bar",
+        "zh": "双因素分组柱状图"
+      },
+      "short": {
+        "en": "Grouped bar",
+        "zh": "双因素分组柱状图"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [
+        "factorB"
+      ],
+      "xAxis": "groupFactorB",
+      "limits": {
+        "minimumSummaries": 1
+      }
     }
   },
   "summaries": {
@@ -76,6 +148,30 @@
       "label": {
         "en": "Median",
         "zh": "中位数"
+      }
+    },
+    "mean_sd": {
+      "label": {
+        "en": "Mean ± SD",
+        "zh": "均值 ± 标准差"
+      }
+    },
+    "mean_sem": {
+      "label": {
+        "en": "Mean ± SEM",
+        "zh": "均值 ± 标准误"
+      }
+    },
+    "mean_ci95": {
+      "label": {
+        "en": "Mean with 95% t confidence interval",
+        "zh": "均值及 95% t 置信区间"
+      }
+    },
+    "median_iqr": {
+      "label": {
+        "en": "Median with interquartile range",
+        "zh": "中位数及四分位区间"
       }
     }
   },
@@ -351,15 +447,27 @@
     "axis-log-bars": [],
     "axis-log-nonpositive": [],
     "axis-ticks-outside": [],
+    "bracket-chart": [],
+    "bracket-method": [],
+    "bracket-no-analysis": [],
+    "bracket-nonfinite-p": [],
+    "bracket-result-gone": [],
+    "bracket-unplaceable": [],
     "chart-ambiguous-repeat": [],
     "chart-axis-range": [],
+    "chart-bar-summary": [],
     "chart-cjk-font": [],
     "chart-density-degenerate": [],
     "chart-density-numeric": [],
     "chart-density-range": [],
     "chart-density-resolution": [],
     "chart-density-small": [],
+    "chart-interval-small": [],
     "chart-many-groups": [],
+    "chart-many-levels": [
+      "limit"
+    ],
+    "chart-missing-factor": [],
     "chart-mixed-measurements": [],
     "chart-normalise-control": [
       "batch"

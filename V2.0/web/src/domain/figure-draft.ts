@@ -165,9 +165,11 @@ export function removeLayer(panel: PanelDraft, chartId: string): PanelDraft {
 
 /** A new chart for the panel takes the old one's place among the layers; `keeps` says which added layers still fit it. */
 export function withChart(panel: PanelDraft, chartId: string, keeps: (layer: string) => boolean): PanelDraft {
-  if (!chartId) return { ...panel, chartId, layers: [] };
+  const notes = panel.notes.map((note) => note.kind === "bound_bracket" && note.chartId === panel.chartId
+    ? { ...note, chartId } : note);
+  if (!chartId) return { ...panel, chartId, notes, layers: [] };
   const layers = panelLayers(panel).flatMap((id) => (id === panel.chartId ? [chartId] : id !== chartId && keeps(id) ? [id] : []));
-  return stacked({ ...panel, chartId }, layers);
+  return stacked({ ...panel, chartId, notes }, layers);
 }
 
 /** Drafts stored by the desktop session before six panels existed held slots and titles. */
@@ -201,7 +203,7 @@ export function duplicatePanel(draft: FigureDraft, index: number): { draft: Figu
 type PlanAxis = RenderPlan["panels"][number]["axes"]["x"];
 
 /** Starting values for a new annotation, placed on round values of the source chart's axes. */
-export function noteDefaults(kind: FigureAnnotation["kind"], axes: { x: PlanAxis; y: PlanAxis } | null, scales: PanelDraft["axes"]): FigureAnnotation {
+export function noteDefaults(kind: Exclude<FigureAnnotation["kind"], "bound_bracket">, axes: { x: PlanAxis; y: PlanAxis } | null, scales: PanelDraft["axes"]): FigureAnnotation {
   const values = (axis: PlanAxis | undefined, scale: AxisDraft) => {
     const ticks = (axis?.ticks ?? []).map((tick) => tick.value).filter((value) => scale.scale !== "log10" || value > 0);
     return ticks.length ? ticks : scale.scale === "log10" ? [1, 10] : [0, 1];

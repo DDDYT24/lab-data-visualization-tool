@@ -1,14 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { Box, Button, IconButton, Menu, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Menu, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import ArrowDownwardRoundedIcon from "@mui/icons-material/ArrowDownwardRounded";
 import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import {
   addLayer, autoLimits, MAX_LAYERS, moveLayer, noteDefaults, panelLayers, removeLayer, type AxisDraft, type PanelDraft,
 } from "@/domain/figure-draft";
-import type { FigureAnnotation } from "@/domain/figure-spec";
+import type { BoundBracket, FigureAnnotation } from "@/domain/figure-spec";
+import { layers, methods } from "@/domain/capabilities";
+import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import { ChartSourceTable, ChartTestResults, singleComparison, type Comparison } from "./research-chart-results";
 import type { RenderPlan } from "@/domain/render-plan";
 
 type T = (en: string, cn: string) => string;
@@ -78,10 +82,11 @@ function AxisControls({ name, axis, control, shared, disabled, onChange, t }: {
   </Stack>;
 }
 
-const KINDS: FigureAnnotation["kind"][] = ["text", "hline", "vline", "rect", "bracket"];
+type ManualNote = Exclude<FigureAnnotation, BoundBracket>;
+const KINDS: ManualNote["kind"][] = ["text", "hline", "vline", "rect", "bracket"];
 
 function NoteFields({ note, axes, disabled, onChange, t }: {
-  note: FigureAnnotation; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
+  note: ManualNote; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
 }) {
   const label = <TextField size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
     value={note.kind === "text" ? note.text : note.label} error={note.kind === "text" && !note.text.trim()}
@@ -158,15 +163,19 @@ function LayerList({ panel, label, candidates, chartName, chartTitle, disabled, 
 }
 
 /** The selected panel's layers, own axes and annotations. */
-export function ResearchFigurePanelEditor({ panel, label, axes, sharedX, sharedY, candidates, chartName, chartTitle, disabled, onChange, t }: {
+export function ResearchFigurePanelEditor({ projectId, language, panel, label, axes, sharedX, sharedY, candidates, chartName, chartTitle, disabled, onChange, t }: {
+  projectId: string; language: "zh" | "en";
   panel: PanelDraft; label: string; axes: PlanAxes | null; sharedX: boolean; sharedY: boolean;
   candidates: string[]; chartName: (id: string) => string; chartTitle: (id: string) => string; disabled: boolean;
   onChange: (panel: PanelDraft) => void; t: T;
 }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const edited = editing === null ? null : panel.notes[editing];
   const kinds: Record<FigureAnnotation["kind"], string> = {
     text: t("Text", "文字"), hline: t("Horizontal line", "水平线"), vline: t("Vertical line", "竖直线"),
     rect: t("Shaded range", "阴影区间"), bracket: t("Significance bracket", "显著性括线"),
+    bound_bracket: t("Result-bound bracket", "绑定检验结果的括线"),
   };
   const setNote = (index: number, note: FigureAnnotation | null) => onChange({
     ...panel, notes: note ? panel.notes.map((item, i) => (i === index ? note : item)) : panel.notes.filter((_, i) => i !== index),
@@ -189,6 +198,7 @@ export function ResearchFigurePanelEditor({ panel, label, axes, sharedX, sharedY
           const note = noteDefaults(kind, axes, panel.axes);
           onChange({ ...panel, notes: [...panel.notes, note.kind === "text" ? { ...note, text: t("Note", "注释") } : note] });
         }}>{kinds[kind]}</MenuItem>)}
+        <MenuItem onClick={() => { setMenu(null); setEditing(panel.notes.length); }}>{kinds.bound_bracket}</MenuItem>
       </Menu>
     </Stack>
     {panel.notes.map((note, index) => <Paper key={index} variant="outlined" sx={{ p: 1.5 }} aria-label={`${kinds[note.kind]} ${index + 1}`} component="section">
@@ -198,8 +208,95 @@ export function ResearchFigurePanelEditor({ panel, label, axes, sharedX, sharedY
           <IconButton size="small" disabled={disabled} aria-label={t(`Remove ${kinds[note.kind]} ${index + 1}`, `删除${kinds[note.kind]} ${index + 1}`)}
             onClick={() => setNote(index, null)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
         </Stack>
-        <NoteFields note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />
+        {note.kind === "bound_bracket"
+          ? <Button disabled={disabled} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
+          : <NoteFields note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
       </Stack>
     </Paper>)}
+    {editing !== null && <BracketDialog projectId={projectId} language={language} ids={panelLayers(panel)}
+      note={edited?.kind === "bound_bracket" ? edited : undefined} chartName={chartName} t={t} onClose={() => setEditing(null)}
+      onSave={(note) => {
+        if (editing === panel.notes.length) onChange({ ...panel, notes: [...panel.notes, note] });
+        else setNote(editing, note);
+        setEditing(null);
+      }} />}
   </Stack>;
+}
+
+function BracketDialog({ projectId, language, ids, note, chartName, t, onSave, onClose }: {
+  projectId: string; language: "zh" | "en"; ids: string[]; note?: BoundBracket; chartName: (id: string) => string;
+  t: T; onSave: (note: BoundBracket) => void; onClose: () => void;
+}) {
+  const [id, setId] = useState(note?.chartId ?? ids[0]!);
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<ScientificChart | null>(null);
+  const [error, setError] = useState(false);
+  const [selection, setSelection] = useState<Comparison | null>(note ?? null);
+  const [style, setStyle] = useState<BoundBracket["labelStyle"]>(note?.labelStyle ?? "p");
+  const [useStored, setUseStored] = useState(!!note);
+  useEffect(() => {
+    let active = true;
+    researchChartApi.get(projectId, id, offset).then((result) => { if (active) setPage(result); },
+      () => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [projectId, id, offset]);
+  const chart = page?.id === id ? page : null;
+  const analysis = chart?.analysis;
+  const spec = chart?.spec as ScientificChartSpec | undefined;
+  const comparisons = analysis?.result.comparisons;
+  const family = analysis && methods[analysis.method]?.family;
+  const layout = spec && layers[spec.kind].xAxis;
+  const canSelect = (c: Comparison) => {
+    const cell = (group: Comparison["at"], level: Comparison["at"]) =>
+      chart?.groups.find((g) => g.label === group)?.cells?.some((item) => item.label === level);
+    if (comparisons?.method === "within_group") return c.pair.every((level) => cell(c.at, level));
+    if (comparisons?.method === "per_time") return c.pair.every((group) => cell(group, c.at));
+    return family === "paired_readings" ? layout === "pairTimes" : layout === "group";
+  };
+  const available = analysis && spec ? comparisons?.rows.map((r) => ({ pair: r.groups, at: r.at ?? null }))
+    ?? [singleComparison(analysis, spec.pairTimes)].filter((c): c is Comparison => !!c) : [];
+  const eitherOrder = (comparisons || family === "two_groups") && analysis?.parameters.alternative === "two-sided";
+  const chosen = (!useStored || (note?.method === analysis?.method && note?.comparisonMethod === (comparisons?.method ?? null)))
+    && available.find((c) => selection && c.at === selection.at && canSelect(c) &&
+      (c.pair.every((v, i) => v === selection.pair[i]) || (eitherOrder
+        && c.pair.every((v, i) => v === selection.pair[1 - i]))));
+  const rows = !chart || !chosen ? [] : chart.rows.filter((r) => {
+    if (r.exclusionReason || r.state !== "observed") return false;
+    if (family === "paired_readings") return r.group === chosen.at && chosen.pair.includes(r.time);
+    if (comparisons?.method === "within_group") return r.group === chosen.at && chosen.pair.includes(r.factorB ?? null);
+    if (comparisons?.method === "per_time") return r.factorB === chosen.at && chosen.pair.includes(r.group);
+    return chosen.pair.includes(r.group);
+  });
+  return <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="bracket-title">
+    <DialogTitle id="bracket-title">{t("Result-bound bracket", "绑定检验结果的括线")}</DialogTitle>
+    <DialogContent dividers><Stack spacing={2}>
+      {ids.length > 1 && <TextField select label={t("Chart", "图表")} value={id} onChange={(event) => {
+        setId(event.target.value); setOffset(0); setSelection(null); setUseStored(false); setError(false);
+      }}>{ids.map((key) => <MenuItem key={key} value={key}>{chartName(key)}</MenuItem>)}</TextField>}
+      {error ? <Alert severity="error">{t("Could not load chart results.", "无法加载图表结果。")}</Alert>
+        : !chart ? <Typography role="status">{t("Loading results…", "正在加载结果…")}</Typography>
+        : !available.some(canSelect) ? <Typography>{t("No comparison can be placed on this chart.", "此图表没有可标注的比较。")}</Typography>
+        : analysis && spec && <ChartTestResults analysis={analysis} normalisation={chart.normalisation} names={{}}
+          language={language} spec={spec} canSelect={canSelect} selection={chosen || null}
+          onSelect={(c) => { setSelection(c); setUseStored(false); }} />}
+      {chart && chosen && <>
+        <ChartSourceTable rows={rows} sources={chart.sources} t={t} />
+        {chart.totalRows > 100 && <Stack direction="row">
+          <Button disabled={offset === 0 || chart.offset !== offset} onClick={() => setOffset(offset - 100)}>{t("Previous chart rows", "上一页图表数据")}</Button>
+          <Button disabled={offset + 100 >= chart.totalRows || chart.offset !== offset} onClick={() => setOffset(offset + 100)}>{t("Next chart rows", "下一页图表数据")}</Button>
+        </Stack>}
+      </>}
+      <TextField select size="small" label={t("Label style", "标签格式")} value={style}
+        onChange={(e) => setStyle(e.target.value as BoundBracket["labelStyle"])}>
+        {Object.entries({ decimal: "0.0255", compact: ".0255", p: "p = 0.0255", stars: t("Stars", "星号") })
+          .map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+      </TextField>
+    </Stack></DialogContent>
+    <DialogActions><Button onClick={onClose}>{t("Close", "关闭")}</Button>
+      <Button disabled={!chosen || error} onClick={() => { if (chosen && analysis) onSave({
+        kind: "bound_bracket", chartId: id, method: analysis.method, comparisonMethod: comparisons?.method ?? null,
+        pair: chosen.pair, at: chosen.at, labelStyle: style,
+      }); }}>{note ? t("Update bracket", "更新括线") : t("Add bracket", "添加括线")}</Button>
+    </DialogActions>
+  </Dialog>;
 }

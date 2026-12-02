@@ -1,3 +1,4 @@
+import { summaries, summaryKeys, type SummaryKey } from "@/domain/capabilities";
 import { chartLineType, geometryContract, gridColor } from "@/domain/chart-render-contract";
 import {
   axisPosition, axisValue, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
@@ -38,9 +39,9 @@ type RenderApi = {
 };
 // Heatmap column names run at this angle, as the export draws them.
 const CELL_LABEL_ROTATION = 45;
-export type PlanText = { mean: string; median: string };
+export type PlanText = Record<SummaryKey, string>;
 export const planText = (zh: boolean): PlanText =>
-  zh ? { mean: "均值", median: "中位数" } : { mean: "Mean", median: "Median" };
+  Object.fromEntries(summaryKeys.map((key) => [key, summaries[key].label[zh ? "zh" : "en"]])) as PlanText;
 export type PlanColors = { text: string; grid: string };
 const DEFAULT_COLORS: PlanColors = { text: TEXT_COLOR, grid: gridColor };
 export const PLAN_ZOOM_IDS = ["zoom-x", "zoom-y"] as const;
@@ -512,6 +513,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
   const grid = panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
   const seriesIn = panels.flatMap((item, index) => item.marks.map((mark) => ({ mark, index })));
+  const captions = [...new Set(panels.flatMap((item) => item.legendCaption ? [item.legendCaption] : []))];
   // Each panel's y axes, in the order yAxis lists them below.
   const yAxisStart = panels.map((_, index) => panels.slice(0, index).reduce((sum, item) => sum + (item.axes.y2 ? 2 : 1), 0));
   const yAxisIndex = (mark: RenderPlanMark, index: number) =>
@@ -522,8 +524,9 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
     textStyle: { color: colors.text },
     title: { text: panel.title, left: "center", textStyle: { color: colors.text, fontSize: 15 } },
     legend: {
-      show: panels.some((item) => item.legend.length > 0), top: 28, right: 16, textStyle: { color: colors.text },
-      data: panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
+      show: captions.length > 0 || panels.some((item) => item.legend.length > 0), top: 28, right: 16, textStyle: { color: colors.text },
+      data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
+        ...captions.map((name) => ({ name, icon: "none" }))],
     },
     grid,
     tooltip: {
@@ -558,6 +561,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
         return { ...series, ...(mark.layer ? { z: (series.z ?? 0) + mark.layer * LAYER_STEP } : {}), xAxisIndex: index, yAxisIndex: yAxisIndex(mark, index) };
       }),
       // After every mark, so a mark's series index is still its place in the plan.
+      ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
       ...panels.flatMap((item, index) => noteSeries(item, colors.text).map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),
