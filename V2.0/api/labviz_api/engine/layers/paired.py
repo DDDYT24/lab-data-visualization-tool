@@ -102,7 +102,8 @@ def plan(context: PlanContext) -> LayerPlan:
             }
         )
         built.y_values += [float(p[k]) for p in pairs for k in ("first", "second")]
-        built.legend.append({"label": name, "color": color, "symbol": "line"})
+        if group["label"] is not None or len(result["groups"]) > 1:
+            built.legend.append({"label": name, "color": color, "symbol": "line"})
     return built
 
 

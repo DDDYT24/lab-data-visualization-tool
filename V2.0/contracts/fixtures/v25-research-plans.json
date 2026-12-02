@@ -1,0 +1,1131 @@
+{
+  "bar_points": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "bar_points",
+      "resultSha256": "44f48d743dd687cacbb1b4c5fb3b483ff628e786df94815c0d8c14852f51abb3",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": "sha256-uniform-v1",
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "Bar with points",
+        "axes": {
+          "x": {
+            "scale": "category",
+            "domain": [
+              -0.65,
+              1.65
+            ],
+            "ticks": [
+              {
+                "value": 0.0,
+                "label": "A\nobs=5, units=?"
+              },
+              {
+                "value": 1.0,
+                "label": "B\nobs=2, units=?"
+              }
+            ],
+            "title": "",
+            "niceRule": null,
+            "grid": false
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              -8.017462120245876,
+              9.810355339059328
+            ],
+            "ticks": [
+              {
+                "value": -8.0,
+                "label": "−8"
+              },
+              {
+                "value": -6.0,
+                "label": "−6"
+              },
+              {
+                "value": -4.0,
+                "label": "−4"
+              },
+              {
+                "value": -2.0,
+                "label": "−2"
+              },
+              {
+                "value": 0.0,
+                "label": "0"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "rects",
+            "id": "bar:0",
+            "group": "A",
+            "color": "#b66d13",
+            "opacity": 0.35,
+            "width": 1.0,
+            "shape": "bars",
+            "axis": "y",
+            "x0": [
+              -0.32
+            ],
+            "x1": [
+              0.32
+            ],
+            "y0": [
+              0.0
+            ],
+            "y1": [
+              -1.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "rects",
+            "id": "bar:1",
+            "group": "B",
+            "color": "#1768ac",
+            "opacity": 0.35,
+            "width": 1.0,
+            "shape": "bars",
+            "axis": "y",
+            "x0": [
+              0.6799999999999999
+            ],
+            "x1": [
+              1.32
+            ],
+            "y0": [
+              0.0
+            ],
+            "y1": [
+              -6.5
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "A",
+            "color": "#b66d13",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              -0.27903261333215806,
+              0.19284000152089634,
+              0.18856918031549294,
+              0.1390376558152581,
+              0.2817280158823654
+            ],
+            "y": [
+              -2.0,
+              -3.0,
+              -4.0,
+              -5.0,
+              9.0
+            ],
+            "sourceRefs": [
+              "19e9d89633495f93821e3f8273eb1240",
+              "abae4b45678f5f42998ccd1b064f5a52",
+              "e80325b9dc0e518a947d7d07b281718f",
+              "e938b438c3d15cc7aadf84ea0438551c",
+              "f3c27fa055745fe6becb314ce6e31fab"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "B",
+            "color": "#1768ac",
+            "marker": "s",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              0.962818357316502,
+              1.012915311454077
+            ],
+            "y": [
+              -7.0,
+              -6.0
+            ],
+            "sourceRefs": [
+              "3400f5cdfb61574cbb6ff65b7c7b3275",
+              "d8631f0966c958b6a5743a024ba2dd5b"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "errorbar",
+            "id": "interval:0",
+            "group": "A",
+            "color": "#192d40",
+            "width": 1.4,
+            "capSize": 3.0,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              0
+            ],
+            "y": [
+              -1.0
+            ],
+            "error": [
+              5.70087712549569
+            ]
+          },
+          {
+            "kind": "summary",
+            "id": "summary:0",
+            "group": "A",
+            "color": "#192d40",
+            "width": 2.4,
+            "x0": -0.25,
+            "x1": 0.25,
+            "y": -1.0,
+            "statistic": "mean_sd",
+            "summaryUnit": "observation",
+            "n": 5
+          },
+          {
+            "kind": "errorbar",
+            "id": "interval:1",
+            "group": "B",
+            "color": "#192d40",
+            "width": 1.4,
+            "capSize": 3.0,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              1
+            ],
+            "y": [
+              -6.5
+            ],
+            "error": [
+              0.7071067811865476
+            ]
+          },
+          {
+            "kind": "summary",
+            "id": "summary:1",
+            "group": "B",
+            "color": "#192d40",
+            "width": 2.4,
+            "x0": 0.75,
+            "x1": 1.25,
+            "y": -6.5,
+            "statistic": "mean_sd",
+            "summaryUnit": "observation",
+            "n": 2
+          }
+        ],
+        "legend": []
+      }
+    ],
+    "disclosures": [
+      "Observations=7; independent units=?; excluded=0",
+      "Mean ± SD of observation; declared repeat means when grouping."
+    ],
+    "planHash": "0c31c83f586c574fa94d1983d03bbd142c799d45e325740d2dc06d11ec8fec06"
+  },
+  "box_points": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "box_points",
+      "resultSha256": "afa72b7ba4172fb46f00a138b9b3c6046e9f4f33114981d3496ed95bca788ff6",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": "sha256-uniform-v1",
+      "density": null,
+      "histogram": null,
+      "quantile": "linear-v1",
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "Box with points",
+        "axes": {
+          "x": {
+            "scale": "category",
+            "domain": [
+              -0.65,
+              1.65
+            ],
+            "ticks": [
+              {
+                "value": 0.0,
+                "label": "A\nobs=5, units=?"
+              },
+              {
+                "value": 1.0,
+                "label": "B\nobs=2, units=?"
+              }
+            ],
+            "title": "",
+            "niceRule": null,
+            "grid": false
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              -7.8,
+              9.8
+            ],
+            "ticks": [
+              {
+                "value": -6.0,
+                "label": "−6"
+              },
+              {
+                "value": -4.0,
+                "label": "−4"
+              },
+              {
+                "value": -2.0,
+                "label": "−2"
+              },
+              {
+                "value": 0.0,
+                "label": "0"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "box",
+            "id": "box:0",
+            "group": "A",
+            "color": "#b66d13",
+            "medianColor": "#303030",
+            "width": 1.2,
+            "position": 0,
+            "halfWidth": 0.3,
+            "low": -5.0,
+            "q1": -4.0,
+            "median": -3.0,
+            "q3": -2.0,
+            "high": -2.0,
+            "outliers": []
+          },
+          {
+            "kind": "box",
+            "id": "box:1",
+            "group": "B",
+            "color": "#1768ac",
+            "medianColor": "#303030",
+            "width": 1.2,
+            "position": 1,
+            "halfWidth": 0.3,
+            "low": -7.0,
+            "q1": -6.75,
+            "median": -6.5,
+            "q3": -6.25,
+            "high": -6.0,
+            "outliers": []
+          },
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "A",
+            "color": "#b66d13",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              -0.27903261333215806,
+              0.19284000152089634,
+              0.18856918031549294,
+              0.1390376558152581,
+              0.2817280158823654
+            ],
+            "y": [
+              -2.0,
+              -3.0,
+              -4.0,
+              -5.0,
+              9.0
+            ],
+            "sourceRefs": [
+              "19e9d89633495f93821e3f8273eb1240",
+              "abae4b45678f5f42998ccd1b064f5a52",
+              "e80325b9dc0e518a947d7d07b281718f",
+              "e938b438c3d15cc7aadf84ea0438551c",
+              "f3c27fa055745fe6becb314ce6e31fab"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "B",
+            "color": "#1768ac",
+            "marker": "s",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              0.962818357316502,
+              1.012915311454077
+            ],
+            "y": [
+              -7.0,
+              -6.0
+            ],
+            "sourceRefs": [
+              "3400f5cdfb61574cbb6ff65b7c7b3275",
+              "d8631f0966c958b6a5743a024ba2dd5b"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "polyline",
+            "id": "interval:0",
+            "group": "A",
+            "color": "#192d40",
+            "width": 2.0,
+            "lineStyle": "solid",
+            "markerSize": 0.0,
+            "axis": "y",
+            "x": [
+              0,
+              0
+            ],
+            "y": [
+              -4.0,
+              -2.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "summary",
+            "id": "summary:0",
+            "group": "A",
+            "color": "#192d40",
+            "width": 2.4,
+            "x0": -0.25,
+            "x1": 0.25,
+            "y": -3.0,
+            "statistic": "median_iqr",
+            "summaryUnit": "observation",
+            "n": 5
+          },
+          {
+            "kind": "polyline",
+            "id": "interval:1",
+            "group": "B",
+            "color": "#192d40",
+            "width": 2.0,
+            "lineStyle": "solid",
+            "markerSize": 0.0,
+            "axis": "y",
+            "x": [
+              1,
+              1
+            ],
+            "y": [
+              -6.75,
+              -6.25
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "summary",
+            "id": "summary:1",
+            "group": "B",
+            "color": "#192d40",
+            "width": 2.4,
+            "x0": 0.75,
+            "x1": 1.25,
+            "y": -6.5,
+            "statistic": "median_iqr",
+            "summaryUnit": "observation",
+            "n": 2
+          }
+        ],
+        "legend": []
+      }
+    ],
+    "disclosures": [
+      "Observations=7; independent units=?; excluded=0",
+      "Median with interquartile range of observation; declared repeat means when grouping."
+    ],
+    "planHash": "5d625234170c05b18c399f7364a8f76c8391524ac10ab47f8b08aaed7be1bf1f"
+  },
+  "factor_strip": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "factor_strip",
+      "resultSha256": "c70924debbe6ec47a4d124236717fb7508a8d0aeb75557d58ad27923d40baf29",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": "sha256-uniform-v1",
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "Grouped strip",
+        "axes": {
+          "x": {
+            "scale": "category",
+            "domain": [
+              -0.65,
+              1.65
+            ],
+            "ticks": [
+              {
+                "value": 0.0,
+                "label": "A\nobs=5, units=?"
+              },
+              {
+                "value": 1.0,
+                "label": "B\nobs=2, units=?"
+              }
+            ],
+            "title": "",
+            "niceRule": null,
+            "grid": false
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              -7.8,
+              9.8
+            ],
+            "ticks": [
+              {
+                "value": -6.0,
+                "label": "−6"
+              },
+              {
+                "value": -4.0,
+                "label": "−4"
+              },
+              {
+                "value": -2.0,
+                "label": "−2"
+              },
+              {
+                "value": 0.0,
+                "label": "0"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "2",
+            "color": "#1768ac",
+            "marker": "^",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              -0.12286399939164147,
+              -0.12457232787380283,
+              -0.14438493767389676
+            ],
+            "y": [
+              -3.0,
+              -4.0,
+              -5.0
+            ],
+            "sourceRefs": [
+              "abae4b45678f5f42998ccd1b064f5a52",
+              "e80325b9dc0e518a947d7d07b281718f",
+              "e938b438c3d15cc7aadf84ea0438551c"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "10",
+            "color": "#008577",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              0.08838695466713678,
+              1.1851273429266007,
+              1.2051661245816307,
+              0.31269120635294617
+            ],
+            "y": [
+              -2.0,
+              -7.0,
+              -6.0,
+              9.0
+            ],
+            "sourceRefs": [
+              "19e9d89633495f93821e3f8273eb1240",
+              "3400f5cdfb61574cbb6ff65b7c7b3275",
+              "d8631f0966c958b6a5743a024ba2dd5b",
+              "f3c27fa055745fe6becb314ce6e31fab"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "polyline",
+            "id": "interval:-0.2",
+            "group": "2",
+            "color": "#1768ac",
+            "width": 2.0,
+            "lineStyle": "solid",
+            "markerSize": 0.0,
+            "axis": "y",
+            "x": [
+              -0.2,
+              -0.2
+            ],
+            "y": [
+              -4.5,
+              -3.5
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "summary",
+            "id": "summary:-0.2",
+            "group": "2",
+            "color": "#1768ac",
+            "width": 2.4,
+            "x0": -0.325,
+            "x1": -0.07500000000000001,
+            "y": -4.0,
+            "statistic": "median_iqr",
+            "summaryUnit": "observation",
+            "n": 3
+          },
+          {
+            "kind": "polyline",
+            "id": "interval:0.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.0,
+            "lineStyle": "solid",
+            "markerSize": 0.0,
+            "axis": "y",
+            "x": [
+              0.2,
+              0.2
+            ],
+            "y": [
+              0.75,
+              6.25
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "summary",
+            "id": "summary:0.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.4,
+            "x0": 0.07500000000000001,
+            "x1": 0.325,
+            "y": 3.5,
+            "statistic": "median_iqr",
+            "summaryUnit": "observation",
+            "n": 2
+          },
+          {
+            "kind": "polyline",
+            "id": "interval:1.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.0,
+            "lineStyle": "solid",
+            "markerSize": 0.0,
+            "axis": "y",
+            "x": [
+              1.2,
+              1.2
+            ],
+            "y": [
+              -6.75,
+              -6.25
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "summary",
+            "id": "summary:1.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.4,
+            "x0": 1.075,
+            "x1": 1.325,
+            "y": -6.5,
+            "statistic": "median_iqr",
+            "summaryUnit": "observation",
+            "n": 2
+          }
+        ],
+        "legend": [
+          {
+            "label": "2",
+            "color": "#1768ac",
+            "symbol": "marker"
+          },
+          {
+            "label": "10",
+            "color": "#008577",
+            "symbol": "marker"
+          }
+        ]
+      }
+    ],
+    "disclosures": [
+      "Observations=7; independent units=?; excluded=0",
+      "Median with interquartile range of observation; declared repeat means when grouping."
+    ],
+    "planHash": "6794171ee64f896aa893a9e82640457edccdef82b9526d597d72fb0b108873dc"
+  },
+  "factor_bar": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "factor_bar",
+      "resultSha256": "890749759bc538d6c776922862eece2b667ae77ee7177f9a1d7ed5ed39e287a9",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": "sha256-uniform-v1",
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "Grouped bar",
+        "axes": {
+          "x": {
+            "scale": "category",
+            "domain": [
+              -0.65,
+              1.65
+            ],
+            "ticks": [
+              {
+                "value": 0.0,
+                "label": "A\nobs=5, units=?"
+              },
+              {
+                "value": 1.0,
+                "label": "B\nobs=2, units=?"
+              }
+            ],
+            "title": "",
+            "niceRule": null,
+            "grid": false
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              -7.8,
+              9.8
+            ],
+            "ticks": [
+              {
+                "value": -6.0,
+                "label": "−6"
+              },
+              {
+                "value": -4.0,
+                "label": "−4"
+              },
+              {
+                "value": -2.0,
+                "label": "−2"
+              },
+              {
+                "value": 0.0,
+                "label": "0"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "rects",
+            "id": "bar:-0.2",
+            "group": "2",
+            "color": "#1768ac",
+            "opacity": 0.35,
+            "width": 1.0,
+            "shape": "bars",
+            "axis": "y",
+            "x0": [
+              -0.36
+            ],
+            "x1": [
+              -0.04000000000000001
+            ],
+            "y0": [
+              0.0
+            ],
+            "y1": [
+              -4.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "rects",
+            "id": "bar:0.2",
+            "group": "10",
+            "color": "#008577",
+            "opacity": 0.35,
+            "width": 1.0,
+            "shape": "bars",
+            "axis": "y",
+            "x0": [
+              0.04000000000000001
+            ],
+            "x1": [
+              0.36
+            ],
+            "y0": [
+              0.0
+            ],
+            "y1": [
+              3.5
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "rects",
+            "id": "bar:1.2",
+            "group": "10",
+            "color": "#008577",
+            "opacity": 0.35,
+            "width": 1.0,
+            "shape": "bars",
+            "axis": "y",
+            "x0": [
+              1.04
+            ],
+            "x1": [
+              1.3599999999999999
+            ],
+            "y0": [
+              0.0
+            ],
+            "y1": [
+              -6.5
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "2",
+            "color": "#1768ac",
+            "marker": "^",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              -0.12286399939164147,
+              -0.12457232787380283,
+              -0.14438493767389676
+            ],
+            "y": [
+              -3.0,
+              -4.0,
+              -5.0
+            ],
+            "sourceRefs": [
+              "abae4b45678f5f42998ccd1b064f5a52",
+              "e80325b9dc0e518a947d7d07b281718f",
+              "e938b438c3d15cc7aadf84ea0438551c"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "10",
+            "color": "#008577",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              0.08838695466713678,
+              1.1851273429266007,
+              1.2051661245816307,
+              0.31269120635294617
+            ],
+            "y": [
+              -2.0,
+              -7.0,
+              -6.0,
+              9.0
+            ],
+            "sourceRefs": [
+              "19e9d89633495f93821e3f8273eb1240",
+              "3400f5cdfb61574cbb6ff65b7c7b3275",
+              "d8631f0966c958b6a5743a024ba2dd5b",
+              "f3c27fa055745fe6becb314ce6e31fab"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "errorbar",
+            "id": "interval:-0.2",
+            "group": "2",
+            "color": "#1768ac",
+            "width": 1.4,
+            "capSize": 3.0,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              -0.2
+            ],
+            "y": [
+              -4.0
+            ],
+            "error": [
+              0.5773502691896258
+            ]
+          },
+          {
+            "kind": "summary",
+            "id": "summary:-0.2",
+            "group": "2",
+            "color": "#1768ac",
+            "width": 2.4,
+            "x0": -0.325,
+            "x1": -0.07500000000000001,
+            "y": -4.0,
+            "statistic": "mean_sem",
+            "summaryUnit": "observation",
+            "n": 3
+          },
+          {
+            "kind": "errorbar",
+            "id": "interval:0.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 1.4,
+            "capSize": 3.0,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              0.2
+            ],
+            "y": [
+              3.5
+            ],
+            "error": [
+              5.499999999999999
+            ]
+          },
+          {
+            "kind": "summary",
+            "id": "summary:0.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.4,
+            "x0": 0.07500000000000001,
+            "x1": 0.325,
+            "y": 3.5,
+            "statistic": "mean_sem",
+            "summaryUnit": "observation",
+            "n": 2
+          },
+          {
+            "kind": "errorbar",
+            "id": "interval:1.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 1.4,
+            "capSize": 3.0,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              1.2
+            ],
+            "y": [
+              -6.5
+            ],
+            "error": [
+              0.5
+            ]
+          },
+          {
+            "kind": "summary",
+            "id": "summary:1.2",
+            "group": "10",
+            "color": "#008577",
+            "width": 2.4,
+            "x0": 1.075,
+            "x1": 1.325,
+            "y": -6.5,
+            "statistic": "mean_sem",
+            "summaryUnit": "observation",
+            "n": 2
+          }
+        ],
+        "legend": [
+          {
+            "label": "2",
+            "color": "#1768ac",
+            "symbol": "marker"
+          },
+          {
+            "label": "10",
+            "color": "#008577",
+            "symbol": "marker"
+          }
+        ]
+      }
+    ],
+    "disclosures": [
+      "Observations=7; independent units=?; excluded=0",
+      "Mean ± SEM of observation; declared repeat means when grouping."
+    ],
+    "planHash": "742a9470bff7c7834e70a52145d80b2f25ce3fda0a2c79bac6d816789d06c60d"
+  }
+}

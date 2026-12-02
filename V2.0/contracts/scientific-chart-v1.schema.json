@@ -202,7 +202,11 @@
       "enum": [
         "grouped_strip",
         "paired",
-        "violin"
+        "violin",
+        "bar_points",
+        "box_points",
+        "factor_strip",
+        "factor_bar"
       ],
       "title": "Kind",
       "type": "string"
@@ -246,7 +250,11 @@
       "enum": [
         "none",
         "mean",
-        "median"
+        "median",
+        "mean_sd",
+        "mean_sem",
+        "mean_ci95",
+        "median_iqr"
       ],
       "title": "Summary",
       "type": "string"

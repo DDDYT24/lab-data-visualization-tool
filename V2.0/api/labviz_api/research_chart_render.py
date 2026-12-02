@@ -52,8 +52,10 @@ def draw_plan(
             rotation=30 if len(x_axis["ticks"]) > 4 else 0,
         )
         ax.set_xlim(*x_axis["domain"])
-        if panel["legend"]:
+        if panel["legend"] or panel.get("legendCaption"):
             legend = ax.legend(
+                title=panel.get("legendCaption"),
+                title_fontsize=8,
                 handles=[
                     Line2D([0], [0], color=entry["color"], label=entry["label"])
                     for entry in panel["legend"]

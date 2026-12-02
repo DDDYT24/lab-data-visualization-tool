@@ -13,6 +13,12 @@ RefusalCode = Literal[
     "aggregate-byte-limit",
     "annotation-3d",
     "annotation-outside",
+    "bracket-chart",
+    "bracket-no-analysis",
+    "bracket-method",
+    "bracket-nonfinite-p",
+    "bracket-result-gone",
+    "bracket-unplaceable",
     "axis-control-3d",
     "axis-control-category",
     "axis-control-invalid",
@@ -27,7 +33,11 @@ RefusalCode = Literal[
     "chart-density-range",
     "chart-density-resolution",
     "chart-density-small",
+    "chart-interval-small",
+    "chart-bar-summary",
+    "chart-missing-factor",
     "chart-many-groups",
+    "chart-many-levels",
     "chart-mixed-measurements",
     "chart-normalise-control",
     "chart-normalise-zero",
@@ -154,6 +164,7 @@ RefusalCode = Literal[
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
 PARAMS: dict[RefusalCode, tuple[str, ...]] = {
+    "chart-many-levels": ("limit",),
     "chart-normalise-control": ("batch",),
     "conflicting-sample": ("sample",),
     "figure-capture-failed": ("detail",),

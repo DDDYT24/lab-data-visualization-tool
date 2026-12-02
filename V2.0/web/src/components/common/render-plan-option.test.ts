@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { init, type EChartsOption } from "echarts";
 
+import researchPlans from "../../../../contracts/fixtures/v25-research-plans.json";
 import placement from "../../../../contracts/fixtures/v24/plan-placement.json";
 import { axisPosition, axisValue } from "@/domain/render-plan";
 
@@ -7,10 +9,10 @@ import type { RenderPlan, RenderPlanMark } from "@/domain/render-plan";
 
 import { zoomedWindow } from "./render-plan-chart";
 import {
-  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planTooltip,
+  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip,
 } from "./render-plan-option";
 
-const text = { mean: "Mean", median: "Median" };
+const text = planText(false);
 const axis = (ticks: [number, string][], scale: "linear" | "category") => ({
   scale, domain: [-0.5, 4.5] as [number, number], title: scale === "linear" ? "mV" : "",
   niceRule: scale === "linear" ? "nice-1-2-5-v1" as const : null, grid: scale === "linear",
@@ -500,4 +502,46 @@ describe("placement fixture shared with the API tests", () => {
     expect(window.style.x - 4).toBeCloseTo(fixture.placed.rectLabel[0]!, 9);
     expect(window.style.y - 4).toBeCloseTo(fixture.placed.rectLabel[1]!, 9);
   });
+});
+
+describe("research plan parity", () => {
+  it.each(Object.entries(researchPlans))("draws the saved %s plan", (_, value) => {
+    const research = value as RenderPlan;
+    const panel = research.panels[0]!;
+    const built = buildPlanOption({ plan: research, text });
+    expect(built.legend.data.map((entry) => entry.name)).toEqual(panel.legend.map((entry) => entry.label));
+    for (const [i, mark] of panel.marks.entries()) {
+      const drawn = built.series[i] as Series;
+      expect(drawn.id).toBe(mark.id);
+      if (mark.kind === "rects") {
+        const rect = drawn.renderItem({ dataIndex: 0 }, { coord: (p: number[]) => p });
+        expect(rect.shape.height).toBeCloseTo(Math.abs(mark.y1[0]! - mark.y0[0]!));
+        expect(drawn.z).toBeLessThan(4);
+      } else if (mark.kind === "points" || mark.kind === "polyline") {
+        expect(drawn.data).toEqual(mark.x.map((x, j) => [x, mark.y[j]]));
+      } else if (mark.kind === "summary") {
+        expect(planTooltip(research, i, 0, planText(true))).toContain(planText(true)[mark.statistic]);
+      } else if (mark.kind === "box") {
+        expect(drawn.data).toEqual([[mark.position, mark.median]]);
+      } else if (mark.kind === "errorbar") {
+        const lines = drawn.renderItem({ dataIndex: 0 }, { coord: (p: number[]) => p }).children;
+        expect(lines[0].shape.y1).toBeCloseTo(mark.y[0]! + mark.error[0]!);
+        expect(lines[0].shape.y2).toBeCloseTo(mark.y[0]! - mark.error[0]!);
+      }
+    }
+  });
+});
+
+it("renders star thresholds in the legend even without a group legend", () => {
+  const caption = "ns > 0.05   * ≤ 0.05   ** ≤ 0.01   *** ≤ 0.001   **** ≤ 0.0001";
+  const starred: RenderPlan = {
+    ...plan, panels: [{ ...plan.panels[0]!, legend: [], legendCaption: caption }],
+  };
+  const chart = init(null, undefined, { renderer: "svg", ssr: true, width: 800, height: 400 });
+  try {
+    chart.setOption(buildPlanOption({ plan: starred, text }) as EChartsOption);
+    expect(chart.renderToSVGString().replaceAll("&gt;", ">")).toContain(caption);
+  } finally {
+    chart.dispose();
+  }
 });

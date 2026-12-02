@@ -18,9 +18,9 @@ from pydantic import Field
 
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
-from .engine.stats import SummaryKey
+from .engine.stats import SummaryKey, summary_label
 from .refusals import PreparationError
-from .render_contract import GEOMETRY
+from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
 from .research_styles import COLORS
 
@@ -309,6 +309,9 @@ class Panel(ResearchModel):
     axes: PanelAxes
     marks: list[Mark]
     legend: list[LegendEntry]
+    legend_caption: str | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
     # Plans are built and hashed as dicts, and a panel without annotations has no notes key,
     # so plans built before notes keep their hash. Dumping this model would add an empty list.
     notes: list[Note] = Field(default_factory=list)
@@ -377,6 +380,15 @@ def nice_axis(low: float, high: float) -> tuple[tuple[float, float], list[dict[s
     if not sys.float_info.min <= high - low < math.inf:
         raise PreparationError("chart-axis-range", "These values are too extreme to plot.")
     return (low, high), axis_ticks(low, high)
+
+
+def bar_domain(low: float, high: float) -> tuple[float, float]:
+    """Bars grow from zero, so the axis starts there and only the far end gets a margin."""
+    (start, end), _ = nice_axis(low, high)
+    if low < high:
+        start = 0.0 if low == 0 else start
+        end = 0.0 if high == 0 else end
+    return start, end
 
 
 def axis_ticks(low: float, high: float, limit: int = AXIS_MAX_TICKS) -> list[dict[str, Any]]:
@@ -504,6 +516,7 @@ def build_research_plan(
     spec = result["spec"]
     layer = LAYERS[spec["kind"]]
     groups = result["groups"]
+    factor_levels = result.get("factorLevels")
     colors = (
         dict(group_colors)
         if group_colors is not None
@@ -511,7 +524,15 @@ def build_research_plan(
     )
     styles = {item["group"]: item for item in spec.get("categoryStyles", [])}
     colors.update({key: item["color"] for key, item in styles.items()})
+    if factor_levels is not None and group_colors is not None:
+        colors.update(
+            {label: group_colors[label] for label in factor_levels if label in group_colors}
+        )
     colors = {key: (grayscale(c) if use_grayscale else c).lower() for key, c in colors.items()}
+    if use_grayscale and factor_levels is not None:
+        shades = (*GRAYSCALE_PALETTE, "#404040", "#d0d0d0")
+        for i, label in enumerate(factor_levels):
+            colors[label] = shades[i % len(shades)].lower()
     mode = point_rendering or spec.get("pointRendering", "auto")
 
     context = PlanContext(result, colors, use_grayscale, category_counts)
@@ -519,15 +540,20 @@ def build_research_plan(
     drawn = layer.plan(context)
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
-        for group in groups:
-            points = [p for p in result["points"] if p["observation"]["group"] == group["label"]]
+        field = "factorB" if "factorLevels" in result else "group"
+        labels = result.get("factorLevels", [group["label"] for group in groups])
+        by_label: dict[Any, list[dict[str, Any]]] = {}
+        for point in result["points"]:
+            by_label.setdefault(point["observation"][field], []).append(point)
+        for index, label in enumerate(labels):
+            points = by_label[label]
             marks.append(
                 {
                     "kind": "points",
-                    "id": f"points:{group['position']}",
-                    "group": context.name(group["label"]),
-                    "color": colors[group["label"]],
-                    "marker": styles.get(group["label"], {}).get("marker", "o"),
+                    "id": f"points:{index}",
+                    "group": context.name(label),
+                    "color": colors[label],
+                    "marker": styles.get(label, {}).get("marker", "o"),
                     "size": 4.0,
                     "opacity": 0.7,
                     "axis": "y",
@@ -539,7 +565,11 @@ def build_research_plan(
             )
             y_values += [float(p["y"]) for p in points]
     marks += drawn.above
-    domain, y_ticks = nice_axis(min(y_values), max(y_values))
+    if any(mark.get("shape") == "bars" for mark in drawn.below):
+        domain = bar_domain(min(y_values), max(y_values))
+        y_ticks = axis_ticks(*domain)
+    else:
+        domain, y_ticks = nice_axis(min(y_values), max(y_values))
     units = {p["observation"]["experimentalUnit"] for p in result["points"]}
     unit_text = "?" if None in units else str(len(units))
     disclosures = [
@@ -550,7 +580,8 @@ def build_research_plan(
         disclosures.append(layer.plan_note)
     if spec["summary"] != "none":
         disclosures.append(
-            f"{spec['summary']} of {spec['summaryUnit']}; declared repeat means when grouping."
+            f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
+            "declared repeat means when grouping."
         )
     plan: dict[str, Any] = {
         "schemaVersion": 1,

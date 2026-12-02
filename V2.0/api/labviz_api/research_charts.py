@@ -5,20 +5,20 @@ from __future__ import annotations
 import hashlib
 import math
 from collections import defaultdict
-from statistics import mean
 from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
 from .engine.layers import LAYERS, LayerKind
-from .engine.stats import SUMMARIES, SummaryChoice
+from .engine.stats import SummaryChoice
 from .engine.stats.normalise import normalise
+from .engine.stats.units import summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
-from .research_styles import category_style
-from .research_tests import TestSpec, check_kind, run_test
+from .research_styles import COLORS, category_style
+from .research_tests import TestSpec, _ordered, check_kind, run_test
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -77,33 +77,6 @@ def reject(code: RefusalCode, message: str) -> None:
     raise PreparationError(code, message)
 
 
-def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
-    if unit == "observation":
-        return [float(item["value"]) for item in items]
-    key = "sampleId" if unit == "sample" else "experimentalUnit"
-    buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for item in items:
-        if item[key] is None:
-            reject("chart-unknown-summary-unit", "Declare all selected summary-unit identities.")
-        buckets[item[key]].append(item)
-    values = []
-    for members in buckets.values():
-        if len(members) > 1:
-            repeats = [item["technicalRepeat"] for item in members]
-            if (
-                None in repeats
-                or len(set(repeats)) != len(repeats)
-                or len({item["time"] for item in members}) != 1
-                or len({item["sampleId"] for item in members}) != 1
-            ):
-                reject(
-                    "chart-ambiguous-repeat",
-                    "Filter to one time/measurement or declare unique technical repeats.",
-                )
-        values.append(mean(item["value"] for item in members))
-    return values
-
-
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
     normalisation = None
     if spec.normalise is not None:
@@ -124,10 +97,6 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         reject(
             "chart-many-groups", "Filter to at most 100 groups before creating a readable chart."
         )
-    styles = {item.group: item.model_dump() for item in spec.category_styles}
-    result["spec"]["categoryStyles"] = [
-        styles.get(group["label"], category_style(group["label"])) for group in result["groups"]
-    ]
     result["sources"] = prepared["sources"]
     result["algorithmVersion"] = "scientific-charts-v1"
     result["densities"] = []
@@ -138,14 +107,39 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     groups: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
     for item in observations:
         groups[item["group"]].append(item)
+    layer = LAYERS[spec.kind]
+    if layer.limits.get("minimumSummaries") and spec.summary == "none":
+        reject("chart-bar-summary", "Choose a summary for the height of each bar.")
+    if layer.x_axis == "groupFactorB":
+        levels = {item.get("factorB") for item in observations}
+        if None in levels:
+            reject("chart-missing-factor", "Map factor B for every included observation.")
+        if len(levels) > MAX_GROUPS:
+            raise PreparationError(
+                "chart-many-levels",
+                f"Filter to at most {MAX_GROUPS} factor B levels.",
+                limit=MAX_GROUPS,
+            )
+        result["factorLevels"] = _ordered(levels)
     for group in result["groups"]:
-        group["summary"] = None
-        group["summaryN"] = None
-        if spec.summary != "none":
-            values = summary_values(groups[group["label"]], spec.summary_unit)
-            group["summary"] = SUMMARIES[spec.summary].compute(values)
-            group["summaryN"] = len(values)
-    LAYERS[spec.kind].compute(result, groups, spec)
+        if layer.x_axis == "groupFactorB":
+            group.update(summary=None, summaryN=None)
+        else:
+            group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
+    layer.compute(result, groups, spec)
+    labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
+    styles = {item.group: item.model_dump() for item in spec.category_styles}
+    result["spec"]["categoryStyles"] = [
+        styles.get(label, category_style(label)) for label in labels
+    ]
+    if "factorLevels" in result:
+        used = {styles[label]["color"].lower() for label in labels if label in styles}
+        for style in result["spec"]["categoryStyles"]:
+            if style["group"] in styles:
+                continue
+            if style["color"] in used:
+                style["color"] = next((c for c in COLORS if c not in used), style["color"])
+            used.add(style["color"])
     if spec.test is not None:
         result["analysis"] = run_test(result, groups, spec.test, summary_values)
     # A versioned compact encoding still binds the entire result, including all observations.

@@ -15,6 +15,7 @@ from pydantic import Field
 
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
+from .engine.stats import summary_label
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
 from .research_contract import ResearchModel
@@ -75,9 +76,9 @@ def chart_method(science: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def method_detail(chart: dict[str, Any]) -> str:
+def method_detail(chart: dict[str, Any], locale: str) -> str:
     return (
-        f"summary={chart['summary']}; summaryUnit={chart['summaryUnit']}; "
+        f"summary={summary_label(chart['summary'], locale)}; summaryUnit={chart['summaryUnit']}; "
         f"pairTimes={chart['pairTimes']}; bandwidth={chart['bandwidth']}; "
         f"densityScale={chart['densityScale']}"
     )
@@ -132,6 +133,7 @@ def materialize(
                     "sampleLabel",
                     "experimentalUnit",
                     "group",
+                    *(["factorB"] if "factorLevels" in science else []),
                     "time",
                     "batch",
                     "technicalRepeat",
@@ -274,7 +276,8 @@ def materialize(
                 )
                 or "none"
             )
-            detail = method_detail(method["chart"])
+            detail = method_detail(method["chart"], "en")
+            detail_zh = method_detail(method["chart"], "zh")
             methods_en.append(
                 f"{en}: {p['kind']}; preparation steps={steps}; "
                 f"excluded observations={p['excluded']}; {detail}. "
@@ -282,7 +285,7 @@ def materialize(
             )
             methods_zh.append(
                 f"{zh}：{p['kind']}；准备步骤={steps}；"
-                f"排除观测={p['excluded']}；{detail}。"
+                f"排除观测={p['excluded']}；{detail_zh}。"
                 "完整参数及来源见 manifest.json。"
             )
         else:
@@ -294,9 +297,10 @@ def materialize(
                 f"{zh}：{p['kind']}；使用冻结的旧图表输入与映射，不重建此前清洗记录。"
             )
         for layer in p.get("layers", []):
-            detail = method_detail(layer["method"]["chart"])
+            detail = method_detail(layer["method"]["chart"], "en")
+            detail_zh = method_detail(layer["method"]["chart"], "zh")
             methods_en.append(f"{en}, layer {layer['kind']}: {detail}.")
-            methods_zh.append(f"{zh}，图层 {layer['kind']}：{detail}。")
+            methods_zh.append(f"{zh}，图层 {layer['kind']}：{detail_zh}。")
         # A captured classic chart has no entry.
         kinds = dict.fromkeys([p["kind"], *(layer["kind"] for layer in p.get("layers", []))])
         for entry in (LAYERS[kind] for kind in kinds if kind in LAYERS):

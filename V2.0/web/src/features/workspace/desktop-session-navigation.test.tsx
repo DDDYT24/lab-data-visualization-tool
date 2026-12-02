@@ -81,3 +81,23 @@ it('reloads saved chart pagination from the service instead of serializing resul
  expect(captured.entries[key].value).not.toHaveProperty('rows');
  expect(captured.entries[key].value).toHaveProperty('selectedChartOffset',100);
 });
+
+it.each([
+  ["bar_points", "none", "Bar with points", "Mean"],
+  ["box_points", "median_iqr", "Box with points", "Median with interquartile range"],
+  ["factor_strip", "mean_sd", "Grouped strip", "Mean ± SD"],
+  ["factor_bar", "mean_ci95", "Grouped bar", "Mean with 95% t confidence interval"],
+])("recovers the %s family and its effective summary", async (kind, summary, family, label) => {
+  const value = { kind, summary, summaryUnit: "observation", title: "Draft", seed: "fixed",
+    first: "before", second: "after", bandwidth: "", scale: "equal_width", points: true, pointRendering: "auto" };
+  await setup(true, { format: "labviz-desktop-checkpoint-v1", route: "/workspace/p1", checkpointId: "draft",
+    entries: { [key]: { version: 1, projectId: "p1", base: { research: "r1" }, value } } });
+  const selections = Array.from(container.querySelectorAll('[role="combobox"]'), (node) => node.textContent);
+  expect(selections).toContain(family);
+  expect(selections).toContain(label);
+  if (kind.startsWith("factor_")) {
+    expect(container.textContent).toContain("Map factor B");
+    const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Generate and save chart");
+    expect(generate?.disabled).toBe(true);
+  }
+});

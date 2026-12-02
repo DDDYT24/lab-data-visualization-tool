@@ -1,13 +1,19 @@
 import { z } from "zod";
 import generatedSpec from "../../../contracts/figure-spec-v2.schema.json";
 import type { FigureBoardSpec } from "./research-figure-board";
+import type { Level } from "./research-analysis";
 
 type AxisControl = { scale: "linear" | "log10" | "symlog"; domain: [number, number] | null; ticks: number[] | null };
 export type FigureAnnotation =
+  | BoundBracket
   | { kind: "text"; x: number; y: number; text: string }
   | { kind: "hline" | "vline"; value: number; label: string }
   | { kind: "rect"; x: [number, number]; y: [number, number]; label: string }
   | { kind: "bracket"; x: [number, number]; y: number; label: string };
+export type BoundBracket = {
+  kind: "bound_bracket"; chartId: string; method: string; comparisonMethod: string | null;
+  pair: [Level, Level]; at: Level; labelStyle: "decimal" | "compact" | "p" | "stars";
+};
 export type FigureLayer = {
   kind: "chart" | "line" | "scatter" | "bar" | "histogram" | "box" | "violin" | "strip" | "paired"
     | "heatmap" | "contour" | "surface3d" | "fit" | "errorbar" | "band" | "reference";
@@ -96,7 +102,9 @@ export function completeFigure(raw: Loose): FigureSpec {
     return {
       id: panel.id, label: panel.label, title: panel.title ?? "", datasetRef: panel.datasetRef ?? null,
       axes: { x: { ...axis(), ...(axes.x as object) }, y: { ...axis(), ...(axes.y as object) } },
-      annotations: ((panel.annotations ?? []) as Loose[]).map((note) => (note.kind === "text" ? note : { ...note, label: note.label ?? "" })),
+      annotations: ((panel.annotations ?? []) as Loose[]).map((note) => note.kind === "bound_bracket"
+        ? { ...note, comparisonMethod: note.comparisonMethod ?? null, at: note.at ?? null }
+        : note.kind === "text" ? note : { ...note, label: note.label ?? "" }),
       layers: (panel.layers as Loose[]).map((layer) => ({
         kind: layer.kind, chartId: layer.chartId ?? null, encoding: { ...emptyEncoding(), ...(layer.encoding as object) },
         method: layer.method ? { id: (layer.method as Loose).id, params: (layer.method as Loose).params ?? {}, seed: (layer.method as Loose).seed ?? null } : null,

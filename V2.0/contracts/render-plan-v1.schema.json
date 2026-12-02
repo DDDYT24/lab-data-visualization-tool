@@ -648,6 +648,17 @@
           "title": "Legend",
           "type": "array"
         },
+        "legendCaption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Legendcaption"
+        },
         "notes": {
           "items": {
             "discriminator": {
@@ -841,6 +852,10 @@
             "grouped_strip",
             "paired",
             "violin",
+            "bar_points",
+            "box_points",
+            "factor_strip",
+            "factor_bar",
             "histogram",
             "box",
             "bar",
@@ -1446,7 +1461,11 @@
         "statistic": {
           "enum": [
             "mean",
-            "median"
+            "median",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95",
+            "median_iqr"
           ],
           "title": "Statistic",
           "type": "string"

@@ -25,6 +25,92 @@
       "title": "AxisSpec",
       "type": "object"
     },
+    "BoundBracket": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "bound_bracket",
+          "default": "bound_bracket",
+          "title": "Kind",
+          "type": "string"
+        },
+        "chartId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Chartid",
+          "type": "string"
+        },
+        "method": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Method",
+          "type": "string"
+        },
+        "comparisonMethod": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonmethod"
+        },
+        "pair": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Pair",
+          "type": "array"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "labelStyle": {
+          "enum": [
+            "decimal",
+            "compact",
+            "p",
+            "stars"
+          ],
+          "title": "Labelstyle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chartId",
+        "method",
+        "pair",
+        "labelStyle"
+      ],
+      "title": "BoundBracket",
+      "type": "object"
+    },
     "CategoryStyle": {
       "additionalProperties": false,
       "properties": {
@@ -965,7 +1051,11 @@
           "enum": [
             "grouped_strip",
             "paired",
-            "violin"
+            "violin",
+            "bar_points",
+            "box_points",
+            "factor_strip",
+            "factor_bar"
           ],
           "title": "Kind",
           "type": "string"
@@ -1009,7 +1099,11 @@
           "enum": [
             "none",
             "mean",
-            "median"
+            "median",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95",
+            "median_iqr"
           ],
           "title": "Summary",
           "type": "string"
@@ -1328,6 +1422,14 @@
         "expectedUnit": {
           "title": "Expectedunit",
           "type": "string"
+        },
+        "boundBrackets": {
+          "items": {
+            "$ref": "#/$defs/BoundBracket"
+          },
+          "maxItems": 20,
+          "title": "Boundbrackets",
+          "type": "array"
         },
         "legacyColors": {
           "items": {

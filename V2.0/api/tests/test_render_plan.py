@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from matplotlib.figure import Figure
+from test_research_charts import prepared_csv
 
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan, grayscale, nice_axis
@@ -231,11 +232,36 @@ def test_values_no_axis_can_hold_are_refused(low: float, high: float) -> None:
     assert error.value.code == "chart-axis-range"
 
 
+RESEARCH_KINDS = {
+    "bar_points": "mean_sd",
+    "box_points": "median_iqr",
+    "factor_strip": "median_iqr",
+    "factor_bar": "mean_sem",
+}
+
+
+def research_example(kind: str) -> dict[str, Any]:
+    prepared = prepared_csv(
+        "g,b,v\nA,2,-5\nA,2,-4\nA,2,-3\nA,10,-2\nA,10,9\nB,10,-7\nB,10,-6\n",
+        group="g",
+        factorB="b",
+    )
+    return compute_chart(
+        prepared,
+        ScientificChartSpec(
+            kind=kind,
+            summary=RESEARCH_KINDS[kind],
+            summary_unit="observation",
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     "result",
     [
         pytest.param(lambda: grouped({"summary": "mean", "summaryUnit": "observation"}), id="dots"),
         pytest.param(paired, id="paired"),
+        *(pytest.param(lambda k=kind: research_example(k), id=kind) for kind in RESEARCH_KINDS),
         pytest.param(lambda: grouped({"kind": "violin"}), id="violin"),
     ],
 )

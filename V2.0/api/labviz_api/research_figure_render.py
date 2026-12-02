@@ -19,23 +19,28 @@ from time import perf_counter
 from typing import Any, cast
 
 from .engine.layers import LAYERS
+from .engine.stats import summary_label
 from .figure_spec import (
     DEFAULT_FONT,
+    BoundBracket,
     FigureBoardSpec,
     FigurePanel,
     FigureSpec,
     as_figure,
+    layer_ids,
     panel_cells,
     panel_heading,
 )
 from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls
 from .plan_classic import SERIES_KINDS, build_classic_plan
-from .plan_notes import apply_notes
+from .plan_notes import apply_notes, comparison, resolve_brackets
 from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font, series_rows
 from .processing import render_chart as legacy_render
 from .refusals import PreparationError
+from .render_contract import GRAYSCALE_PALETTE
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
+from .render_plan_draw import draw_notes, layer_lift
 from .research_chart_render import COLORS, VECTOR_TEXT, draw_plan, rasterize_points
 
 
@@ -175,16 +180,26 @@ def check_layers(panels: list[list[dict[str, Any]]]) -> None:
                 )
 
 
-def adjusted(plan: dict[str, Any] | None, panel: FigurePanel) -> dict[str, Any] | None:
+def adjusted(
+    plan: dict[str, Any] | None, panel: FigurePanel, charts: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """The panel's plan with its axis controls and annotations applied."""
     if not (controlled(panel, "x") or controlled(panel, "y") or panel.annotations):
         return plan
     if plan is None:
+        for annotation in panel.annotations:
+            if isinstance(annotation, BoundBracket):
+                comparison(annotation, charts or {})
         raise PreparationError(
             "figure-panel-unplanned", "This panel cannot take axis controls or annotations."
         )
     plan = apply_axis_controls(plan, [panel.axes.model_dump(by_alias=True)])
-    return apply_notes(plan, [[note.model_dump(by_alias=True) for note in panel.annotations]])
+    notes = (
+        resolve_brackets(plan, panel, charts or {})
+        if any(isinstance(note, BoundBracket) for note in panel.annotations)
+        else [note.model_dump() for note in panel.annotations]
+    )
+    return apply_notes(plan, [notes])
 
 
 def render_board(
@@ -222,22 +237,53 @@ def render_board(
             for row, column, tall, wide in panel_cells(spec)
         ]
         use_grayscale = canvas.grayscale or spec.palette.categorical == "grayscale"
-        palette = ["#20252d", "#5b616b", "#858b94", "#b0b4ba"] if use_grayscale else COLORS
+        palette = [c.lower() for c in GRAYSCALE_PALETTE] if use_grayscale else COLORS
         labels = sorted(
             {g["label"] for s in sources if "scientific" in s for g in s["scientific"]["groups"]},
             key=lambda x: (x is not None, x or ""),
         )
         colors = {label: palette[i % len(palette)] for i, label in enumerate(labels)}
+        # Use one colour per factor level across the board, starting with the first layer's styles.
+        factor_colors: dict[str, str] = {}
+        used_factor_colors: set[str] = set()
+        if not use_grayscale:
+            for stack in layered:
+                for source in stack:
+                    science = source.get("scientific", {})
+                    if "factorLevels" not in science:
+                        continue
+                    for style in science["spec"]["categoryStyles"]:
+                        label, color = style["group"], style["color"].lower()
+                        if label in factor_colors:
+                            continue
+                        if color in used_factor_colors:
+                            color = next((c for c in palette if c not in used_factor_colors), color)
+                        factor_colors[label] = color
+                        used_factor_colors.add(color)
         plans: list[dict[str, Any] | None] = [None] * count
         # Text x values sit at numeric positions, so hit targets need the same mapping.
         x_positions: list[dict[str, float]] = [{} for _ in range(count)]
+        stacks = layer_ids(spec)
+        shared_brackets: dict[int, dict[str, Any]] = {}
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
+            placed = spec.panels[i]
+            has_bound = any(isinstance(note, BoundBracket) for note in placed.annotations)
+            charts = (
+                {
+                    key: source.get("scientific")
+                    for key, source in zip(stacks[i], layered[i], strict=True)
+                }
+                if has_bound
+                else None
+            )
             if "scientific" in panel:
                 planned = merge_layers(
                     [
                         build_research_plan(
                             layer["scientific"],
-                            group_colors=colors,
+                            group_colors=(
+                                factor_colors if "factorLevels" in layer["scientific"] else colors
+                            ),
                             use_grayscale=use_grayscale,
                             point_rendering=spec.point_rendering,
                             category_counts=spec.category_counts,
@@ -245,9 +291,12 @@ def render_board(
                         for layer in layered[i]
                     ]
                 )
-                drawn = adjusted(planned, spec.panels[i])
+                drawn = adjusted(planned, placed, charts)
                 assert drawn is not None
                 plans[i] = drawn
+                if charts is not None and spec.axis_mode in {"shared_y", "shared_xy"}:
+                    shared_brackets[i] = charts
+                    drawn = {**drawn, "panels": [{**drawn["panels"][0], "notes": []}]}
                 draw_plan(drawn, target_figure=figure, target_axis=ax)
             else:
                 chart = ChartSpec.model_validate(panel["legacySpec"])
@@ -276,7 +325,10 @@ def render_board(
                             spec.point_rendering, len(panel["rows"])
                         ),
                     }
-                stored, full = adjusted(stored, spec.panels[i]), adjusted(full, spec.panels[i])
+                stored, full = (
+                    adjusted(stored, placed, charts),
+                    adjusted(full, placed, charts),
+                )
                 plans[i] = stored
                 if stored is not None and stored["panels"][0]["axes"]["x"]["scale"] == "category":
                     points = planned_rows or [a["points"] for a in panel["analysis"]["series"]]
@@ -323,7 +375,8 @@ def render_board(
                         methods.append(note)
                     if chart["summary"] != "none":
                         methods.append(
-                            f"{chart['summary']} of {chart['summaryUnit']}; declared repeat means."
+                            f"{summary_label(chart['summary'], chart['locale'])} "
+                            f"of {chart['summaryUnit']}; declared repeat means."
                         )
                 footer += "".join("\n" + line for line in dict.fromkeys(methods))
             else:
@@ -374,6 +427,17 @@ def render_board(
             # Heatmaps use reversed y limits; preserve orientation as well as the domain.
             low, high = min(min(v) for v in limits), max(max(v) for v in limits)
             reverse = limits[0][0] > limits[0][1]
+            if dimension == "y" and shared_brackets:
+                # The added height depends on the shared scale. Find the largest required
+                # domain before fixing each panel's bracket positions on the common axis.
+                required = [high]
+                for index, charts in shared_brackets.items():
+                    plan = plans[index]
+                    assert plan is not None
+                    merge_axis(plan, "y", low, high)
+                    resolve_brackets(plan, spec.panels[index], charts)
+                    required.append(plan["panels"][0]["axes"]["y"]["domain"][1])
+                high = max(required)
             for ax, plan in zip(axes, plans, strict=True):
                 if plan is not None:
                     axis = merge_axis(plan, dimension, low, high)
@@ -385,6 +449,14 @@ def render_board(
                             [tick["label"] for tick in axis["ticks"]],
                         )
                 getattr(ax, setter)((high, low) if reverse else (low, high))
+        for index, charts in shared_brackets.items():
+            plan = plans[index]
+            assert plan is not None
+            notes = resolve_brackets(plan, spec.panels[index], charts)
+            plan = apply_notes(plan, [notes])
+            plans[index] = plan
+            panel = plan["panels"][0]
+            draw_notes(axes[index], panel["notes"], layer_lift(panel["marks"]))
         figure.suptitle(spec.title, fontsize=spec.font_size + 3)
         figure.subplots_adjust(
             left=0.10,

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from .base import LayerPlan, PlanContext
+from .base import LayerPlan, PlanContext, Result
 
 
 def grouped(context: PlanContext) -> LayerPlan:
-    spec = context.result["spec"]
     groups = context.result["groups"]
     built = LayerPlan(
         x_axis={
@@ -24,21 +23,76 @@ def grouped(context: PlanContext) -> LayerPlan:
         if context.category_counts:
             label += f"\nobs={group['observations']}, units={count}"
         built.x_axis["ticks"].append({"value": float(group["position"]), "label": label})
-        if group["summary"] is not None:
+        cells = group.get("cells", [group])
+        count_levels = len(context.result.get("factorLevels", [None]))
+        for cell in cells:
+            add_summary(built, context, cell, 0.25 / count_levels)
+    return built
+
+
+def add_summary(built: LayerPlan, context: PlanContext, cell: Result, half: float) -> None:
+    if cell["summary"] is None:
+        return
+    spec = context.result["spec"]
+    pos = cell["position"]
+    center = float(cell["summary"])
+    name = context.name(cell["label"])
+    color = (
+        context.colors[cell["label"]]
+        if "factorLevels" in context.result
+        else "#303030"
+        if context.use_grayscale
+        else "#192d40"
+    )
+    if "interval" in cell:
+        low, high = cell["interval"]
+        if "error" in cell:
             built.above.append(
                 {
-                    "kind": "summary",
-                    "id": f"summary:{group['position']}",
-                    "group": context.name(group["label"]),
-                    "color": "#303030" if context.use_grayscale else "#192d40",
-                    "width": 2.4,
-                    "x0": group["position"] - 0.25,
-                    "x1": group["position"] + 0.25,
-                    "y": float(group["summary"]),
-                    "statistic": spec["summary"],
-                    "summaryUnit": spec["summaryUnit"],
-                    "n": group["summaryN"],
+                    "kind": "errorbar",
+                    "id": f"interval:{pos}",
+                    "group": name,
+                    "color": color,
+                    "width": 1.4,
+                    "capSize": 3.0,
+                    "opacity": 1.0,
+                    "axis": "y",
+                    "x": [pos],
+                    "y": [center],
+                    "error": [cell["error"]],
                 }
             )
-            built.y_values.append(float(group["summary"]))
-    return built
+        else:
+            # Actual quartiles, with a separate median mark. Neither endpoint implies a midpoint.
+            built.above.append(
+                {
+                    "kind": "polyline",
+                    "id": f"interval:{pos}",
+                    "group": name,
+                    "color": color,
+                    "width": 2.0,
+                    "lineStyle": "solid",
+                    "markerSize": 0.0,
+                    "axis": "y",
+                    "x": [pos, pos],
+                    "y": [low, high],
+                    "decimation": None,
+                }
+            )
+        built.y_values.extend((low, high))
+    built.above.append(
+        {
+            "kind": "summary",
+            "id": f"summary:{pos}",
+            "group": name,
+            "color": color,
+            "width": 2.4,
+            "x0": pos - half,
+            "x1": pos + half,
+            "y": center,
+            "statistic": spec["summary"],
+            "summaryUnit": spec["summaryUnit"],
+            "n": cell["summaryN"],
+        }
+    )
+    built.y_values.append(center)
