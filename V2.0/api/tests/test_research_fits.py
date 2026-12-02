@@ -26,7 +26,7 @@ from labviz_api.research_charts import ScientificChartSpec, compute_chart, resul
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
 ANSWER_KEY = Path(__file__).parent / "fixtures/answer_keys/fits.json"
-PLAN_FIXTURE = FIXTURES / "nonlinear-plans.json"
+PLAN_FIXTURE = FIXTURES.parent / "v25-nonlinear-plans.json"
 
 
 def run(prepared: dict[str, Any], model: nonlinear.Model, **options: Any) -> dict[str, Any]:

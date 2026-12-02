@@ -17,6 +17,7 @@ import numpy as np
 from scipy import stats
 
 from ....refusals import PreparationError
+from ...precision import canonical
 from ...text import Text
 from .base import Inputs, Method, Outcome, outcome, require_residual_variance
 
@@ -58,9 +59,10 @@ def pearson(inputs: Inputs) -> Outcome:
             lower, upper = math.tanh(z - sigma * float(stats.norm.ppf(inputs.confidence))), 1.0
         else:
             lower, upper = -1.0, math.tanh(z + sigma * float(stats.norm.ppf(inputs.confidence)))
+    # SciPy's tail probability can differ by a last bit, which changes the stored result hash.
     return outcome(
         statistic=("t", t),
-        p=_tail(t, df, inputs.alternative),
+        p=canonical(_tail(t, df, inputs.alternative)),
         estimate=("r", r),
         interval=(lower, upper),
         level=inputs.confidence,
@@ -126,7 +128,7 @@ ASSOCIATION = (
         "pearson",
         "association",
         Text("Pearson correlation", "Pearson 相关"),
-        "1",
+        "2",
         pearson,
         3,
         assumes=Text(

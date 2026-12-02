@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 from test_research_reuse import preview
 
+from labviz_api.engine.stats.methods import association
 from labviz_api.figure_spec import FigurePanel
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
@@ -40,6 +42,16 @@ def test_xy_plan_fixture(variant: str) -> None:
     plan = build_research_plan(chart(**VARIANTS[variant]))
     assert RenderPlan.model_validate_json(json.dumps(plan)).plan_hash == plan["planHash"]
     assert json.loads(FIXTURE.read_text(encoding="utf-8"))[variant] == plan
+
+
+def test_xy_pearson_plan_is_stable_for_one_ulp_p_value_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tail = 0.2155354594472639
+    monkeypatch.setattr(association, "_tail", lambda *_: tail)
+    plan = build_research_plan(chart(test=PEARSON))
+    monkeypatch.setattr(association, "_tail", lambda *_: math.nextafter(tail, math.inf))
+    assert build_research_plan(chart(test=PEARSON)) == plan
 
 
 @pytest.mark.parametrize(
