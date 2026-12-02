@@ -638,7 +638,7 @@ def build_research_plan(
         plan["panels"][0]["notes"] = [
             {
                 "kind": "text",
-                "x": x_low + 0.04 * (x_high - x_low),
+                "x": (x_low + x_high) / 2,
                 "y": y_high - 0.07 * (y_high - y_low),
                 "text": drawn.result_text,
             }

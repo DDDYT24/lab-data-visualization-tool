@@ -1780,7 +1780,7 @@
         "notes": [
           {
             "kind": "text",
-            "x": 1.9520000000000002,
+            "x": 6.0,
             "y": 8.784,
             "text": "Pearson r = 0.7845 (95% CI [-0.7178, 0.9952])"
           }
@@ -1790,6 +1790,6 @@
     "disclosures": [
       "Observations=8; independent units=8; excluded=0"
     ],
-    "planHash": "5c2c7e98b6a66be23663d1aff4a305ce2bdc1e14e02466eb4fcc93f8293c3d24"
+    "planHash": "efc8c84974c7a7061fb2c65eec4494e758d76c943be64331f71b4e599d600f94"
   }
 }

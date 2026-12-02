@@ -190,7 +190,7 @@ def position_result_notes(
         return axis_value(scale, low + fraction * (high - low))
 
     return [
-        {**note, "x": at("x", 0.04), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(notes)
+        {**note, "x": at("x", 0.5), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(notes)
     ]
 
 
