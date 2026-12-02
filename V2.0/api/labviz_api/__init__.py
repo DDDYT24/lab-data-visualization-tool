@@ -1,3 +1,3 @@
 """LabViz local-first processing API."""
 
-__version__ = "2.4.0"
+__version__ = "2.5.0-preview.1"
