@@ -20,8 +20,8 @@ const letter = (index: number): string =>
 
 /** A header row naming the parts of the type, and empty rows to type into. */
 export function templateTable(tableType: TableType, t: Translate): string[][] {
-  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")] }[tableType];
-  const header = [...rowColumn, t("templateGroupA"), t("templateGroupB")];
+  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")], survival: [] }[tableType];
+  const header = tableType === "survival" ? ["time", "event", "group"] : [...rowColumn, t("templateGroupA"), t("templateGroupB")];
   return [header, ...Array.from({ length: 5 }, () => header.map(() => ""))];
 }
 
@@ -89,6 +89,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
   const [page, setPage] = useState({ page: 0, pageSize: PAGE });
   const [status, setStatus] = useState<Status | null>(null);
   const { cells } = value;
+  const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
   const rows: GridValidRowModel[] = cells.map((row, index) => ({
     id: index, ...Object.fromEntries(Array.from({ length: width }, (_, column) => [`c${column}`, row[column] ?? ""])),
@@ -136,7 +137,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         <InfoTip label={t("typeTipLabel")}>
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("typeTip")}</Box>
         </InfoTip>
-        {value.tableType !== "contingency" && <>
+        {measurementTable && <>
         <TextField select size="small" label={t("replicates")} value={value.replicates} disabled={disabled} sx={{ minWidth: 260 }}
           onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] })}>
           {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
@@ -192,14 +193,14 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         </Alert>)}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) })}>{t("addRow")}</Button>
-        <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) })}>{t("addColumn")}</Button>
+        {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
           const next = templateTable(value.tableType, t);
           setStatus({ kind: "cleared", before: cells, after: next, count: 0 });
           set({ cells: next });
         }}>{t("clear")}</Button>
       </Stack>
-      {value.tableType !== "contingency" && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
+      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
         <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" })} />

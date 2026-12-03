@@ -203,6 +203,8 @@
         "zh": "单样本 t 检验"
       },
       "family": "one_sample",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -220,6 +222,8 @@
         "zh": "与给定值比较的 Wilcoxon 符号秩检验"
       },
       "family": "one_sample",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -237,6 +241,8 @@
         "zh": "Welch t 检验"
       },
       "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -254,6 +260,8 @@
         "zh": "Student t 检验"
       },
       "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -271,6 +279,8 @@
         "zh": "Mann-Whitney U 检验"
       },
       "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -288,6 +298,8 @@
         "zh": "配对 t 检验"
       },
       "family": "paired_readings",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -305,6 +317,8 @@
         "zh": "Wilcoxon 符号秩检验"
       },
       "family": "paired_readings",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -322,6 +336,8 @@
         "zh": "单因素方差分析"
       },
       "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none",
         "tukey",
@@ -344,6 +360,8 @@
         "zh": "Welch 方差分析"
       },
       "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none",
         "games_howell"
@@ -362,6 +380,8 @@
         "zh": "Kruskal-Wallis 检验"
       },
       "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none",
         "dunn"
@@ -383,6 +403,8 @@
         "zh": "双因素方差分析"
       },
       "family": "two_factor",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none",
         "within_group"
@@ -404,6 +426,8 @@
         "zh": "重复测量方差分析"
       },
       "family": "repeated",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none",
         "per_time"
@@ -425,6 +449,8 @@
         "zh": "Pearson 相关"
       },
       "family": "association",
+      "version": "2",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -442,6 +468,8 @@
         "zh": "Spearman 秩相关"
       },
       "family": "association",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -462,6 +490,8 @@
         "zh": "Fisher 精确检验"
       },
       "family": "contingency",
+      "version": "2",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -482,6 +512,8 @@
         "zh": "Pearson 卡方检验"
       },
       "family": "contingency",
+      "version": "1",
+      "supportsRightCensoring": false,
       "followUps": [
         "none"
       ],
@@ -495,6 +527,44 @@
         "en": "Yates's continuity correction is available for 2 × 2 tables.",
         "zh": "2 × 2 表可使用 Yates 连续性校正。"
       }
+    },
+    "kaplan_meier": {
+      "label": {
+        "en": "Kaplan–Meier",
+        "zh": "Kaplan–Meier 生存估计"
+      },
+      "family": "survival",
+      "version": "1",
+      "supportsRightCensoring": true,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent subjects and non-informative censoring.",
+        "zh": "个体独立，且删失无信息性。"
+      },
+      "reference": "survfit(Surv(time, event) ~ group, conf.type = \"log-log\")",
+      "note": null
+    },
+    "log_rank": {
+      "label": {
+        "en": "Log-rank test",
+        "zh": "对数秩检验"
+      },
+      "family": "survival",
+      "version": "1",
+      "supportsRightCensoring": true,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent subjects and non-informative censoring.",
+        "zh": "个体独立，且删失无信息性。"
+      },
+      "reference": "survdiff(Surv(time, event) ~ group)",
+      "note": null
     }
   },
   "refusals": {
@@ -693,6 +763,24 @@
     "strip-invalid-value": [],
     "strip-mixed-units": [],
     "strip-non-observed": [],
+    "survival-columns": [],
+    "survival-empty-group": [
+      "row"
+    ],
+    "survival-event": [
+      "row"
+    ],
+    "survival-no-events": [
+      "group"
+    ],
+    "survival-no-overlap": [],
+    "survival-table": [],
+    "survival-time": [
+      "row"
+    ],
+    "survival-too-many-groups": [
+      "limit"
+    ],
     "table-block-label": [],
     "table-duplicate-block": [
       "block"

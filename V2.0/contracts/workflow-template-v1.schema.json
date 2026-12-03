@@ -1565,7 +1565,9 @@
             "pearson",
             "spearman",
             "fisher_exact",
-            "chi_square"
+            "chi_square",
+            "kaplan_meier",
+            "log_rank"
           ],
           "title": "Method",
           "type": "string"

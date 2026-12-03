@@ -17,6 +17,7 @@ const familyNames: Record<MethodFamily, Record<Language, string>> = {
   repeated: { en: "Repeated measures", zh: "重复测量" },
   association: { en: "Association", zh: "相关" },
   contingency: { en: "Contingency", zh: "列联检验" },
+  survival: { en: "Survival", zh: "生存分析" },
 };
 const adjusted: Comparisons[] = ["dunn", "within_group", "per_time"];
 const sided: MethodFamily[] = ["one_sample", "two_groups", "paired_readings", "association"];

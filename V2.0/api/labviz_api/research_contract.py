@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
+from .engine.stats.methods import METHODS
+
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
@@ -62,6 +64,7 @@ class Observation(ResearchModel):
     unit: Annotated[str, Field(min_length=1)]
     state: Literal[
         "observed",
+        "right_censored",
         "missing",
         "not_measured",
         "failed",
@@ -221,7 +224,11 @@ class ResearchContractV1(ResearchModel):
             ):
                 raise ValueError("invalid_analysis_inputs")
             selected = [observations[key] for key in included]
-            if any(item.state != "observed" for item in selected):
+            method = METHODS.get(analysis.method)
+            allowed = {"observed"}
+            if method is not None and method.supports_right_censoring:
+                allowed.add("right_censored")
+            if any(item.state not in allowed for item in selected):
                 raise ValueError("unsupported_measurement_state")
             sample_ids = {item.sample_id for item in selected if item.sample_id is not None}
             units = {samples[key].experimental_unit_id for key in sample_ids}

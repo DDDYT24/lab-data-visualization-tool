@@ -1,0 +1,106 @@
+"use client";
+
+import { Alert, Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+
+import { RenderPlanChart } from "@/components/common/render-plan-chart";
+import { InfoTip } from "@/components/common/info-tip";
+import { formatNumber, formatP } from "@/domain/methods-sentence";
+import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
+import { tableHasValues } from "./research-table-entry";
+import { useRefusalText } from "./use-refusal-text";
+
+const formats = ["png", "svg", "pdf"] as const;
+const noSelection: string[] = [];
+const ignoreSelection = () => {};
+
+export function ResearchSurvivalChart({ projectId, cells, disabled }: {
+  projectId: string; cells: string[][]; disabled: boolean;
+}) {
+  const t = useTranslations("researchTable");
+  const locale = useLocale().startsWith("zh") ? "zh" : "en";
+  const refusalText = useRefusalText();
+  const [confidenceBand, setConfidenceBand] = useState(true);
+  const [showRisk, setShowRisk] = useState(true);
+  const [pending, setPending] = useState<"preview" | "export" | null>(null);
+  const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
+  const [problem, setProblem] = useState<{ input: SurvivalChartInput; error: unknown }>();
+  const current = (input: SurvivalChartInput) =>
+    input.cells === cells && input.confidenceBand === confidenceBand && input.locale === locale;
+  const shown = preview && current(preview.input) ? preview : undefined;
+  const locked = disabled || pending !== null;
+
+  async function createPreview() {
+    const input = { cells, confidenceBand, locale } as const;
+    setPending("preview");
+    setProblem(undefined);
+    setPreview(undefined);
+    try {
+      setPreview({ input, chart: await researchApi.survivalChart(projectId, input) });
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function download(input: SurvivalChartInput, format: (typeof formats)[number]) {
+    setPending("export");
+    setProblem(undefined);
+    try {
+      const blob = await researchApi.survivalChartArtifact(projectId, input, format);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `survival-chart.${format}`;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const panel = shown?.chart.plan.panels[0];
+  const risk = panel?.riskTable;
+  const test = shown?.chart.logRank;
+  return <Stack spacing={2}>
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <FormControlLabel label={t("survivalConfidenceBand")} disabled={locked}
+        control={<Switch checked={confidenceBand} onChange={(_, checked) => setConfidenceBand(checked)} />} />
+      <InfoTip label={t("survivalMethod")}>{t("survivalMethodNote")}</InfoTip>
+      <FormControlLabel label={t("survivalRiskPreview")} disabled={disabled}
+        control={<Switch checked={showRisk} onChange={(_, checked) => setShowRisk(checked)} />} />
+      <Button variant="contained" disabled={locked || !tableHasValues(cells)}
+        onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
+    </Stack>
+    {problem && current(problem.input) && <Alert severity="error">{refusalText(problem.error)}</Alert>}
+    {shown && <>
+      <RenderPlanChart key={shown.chart.plan.planHash} label={t("survivalMethod")} onSelect={ignoreSelection}
+        plan={shown.chart.plan} selected={noSelection} />
+      {showRisk && panel && risk && <Box sx={{ overflowX: "auto", maxWidth: "100%" }}>
+        <Table size="small" sx={{ "& td": { fontVariantNumeric: "tabular-nums" } }}>
+          <caption style={{ captionSide: "top" }}>{risk.title}</caption>
+          <TableHead><TableRow>
+            <TableCell scope="col">{t("survivalGroup")}</TableCell>
+            {panel.axes.x.ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right">{tick.label}</TableCell>)}
+          </TableRow></TableHead>
+          <TableBody>{risk.rows.map((row) => <TableRow key={row.group}>
+            <TableCell component="th" scope="row">{row.group}</TableCell>
+            {row.counts.map((count, index) => <TableCell key={panel.axes.x.ticks[index]?.value} align="right">{count}</TableCell>)}
+          </TableRow>)}</TableBody>
+        </Table>
+      </Box>}
+      {test && <Typography variant="body2">{t("survivalTest", {
+        df: test.df, statistic: formatNumber(test.statistic.value), p: formatP(test.p),
+      })}</Typography>}
+      {shown.chart.logRankRefusal && <Alert severity="info">{refusalText(shown.chart.logRankRefusal)}</Alert>}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
+          {t("countDownload", { format: format.toUpperCase() })}</Button>)}
+      </Stack>
+    </>}
+  </Stack>;
+}

@@ -1,0 +1,287 @@
+"""Survival table entry and results against R's survfit and survdiff."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from test_research_api import project, settings, unlock
+
+from labviz_api.engine.stats.methods import METHODS, Inputs
+from labviz_api.engine.stats.methods.survival import MAX_LOG_RANK_GROUPS
+from labviz_api.main import create_app
+from labviz_api.refusals import PreparationError
+from labviz_api.render_plan import RenderPlan, plan_hash
+from labviz_api.research_contract import ResearchContractV1
+from labviz_api.research_survival_chart import SurvivalChartRequest, survival_chart
+from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.research_tests import TestSpec as ChartTestSpec
+from labviz_api.research_tests import check_kind
+from scripts.export_capabilities import capabilities
+
+KEY = Path(__file__).parent / "fixtures/answer_keys/survival.json"
+CASES = json.loads(KEY.read_text(encoding="utf-8"))["cases"]
+GRAPH = Path(__file__).resolve().parents[2] / "contracts/fixtures/v23/research.valid.json"
+R16 = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25/R16_survival.csv"
+HEADER = ["time", "event", "group"]
+# Python canonicalizes computed statistics to ten significant digits. Times and counts are exact.
+REL_TOLERANCE = 1e-9
+ABS_TOLERANCE = 1e-12
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["case"])
+def test_survival_matches_r(case: dict[str, Any]) -> None:
+    rows = tuple((time, event, group) for time, event, group in case["rows"])
+    inputs = Inputs([], survival=rows, confidence=case["confidence"])
+    km = METHODS["kaplan_meier"].compute(inputs)
+    assert km["confidence"] == case["confidence"]
+    assert_r_curves(km["curves"], case["curves"])
+    assert_r_log_rank(METHODS["log_rank"].compute(inputs), case)
+
+
+def assert_r_curves(curves: list[dict[str, Any]], reference_curves: list[dict[str, Any]]) -> None:
+    for curve, expected in zip(curves, reference_curves, strict=True):
+        for key in ("group", "time", "atRisk", "events", "censored", "median", "censorTimes"):
+            assert curve[key] == expected[key]
+        for key in ("survival", "lower", "upper"):
+            for value, reference in zip(curve[key], expected[key], strict=True):
+                if reference is None:
+                    assert value is None
+                else:
+                    assert value == pytest.approx(reference, rel=REL_TOLERANCE, abs=ABS_TOLERANCE)
+
+
+def assert_r_log_rank(log_rank: dict[str, Any], case: dict[str, Any]) -> None:
+    assert log_rank["statistic"]["name"] == "X-squared"
+    assert log_rank["statistic"]["value"] == pytest.approx(
+        case["statistic"], rel=REL_TOLERANCE, abs=ABS_TOLERANCE
+    )
+    assert log_rank["df"] == case["df"]
+    assert log_rank["p"] == pytest.approx(case["p"], rel=REL_TOLERANCE, abs=ABS_TOLERANCE)
+
+
+def r16_cells() -> list[list[str]]:
+    with R16.open(encoding="utf-8", newline="") as source:
+        return [
+            HEADER,
+            *([row["time_days"], row["event"], row["arm"]] for row in csv.DictReader(source)),
+        ]
+
+
+def test_r16_preview_and_exports_share_the_r_verified_plan(tmp_path: Path) -> None:
+    (reference,) = json.loads(KEY.with_name("survival_r16.json").read_text(encoding="utf-8"))[
+        "cases"
+    ]
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        url = f"/api/v1/projects/{project(client)}/research/table/chart"
+        cells = r16_cells()
+        body = {"tableType": "survival", "cells": cells, "confidence": reference["confidence"]}
+        preview = client.post(url, json=body)
+        assert preview.status_code == 200, preview.text
+        chart = preview.json()
+        plan = chart["plan"]
+        assert RenderPlan.model_validate_json(json.dumps(plan)).plan_hash == plan_hash(plan)
+        assert plan["source"]["kind"] == "survival"
+        assert chart["analysis"]["method"] == "kaplan_meier"
+        assert chart["logRank"]["method"] == "log_rank"
+        assert_r_curves(chart["analysis"]["curves"], reference["curves"])
+        assert_r_log_rank(chart["logRank"], reference)
+
+        (panel,) = plan["panels"]
+        ticks = panel["axes"]["x"]["ticks"]
+        risk = panel["riskTable"]
+        bands, lines, censors = (
+            [mark for mark in panel["marks"] if mark["kind"] == kind]
+            for kind in ("band", "polyline", "points")
+        )
+        assert [mark["kind"] for mark in panel["marks"]] == ["band"] * 3 + ["polyline"] * 3 + [
+            "points"
+        ] * 3
+        for curve, band, line, censor, row in zip(
+            reference["curves"], bands, lines, censors, risk["rows"], strict=True
+        ):
+            group = curve["group"]
+            assert band["group"] == line["group"] == censor["group"] == row["group"] == group
+            assert band["color"] == line["color"] == censor["color"] == row["color"]
+            assert line["x"] == [0, *(time for time in curve["time"] for _ in range(2))]
+            assert line["y"][1::2] == line["y"][::2][:-1]
+            assert line["y"][2::2] == pytest.approx(curve["survival"], rel=REL_TOLERANCE)
+            assert band["x"] == line["x"][: len(band["x"])]
+            for bound in ("lower", "upper"):
+                finite = [value for value in curve[bound] if value is not None]
+                assert band[bound][2::2] == pytest.approx(finite, rel=REL_TOLERANCE)
+            assert censor["marker"] == "|"
+            assert censor["x"] == sorted(set(curve["censorTimes"]))
+            assert censor["y"] == pytest.approx(
+                [curve["survival"][curve["time"].index(time)] for time in censor["x"]],
+                rel=REL_TOLERANCE,
+            )
+            assert row["counts"] == [
+                sum(arm == group and float(time) >= tick["value"] for time, _, arm in cells[1:])
+                for tick in ticks
+            ]
+
+        for format, media, signature in (
+            ("png", "image/png", b"\x89PNG\r\n\x1a\n"),
+            ("svg", "image/svg+xml", b"<?xml"),
+            ("pdf", "application/pdf", b"%PDF"),
+        ):
+            export = client.post(url, params={"format": format}, json=body)
+            assert export.status_code == 200, export.text
+            assert export.headers["content-type"] == media
+            assert (
+                export.headers["content-disposition"]
+                == f'attachment; filename="survival-chart.{format}"'
+            )
+            assert export.headers["X-LabViz-Plan-Hash"] == plan["planHash"]
+            assert export.content.startswith(signature)
+            if format == "svg":
+                document = ElementTree.fromstring(export.content)
+                table = document.find(".//*[@id='survival-risk-table']")
+                assert table is not None
+                assert [text.text for text in table.findall(".//{*}text")] == [
+                    risk["title"],
+                    *(
+                        value
+                        for row in risk["rows"]
+                        for value in [row["group"], *map(str, row["counts"])]
+                    ),
+                ]
+
+
+def test_survival_plan_band_toggle_and_undefined_log_rank() -> None:
+    request = SurvivalChartRequest(
+        table_type="survival", cells=[HEADER, ["0", "1", "A"], ["0", "1", "B"]]
+    )
+    preview = survival_chart(request)
+    plan = preview["plan"]
+    assert preview["logRank"] is None
+    assert preview["logRankRefusal"]["code"] == "survival-no-overlap"
+    assert plan["panels"][0]["axes"]["x"]["domain"][1] > 0
+    assert any(mark["kind"] == "band" for mark in plan["panels"][0]["marks"])
+    without_band = survival_chart(request.model_copy(update={"confidence_band": False}))["plan"]
+    assert without_band["source"] == plan["source"]
+    assert without_band["planHash"] != plan["planHash"]
+    assert all(mark["kind"] != "band" for mark in without_band["panels"][0]["marks"])
+    assert without_band["panels"][0]["riskTable"] == plan["panels"][0]["riskTable"]
+
+
+def test_survival_grid_route_preserves_zero_time_and_censoring(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        url = f"/api/v1/projects/{project(client)}/research/table"
+        cells = [
+            [" Group ", "Time", "EVENT", ""],
+            [" A ", "0", "1"],
+            ["A", "2.5", "0"],
+            ["", "", ""],
+        ]
+        response = client.post(url, json={"tableType": "survival", "cells": cells})
+        assert response.status_code == 200, response.text
+        preview = response.json()
+        assert preview == {
+            "cells": [["group", "time", "event"], *cells[1:3]],
+            "table": {"rows": [[0.0, 1, "A"], [2.5, 0, "A"]]},
+            "refusal": None,
+        }
+        (curve,) = METHODS["kaplan_meier"].compute(
+            Inputs([], survival=tuple(tuple(row) for row in preview["table"]["rows"]))
+        )["curves"]
+        assert curve["atRisk"] == [2, 1]
+        assert curve["censorTimes"] == [2.5]
+
+
+@pytest.mark.parametrize(
+    ("row", "code", "params"),
+    [
+        (["-1", "1", "B"], "survival-time", {"row": 3}),
+        (["Infinity", "1", "B"], "survival-time", {"row": 3}),
+        (["1", "2", "B"], "survival-event", {"row": 3}),
+        (["1", "1.0000000000000001", "B"], "survival-event", {"row": 3}),
+        (["1", "1", " "], "survival-empty-group", {"row": 3}),
+        (["1", "0", "B"], "survival-no-events", {"group": "B"}),
+    ],
+)
+def test_grid_refusals(row: list[str], code: str, params: dict[str, str | int]) -> None:
+    cells = [HEADER, ["1", "1", "A"], row]
+    preview = read_pasted(TableRequest(table_type="survival", cells=cells))
+    assert preview["table"] is None
+    assert preview["cells"] == cells
+    assert preview["refusal"]["code"] == code
+    assert preview["refusal"]["params"] == params
+
+
+def test_survival_grid_requires_named_columns_and_data() -> None:
+    for cells, code in [([HEADER], "empty-input"), ([["time", "event"]], "survival-columns")]:
+        preview = read_pasted(TableRequest(table_type="survival", cells=cells))
+        assert preview["refusal"]["code"] == code
+
+
+@pytest.mark.parametrize("groups", [2, 3])
+def test_log_rank_refuses_zero_variance(groups: int) -> None:
+    rows = tuple((1.0, 1, str(group)) for group in range(groups))
+    with pytest.raises(PreparationError) as refusal:
+        METHODS["log_rank"].compute(Inputs([], survival=rows))
+    assert refusal.value.code == "survival-no-overlap"
+
+
+def test_log_rank_requires_a_group_comparison() -> None:
+    for groups, code in [
+        (1, "stats-choose-groups"),
+        (MAX_LOG_RANK_GROUPS + 1, "survival-too-many-groups"),
+    ]:
+        rows = tuple((float(group), 1, str(group)) for group in range(groups))
+        with pytest.raises(PreparationError) as refusal:
+            METHODS["log_rank"].compute(Inputs([], survival=rows))
+        assert refusal.value.code == code
+
+
+@pytest.mark.parametrize("method", ["kaplan_meier", "log_rank"])
+def test_survival_methods_publish_censoring_support_and_require_survival_data(method: str) -> None:
+    entry = METHODS[method]
+    published = capabilities()["methods"][method]
+    assert entry.family == published["family"] == "survival"
+    assert entry.version == published["version"] == "1"
+    assert entry.supports_right_censoring and published["supportsRightCensoring"] is True
+    with pytest.raises(PreparationError) as refusal:
+        check_kind(ChartTestSpec(method=method), "grouped_strip")
+    assert refusal.value.code == "survival-table"
+
+
+@pytest.mark.parametrize(
+    ("method", "state", "allowed"),
+    [
+        ("kaplan_meier", "right_censored", True),
+        ("log_rank", "right_censored", True),
+        ("welch_t", "right_censored", False),
+        ("unregistered_method", "right_censored", False),
+        ("kaplan_meier", "missing", False),
+        ("log_rank", "below_detection", False),
+    ],
+)
+def test_analysis_only_allows_right_censoring_if_declared(
+    method: str, state: str, allowed: bool
+) -> None:
+    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    analysis = graph["analyses"][0]
+    analysis["method"] = method
+    observation = next(
+        item for item in graph["observations"] if item["id"] == analysis["inputObservationIds"][0]
+    )
+    observation["state"] = state
+    if state == "missing":
+        observation["value"] = None
+    if state == "below_detection":
+        observation["limit"] = 1.0
+    if allowed:
+        assert ResearchContractV1.model_validate(graph).analyses[0].method == method
+    else:
+        with pytest.raises(ValidationError, match="unsupported_measurement_state"):
+            ResearchContractV1.model_validate(graph)

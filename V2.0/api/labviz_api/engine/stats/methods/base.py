@@ -21,6 +21,7 @@ Comparisons = Literal[
 Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
 #: A level of factor B (text) or of a numeric x.
 Level = str | float | None
+SurvivalRow = tuple[float, int, str]  # time, event indicator, group
 
 ROUNDING_TOLERANCE = 64 * float(np.finfo(float).eps)
 
@@ -63,6 +64,7 @@ class Inputs:
     #: A contingency table has one row per group (A) and one column per outcome (B).
     counts: tuple[tuple[int, ...], ...] = ()
     yates: bool = True
+    survival: tuple[SurvivalRow, ...] = ()
 
 
 #: The numbers of one test, as stored in the analysis's `resultJson`.
@@ -81,6 +83,7 @@ class Method:
         "repeated",
         "association",
         "contingency",
+        "survival",
     ]
     label: Text
     #: Bumped whenever the numbers a method returns could change; stored with each result.
@@ -96,6 +99,7 @@ class Method:
     reference: str = field(kw_only=True)
     #: Where LabViz differs from that function's default, or a choice R leaves open.
     note: Text | None = field(default=None, kw_only=True)
+    supports_right_censoring: bool = field(default=False, kw_only=True)
 
 
 def outcome(

@@ -16,10 +16,11 @@ export const layers: Record<LayerKind, LayerCapability> & Record<string, LayerCa
 export const layerKinds = Object.keys(capabilities.layers) as [LayerKind, ...LayerKind[]];
 export const summaries: Record<SummaryKey, { label: Words }> = capabilities.summaries;
 export const summaryKeys = Object.keys(capabilities.summaries) as SummaryKey[];
-export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association" | "contingency";
+export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association" | "contingency" | "survival";
 export type Comparisons = "none" | "tukey" | "dunnett" | "games_howell" | "dunn" | "within_group" | "per_time";
 type MethodCapability = {
-  label: Words; family: MethodFamily; followUps: Comparisons[]; minimum: number;
+  label: Words; family: MethodFamily; version: string; supportsRightCensoring: boolean;
+  followUps: Comparisons[]; minimum: number;
   assumes: Words; reference: string; note: Words | null;
 };
 export const methods = capabilities.methods as Record<MethodKey, MethodCapability> & Record<string, MethodCapability | undefined>;

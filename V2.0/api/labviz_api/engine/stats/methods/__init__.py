@@ -17,10 +17,11 @@ from .factorial import FACTORIAL
 from .groups import GROUPS
 from .location import LOCATION
 from .repeated import REPEATED
+from .survival import SURVIVAL
 
 METHODS: dict[str, Method] = {
     entry.key: entry
-    for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED, *ASSOCIATION, *CONTINGENCY)
+    for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED, *ASSOCIATION, *CONTINGENCY, *SURVIVAL)
 }
 
 # The literal type of the contracts is the registry's own keys.

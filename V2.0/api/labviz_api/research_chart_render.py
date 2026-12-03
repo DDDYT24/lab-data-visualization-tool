@@ -51,6 +51,44 @@ def _draw_parameter_tables(axis: Any, tables: list[dict[str, Any]]) -> None:
         axis.axhline(line, color="#d4dce5", linewidth=0.45)
 
 
+def _draw_panel_table(axis: Any, panel: dict[str, Any]) -> None:
+    risk = panel.get("riskTable")
+    if risk is None:
+        _draw_parameter_tables(axis, panel["parameterTables"])
+        return
+
+    x_axis = panel["axes"]["x"]
+    rows = risk["rows"]
+    axis.set_axis_off()
+    axis.set_gid("survival-risk-table")
+    axis.set(xlim=x_axis["domain"], ylim=(0, len(rows) + 1))
+    left_and_row = axis.get_yaxis_transform()
+    axis.text(
+        0,
+        len(rows) + 0.5,
+        risk["title"],
+        transform=left_and_row,
+        fontsize=9,
+        weight="bold",
+        va="center",
+    )
+    for i, row in enumerate(rows):
+        y = len(rows) - i - 0.5
+        axis.annotate(
+            row["group"],
+            (0, y),
+            xycoords=left_and_row,
+            xytext=(-8, 0),
+            textcoords="offset points",
+            ha="right",
+            va="center",
+            fontsize=8,
+            color=row["color"],
+        )
+        for tick, count in zip(x_axis["ticks"], row["counts"], strict=True):
+            axis.text(tick["value"], y, str(count), ha="center", va="center", fontsize=8)
+
+
 def render_chart(result: dict[str, Any]) -> dict[str, bytes]:
     return draw_plan(build_research_plan(result))
 
@@ -71,9 +109,14 @@ def draw_plan(
 
     with RENDER_LOCK:
         panel = plan["panels"][0]
-        tables = panel.get("parameterTables") or []
-        table_height = TABLE_ROW_INCHES * sum(len(table["rows"]) + 2 for table in tables)
-        extra_height = table_height + TABLE_GAP_INCHES if tables else 0
+        risk = panel.get("riskTable")
+        table_rows = (
+            len(risk["rows"]) + 1
+            if risk
+            else sum(len(table["rows"]) + 2 for table in panel.get("parameterTables") or [])
+        )
+        table_height = TABLE_ROW_INCHES * table_rows
+        extra_height = table_height + TABLE_GAP_INCHES if table_rows else 0
         figure = target_figure or Figure(figsize=(8, 5.5 + extra_height), dpi=300)
         ax = target_axis if target_axis is not None else figure.subplots()
         for mark in panel["marks"]:
@@ -116,7 +159,7 @@ def draw_plan(
             legend.set_zorder(legend.get_zorder() + layer_lift(panel["marks"]))
         ax.set_title(panel["title"], pad=14, wrap=True)
         ax.set_ylabel(y_axis["title"])
-        if tables:
+        if table_rows:
             ax.set_xlabel(x_axis["title"])
         for name in ("x", "y"):
             if panel["axes"][name]["grid"]:
@@ -131,29 +174,32 @@ def draw_plan(
         ax.set_ylim(*y_axis["domain"])
         draw_notes(ax, panel.get("notes", []), layer_lift(panel["marks"]))
         if target_axis is not None:
-            if tables and (slot := ax.get_subplotspec()) is not None:
+            if table_rows and (slot := ax.get_subplotspec()) is not None:
                 # Keep the chart and its table inside the figure panel's allotted cell.
                 fraction = min(0.45, table_height / (table_height + 3))
                 cells = slot.subgridspec(2, 1, height_ratios=[1 - fraction, fraction], hspace=0.5)
                 ax.set_subplotspec(cells[0])
-                _draw_parameter_tables(figure.add_subplot(cells[1]), tables)
+                _draw_panel_table(figure.add_subplot(cells[1]), panel)
             return {}
         height = figure.get_figheight()
         figure.text(
-            0.1, 0.11 / height if tables else 0.02, "\n".join(plan["disclosures"]), fontsize=8
+            0.1, 0.11 / height if table_rows else 0.02, "\n".join(plan["disclosures"]), fontsize=8
         )
         widest = max(len(tick["label"]) for tick in y_axis["ticks"])
         left = (LEFT_TITLE_INCHES + widest * LEFT_DIGIT_INCHES) / figure.get_figwidth()
         left = max(LEFT_MARGIN, left)
-        if tables:
+        if risk:
+            group_width = max(len(row["group"]) for row in risk["rows"]) * LEFT_DIGIT_INCHES
+            left = max(left, min(0.42, (0.22 + group_width) / figure.get_figwidth()))
+        if table_rows:
             # Keep the plot's physical size and put the rows below its axis labels.
             table_axis = figure.add_axes((left, 0.88 / height, 0.96 - left, table_height / height))
-            _draw_parameter_tables(table_axis, tables)
+            _draw_panel_table(table_axis, panel)
         figure.subplots_adjust(
             left=left,
             right=0.96,
-            top=1 - 0.77 / height if tables else 0.86,
-            bottom=(1.32 + extra_height) / height if tables else 0.24,
+            top=1 - 0.77 / height if table_rows else 0.86,
+            bottom=(1.32 + extra_height) / height if table_rows else 0.24,
         )
         texts = figure.findobj(Text)
         for text in texts:
