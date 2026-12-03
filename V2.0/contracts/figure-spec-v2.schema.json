@@ -496,7 +496,8 @@
             "fit",
             "errorbar",
             "band",
-            "reference"
+            "reference",
+            "xy"
           ],
           "title": "Kind",
           "type": "string"

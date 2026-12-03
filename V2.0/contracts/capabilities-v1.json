@@ -135,6 +135,27 @@
       "limits": {
         "minimumSummaries": 1
       }
+    },
+    "xy": {
+      "title": {
+        "en": "XY",
+        "zh": "XY 图"
+      },
+      "short": {
+        "en": "XY",
+        "zh": "XY 图"
+      },
+      "options": [
+        "summary",
+        "showPoints",
+        "fit",
+        "auc"
+      ],
+      "roles": [
+        "x"
+      ],
+      "xAxis": "numeric",
+      "limits": {}
     }
   },
   "summaries": {
@@ -441,6 +462,9 @@
     "aggregate-byte-limit": [],
     "annotation-3d": [],
     "annotation-outside": [],
+    "auc-test-kind": [],
+    "auc-too-few-times": [],
+    "auc-window-mismatch": [],
     "axis-control-3d": [],
     "axis-control-category": [],
     "axis-control-invalid": [],
@@ -483,6 +507,10 @@
     "chart-pair-times": [],
     "chart-plan-missing": [],
     "chart-unknown-summary-unit": [],
+    "chart-xy-empty": [],
+    "chart-xy-summary": [],
+    "chart-xy-x-distinct": [],
+    "chart-xy-x-missing": [],
     "column-limit": [],
     "conflicting-sample": [
       "sample"
@@ -526,6 +554,12 @@
     "figure-source-changed": [],
     "figure-type": [],
     "file-count-limit": [],
+    "fit-comparison-kind": [],
+    "fit-comparison-undefined": [],
+    "fit-nonconvergent": [],
+    "fit-parameter-boundary": [],
+    "fit-too-few": [],
+    "fit-x-negative": [],
     "incompatible-pair": [],
     "incompatible-unit": [
       "found",

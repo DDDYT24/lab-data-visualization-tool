@@ -196,7 +196,7 @@ class Layer(ResearchModel):
     # "chart" draws one frozen saved chart whole; it is what every v1 panel is.
     kind: Literal[
         "chart", "line", "scatter", "bar", "histogram", "box", "violin", "strip", "paired",
-        "heatmap", "contour", "surface3d", "fit", "errorbar", "band", "reference",
+        "heatmap", "contour", "surface3d", "fit", "errorbar", "band", "reference", "xy",
     ]  # fmt: skip
     chart_id: Identifier | None = None
     encoding: Encoding = Field(default_factory=Encoding)

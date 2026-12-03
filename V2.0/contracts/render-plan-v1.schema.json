@@ -688,6 +688,20 @@
           },
           "title": "Notes",
           "type": "array"
+        },
+        "parameterTables": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ParameterTable"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parametertables"
         }
       },
       "required": [
@@ -738,6 +752,65 @@
         "z"
       ],
       "title": "PanelAxes",
+      "type": "object"
+    },
+    "ParameterTable": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "columns": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "columns",
+        "rows"
+      ],
+      "title": "ParameterTable",
       "type": "object"
     },
     "PlanGeometry": {
@@ -856,6 +929,7 @@
             "box_points",
             "factor_strip",
             "factor_bar",
+            "xy",
             "histogram",
             "box",
             "bar",

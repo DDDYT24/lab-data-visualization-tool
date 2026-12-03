@@ -207,8 +207,13 @@ OTHER_MEANINGS = {
     "api/labviz_api/render_plan.py": 1,  # the violin mark
     "api/labviz_api/render_plan_draw.py": 1,
     "api/labviz_api/plan_axes.py": 2,
-    "api/labviz_api/figure_spec.py": 2,  # the layer kinds of FigureSpec v2, a contract of its own
-    "web/src/domain/figure-spec.ts": 2,
+    "api/labviz_api/figure_spec.py": 3,  # the layer kinds of FigureSpec v2, a contract of its own
+    "web/src/domain/figure-spec.ts": 3,
+    "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
+    "api/labviz_api/research_tables.py": 4,
+    "web/src/domain/research-preparation.ts": 1,
+    "web/src/features/workspace/research-table-entry.tsx": 2,
+    "web/src/features/workspace/research-workspace.tsx": 1,
     "api/labviz_api/research_contract.py": 2,  # the prospective research-v1 contract
     "api/labviz_api/engine/layers/base.py": 1,  # the first word of a stored axis signature
     "web/src/domain/render-plan.ts": 1,  # the violin mark

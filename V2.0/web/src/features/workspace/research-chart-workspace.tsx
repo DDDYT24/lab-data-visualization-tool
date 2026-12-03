@@ -109,13 +109,16 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
     finally { setBusy(false); }
   }
   const layer = layers[kind];
+  const numericX = layer.xAxis === "numeric";
   const requiresSummary = !!layer.limits.minimumSummaries;
-  const chosenSummary = requiresSummary && summary === "none" ? "mean" : summary;
+  const availableSummaries = numericX ? summaryKeys.filter((key) => key.startsWith("mean")) : summaryKeys;
+  const summaryChoice = summary !== "none" && availableSummaries.includes(summary) ? summary : "none";
+  const chosenSummary = requiresSummary && summaryChoice === "none" ? "mean" : summaryChoice;
   const takes = (option: string) => layer.options.includes(option);
   // A chart saved by a later version can be of a kind this one does not know.
   const nameOf = (spec: ScientificChartSpec) => spec.title || layers[spec.kind as string]?.title[language] || spec.kind;
   const badBandwidth = takes("bandwidth") && bandwidth !== "" && !(Number(bandwidth) > 0);
-  const badSeed = !takes("pairTimes") && !seed;
+  const badSeed = !numericX && !takes("pairTimes") && !seed;
   // A test chosen for another kind or design is not sent.
   const chosenTest = test && methodsFor(kind, mapping).includes(test.method) ? test : null;
   const badNormalise = normalise !== null && !normalise.control.trim();
@@ -138,12 +141,15 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
   function downloadExample(example: ScientificChartSpec["kind"]) {
     const twoFactors = layers[example].roles.includes("factorB");
-    const rows = ["sample,group,repeat,value,unit,time,pair" + (twoFactors ? ",factorB" : "")];
+    const xyExample = layers[example].xAxis === "numeric";
+    const rows = ["sample,group,repeat,value,unit,time,pair" + (twoFactors ? ",factorB" : xyExample ? ",x" : "")];
     for (let s = 1; s <= (twoFactors ? 12 : 6); s++) {
       if (layers[example].options.includes("pairTimes")) {
         rows.push(`s${s},A,1,${s},mV,before,p${s}`, `s${s},A,1,${s + 2},mV,after,p${s}`);
       } else if (twoFactors) {
         rows.push(`s${s},${s <= 6 ? "A" : "B"},1,${s},mV,baseline,,${s % 2 ? "2" : "10"}`);
+      } else if (xyExample) {
+        rows.push(`s${s},A,1,${s + s % 2},mV,baseline,,${Math.ceil(s / 2)}`);
       } else {
         for (let r = 1; r <= 3; r++) rows.push(`s${s},A,${r},${s + r - 2},mV,baseline,`);
       }
@@ -175,17 +181,20 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {missingRoles && layer.roles.includes("factorB") && <Alert severity="warning">
             {t("Map factor B in Data before generating the chart.", "请先在数据中映射因素 B，再生成图表。")}
           </Alert>}
+          {missingRoles && numericX && <Alert severity="warning">
+            {t("Map numeric X in Data before generating the chart.", "请先在数据中映射数值型 X，再生成图表。")}
+          </Alert>}
           <TextField label={t("Chart title", "图表标题")} value={title} slotProps={{ htmlInput: { maxLength: 160 } }}
             onChange={(event) => setTitle(event.target.value)} />
           {takes("pairTimes") ? <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
             <TextField label={t("First time label", "第一个时间点")} value={first} onChange={(e) => setFirst(e.target.value)} />
             <TextField label={t("Second time label", "第二个时间点")} value={second} onChange={(e) => setSecond(e.target.value)} />
           </Stack> : <>
-            <TextField label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
-              onChange={(e) => setSeed(e.target.value)} slotProps={{ htmlInput: { maxLength: 128 } }} />
+            {!numericX && <TextField label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
+              onChange={(e) => setSeed(e.target.value)} slotProps={{ htmlInput: { maxLength: 128 } }} />}
             <TextField select label={t("Summary mark", "汇总标记")} value={chosenSummary}
               onChange={(e) => setSummary(e.target.value as ScientificChartSpec["summary"])}>
-              {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{summaryKeys.map((key) =>
+              {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{availableSummaries.map((key) =>
                 <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
             </TextField>
             {chosenSummary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit}
@@ -194,6 +203,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
               <MenuItem value="sample">{t("Sample", "样本")}</MenuItem><MenuItem value="observation">{t("Observation", "观测")}</MenuItem>
             </TextField>}
           </>}
+          {numericX && <FormControlLabel
+            control={<Checkbox checked={points} onChange={(e) => setPoints(e.target.checked)} />}
+            label={t("Show observed points", "显示原始观测点")} />}
           {takes("bandwidth") && <>
             <TextField label={t("Bandwidth (blank = Scott)", "带宽（留空使用 Scott）")} type="number" value={bandwidth} error={badBandwidth}
               helperText={badBandwidth ? t("Greater than zero", "必须大于零") : undefined}
@@ -233,7 +245,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           <Button variant="contained" disabled={busy || pending || !revisionId || missingRoles || badBandwidth || badSeed || badNormalise}
             onClick={() => void run(async () => {
               const created = await researchChartApi.create(projectId, revisionId!, {
-                schemaVersion: 1, kind, title, locale: zh ? "zh" : "en", jitterSeed: seed, jitterWidth: geometryContract.jitter.defaultWidth,
+                schemaVersion: 1, kind, title, locale: zh ? "zh" : "en",
+                jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
+                jitterWidth: geometryContract.jitter.defaultWidth,
                 showPoints: takes("showPoints") ? points : true,
                 summary: takes("summary") ? chosenSummary : "none", summaryUnit,
                 pairTimes: takes("pairTimes") ? [first, second] : [],

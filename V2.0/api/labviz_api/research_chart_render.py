@@ -21,6 +21,34 @@ LEFT_DIGIT_INCHES = 0.09
 LEFT_MARGIN = 0.12
 # Vector files keep their text as text: TrueType in PDF (not Type 3), <text> in SVG (not paths).
 VECTOR_TEXT: dict[RcKeyType, Any] = {"pdf.fonttype": 42, "svg.fonttype": "none"}
+TABLE_ROW_INCHES = 0.19
+TABLE_GAP_INCHES = 0.28
+
+
+def _draw_parameter_tables(axis: Any, tables: list[dict[str, Any]]) -> None:
+    axis.set_axis_off()
+    row_count = sum(len(table["rows"]) + 2 for table in tables)
+    axis.set(xlim=(0, 1), ylim=(0, row_count))
+    line = row_count
+    for table in tables:
+        axis.text(0, line - 0.5, table["title"], va="center", fontsize=9, weight="bold")
+        line -= 1
+        for i, row in enumerate([table["columns"], *table["rows"]]):
+            for x, alignment, value in zip(
+                (0.02, 0.25, 0.68, 0.98), ("left", "left", "right", "right"), row, strict=True
+            ):
+                axis.text(
+                    x,
+                    line - 0.5,
+                    value,
+                    ha=alignment,
+                    va="center",
+                    fontsize=8,
+                    weight="bold" if i == 0 else "normal",
+                )
+            axis.axhline(line, color="#d4dce5", linewidth=0.45)
+            line -= 1
+        axis.axhline(line, color="#d4dce5", linewidth=0.45)
 
 
 def render_chart(result: dict[str, Any]) -> dict[str, bytes]:
@@ -39,7 +67,10 @@ def draw_plan(
 
     with RENDER_LOCK:
         panel = plan["panels"][0]
-        figure = target_figure or Figure(figsize=(8, 5.5), dpi=300)
+        tables = panel.get("parameterTables") or []
+        table_height = TABLE_ROW_INCHES * sum(len(table["rows"]) + 2 for table in tables)
+        extra_height = table_height + TABLE_GAP_INCHES if tables else 0
+        figure = target_figure or Figure(figsize=(8, 5.5 + extra_height), dpi=300)
         ax = target_axis if target_axis is not None else figure.subplots()
         for mark in panel["marks"]:
             draw_mark(ax, mark, plan["rendering"]["rasterizePoints"])
@@ -57,7 +88,13 @@ def draw_plan(
                 title=panel.get("legendCaption"),
                 title_fontsize=8,
                 handles=[
-                    Line2D([0], [0], color=entry["color"], label=entry["label"])
+                    Line2D(
+                        [0],
+                        [0],
+                        color=entry["color"],
+                        label=entry["label"],
+                        linestyle="--" if entry["symbol"] == "dashed" else "-",
+                    )
                     for entry in panel["legend"]
                 ],
                 fontsize=8,
@@ -67,6 +104,8 @@ def draw_plan(
             legend.set_zorder(legend.get_zorder() + layer_lift(panel["marks"]))
         ax.set_title(panel["title"], pad=14, wrap=True)
         ax.set_ylabel(y_axis["title"])
+        if tables:
+            ax.set_xlabel(x_axis["title"])
         for name in ("x", "y"):
             if panel["axes"][name]["grid"]:
                 ax.grid(axis=name, alpha=0.2)
@@ -80,11 +119,30 @@ def draw_plan(
         ax.set_ylim(*y_axis["domain"])
         draw_notes(ax, panel.get("notes", []), layer_lift(panel["marks"]))
         if target_axis is not None:
+            if tables and (slot := ax.get_subplotspec()) is not None:
+                # Keep the chart and its table inside the figure panel's allotted cell.
+                fraction = min(0.45, table_height / (table_height + 3))
+                cells = slot.subgridspec(2, 1, height_ratios=[1 - fraction, fraction], hspace=0.5)
+                ax.set_subplotspec(cells[0])
+                _draw_parameter_tables(figure.add_subplot(cells[1]), tables)
             return {}
-        figure.text(0.1, 0.02, "\n".join(plan["disclosures"]), fontsize=8)
+        height = figure.get_figheight()
+        figure.text(
+            0.1, 0.11 / height if tables else 0.02, "\n".join(plan["disclosures"]), fontsize=8
+        )
         widest = max(len(tick["label"]) for tick in y_axis["ticks"])
         left = (LEFT_TITLE_INCHES + widest * LEFT_DIGIT_INCHES) / figure.get_figwidth()
-        figure.subplots_adjust(left=max(LEFT_MARGIN, left), right=0.96, top=0.86, bottom=0.24)
+        left = max(LEFT_MARGIN, left)
+        if tables:
+            # Keep the plot's physical size and put the rows below its axis labels.
+            table_axis = figure.add_axes((left, 0.88 / height, 0.96 - left, table_height / height))
+            _draw_parameter_tables(table_axis, tables)
+        figure.subplots_adjust(
+            left=left,
+            right=0.96,
+            top=1 - 0.77 / height if tables else 0.86,
+            bottom=(1.32 + extra_height) / height if tables else 0.24,
+        )
         texts = figure.findobj(Text)
         for text in texts:
             text.set_parse_math(False)

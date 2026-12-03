@@ -35,6 +35,7 @@ const checked = z.object({ statistic: z.number(), p: z.number() });
 export const analysisSchema = z.object({
   method: z.string(),
   methodVersion: z.string(),
+  inputTransform: z.literal("signed-trapezoidal-auc").optional(),
   parameters: z.object({
     alternative: z.enum(["two-sided", "less", "greater"]),
     confidence: z.number(),

@@ -96,6 +96,13 @@ export const chartSpecSchema = z.object({
 
 export type ChartSpec = z.infer<typeof chartSpecSchema>;
 
+export function updateDefaultChartTitle(chart: ChartSpec, x: string, y: string) {
+  const previous = `${chart.yAxis.title} over ${chart.xAxis.title}`;
+  if (!["line", "scatter", "bar", "heatmap", "surface3d"].includes(chart.type) ||
+      (chart.title && chart.title.toLowerCase() !== previous.toLowerCase())) return chart.title;
+  return `${y} over ${x}`;
+}
+
 export const defaultChartSpec: ChartSpec = {
   schemaVersion: 1,
   type: "line",

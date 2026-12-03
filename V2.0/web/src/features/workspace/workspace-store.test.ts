@@ -125,6 +125,7 @@ describe("workspace store", () => {
     expect(state.loadStatus).toBe("ready");
     expect(state.chartSpec.xAxis.field).toBe("elapsed");
     expect(state.chartSpec.series[0].field).toBe("voltage");
+    expect(state.chartSpec.title).toBe("Voltage over Elapsed time");
   });
   it("opens a single numeric research column as a valid histogram, not X against itself", () => {
     useWorkspaceStore.getState().setWorkspaceData({

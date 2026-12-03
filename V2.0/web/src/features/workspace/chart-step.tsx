@@ -22,6 +22,7 @@ import { useState } from "react";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ChartCanvas } from "@/components/common/chart-canvas";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
+import { InfoTip } from "@/components/common/info-tip";
 import type { ChartAnalysis } from "@/domain/api-contract";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
@@ -265,15 +266,21 @@ export function ChartStep({
         {hasDeferredMethod ? (
           <Typography variant="caption">{t("deferredMethods")}</Typography>
         ) : null}
-        {uniqueAssumptions.length > 0 ? (
-          <Typography variant="caption">
-            <strong>{t("analysisAssumptions")}:</strong> {uniqueAssumptions.join(" ")}
-          </Typography>
-        ) : null}
-        {uniqueLimitations.length > 0 ? (
-          <Typography variant="caption">
-            <strong>{t("limitations")}:</strong> {uniqueLimitations.join(" ")}
-          </Typography>
+        {uniqueAssumptions.length > 0 || uniqueLimitations.length > 0 ? (
+          <Stack direction="row">
+            <InfoTip label={t("analysisDetails")}>
+              <Stack spacing={0.75}>
+                {uniqueAssumptions.length > 0 && <div>
+                  <strong>{t("analysisAssumptions")}</strong>
+                  <div>{uniqueAssumptions.join(" ")}</div>
+                </div>}
+                {uniqueLimitations.length > 0 && <div>
+                  <strong>{t("limitations")}</strong>
+                  <div>{uniqueLimitations.join(" ")}</div>
+                </div>}
+              </Stack>
+            </InfoTip>
+          </Stack>
         ) : null}
       </Stack>
     );

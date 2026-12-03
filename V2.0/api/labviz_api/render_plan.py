@@ -269,6 +269,12 @@ class LegendEntry(ResearchModel):
     symbol: Literal["line", "marker", "dashed"]
 
 
+class ParameterTable(ResearchModel):
+    title: str
+    columns: tuple[str, str, str, str]
+    rows: list[tuple[str, str, str, str]]
+
+
 class TextNote(ResearchModel):
     kind: Literal["text"]
     x: float
@@ -315,6 +321,9 @@ class Panel(ResearchModel):
     # Plans are built and hashed as dicts, and a panel without annotations has no notes key,
     # so plans built before notes keep their hash. Dumping this model would add an empty list.
     notes: list[Note] = Field(default_factory=list)
+    parameter_tables: list[ParameterTable] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
 
 
 class PlanSource(ResearchModel):
@@ -429,6 +438,10 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     axis["domain"] = [low, high]
     if axis["scale"] == "linear":
         axis["ticks"] = axis_ticks(low, high)
+    elif axis["scale"] == "log10":
+        from .plan_axes import controlled_axis
+
+        axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
 
 
@@ -469,6 +482,12 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             {**mark, "id": f"L{rank}:{mark['id']}", "layer": rank} for mark in other["marks"]
         )
         panel["legend"].extend(entry for entry in other["legend"] if entry not in panel["legend"])
+        if other.get("notes"):
+            notes = panel.setdefault("notes", [])
+            notes.extend(note for note in other["notes"] if note not in notes)
+        if other.get("parameterTables"):
+            tables = panel.setdefault("parameterTables", [])
+            tables.extend(table for table in other["parameterTables"] if table not in tables)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
             if merged["geometry"][rule] is None:
@@ -538,6 +557,20 @@ def build_research_plan(
     context = PlanContext(result, colors, use_grayscale, category_counts)
     # Draw order is list order: areas and lines, then points, then summaries on top.
     drawn = layer.plan(context)
+    if drawn.x_axis["scale"] == "linear":
+        x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
+        drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
+    elif drawn.x_axis["scale"] == "log10":
+        from .plan_axes import controlled_axis
+
+        try:
+            drawn.x_axis = controlled_axis(
+                drawn.x_axis, {"scale": "log10"}, list(drawn.x_axis["domain"])
+            )
+        except ArithmeticError as exc:
+            raise PreparationError(
+                "chart-axis-range", "These values are too extreme to plot."
+            ) from exc
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
         field = "factorB" if "factorLevels" in result else "group"
@@ -583,6 +616,27 @@ def build_research_plan(
             f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
             "declared repeat means when grouping."
         )
+    zh = spec["locale"] == "zh"
+    if "fits" in result:
+        disclosures.append(
+            "非线性最小二乘拟合使用观测值，Wald 区间假定残差独立且方差相同。"
+            if zh
+            else "Nonlinear least squares uses observations. Wald intervals assume independent "
+            "residuals with common variance."
+        )
+    if drawn.x_axis["scale"] == "log10":
+        disclosures.append(
+            "对数剂量轴要求所有纳入剂量大于零。"
+            if zh
+            else "The log dose axis requires every included dose to be positive."
+        )
+    if "auc" in result:
+        disclosures.append(
+            "AUC 为各实验单位在首末观测时间内相对所选基线的有符号梯形面积。"
+            if zh
+            else "Signed trapezoidal AUC is relative to the selected baseline and spans each "
+            "unit’s first to last observed time."
+        )
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,
@@ -626,6 +680,19 @@ def build_research_plan(
         ],
         "disclosures": disclosures,
     }
+    if drawn.parameter_tables:
+        plan["panels"][0]["parameterTables"] = drawn.parameter_tables
+    if drawn.result_text is not None:
+        x_low, x_high = drawn.x_axis["domain"]
+        y_low, y_high = domain
+        plan["panels"][0]["notes"] = [
+            {
+                "kind": "text",
+                "x": (x_low + x_high) / 2,
+                "y": y_high - 0.07 * (y_high - y_low),
+                "text": drawn.result_text,
+            }
+        ]
     # Tuples and lists encode alike; JSON round trips give the same hash.
     plan = json.loads(json.dumps(plan, allow_nan=False))
     plan["planHash"] = plan_hash(plan)

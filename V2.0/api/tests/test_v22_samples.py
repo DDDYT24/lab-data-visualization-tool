@@ -141,6 +141,18 @@ def test_v22_manifest_is_versioned_synthetic_and_complete() -> None:
             SampleExample.model_validate(item)
 
 
+def test_repeated_runs_sample_draws_six_independent_lines(api_client: TestClient) -> None:
+    session = _ready_project(api_client, "repeated-runs")
+    base = f"/api/v1/projects/{session['projectId']}"
+    chart = api_client.get(base + "/workspace").json()["chart"]
+    assert chart["groupField"] == "run"
+    analysis = api_client.post(base + "/chart-analysis", json={"chart": chart})
+    assert analysis.status_code == 200, analysis.text
+    lines = analysis.json()["series"]
+    assert len({line["group"] for line in lines}) == len(lines) == 6
+    assert all(len(line["points"]) == 4 for line in lines)
+
+
 def test_v22_public_samples_run_import_preview_quality_analysis_and_exports(
     api_client: TestClient,
 ) -> None:

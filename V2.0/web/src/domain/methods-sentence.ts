@@ -39,6 +39,7 @@ const estimates: Record<string, Record<Language, string>> = {
   mean: { en: "Mean", zh: "均值" },
   "location shift": { en: "Location shift", zh: "位置偏移" },
   pseudomedian: { en: "Pseudomedian", zh: "伪中位数" },
+  ec50_difference: { en: "EC50 difference", zh: "EC50 差值" },
   r: { en: "Pearson r", zh: "Pearson r" },
   rho: { en: "Spearman rho", zh: "Spearman rho" },
 };
@@ -148,19 +149,29 @@ function normalised(spec: Spec, byBatch: boolean, language: Language) {
 }
 
 /** One sentence for a paper's methods: the test, its units and n, and what followed it. */
+export function analysisMethodLabel(analysis: Analysis, language: Language) {
+  if (analysis.method === "ec50_extra_sum_of_squares") {
+    return language === "zh" ? "EC50 额外平方和 F 检验" : "EC50 extra sum-of-squares F test";
+  }
+  return methods[analysis.method]?.label[language] ?? analysis.method;
+}
+
 export function methodsSentence(
   analysis: Analysis, spec: Spec, names: FactorNames, language: Language, byBatch = false,
 ) {
   const zh = language === "zh";
   const method = methods[analysis.method];
-  const label = method?.label[language] ?? analysis.method;
+  const label = analysisMethodLabel(analysis, language);
   const family = method?.family;
   const n = analysis.groups.map((group) => group.n);
   const groupNames = analysis.groups.map((group) => formatLevel(group.group, language));
   const unit = unitPhrase(analysis, language);
   const side = sides(analysis, language);
   let core: string;
-  if (family === "one_sample") {
+  if (analysis.method === "ec50_extra_sum_of_squares") {
+    core = zh ? `用${label}比较${groupNames.join("和")}的共享与独立 EC50 模型。`
+      : `An ${label} compared the shared and separate EC50 models for ${groupNames.join(" and ")}.`;
+  } else if (family === "one_sample") {
     const mu = formatNumber(analysis.parameters.mu);
     const count = nText(analysis, String(n[0]), language);
     core = zh ? `采用${label}（${side}）将${groupNames[0]}与 ${mu} 比较，${unit}（${count}）。`
@@ -206,6 +217,7 @@ export function methodsSentence(
   const checks = !analysis.assumptions ? "" : zh
     ? `报告 Shapiro-Wilk${spread ? " 与 Brown-Forsythe" : ""} 检验结果，不用于选择检验方法。`
     : ` ${spread ? "Shapiro-Wilk and Brown-Forsythe tests are" : "The Shapiro-Wilk test is"} reported, not used to choose the test.`;
-  const sentence = `${normalised(spec, byBatch, language)}${core}${confidence}${checks}`;
+  const auc = analysis.inputTransform ? (zh ? "每个实验单位贡献一个梯形 AUC。" : "Each experimental unit contributed one trapezoidal AUC. ") : "";
+  const sentence = `${normalised(spec, byBatch, language)}${auc}${core}${confidence}${checks}`;
   return zh ? spaced(sentence) : sentence;
 }

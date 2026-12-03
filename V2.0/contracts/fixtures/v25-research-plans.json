@@ -1127,5 +1127,669 @@
       "Mean ± SEM of observation; declared repeat means when grouping."
     ],
     "planHash": "742a9470bff7c7834e70a52145d80b2f25ce3fda0a2c79bac6d816789d06c60d"
+  },
+  "xy-scatter": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "xy",
+      "resultSha256": "3c5cf5bb06ef4c2cbe2eac42caf6f64ec3f8ded3c624e3f1e97f122040d99cdb",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": null,
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "XY",
+        "axes": {
+          "x": {
+            "scale": "linear",
+            "domain": [
+              1.6,
+              10.4
+            ],
+            "title": "x",
+            "grid": true,
+            "ticks": [
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              },
+              {
+                "value": 10.0,
+                "label": "10"
+              }
+            ],
+            "niceRule": "nice-1-2-5-v1"
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              0.6,
+              9.4
+            ],
+            "ticks": [
+              {
+                "value": 1.0,
+                "label": "1"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "A",
+            "color": "#b66d13",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              10.0,
+              10.0,
+              2.0,
+              2.0
+            ],
+            "y": [
+              4.0,
+              8.0,
+              1.0,
+              3.0
+            ],
+            "sourceRefs": [
+              "04237477ee47548b8f95008b48f10572",
+              "101cc571572c5c2d8e5543301884376b",
+              "296cfcc39a0f57d68a50d1be2fd1d1a2",
+              "72e1ddc3a78056efb0a977adc5a5f543"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "B",
+            "color": "#1768ac",
+            "marker": "s",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0,
+              2.0,
+              10.0
+            ],
+            "y": [
+              4.0,
+              9.0,
+              2.0,
+              7.0
+            ],
+            "sourceRefs": [
+              "2616ecbc70c75b70a985f370302df0e5",
+              "60d94c931d115c10aab2b55980029e24",
+              "67b237e82f77541f8c7d35b3a217d343",
+              "fed9a279ce44530db7f71a530b8330a9"
+            ],
+            "decimation": null
+          }
+        ],
+        "legend": [
+          {
+            "label": "A",
+            "color": "#b66d13",
+            "symbol": "marker"
+          },
+          {
+            "label": "B",
+            "color": "#1768ac",
+            "symbol": "marker"
+          }
+        ]
+      }
+    ],
+    "disclosures": [
+      "Observations=8; independent units=8; excluded=0"
+    ],
+    "planHash": "045cb6cafd28b1e86f6965667273289a799aa7cacbbb63ae1f5823c05b3272a3"
+  },
+  "xy-mean-error": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "xy",
+      "resultSha256": "225119790823d34b73a0496500dcdaf4ebc4aa4ffc0af3ced47fd0fba650a41f",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": null,
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "XY",
+        "axes": {
+          "x": {
+            "scale": "linear",
+            "domain": [
+              1.6,
+              10.4
+            ],
+            "title": "x",
+            "grid": true,
+            "ticks": [
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              },
+              {
+                "value": 10.0,
+                "label": "10"
+              }
+            ],
+            "niceRule": "nice-1-2-5-v1"
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              0.14436508138959525,
+              9.855634918610406
+            ],
+            "ticks": [
+              {
+                "value": 1.0,
+                "label": "1"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "polyline",
+            "id": "xy-mean:0",
+            "group": "A",
+            "color": "#b66d13",
+            "width": 1.5,
+            "lineStyle": "solid",
+            "markerSize": 4,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0
+            ],
+            "y": [
+              2.0,
+              6.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "errorbar",
+            "id": "xy-error:0",
+            "group": "A",
+            "color": "#b66d13",
+            "width": 1.2,
+            "capSize": 3,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0
+            ],
+            "y": [
+              2.0,
+              6.0
+            ],
+            "error": [
+              1.4142135623730951,
+              2.8284271247461903
+            ]
+          },
+          {
+            "kind": "polyline",
+            "id": "xy-mean:1",
+            "group": "B",
+            "color": "#1768ac",
+            "width": 1.5,
+            "lineStyle": "solid",
+            "markerSize": 4,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0
+            ],
+            "y": [
+              3.0,
+              8.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "errorbar",
+            "id": "xy-error:1",
+            "group": "B",
+            "color": "#1768ac",
+            "width": 1.2,
+            "capSize": 3,
+            "opacity": 1.0,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0
+            ],
+            "y": [
+              3.0,
+              8.0
+            ],
+            "error": [
+              1.4142135623730951,
+              1.4142135623730951
+            ]
+          }
+        ],
+        "legend": [
+          {
+            "label": "A",
+            "color": "#b66d13",
+            "symbol": "line"
+          },
+          {
+            "label": "B",
+            "color": "#1768ac",
+            "symbol": "line"
+          }
+        ]
+      }
+    ],
+    "disclosures": [
+      "Observations=8; independent units=8; excluded=0",
+      "Mean ± SD of experimental_unit; declared repeat means when grouping."
+    ],
+    "planHash": "6517cfd654e24d0683cedc28f50a87fd1b5310e26f199baf87774c803c2e4c5a"
+  },
+  "xy-regression": {
+    "schemaVersion": 1,
+    "contract": "render-plan-v1",
+    "source": {
+      "kind": "xy",
+      "resultSha256": "af97eac01cc8cbbbc9375d09ed094722992c859d2ce10868f9ea26c1281178fb",
+      "algorithmVersion": "scientific-charts-v1"
+    },
+    "geometry": {
+      "contract": "chart-render-v2",
+      "axis": "nice-1-2-5-v1",
+      "jitter": null,
+      "density": null,
+      "histogram": null,
+      "quantile": null,
+      "decimation": null
+    },
+    "rendering": {
+      "pointRendering": "auto",
+      "rasterizePoints": false
+    },
+    "panels": [
+      {
+        "id": "A",
+        "title": "XY",
+        "axes": {
+          "x": {
+            "scale": "linear",
+            "domain": [
+              1.6,
+              10.4
+            ],
+            "title": "x",
+            "grid": true,
+            "ticks": [
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              },
+              {
+                "value": 10.0,
+                "label": "10"
+              }
+            ],
+            "niceRule": "nice-1-2-5-v1"
+          },
+          "y": {
+            "scale": "linear",
+            "domain": [
+              0.6,
+              9.4
+            ],
+            "ticks": [
+              {
+                "value": 1.0,
+                "label": "1"
+              },
+              {
+                "value": 2.0,
+                "label": "2"
+              },
+              {
+                "value": 3.0,
+                "label": "3"
+              },
+              {
+                "value": 4.0,
+                "label": "4"
+              },
+              {
+                "value": 5.0,
+                "label": "5"
+              },
+              {
+                "value": 6.0,
+                "label": "6"
+              },
+              {
+                "value": 7.0,
+                "label": "7"
+              },
+              {
+                "value": 8.0,
+                "label": "8"
+              },
+              {
+                "value": 9.0,
+                "label": "9"
+              }
+            ],
+            "title": "unspecified",
+            "niceRule": "nice-1-2-5-v1",
+            "grid": true
+          },
+          "y2": null,
+          "z": null
+        },
+        "marks": [
+          {
+            "kind": "polyline",
+            "id": "xy-regression",
+            "group": "A",
+            "color": "#b66d13",
+            "width": 1.5,
+            "lineStyle": "dashed",
+            "markerSize": 0,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0
+            ],
+            "y": [
+              2.0,
+              6.0
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:0",
+            "group": "A",
+            "color": "#b66d13",
+            "marker": "o",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              10.0,
+              10.0,
+              2.0,
+              2.0
+            ],
+            "y": [
+              4.0,
+              8.0,
+              1.0,
+              3.0
+            ],
+            "sourceRefs": [
+              "04237477ee47548b8f95008b48f10572",
+              "101cc571572c5c2d8e5543301884376b",
+              "296cfcc39a0f57d68a50d1be2fd1d1a2",
+              "72e1ddc3a78056efb0a977adc5a5f543"
+            ],
+            "decimation": null
+          },
+          {
+            "kind": "points",
+            "id": "points:1",
+            "group": "B",
+            "color": "#1768ac",
+            "marker": "s",
+            "size": 4.0,
+            "opacity": 0.7,
+            "axis": "y",
+            "x": [
+              2.0,
+              10.0,
+              2.0,
+              10.0
+            ],
+            "y": [
+              4.0,
+              9.0,
+              2.0,
+              7.0
+            ],
+            "sourceRefs": [
+              "2616ecbc70c75b70a985f370302df0e5",
+              "60d94c931d115c10aab2b55980029e24",
+              "67b237e82f77541f8c7d35b3a217d343",
+              "fed9a279ce44530db7f71a530b8330a9"
+            ],
+            "decimation": null
+          }
+        ],
+        "legend": [
+          {
+            "label": "A",
+            "color": "#b66d13",
+            "symbol": "marker"
+          },
+          {
+            "label": "B",
+            "color": "#1768ac",
+            "symbol": "marker"
+          }
+        ],
+        "notes": [
+          {
+            "kind": "text",
+            "x": 6.0,
+            "y": 8.784,
+            "text": "Pearson r = 0.7845 (95% CI [-0.7178, 0.9952])"
+          }
+        ]
+      }
+    ],
+    "disclosures": [
+      "Observations=8; independent units=8; excluded=0"
+    ],
+    "planHash": "2ffde785de63c708f0c1b681df5bbe7e15c7afc3040213a214d1fb9db93a032f"
   }
 }

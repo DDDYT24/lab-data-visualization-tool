@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from .engine.layers import LAYERS
+from .engine.stats.auc import UnitArea, comparable_areas
 from .engine.stats.methods import METHODS, Inputs, MethodKey
 from .engine.stats.methods.assumptions import checks
 from .engine.stats.methods.base import Adjustment, Comparisons, Level
@@ -106,6 +107,22 @@ def _counts(items: list[dict[str, Any]]) -> dict[str, int | None]:
         "independentUnitCount": None if None in units else len(units),
         "sampleCount": len(samples),
         "observationCount": len(items),
+    }
+
+
+def analysis_inputs(
+    result: Result, items: list[dict[str, Any]], group_counts: list[dict[str, Any]]
+) -> dict[str, Any]:
+    labels = {entry["group"] for entry in group_counts}
+    return {
+        "groups": group_counts,
+        "inputObservationIds": sorted({item["id"] for item in items}),
+        "excluded": [
+            {"observationId": item["id"], "reason": item["exclusionReason"]}
+            for item in result["excluded"]
+            if item["group"] in labels
+        ],
+        **_counts(items),
     }
 
 
@@ -243,6 +260,8 @@ def run_test(
     groups: Groups,
     test: TestSpec,
     summary_values: Any,
+    *,
+    areas: list[UnitArea] | None = None,
 ) -> dict[str, Any]:
     """The analysis of a computed chart result; `summary_values` gives one value per unit."""
     method = METHODS[test.method]
@@ -355,8 +374,13 @@ def run_test(
             group_counts = [{"group": chosen[0], "n": len(x)}]
         else:
             samples = []
+            by_group = comparable_areas(areas, chosen) if areas is not None else None
             for label in chosen:
-                values = summary_values(groups[label], test.unit)
+                values = (
+                    by_group[label]
+                    if by_group is not None
+                    else summary_values(groups[label], test.unit)
+                )
                 _enough(test.method, label, len(values))
                 samples.append(values)
             if method.family == "groups":
@@ -390,23 +414,19 @@ def run_test(
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )
-    included = {item["id"] for item in items}
     return {
         "method": method.key,
         "methodVersion": method.version,
-        "parameters": test.model_dump(),
+        "parameters": {
+            **test.model_dump(),
+            **({"auc": result["auc"]["parameters"]} if areas is not None else {}),
+        },
         "seed": seed,
         "analysisUnit": unit,
         "design": design,
-        "groups": group_counts,
-        "inputObservationIds": sorted(included),
-        "excluded": [
-            {"observationId": item["id"], "reason": item["exclusionReason"]}
-            for item in result["excluded"]
-            if item["group"] in {count["group"] for count in group_counts}
-        ],
-        **_counts(items),
+        **analysis_inputs(result, items, group_counts),
         "repeats": repeats,
         "result": numbers,
         "assumptions": checks(checked_samples, names, independent) if checked_samples else None,
+        **({"inputTransform": "signed-trapezoidal-auc"} if areas is not None else {}),
     }

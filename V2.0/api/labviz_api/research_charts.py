@@ -10,15 +10,19 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
+from .engine.fit.nonlinear import LOGISTIC, Model
+from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
 from .engine.stats import SummaryChoice
+from .engine.stats.auc import Baseline, unit_areas
+from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.units import summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
-from .research_tests import TestSpec, _ordered, check_kind, run_test
+from .research_tests import TestSpec, _ordered, _pairs, analysis_inputs, check_kind, run_test
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -35,6 +39,23 @@ class Normalisation(ResearchModel):
     #: The group every value is divided by (its batch's mean when batches are declared).
     control: str = Field(min_length=1, max_length=160)
     scale: Literal["fold", "percent"] = "fold"
+
+
+class NonlinearFitSpec(ResearchModel):
+    model: Model
+    confidence: float = Field(default=0.95, ge=0.5, le=0.999)
+    compare_ec50: bool = False
+
+
+class AucSpec(ResearchModel):
+    baseline: Baseline = "zero"
+    value: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def check_baseline(self) -> AucSpec:
+        if (self.value is not None) != (self.baseline == "value"):
+            raise ValueError("A fixed AUC baseline needs a value; zero and first use no value.")
+        return self
 
 
 class ScientificChartSpec(ResearchModel):
@@ -56,6 +77,8 @@ class ScientificChartSpec(ResearchModel):
     test: TestSpec | None = None
     #: Values drawn and tested over a control's mean; charts without it keep their hashes.
     normalise: Normalisation | None = None
+    fit: NonlinearFitSpec | None = None
+    auc: AucSpec | None = None
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -78,6 +101,21 @@ def reject(code: RefusalCode, message: str) -> None:
 
 
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+    if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
+        raise PreparationError(
+            "fit-comparison-kind", "EC50 comparison needs two 4PL curves and no other test."
+        )
+    if (
+        spec.auc
+        and spec.test
+        and (
+            spec.test.unit != "experimental_unit"
+            or METHODS[spec.test.method].family not in {"two_groups", "groups"}
+        )
+    ):
+        raise PreparationError(
+            "auc-test-kind", "Compare AUC with a group test on experimental units."
+        )
     normalisation = None
     if spec.normalise is not None:
         observations, normalisation = normalise(
@@ -89,7 +127,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     )
     # A spec without a test or a normalisation dumps as it did before they existed, so its hash
     # stays.
-    unset = {name for name in ("test", "normalise") if getattr(spec, name) is None}
+    unset = {name for name in ("test", "normalise", "fit", "auc") if getattr(spec, name) is None}
     result["spec"] = spec.model_dump(exclude=unset or None)
     if normalisation is not None:
         result["normalisation"] = normalisation
@@ -121,18 +159,29 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 limit=MAX_GROUPS,
             )
         result["factorLevels"] = _ordered(levels)
+    if layer.x_axis == "numeric":
+        result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
     for group in result["groups"]:
-        if layer.x_axis == "groupFactorB":
+        if layer.x_axis in {"groupFactorB", "numeric"}:
             group.update(summary=None, summaryN=None)
         else:
             group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
     layer.compute(result, groups, spec)
+    areas = None
+    if spec.auc is not None:
+        areas = unit_areas(groups, spec.auc.baseline, spec.auc.value)
+        result["auc"] = {
+            "method": "signed-trapezoidal-v1",
+            "xField": result["xField"],
+            "parameters": spec.auc.model_dump(),
+            "units": areas,
+        }
     labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
     styles = {item.group: item.model_dump() for item in spec.category_styles}
     result["spec"]["categoryStyles"] = [
         styles.get(label, category_style(label)) for label in labels
     ]
-    if "factorLevels" in result:
+    if "factorLevels" in result or spec.fit is not None:
         used = {styles[label]["color"].lower() for label in labels if label in styles}
         for style in result["spec"]["categoryStyles"]:
             if style["group"] in styles:
@@ -141,7 +190,38 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 style["color"] = next((c for c in COLORS if c not in used), style["color"])
             used.add(style["color"])
     if spec.test is not None:
-        result["analysis"] = run_test(result, groups, spec.test, summary_values)
+        result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
+        if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
+            inputs = set(result["analysis"]["inputObservationIds"])
+            members = [item for item in observations if item["id"] in inputs]
+            x, y = _pairs(spec.test, members, summary_values)
+            line_x, line_y = regression_line(x, y)
+            result["xyRegression"] = {"x": line_x, "y": line_y}
+    elif comparison := result.pop("fitComparison", None):
+        assert spec.fit is not None
+        group_counts = [
+            {"group": row["label"], "n": len(groups[row["label"]])} for row in result["groups"]
+        ]
+        result["analysis"] = {
+            "method": "ec50_extra_sum_of_squares",
+            "methodVersion": "ec50-extra-sum-of-squares-v1",
+            "parameters": {
+                **spec.fit.model_dump(),
+                "alternative": "two-sided",
+                "mu": 0,
+                "comparisons": "none",
+                "control": None,
+                "adjustment": "holm",
+                "groups": [row["group"] for row in group_counts],
+            },
+            "seed": 0,
+            "analysisUnit": "observation",
+            "design": {"between": ["group"], "within": None},
+            **analysis_inputs(result, observations, group_counts),
+            "repeats": None,
+            "result": comparison,
+            "assumptions": None,
+        }
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"
