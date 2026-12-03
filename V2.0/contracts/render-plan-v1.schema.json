@@ -936,7 +936,8 @@
             "line",
             "scatter",
             "heatmap",
-            "surface3d"
+            "surface3d",
+            "contingency"
           ],
           "title": "Kind",
           "type": "string"

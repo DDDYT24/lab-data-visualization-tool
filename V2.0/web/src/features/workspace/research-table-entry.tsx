@@ -20,7 +20,7 @@ const letter = (index: number): string =>
 
 /** A header row naming the parts of the type, and empty rows to type into. */
 export function templateTable(tableType: TableType, t: Translate): string[][] {
-  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")] }[tableType] as string[];
+  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")] }[tableType];
   const header = [...rowColumn, t("templateGroupA"), t("templateGroupB")];
   return [header, ...Array.from({ length: 5 }, () => header.map(() => ""))];
 }
@@ -136,6 +136,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         <InfoTip label={t("typeTipLabel")}>
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("typeTip")}</Box>
         </InfoTip>
+        {value.tableType !== "contingency" && <>
         <TextField select size="small" label={t("replicates")} value={value.replicates} disabled={disabled} sx={{ minWidth: 260 }}
           onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] })}>
           {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
@@ -144,6 +145,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         <InfoTip label={t("replicatesTipLabel")}>
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("replicatesTip")}</Box>
         </InfoTip>
+        </>}
       </Stack>
       <Box data-testid="research-table-grid"
         onPaste={(event) => {
@@ -197,7 +199,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           set({ cells: next });
         }}>{t("clear")}</Button>
       </Stack>
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
+      {value.tableType !== "contingency" && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
         <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" })} />
@@ -207,7 +209,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         <TextField size="small" label={t("batchLabel")} value={value.batchLabel} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 128 } }}
           onChange={(event) => set({ batchLabel: event.target.value })} />
-      </Box>
+      </Box>}
     </Stack>
   );
 }

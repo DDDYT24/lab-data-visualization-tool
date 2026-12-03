@@ -499,8 +499,8 @@ ENTRIES = (
     Entry(
         "R17",
         "proportions",
-        "proportions",
-        "chi-square or Fisher",
+        "two synthetic nucleus categories by condition",
+        "Pearson chi-square",
         "stacked percentage bars",
         ("M7",),
         ("condition", "outcome", "count"),

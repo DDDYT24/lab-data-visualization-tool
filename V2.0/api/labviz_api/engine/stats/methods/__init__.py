@@ -12,13 +12,15 @@ from typing import TYPE_CHECKING, Literal
 
 from .association import ASSOCIATION
 from .base import Inputs, Method, Outcome
+from .contingency import CONTINGENCY
 from .factorial import FACTORIAL
 from .groups import GROUPS
 from .location import LOCATION
 from .repeated import REPEATED
 
 METHODS: dict[str, Method] = {
-    entry.key: entry for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED, *ASSOCIATION)
+    entry.key: entry
+    for entry in (*LOCATION, *GROUPS, *FACTORIAL, *REPEATED, *ASSOCIATION, *CONTINGENCY)
 }
 
 # The literal type of the contracts is the registry's own keys.

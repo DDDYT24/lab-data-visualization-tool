@@ -1,10 +1,23 @@
+import { z } from "zod";
+import { renderPlanSchema } from "@/domain/render-plan";
 import {
   preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
   researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
 } from "@/domain/research-preparation";
-import { request } from "./labviz-api";
+import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
+const countChartSchema = z.object({
+  plan: renderPlanSchema,
+  analysis: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), yatesApplied: z.boolean() }),
+});
+export const countChartStyles = ["stacked", "percent_stacked"] as const;
+export type CountChartStyle = (typeof countChartStyles)[number];
+export type CountChartInput = { cells: string[][]; style: CountChartStyle; locale: "en" | "zh" };
+export type CountChart = z.infer<typeof countChartSchema>;
+const chartRequest = (input: CountChartInput) => ({
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+});
 
 export const researchApi = {
   page(id: string, kind: "observations" | "samples", offset: number, revision: string | null, token?: string) {
@@ -28,6 +41,12 @@ export const researchApi = {
   },
   savedTable(id: string, revision: string) {
     return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);
+  },
+  countChart(id: string, input: CountChartInput) {
+    return request(path(id) + "/table/chart", countChartSchema, chartRequest(input));
+  },
+  countChartArtifact(id: string, input: CountChartInput, format: "png" | "svg" | "pdf") {
+    return requestBlob(path(id) + "/table/chart?format=" + format, chartRequest(input));
   },
   preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);

@@ -1,9 +1,9 @@
 """Time every statistical test at 10,000 observations against its 1 s budget (V2.5 M4).
 
 Run from V2.0/api:  python -m scripts.measure_stats_budget
-Each method computes on 10,000 values (or units by levels of the same total), with the assumption
-checks the chart stores beside it; the slowest of three runs is reported. Exits 1 when a method is
-over budget. Timing depends on the machine, so this is a measurement, not a CI test.
+Measurement methods compute on 10,000 values with the chart's assumption checks. Count tests use
+the corresponding total, capped at the supported limit for Fisher. The slowest of three runs is
+reported. Exits 1 when a method is over budget. Timing depends on the machine.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import numpy as np
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.assumptions import checks
 from labviz_api.engine.stats.methods.base import Comparisons
+from labviz_api.engine.stats.methods.contingency import FISHER_MAX_TOTAL
 
 OBSERVATIONS = 10_000
 BUDGET_S = 1.0
@@ -74,6 +75,8 @@ def cases() -> list[tuple[str, Inputs]]:
             (key, Inputs(values(OBSERVATIONS), values(OBSERVATIONS)))
             for key in ("pearson", "spearman")
         ),
+        ("fisher_exact", Inputs([], counts=((FISHER_MAX_TOTAL - 3, 1), (1, 1)))),
+        ("chi_square", Inputs([], counts=((half - 1, 1), (2, half - 2)))),
     ]
     assert {key for key, _ in found} == set(METHODS), "every method is timed"
     return found
@@ -87,7 +90,8 @@ def main() -> int:
         for _ in range(RUNS):
             start = time.perf_counter()
             METHODS[key].compute(inputs)
-            checks(samples, [{} for _ in samples], independent=True)
+            if not inputs.counts:
+                checks(samples, [{} for _ in samples], independent=True)
             slowest = max(slowest, time.perf_counter() - start)
         over += slowest > BUDGET_S
         flag = "over" if slowest > BUDGET_S else "ok"

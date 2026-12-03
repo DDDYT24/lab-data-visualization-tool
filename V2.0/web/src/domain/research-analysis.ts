@@ -111,6 +111,7 @@ export function methodsFor(kind: LayerKind, mapping: Record<string, string | nul
   const paired = layers[kind].xAxis === "pairTimes";
   return methodKeys.filter((key) => {
     const family = methods[key].family;
+    if (family === "contingency") return false;
     if (paired || family === "paired_readings") return paired && family === "paired_readings";
     if (family === "two_factor") return !!mapping?.factorB;
     if (family === "repeated") return !!(mapping?.factorB || mapping?.x);

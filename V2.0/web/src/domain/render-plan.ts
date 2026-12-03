@@ -54,7 +54,7 @@ export type RenderPlanPanel = {
 // The Python RenderPlan model owns this contract; the frontend only draws what it states.
 export type RenderPlan = {
   schemaVersion: 1; contract: "render-plan-v1"; planHash: string;
-  source: { kind: LayerKind | "histogram" | "box" | "bar" | "line" | "scatter" | "heatmap" | "surface3d"; resultSha256: string; algorithmVersion: string };
+  source: { kind: LayerKind | "histogram" | "box" | "bar" | "line" | "scatter" | "heatmap" | "surface3d" | "contingency"; resultSha256: string; algorithmVersion: string };
   geometry: { contract: "chart-render-v2"; axis: string; jitter: string | null; density: string | null; histogram: string | null; quantile: string | null; decimation: string | null };
   rendering: { pointRendering: "auto" | "vector" | "raster"; rasterizePoints: boolean };
   panels: RenderPlanPanel[]; disclosures: string[];

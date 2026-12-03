@@ -60,6 +60,9 @@ class Inputs:
     seed: int = 0
     factor_b: tuple[Level, ...] = ()
     times: tuple[Level, ...] = ()
+    #: A contingency table has one row per group (A) and one column per outcome (B).
+    counts: tuple[tuple[int, ...], ...] = ()
+    yates: bool = True
 
 
 #: The numbers of one test, as stored in the analysis's `resultJson`.
@@ -77,6 +80,7 @@ class Method:
         "two_factor",
         "repeated",
         "association",
+        "contingency",
     ]
     label: Text
     #: Bumped whenever the numbers a method returns could change; stored with each result.

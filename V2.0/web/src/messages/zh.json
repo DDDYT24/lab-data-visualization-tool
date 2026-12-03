@@ -771,6 +771,15 @@
     "chart-unknown-summary-unit": "按该单位汇总前，请先为所有观测声明它。",
     "column-limit": "表格列数过多。",
     "conflicting-sample": "样本 {sample} 的身份或分组信息互相矛盾。",
+    "contingency-count-range": "总计数过大。",
+    "contingency-count-table": "此检验需要计数表。",
+    "contingency-empty": "请先填写计数，再运行检验。",
+    "contingency-fisher-too-large": "Fisher 精确检验支持的总计数上限为 {limit}。请改用 Pearson 卡方检验。",
+    "contingency-negative": "计数须大于或等于零。",
+    "contingency-noninteger": "请在每个计数单元格中填写整数。",
+    "contingency-outcomes": "请为每种结果填写唯一名称。",
+    "contingency-shape": "请输入至少有两个分组、两种结果的矩形计数表。",
+    "contingency-zero-margin": "每个分组和每种结果的总计数都须大于零。",
     "duplicate-field": "同一字段被选择了多次。",
     "duplicate-or-missing-pair": "每一对在每个时间点都必须有一个读数。",
     "duplicate-pivot-key": "索引与名称的组合重复，请先声明重复再转换表格。",
@@ -915,10 +924,11 @@
     "type": {
       "column": "列表",
       "grouped": "分组表",
-      "xy": "XY 表"
+      "xy": "XY 表",
+      "contingency": "计数表"
     },
     "typeTipLabel": "关于表格类型",
-    "typeTip": "列表：每列一组，每个单元格一个值。\n分组表：横向为因素 A 的各组，第一列为因素 B 的水平。\nXY 表：第一列为 X 值，每组列是一个数据集。\n第一行为组名。名称留空或与左侧相同，表示左侧那一组的又一个重复列。\n可以用 Ctrl+V 粘贴从表格软件复制的区域，从选中的单元格开始填入；也可以直接在单元格中输入。",
+    "typeTip": "列表：每列一组，每个单元格一个值。\n分组表：横向为因素 A 的各组，第一列为因素 B 的水平。\nXY 表：第一列为 X 值，每组列是一个数据集。\n计数表：每列一个分组，每行一种结果。结果未出现时填写 0。\n在测量表中，留空或重复的表头表示左侧分组的重复列。\n可以用 Ctrl+V 粘贴表格，也可以直接在单元格中输入。",
     "replicates": "重复列",
     "replicate": {
       "experimental_units": "各自独立的实验单位",
@@ -944,6 +954,18 @@
     "templateGroupA": "A 组",
     "templateGroupB": "B 组",
     "templateFactorB": "因素 B",
+    "templateOutcome": "结果",
+    "countDraft": "计数表草稿",
+    "countStyle": "图表样式",
+    "countStyles": {
+      "stacked": "堆叠柱",
+      "percent_stacked": "百分比堆叠柱"
+    },
+    "countPreview": "预览图表",
+    "countComputing": "正在计算图表…",
+    "countTest": "Pearson χ²({df}) = {statistic}，p {p}。",
+    "countYates": "已应用 Yates 校正。",
+    "countDownload": "下载 {format}",
     "templateX": "X",
     "roleFactorB": "因素 B",
     "roleX": "数值 X",

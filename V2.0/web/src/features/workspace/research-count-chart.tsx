@@ -1,0 +1,84 @@
+"use client";
+
+import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+
+import { RenderPlanChart } from "@/components/common/render-plan-chart";
+import { formatNumber, formatP } from "@/domain/methods-sentence";
+import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
+import { useRefusalText } from "./use-refusal-text";
+
+const formats = ["png", "svg", "pdf"] as const;
+const noSelection: string[] = [];
+const ignoreSelection = () => {};
+
+export function ResearchCountChart({ projectId, cells, disabled }: {
+  projectId: string; cells: string[][]; disabled: boolean;
+}) {
+  const t = useTranslations("researchTable");
+  const locale = useLocale().startsWith("zh") ? "zh" : "en";
+  const refusalText = useRefusalText();
+  const [style, setStyle] = useState<CountChartStyle>("stacked");
+  const [pending, setPending] = useState<"preview" | "export" | null>(null);
+  const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
+  const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
+  const current = (input: CountChartInput) => input.cells === cells && input.style === style && input.locale === locale;
+  const shown = preview && current(preview.input) ? preview : undefined;
+  const locked = disabled || pending !== null;
+
+  async function createPreview() {
+    const input = { cells, style, locale } as const;
+    setPending("preview");
+    setProblem(undefined);
+    setPreview(undefined);
+    try {
+      setPreview({ input, chart: await researchApi.countChart(projectId, input) });
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function download(input: CountChartInput, format: (typeof formats)[number]) {
+    setPending("export");
+    setProblem(undefined);
+    try {
+      const file = await researchApi.countChartArtifact(projectId, input, format);
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `count-chart.${format}`;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return <Stack spacing={2}>
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <TextField select size="small" label={t("countStyle")} value={style} disabled={locked}
+        onChange={(event) => setStyle(event.target.value as CountChartStyle)}>
+        {countChartStyles.map((value) => <MenuItem key={value} value={value}>{t(`countStyles.${value}`)}</MenuItem>)}
+      </TextField>
+      <Button variant="contained" disabled={locked || !cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()))}
+        onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
+    </Stack>
+    {problem && current(problem.input) && <Alert severity="error">{refusalText(problem.error)}</Alert>}
+    {shown && <>
+      <RenderPlanChart key={shown.chart.plan.planHash} label={t(`countStyles.${style}`)} onSelect={ignoreSelection}
+        plan={shown.chart.plan} selected={noSelection} />
+      <Typography variant="body2">{t("countTest", {
+        df: shown.chart.analysis.df, statistic: formatNumber(shown.chart.analysis.statistic.value), p: formatP(shown.chart.analysis.p),
+      })}{shown.chart.analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
+          {t("countDownload", { format: format.toUpperCase() })}</Button>)}
+      </Stack>
+    </>}
+  </Stack>;
+}

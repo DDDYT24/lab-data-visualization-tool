@@ -51,7 +51,17 @@ if TYPE_CHECKING:
     SourceKind = str
 else:
     SourceKind = Literal[
-        (*LAYERS, "histogram", "box", "bar", "line", "scatter", "heatmap", "surface3d")
+        (
+            *LAYERS,
+            "histogram",
+            "box",
+            "bar",
+            "line",
+            "scatter",
+            "heatmap",
+            "surface3d",
+            "contingency",
+        )
     ]
 
 

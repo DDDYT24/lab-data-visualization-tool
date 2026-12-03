@@ -68,11 +68,7 @@ export class LabVizApiError extends Error {
   }
 }
 
-export async function request<T>(
-  path: string,
-  schema: ZodType<T>,
-  init?: RequestInit,
-): Promise<T> {
+async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
 
   try {
@@ -94,12 +90,8 @@ export async function request<T>(
     );
   }
 
-  const contentType = response.headers.get("content-type") ?? "";
-  const body = contentType.includes("application/json")
-    ? await response.json()
-    : null;
-
   if (!response.ok) {
+    const body = await jsonBody(response);
     const message =
       typeof body?.message === "string"
         ? body.message
@@ -107,6 +99,20 @@ export async function request<T>(
     const code = typeof body?.code === "string" ? body.code : "api-error";
     throw new LabVizApiError(message, response.status, code, body?.params ?? {});
   }
+  return response;
+}
+
+function jsonBody(response: Response) {
+  return response.headers.get("content-type")?.includes("application/json") ? response.json() : null;
+}
+
+export async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
+  return (await fetchResponse(path, init)).blob();
+}
+
+export async function request<T>(path: string, schema: ZodType<T>, init?: RequestInit): Promise<T> {
+  const response = await fetchResponse(path, init);
+  const body = await jsonBody(response);
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
