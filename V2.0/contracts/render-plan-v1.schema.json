@@ -702,6 +702,16 @@
             }
           ],
           "title": "Parametertables"
+        },
+        "riskTable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -937,7 +947,8 @@
             "scatter",
             "heatmap",
             "surface3d",
-            "contingency"
+            "contingency",
+            "survival"
           ],
           "title": "Kind",
           "type": "string"
@@ -1000,7 +1011,8 @@
             "s",
             "^",
             "D",
-            "v"
+            "v",
+            "|"
           ],
           "title": "Marker",
           "type": "string"
@@ -1349,6 +1361,58 @@
         "decimation"
       ],
       "title": "RectsMark",
+      "type": "object"
+    },
+    "RiskRow": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "color": {
+          "pattern": "^#[0-9a-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "counts": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group",
+        "color",
+        "counts"
+      ],
+      "title": "RiskRow",
+      "type": "object"
+    },
+    "RiskTable": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RiskRow"
+          },
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "rows"
+      ],
+      "title": "RiskTable",
       "type": "object"
     },
     "RuleNote": {

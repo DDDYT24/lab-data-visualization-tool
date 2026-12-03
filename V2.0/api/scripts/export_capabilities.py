@@ -49,6 +49,8 @@ def capabilities() -> dict[str, Any]:
             key: {
                 "label": method.label._asdict(),
                 "family": method.family,
+                "version": method.version,
+                "supportsRightCensoring": method.supports_right_censoring,
                 "followUps": list(method.follow_ups),
                 "minimum": method.minimum,
                 "assumes": method.assumes._asdict(),

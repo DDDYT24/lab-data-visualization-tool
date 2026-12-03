@@ -15,7 +15,14 @@ export const countChartStyles = ["stacked", "percent_stacked"] as const;
 export type CountChartStyle = (typeof countChartStyles)[number];
 export type CountChartInput = { cells: string[][]; style: CountChartStyle; locale: "en" | "zh" };
 export type CountChart = z.infer<typeof countChartSchema>;
-const chartRequest = (input: CountChartInput) => ({
+const survivalChartSchema = z.object({
+  plan: renderPlanSchema,
+  logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number() }).nullable(),
+  logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
+});
+export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh" };
+export type SurvivalChart = z.infer<typeof survivalChartSchema>;
+const chartRequest = (input: CountChartInput | (SurvivalChartInput & { tableType: "survival" })) => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
 });
 
@@ -47,6 +54,12 @@ export const researchApi = {
   },
   countChartArtifact(id: string, input: CountChartInput, format: "png" | "svg" | "pdf") {
     return requestBlob(path(id) + "/table/chart?format=" + format, chartRequest(input));
+  },
+  survivalChart(id: string, input: SurvivalChartInput) {
+    return request(path(id) + "/table/chart", survivalChartSchema, chartRequest({ ...input, tableType: "survival" }));
+  },
+  survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf") {
+    return requestBlob(path(id) + "/table/chart?format=" + format, chartRequest({ ...input, tableType: "survival" }));
   },
   preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);

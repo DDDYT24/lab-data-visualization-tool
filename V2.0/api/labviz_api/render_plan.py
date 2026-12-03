@@ -14,7 +14,7 @@ import math
 import sys
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
@@ -44,7 +44,7 @@ LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
-Marker = Literal["o", "s", "^", "D", "v"]
+Marker = Literal["o", "s", "^", "D", "v", "|"]
 YAxisName = Literal["y", "y2"]
 # The research kinds of the registry, then the classic charts.
 if TYPE_CHECKING:
@@ -61,6 +61,7 @@ else:
             "heatmap",
             "surface3d",
             "contingency",
+            "survival",
         )
     ]
 
@@ -285,6 +286,17 @@ class ParameterTable(ResearchModel):
     rows: list[tuple[str, str, str, str]]
 
 
+class RiskRow(ResearchModel):
+    group: str
+    color: Color
+    counts: list[Annotated[int, Field(ge=0)]]
+
+
+class RiskTable(ResearchModel):
+    title: str
+    rows: Annotated[list[RiskRow], Field(min_length=1)]
+
+
 class TextNote(ResearchModel):
     kind: Literal["text"]
     x: float
@@ -334,6 +346,19 @@ class Panel(ResearchModel):
     parameter_tables: list[ParameterTable] | None = Field(
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
+    # Each column sits directly under the corresponding x tick.
+    risk_table: RiskTable | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_risk_table(self) -> Panel:
+        if self.risk_table is not None and (
+            self.parameter_tables
+            or any(len(row.counts) != len(self.axes.x.ticks) for row in self.risk_table.rows)
+        ):
+            raise ValueError("The risk table needs one column per x tick and a dedicated panel.")
+        return self
 
 
 class PlanSource(ResearchModel):

@@ -27,6 +27,7 @@ const SYMBOLS = {
   "^": { symbol: "triangle", symbolRotate: 0 },
   D: { symbol: "diamond", symbolRotate: 0 },
   v: { symbol: "triangle", symbolRotate: 180 },
+  "|": { symbol: "rect", symbolRotate: 0 },
 } as const;
 
 type PlanAxis = RenderPlanPanel["axes"]["x"];
@@ -296,7 +297,7 @@ function markSeries(mark: RenderPlanMark) {
     case "points":
       return {
         id: mark.id, name: mark.group, type: "scatter", z: 4, ...SYMBOLS[mark.marker],
-        symbolSize: mark.size * POINT_PIXELS_PER_SIZE,
+        symbolSize: mark.marker === "|" ? [1.5, mark.size * POINT_PIXELS_PER_SIZE] : mark.size * POINT_PIXELS_PER_SIZE,
         data: mark.x.map((x, index) => [x, mark.y[index]!]),
         itemStyle: { color: mark.color, opacity: mark.opacity },
         emphasis: { scale: 1.6 },
@@ -527,6 +528,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
     legend: {
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
+      ...(plan.source.kind === "survival" ? { selectedMode: false as const } : {}),
       textStyle: { color: colors.text },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],

@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, model_validator
 
 from .engine.stats.methods.contingency import count_matrix
+from .engine.stats.methods.survival import survival_rows
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_preparation import (
@@ -42,7 +43,7 @@ LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 class TableRequest(ResearchModel):
-    table_type: Literal["column", "grouped", "xy", "contingency"]
+    table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
@@ -154,6 +155,18 @@ def count_table(rows: list[list[str]], row_header: str | None) -> dict[str, Any]
     }
 
 
+def survival_table(rows: list[list[str]]) -> dict[str, Any]:
+    """Each row describes one subject followed to an event or a censoring time."""
+    if not rows:
+        fail("empty-input", "No measurement rows were found.")
+    header = [cell.strip().lower() for cell in rows[0]]
+    if len(header) != 3 or set(header) != {"time", "event", "group"}:
+        fail("survival-columns", "Use three columns named time, event and group.")
+    time, event, group = (header.index(name) for name in ("time", "event", "group"))
+    values = survival_rows([(row[time], row[event], row[group]) for row in rows[1:]])
+    return {"cells": [header, *rows[1:]], "table": {"rows": values}, "refusal": None}
+
+
 def read_pasted(request: TableRequest) -> dict[str, Any]:
     """The table's cells and, once its headers can be named, its TSV and the plan that reads it.
 
@@ -168,6 +181,8 @@ def read_pasted(request: TableRequest) -> dict[str, Any]:
     try:
         if table_type == "contingency":
             return count_table(rows, request.row_header)
+        if table_type == "survival":
+            return survival_table(rows)
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
         headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)

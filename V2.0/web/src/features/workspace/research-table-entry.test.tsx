@@ -4,10 +4,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { buildPlanOption, planText } from "@/components/common/render-plan-option";
+import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
+import { researchTableSchema } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
+import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, pasteInto, ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
@@ -142,6 +146,84 @@ it("adds rows and columns and names its details for screen readers in Chinese", 
 it("knows when a table holds values below its header", () => {
   expect(tableHasValues([["WT", "KO"], ["", " "]])).toBe(false);
   expect(tableHasValues([["WT", "KO"], ["", "2"]])).toBe(true);
+});
+
+it("keeps the survival header contract when entering a Chinese table", async () => {
+  await render(draft(template), "zh");
+  await act(async () => button("生存表").click());
+  expect(value.tableType).toBe("survival");
+  expect(value.cells[0]).toEqual(["time", "event", "group"]);
+  await render(value, "zh");
+  expect(button("添加列")).toBeUndefined();
+  expect(researchTableSchema.parse({
+    cells: value.cells, table: { rows: [[0, 1, "A"], [2, 0, "A"]] }, refusal: null,
+  }).table).toEqual({ rows: [[0, 1, "A"], [2, 0, "A"]] });
+});
+
+const survivalAxis = {
+  scale: "linear", domain: [0, 1], ticks: [{ value: 0, label: "0" }, { value: 1, label: "1" }],
+  title: "", niceRule: null, grid: false,
+} as const;
+
+function survivalPlan(): RenderPlan {
+  return renderPlanSchema.parse({
+    schemaVersion: 1, contract: "render-plan-v1", planHash: "a".repeat(64), disclosures: [],
+    source: { kind: "survival", resultSha256: "b".repeat(64), algorithmVersion: "1" },
+    geometry: { contract: "chart-render-v2", axis: "nice-1-2-5-v1", jitter: null, density: null,
+      histogram: null, quantile: null, decimation: null },
+    rendering: { pointRendering: "vector", rasterizePoints: false },
+    panels: [{
+      id: "A", title: "Survival", axes: { x: survivalAxis, y: survivalAxis, y2: null, z: null }, legend: [],
+      marks: [
+        { id: "curve", kind: "polyline", group: "Drug", color: "#4488aa", axis: "y",
+          width: 1, lineStyle: "solid", markerSize: 0, x: [0, 1, 1], y: [1, 1, 0.4], decimation: null },
+        { id: "censor", kind: "points", group: "Drug", color: "#4488aa", axis: "y",
+          marker: "|", size: 7, opacity: 1, x: [1], y: [0.4], sourceRefs: [], decimation: null },
+      ],
+      riskTable: { title: "Number at risk", rows: [{ group: "Drug", color: "#4488aa", counts: [10, 6] }] },
+    }],
+  });
+}
+
+it("draws the service step coordinates and censor marker without recalculating", () => {
+  const option = buildPlanOption({ plan: survivalPlan(), text: planText(false) });
+  expect(option.series).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "curve", data: [[0, 1], [1, 1], [1, 0.4]] }),
+    expect.objectContaining({ id: "censor", type: "scatter", symbol: "rect", data: [[1, 0.4]] }),
+  ]));
+});
+
+it("shows the supplied risk counts and requests a fresh plan when the band changes", async () => {
+  const preview = vi.spyOn(researchApi, "survivalChart").mockResolvedValue({ plan: survivalPlan(), logRank: null });
+  const cells = [["time", "event", "group"], ["1", "1", "Drug"]];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  await act(async () => root!.render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} />
+    </NextIntlClientProvider>,
+  ));
+  const toggle = async (name: string) => {
+    const label = [...container.querySelectorAll("label")].find((item) => item.textContent === name)!;
+    await act(async () => label.querySelector("input")!.click());
+  };
+  await act(async () => button("Preview chart").click());
+  expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: true });
+  expect([...container.querySelectorAll("tbody td")].map((cell) => cell.textContent)).toEqual(["10", "6"]);
+  await toggle("Show risk table in preview");
+  expect(container.querySelector("table")).toBeNull();
+  expect(preview).toHaveBeenCalledTimes(1);
+  await toggle("95% log-log confidence band");
+  expect(button("Download SVG")).toBeUndefined();
+  await act(async () => button("Preview chart").click());
+  expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: false });
+});
+
+it("keeps matching English and Chinese message keys and names the default interval", () => {
+  const keys = (object: object): string[] => Object.entries(object).flatMap(([key, value]) =>
+    typeof value === "object" && value !== null ? keys(value).map((child) => `${key}.${child}`) : [key]).sort();
+  expect(keys(en)).toEqual(keys(zh));
+  expect(en.researchTable.survivalMethodNote).toMatch(/log-log.*by default/);
+  expect(zh.researchTable.survivalMethodNote).toMatch(/默认.*log-log/);
 });
 
 it("uses the existing grid for a count table and hides replicate settings", async () => {

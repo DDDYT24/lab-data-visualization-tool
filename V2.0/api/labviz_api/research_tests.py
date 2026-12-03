@@ -58,6 +58,8 @@ def check_kind(test: TestSpec, kind: str) -> None:
     method = METHODS[test.method]
     if method.family == "contingency":
         raise PreparationError("contingency-count-table", "This test needs a count table.")
+    if method.family == "survival":
+        raise PreparationError("survival-table", "This method needs a survival table.")
     # The kind that draws paired readings is the one whose x axis is the two times.
     if (method.family == "paired_readings") != (LAYERS[kind].x_axis == "pairTimes"):
         raise PreparationError(

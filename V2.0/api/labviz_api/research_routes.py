@@ -23,6 +23,7 @@ from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepar
 from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
+from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
 
 
@@ -248,7 +249,7 @@ def register_research_routes(
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
     ) -> dict[str, Any]:
-        """Give a pasted or typed table its canonical headers and the plan that reads it."""
+        """Read a grid as a preparation plan, count table or time-to-event rows."""
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         return read_pasted(body)
@@ -256,7 +257,7 @@ def register_research_routes(
     @app.post("/api/v1/projects/{project_id}/research/table/chart", response_model=None)
     def count_table_chart(
         project_id: str,
-        body: CountChartRequest,
+        body: CountChartRequest | SurvivalChartRequest,
         format: Literal["png", "svg", "pdf"] | None = None,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
@@ -268,7 +269,10 @@ def register_research_routes(
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
             with execution:
-                chart = count_chart(body)
+                if isinstance(body, SurvivalChartRequest):
+                    chart, filename = survival_chart(body), "survival-chart"
+                else:
+                    chart, filename = count_chart(body), "count-chart"
                 if format is None:
                     return chart
                 plan = chart["plan"]
@@ -277,7 +281,7 @@ def register_research_routes(
                     draw_plan(plan, formats=(format,))[format],
                     media_type=media[format],
                     headers={
-                        "Content-Disposition": f'attachment; filename="count-chart.{format}"',
+                        "Content-Disposition": f'attachment; filename="{filename}.{format}"',
                         "X-LabViz-Plan-Hash": plan["planHash"],
                     },
                 )

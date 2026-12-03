@@ -351,7 +351,7 @@
       "id": "R16",
       "design": "survival, three arms",
       "analysis": "Kaplan-Meier, log-rank",
-      "chart": "step curves, numbers at risk",
+      "chart": "step curves, censor marks, log-log confidence bands, numbers at risk",
       "milestones": [
         "M7"
       ],

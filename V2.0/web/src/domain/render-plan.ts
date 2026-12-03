@@ -27,7 +27,7 @@ type MarkBase = { id: string; group: string; color: string; layer?: number };
 type YAxisName = "y" | "y2";
 type Decimation = { rule: string; input: number; drawn: number } | null;
 export type RenderPlanMark =
-  | (MarkBase & { kind: "points"; marker: "o" | "s" | "^" | "D" | "v"; size: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; sourceRefs: string[]; decimation: Decimation })
+  | (MarkBase & { kind: "points"; marker: "o" | "s" | "^" | "D" | "v" | "|"; size: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; sourceRefs: string[]; decimation: Decimation })
   | (MarkBase & { kind: "polyline"; width: number; lineStyle: "solid" | "dashed" | "dotted" | "dashdot"; markerSize: number; axis: YAxisName; x: number[]; y: number[]; decimation: Decimation })
   | (MarkBase & { kind: "band"; opacity: number; axis: YAxisName; x: number[]; lower: number[]; upper: number[] })
   | (MarkBase & { kind: "errorbar"; width: number; capSize: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; error: number[] })
@@ -50,11 +50,12 @@ export type RenderPlanPanel = {
   // Absent on a panel without annotations.
   notes?: RenderPlanNote[];
   parameterTables?: { title: string; columns: [string, string, string, string]; rows: [string, string, string, string][] }[] | null;
+  riskTable?: { title: string; rows: { group: string; color: string; counts: number[] }[] } | null;
 };
 // The Python RenderPlan model owns this contract; the frontend only draws what it states.
 export type RenderPlan = {
   schemaVersion: 1; contract: "render-plan-v1"; planHash: string;
-  source: { kind: LayerKind | "histogram" | "box" | "bar" | "line" | "scatter" | "heatmap" | "surface3d" | "contingency"; resultSha256: string; algorithmVersion: string };
+  source: { kind: LayerKind | "histogram" | "box" | "bar" | "line" | "scatter" | "heatmap" | "surface3d" | "contingency" | "survival"; resultSha256: string; algorithmVersion: string };
   geometry: { contract: "chart-render-v2"; axis: string; jitter: string | null; density: string | null; histogram: string | null; quantile: string | null; decimation: string | null };
   rendering: { pointRendering: "auto" | "vector" | "raster"; rasterizePoints: boolean };
   panels: RenderPlanPanel[]; disclosures: string[];

@@ -2,8 +2,9 @@
 
 Run from V2.0/api:  python -m scripts.measure_stats_budget
 Measurement methods compute on 10,000 values with the chart's assumption checks. Count tests use
-the corresponding total for Pearson and the supported limits for Fisher. The slowest of three
-runs is reported. Exits 1 when a method is over budget. Timing varies by machine.
+the corresponding total for Pearson and the supported limits for Fisher. Survival methods use
+10,000 event or censoring times across three groups. The slowest of three runs is reported. Exits 1
+when a method is over budget. Timing varies by machine.
 """
 
 from __future__ import annotations
@@ -89,6 +90,14 @@ def cases() -> list[tuple[str, Inputs]]:
         ),
         ("chi_square", Inputs([], counts=((half - 1, 1), (2, half - 2)))),
     ]
+    survival = Inputs(
+        [],
+        survival=tuple(
+            (round(float(rng.exponential(30 + 10 * (i % 3))), 2), int(i % 5 != 0), "ABC"[i % 3])
+            for i in range(OBSERVATIONS)
+        ),
+    )
+    found.extend((key, survival) for key in ("kaplan_meier", "log_rank"))
     assert {key for key, _ in found} == set(METHODS), "every method is timed"
     return found
 
@@ -101,7 +110,7 @@ def main() -> int:
         for _ in range(RUNS):
             start = time.perf_counter()
             METHODS[key].compute(inputs)
-            if not inputs.counts:
+            if not inputs.counts and not inputs.survival:
                 checks(samples, [{} for _ in samples], independent=True)
             slowest = max(slowest, time.perf_counter() - start)
         over += slowest > BUDGET_S
@@ -109,6 +118,8 @@ def main() -> int:
         detail = (
             f"{len(inputs.counts)} x {len(inputs.counts[0])}"
             if inputs.counts
+            else "time-to-event"
+            if inputs.survival
             else inputs.comparisons
         )
         print(f"{key:20} {detail:13} {slowest:6.3f} s  {flag}")

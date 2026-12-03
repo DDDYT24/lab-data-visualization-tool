@@ -489,7 +489,7 @@ ENTRIES = (
         "survival",
         "survival, three arms",
         "Kaplan-Meier, log-rank",
-        "step curves, numbers at risk",
+        "step curves, censor marks, log-log confidence bands, numbers at risk",
         ("M7",),
         ("mouse", "arm", "time_days", "event"),
         "10 per arm; exponential event times, means 35, 45, 200 days; 10% lost early; "
