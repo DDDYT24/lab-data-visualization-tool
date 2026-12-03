@@ -455,6 +455,46 @@
         "en": "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's default series can report p = 0, so LabViz does not follow it.",
         "zh": "不超过 9 对且无结时用精确分布，否则用 t 近似：10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。"
       }
+    },
+    "fisher_exact": {
+      "label": {
+        "en": "Fisher's exact test",
+        "zh": "Fisher 精确检验"
+      },
+      "family": "contingency",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent counts in each cell.",
+        "zh": "单元格计数来自独立观测。"
+      },
+      "reference": "fisher.test(counts)",
+      "note": {
+        "en": "2 × 2 tables use the exact hypergeometric test up to a total count of 1024. Larger tables use exact permutations up to a total count of 7.",
+        "zh": "2 × 2 表在总计数不超过 1024 时使用超几何分布进行精确检验。更大的表在总计数不超过 7 时使用精确置换。"
+      }
+    },
+    "chi_square": {
+      "label": {
+        "en": "Pearson's chi-square test",
+        "zh": "Pearson 卡方检验"
+      },
+      "family": "contingency",
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent counts and sufficiently large expected counts.",
+        "zh": "计数来自独立观测，且期望频数足够大。"
+      },
+      "reference": "chisq.test(counts, correct = ...)",
+      "note": {
+        "en": "Yates's continuity correction is available for 2 × 2 tables.",
+        "zh": "2 × 2 表可使用 Yates 连续性校正。"
+      }
     }
   },
   "refusals": {
@@ -515,6 +555,17 @@
     "conflicting-sample": [
       "sample"
     ],
+    "contingency-count-range": [],
+    "contingency-count-table": [],
+    "contingency-empty": [],
+    "contingency-fisher-too-large": [
+      "limit"
+    ],
+    "contingency-negative": [],
+    "contingency-noninteger": [],
+    "contingency-outcomes": [],
+    "contingency-shape": [],
+    "contingency-zero-margin": [],
     "duplicate-field": [],
     "duplicate-or-missing-pair": [],
     "duplicate-pivot-key": [],

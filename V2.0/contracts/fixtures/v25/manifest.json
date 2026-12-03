@@ -372,8 +372,8 @@
     },
     {
       "id": "R17",
-      "design": "proportions",
-      "analysis": "chi-square or Fisher",
+      "design": "two synthetic nucleus categories by condition",
+      "analysis": "Pearson chi-square",
       "chart": "stacked percentage bars",
       "milestones": [
         "M7"

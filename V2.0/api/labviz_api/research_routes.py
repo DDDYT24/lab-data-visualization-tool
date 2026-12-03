@@ -8,13 +8,15 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from .config import Settings
 from .refusals import PreparationError
+from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
+from .research_count_chart import CountChartRequest, count_chart
 from .research_dataset import version_sources
 from .research_figure_routes import register_figure_routes
 from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
@@ -250,6 +252,37 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         return read_pasted(body)
+
+    @app.post("/api/v1/projects/{project_id}/research/table/chart", response_model=None)
+    def count_table_chart(
+        project_id: str,
+        body: CountChartRequest,
+        format: Literal["png", "svg", "pdf"] | None = None,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any] | Response:
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                chart = count_chart(body)
+                if format is None:
+                    return chart
+                plan = chart["plan"]
+                media = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+                return Response(
+                    draw_plan(plan, formats=(format,))[format],
+                    media_type=media[format],
+                    headers={
+                        "Content-Disposition": f'attachment; filename="count-chart.{format}"',
+                        "X-LabViz-Plan-Hash": plan["planHash"],
+                    },
+                )
+        finally:
+            slots.release()
 
     @app.get("/api/v1/projects/{project_id}/research/table")
     def read_saved_table(

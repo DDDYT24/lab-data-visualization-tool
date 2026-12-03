@@ -16,7 +16,7 @@ export const layers: Record<LayerKind, LayerCapability> & Record<string, LayerCa
 export const layerKinds = Object.keys(capabilities.layers) as [LayerKind, ...LayerKind[]];
 export const summaries: Record<SummaryKey, { label: Words }> = capabilities.summaries;
 export const summaryKeys = Object.keys(capabilities.summaries) as SummaryKey[];
-export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association";
+export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association" | "contingency";
 export type Comparisons = "none" | "tukey" | "dunnett" | "games_howell" | "dunn" | "within_group" | "per_time";
 type MethodCapability = {
   label: Words; family: MethodFamily; followUps: Comparisons[]; minimum: number;

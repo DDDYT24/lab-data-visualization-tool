@@ -56,6 +56,8 @@ DUNNETT_SEED = 20261129
 
 def check_kind(test: TestSpec, kind: str) -> None:
     method = METHODS[test.method]
+    if method.family == "contingency":
+        raise PreparationError("contingency-count-table", "This test needs a count table.")
     # The kind that draws paired readings is the one whose x axis is the two times.
     if (method.family == "paired_readings") != (LAYERS[kind].x_axis == "pairTimes"):
         raise PreparationError(

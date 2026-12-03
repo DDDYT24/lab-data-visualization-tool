@@ -2,11 +2,17 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
+import { researchApi } from "@/lib/api/research-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
+import { ResearchCountChart } from "./research-count-chart";
 import { clipboardCells, pasteInto, ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
+
+vi.mock("@/components/common/render-plan-chart", () => ({
+  RenderPlanChart: ({ label }: { label: string }) => <div data-testid="count-chart-preview">{label}</div>,
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
@@ -51,6 +57,7 @@ async function paste(text: string, at?: { row: number; field: string }) {
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = undefined; container?.remove();
+  vi.restoreAllMocks();
 });
 
 it("reads a spreadsheet range from the clipboard, quoted cells included", () => {
@@ -135,4 +142,50 @@ it("adds rows and columns and names its details for screen readers in Chinese", 
 it("knows when a table holds values below its header", () => {
   expect(tableHasValues([["WT", "KO"], ["", " "]])).toBe(false);
   expect(tableHasValues([["WT", "KO"], ["", "2"]])).toBe(true);
+});
+
+it("uses the existing grid for a count table and hides replicate settings", async () => {
+  await render(draft(template));
+  await act(async () => button("Counts").click());
+  expect(value.tableType).toBe("contingency");
+  expect(value.cells[0]).toEqual(["Outcome", "Group A", "Group B"]);
+  await render(value);
+  expect(container.textContent).not.toContain("Replicate columns");
+  await paste("Outcome\tFirst\tSecond\r\nA\t26\t20\r\nB\t7\t28\r\n");
+  expect(value.cells).toEqual([["Outcome", "First", "Second"], ["A", "26", "20"], ["B", "7", "28"]]);
+});
+
+it("requests each chart style from the server and hides a stale preview", async () => {
+  const makeChart = vi.spyOn(researchApi, "countChart").mockResolvedValue({
+    plan: { schemaVersion: 1, contract: "render-plan-v1", planHash: "abc", panels: [], disclosures: [],
+      source: { kind: "contingency", resultSha256: "def", algorithmVersion: "1" },
+      geometry: { contract: "chart-render-v2", axis: "nice-1-2-5-v1", jitter: null, density: null,
+        histogram: null, quantile: null, decimation: null },
+      rendering: { pointRendering: "vector", rasterizePoints: false } },
+    analysis: { statistic: { value: 7.25 }, df: 1, p: 0.007, yatesApplied: true },
+  });
+  const cells = [["Outcome", "First", "Second"], ["A", "26", "20"], ["B", "7", "28"]];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  const show = async (grid: string[][]) => act(async () => root!.render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchCountChart projectId="project-counts" cells={grid} disabled={false} />
+    </NextIntlClientProvider>,
+  ));
+  await show(cells);
+  await act(async () => button("Preview chart").click());
+  expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "stacked" });
+  expect(container.textContent).toContain("Pearson χ²(1) = 7.25");
+  expect(container.textContent).toContain("Yates correction applied.");
+
+  const selector = container.querySelector('[role="combobox"]')!;
+  await act(async () => { selector.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+  const percent = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+    .find((option) => option.textContent === "100% stacked bars")!;
+  await act(async () => percent.click());
+  expect(button("Download SVG")).toBeUndefined();
+  await act(async () => button("Preview chart").click());
+  expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "percent_stacked" });
+  expect(container.querySelector('[data-testid="count-chart-preview"]')?.textContent).toBe("100% stacked bars");
+  await show([...cells, ["C", "3", "0"]]);
+  expect(container.querySelector('[data-testid="count-chart-preview"]')).toBeNull();
 });

@@ -1563,7 +1563,9 @@
             "two_way_anova",
             "repeated_anova",
             "pearson",
-            "spearman"
+            "spearman",
+            "fisher_exact",
+            "chi_square"
           ],
           "title": "Method",
           "type": "string"

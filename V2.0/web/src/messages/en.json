@@ -771,6 +771,15 @@
     "chart-unknown-summary-unit": "Declare the unit of every observation before summarising by it.",
     "column-limit": "The table has too many columns.",
     "conflicting-sample": "Sample {sample} has conflicting identity or group values.",
+    "contingency-count-range": "The total count is too large.",
+    "contingency-count-table": "This test needs a count table.",
+    "contingency-empty": "Enter counts before running a test.",
+    "contingency-fisher-too-large": "Fisher’s exact test supports a total up to {limit}. Use Pearson’s chi-square test.",
+    "contingency-negative": "Counts must be zero or greater.",
+    "contingency-noninteger": "Enter a whole number in every count cell.",
+    "contingency-outcomes": "Each outcome must have a unique label.",
+    "contingency-shape": "Use a rectangular table with at least two groups and two outcomes.",
+    "contingency-zero-margin": "Every group and every outcome needs a positive total.",
     "duplicate-field": "A field is selected more than once.",
     "duplicate-or-missing-pair": "Each pair needs one reading at each time point.",
     "duplicate-pivot-key": "An index and name occur more than once; declare the repeats before reshaping.",
@@ -915,10 +924,11 @@
     "type": {
       "column": "Column",
       "grouped": "Grouped",
-      "xy": "XY"
+      "xy": "XY",
+      "contingency": "Counts"
     },
     "typeTipLabel": "About table types",
-    "typeTip": "Column: one group per column, one value per cell.\nGrouped: groups of factor A across, factor B levels in the first column.\nXY: X values in the first column, one data set per group of columns.\nThe first row names the groups. A blank or repeated name adds a replicate column to the group on its left.\nPaste a range copied from a spreadsheet with Ctrl+V: it fills the cells from the selected one. Or type in the cells.",
+    "typeTip": "Column: one group per column, one value per cell.\nGrouped: groups of factor A across, factor B levels in the first column.\nXY: X values in the first column, one data set per group of columns.\nCounts: one column per group and one row per outcome. Enter 0 for an outcome that did not occur.\nFor measurement tables, a blank or repeated header adds a replicate column to the group on its left.\nPaste a range from a spreadsheet with Ctrl+V, or type in the cells.",
     "replicates": "Replicate columns",
     "replicate": {
       "experimental_units": "Separate experimental units",
@@ -944,6 +954,18 @@
     "templateGroupA": "Group A",
     "templateGroupB": "Group B",
     "templateFactorB": "Factor B",
+    "templateOutcome": "Outcome",
+    "countDraft": "Count table draft",
+    "countStyle": "Chart style",
+    "countStyles": {
+      "stacked": "Stacked bars",
+      "percent_stacked": "100% stacked bars"
+    },
+    "countPreview": "Preview chart",
+    "countComputing": "Computing chart…",
+    "countTest": "Pearson χ²({df}) = {statistic}, p {p}.",
+    "countYates": "Yates correction applied.",
+    "countDownload": "Download {format}",
     "templateX": "X",
     "roleFactorB": "Factor B",
     "roleX": "Numeric X",

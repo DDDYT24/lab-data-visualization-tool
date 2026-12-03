@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
+from .engine.stats.methods.contingency import count_matrix
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_preparation import (
@@ -34,14 +35,15 @@ ROW_HEADERS = {"grouped": "Factor B", "xy": "X"}
 #: A group's label is its first column's header (``TableBlock.label``).
 HEADER_LENGTH = 255
 Label = Annotated[str, Field(min_length=1, max_length=64)]
+GridCells = Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] + 1)]
 #: A line break inside a cell would move every later row to another line of the TSV, so
 #: lineage and refusals would no longer name the grid's rows.
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 class TableRequest(ResearchModel):
-    table_type: Literal["column", "grouped", "xy"]
-    cells: Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] + 1)]
+    table_type: Literal["column", "grouped", "xy", "contingency"]
+    cells: GridCells
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
     )
@@ -123,6 +125,35 @@ def tsv(headers: list[str], body: list[list[str]]) -> str:
     return output.getvalue()
 
 
+def count_table(rows: list[list[str]], row_header: str | None) -> dict[str, Any]:
+    """M3 grid columns are groups (A), and rows are outcomes (B)."""
+    if len(rows) < 2 or not any(cell.strip() for row in rows[1:] for cell in row[1:]):
+        fail("contingency-empty", "Enter counts before running a test.")
+    headers = [cell.strip() for cell in rows[0]]
+    if any(len(header) > HEADER_LENGTH for header in headers):
+        fail("table-header-length", "Shorten each header to 255 characters or fewer.")
+    groups = headers[1:]
+    if not all(groups) or len(set(groups)) != len(groups):
+        fail("invalid-columns", "Group headers must be non-empty and unique.")
+    body = rows[1:]
+    outcomes = [row[0].strip() for row in body]
+    for row_number, outcome in enumerate(outcomes, start=2):
+        if not outcome:
+            fail("table-row-label", "Enter an outcome in the first column.", row=row_number)
+    if len(set(outcomes)) != len(outcomes):
+        fail("contingency-outcomes", "Each outcome must have a unique label.")
+    counts = count_matrix(tuple(zip(*(row[1:] for row in body), strict=True)))
+    headers[0] = headers[0] or row_header or ROW_HEADERS["grouped"]
+    return {
+        "cells": [
+            headers,
+            *([outcome, *row[1:]] for outcome, row in zip(outcomes, body, strict=True)),
+        ],
+        "table": {"groups": groups, "outcomes": outcomes, "counts": counts},
+        "refusal": None,
+    }
+
+
 def read_pasted(request: TableRequest) -> dict[str, Any]:
     """The table's cells and, once its headers can be named, its TSV and the plan that reads it.
 
@@ -133,16 +164,19 @@ def read_pasted(request: TableRequest) -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    table_type = request.table_type
     try:
+        if table_type == "contingency":
+            return count_table(rows, request.row_header)
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
-        headers, row_field, blocks = canonical(request.table_type, rows[0], request.row_header)
+        headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
     except PreparationError as error:
         return {"cells": rows, "table": None, "refusal": error.body()}
     body = rows[1:]
     step = TableStep(
         kind="table_to_long",
-        table_type=request.table_type,
+        table_type=table_type,
         blocks=blocks,
         row_field=row_field,
         replicates=request.replicates,

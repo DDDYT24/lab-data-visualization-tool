@@ -509,6 +509,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
   colors?: PlanColors; plan: RenderPlan; selected?: readonly string[]; text: PlanText; zoomed?: boolean;
 }) {
   const { panels } = plan;
+  const countChart = plan.source.kind === "contingency";
   const panel = panels[0]!;
   const grid = panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
@@ -524,12 +525,15 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
     textStyle: { color: colors.text },
     title: { text: panel.title, left: "center", textStyle: { color: colors.text, fontSize: 15 } },
     legend: {
-      show: captions.length > 0 || panels.some((item) => item.legend.length > 0), top: 28, right: 16, textStyle: { color: colors.text },
+      show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
+      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
+      textStyle: { color: colors.text },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],
     },
     grid,
     tooltip: {
+      ...(countChart ? { show: false } : {}),
       trigger: "item", confine: true,
       formatter: (params: { seriesIndex: number; dataIndex: number }) =>
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),

@@ -56,7 +56,11 @@ def render_chart(result: dict[str, Any]) -> dict[str, bytes]:
 
 
 def draw_plan(
-    plan: dict[str, Any], *, target_figure: Any = None, target_axis: Any = None
+    plan: dict[str, Any],
+    *,
+    target_figure: Any = None,
+    target_axis: Any = None,
+    formats: tuple[str, ...] = ("png", "svg", "pdf"),
 ) -> dict[str, bytes]:
     from matplotlib import font_manager, rc_context
     from matplotlib.figure import Figure
@@ -84,6 +88,14 @@ def draw_plan(
         )
         ax.set_xlim(*x_axis["domain"])
         if panel["legend"] or panel.get("legendCaption"):
+            legend_position: dict[str, Any] = {"loc": "best"}
+            if plan["source"]["kind"] == "contingency":
+                # Stacks and counts fill the plot, so the legend sits below the group labels.
+                legend_position = {
+                    "loc": "upper center",
+                    "bbox_to_anchor": (0.5, -0.15),
+                    "ncols": min(4, len(panel["legend"])),
+                }
             legend = ax.legend(
                 title=panel.get("legendCaption"),
                 title_fontsize=8,
@@ -98,7 +110,7 @@ def draw_plan(
                     for entry in panel["legend"]
                 ],
                 fontsize=8,
-                loc="best",
+                **legend_position,
             )
             # Above the top layer, as the notes are.
             legend.set_zorder(legend.get_zorder() + layer_lift(panel["marks"]))
@@ -163,7 +175,7 @@ def draw_plan(
                 )
         artifacts = {}
         with rc_context(VECTOR_TEXT):
-            for kind in ("png", "svg", "pdf"):
+            for kind in formats:
                 if kind == "svg":
                     # PNG retains its original direct Agg drawing; only vector containers
                     # reuse the approved final-layout 300 dpi data layer.
@@ -179,7 +191,7 @@ def draw_plan(
                 artifacts[kind] = (
                     output.getvalue().encode("utf-8") if kind == "svg" else output.getvalue()
                 )
-        if info is not None:
+        if info is not None and "svg" in artifacts:
             artifacts["svg"] = embed_svg_font(artifacts["svg"], figure, info[1], info[0])
         figure.clear()
         return artifacts

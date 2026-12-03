@@ -21,6 +21,7 @@ import { useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
 import { ResearchTableEntry, newTableDraft, tableHasValues, type TableDraft } from "./research-table-entry";
+import { ResearchCountChart } from "./research-count-chart";
 
 const SourceDataTools = dynamic(() => import("./source-data-tools").then((module) => module.SourceDataTools));
 
@@ -202,7 +203,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           unit: table.unit, xUnit: table.xUnit, rowHeader }, table.cells);
         setTableProblem(read.refusal);
         if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
-        if (!read.table) return;
+        if (!read.table || !("plan" in read.table)) return;
         const readPlan = read.table.plan as PreparationPlan;
         nextKey = cellsKey(table.tableType, read.cells);
         nextPlan = {
@@ -309,6 +310,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     edit({ ...plan, steps: [...plan.steps, step] });
   }
 
+  const countEntry = entry === "table" && table.tableType === "contingency";
   return (
     <Stack spacing={2} data-testid="research-workspace" sx={{ minWidth: 0, "& .MuiButton-root": { minHeight: 44 }, "@media (prefers-reduced-motion: reduce)": { "& *, & *::before, & *::after": { transition: "none !important", animation: "none !important" } } }}>
       <Typography component={overview ? "h2" : "h1"} variant="h5" sx={overview ? { position: "absolute", width: "1px", height: "1px", m: "-1px", p: 0, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" } : undefined}>{text("Research workspace", "研究工作台")}</Typography>
@@ -343,7 +345,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box hidden={overview && task === "figures"}>
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
         <Chip role="status" label={cancelled ? text("Preview cancelled — draft retained", "已取消预览：已保留草稿") : error ? text("Save or computation failed — draft retained", "保存或计算失败：已保留草稿") : busy ? operation === "saving" ? text("Saving locally…", "正在保存到本地…") : operation === "computing" ? text("Computing…", "正在计算…") : text("Loading…", "正在加载…") : preview ? text("Preview — not applied", "预览：尚未应用")
-          : dirty ? text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
+          : countEntry ? tt("countDraft") : dirty ? text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
         {view?.revisionId && <Chip label={text("Revision ", "版本 ") + view.revisionId.slice(0, 8)} />}
         <Button disabled={busy || !view?.canUndo || dirty} onClick={() => void run(async () =>
           await accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
@@ -383,7 +385,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               </ToggleButtonGroup>
               {entry === "table" ? <>
                 <ResearchTableEntry value={table} onChange={changeTable} disabled={busy} />
-                {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
+                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />
+                  : tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
               </> : <>
               <Typography variant="body2">{text(
                 "Choose 1–5 UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
@@ -425,14 +428,15 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 </AccordionDetails>
               </Accordion>
               </>}
-              <TextField select label={text("Analysis unit", "分析单位")} value={plan.analysisUnit}
+              {!countEntry && <TextField select label={text("Analysis unit", "分析单位")} value={plan.analysisUnit}
                 onChange={(event) => edit({ ...plan, analysisUnit: event.target.value as PreparationPlan["analysisUnit"] })}>
                 <MenuItem value="observation">{text("Observation — each reading", "观测值：每次读数")}</MenuItem>
                 <MenuItem value="sample">{text("Sample — mean of declared technical repeats", "样本：先汇总已声明的技术重复")}</MenuItem>
                 <MenuItem value="experimental_unit">{text("Independent experimental unit", "独立实验单位")}</MenuItem>
-              </TextField>
+              </TextField>}
             </Stack>
           </Paper>
+          {!countEntry && <>
           <Accordion expanded={expandedSections.preparation ?? false} onChange={(_, value) => setExpandedSections((old) => ({ ...old, preparation: value }))}>
             <AccordionSummary>{text("2. Preparation steps and explicit pairing", "2. 数据准备步骤与显式配对")}</AccordionSummary>
             <AccordionDetails>
@@ -487,6 +491,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {text("Apply preview and save revision", "应用预览并保存版本")}
             </Button>
           </Stack>
+          </>}
         </Stack>
       </Box>}
       </Box>

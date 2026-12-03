@@ -45,6 +45,13 @@ const plan: RenderPlan = {
 
 type Series = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const option = (extra: Partial<Parameters<typeof buildPlanOption>[0]> = {}) => buildPlanOption({ plan, text, ...extra });
+
+it("keeps count stacks intact and leaves their server-supplied labels as the values", () => {
+  const countChart = { ...plan, source: { ...plan.source, kind: "contingency" as const } };
+  const built = option({ plan: countChart });
+  expect(built.legend).toMatchObject({ bottom: 6, selectedMode: false });
+  expect(built.tooltip).toMatchObject({ show: false });
+});
 const series = (index: number) => option().series[index] as Series;
 
 const classicMarks: RenderPlanMark[] = [

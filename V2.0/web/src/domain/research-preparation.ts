@@ -66,7 +66,7 @@ export const researchPageSchema = z.object({
 });
 export type ResearchPage = z.infer<typeof researchPageSchema>;
 
-export const tableTypes = ["column", "grouped", "xy"] as const;
+export const tableTypes = ["column", "grouped", "xy", "contingency"] as const;
 export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units"] as const;
 export type TableType = (typeof tableTypes)[number];
 export type TableReplicates = (typeof tableReplicates)[number];
@@ -75,9 +75,10 @@ export type TableOptions = { tableType: TableType; replicates: TableReplicates; 
 export const PASTED_TABLE = "pasted-table.tsv";
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
-  table: z.object({
-    name: z.string(), text: z.string(), plan: preparationPlanSchema,
-  }).nullable(),
+  table: z.union([
+    z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema }),
+    z.object({ groups: z.array(z.string()), outcomes: z.array(z.string()), counts: z.array(z.array(z.number().int())) }),
+  ]).nullable(),
   refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable(),
 });
 export const savedTableSchema = z.object({
