@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+from fractions import Fraction
+from math import comb
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +14,7 @@ from fastapi.testclient import TestClient
 from test_research_api import project, settings, unlock
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
-from labviz_api.engine.stats.methods.contingency import FISHER_MAX_TOTAL
+from labviz_api.engine.stats.methods.contingency import FISHER_2X2_MAX_TOTAL, FISHER_MAX_TOTAL
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, plan_hash
@@ -28,9 +30,9 @@ CASES = json.loads(KEY.read_text(encoding="utf-8"))["cases"]
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["case"])
 def test_contingency_matches_r(case: dict[str, Any]) -> None:
     method = METHODS[case["method"]]
-    assert method.family == "contingency" and method.version == "1"
+    assert method.family == "contingency"
+    assert method.version == ("2" if case["method"] == "fisher_exact" else "1")
     counts = tuple(tuple(row) for row in case["counts"])
-    assert sum(map(sum, counts)) <= FISHER_MAX_TOTAL
     result = method.compute(Inputs([], counts=counts, yates=case.get("correct", True)))
     assert result["p"] == pytest.approx(case["p"], rel=1e-12, abs=1e-14)
     assert result["df"] == case["parameter"]
@@ -90,22 +92,74 @@ def test_invalid_grids_return_registered_refusals(rows: list[list[str]], code: s
     assert preview["refusal"]["code"] == code
 
 
-@pytest.mark.parametrize("width", [2, 3])
-def test_fisher_cap_and_chi_square_alternative(width: int) -> None:
-    first = (2,) + (0,) * (width - 2) + (1,)
-    second = (0,) + (1,) * (width - 2) + (FISHER_MAX_TOTAL - width - 1,)
-    counts = (first, second)
+def test_fisher_2x2_can_exceed_the_permutation_limit() -> None:
+    counts = ((2, 1), (0, 5))
+    assert sum(map(sum, counts)) > FISHER_MAX_TOTAL
+    result = METHODS["fisher_exact"].compute(Inputs([], counts=counts))
+    assert result["exact"] is True
+    assert result["p"] == pytest.approx(3 / 28)
+
+
+def test_fisher_2x2_preserves_the_extreme_tail_at_the_limit() -> None:
+    half = FISHER_2X2_MAX_TOTAL // 2
+    counts = ((half, 0), (0, half))
+    expected = float(Fraction(2, comb(2 * half, half)))
+    result = METHODS["fisher_exact"].compute(Inputs([], counts=counts))
+    assert result["exact"] is True
+    assert result["p"] == pytest.approx(expected, rel=1e-12, abs=0)
+
+
+def test_fisher_2x2_matches_an_integer_tail_at_the_limit() -> None:
+    total = FISHER_2X2_MAX_TOTAL
+    col = total // 3
+    counts = ((3, 1), (col - 3, total - col - 1))
+    weights = [comb(col, x) * comb(total - col, 4 - x) for x in range(5)]
+    expected = Fraction(sum(weight for weight in weights if weight <= weights[3]), sum(weights))
+    result = METHODS["fisher_exact"].compute(Inputs([], counts=counts))
+    assert result["exact"] is True
+    assert result["p"] == pytest.approx(float(expected), rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        ((1, 1), (1, FISHER_2X2_MAX_TOTAL - 2)),
+        ((5_000_000_000, 5_000_000_000), (5_000_000_000, 5_000_000_000)),
+    ],
+)
+def test_fisher_2x2_refuses_counts_above_the_safe_limit(
+    counts: tuple[tuple[int, int], tuple[int, int]],
+) -> None:
+    inputs = Inputs([], counts=counts)
+    with pytest.raises(PreparationError) as refusal:
+        METHODS["fisher_exact"].compute(inputs)
+    assert refusal.value.code == "contingency-fisher-too-large"
+    assert refusal.value.params == {"limit": FISHER_2X2_MAX_TOTAL}
+    assert "Use Pearson's chi-square test." in str(refusal.value)
+    assert 0 <= METHODS["chi_square"].compute(inputs)["p"] <= 1
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_fisher_cap_and_chi_square_alternative(transpose: bool) -> None:
+    first = (2, 0, 1)
+    counts: tuple[tuple[int, ...], ...] = (first, (0, 1, FISHER_MAX_TOTAL - 4))
+    over: tuple[tuple[int, ...], ...] = (first, (0, 1, FISHER_MAX_TOTAL - 3))
+    if transpose:
+        counts = tuple(zip(*counts, strict=True))
+        over = tuple(zip(*over, strict=True))
     assert sum(map(sum, counts)) == FISHER_MAX_TOTAL
     result = METHODS["fisher_exact"].compute(Inputs([], counts=counts))
     assert result["exact"] is True
     assert 0 < result["p"] <= 1
 
-    over = Inputs([], counts=(first, (*second[:-1], second[-1] + 1)))
+    assert sum(map(sum, over)) == FISHER_MAX_TOTAL + 1
+    over_inputs = Inputs([], counts=over)
     with pytest.raises(PreparationError) as refusal:
-        METHODS["fisher_exact"].compute(over)
+        METHODS["fisher_exact"].compute(over_inputs)
     assert refusal.value.code == "contingency-fisher-too-large"
     assert refusal.value.params == {"limit": FISHER_MAX_TOTAL}
-    assert 0 <= METHODS["chi_square"].compute(over)["p"] <= 1
+    assert "Use Pearson's chi-square test." in str(refusal.value)
+    assert 0 <= METHODS["chi_square"].compute(over_inputs)["p"] <= 1
 
 
 def test_contingency_cannot_run_on_a_measurement_chart() -> None:

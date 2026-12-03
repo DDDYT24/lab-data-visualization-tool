@@ -12,8 +12,15 @@ from ....refusals import PreparationError
 from ...text import Text
 from .base import Inputs, Method, Outcome
 
-# SciPy enumerates total! pairings. The highest-cardinality tables at total 8 exceeded 2 s.
+# 2026-12-03, Windows, SciPy 1.18.0: three runs of exhaustive permutations (batch=2048)
+# on n x n identity tables, which give the maximum of n! distinct fixed-margin tables.
+# Total 7 took 0.219–0.226 s; total 8 took 1.951–2.733 s. Keep the 2 s budget at 7.
 FISHER_MAX_TOTAL = 7
+# 2026-12-03, SciPy 1.18.0: exact integer hypergeometric tails agreed at total 1024,
+# including 2 / C(1024, 512). At total 1080 the analogous p rounded to twice the exact
+# fraction's float value. At 1024 even 1 / C(1024, 512) is a normal float, and SciPy's
+# int64 mode and odds-ratio products fit. A total of 20 billion reproduced mode overflow.
+FISHER_2X2_MAX_TOTAL = 1024
 # Pearson's computation uses doubles. Keep the counts and their margins exactly representable.
 MAX_COUNT_TOTAL = 2**53 - 1
 
@@ -73,17 +80,18 @@ def _test_counts(inputs: Inputs) -> tuple[tuple[int, ...], ...]:
 
 def fisher_exact(inputs: Inputs) -> Outcome:
     counts = _test_counts(inputs)
-    if sum(map(sum, counts)) > FISHER_MAX_TOTAL:
+    two_by_two = len(counts) == len(counts[0]) == 2
+    limit = FISHER_2X2_MAX_TOTAL if two_by_two else FISHER_MAX_TOTAL
+    if sum(map(sum, counts)) > limit:
+        shape = "2 × 2 tables" if two_by_two else "tables larger than 2 × 2"
         raise PreparationError(
             "contingency-fisher-too-large",
-            f"Fisher's exact test supports a total up to {FISHER_MAX_TOTAL}. "
+            f"For {shape}, Fisher's exact test supports a total count up to {limit}. "
             "Use Pearson's chi-square test.",
-            limit=FISHER_MAX_TOTAL,
+            limit=limit,
         )
-    # With an explicit permutation method, both 2 x 2 and larger tables use the same exact tail.
-    result = stats.fisher_exact(
-        counts, method=stats.PermutationMethod(n_resamples=float("inf"), batch=2048)
-    )
+    method = None if two_by_two else stats.PermutationMethod(n_resamples=float("inf"), batch=2048)
+    result = stats.fisher_exact(counts, method=method)
     return {
         "statistic": None,
         "df": None,
@@ -116,14 +124,17 @@ CONTINGENCY = (
         "fisher_exact",
         "contingency",
         Text("Fisher's exact test", "Fisher 精确检验"),
-        "1",
+        "2",
         fisher_exact,
         1,
         assumes=Text("Independent counts in each cell.", "单元格计数来自独立观测。"),
         reference="fisher.test(counts)",
         note=Text(
-            f"Exact permutation with a total count up to {FISHER_MAX_TOTAL}.",
-            f"总计数不超过 {FISHER_MAX_TOTAL} 时使用精确置换。",
+            "2 × 2 tables use the exact hypergeometric test up to a total count of "
+            f"{FISHER_2X2_MAX_TOTAL}. "
+            f"Larger tables use exact permutations up to a total count of {FISHER_MAX_TOTAL}.",
+            f"2 × 2 表在总计数不超过 {FISHER_2X2_MAX_TOTAL} 时使用超几何分布进行精确检验。"
+            f"更大的表在总计数不超过 {FISHER_MAX_TOTAL} 时使用精确置换。",
         ),
     ),
     Method(

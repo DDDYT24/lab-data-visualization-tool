@@ -472,8 +472,8 @@
       },
       "reference": "fisher.test(counts)",
       "note": {
-        "en": "Exact permutation with a total count up to 7.",
-        "zh": "总计数不超过 7 时使用精确置换。"
+        "en": "2 × 2 tables use the exact hypergeometric test up to a total count of 1024. Larger tables use exact permutations up to a total count of 7.",
+        "zh": "2 × 2 表在总计数不超过 1024 时使用超几何分布进行精确检验。更大的表在总计数不超过 7 时使用精确置换。"
       }
     },
     "chi_square": {

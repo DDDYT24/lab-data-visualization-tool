@@ -1,4 +1,4 @@
-# Exact and asymptotic tests of independence for small count tables.
+# Exact and asymptotic tests of independence for count tables.
 # Run from V2.0/api: Rscript scripts/answer_keys/contingency.R
 source(file.path("scripts", "answer_keys", "common.R"))
 
@@ -20,6 +20,10 @@ wide <- matrix(c(2, 0, 1, 0, 2, 1), nrow = 2, byrow = TRUE)
 square <- matrix(c(2, 0, 0, 0, 1, 1, 0, 1, 1), nrow = 3, byrow = TRUE)
 cases <- list(
   record("Fisher 2 x 2", "fisher_exact", two),
+  record("Fisher 2 x 2 total 40", "fisher_exact", matrix(c(12, 8, 5, 15), 2, byrow = TRUE)),
+  record("Fisher 2 x 2 total 200", "fisher_exact", matrix(c(64, 36, 44, 56), 2, byrow = TRUE)),
+  record("Fisher 2 x 2 total 1000 with a zero cell", "fisher_exact",
+         matrix(c(0, 8, 250, 742), 2, byrow = TRUE)),
   record("Fisher 2 x 3", "fisher_exact", wide),
   record("Fisher 3 x 3", "fisher_exact", square),
   record("Pearson 2 x 2 with Yates", "chi_square", two, correct = TRUE),

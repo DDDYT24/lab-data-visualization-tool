@@ -2,8 +2,8 @@
 
 Run from V2.0/api:  python -m scripts.measure_stats_budget
 Measurement methods compute on 10,000 values with the chart's assumption checks. Count tests use
-the corresponding total, capped at the supported limit for Fisher. The slowest of three runs is
-reported. Exits 1 when a method is over budget. Timing depends on the machine.
+the corresponding total for Pearson and the supported limits for Fisher. The slowest of three
+runs is reported. Exits 1 when a method is over budget. Timing varies by machine.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import numpy as np
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.assumptions import checks
 from labviz_api.engine.stats.methods.base import Comparisons
-from labviz_api.engine.stats.methods.contingency import FISHER_MAX_TOTAL
+from labviz_api.engine.stats.methods.contingency import FISHER_2X2_MAX_TOTAL, FISHER_MAX_TOTAL
 
 OBSERVATIONS = 10_000
 BUDGET_S = 1.0
@@ -30,6 +30,7 @@ def cases() -> list[tuple[str, Inputs]]:
         return [float(v) for v in np.round(rng.normal(centre, 2, n), 2)]
 
     half = OBSERVATIONS // 2
+    fisher_quarter = FISHER_2X2_MAX_TOTAL // 4
     two = Inputs(values(half), values(half, 10.5))
     paired = Inputs(values(half), values(half))
     one = Inputs(values(OBSERVATIONS), mu=10)
@@ -75,7 +76,17 @@ def cases() -> list[tuple[str, Inputs]]:
             (key, Inputs(values(OBSERVATIONS), values(OBSERVATIONS)))
             for key in ("pearson", "spearman")
         ),
-        ("fisher_exact", Inputs([], counts=((FISHER_MAX_TOTAL - 3, 1), (1, 1)))),
+        (
+            "fisher_exact",
+            Inputs(
+                [],
+                counts=((fisher_quarter, fisher_quarter), (fisher_quarter - 1, fisher_quarter + 1)),
+            ),
+        ),
+        (
+            "fisher_exact",
+            Inputs([], counts=tuple(tuple(map(int, row)) for row in np.eye(FISHER_MAX_TOTAL))),
+        ),
         ("chi_square", Inputs([], counts=((half - 1, 1), (2, half - 2)))),
     ]
     assert {key for key, _ in found} == set(METHODS), "every method is timed"
@@ -95,7 +106,12 @@ def main() -> int:
             slowest = max(slowest, time.perf_counter() - start)
         over += slowest > BUDGET_S
         flag = "over" if slowest > BUDGET_S else "ok"
-        print(f"{key:20} {inputs.comparisons:13} {slowest:6.3f} s  {flag}")
+        detail = (
+            f"{len(inputs.counts)} x {len(inputs.counts[0])}"
+            if inputs.counts
+            else inputs.comparisons
+        )
+        print(f"{key:20} {detail:13} {slowest:6.3f} s  {flag}")
     return 1 if over else 0
 
 
