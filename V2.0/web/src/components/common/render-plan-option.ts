@@ -511,6 +511,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
 }) {
   const { panels } = plan;
   const countChart = plan.source.kind === "contingency";
+  const survivalChart = plan.source.kind === "survival";
   const panel = panels[0]!;
   const grid = panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
@@ -528,7 +529,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
     legend: {
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
-      ...(plan.source.kind === "survival" ? { selectedMode: false as const } : {}),
+      ...(survivalChart ? { type: "scroll", top: 34, left: 12, right: 12, selectedMode: false as const } : {}),
       textStyle: { color: colors.text },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],
@@ -540,8 +541,11 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
       formatter: (params: { seriesIndex: number; dataIndex: number }) =>
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
-    xAxis: panels.map((item, index) =>
-      axisOption(item.axes.x, zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : undefined)),
+    xAxis: panels.map((item, index) => ({
+      ...axisOption(item.axes.x, zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : undefined),
+      // Group names already label the bars. Keep the space below them for the legend, as in exports.
+      ...(countChart ? { name: "" } : {}),
+    })),
     yAxis: panels.flatMap((item, index) => {
       const left = (grid[index] as { left: number | string }).left;
       const primary = axisOption(item.axes.y, zoomed, typeof left === "number" ? left - 20 : 44, index, colors);

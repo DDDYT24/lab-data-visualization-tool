@@ -88,7 +88,7 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
             {panel.axes.x.ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right">{tick.label}</TableCell>)}
           </TableRow></TableHead>
           <TableBody>{risk.rows.map((row) => <TableRow key={row.group}>
-            <TableCell component="th" scope="row">{row.group}</TableCell>
+            <TableCell component="th" scope="row" sx={{ color: row.color, whiteSpace: "nowrap" }}>{row.group}</TableCell>
             {row.counts.map((count, index) => <TableCell key={panel.axes.x.ticks[index]?.value} align="right">{count}</TableCell>)}
           </TableRow>)}</TableBody>
         </Table>

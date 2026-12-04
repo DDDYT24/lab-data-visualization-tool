@@ -126,6 +126,14 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
+          sx={(theme) => ({
+            [theme.breakpoints.down("sm")]: {
+              flexWrap: "wrap", gap: 0.5,
+              "& .MuiToggleButtonGroup-grouped": {
+                m: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
+              },
+            },
+          })}
           onChange={(_, next: TableType | null) => {
             if (!next) return;
             const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
