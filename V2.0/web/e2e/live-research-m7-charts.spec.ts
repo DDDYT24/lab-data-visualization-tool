@@ -12,12 +12,14 @@ const shotRoot = process.env.LABVIZ_E2E_SCREENSHOT_DIR ??
 
 async function evidenceDirectory(name: string) {
   if (!shotRoot) return undefined;
-  const temporary = await realpath(tmpdir());
+  // On Windows tmpdir() can be an 8.3 short path while realpath() returns the long one; accept either.
+  const temporary = [resolve(tmpdir()), await realpath(tmpdir())];
   const target = resolve(shotRoot);
-  const insideTemp = (path: string) => {
-    const child = relative(temporary, path);
-    return child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child);
-  };
+  const insideTemp = (path: string) =>
+    temporary.some((root) => {
+      const child = relative(root, path);
+      return child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child);
+    });
   if (!insideTemp(target)) throw new Error("M7 browser evidence must be saved under the OS temporary directory.");
   await mkdir(target, { recursive: true });
   const actual = await realpath(target);
