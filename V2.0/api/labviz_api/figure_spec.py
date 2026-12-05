@@ -16,6 +16,7 @@ from .render_contract import GEOMETRY
 from .research_contract import Identifier, ResearchModel
 
 MAX_PANELS = 6
+JOURNAL_WIDTH_MM = {"journal_89": 89, "journal_183": 183}
 #: What every figure text used before there was a font choice.
 DEFAULT_FONT: Final = "DejaVu Sans"
 MAX_LAYERS = GEOMETRY["layers"]["max"]
@@ -53,7 +54,9 @@ class FigureBoardSpec(ResearchModel):
 
 
 class Canvas(ResearchModel):
-    size_preset: Literal["single_column", "double_column", "custom"] = "double_column"
+    size_preset: Literal[
+        "single_column", "double_column", "custom", "journal_89", "journal_183"
+    ] = "double_column"
     width: Annotated[float, Field(gt=0, le=2000)] | None = None
     height: Annotated[float, Field(gt=0, le=2000)] | None = None
     unit: Literal["mm", "in"] = "mm"
@@ -63,7 +66,9 @@ class Canvas(ResearchModel):
     grayscale: bool = False
 
     @model_validator(mode="after")
-    def custom_size_is_complete(self) -> Canvas:
+    def valid_size(self) -> Canvas:
+        if self.size_preset in JOURNAL_WIDTH_MM:
+            return self
         sized = self.width is not None and self.height is not None
         if (self.size_preset == "custom") != sized or (self.width is None) != (self.height is None):
             raise ValueError("Give width and height for a custom canvas, and only then.")
@@ -79,7 +84,13 @@ class Layout(ResearchModel):
         default=None, max_length=MAX_PANELS
     )
     gutter: float = Field(default=0.08, ge=0, le=0.5)
-    label_style: Literal["upper", "lower", "none"] = "upper"
+    label_style: Literal["upper", "lower", "none", "journal"] = "upper"
+    # Keep the default implicit for both serialized figures and schema-driven readers.
+    label_title: bool = Field(
+        default_factory=lambda: True,
+        exclude_if=bool,
+        description="Show the title with a journal panel label. Defaults to true.",
+    )
 
 
 class Palette(ResearchModel):
@@ -225,6 +236,13 @@ class FigurePanel(ResearchModel):
     layers: list[Layer] = Field(min_length=1, max_length=MAX_LAYERS)
 
 
+def check_panel_count(count: int) -> None:
+    if count > MAX_PANELS:
+        raise PreparationError(
+            "figure-panel-limit", f"A figure supports up to {MAX_PANELS} panels."
+        )
+
+
 class FigureSpec(ResearchModel):
     schema_version: Literal[2] = 2
     title: Text = ""
@@ -242,6 +260,13 @@ class FigureSpec(ResearchModel):
     layout: Layout = Field(default_factory=Layout)
     palette: Palette = Field(default_factory=Palette)
     panels: list[FigurePanel] = Field(min_length=1, max_length=MAX_PANELS)
+
+    @model_validator(mode="before")
+    @classmethod
+    def panels_within_limit(cls, body: Any) -> Any:
+        if isinstance(body, dict) and isinstance(panels := body.get("panels"), list):
+            check_panel_count(len(panels))
+        return body
 
     @model_validator(mode="after")
     def panels_fit_the_layout(self) -> FigureSpec:
@@ -411,5 +436,7 @@ def styled_label(figure: FigureSpec, index: int) -> str | None:
 
 
 def panel_heading(figure: FigureSpec, index: int, title: str) -> str:
+    if figure.layout.label_style == "journal":
+        return title if figure.layout.label_title else ""
     label = styled_label(figure, index)
     return title if label is None else f"{label} · {title}"

@@ -22,14 +22,17 @@ from .engine.layers import LAYERS
 from .engine.stats import summary_label
 from .figure_spec import (
     DEFAULT_FONT,
+    JOURNAL_WIDTH_MM,
     BoundBracket,
     FigureBoardSpec,
     FigurePanel,
     FigureSpec,
     as_figure,
+    check_panel_count,
     layer_ids,
     panel_cells,
     panel_heading,
+    styled_label,
 )
 from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
@@ -70,7 +73,21 @@ CELL_INCHES = (7.0, 5.5)
 PLAIN_GUTTER = 0.08
 GAPS = (0.45, 0.9)
 BOTTOM = {1: 0.26, 2: 0.13}
-PALETTES = ("blue_teal", "grayscale")
+PANEL_LABEL_PAD_POINTS = 4.0
+PALETTES = {
+    "blue_teal": COLORS,
+    "grayscale": [color.lower() for color in GRAYSCALE_PALETTE],
+    "okabe_ito": [
+        "#000000",
+        "#e69f00",
+        "#56b4e9",
+        "#009e73",
+        "#f0e442",
+        "#0072b2",
+        "#d55e00",
+        "#cc79a7",
+    ],
+}
 # Matplotlib families per FigureSpec font. The generic name ends each list: Matplotlib falls back
 # to it where the font is not installed, and SVG viewers do the same. "sans-serif" alone is what
 # every text had before the choice existed (it resolves to DejaVu Sans).
@@ -122,16 +139,31 @@ MAX_FIGURE_PIXELS = 200_000_000
 
 
 def figure_inches(spec: FigureSpec) -> tuple[float, float]:
-    """The drawn figure's size: the custom canvas, or one fixed cell per layout cell."""
+    """Resolve explicit dimensions, journal widths and the original cell-based sizes."""
     canvas = spec.canvas
+    per_inch = MILLIMETRES_PER_INCH if canvas.unit == "mm" else 1.0
     if canvas.width is not None and canvas.height is not None:
-        per_inch = MILLIMETRES_PER_INCH if canvas.unit == "mm" else 1.0
         return (canvas.width / per_inch, canvas.height / per_inch)
-    return (CELL_INCHES[0] * spec.layout.cols, CELL_INCHES[1] * spec.layout.rows)
+    cell_width = CELL_INCHES[0] * spec.layout.cols
+    cell_height = CELL_INCHES[1] * spec.layout.rows
+    if canvas.size_preset in JOURNAL_WIDTH_MM:
+        width = (
+            canvas.width / per_inch
+            if canvas.width is not None
+            else JOURNAL_WIDTH_MM[canvas.size_preset] / MILLIMETRES_PER_INCH
+        )
+        height = (
+            canvas.height / per_inch
+            if canvas.height is not None
+            else (width * cell_height / cell_width)
+        )
+        return width, height
+    return cell_width, cell_height
 
 
 def check_figure(spec: FigureSpec) -> None:
     """Refusals the figure alone decides, run before a revision is stored or drawn."""
+    check_panel_count(len(spec.panels))
     width, height = (side * spec.canvas.dpi for side in figure_inches(spec))
     if max(width, height) > MAX_FIGURE_SIDE_PIXELS or width * height > MAX_FIGURE_PIXELS:
         raise PreparationError(
@@ -139,6 +171,11 @@ def check_figure(spec: FigureSpec) -> None:
         )
     if spec.palette.categorical not in PALETTES:
         raise PreparationError("figure-palette-unknown", "Choose a known figure palette.")
+    if (spec.palette.sequential, spec.palette.diverging) != ("viridis", "blue_red"):
+        raise PreparationError(
+            "figure-palette-gradients",
+            "Use viridis for the sequential palette and blue_red for the diverging palette.",
+        )
     for dimension in ("x", "y"):
         if spec.axis_mode in {"shared_" + dimension, "shared_xy"} and any(
             controlled(panel, dimension) for panel in spec.panels
@@ -253,16 +290,35 @@ def render_board(
             for row, column, tall, wide in panel_cells(spec)
         ]
         use_grayscale = canvas.grayscale or spec.palette.categorical == "grayscale"
-        palette = [c.lower() for c in GRAYSCALE_PALETTE] if use_grayscale else COLORS
-        labels = sorted(
-            {g["label"] for s in sources if "scientific" in s for g in s["scientific"]["groups"]},
-            key=lambda x: (x is not None, x or ""),
-        )
+        palette = PALETTES["grayscale" if use_grayscale else spec.palette.categorical]
+        use_okabe_ito = not use_grayscale and spec.palette.categorical == "okabe_ito"
+        if use_okabe_ito:
+            labels = list(
+                dict.fromkeys(
+                    label
+                    for stack in layered
+                    for source in stack
+                    if (science := source.get("scientific")) is not None
+                    for label in science.get(
+                        "factorLevels", [g["label"] for g in science["groups"]]
+                    )
+                )
+            )
+        else:
+            labels = sorted(
+                {
+                    g["label"]
+                    for s in sources
+                    if "scientific" in s
+                    for g in s["scientific"]["groups"]
+                },
+                key=lambda x: (x is not None, x or ""),
+            )
         colors = {label: palette[i % len(palette)] for i, label in enumerate(labels)}
         # Use one colour per factor level across the board, starting with the first layer's styles.
         factor_colors: dict[str, str] = {}
         used_factor_colors: set[str] = set()
-        if not use_grayscale:
+        if not use_grayscale and not use_okabe_ito:
             for stack in layered:
                 for source in stack:
                     science = source.get("scientific", {})
@@ -281,6 +337,7 @@ def render_board(
         x_positions: list[dict[str, float]] = [{} for _ in range(count)]
         stacks = layer_ids(spec)
         shared_brackets: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+        journal_labels: set[Text] = set()
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             placed = spec.panels[i]
             has_bound = any(isinstance(note, BoundBracket) for note in placed.annotations)
@@ -293,20 +350,34 @@ def render_board(
                 else None
             )
             if "scientific" in panel:
-                planned = merge_layers(
-                    [
+                layer_plans = []
+                for layer in layered[i]:
+                    science = layer["scientific"]
+                    group_colors = factor_colors if "factorLevels" in science else colors
+                    if use_okabe_ito:
+                        # Recolour frozen chart styles for this figure while retaining markers.
+                        chart = science["spec"]
+                        science = {
+                            **science,
+                            "spec": {
+                                **chart,
+                                "categoryStyles": [
+                                    {**style, "color": colors[style["group"]]}
+                                    for style in chart["categoryStyles"]
+                                ],
+                            },
+                        }
+                        group_colors = colors
+                    layer_plans.append(
                         build_research_plan(
-                            layer["scientific"],
-                            group_colors=(
-                                factor_colors if "factorLevels" in layer["scientific"] else colors
-                            ),
+                            science,
+                            group_colors=group_colors,
                             use_grayscale=use_grayscale,
                             point_rendering=spec.point_rendering,
                             category_counts=spec.category_counts,
                         )
-                        for layer in layered[i]
-                    ]
-                )
+                    )
+                planned = merge_layers(layer_plans)
                 drawn = adjusted(planned, placed, charts)
                 assert drawn is not None
                 plans[i] = drawn
@@ -322,6 +393,11 @@ def render_board(
                     series.color = palette[j % len(palette)]
                 frame = pd.DataFrame(**panel["frame"])
                 series_colors = None if use_grayscale else panel.get("seriesColors")
+                if use_okabe_ito:
+                    series_colors = {
+                        series["label"]: palette[j % len(palette)]
+                        for j, series in enumerate(panel["analysis"]["series"])
+                    }
                 planned_rows = frame_rows(panel, chart, frame)
                 # The board stores the reduced plan; its exports draw every row.
                 stored = build_classic_plan(
@@ -369,6 +445,23 @@ def render_board(
             title = spec.panels[i].title or panel["title"] or panel["kind"]
             heading = panel_heading(spec, i, title)
             ax.set_title(heading, fontsize=spec.font_size + 1)
+            if spec.layout.label_style == "journal":
+                label = styled_label(spec, i)
+                assert label is not None
+                journal_labels.add(
+                    ax.annotate(
+                        label,
+                        (0, 1),
+                        xycoords="axes fraction",
+                        xytext=(0, PANEL_LABEL_PAD_POINTS),
+                        textcoords="offset points",
+                        annotation_clip=False,
+                        ha="left",
+                        va="bottom",
+                        fontsize=spec.font_size + 1,
+                        fontweight="bold",
+                    )
+                )
             ax.tick_params(labelsize=spec.font_size)
             ax.xaxis.label.set_fontsize(spec.font_size)
             ax.yaxis.label.set_fontsize(spec.font_size)
@@ -475,11 +568,18 @@ def render_board(
             panel = plan["panels"][0]
             draw_notes(axes[index], panel["notes"], layer_lift(panel["marks"]))
         figure.suptitle(spec.title, fontsize=spec.font_size + 3)
+        top, bottom = 0.88, BOTTOM.get(rows, 0.09)
+        if journal_labels:
+            # A short row of journal panels needs room above the axes for the fixed-size text.
+            label_space = (spec.font_size + 1 + PANEL_LABEL_PAD_POINTS) / (
+                figure.get_figheight() * 72
+            )
+            top = min(top, max(bottom + 0.10, 1 - label_space))
         figure.subplots_adjust(
             left=0.10,
             right=0.94,
-            top=0.88,
-            bottom=BOTTOM.get(rows, 0.09),
+            top=top,
+            bottom=bottom,
             wspace=GAPS[0] * (spec.layout.gutter / PLAIN_GUTTER),
             hspace=GAPS[1] * (spec.layout.gutter / PLAIN_GUTTER),
         )
@@ -490,7 +590,7 @@ def render_board(
         *chosen, generic = FONT_FAMILIES[spec.font_family]
         for text in texts:
             text.set_parse_math(False)
-            if info and spec.font_family == DEFAULT_FONT:
+            if info and spec.font_family == DEFAULT_FONT and text not in journal_labels:
                 # The bundled CJK file draws every text, as before the choice existed; the family
                 # name lets SVG text find the glyphs embed_svg_font adds.
                 text.set_fontproperties(

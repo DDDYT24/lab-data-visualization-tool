@@ -1,4 +1,12 @@
 {
+  "figureAppearance": {
+    "canvasPreset": "画布宽度预设",
+    "journalWidth": "期刊 · {width} mm",
+    "width": "宽度（{unit}）",
+    "height": "高度（{unit}）",
+    "journalLabels": "期刊标号",
+    "showPanelTitles": "显示面板标题"
+  },
   "app": {
     "cloudPreview": "本地预览",
     "home": "首页",
@@ -801,7 +809,9 @@
     "figure-mark": "该标记不属于已保存的组合图。",
     "figure-not-found": "这个项目中没有这张图。",
     "figure-not-ready": "该组合图的文件尚未生成完成。",
+    "figure-palette-gradients": "顺序配色请使用 viridis，发散配色请使用 blue_red。",
     "figure-palette-unknown": "请选择列表中的配色。",
+    "figure-panel-limit": "一张图最多支持 6 个面板。",
     "figure-panel": "所选面板没有数据系列。",
     "figure-panel-unplanned": "该面板不支持坐标轴设置或标注。",
     "figure-plan-missing": "该面板没有绘图数据。",
