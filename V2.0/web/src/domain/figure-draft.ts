@@ -1,5 +1,5 @@
 import type { RenderPlan } from "./render-plan";
-import { completeFigure, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec } from "./figure-spec";
+import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec } from "./figure-spec";
 import type { FigureBoardSpec } from "./research-figure-board";
 import geometry from "../../../contracts/chart-render-v2.json";
 
@@ -17,16 +17,17 @@ export type AxisDraft = FigurePanel["axes"]["x"];
 export type PanelDraft = { chartId: string; title: string; axes: { x: AxisDraft; y: AxisDraft }; notes: FigureAnnotation[]; layers: string[] };
 /** What the figure editor holds: always six panel slots, of which the first `count` are used. */
 export type FigureDraft = {
-  title: string; axisMode: FigureBoardSpec["axisMode"]; palette: "blue_teal" | "grayscale"; fontSize: number;
-  grid: boolean; pointRendering: "auto" | "vector" | "raster"; labelStyle: FigureSpec["layout"]["labelStyle"];
+  title: string; axisMode: FigureBoardSpec["axisMode"]; palette: "blue_teal" | "grayscale" | "okabe_ito"; fontSize: number;
+  grid: boolean; pointRendering: "auto" | "vector" | "raster"; labelStyle: FigureSpec["layout"]["labelStyle"]; labelTitle: boolean;
+  canvas: FigureSpec["canvas"];
   fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
   count: number; layout: FigureLayout; panels: PanelDraft[];
   /** Settings the editor does not show (an API client may set them); a re-save keeps them. */
-  kept: { canvas?: FigureSpec["canvas"]; gutter?: number; sequential?: string; diverging?: string };
+  kept: { schemaVersion?: 2; gutter?: number; sequential?: string; diverging?: string };
 };
 const DRAFT_KEYS = [
   "title", "axisMode", "palette", "fontSize", "grid", "pointRendering", "labelStyle", "fontFamily", "categoryCounts",
-  "provenanceOnFigure", "count", "layout", "panels", "kept",
+  "provenanceOnFigure", "labelTitle", "canvas", "count", "layout", "panels", "kept",
 ] as const;
 
 const grid = (rows: number, cols: number): FigureLayout => ({ kind: "grid", rows, cols, mosaic: null });
@@ -60,13 +61,14 @@ const pad = (panels: PanelDraft[]) => [...panels, ...Array.from({ length: MAX_PA
 export function emptyDraft(): FigureDraft {
   return {
     title: "", axisMode: "independent", palette: "blue_teal", fontSize: 10, grid: true, pointRendering: "auto",
-    labelStyle: "upper", fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
+    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
     count: 1, layout: ARRANGEMENTS[1]![0]!, panels: pad([]), kept: {},
   };
 }
 
 /** A new count keeps the arrangement when it still fits, otherwise takes the count's default. */
 export function withCount(draft: FigureDraft, count: number): FigureDraft {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_PANELS) return draft;
   const fits = ARRANGEMENTS[count]!.some((layout) => sameLayout(layout, draft.layout));
   return { ...draft, count, layout: fits ? draft.layout : ARRANGEMENTS[count]![0]! };
 }
@@ -81,14 +83,16 @@ export function chartIdsOf(spec: FigureBoardSpec | FigureSpec): string[] {
 
 export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
   const figure = figureOf(spec);
-  const palette = figure.palette.categorical === "grayscale" ? "grayscale" : "blue_teal";
+  const categorical = figure.palette.categorical;
+  const palette = categorical === "grayscale" || categorical === "okabe_ito" ? categorical : "blue_teal";
   // The editor names panels A–F by position; a figure saved with other letters is renamed,
   // its mosaic with it, so it can be saved again.
   const rename = new Map(figure.panels.map((panel, index) => [panel.label, PANEL_LABELS[index]!]));
   const mosaic = figure.layout.mosaic?.map((row) => [...row].map((cell) => rename.get(cell) ?? cell).join("")) ?? null;
   return {
     title: figure.title, axisMode: figure.axisMode, palette, fontSize: figure.fontSize, grid: figure.gridVisible,
-    pointRendering: figure.pointRendering, labelStyle: figure.layout.labelStyle, fontFamily: figure.fontFamily,
+    pointRendering: figure.pointRendering, labelStyle: figure.layout.labelStyle, labelTitle: figure.layout.labelTitle ?? true,
+    canvas: { ...figure.canvas }, fontFamily: figure.fontFamily,
     categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, count: figure.panels.length,
     layout: { kind: figure.layout.kind, rows: figure.layout.rows, cols: figure.layout.cols, mosaic },
     panels: pad(figure.panels.map((panel) => {
@@ -101,18 +105,18 @@ export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
         layers: drawn.length > 1 ? drawn : [],
       };
     })),
-    kept: { canvas: figure.canvas, gutter: figure.layout.gutter, sequential: figure.palette.sequential, diverging: figure.palette.diverging },
+    kept: { schemaVersion: spec.schemaVersion === 2 ? 2 : undefined, gutter: figure.layout.gutter, sequential: figure.palette.sequential, diverging: figure.palette.diverging },
   };
 }
 
-/** The figure to save: v1 when v1 says the same thing, so templates and older readers keep working. */
+/** Keep a saved v2 figure in v2. New drafts use v1 when it can express them. */
 export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec {
   const figure = completeFigure({
     schemaVersion: 2, title: draft.title, fontSize: draft.fontSize, gridVisible: draft.grid,
     axisMode: draft.axisMode, pointRendering: draft.pointRendering, fontFamily: draft.fontFamily,
     categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure,
-    canvas: draft.kept.canvas,
-    layout: { ...draft.layout, labelStyle: draft.labelStyle, ...(draft.kept.gutter === undefined ? {} : { gutter: draft.kept.gutter }) },
+    canvas: draft.canvas,
+    layout: { ...draft.layout, labelStyle: draft.labelStyle, labelTitle: draft.labelTitle, ...(draft.kept.gutter === undefined ? {} : { gutter: draft.kept.gutter }) },
     palette: {
       categorical: draft.palette,
       ...(draft.kept.sequential ? { sequential: draft.kept.sequential } : {}),
@@ -129,7 +133,7 @@ export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec 
       annotations: panel.notes, layers: savedLayers(panel),
     })),
   });
-  return projectBoard(figure) ?? figure;
+  return draft.kept.schemaVersion === 2 ? figure : projectBoard(figure) ?? figure;
 }
 
 /** The panel's own chart first, as it names the panel; each zIndex is its place in the drawing order. */
@@ -174,14 +178,19 @@ export function withChart(panel: PanelDraft, chartId: string, keeps: (layer: str
 
 /** Drafts stored by the desktop session before six panels existed held slots and titles. */
 export function storedDraft(value: unknown): FigureDraft {
-  const stored = value as Partial<FigureDraft> & { slots?: string[]; panelTitles?: string[] };
+  const stored = value as Partial<FigureDraft> & {
+    slots?: string[]; panelTitles?: string[];
+    kept?: FigureDraft["kept"] & { canvas?: FigureSpec["canvas"] };
+  };
   // Only the draft's own fields: an old session object also held its undo stacks and view state.
   const known = Object.fromEntries(DRAFT_KEYS.flatMap((key) => (stored[key] === undefined ? [] : [[key, stored[key]]]))) as Partial<FigureDraft>;
+  const { canvas: legacyCanvas, ...kept } = stored.kept ?? {};
+  const restored = { ...emptyDraft(), ...known, kept, canvas: { ...DEFAULT_CANVAS, ...(stored.canvas ?? legacyCanvas) } };
+  const count = Math.max(1, Math.min(MAX_PANELS, stored.count ?? 1));
   // Panels stored before layers existed have no `layers`.
-  if (stored.panels) return { ...emptyDraft(), ...known, panels: pad(stored.panels.slice(0, MAX_PANELS).map((panel) => ({ ...emptyPanel(), ...panel }))) };
-  const panels = (stored.slots ?? []).map((chartId, index) => ({ ...emptyPanel(), chartId, title: stored.panelTitles?.[index] ?? "" }));
-  const count = stored.count ?? 1;
-  return { ...emptyDraft(), ...known, count, layout: ARRANGEMENTS[count]?.[0] ?? ARRANGEMENTS[1]![0]!, labelStyle: "upper", panels: pad(panels) };
+  if (stored.panels) return { ...restored, count, panels: pad(stored.panels.slice(0, MAX_PANELS).map((panel) => ({ ...emptyPanel(), ...panel }))) };
+  const panels = (stored.slots ?? []).slice(0, MAX_PANELS).map((chartId, index) => ({ ...emptyPanel(), chartId, title: stored.panelTitles?.[index] ?? "" }));
+  return { ...restored, count, layout: ARRANGEMENTS[count]?.[0] ?? ARRANGEMENTS[1]![0]!, labelStyle: "upper", panels: pad(panels) };
 }
 
 export function movePanel(draft: FigureDraft, index: number, delta: number): FigureDraft {

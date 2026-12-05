@@ -214,13 +214,29 @@ def test_the_deferred_path_builds_a_six_panel_figure(saved: Any) -> None:
     assert client.get(f"{base}/{body['id']}/plans/F").status_code == 200
 
 
+@pytest.mark.parametrize("defer", [False, True])
+def test_a_seventh_panel_is_refused_before_the_figure_is_saved(saved: Any, defer: bool) -> None:
+    client, base, ids = saved
+    spec = figure(ids, "ABCDEFG", layout={"rows": 2, "cols": 4})
+    response = client.post(base, params={"deferArtifacts": defer}, json=spec)
+    assert response.status_code == 422, response.text
+    assert response.json() == {
+        "code": "figure-panel-limit",
+        "message": "A figure supports up to 6 panels.",
+        "params": {},
+    }
+    assert client.get(base).json()["boards"] == []
+
+
 @pytest.mark.parametrize("body", [[], "x", 3, {"schemaVersion": "2"}, {"schemaVersion": 3}])
 def test_a_body_that_is_no_figure_is_a_422(saved: Any, body: Any) -> None:
     client, base, _ = saved
     assert client.post(base, json=body).status_code == 422
 
 
-@pytest.mark.parametrize(("style", "first"), [("lower", "a: "), ("none", "Panel 1: ")])
+@pytest.mark.parametrize(
+    ("style", "first"), [("lower", "a: "), ("none", "Panel 1: "), ("journal", "A: ")]
+)
 def test_output_notes_name_panels_as_the_figure_draws_them(
     saved: Any, style: str, first: str
 ) -> None:

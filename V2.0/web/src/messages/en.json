@@ -1,4 +1,12 @@
 {
+  "figureAppearance": {
+    "canvasPreset": "Canvas width preset",
+    "journalWidth": "Journal · {width} mm",
+    "width": "Width ({unit})",
+    "height": "Height ({unit})",
+    "journalLabels": "Journal",
+    "showPanelTitles": "Show panel titles"
+  },
   "app": {
     "cloudPreview": "Local preview",
     "home": "Home",
@@ -801,7 +809,9 @@
     "figure-mark": "This mark is not part of the saved figure.",
     "figure-not-found": "This figure is not available in this project.",
     "figure-not-ready": "The files of this figure are not ready yet.",
+    "figure-palette-gradients": "Use viridis for the sequential palette and blue_red for the diverging palette.",
     "figure-palette-unknown": "Choose a listed figure palette.",
+    "figure-panel-limit": "A figure supports up to 6 panels.",
     "figure-panel": "The selected panel has no series.",
     "figure-panel-unplanned": "This panel takes no axis settings or annotations.",
     "figure-plan-missing": "This panel has no drawing data.",

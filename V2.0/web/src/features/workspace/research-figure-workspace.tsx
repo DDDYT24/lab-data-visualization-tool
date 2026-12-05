@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Drawer, FormControlLabel, MenuItem, useMediaQuery, Paper, Stack, Switch, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
@@ -16,7 +16,7 @@ import {
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
 import { layerKinds, layers } from "@/domain/capabilities";
-import { FIGURE_FONTS, type FigureFont } from "@/domain/figure-spec";
+import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { FigureBoard, FigureBoardHistory, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -29,6 +29,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   active?: boolean; projectId: string; currentRevision: string | null; refreshKey: number; onSaved?: () => void; onStateChange?: (state: FigureWorkspaceState) => void; onSelectAnalysis?: () => void;
 }) {
   const wide = useMediaQuery("(min-width:1400px)");
+  const figureText = useTranslations("figureAppearance");
   const overview = useInterfaceMode().mode === "overview";
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
@@ -59,7 +60,12 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const refusalText = useRefusalText();
   // Source chart plans by chart id: their axes frame the panel editor's limits and categories.
   const [sourcePlans, setSourcePlans] = useState<Record<string, RenderPlan | null>>({});
-  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
+  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
+  const editableCanvas = isJournalPreset(canvas.sizePreset) || canvas.sizePreset === "custom";
+  const invalidDimension = (value: number | null) => value === null
+    ? canvas.sizePreset === "custom"
+    : !Number.isFinite(value) || value <= 0 || value > 2000;
+  const invalidCanvas = editableCanvas && [canvas.width, canvas.height].some(invalidDimension);
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
     undoDrafts, redoDrafts, dirty, editOpen,
@@ -334,16 +340,37 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       <Accordion>
         <AccordionSummary>{t("Figure appearance and shared axes", "组合图外观与共享坐标")}</AccordionSummary>
         <AccordionDetails><Stack spacing={2}>
+      <TextField select label={figureText("canvasPreset")} value={canvas.sizePreset} disabled={blocked}
+        onChange={(e) => update({ ...draft, canvas: { ...canvas, sizePreset: e.target.value as FigureDraft["canvas"]["sizePreset"], width: null, height: null } })}>
+        <MenuItem value="single_column">{t("Single column", "单栏")}</MenuItem>
+        <MenuItem value="double_column">{t("Double column", "双栏")}</MenuItem>
+        <MenuItem value="journal_89">{figureText("journalWidth", { width: 89 })}</MenuItem>
+        <MenuItem value="journal_183">{figureText("journalWidth", { width: 183 })}</MenuItem>
+        <MenuItem value="custom">{t("Custom", "自定义")}</MenuItem>
+      </TextField>
+      {editableCanvas && <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+        {(["width", "height"] as const).map((dimension) => <TextField key={dimension} fullWidth type="number"
+          label={figureText(dimension, { unit: canvas.unit })} value={canvas[dimension] ?? ""}
+          disabled={blocked} required={canvas.sizePreset === "custom"} error={invalidDimension(canvas[dimension])}
+          slotProps={{ htmlInput: { min: 0, max: 2000, step: "any" } }}
+          onChange={(e) => update({ ...draft, canvas: {
+            ...canvas, [dimension]: e.target.value === "" ? null : Number(e.target.value),
+          } })} />)}
+      </Stack>}
       <TextField select label={t("Axis sharing", "坐标轴共享")} value={axisMode} disabled={blocked}
         onChange={(e) => update({ ...draft, axisMode: e.target.value as FigureDraft["axisMode"] })}>
         {[["independent", t("Independent", "独立")], ["shared_x", t("Shared X", "共享 X")], ["shared_y", t("Shared Y", "共享 Y")], ["shared_xy", t("Shared X and Y", "共享 X 和 Y")]].map(([v, label]) => <MenuItem key={v} value={v}>{label}</MenuItem>)}
       </TextField>
       <TextField select label={t("Figure palette", "组合图配色")} value={palette} disabled={blocked} onChange={(e) => update({ ...draft, palette: e.target.value as FigureDraft["palette"] })}>
         <MenuItem value="blue_teal">{t("Blue / teal", "蓝／青")}</MenuItem><MenuItem value="grayscale">{t("Grayscale", "灰度")}</MenuItem>
+        <MenuItem value="okabe_ito">Okabe–Ito</MenuItem>
       </TextField>
       <TextField select label={t("Panel labels", "面板标号")} value={labelStyle} disabled={blocked} onChange={(e) => update({ ...draft, labelStyle: e.target.value as FigureDraft["labelStyle"] })}>
         <MenuItem value="upper">A, B, C</MenuItem><MenuItem value="lower">a, b, c</MenuItem><MenuItem value="none">{t("None", "无")}</MenuItem>
+        <MenuItem value="journal">{figureText("journalLabels")}</MenuItem>
       </TextField>
+      {labelStyle === "journal" && <FormControlLabel label={figureText("showPanelTitles")} disabled={blocked}
+        control={<Switch checked={labelTitle} onChange={(e) => update({ ...draft, labelTitle: e.target.checked })} />} />}
       <TextField select label={t("Point layer export", "点层导出")} value={pointRendering}
         disabled={blocked} onChange={(e) => update({ ...draft, pointRendering: e.target.value as FigureDraft["pointRendering"] })}
         helperText={t("Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.", "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。")}>
@@ -423,7 +450,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       {complete && !sameRevision && <Alert severity="info">{t(
         "Some panels use historical data revisions. Saving preserves those exact chart bindings.",
         "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
-      <Button variant="contained" disabled={blocked || !complete || problems.length > 0 || (!dirty && !!saved && (saved.composed || ["queued", "running", "failed"].includes(saved.artifactState ?? "")))}
+      <Button variant="contained" disabled={blocked || !complete || invalidCanvas || problems.length > 0 || (!dirty && !!saved && (saved.composed || ["queued", "running", "failed"].includes(saved.artifactState ?? "")))}
         onClick={() => void run(async () => {
           const board = await researchFigureApi.save(projectId, specFromDraft(draft));
           accept(board);

@@ -181,7 +181,9 @@
           "enum": [
             "single_column",
             "double_column",
-            "custom"
+            "custom",
+            "journal_89",
+            "journal_183"
           ],
           "title": "Sizepreset",
           "type": "string"
@@ -595,10 +597,16 @@
           "enum": [
             "upper",
             "lower",
-            "none"
+            "none",
+            "journal"
           ],
           "title": "Labelstyle",
           "type": "string"
+        },
+        "labelTitle": {
+          "description": "Show the title with a journal panel label. Defaults to true.",
+          "title": "Labeltitle",
+          "type": "boolean"
         }
       },
       "title": "Layout",
