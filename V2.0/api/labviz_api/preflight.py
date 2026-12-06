@@ -1,0 +1,556 @@
+"""Inspect the saved drawing and its placement at the final print size."""
+
+from __future__ import annotations
+
+import math
+import re
+import xml.etree.ElementTree as ET
+from bisect import bisect_left
+from collections import defaultdict
+from collections.abc import Iterable
+from itertools import combinations
+from typing import Any, Literal, cast
+
+from .plan_axes import mark_values
+from .research_contract import ResearchModel
+from .research_figure_render import MILLIMETRES_PER_INCH
+
+THRESHOLDS = {
+    # Nature final submission: at least 5 pt for text and 0.25 pt for strokes.
+    # https://www.nature.com/nature/for-authors/final-submission
+    "font_pt": 5.0,
+    "stroke_pt": 0.25,
+    # Nature's minimum at print size for photographic raster artwork.
+    "raster_dpi": 300,
+    # Advisory CIE76 distance: flag only close pairs after simulating red-green deficiency.
+    "color_delta_e": 10.0,
+    # At n=2, sample SD describes just one pairwise difference. Flag unstable summaries.
+    "sd_n": 3,
+    # PLOS Genetics recommends the full distribution at n <= 9 independent observations.
+    # Use the summary's declared unit and its frozen n.
+    # https://journals.plos.org/plosgenetics/s/submission-guidelines
+    "bar_n": 9,
+}
+
+# Machado, Oliveira and Fernandes (2009), doi:10.1109/TVCG.2009.113, severity 1.0.
+CVD = {
+    "deuteranopia": (
+        (0.367322, 0.860646, -0.227968),
+        (0.280085, 0.672501, 0.047413),
+        (-0.011820, 0.042940, 0.968881),
+    ),
+    "protanopia": (
+        (0.152286, 1.052583, -0.204868),
+        (0.114503, 0.786281, 0.099216),
+        (-0.003882, -0.048116, 1.051998),
+    ),
+}
+
+Severity = Literal["warning", "note"]
+MESSAGES: dict[str, tuple[Severity, str, str]] = {
+    "font-too-small": ("warning", "最终字号低于阈值。", "Text is too small at final size."),
+    "stroke-too-thin": ("warning", "最终线宽低于阈值。", "A stroke is too thin at final size."),
+    "pdf-type3-font": ("warning", "PDF 含 Type 3 字体。", "The PDF contains Type 3 fonts."),
+    "raster-low-dpi": (
+        "warning",
+        "最终印刷分辨率不足。",
+        "Raster resolution is low at final size.",
+    ),
+    "series-colors-close": (
+        "warning",
+        "红绿色觉缺陷模拟下的系列颜色过于接近。",
+        "Series colors are too similar under red-green color vision deficiency simulation.",
+    ),
+    "errorbar-type-undisclosed": (
+        "warning",
+        "图例或说明未标明误差线类型。",
+        "The legend or caption omits the error bar type.",
+    ),
+    "sd-small-n": (
+        "warning",
+        "部分 SD 误差线的样本量过小。",
+        "Some SD bars use very small samples.",
+    ),
+    "log-nonpositive": (
+        "warning",
+        "对数轴包含零或负值。",
+        "A log axis contains nonpositive values.",
+    ),
+    "bar-small-n-no-points": (
+        "note",
+        "部分小样本柱未显示个体点。",
+        "Some small-sample bars do not show individual points.",
+    ),
+    "category-text-overlap": (
+        "warning",
+        "类别名、计数或溯源文字出现重叠。",
+        "Category names, counts, or provenance text overlap.",
+    ),
+}
+
+ERROR_TYPES = {
+    "SD": re.compile(r"\bSD\b|standard[ -]deviation|标准差", re.I),
+    "SEM": re.compile(r"\bSEM\b|standard[ -]error|标准误", re.I),
+    "CI": re.compile(r"\bCI\b|confidence[ -]interval|置信区间", re.I),
+    "IQR": re.compile(r"\bIQR\b|interquartile[ -]range|四分位(?:距|区间)", re.I),
+}
+SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_iqr": "IQR"}
+LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
+# Matplotlib emits uncompressed indirect font dictionaries, even with compressed streams.
+PDF_FONT = re.compile(rb"^\d+ \d+ obj\s*<<\s*/Type\s*/Font\b([^<>]*)", re.M)
+SVG = "{http://www.w3.org/2000/svg}"
+
+
+class PreflightFinding(ResearchModel):
+    code: str
+    severity: Severity
+    panel: str | None
+    measured: dict[str, Any]
+    zh: str
+    en: str
+
+
+class PreflightReport(ResearchModel):
+    findings: list[PreflightFinding]
+    warning_count: int
+    note_count: int
+    width_mm: float
+    height_mm: float
+    unavailable_panels: list[str]
+
+
+def finding(code: str, panel: str | None, **measured: Any) -> PreflightFinding:
+    severity, zh, en = MESSAGES[code]
+    return PreflightFinding(
+        code=code, panel=panel, severity=severity, measured=measured, zh=zh, en=en
+    )
+
+
+def linear_rgb(channel: float) -> float:
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def lab(color: str, mode: str) -> tuple[float, float, float]:
+    rgb = [linear_rgb(int(color[i : i + 2], 16) / 255) for i in (1, 3, 5)]
+    r, g, b = [
+        min(1, max(0, math.fsum(c * k for c, k in zip(rgb, row, strict=True)))) for row in CVD[mode]
+    ]
+    # Linear sRGB to XYZ, normalized by the D65 reference white, then CIELAB.
+    xyz = (
+        (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047,
+        0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
+        (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883,
+    )
+    d = 6 / 29
+    x, y, z = (c ** (1 / 3) if c > d**3 else c / (3 * d**2) + 4 / 29 for c in xyz)
+    return (116 * y - 16, 500 * (x - y), 200 * (y - z))
+
+
+def close_colors(panel: dict[str, Any]) -> list[dict[str, Any]]:
+    series = {
+        (mark["group"], mark["color"])
+        for mark in panel["marks"]
+        if "color" in mark
+        and mark["kind"] not in {"errorbar", "summary", "band"}
+        and mark["id"].rsplit(":", 2)[-2:-1] not in (["interval"], ["fit"], ["xy-fit"])
+        and mark.get("opacity", 1) > 0
+    }
+    close = []
+    for mode in CVD:
+        colors = {color: lab(color, mode) for _, color in series}
+        pairs = (
+            (math.dist(colors[a[1]], colors[b[1]]), a, b)
+            for a, b in combinations(sorted(series), 2)
+            if a[0] != b[0]
+        )
+        nearest = min(pairs, default=None)
+        if nearest is not None and nearest[0] < THRESHOLDS["color_delta_e"]:
+            distance, a, b = nearest
+            close.append(
+                {
+                    "simulation": mode,
+                    "deltaE": distance,
+                    "groups": [a[0], b[0]],
+                    "colors": [a[1], b[1]],
+                }
+            )
+    return close
+
+
+def classic_sd_counts(mark: dict[str, Any], source: dict[str, Any]) -> list[dict[str, Any]]:
+    index = int(mark["id"].rsplit(":", 1)[1])
+    series = source["analysis"]["series"][index]
+    spec = source["legacySpec"]
+    x_field, y_field = spec["xAxis"]["field"], series["field"]
+    group_field = spec.get("groupField")
+    counts: dict[float, int] = defaultdict(int)
+    for row in source["rows"]:
+        values = row["values"]
+        if group_field and str(values.get(group_field)) != series["group"]:
+            continue
+        x, y = values.get(x_field), values.get(y_field)
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            counts[x] += 1
+    return [
+        {"group": mark["group"], "x": point["x"], "n": counts[point["x"]]}
+        for point in series["uncertainty"]["points"]
+        if 0 < counts[point["x"]] < THRESHOLDS["sd_n"]
+    ]
+
+
+def interval_checks(
+    plan: dict[str, Any], sources: dict[int, dict[str, Any]]
+) -> list[PreflightFinding]:
+    panel = plan["panels"][0]
+    marks = panel["marks"]
+    summaries = {
+        (mark.get("layer", 0), mark["id"].rsplit(":", 1)[1]): mark
+        for mark in marks
+        if mark["kind"] == "summary"
+    }
+    descriptions = "\n".join(
+        [
+            panel.get("legendCaption") or "",
+            *(entry["label"] for entry in panel["legend"]),
+            *plan["disclosures"],
+            *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
+        ]
+    )
+    declared = [kind for kind, pattern in ERROR_TYPES.items() if pattern.search(descriptions)]
+    missing, small = [], []
+    for mark in marks:
+        name, _, position = mark["id"].removeprefix(f"L{mark.get('layer', 0)}:").partition(":")
+        if mark["kind"] != "errorbar" and not (mark["kind"] == "polyline" and name == "interval"):
+            continue
+        layer = mark.get("layer", 0)
+        source = sources.get(layer, {})
+        summary = summaries.get((layer, position)) if name == "interval" else None
+        science = source.get("scientific", {})
+        error_type = SUMMARY_TYPES.get(
+            summary["statistic"] if summary else science.get("spec", {}).get("summary")
+        )
+        legacy_mode = source.get("legacySpec", {}).get("uncertainty", {}).get("mode")
+        if error_type is None:
+            error_type = LEGACY_TYPES.get(legacy_mode)
+        if error_type is None and len(declared) == 1:
+            error_type = declared[0]
+        if error_type not in declared:
+            missing.append({"mark": mark["id"], "group": mark["group"], "type": error_type})
+        if error_type != "SD":
+            continue
+        if summary and summary["n"] < THRESHOLDS["sd_n"]:
+            small.append({"group": mark["group"], "x": mark["x"][0], "n": summary["n"]})
+        elif name == "xy-error" and science:
+            group = next(g for g in science["groups"] if str(g["position"]) == position)
+            small.extend(
+                {"group": mark["group"], "x": cell["x"], "n": cell["summaryN"]}
+                for cell in group["xySummaries"]
+                if cell["summaryN"] < THRESHOLDS["sd_n"]
+            )
+        elif name == "error" and legacy_mode == "standard-deviation":
+            small.extend(classic_sd_counts(mark, source))
+    results = []
+    if missing:
+        results.append(finding("errorbar-type-undisclosed", panel["id"], bars=missing))
+    if small:
+        results.append(finding("sd-small-n", panel["id"], groups=small, minimum=THRESHOLDS["sd_n"]))
+    return results
+
+
+def svg_style(node: ET.Element) -> dict[str, str]:
+    return {
+        key.strip(): value.strip()
+        for key, _, value in (
+            part.partition(":") for part in node.get("style", "").split(";") if ":" in part
+        )
+    }
+
+
+def svg_sections(svg: bytes, labels: list[str]) -> list[tuple[str | None, ET.Element]]:
+    root = ET.fromstring(svg)
+    figure = root.find(f"{SVG}g[@id='figure_1']")
+    axes = {f"axes_{i}": label for i, label in enumerate(labels, 1)}
+    return [(axes.get(node.get("id", "")), node) for node in (root if figure is None else figure)]
+
+
+def typography(
+    sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
+) -> list[PreflightFinding]:
+    minima: dict[tuple[str | None, str], float] = {}
+    for label, section in sections:
+        for node in section.iter():
+            if "style" not in node.attrib:
+                continue
+            style = svg_style(node)
+            if node.tag in {SVG + "text", SVG + "tspan"} and "font-size" in style:
+                # Matplotlib's SVG viewBox uses one user-space unit per point at native size.
+                kind, native = "font", float(style["font-size"].removesuffix("px"))
+            elif "stroke" in style and style["stroke"] != "none":
+                kind, native = "stroke", float(style.get("stroke-width", "1"))
+            else:
+                continue
+            if native > 0 and style.get("opacity") != "0" and style.get("stroke-opacity") != "0":
+                key = label, kind
+                minima[key] = min(minima.get(key, math.inf), native)
+    for label, plan in plans.items():
+        if not plan.get("rendering", {}).get("rasterizePoints"):
+            continue
+        # Dense series strokes can be flattened into a raster layer inside the SVG.
+        key = label, "stroke"
+        for mark in plan["panels"][0]["marks"]:
+            stroke = mark["kind"] in {"polyline", "segments"} or mark.get("shape") == "stairs"
+            if stroke and mark["width"] > 0 and mark.get("opacity", 1) > 0:
+                minima[key] = min(minima.get(key, math.inf), mark["width"])
+    return [
+        finding(
+            f"{kind}-too-{'small' if kind == 'font' else 'thin'}",
+            label,
+            pt=native * scale,
+            nativePt=native,
+            minimumPt=THRESHOLDS[f"{kind}_pt"],
+        )
+        for (label, kind), native in minima.items()
+        if native * scale < THRESHOLDS[f"{kind}_pt"]
+    ]
+
+
+def text_box(node: ET.Element, metrics: Any, available_fonts: set[str]) -> Any:
+    """Ink bounds in the native SVG's point coordinates, including tick rotation."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.path import Path
+    from matplotlib.transforms import Affine2D
+
+    style = svg_style(node)
+    families = [part.strip().strip("'\"") for part in style["font-family"].split(",")]
+    font = FontProperties(
+        family=[name for name in families if name.lower() in available_fonts] or ["sans-serif"],
+        size=float(style["font-size"].removesuffix("px")),
+        weight=int(style.get("font-weight", "400")),
+        style=cast("Literal['normal', 'italic', 'oblique']", style.get("font-style", "normal")),
+    )
+    width, height, descent = metrics.get_text_width_height_descent(node.text, font, False)
+    left = (
+        float(node.get("x", "0"))
+        - width * {"start": 0, "middle": 0.5, "end": 1}[style.get("text-anchor", "start")]
+    )
+    bottom = float(node.get("y", "0")) + descent
+    top, right = bottom - height, left + width
+    transform = Affine2D()
+    # RendererSVG writes a rotation about the anchor or a translation followed by a rotation.
+    operations = re.findall(r"(translate|rotate)\(([^)]+)\)", node.get("transform", ""))
+    for name, args in reversed(operations):
+        values = [float(value) for value in args.replace(",", " ").split()]
+        if name == "translate":
+            transform.translate(*values)
+        elif len(values) == 3:
+            transform.rotate_deg_around(values[1], values[2], values[0])
+        else:
+            transform.rotate_deg(values[0])
+    return Path(
+        [(left, top), (right, top), (right, bottom), (left, bottom), (left, top)]
+    ).transformed(transform)
+
+
+def text_overlap(
+    sections: list[tuple[str | None, ET.Element]],
+    categories: set[str],
+    provenance: bool,
+    scale: float,
+) -> list[PreflightFinding]:
+    from matplotlib import font_manager
+    from matplotlib.textpath import TextToPath
+
+    from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk
+
+    texts = []
+    with RENDER_LOCK:
+        metrics = TextToPath()
+        available_fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
+        available_fonts.update({"sans-serif", "serif", "monospace"})
+        for panel, section in sections:
+            if panel is None:
+                continue
+            for group in section.iter(SVG + "g"):
+                identifier = group.get("id", "")
+                if identifier.startswith("text_") and provenance:
+                    rows = [
+                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                    ]
+                    kind = "provenance"
+                    if not rows or not (rows[0].text or "").startswith("Input rows="):
+                        continue
+                elif identifier.startswith("xtick_") and panel in categories:
+                    rows = [
+                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                    ]
+                    kind = "category"
+                else:
+                    continue
+                for node in rows:
+                    if "font-size" not in svg_style(node):
+                        continue
+                    text = node.text or ""
+                    if _contains_cjk(text) and (font := _cjk_font_info()):
+                        available_fonts.add(font[0].lower())
+                    role = "count" if kind == "category" and text.startswith("obs=") else kind
+                    box = text_box(node, metrics, available_fonts)
+                    texts.append((panel, role, text, box, box.get_extents()))
+    overlaps: dict[str, PreflightFinding] = {}
+    # Sweep by x and test rotated ink rectangles only where the broad bounds intersect.
+    active: list[Any] = []
+    for panel, role, label, box, bounds in sorted(texts, key=lambda row: row[-1].x0):
+        active = [row for row in active if row[-1].x1 > bounds.x0]
+        for other, other_role, other_label, other_box, other_bounds in active:
+            if panel in overlaps and other in overlaps:
+                continue
+            if bounds.overlaps(other_bounds) and box.intersects_path(other_box, filled=True):
+                for name in (panel, other):
+                    if name not in overlaps:
+                        overlaps[name] = finding(
+                            "category-text-overlap",
+                            name,
+                            panels=[other, panel],
+                            roles=[other_role, role],
+                            text=[other_label, label],
+                            boundsPt=[
+                                [float(v) * scale for v in b.extents]
+                                for b in (other_bounds, bounds)
+                            ],
+                        )
+        active.append((panel, role, label, box, bounds))
+    return list(overlaps.values())
+
+
+def raster_checks(
+    png: bytes,
+    native: tuple[float, float],
+    scale: float,
+    tiff_dpi: int,
+) -> list[PreflightFinding]:
+    # IHDR holds pixel dimensions. TIFF exports on demand at the requested resolution.
+    # Both renderers truncate fractional pixels, so compare against the same rounding rule.
+    png_pixels = (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big"))
+    width, height = (side * scale for side in native)
+    minimum = THRESHOLDS["raster_dpi"]
+    results = []
+    for format, (x, y) in (("png", png_pixels), ("tiff", tuple(int(v * tiff_dpi) for v in native))):
+        if x < math.floor(width * minimum) or y < math.floor(height * minimum):
+            results.append(
+                finding(
+                    "raster-low-dpi",
+                    None,
+                    format=format,
+                    pixels=[x, y],
+                    dpi=min(x / width, y / height),
+                    minimumDpi=minimum,
+                )
+            )
+    return results
+
+
+def inspect_figure(
+    *,
+    native: tuple[float, float],
+    labels: list[str],
+    plans: dict[str, dict[str, Any]],
+    sources: dict[str, dict[int, dict[str, Any]]],
+    svg: bytes,
+    png: bytes,
+    pdf: bytes,
+    provenance: bool,
+    width_mm: float | None,
+    tiff_dpi: int,
+) -> PreflightReport:
+    native_width = native[0] * MILLIMETRES_PER_INCH
+    width = native_width if width_mm is None else width_mm
+    scale = width / native_width
+    sections = svg_sections(svg, labels)
+    findings = typography(sections, plans, scale)
+    if type3 := sum(
+        bool(re.search(rb"/Subtype\s*/Type3\b", font)) for font in PDF_FONT.findall(pdf)
+    ):
+        findings.append(finding("pdf-type3-font", None, fontCount=type3))
+    findings.extend(raster_checks(png, native, scale, tiff_dpi))
+    for label, plan in plans.items():
+        findings.extend(plan_checks(plan, sources.get(label, {})))
+    categories = {
+        label
+        for label, plan in plans.items()
+        if plan["panels"][0]["axes"]["x"]["scale"] == "category"
+    }
+    findings.extend(text_overlap(sections, categories, provenance, scale))
+    warnings = sum(item.severity == "warning" for item in findings)
+    return PreflightReport(
+        findings=findings,
+        warning_count=warnings,
+        note_count=len(findings) - warnings,
+        width_mm=width,
+        height_mm=native[1] * MILLIMETRES_PER_INCH * scale,
+        unavailable_panels=[label for label in labels if label not in plans],
+    )
+
+
+def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    summaries = {
+        (mark.get("layer", 0), mark["id"].rsplit(":", 1)[-1]): mark
+        for mark in marks
+        if mark["kind"] == "summary" and mark["n"] <= THRESHOLDS["bar_n"]
+    }
+    if not summaries:
+        return []
+    points: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for mark in marks:
+        if mark["kind"] == "points" and mark["opacity"] > 0:
+            points[mark["axis"], mark["group"]].extend(mark["x"])
+    for xs in points.values():
+        xs.sort()
+    small = []
+    for mark in marks:
+        if mark["kind"] != "rects" or mark["shape"] != "bars":
+            continue
+        summary = summaries.get((mark.get("layer", 0), mark["id"].rsplit(":", 1)[-1]))
+        if summary is None:
+            continue
+        xs = points[mark["axis"], mark["group"]]
+        for left, right in zip(mark["x0"], mark["x1"], strict=True):
+            index = bisect_left(xs, left)
+            if index == len(xs) or xs[index] > right:
+                small.append({"group": mark["group"], "x": (left + right) / 2, "n": summary["n"]})
+    return small
+
+
+def plan_checks(plan: dict[str, Any], sources: dict[int, dict[str, Any]]) -> list[PreflightFinding]:
+    panel = plan["panels"][0]
+    label, marks = panel["id"], panel["marks"]
+    results = interval_checks(plan, sources)
+    if close := close_colors(panel):
+        results.append(
+            finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])
+        )
+    for axis, spec in panel["axes"].items():
+        if spec is None or spec["scale"] != "log10":
+            continue
+        count, minimum = 0, 0.0
+        for mark in marks:
+            values: Iterable[float]
+            if axis == "z":
+                if mark["kind"] != "mesh":
+                    continue
+                values = (v for row in mark["values"] for v in row if v is not None)
+            elif axis == "x" or mark.get("axis", "y") == axis:
+                values = mark_values(mark, "x" if axis == "x" else "y")
+            else:
+                continue
+            for value in values:
+                if value <= 0:
+                    count += 1
+                    minimum = min(minimum, value)
+        if count:
+            results.append(
+                finding("log-nonpositive", label, axis=axis, count=count, minimum=minimum)
+            )
+    if small := small_bars(marks):
+        results.append(
+            finding("bar-small-n-no-points", label, groups=small, maximum=THRESHOLDS["bar_n"])
+        )
+    return results

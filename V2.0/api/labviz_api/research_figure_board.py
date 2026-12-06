@@ -17,9 +17,10 @@ from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
+from .preflight import PreflightReport, inspect_figure
 from .refusals import PreparationError
 from .research_chart_store import read_stored_plan
-from .research_figure_render import render_board
+from .research_figure_render import figure_inches, render_board
 from .research_figure_sources import source
 from .research_panel_headers import install_headers
 from .research_store import ResearchStore
@@ -378,6 +379,53 @@ def read_panel_plan(store: ResearchStore, project_id: str, board_id: str, panel:
     if row is None:
         raise PreparationError("figure-plan-missing", "This panel has no render plan.")
     return read_stored_plan(store, row["plan_sha256"])
+
+
+def board_preflight(
+    store: ResearchStore, project_id: str, board_id: str, width_mm: float | None, tiff_dpi: int
+) -> PreflightReport:
+    board = read_board(store, project_id, board_id)
+    if not board["composed"]:
+        raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
+    saved = parse_figure(json.dumps(board["spec"]))
+    spec = as_figure(saved)
+    labels = [panel.label for panel in spec.panels]
+    plans, sources = {}, {}
+    for label, stack in zip(labels, layer_ids(saved), strict=True):
+        try:
+            plan = json.loads(read_panel_plan(store, project_id, board_id, label))
+        except PreparationError as error:
+            if error.code != "figure-plan-missing":
+                raise
+            continue
+        plans[label] = plan
+        # Group summaries carry n and the statistic in the saved plan. XY and classic
+        # bars need their frozen chart result for the method and per-X sample sizes.
+        ranks = {
+            mark.get("layer", 0)
+            for mark in plan["panels"][0]["marks"]
+            if mark["kind"] == "errorbar" and mark["id"].rsplit(":", 2)[-2] != "interval"
+        }
+        if ranks:
+            with store.connect() as connection:
+                sources[label] = {
+                    rank: source(connection, project_id, stack[rank]) for rank in sorted(ranks)
+                }
+    svg = artifact_row(store, project_id, board_id, "svg")["svg"]
+    png = artifact_row(store, project_id, board_id, "png")["png"]
+    pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
+    return inspect_figure(
+        native=figure_inches(spec),
+        labels=labels,
+        plans=plans,
+        sources=sources,
+        svg=svg,
+        png=png,
+        pdf=pdf,
+        provenance=spec.provenance_on_figure,
+        width_mm=width_mm,
+        tiff_dpi=tiff_dpi,
+    )
 
 
 def scene_row_references(scene: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:

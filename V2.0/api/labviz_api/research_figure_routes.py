@@ -14,11 +14,13 @@ from fastapi.responses import Response
 from pydantic_core import from_json, to_json
 
 from .figure_spec import AnyFigure, FigureBoardSpec
+from .preflight import PreflightReport
 from .processing import ProcessingError
 from .refusals import PreparationError
 from .research_figure_board import (
     SceneIndex,
     artifact_row,
+    board_preflight,
     board_tiff,
     install_boards,
     interaction,
@@ -32,7 +34,7 @@ from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_legacy
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
-from .research_tiff import tiff_resolution, tiff_work
+from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 
 
 def register_figure_routes(
@@ -345,6 +347,23 @@ def register_figure_routes(
             media_type="application/json",
             headers={"Cache-Control": "private, no-store"},
         )
+
+    @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/preflight")
+    def preflight(
+        project_id: str,
+        board_id: str,
+        width_mm: float | None = Query(default=None, alias="widthMm", gt=0, le=2000),
+        tiff_dpi: str = Query(default=str(DEFAULT_TIFF_DPI), alias="tiffDpi"),
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> PreflightReport:
+        """Check saved artifacts at native size or a proportionally resized placement."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        with tiff_work(slots, execution):
+            return board_preflight(
+                available(), project_id, board_id, width_mm, tiff_resolution(tiff_dpi)
+            )
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/interaction")
     def inspect(

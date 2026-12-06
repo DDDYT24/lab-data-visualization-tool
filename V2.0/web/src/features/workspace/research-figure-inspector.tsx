@@ -3,6 +3,7 @@
 import { TiffDownload } from "./tiff-download";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
@@ -11,6 +12,7 @@ import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useDesktopDraft } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -25,6 +27,13 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
 });
 
 export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true }: { projectId: string; boardId: string; active?: boolean; downloadsEnabled?: boolean }) {
+  const preflight = useQuery({
+    queryKey: ["figure-preflight", projectId, boardId],
+    queryFn: ({ signal }) => researchFigureApi.preflight(projectId, boardId, signal),
+    enabled: visible && downloadsEnabled,
+    staleTime: Infinity,
+    retry: false,
+  });
   const overview = useInterfaceMode().mode === "overview";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const zh = useLocale().startsWith("zh");
@@ -106,6 +115,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
       </svg>
     </Box>
     </Box>
+    {downloadsEnabled && preflight.isSuccess && <FigurePreflightPanel report={preflight.data} />}
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
       {downloadsEnabled && <TiffDownload key={boardId} filename={`figure-${boardId}.tiff`} load={dpi => researchFigureApi.tiff(projectId, boardId, dpi)} />}
       {downloadsEnabled && <DesktopPdfPreview href={researchFigureApi.artifact(projectId, boardId, "pdf", false)} />}
