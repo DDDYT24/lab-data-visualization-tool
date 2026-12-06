@@ -122,7 +122,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
       {downloadsEnabled && ["svg", "png", "pdf"].map((format) => <Button key={format} component="a" href={researchFigureApi.artifact(projectId, boardId, format, true)}>{t("Download figure", "下载组合图")} {format.toUpperCase()}</Button>)}
       <Button onClick={() => choose({})}>{t("Clear highlight", "清除高亮")}</Button>
     </Stack>
-    <Typography role="status">{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
+    <Typography role="status" aria-label={t("Selected input summary", "所选输入摘要")}>{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
     <Accordion expanded={!overview || detailsOpen} onChange={(_, expanded) => setDetailsOpen(expanded)} disableGutters
       sx={{ minWidth: 0, ...(!overview && { border: 0, "&::before": { display: "none" } }) }} data-testid="figure-source-dock">
       <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} sx={{ display: overview ? "flex" : "none" }} aria-controls="figure-source-details" id="figure-source-toggle">
