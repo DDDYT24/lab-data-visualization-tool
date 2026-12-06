@@ -1,5 +1,7 @@
 "use client";
 
+import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "./tiff-download";
+
 import { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
@@ -19,6 +21,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
   const [outputs, setOutputs] = useState<SavedOutput[]>([]);
   const [board, setBoard] = useState("");
+  const [dpi, setDpi] = useState(defaultTiffDpi);
   const [template, setTemplate] = useState("");
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -112,8 +115,9 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
       })}>{t("Apply validated replacement", "应用已校验替换")}</Button>
     </Stack>}
     <Typography component="h3" variant="h6">{t("Freeze research output", "冻结研究输出")}</Typography>
-    <Button disabled={busy || !board} onClick={() => void run(async () => {
-      setOutputCheck(null); setReviewed(false); const result = await api.previewOutput(projectId, board); setOutputCheck(result); setNotes(previous => previous ?? result.notes);
+    <TiffDpiField disabled={busy} value={dpi} onChange={value => { setDpi(value); setOutputCheck(null); setReviewed(false); }} />
+    <Button disabled={busy || !board || !validTiffDpi(dpi)} onClick={() => void run(async () => {
+      setOutputCheck(null); setReviewed(false); const result = await api.previewOutput(projectId, board, Number(dpi)); setOutputCheck(result); setNotes(previous => previous ?? result.notes);
     })}>{t("Preview included output files", "预览输出内容")}</Button>
     {outputCheck && notes && <Stack spacing={2} data-testid="output-preview">
       <Alert severity="info">{t("This ZIP is a research output, not a restorable project backup. It includes identifiers, sample labels, groups, source references, exclusion reasons and your notes. Original uploads are not included.", "ZIP 是研究输出，不是可恢复项目的备份。包含标识符、样本标签、分组、来源引用、排除理由及你的说明，不包含原始上传文件。")}</Alert>

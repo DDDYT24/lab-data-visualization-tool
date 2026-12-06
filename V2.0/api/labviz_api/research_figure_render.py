@@ -34,6 +34,7 @@ from .figure_spec import (
     panel_heading,
     styled_label,
 )
+from .label_markup import prepare_label
 from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
 from .plan_classic import SERIES_KINDS, build_classic_plan
@@ -45,6 +46,7 @@ from .render_contract import GRAYSCALE_PALETTE
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
 from .render_plan_draw import draw_notes, layer_lift
 from .research_chart_render import COLORS, VECTOR_TEXT, draw_plan, rasterize_points
+from .research_tiff import check_raster_size, encode_tiff
 
 
 def frame_rows(panel: dict[str, Any], chart: ChartSpec, frame: Any) -> Any:
@@ -132,12 +134,6 @@ def controlled(panel: FigurePanel, dimension: str) -> bool:
     return bool(control != PLAIN_CONTROL)
 
 
-# Matplotlib refuses a side past 2**16 pixels, and an RGBA buffer of 200 million pixels is
-# about 800 MB; a figure that would need more is refused before anything is stored or drawn.
-MAX_FIGURE_SIDE_PIXELS = 32_768
-MAX_FIGURE_PIXELS = 200_000_000
-
-
 def figure_inches(spec: FigureSpec) -> tuple[float, float]:
     """Resolve explicit dimensions, journal widths and the original cell-based sizes."""
     canvas = spec.canvas
@@ -164,11 +160,7 @@ def figure_inches(spec: FigureSpec) -> tuple[float, float]:
 def check_figure(spec: FigureSpec) -> None:
     """Refusals the figure alone decides, run before a revision is stored or drawn."""
     check_panel_count(len(spec.panels))
-    width, height = (side * spec.canvas.dpi for side in figure_inches(spec))
-    if max(width, height) > MAX_FIGURE_SIDE_PIXELS or width * height > MAX_FIGURE_PIXELS:
-        raise PreparationError(
-            "figure-canvas-too-large", "Choose a smaller canvas or a lower resolution."
-        )
+    check_raster_size(*figure_inches(spec), spec.canvas.dpi)
     if spec.palette.categorical not in PALETTES:
         raise PreparationError("figure-palette-unknown", "Choose a known figure palette.")
     if (spec.palette.sequential, spec.palette.diverging) != ("viridis", "blue_red"):
@@ -260,6 +252,7 @@ def render_board(
     board: FigureBoardSpec | FigureSpec,
     *,
     timings: dict[str, float] | None = None,
+    tiff_dpi: int | None = None,
     layers: list[list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Draw a board. `sources` stand for the panels (their first layer); `layers` holds every
@@ -283,6 +276,8 @@ def render_board(
         panel_labels = [panel.label for panel in spec.panels]
         rows, columns = spec.layout.rows, spec.layout.cols
         canvas = spec.canvas
+        if tiff_dpi is not None:
+            check_raster_size(*figure_inches(spec), tiff_dpi)
         figure = Figure(figsize=figure_inches(spec), dpi=canvas.dpi)
         grid = figure.add_gridspec(rows, columns)
         axes = [
@@ -589,7 +584,7 @@ def render_board(
             raise PreparationError("chart-cjk-font", "A CJK font is required for Chinese labels.")
         *chosen, generic = FONT_FAMILIES[spec.font_family]
         for text in texts:
-            text.set_parse_math(False)
+            prepare_label(text)
             if info and spec.font_family == DEFAULT_FONT and text not in journal_labels:
                 # The bundled CJK file draws every text, as before the choice existed; the family
                 # name lets SVG text find the glyphs embed_svg_font adds.
@@ -607,6 +602,13 @@ def render_board(
         figure.draw_without_rendering()
         if not spec.provenance_on_figure:
             reclaim_footer_space(figure, axes, rows)
+        if tiff_dpi is not None:
+            with rc_context(VECTOR_TEXT):
+                payload = encode_tiff(
+                    figure, tiff_dpi, background=canvas.background, transparent=canvas.transparent
+                )
+            figure.clear()
+            return {"tiff": payload}, {}
         artifacts: dict[str, bytes] = {}
         for label, plan in zip(panel_labels, plans, strict=True):
             if plan is not None:

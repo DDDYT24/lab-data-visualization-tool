@@ -28,6 +28,7 @@ import type { ChartSpec } from "@/domain/chart-spec";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { StepLayout } from "./step-layout";
+import { defaultTiffDpi, saveTiff, TiffDpiField, validTiffDpi } from "./tiff-download";
 import { useRefusalText } from "./use-refusal-text";
 import { CloudProjectActions } from "./cloud-project-actions";
 import { useWorkspaceStore } from "./workspace-store";
@@ -41,7 +42,9 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
   const quality = useWorkspaceStore((state) => state.quality);
   const issueActions = useWorkspaceStore((state) => state.issueActions);
   const updateExport = useWorkspaceStore((state) => state.updateExport);
-  const chartSpecKey = JSON.stringify(chartSpec);
+  const [tiffSelected, setTiffSelected] = useState(false);
+  const [tiffDpi, setTiffDpi] = useState(defaultTiffDpi);
+  const chartSpecKey = JSON.stringify([projectId, chartSpec, tiffSelected ? tiffDpi : null]);
   const [preparedSpecKey, setPreparedSpecKey] = useState<string | null>(null);
   const analysisQuery = useQuery({
     queryKey: [
@@ -58,8 +61,12 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
     staleTime: 30_000,
   });
   const exportMutation = useMutation({
-    mutationFn: ({ chart }: { chart: ChartSpec; key: string }) => {
+    mutationFn: async ({ chart, dpi }: { chart: ChartSpec; key: string; dpi?: number }) => {
       if (!projectId) throw new Error("No project is open.");
+      if (dpi !== undefined) {
+        saveTiff(await labvizApi.requestTiff(projectId, chart, dpi), "chart.tiff");
+        return null;
+      }
       return labvizApi.requestExport(projectId, chart);
     },
     onSuccess: (_result, variables) => setPreparedSpecKey(variables.key),
@@ -140,7 +147,9 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
   );
 
   const setFormat = (event: SelectChangeEvent) => {
-    updateExport({ format: event.target.value as ChartSpec["export"]["format"] });
+    const tiff = event.target.value === "tiff";
+    setTiffSelected(tiff);
+    if (!tiff) updateExport({ format: event.target.value as ChartSpec["export"]["format"] });
   };
 
   const setDpi = (event: SelectChangeEvent) => {
@@ -161,19 +170,20 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
         </Typography>
         <FormControl fullWidth size="small">
           <InputLabel id="format-label">{t("format")}</InputLabel>
-          <Select label={t("format")} labelId="format-label" onChange={setFormat} value={chartSpec.export.format}>
+          <Select label={t("format")} labelId="format-label" onChange={setFormat} value={tiffSelected ? "tiff" : chartSpec.export.format}>
             <MenuItem value="png">PNG</MenuItem>
             <MenuItem value="svg">SVG</MenuItem>
             <MenuItem value="pdf">PDF</MenuItem>
+            <MenuItem value="tiff">TIFF</MenuItem>
           </Select>
         </FormControl>
-        <FormControl fullWidth size="small">
+        {tiffSelected ? <TiffDpiField value={tiffDpi} onChange={setTiffDpi} /> : <FormControl fullWidth size="small">
           <InputLabel id="dpi-label">{t("dpi")}</InputLabel>
           <Select label={t("dpi")} labelId="dpi-label" onChange={setDpi} value={String(chartSpec.export.dpi)}>
             <MenuItem value="300">300 DPI</MenuItem>
             <MenuItem value="600">600 DPI</MenuItem>
           </Select>
-        </FormControl>
+        </FormControl>}
         <FormControl fullWidth size="small">
           <InputLabel id="size-label">{t("size")}</InputLabel>
           <Select label={t("size")} labelId="size-label" onChange={setSize} value={chartSpec.export.sizePreset}>
@@ -327,12 +337,13 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
             endIcon={<DownloadRoundedIcon />}
             fullWidth
             loading={exportMutation.isPending}
+            disabled={tiffSelected && !validTiffDpi(tiffDpi)}
             onClick={() =>
-              exportMutation.mutate({ chart: chartSpec, key: chartSpecKey })
+              exportMutation.mutate({ chart: chartSpec, key: chartSpecKey, dpi: tiffSelected ? Number(tiffDpi) : undefined })
             }
             variant="contained"
           >
-            {t("prepare")}
+            {tiffSelected ? t("download", { format: "TIFF" }) : t("prepare")}
           </Button>
         </Stack>
         <Button

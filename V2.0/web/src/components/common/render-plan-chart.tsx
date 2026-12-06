@@ -1,5 +1,7 @@
 "use client";
 
+import { LabelMarkup, labelText } from "./label-markup";
+
 import { Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import type { EChartsType } from "echarts";
 import dynamic from "next/dynamic";
@@ -59,7 +61,7 @@ export function RenderPlanChart({ label, onSelect, plan, selected }: {
   const onChartReady = (chart: EChartsType) => { instance.current = chart; };
   return <Stack spacing={1}>
     <Box
-      aria-label={label}
+      aria-label={labelText(label)}
       data-plan-hash={plan.planHash}
       data-testid="render-plan-chart"
       role="img"
@@ -81,21 +83,21 @@ export function RenderPlanChart({ label, onSelect, plan, selected }: {
     </Stack>
     {plan.panels.flatMap((panel) => (panel.parameterTables ?? []).map((table, index) => (
       <TableContainer key={`${panel.id}:${index}`}>
-        <Table aria-label={table.title} size="small" sx={{ minWidth: 440, fontVariantNumeric: "tabular-nums" }}>
+        <Table aria-label={labelText(table.title)} size="small" sx={{ minWidth: 440, fontVariantNumeric: "tabular-nums" }}>
           <TableHead><TableRow>{table.columns.map((column, i) => (
-            <TableCell key={column} scope="col" align={i < 2 ? "left" : "right"}>{column}</TableCell>
+            <TableCell key={column} scope="col" align={i < 2 ? "left" : "right"}><LabelMarkup label={column} /></TableCell>
           ))}</TableRow></TableHead>
           <TableBody>{table.rows.map(([group, parameter, estimate, interval], i) => (
             <TableRow key={`${group}:${parameter}:${i}`}>
-              <TableCell>{group}</TableCell>
-              <TableCell component="th" scope="row">{parameter}</TableCell>
-              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{estimate}</TableCell>
-              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{interval}</TableCell>
+              <TableCell><LabelMarkup label={group} /></TableCell>
+              <TableCell component="th" scope="row"><LabelMarkup label={parameter} /></TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}><LabelMarkup label={estimate} /></TableCell>
+              <TableCell align="right" sx={{ whiteSpace: "nowrap" }}><LabelMarkup label={interval} /></TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>
       </TableContainer>
     )))}
-    {plan.disclosures.map((text) => <Typography key={text} variant="caption">{text}</Typography>)}
+    {plan.disclosures.map((text) => <Typography key={text} variant="caption"><LabelMarkup label={text} /></Typography>)}
   </Stack>;
 }

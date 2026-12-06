@@ -4,6 +4,8 @@ import {
   axisPosition, axisValue, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
 
+import { canvasLabels, parseLabel } from "./label-markup";
+
 // The adapter only draws what the plan states: it computes no statistics, axes or geometry.
 const TEXT_COLOR = "#20252d";
 const POINT_PIXELS_PER_SIZE = 2;
@@ -48,6 +50,16 @@ const DEFAULT_COLORS: PlanColors = { text: TEXT_COLOR, grid: gridColor };
 export const PLAN_ZOOM_IDS = ["zoom-x", "zoom-y"] as const;
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// ECharts tooltips receive HTML. Only these fixed elements surround escaped text.
+function tooltipLabel(line: string) {
+  return line.split("\n").map(part => parseLabel(part).map(({ style, value }) => {
+    const escaped = escapeHtml(value);
+    if (style === "plain") return escaped;
+    const tag = style === "italic" ? "i" : style;
+    return `<${tag}>${escaped}</${tag}>`;
+  }).join("")).join("<br/>");
+}
+
 const shown = (value: number) =>
   Number(value.toPrecision(6)).toString().replace(/-/g, "−");
 
@@ -89,7 +101,7 @@ const planMarks = (plan: RenderPlan) => plan.panels.flatMap((panel) => panel.mar
 
 export function planTooltip(plan: RenderPlan, seriesIndex: number, index: number, text: PlanText) {
   const mark = planMarks(plan)[seriesIndex];
-  return mark ? tooltipLines(mark, index, text).map(escapeHtml).join("<br/>") : "";
+  return mark ? tooltipLines(mark, index, text).map(tooltipLabel).join("<br/>") : "";
 }
 
 /** The shared tooltip of line and scatter charts: one x and each series' value there. */
@@ -111,7 +123,7 @@ export function planAxisTooltip(plan: RenderPlan) {
     if (!first) return "";
     const x = real(first)[0];
     return [names.get(x) ?? shown(x), ...params.map((item) => `${item.seriesName}: ${shown(real(item)[1])}`)]
-      .map(escapeHtml).join("<br/>");
+      .map(tooltipLabel).join("<br/>");
   };
 }
 
@@ -342,9 +354,10 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
 }
 
 function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, color: string) {
+  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT);
   return text ? [{
     type: "text",
-    style: { text, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, align, verticalAlign },
+    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, align, verticalAlign },
   }] : [];
 }
 
@@ -406,19 +419,21 @@ function axisOption(
   axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number,
 ) {
   const at = (value: number) => axisPosition(axis.scale, value);
-  const names = new Map(axis.ticks.map((tick) => [at(tick.value), tick.label]));
+  const ticks = canvasLabels(axis.ticks.map(tick => tick.label), 12);
+  const title = canvasLabels([axis.title], 12);
+  const names = new Map(axis.ticks.map((tick) => [at(tick.value), ticks.format(tick.label)]));
   // Plan ticks hold for the full view. A zoomed linear axis has to label what is on screen.
   const customValues = zoomed && axis.scale === "linear"
     ? undefined : axis.ticks.map((tick) => at(tick.value));
   const [start, end] = axis.domain.map(at) as [number, number];
   return {
     type: "value", gridIndex, min: Math.min(start, end), max: Math.max(start, end), inverse: start > end,
-    name: axis.title,
-    nameLocation: "middle", nameGap, nameTextStyle: { color: colors.text },
+    name: title.format(axis.title),
+    nameLocation: "middle", nameGap, nameTextStyle: { color: colors.text, ...title.style },
     axisLine: { onZero: false, show: true, lineStyle: { color: colors.text } },
     axisTick: { show: true, customValues },
     axisLabel: {
-      color: colors.text, customValues, showMinLabel: true, showMaxLabel: true,
+      color: colors.text, ...ticks.style, customValues, showMinLabel: true, showMaxLabel: true,
       rotate: rotate ?? (axis.scale === "category" && axis.ticks.length > LONG_AXIS_TICKS ? 30 : 0),
       formatter: (value: number) => names.get(value) ?? shown(axisValue(axis.scale, value)),
     },
@@ -467,15 +482,16 @@ export function buildSurfacePlanOption({
   const axis3D = (axis: PlanAxis) => {
     // 3D axes take no tick list. They tick at round values as the plan does, and also at the
     // domain ends, which are not ticks and stay unlabelled.
+    const ticks = canvasLabels(axis.ticks.map(tick => tick.label), 12);
+    const title = canvasLabels([axis.title], 12);
     const span = Math.abs(axis.domain[1] - axis.domain[0]);
     const near = (a: number, b: number) => Math.abs(a - b) <= span * 1e-9;
-    const label = (value: number) =>
-      axis.ticks.find((tick) => near(tick.value, value))?.label
-      ?? (axis.domain.some((end) => near(end, value)) ? "" : shown(value));
+    const label = (value: number) => ticks.format(axis.ticks.find((tick) => near(tick.value, value))?.label
+      ?? (axis.domain.some((end) => near(end, value)) ? "" : shown(value)));
     return {
-      type: "value", min: axis.domain[0], max: axis.domain[1], name: showAxes ? axis.title : "",
-      axisLine: { show: showAxes }, nameTextStyle: { color: colors.text },
-      axisLabel: { show: showAxes, color: axisColor, formatter: label },
+      type: "value", min: axis.domain[0], max: axis.domain[1], name: showAxes ? title.format(axis.title) : "",
+      axisLine: { show: showAxes }, nameTextStyle: { color: colors.text, ...title.style },
+      axisLabel: { show: showAxes, color: axisColor, formatter: label, ...ticks.style },
       splitLine: { show: axis.grid, lineStyle: { color: colors.grid } },
     };
   };
@@ -517,6 +533,8 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
   const seriesIn = panels.flatMap((item, index) => item.marks.map((mark) => ({ mark, index })));
   const captions = [...new Set(panels.flatMap((item) => item.legendCaption ? [item.legendCaption] : []))];
+  const title = canvasLabels([panel.title], 15);
+  const legends = canvasLabels([...captions, ...panels.flatMap(item => item.legend.map(entry => entry.label))], 12);
   // Each panel's y axes, in the order yAxis lists them below.
   const yAxisStart = panels.map((_, index) => panels.slice(0, index).reduce((sum, item) => sum + (item.axes.y2 ? 2 : 1), 0));
   const yAxisIndex = (mark: RenderPlanMark, index: number) =>
@@ -525,12 +543,12 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
     animation: false,
     backgroundColor: "#ffffff",
     textStyle: { color: colors.text },
-    title: { text: panel.title, left: "center", textStyle: { color: colors.text, fontSize: 15 } },
+    title: { text: title.format(panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
     legend: {
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
       ...(survivalChart ? { type: "scroll", top: 34, left: 12, right: 12, selectedMode: false as const } : {}),
-      textStyle: { color: colors.text },
+      formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],
     },

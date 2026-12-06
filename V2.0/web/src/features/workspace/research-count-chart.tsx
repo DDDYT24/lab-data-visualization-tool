@@ -1,5 +1,7 @@
 "use client";
 
+import { TiffDownload } from "./tiff-download";
+
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -76,6 +78,7 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
         df: shown.chart.analysis.df, statistic: formatNumber(shown.chart.analysis.statistic.value), p: formatP(shown.chart.analysis.p),
       })}{shown.chart.analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>

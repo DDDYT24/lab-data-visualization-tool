@@ -1,5 +1,7 @@
 "use client";
 
+import { TiffDownload } from "./tiff-download";
+
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import {
@@ -297,6 +299,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {selectedRow.lineage.map((cell) => `${chart.sources.find((source) => source.id === cell.sourceId)?.name}: ${cell.row}, ${cell.column}`).join("; ")}
         </Typography>}
         <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
+          <TiffDownload key={chart.id} filename={`research-${chart.id}.tiff`} load={dpi => researchChartApi.tiff(projectId, chart.id, dpi)} />
           <DesktopPdfPreview href={researchChartApi.artifact(projectId, chart.id, "pdf", false)} />
           {(["png", "svg", "pdf", "json"] as const).map((format) => <Button component="a" key={format}
             href={researchChartApi.artifact(projectId, chart.id, format, true)} download>

@@ -103,6 +103,7 @@ from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
 from .repository import ProjectRepository
 from .research_routes import register_research_routes
+from .research_tiff import tiff_resolution
 from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
 from .scientific_imports import prefetch
 from .source_data_routes import register_source_data_routes
@@ -1674,6 +1675,36 @@ def create_app(
                 plan=classic_plan(frame, chart, derived, detail="preview"),
             ),
             downloads=downloads,
+        )
+
+    @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/tiff")
+    def download_tiff(
+        project_id: str,
+        body: ChartRequest,
+        dpi: str = "600",
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> Response:
+        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        resolution = tiff_resolution(dpi)
+        try:
+            payload = render_chart(
+                repository.load_chart_dataframe(project_id),
+                body.chart,
+                provenance=project.get("experiment"),
+                tiff_dpi=resolution,
+            )
+        except (ProcessingError, ValidationError) as exc:
+            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
+            raise ApiProblem(422, code, str(exc)) from exc
+        return Response(
+            payload,
+            media_type="image/tiff",
+            headers={
+                "Content-Disposition": 'attachment; filename="chart.tiff"',
+                "Cache-Control": "private, no-store",
+            },
         )
 
     @app.post(

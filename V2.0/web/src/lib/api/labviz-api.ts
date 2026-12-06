@@ -352,6 +352,12 @@ export const labvizApi = {
     );
   },
 
+  requestTiff(projectId: string, chart: ChartSpec, dpi: number) {
+    return requestBlob(`/projects/${encodeURIComponent(projectId)}/exports/tiff?dpi=${dpi}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chart }),
+    });
+  },
+
   requestExport(
     projectId: string,
     chart: ChartSpec,

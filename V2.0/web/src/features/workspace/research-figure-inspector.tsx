@@ -1,4 +1,6 @@
 "use client";
+
+import { TiffDownload } from "./tiff-download";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
@@ -105,6 +107,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     </Box>
     </Box>
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+      {downloadsEnabled && <TiffDownload key={boardId} filename={`figure-${boardId}.tiff`} load={dpi => researchFigureApi.tiff(projectId, boardId, dpi)} />}
       {downloadsEnabled && <DesktopPdfPreview href={researchFigureApi.artifact(projectId, boardId, "pdf", false)} />}
       {downloadsEnabled && ["svg", "png", "pdf"].map((format) => <Button key={format} component="a" href={researchFigureApi.artifact(projectId, boardId, format, true)}>{t("Download figure", "下载组合图")} {format.toUpperCase()}</Button>)}
       <Button onClick={() => choose({})}>{t("Clear highlight", "清除高亮")}</Button>

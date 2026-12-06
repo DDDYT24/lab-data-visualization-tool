@@ -20,10 +20,11 @@ from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_dataset import version_sources
-from .research_figure_board import artifact_row, read_board
+from .research_figure_board import artifact_row, board_tiff, read_board
 from .research_figure_sources import source
 from .research_reuse import now
 from .research_store import ResearchStore
+from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 
 
 class OutputNotes(ResearchModel):
@@ -85,11 +86,13 @@ def method_detail(chart: dict[str, Any], locale: str) -> str:
 
 
 def materialize(
-    store: ResearchStore, project_id: str, board_id: str
+    store: ResearchStore, project_id: str, board_id: str, tiff_dpi: int | None = DEFAULT_TIFF_DPI
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
     board = read_board(store, project_id, board_id)
     artifacts = artifact_row(store, project_id, board_id)
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}
+    if tiff_dpi is not None:
+        files["figure.tiff"] = board_tiff(store, project_id, board, tiff_dpi)
     panels, legends_en, legends_zh, methods_en, methods_zh = [], [], [], [], []
     rendering = json.loads(artifacts["scene_json"]).get("exportRendering")
     if rendering and rendering["rasterPanels"]:
@@ -347,9 +350,12 @@ def materialize(
     return manifest, notes, files
 
 
-def preview_output(store: ResearchStore, project_id: str, board_id: str) -> dict[str, Any]:
-    manifest, notes, files = materialize(store, project_id, board_id)
-    token = uuid4().hex
+def preview_output(
+    store: ResearchStore, project_id: str, board_id: str, dpi: int = DEFAULT_TIFF_DPI
+) -> dict[str, Any]:
+    manifest, notes, files = materialize(store, project_id, board_id, dpi)
+    # Bind the previewed resolution in the existing opaque draft token.
+    token = f"{uuid4().hex}.{dpi}"
     with store.connect() as c:
         c.execute(
             (
@@ -388,7 +394,10 @@ def freeze_output(
         minutes=30
     ):
         raise PreparationError("preview-expired", "Preview the included output data again.")
-    manifest, defaults, files = materialize(store, project_id, draft["board_id"])
+    # Older drafts reviewed the original three images. Retain their file list.
+    _, separator, resolution = token.partition(".")
+    dpi = tiff_resolution(resolution) if separator else None
+    manifest, defaults, files = materialize(store, project_id, draft["board_id"], dpi)
     identifier, timestamp = uuid4().hex, now()
     files["notes.en.txt"] = (notes.legend_en + "\n\n" + notes.methods_en).encode("utf-8")
     files["notes.zh.txt"] = (notes.legend_zh + "\n\n" + notes.methods_zh).encode("utf-8")

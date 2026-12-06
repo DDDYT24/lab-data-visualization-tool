@@ -215,7 +215,7 @@ def test_r17_preview_and_export_share_the_plan(tmp_path: Path) -> None:
         response = client.post(url, json=body)
         assert response.status_code == 200, response.text
         plan = response.json()["plan"]
-        signatures = {"png": b"\x89PNG", "svg": b"<?xml", "pdf": b"%PDF"}
+        signatures = {"png": b"\x89PNG", "svg": b"<?xml", "pdf": b"%PDF", "tiff": b"II*\x00"}
         for format, signature in signatures.items():
             artifact = client.post(url, params={"format": format}, json=body)
             assert artifact.status_code == 200, artifact.text

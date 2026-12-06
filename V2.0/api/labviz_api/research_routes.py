@@ -25,6 +25,7 @@ from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
 from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
+from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 
 
 class ApplyResearch(ResearchModel):
@@ -258,13 +259,15 @@ def register_research_routes(
     def count_table_chart(
         project_id: str,
         body: CountChartRequest | SurvivalChartRequest,
-        format: Literal["png", "svg", "pdf"] | None = None,
+        format: Literal["png", "svg", "pdf", "tiff"] | None = None,
+        dpi: str = "600",
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
     ) -> dict[str, Any] | Response:
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
+        resolution = tiff_resolution(dpi) if format == "tiff" else DEFAULT_TIFF_DPI
         if not slots.acquire(blocking=False):
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
@@ -276,9 +279,14 @@ def register_research_routes(
                 if format is None:
                     return chart
                 plan = chart["plan"]
-                media = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+                media = {
+                    "png": "image/png",
+                    "svg": "image/svg+xml",
+                    "pdf": "application/pdf",
+                    "tiff": "image/tiff",
+                }
                 return Response(
-                    draw_plan(plan, formats=(format,))[format],
+                    draw_plan(plan, formats=(format,), tiff_dpi=resolution)[format],
                     media_type=media[format],
                     headers={
                         "Content-Disposition": f'attachment; filename="{filename}.{format}"',
