@@ -235,6 +235,7 @@ jobs:
           e2e/live-classic-plans.spec.ts e2e/live-research-charts.spec.ts
           e2e/live-research-figures.spec.ts e2e/live-distribution-parity.spec.ts
           e2e/live-research-tables.spec.ts e2e/live-research-m7-charts.spec.ts
+          e2e/live-research-m8-export.spec.ts
       - name: Preserve live failure evidence
         if: failure()
         uses: actions/upload-artifact@v4

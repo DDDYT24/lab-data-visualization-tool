@@ -330,18 +330,19 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
           label={t("transparent")}
         />
         <Stack direction="row" spacing={1}>
-          <Button onClick={onBack} startIcon={<ArrowBackRoundedIcon />} variant="outlined">
+          <Button onClick={onBack} startIcon={<ArrowBackRoundedIcon />} variant="outlined"
+            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>
             {t("back")}
           </Button>
           <Button
             endIcon={<DownloadRoundedIcon />}
-            fullWidth
             loading={exportMutation.isPending}
             disabled={tiffSelected && !validTiffDpi(tiffDpi)}
             onClick={() =>
               exportMutation.mutate({ chart: chartSpec, key: chartSpecKey, dpi: tiffSelected ? Number(tiffDpi) : undefined })
             }
             variant="contained"
+            sx={{ flex: 1 }}
           >
             {tiffSelected ? t("download", { format: "TIFF" }) : t("prepare")}
           </Button>
