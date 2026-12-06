@@ -1,6 +1,7 @@
 import { chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type ScientificChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
+import { preflightReportSchema } from "./research-figure-api";
 
 const path = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/charts`;
 export const researchChartApi = {
@@ -14,6 +15,9 @@ export const researchChartApi = {
   },
   plan(projectId: string, id: string) {
     return request(path(projectId) + `/${encodeURIComponent(id)}/plan`, renderPlanSchema);
+  },
+  preflight(projectId: string, id: string, signal?: AbortSignal) {
+    return request(path(projectId) + `/${encodeURIComponent(id)}/preflight`, preflightReportSchema, { signal });
   },
   create(projectId: string, revisionId: string, spec: ScientificChartSpec) {
     scientificChartSpecSchema.parse(spec);
