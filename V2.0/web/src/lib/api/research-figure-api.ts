@@ -7,7 +7,27 @@ import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
+const preflightReportSchema = z.object({
+  findings: z.array(z.object({
+    code: z.string(),
+    severity: z.enum(["warning", "note"]),
+    panel: z.string().nullable(),
+    measured: z.record(z.string(), z.json()),
+    zh: z.string(),
+    en: z.string(),
+  })),
+  warningCount: z.number().int().nonnegative(),
+  noteCount: z.number().int().nonnegative(),
+  widthMm: z.number(),
+  heightMm: z.number(),
+  unavailablePanels: z.array(z.string()),
+});
+export type PreflightReport = z.infer<typeof preflightReportSchema>;
+
 export const researchFigureApi = {
+  preflight(id: string, board: string, signal?: AbortSignal) {
+    return request(`${path(id)}/${encodeURIComponent(board)}/preflight`, preflightReportSchema, { signal });
+  },
   sources(id: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources`, figureSourceSchema); },
   capture(id: string, panel: number, sampleField: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources?panel=${panel}${sampleField ? `&sampleField=${encodeURIComponent(sampleField)}` : ""}`, z.object({ id: z.string() }), { method: "POST" }); },
   tiff(id: string, board: string, dpi: number) {

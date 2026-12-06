@@ -3,6 +3,7 @@
 import { TiffDownload } from "./tiff-download";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
@@ -11,6 +12,7 @@ import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useDesktopDraft } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -25,6 +27,13 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
 });
 
 export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true }: { projectId: string; boardId: string; active?: boolean; downloadsEnabled?: boolean }) {
+  const preflight = useQuery({
+    queryKey: ["figure-preflight", projectId, boardId],
+    queryFn: ({ signal }) => researchFigureApi.preflight(projectId, boardId, signal),
+    enabled: visible && downloadsEnabled,
+    staleTime: Infinity,
+    retry: false,
+  });
   const overview = useInterfaceMode().mode === "overview";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const zh = useLocale().startsWith("zh");
@@ -106,13 +115,14 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
       </svg>
     </Box>
     </Box>
+    {downloadsEnabled && preflight.isSuccess && <FigurePreflightPanel report={preflight.data} />}
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
       {downloadsEnabled && <TiffDownload key={boardId} filename={`figure-${boardId}.tiff`} load={dpi => researchFigureApi.tiff(projectId, boardId, dpi)} />}
       {downloadsEnabled && <DesktopPdfPreview href={researchFigureApi.artifact(projectId, boardId, "pdf", false)} />}
       {downloadsEnabled && ["svg", "png", "pdf"].map((format) => <Button key={format} component="a" href={researchFigureApi.artifact(projectId, boardId, format, true)}>{t("Download figure", "下载组合图")} {format.toUpperCase()}</Button>)}
       <Button onClick={() => choose({})}>{t("Clear highlight", "清除高亮")}</Button>
     </Stack>
-    <Typography role="status">{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
+    <Typography role="status" aria-label={t("Selected input summary", "所选输入摘要")}>{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
     <Accordion expanded={!overview || detailsOpen} onChange={(_, expanded) => setDetailsOpen(expanded)} disableGutters
       sx={{ minWidth: 0, ...(!overview && { border: 0, "&::before": { display: "none" } }) }} data-testid="figure-source-dock">
       <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} sx={{ display: overview ? "flex" : "none" }} aria-controls="figure-source-details" id="figure-source-toggle">
