@@ -1,6 +1,6 @@
 import { chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type ScientificChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
-import { request } from "./labviz-api";
+import { request, requestBlob } from "./labviz-api";
 
 const path = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/charts`;
 export const researchChartApi = {
@@ -20,6 +20,9 @@ export const researchChartApi = {
     return request(path(projectId), scientificChartSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revisionId, spec }),
     });
+  },
+  tiff(projectId: string, id: string, dpi: number) {
+    return requestBlob(path(projectId) + `/${encodeURIComponent(id)}/artifact/tiff?download=true&dpi=${dpi}`);
   },
   artifact(projectId: string, id: string, format: "svg" | "png" | "pdf" | "json", download = false, preview = false, previewWidth = 960) {
     const base = (process.env.NEXT_PUBLIC_LABVIZ_API_URL ?? "/api/v1").replace(/\/$/, "");

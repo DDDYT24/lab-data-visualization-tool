@@ -27,6 +27,7 @@ from .research_charts import ScientificChartSpec, compute_chart
 from .research_contract import ResearchModel
 from .research_preview import preview_png
 from .research_store import ResearchStore
+from .research_tiff import tiff_resolution, tiff_work
 
 
 class CreateScientificChart(ResearchModel):
@@ -176,7 +177,8 @@ def register_chart_routes(
     def chart_artifact(
         project_id: str,
         chart_id: str,
-        format: Literal["svg", "png", "pdf", "json"],
+        format: Literal["svg", "png", "pdf", "json", "tiff"],
+        dpi: str = "600",
         download: bool = False,
         preview: bool = False,
         preview_width: int = Query(default=960, ge=160, le=1400, alias="previewWidth"),
@@ -185,17 +187,31 @@ def register_chart_routes(
         repository: Any = repository_dep,
     ) -> Response:
         require_access(repository, project_id, user, guest_token, ready=True)
-        row = chart_row(available(), project_id, chart_id, format)
-        result = json.loads(row["result_json"]) if format == "json" else None
-        payload = (
-            row[format]
-            if format != "json"
-            else json.dumps(
+        active = available()
+        if format == "tiff":
+            resolution = tiff_resolution(dpi)
+            with tiff_work(slots, execution):
+                try:
+                    plan = json.loads(read_chart_plan(active, project_id, chart_id))
+                except PreparationError as error:
+                    if error.code != "chart-plan-missing":
+                        raise
+                    row = chart_row(active, project_id, chart_id, "json")
+                    plan = build_research_plan(json.loads(row["result_json"]))
+                payload = draw_plan(plan, formats=("tiff",), tiff_dpi=resolution)["tiff"]
+                result_sha = plan["source"]["resultSha256"]
+        elif format == "json":
+            row = chart_row(active, project_id, chart_id, format)
+            result = json.loads(row["result_json"])
+            result_sha = result["resultSha256"]
+            payload = json.dumps(
                 {"chartId": chart_id, "revisionId": row["revision_id"], "result": result},
                 ensure_ascii=False,
                 allow_nan=False,
             ).encode("utf-8")
-        )
+        else:
+            row = chart_row(active, project_id, chart_id, format)
+            result_sha, payload = row["result_sha256"], row[format]
         if preview and format == "png" and not download:
             payload = preview_png(project_id, chart_id, payload, preview_width)
         mime = {
@@ -203,10 +219,11 @@ def register_chart_routes(
             "png": "image/png",
             "pdf": "application/pdf",
             "json": "application/json",
+            "tiff": "image/tiff",
         }[format]
         headers = {
             "Cache-Control": "private, no-store",
-            "X-LabViz-Result-SHA256": result["resultSha256"] if result else row["result_sha256"],
+            "X-LabViz-Result-SHA256": result_sha,
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             "Content-Disposition": (
                 f'{"attachment" if download else "inline"}; filename="research-{chart_id}.{format}"'

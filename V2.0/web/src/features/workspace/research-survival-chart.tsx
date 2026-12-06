@@ -1,5 +1,9 @@
 "use client";
 
+import { TiffDownload } from "./tiff-download";
+
+import { LabelMarkup } from "@/components/common/label-markup";
+
 import { Alert, Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -82,13 +86,13 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
         plan={shown.chart.plan} selected={noSelection} />
       {showRisk && panel && risk && <Box sx={{ overflowX: "auto", maxWidth: "100%" }}>
         <Table size="small" sx={{ "& td": { fontVariantNumeric: "tabular-nums" } }}>
-          <caption style={{ captionSide: "top" }}>{risk.title}</caption>
+          <caption style={{ captionSide: "top" }}><LabelMarkup label={risk.title} /></caption>
           <TableHead><TableRow>
             <TableCell scope="col">{t("survivalGroup")}</TableCell>
-            {panel.axes.x.ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right">{tick.label}</TableCell>)}
+            {panel.axes.x.ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right"><LabelMarkup label={tick.label} /></TableCell>)}
           </TableRow></TableHead>
           <TableBody>{risk.rows.map((row) => <TableRow key={row.group}>
-            <TableCell component="th" scope="row" sx={{ color: row.color, whiteSpace: "nowrap" }}>{row.group}</TableCell>
+            <TableCell component="th" scope="row" sx={{ color: row.color, whiteSpace: "nowrap" }}><LabelMarkup label={row.group} /></TableCell>
             {row.counts.map((count, index) => <TableCell key={panel.axes.x.ticks[index]?.value} align="right">{count}</TableCell>)}
           </TableRow>)}</TableBody>
         </Table>
@@ -98,6 +102,7 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
       })}</Typography>}
       {shown.chart.logRankRefusal && <Alert severity="info">{refusalText(shown.chart.logRankRefusal)}</Alert>}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        <TiffDownload disabled={locked} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>

@@ -5,12 +5,14 @@ from __future__ import annotations
 import io
 from typing import TYPE_CHECKING, Any
 
+from .label_markup import prepare_label
 from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
 from .refusals import PreparationError
 from .render_plan import build_research_plan
 from .render_plan import rasterize_points as rasterize_points
 from .render_plan_draw import draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
+from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
 
 if TYPE_CHECKING:
     from matplotlib.typing import RcKeyType
@@ -99,6 +101,7 @@ def draw_plan(
     target_figure: Any = None,
     target_axis: Any = None,
     formats: tuple[str, ...] = ("png", "svg", "pdf"),
+    tiff_dpi: int = DEFAULT_TIFF_DPI,
 ) -> dict[str, bytes]:
     from matplotlib import font_manager, rc_context
     from matplotlib.figure import Figure
@@ -117,6 +120,8 @@ def draw_plan(
         )
         table_height = TABLE_ROW_INCHES * table_rows
         extra_height = table_height + TABLE_GAP_INCHES if table_rows else 0
+        if "tiff" in formats:
+            check_raster_size(8, 5.5 + extra_height, tiff_dpi)
         figure = target_figure or Figure(figsize=(8, 5.5 + extra_height), dpi=300)
         ax = target_axis if target_axis is not None else figure.subplots()
         for mark in panel["marks"]:
@@ -203,7 +208,7 @@ def draw_plan(
         )
         texts = figure.findobj(Text)
         for text in texts:
-            text.set_parse_math(False)
+            prepare_label(text)
         info = None
         if any(_contains_cjk(text.get_text()) for text in texts):
             info = _cjk_font_info()
@@ -221,7 +226,12 @@ def draw_plan(
                 )
         artifacts = {}
         with rc_context(VECTOR_TEXT):
+            # Render from native marks before vector formats freeze dense point layers at 300 dpi.
+            if "tiff" in formats:
+                artifacts["tiff"] = encode_tiff(figure, tiff_dpi, background="white")
             for kind in formats:
+                if kind == "tiff":
+                    continue
                 if kind == "svg":
                     # PNG retains its original direct Agg drawing; only vector containers
                     # reuse the approved final-layout 300 dpi data layer.

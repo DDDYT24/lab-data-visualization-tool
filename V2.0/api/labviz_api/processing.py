@@ -1871,6 +1871,7 @@ def render_chart(
     chart: ChartSpec,
     *,
     provenance: dict[str, Any] | None = None,
+    tiff_dpi: int | None = None,
     _target_figure: Any = None,
     _target_axes: Any = None,
     _frozen_analysis: dict[str, Any] | None = None,
@@ -1906,7 +1907,11 @@ def render_chart(
         assert export.width is not None and export.height is not None
         unit_scale = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}[export.unit]
         figure_size = (export.width * unit_scale, export.height * unit_scale)
-    if figure_size[0] * figure_size[1] * export.dpi**2 > 50_000_000:
+    if tiff_dpi is not None:
+        from .research_tiff import check_raster_size
+
+        check_raster_size(*figure_size, tiff_dpi)
+    if figure_size[0] * figure_size[1] * (tiff_dpi or export.dpi) ** 2 > 50_000_000:
         raise ProcessingError(
             "The requested dimensions and DPI would use too much memory. Choose a smaller size.",
             "figure-too-large",
@@ -2012,6 +2017,10 @@ def render_chart(
         )
     for text in figure.findobj(match=lambda item: hasattr(item, "set_fontfamily")):
         styled_text = cast(Any, text)
+        if tiff_dpi is not None and isinstance(styled_text, matplotlib.text.Text):
+            from .label_markup import prepare_label
+
+            prepare_label(styled_text)
         if resolved_font_properties is not None:
             styled_text.set_fontproperties(resolved_font_properties)
         else:
@@ -2023,6 +2032,16 @@ def render_chart(
         # tight_layout give up with a warning.
         figure.draw_without_rendering()
     figure.tight_layout(rect=(0, 0.1, 1, 1) if footer_note else None)
+    if tiff_dpi is not None:
+        from .research_tiff import encode_tiff
+
+        with RENDER_LOCK:
+            return encode_tiff(
+                figure,
+                tiff_dpi,
+                background=export.background_color,
+                transparent=export.transparent_background,
+            )
     output = io.BytesIO()
     save_kwargs: dict[str, Any] = {
         "format": export.format,

@@ -7,6 +7,7 @@ import { axisPosition, axisValue } from "@/domain/render-plan";
 
 import type { RenderPlan, RenderPlanMark } from "@/domain/render-plan";
 
+import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
   buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip,
@@ -42,6 +43,30 @@ const plan: RenderPlan = {
     },
   }],
 };
+
+it("formats displayed labels and keeps raw legend keys and unsupported syntax", () => {
+  const title = String.raw`*Growth* H_{2} x^{n} \alpha`;
+  const panel = { ...plan.panels[0]!, title, legend: [{ ...plan.panels[0]!.legend[0]!, label: title }] };
+  const option = buildPlanOption({ plan: { ...plan, panels: [panel] }, text });
+  expect(option.title.text).toBe("{italic|Growth} H{sub|2} x{sup|n} α");
+  expect(option.legend.data[0]?.name).toBe(title);
+  expect(option.legend.formatter(title)).toBe(option.title.text);
+  const chart = init(null, undefined, { renderer: "svg", ssr: true, width: 800, height: 400 });
+  try {
+    chart.setOption(option as EChartsOption);
+    const svg = chart.renderToSVGString();
+    expect(svg).toContain(">Growth</text>");
+    expect(svg).toContain("italic");
+    expect(svg).toContain("α");
+    expect(svg).not.toContain("*Growth*");
+  } finally {
+    chart.dispose();
+  }
+  for (const line of [String.raw`$\x$`, "<script>*x*</script>", String.raw`\input{a}`, "x^{a_{b}}"]) {
+    expect(parseLabel(line)).toEqual([{ style: "plain", value: line }]);
+  }
+  expect(canvasLabels(["{italic|old}"], 12).format("{italic|old}")).toBe("{italic|old}");
+});
 
 type Series = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const option = (extra: Partial<Parameters<typeof buildPlanOption>[0]> = {}) => buildPlanOption({ plan, text, ...extra });

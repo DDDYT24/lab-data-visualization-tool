@@ -52,14 +52,16 @@ export const researchApi = {
   countChart(id: string, input: CountChartInput) {
     return request(path(id) + "/table/chart", countChartSchema, chartRequest(input));
   },
-  countChartArtifact(id: string, input: CountChartInput, format: "png" | "svg" | "pdf") {
-    return requestBlob(path(id) + "/table/chart?format=" + format, chartRequest(input));
+  countChartArtifact(id: string, input: CountChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
+    const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
+    return requestBlob(path(id) + query, chartRequest(input));
   },
   survivalChart(id: string, input: SurvivalChartInput) {
     return request(path(id) + "/table/chart", survivalChartSchema, chartRequest({ ...input, tableType: "survival" }));
   },
-  survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf") {
-    return requestBlob(path(id) + "/table/chart?format=" + format, chartRequest({ ...input, tableType: "survival" }));
+  survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
+    const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
+    return requestBlob(path(id) + query, chartRequest({ ...input, tableType: "survival" }));
   },
   preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);

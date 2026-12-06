@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
+import zipfile
 from pathlib import Path
 from time import perf_counter
 from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image, TiffImagePlugin
 from test_research_api import project, settings, unlock
 from test_research_figure_board import charts
 
@@ -25,6 +29,7 @@ from labviz_api.research_figure_render import (
     TEXT_PAD_POINTS,
     check_figure,
 )
+from labviz_api.research_tiff import encode_tiff
 
 MOSAIC = ["AAB", "CDE", "CDF"]
 
@@ -364,6 +369,105 @@ def test_exports_keep_text_and_leave_the_provenance_footer_off(saved: Any, versi
     # The footer's text stays in the panel plan and the output notes.
     plan = json.loads(client.get(f"{url}/plans/A").content)
     assert plan["disclosures"][0].startswith("Input rows=")
+
+
+def assert_lzw_tiff(payload: bytes, dpi: int, inches: tuple[float, float]) -> None:
+    with Image.open(io.BytesIO(payload)) as image:
+        assert isinstance(image, TiffImagePlugin.TiffImageFile)
+        assert image.tag_v2[259] == 5  # TIFF Compression = LZW
+        assert image.tag_v2[296] == 2  # resolution unit = inch
+        assert image.info["dpi"] == pytest.approx((dpi, dpi))
+        assert image.size == tuple(int(side * dpi) for side in inches)
+        image.load()
+
+
+def test_tiff_zeros_alignment_padding_without_touching_strips() -> None:
+    image = Image.new("RGBA", (1, 6), "white")
+    stream = io.BytesIO()
+    image.save(stream, "TIFF", compression="tiff_lzw", dpi=(320, 320))
+    payload = bytearray(stream.getvalue())
+    start = TiffImagePlugin.ImageFileDirectory_v2(bytes(payload[:8])).next
+    stream.seek(start)
+    directory = TiffImagePlugin.ImageFileDirectory_v2()
+    directory.load(stream)
+    (offset,) = directory[TiffImagePlugin.STRIPOFFSETS]
+    (size,) = directory[TiffImagePlugin.STRIPBYTECOUNTS]
+    assert offset + size == start - 1
+
+    class EncodedFigure:
+        def savefig(self, output: io.BytesIO, **kwargs: Any) -> None:
+            output.write(payload)
+
+    payload[start - 1] = 0xA5
+    result = encode_tiff(EncodedFigure(), 320, background="white")
+    assert result == payload[: start - 1] + b"\0" + payload[start:]
+
+
+def test_chart_and_board_tiff_resolution(saved: Any) -> None:
+    client, base, ids = saved
+    chart = base.replace("figure-boards", "charts") + f"/{ids[0]}/artifact/tiff"
+    direct = client.get(chart)
+    assert direct.status_code == 200 and direct.headers["content-type"] == "image/tiff"
+    assert_lzw_tiff(direct.content, 600, (8, 5.5))
+    spec = figure(
+        ids,
+        "A",
+        canvas={"sizePreset": "custom", "width": 4, "height": 3, "unit": "in", "dpi": 300},
+        title=r"*Time* t^{2}",
+    )
+    board = client.post(base, json=spec)
+    assert board.status_code == 200, board.text
+    url = f"{base}/{board.json()['id']}/artifact/tiff"
+    for dpi in (300, 1200):
+        response = client.get(url, params={"dpi": dpi})
+        assert response.status_code == 200, (
+            response.text[:200] if response.status_code != 200 else ""
+        )
+        assert_lzw_tiff(response.content, dpi, (4, 3))
+        if dpi == 300:
+            png = artifact(client, url.rsplit("/artifact", 1)[0], "png")
+            with (
+                Image.open(io.BytesIO(png)) as native,
+                Image.open(io.BytesIO(response.content)) as tiff,
+            ):
+                assert tiff.tobytes() == native.tobytes()
+    for invalid in ("299", "1201", "NaN", "300.5", "", "2e3"):
+        for endpoint in (chart, url):
+            refused = client.get(endpoint, params={"dpi": invalid})
+            assert refused.status_code == 422 and refused.json()["code"] == "tiff-dpi"
+
+
+def test_composed_rich_title_is_editable(saved: Any) -> None:
+    client, base, ids = saved
+    spec = figure(ids, "AB", layout={"cols": 2}, title=r"生长 *Growth* \Delta T^{2}")
+    board = client.post(base, json=spec)
+    assert board.status_code == 200, board.text
+    url = f"{base}/{board.json()['id']}"
+    svg = artifact(client, url, "svg")
+    assert_text_is_text(artifact(client, url, "pdf"), svg)
+    assert b">Growth</text>" in svg and "Δ</text>".encode() in svg
+    assert b"@font-face" in svg and "生长".encode() in svg
+    assert b"font-style: italic" in svg and b"T^{2}" not in svg
+    outputs = base.rsplit("/", 1)[0] + "/outputs"
+    preview = client.post(outputs + "/preview?dpi=320", json={"boardId": board.json()["id"]}).json()
+    saved_output = client.post(
+        outputs,
+        json={
+            "token": preview["token"],
+            "notes": preview["notes"],
+            "reviewedIncludedData": True,
+        },
+    )
+    assert saved_output.status_code == 200, saved_output.text
+    bundle = client.get(f"{outputs}/{saved_output.json()['id']}/download")
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        archived = archive.read("figure.tiff")
+        assert_lzw_tiff(archived, 320, (14, 5.5))
+        (preview_tiff,) = [entry for entry in preview["files"] if entry["name"] == "figure.tiff"]
+        assert preview_tiff["sha256"] == hashlib.sha256(archived).hexdigest()
+        assert archived == client.get(url + "/artifact/tiff?dpi=320").content
+        assert archive.read("figure.svg") == svg
+        assert archive.read("figure.pdf") == artifact(client, url, "pdf")
 
 
 def test_the_provenance_footer_can_be_drawn(saved: Any) -> None:

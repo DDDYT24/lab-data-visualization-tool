@@ -255,6 +255,28 @@ def read_board(store: ResearchStore, project_id: str, identifier: str) -> dict[s
         return board_view(connection, row)
 
 
+def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
+    """Replay the immutable layout and full source layers without creating an artifact row."""
+    if not board["composed"]:
+        raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
+    spec = parse_figure(json.dumps(board["spec"]))
+    stacks = layer_ids(spec)
+    with store.connect() as connection:
+        loaded = {
+            key: source(connection, project_id, key)
+            for key in dict.fromkeys(key for stack in stacks for key in stack)
+        }
+    layers = [[loaded[key] for key in stack] for stack in stacks]
+    panels = [loaded[key] for key in chart_ids(spec)]
+    for panel, saved in zip(panels, board["panels"], strict=True):
+        if panel["resultSha256"] != saved["resultSha256"]:
+            raise PreparationError(
+                "figure-source-changed", "The frozen source fingerprint changed."
+            )
+    artifacts, _ = render_board(panels, spec, layers=layers, tiff_dpi=dpi)
+    return artifacts["tiff"]
+
+
 def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
     with store.connect() as connection:
         rows = connection.execute(

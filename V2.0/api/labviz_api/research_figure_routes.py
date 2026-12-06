@@ -19,6 +19,7 @@ from .refusals import PreparationError
 from .research_figure_board import (
     SceneIndex,
     artifact_row,
+    board_tiff,
     install_boards,
     interaction,
     list_boards,
@@ -31,6 +32,7 @@ from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_legacy
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
+from .research_tiff import tiff_resolution, tiff_work
 
 
 def register_figure_routes(
@@ -290,7 +292,8 @@ def register_figure_routes(
     def artifact(
         project_id: str,
         board_id: str,
-        format: Literal["svg", "png", "pdf"],
+        format: Literal["svg", "png", "pdf", "tiff"],
+        dpi: str = "600",
         download: bool = False,
         preview: bool = False,
         user: Any = user_dep,
@@ -298,15 +301,25 @@ def register_figure_routes(
         repository: Any = repository_dep,
     ) -> Response:
         require_access(repository, project_id, user, guest_token, ready=True)
-        row = artifact_row(available(), project_id, board_id, format)
-        payload = row[format]
+        active = available()
+        if format == "tiff":
+            resolution = tiff_resolution(dpi)
+            with tiff_work(slots, execution):
+                payload = board_tiff(
+                    active, project_id, read_board(active, project_id, board_id), resolution
+                )
+        else:
+            payload = artifact_row(active, project_id, board_id, format)[format]
         if preview and format == "png" and not download:
             payload = preview_png(project_id, board_id, payload, 1400)
         return Response(
             payload,
-            media_type={"svg": "image/svg+xml", "png": "image/png", "pdf": "application/pdf"}[
-                format
-            ],
+            media_type={
+                "svg": "image/svg+xml",
+                "png": "image/png",
+                "pdf": "application/pdf",
+                "tiff": "image/tiff",
+            }[format],
             headers={
                 "Cache-Control": "private, no-store",
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",

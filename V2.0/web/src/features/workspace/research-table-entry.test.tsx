@@ -258,6 +258,20 @@ it("requests each chart style from the server and hides a stale preview", async 
   expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "stacked" });
   expect(container.textContent).toContain("Pearson χ²(1) = 7.25");
   expect(container.textContent).toContain("Yates correction applied.");
+  const dpiInput = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+  expect(dpiInput.value).toBe("600");
+  const setDpi = async (dpi: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(dpiInput, dpi);
+    dpiInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await setDpi("1201");
+  expect(button("Download TIFF").disabled).toBe(true);
+  expect(container.textContent).toContain(en.refusals["tiff-dpi"]);
+  await setDpi("1200");
+  const load = vi.spyOn(researchApi, "countChartArtifact").mockRejectedValueOnce({ code: "tiff-dpi" });
+  await act(async () => button("Download TIFF").click());
+  expect(load).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, "tiff", 1200);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(en.refusals["tiff-dpi"]);
 
   const selector = container.querySelector('[role="combobox"]')!;
   await act(async () => { selector.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });

@@ -815,6 +815,7 @@
       "expected",
       "found"
     ],
+    "tiff-dpi": [],
     "unconverted-limit": [],
     "unit-mapping-mismatch": [],
     "unit-without-sample": [],

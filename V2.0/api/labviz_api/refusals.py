@@ -185,6 +185,7 @@ RefusalCode = Literal[
     "template-mapping",
     "template-not-found",
     "template-unit",
+    "tiff-dpi",
     "unconverted-limit",
     "unit-mapping-mismatch",
     "unit-without-sample",

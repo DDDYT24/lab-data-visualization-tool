@@ -28,7 +28,7 @@ export const researchReuseApi = {
     return request(path(id) + `/templates/${encodeURIComponent(template)}/preview`, replacementSchema, { method: "POST", body });
   },
   apply(id: string, token: string, expectedRevision: string | null) { return request(path(id) + "/template-apply", z.object({ boardId: z.string().nullable(), revisionId: z.string().nullable(), chartIds: z.array(z.string()) }), json({ token, expectedRevision })); },
-  previewOutput(id: string, boardId: string) { return request(path(id) + "/outputs/preview", outputPreviewSchema, json({ boardId })); },
+  previewOutput(id: string, boardId: string, dpi = 600) { return request(path(id) + `/outputs/preview?dpi=${dpi}`, outputPreviewSchema, json({ boardId })); },
   freeze(id: string, token: string, notes: OutputNotes) { return request(path(id) + "/outputs", outputSchema, json({ token, notes, reviewedIncludedData: true })); },
   outputs(id: string) { return request(path(id) + "/outputs", z.object({ outputs: z.array(outputSchema) })); },
   download(id: string, output: string) { return `/api/v1${path(id)}/outputs/${encodeURIComponent(output)}/download`; },

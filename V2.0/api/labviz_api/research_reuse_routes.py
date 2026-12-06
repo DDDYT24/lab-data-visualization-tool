@@ -25,6 +25,7 @@ from .research_reuse import (
     template_from_board,
 )
 from .research_store import ResearchStore
+from .research_tiff import tiff_resolution
 
 
 class TemplateRequest(ResearchModel):
@@ -170,9 +171,9 @@ def register_reuse_routes(
             return apply_template(available(), project_id, body.token, body.expected_revision)
 
     @router.post("/outputs/preview")
-    def output_preview(project_id: str, body: OutputRequest) -> dict[str, Any]:
+    def output_preview(project_id: str, body: OutputRequest, dpi: str = "600") -> dict[str, Any]:
         with work():
-            return preview_output(available(), project_id, body.board_id)
+            return preview_output(available(), project_id, body.board_id, tiff_resolution(dpi))
 
     @router.post("/outputs")
     def freeze(project_id: str, body: FreezeRequest) -> dict[str, Any]:
