@@ -7,7 +7,7 @@ import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
-const preflightReportSchema = z.object({
+export const preflightReportSchema = z.object({
   findings: z.array(z.object({
     code: z.string(),
     severity: z.enum(["warning", "note"]),

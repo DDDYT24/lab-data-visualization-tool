@@ -4,6 +4,7 @@ import { TiffDownload } from "./tiff-download";
 
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Checkbox, FormControlLabel,
   MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -18,6 +19,7 @@ import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useDesktopDraft, desktopDraftValue } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { ChartSourceTable, ChartTestResults } from "./research-chart-results";
 import { ChartTestSettings } from "./research-chart-test";
 import { useRefusalText } from "./use-refusal-text";
@@ -48,6 +50,21 @@ function ChartPreview({ alt, chart, onSelect, projectId, selected }: {
     <Alert severity="warning" role="status">{zh ? "交互视图暂不可用，显示已保存的图片。" : "Interactive view unavailable; showing the saved image."}</Alert>
     {image}
   </Stack>;
+}
+
+function ChartPreflight({ projectId, chartId }: { projectId: string; chartId: string }) {
+  const zh = useLocale().startsWith("zh");
+  const preflight = useQuery({
+    queryKey: ["chart-preflight", projectId, chartId],
+    queryFn: ({ signal }) => researchChartApi.preflight(projectId, chartId, signal),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (preflight.isSuccess) return <FigurePreflightPanel report={preflight.data} />;
+  if (preflight.isError) return <Typography variant="body2" role="status">
+    {zh ? "暂时无法获取预检结果。" : "Preflight results are unavailable."}
+  </Typography>;
+  return null;
 }
 
 type Normalise = { control: string; scale: "fold" | "percent" };
@@ -298,6 +315,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {selectedRow.unit} ·{" "}
           {selectedRow.lineage.map((cell) => `${chart.sources.find((source) => source.id === cell.sourceId)?.name}: ${cell.row}, ${cell.column}`).join("; ")}
         </Typography>}
+        {active && <ChartPreflight projectId={projectId} chartId={chart.id} />}
         <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
           <TiffDownload key={chart.id} filename={`research-${chart.id}.tiff`} load={dpi => researchChartApi.tiff(projectId, chart.id, dpi)} />
           <DesktopPdfPreview href={researchChartApi.artifact(projectId, chart.id, "pdf", false)} />

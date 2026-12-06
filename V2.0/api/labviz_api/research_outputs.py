@@ -6,21 +6,29 @@ import csv
 import hashlib
 import io
 import json
+import re
 import zipfile
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.writer.excel import ExcelWriter
 from pydantic import Field
 
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
-from .engine.stats import summary_label
+from .engine.stats import SUMMARIES, summary_label
+from .engine.stats.methods import METHODS
+from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_dataset import version_sources
-from .research_figure_board import artifact_row, board_tiff, read_board
+from .research_figure_board import artifact_row, board_tiff, read_board, read_panel_plan
 from .research_figure_sources import source
 from .research_reuse import now
 from .research_store import ResearchStore
@@ -85,6 +93,317 @@ def method_detail(chart: dict[str, Any], locale: str) -> str:
     )
 
 
+UNIT_NAMES = {
+    "observation": Text("observations", "观测值"),
+    "sample": Text("samples", "样本"),
+    "experimental_unit": Text("experimental units", "独立实验单位"),
+}
+ALTERNATIVES = {
+    "two-sided": Text("two-sided", "双侧"),
+    "less": Text("one-sided, less", "单侧，较小"),
+    "greater": Text("one-sided, greater", "单侧，较大"),
+}
+FOLLOW_UPS = {
+    "dunnett": Text("Dunnett", "Dunnett"),
+    "tukey": Text("Tukey–Kramer", "Tukey–Kramer"),
+    "games_howell": Text("Games–Howell", "Games–Howell"),
+    "dunn": Text("Dunn", "Dunn"),
+    "within_group": Text("comparisons within each group", "各组内比较"),
+    "per_time": Text("comparisons at each time", "各时间点比较"),
+}
+ADJUSTMENTS = {"holm": "Holm", "sidak": "Šidák", "bh": "Benjamini–Hochberg", "none": None}
+FIT_TEST = Text("EC50 extra sum-of-squares F test", "EC50 额外平方和 F 检验")
+
+
+def number(value: int | float) -> str:
+    return format(value, ".8g")
+
+
+def group_sizes(groups: list[dict[str, Any]], locale: str) -> str:
+    labels = []
+    for group in groups:
+        name = group["group"] or ("Unlabelled group" if locale == "en" else "未命名组")
+        if group.get("level") is not None:
+            name += f" / {group['level']}"
+        labels.append(f"{name} (n = {number(group['n'])})")
+    return (", " if locale == "en" else "、").join(labels)
+
+
+def analysis_method(analysis: dict[str, Any], locale: str) -> str:
+    key, params, result = analysis["method"], analysis["parameters"], analysis["result"]
+    method = METHODS.get(key)
+    title = (
+        method.label
+        if method
+        else (FIT_TEST if key == "ec50_extra_sum_of_squares" else Text(key, key))
+    )
+    details = []
+    sided = {"one_sample", "two_groups", "paired_readings", "association"}
+    if method and method.family in sided:
+        details.append(getattr(ALTERNATIVES[params["alternative"]], locale))
+        if method.family == "one_sample":
+            mean = number(params["mu"])
+            details.append(f"null mean = {mean}" if locale == "en" else f"原假设均值 = {mean}")
+    if method and method.family == "two_factor":
+        details.append("Type III sums of squares" if locale == "en" else "III 型平方和")
+    if any(effect.get("epsilon") is not None for effect in result.get("effects") or []):
+        details.append(
+            "Greenhouse–Geisser correction" if locale == "en" else "Greenhouse–Geisser 校正"
+        )
+    if "yates" in params:
+        enabled = params["yates"]
+        if locale == "en":
+            details.append(f"Yates correction {'selected' if enabled else 'disabled'}")
+        else:
+            details.append(f"Yates 校正{'已选用' if enabled else '已关闭'}")
+    if comparisons := result.get("comparisons"):
+        follow_up = comparisons["method"]
+        details.append(getattr(FOLLOW_UPS.get(follow_up, Text(follow_up, follow_up)), locale))
+        if follow_up == "dunnett":
+            details.append(getattr(ALTERNATIVES[params["alternative"]], locale))
+            control = comparisons["rows"][0]["groups"][1]
+            if control is not None:
+                details.append(f"control {control}" if locale == "en" else f"对照组 {control}")
+        if adjustment := comparisons.get("adjustment"):
+            name = ADJUSTMENTS.get(adjustment, adjustment)
+            if name:
+                details.append(f"{name} adjustment" if locale == "en" else f"{name} 校正")
+            else:
+                details.append("unadjusted comparisons" if locale == "en" else "比较未经校正")
+    unit = getattr(UNIT_NAMES[analysis["analysisUnit"]], locale)
+    if locale == "zh":
+        details.append(f"按{unit}分析")
+        return f"采用{title.zh}（{'，'.join(details)}）"
+    options = f" ({', '.join(details)})" if details else ""
+    return f"We used {title.en}{options} to analyse {unit}"
+
+
+EFFECT_NAMES = {
+    "group": Text("Group", "组别"),
+    "factorB": Text("Factor B", "因素 B"),
+    "repeated": Text("Repeated factor", "重复测量因素"),
+    "interaction": Text("Interaction", "交互作用"),
+}
+
+
+def statistic_text(result: dict[str, Any]) -> str:
+    parts = []
+    if (estimate := result.get("estimate")) and estimate["name"] in {"r", "rho"}:
+        parts.append(f"{estimate['name']} = {number(estimate['value'])}")
+    if statistic := result.get("statistic"):
+        df = result.get("df")
+        degrees = df if isinstance(df, list) else ([] if df is None else [df])
+        suffix = f"({', '.join(map(number, degrees))})" if degrees else ""
+        parts.append(f"{statistic['name']}{suffix} = {number(statistic['value'])}")
+    if result.get("p") is not None:
+        parts.append(f"p = {number(result['p'])}")
+    return ", ".join(parts)
+
+
+def statistical_annotation(analysis: dict[str, Any], chart_id: str) -> dict[str, Any]:
+    result = analysis["result"]
+    effects = [
+        {
+            "term": row["term"],
+            "statistic": row["statistic"],
+            "df": row["df"],
+            "p": row["p"],
+            "text": statistic_text(row),
+        }
+        for row in result.get("effects") or []
+    ]
+    annotation: dict[str, Any] = {
+        "generated": True,
+        "chartId": chart_id,
+        "method": analysis["method"],
+        "groups": analysis["groups"],
+        "effects": effects,
+    }
+    for locale in ("en", "zh"):
+        punctuation = "." if locale == "en" else "。"
+        rows = [
+            f"{analysis_method(analysis, locale)}{punctuation}",
+            group_sizes(analysis["groups"], locale),
+        ]
+        if summary := statistic_text(result):
+            rows.append(summary)
+        for effect in effects:
+            term = effect["term"]
+            title = getattr(EFFECT_NAMES.get(term, Text(term, term)), locale)
+            rows.append(f"{title}  {effect['text']}")
+        annotation["textEn" if locale == "en" else "textZh"] = "\n".join(rows)
+    return annotation
+
+
+def chart_caption(chart: dict[str, Any], locale: str) -> str:
+    science = chart.get("scientific")
+    layer = LAYERS.get(chart["kind"]) if science else None
+    kind: str = getattr(layer.title, locale) if layer else chart["kind"]
+    description = kind
+    if chart["title"] and chart["title"] != kind:
+        description = f"{chart['title']} ({kind})"
+    if science:
+        spec = science["spec"]
+        plotted = science["groups"]
+        cells = [
+            (group["label"], cell["label"] if "cells" in group else None, cell)
+            for group in plotted
+            for cell in group.get("cells", [group])
+        ]
+        # Per-time summaries have no single summaryN for the whole group.
+        if (
+            layer
+            and layer.x_axis == "numeric"
+            and spec["summaryUnit"] == "experimental_unit"
+            and all(group["independentUnits"] is not None for group in plotted)
+        ):
+            unit = "experimental_unit"
+            groups = [
+                {"group": group["label"], "n": group["independentUnits"]} for group in plotted
+            ]
+        elif all(cell.get("summaryN") is not None for _, _, cell in cells):
+            unit = spec["summaryUnit"]
+            groups = [
+                {"group": group, "level": level, "n": cell["summaryN"]}
+                for group, level, cell in cells
+            ]
+        else:
+            unit = "observation"
+            groups = [{"group": group["label"], "n": group["observations"]} for group in plotted]
+        point_counts = group_sizes(groups, locale)
+        unit_name = getattr(UNIT_NAMES[unit], locale)
+        description += (
+            f". {point_counts}, counted as {unit_name}"
+            if locale == "en"
+            else (f"。{point_counts}，按{unit_name}计")
+        )
+        if summary := SUMMARIES.get(spec["summary"]):
+            description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
+        if chart["unit"]:
+            description += (
+                f". Values shown in {chart['unit']}"
+                if locale == "en"
+                else f"。单位为 {chart['unit']}"
+            )
+    else:
+        if chart["kind"] in {"line", "scatter"}:
+            groups = [
+                {"group": series["label"], "n": len(series["points"])}
+                for series in chart["analysis"]["series"]
+            ]
+            basis = Text("saved points", "已保存绘图点")
+        else:
+            groups = [{"group": mark["label"], "n": len(mark["rowIds"])} for mark in chart["marks"]]
+            basis = Text("source rows", "源数据行")
+        counts = group_sizes(groups, locale)
+        description += f". {counts} ({basis.en})" if locale == "en" else f"。{counts}（{basis.zh}）"
+        mode = chart["legacySpec"].get("uncertainty", {}).get("mode", "none")
+        if mode != "none":
+            description += f". Uncertainty: {mode}" if locale == "en" else f"。误差线类型为 {mode}"
+    return description + ("." if locale == "en" else "。")
+
+
+SOURCE_WORKBOOK = "Source Data.xlsx"
+ANALYSIS_SHEET = "Stored analyses"
+OUTPUT_DRAFT_VERSION = "source-data"
+PLOT_COLUMNS = (
+    "x",
+    "y",
+    "x0",
+    "y0",
+    "x1",
+    "y1",
+    "lower",
+    "upper",
+    "error",
+    "position",
+    "grid",
+    "halfWidths",
+    "halfWidth",
+    "low",
+    "q1",
+    "median",
+    "q3",
+    "high",
+    "outliers",
+    "n",
+    "value",
+    "sourceRefs",
+)
+
+
+def sheet_name(label: str, used: set[str]) -> str:
+    base = re.sub(r"[\\/*?:\[\]\x00-\x1f]", "_", label).strip().strip("'") or "Panel"
+    name, index = base[:31].rstrip("'"), 1
+    while name.casefold() in used:
+        index += 1
+        suffix = f" ({index})"
+        name = base[: 31 - len(suffix)] + suffix
+    used.add(name.casefold())
+    return name
+
+
+def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
+    row = []
+    for value in values:
+        if isinstance(value, (dict, list)):
+            value = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        if isinstance(value, str):
+            safe = ILLEGAL_CHARACTERS_RE.sub(lambda match: repr(match[0])[1:-1], value)
+            if len(safe) > 32767:
+                safe = safe[:32735] + "… [see CSV or analysis JSON]"
+            cell = WriteOnlyCell(sheet, value=safe)
+            cell.data_type = "s"
+            value = cell
+        row.append(value)
+    sheet.append(row)
+
+
+def plot_rows(marks: list[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
+    for mark in marks:
+        columns = {key: mark.get(key) for key in PLOT_COLUMNS}
+        if mark["kind"] == "mesh":
+            for y, row in zip(mark["y"], mark["values"], strict=True):
+                for x, value in zip(mark["x"], row, strict=True):
+                    cell = {"x": x, "y": y, "value": value}
+                    yield (
+                        mark.get("layer"),
+                        mark["id"],
+                        mark["kind"],
+                        mark.get("group"),
+                        *(cell.get(key) for key in PLOT_COLUMNS),
+                    )
+            continue
+        lengths = [len(value) for value in columns.values() if isinstance(value, list)]
+        size = max([1, *lengths])
+        for i in range(size):
+            yield (
+                mark.get("layer"),
+                mark["id"],
+                mark["kind"],
+                mark.get("group"),
+                *(
+                    (value[i] if i < len(value) else None) if isinstance(value, list) else value
+                    for value in columns.values()
+                ),
+            )
+
+
+def workbook_bytes(workbook: Any, created_at: str) -> bytes:
+    # Fix metadata and member times so the preview and frozen file have the same digest.
+    timestamp = datetime.fromisoformat(created_at).replace(tzinfo=None)
+    workbook.properties.created = workbook.properties.modified = timestamp
+    raw = io.BytesIO()
+    ExcelWriter(workbook, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED)).save()
+    output = io.BytesIO()
+    with zipfile.ZipFile(raw) as source_zip, zipfile.ZipFile(output, "w") as archive:
+        for name in source_zip.namelist():
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, source_zip.read(name))
+    return output.getvalue()
+
+
 def materialize(
     store: ResearchStore, project_id: str, board_id: str, tiff_dpi: int | None = DEFAULT_TIFF_DPI
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
@@ -93,17 +412,22 @@ def materialize(
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}
     if tiff_dpi is not None:
         files["figure.tiff"] = board_tiff(store, project_id, board, tiff_dpi)
-    panels, legends_en, legends_zh, methods_en, methods_zh = [], [], [], [], []
+    panels: list[dict[str, Any]] = []
+    legends_en, legends_zh, methods_en, methods_zh = [], [], [], []
+    workbook = Workbook(write_only=True)
+    used_sheet_names = {ANALYSIS_SHEET.casefold()}
+    analysis_rows: list[list[Any]] = []
     rendering = json.loads(artifacts["scene_json"]).get("exportRendering")
     if rendering and rendering["rasterPanels"]:
         labels = ", ".join(rendering["rasterPanels"])
+        dpi = number(rendering["imageDpi"])
         methods_en.append(
-            f"Panels {labels}: full dense data layer embedded at 300 dpi in SVG/PDF; "
+            f"Panels {labels}: full dense data layer embedded at {dpi} dpi in SVG/PDF; "
             "axes/text and density contours remain vector. "
             "Individual embedded points are not editable. Full source CSV retained."
         )
         methods_zh.append(
-            f"面板 {labels}：SVG/PDF 中完整密集数据层以 300 dpi 嵌入；"
+            f"面板 {labels}：SVG/PDF 中完整密集数据层以 {dpi} dpi 嵌入；"
             "坐标轴、文字和密度轮廓保留矢量。嵌入点无法逐个编辑，保留完整源数据 CSV。"
         )
     # Legends and methods name a panel as the figure draws it; files and CSV use its label.
@@ -223,10 +547,12 @@ def materialize(
                 dataset = None
             # Charts drawn with the panel's own one (S4e): same rows, their own result and method.
             added = []
+            layers = [(chart_id, panel)]
             for identifier in drawn[i]:
                 if identifier == chart_id:
                     continue
                 layer = source(c, project_id, identifier)
+                layers.append((identifier, layer))
                 added.append(
                     {
                         "chartId": identifier,
@@ -237,6 +563,68 @@ def materialize(
                 )
             files[f"panels/{label}-source.csv"] = csv_bytes(csv_rows, headers)
             files[f"panels/{label}-analysis.json"] = encoded(analysis)
+            annotations = []
+            test_methods_en, test_methods_zh = [], []
+            tab_name = sheet_name(label, used_sheet_names)
+            for index, (identifier, layer) in enumerate(layers):
+                if not (layer_science := layer.get("scientific")):
+                    continue
+                filename = f"panels/{label}-analysis.json"
+                if index:
+                    filename = f"panels/{label}-layer-{index + 1}-analysis.json"
+                    files[filename] = encoded(layer_science)
+                if stored := layer_science.get("analysis"):
+                    annotation = statistical_annotation(stored, identifier)
+                    annotation["source"] = filename
+                    annotation["resultSha256"] = layer["resultSha256"]
+                    annotations.append(annotation)
+                    test_methods_en.append(analysis_method(stored, "en") + ".")
+                    test_methods_zh.append(analysis_method(stored, "zh") + "。")
+                    analysis_rows.append(
+                        [
+                            label,
+                            tab_name,
+                            identifier,
+                            layer["revisionId"],
+                            layer["resultSha256"],
+                            stored["method"],
+                            stored["methodVersion"],
+                            filename,
+                        ]
+                    )
+            sheet = workbook.create_sheet(tab_name)
+            xlsx_row(sheet, ["Source observations"])
+            xlsx_row(sheet, headers)
+            for row in csv_rows:
+                xlsx_row(sheet, (row.get(key) for key in headers))
+            xlsx_row(sheet, [])
+            xlsx_row(sheet, ["Plot values"])
+            xlsx_row(sheet, ["layer", "markId", "kind", "group", *PLOT_COLUMNS])
+            try:
+                plan = json.loads(read_panel_plan(store, project_id, board_id, label))
+                marks = plan["panels"][0]["marks"]
+            except PreparationError as error:
+                if error.code != "figure-plan-missing":
+                    raise
+                marks = [
+                    {
+                        "id": "stored-points",
+                        "kind": "points",
+                        "layer": index or None,
+                        "x": [p["x"] for p in rows],
+                        "y": [p["y"] for p in rows],
+                        "sourceRefs": [
+                            p["observation"]["id"] if "observation" in p else p["rowIds"]
+                            for p in rows
+                        ],
+                    }
+                    for index, (_, layer) in enumerate(layers)
+                    for rows in [
+                        layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
+                    ]
+                ]
+            for values in plot_rows(marks):
+                xlsx_row(sheet, values)
             panels.append(
                 {
                     "label": label,
@@ -253,68 +641,58 @@ def materialize(
                     "dataset": dataset,
                     "csvColumns": headers,
                     "sourceCsvRows": len(csv_rows),
+                    "sourceDataSheet": tab_name,
+                    "statisticalAnnotations": annotations,
                     **({"layers": added} if added else {}),
                 }
             )
-            legends_en.append(
-                f"{names_en[i]}: {panel['title'] or panel['kind']}; "
-                f"observations/input rows={count}; "
-                f"independent units={independent if independent is not None else 'unknown'}; "
-                f"unit={panel['unit']}. Panel counts may overlap."
-            )
-            legends_zh.append(
-                f"{names_zh[i]}：{panel['title'] or panel['kind']}；观测／输入行={count}；"
-                f"独立实验单位={independent if independent is not None else '未知'}；"
-                f"单位={panel['unit']}。面板样本可能重复。"
-            )
-    # Notes describe executed operations; exact parameters remain inspectable in the manifest.
-    for p, en, zh in zip(panels, names_en, names_zh, strict=True):
-        method = p["method"]
-        if "preparation" in method:
-            plan = method["preparation"]
-            steps = (
-                "; ".join(
-                    step["kind"] + (f" to {step['toUnit']}" if "toUnit" in step else "")
-                    for step in plan["steps"]
+            captions_en = " ".join(chart_caption(layer, "en") for _, layer in layers)
+            captions_zh = "".join(chart_caption(layer, "zh") for _, layer in layers)
+            legends_en.append(f"{names_en[i]}: {captions_en}")
+            legends_zh.append(f"{names_zh[i]}：{captions_zh}")
+            if excluded is not None:
+                omitted = number(excluded)
+                processing_en = (
+                    f"Excluded observations: {omitted}. Preparation details are in manifest.json."
                 )
-                or "none"
-            )
-            detail = method_detail(method["chart"], "en")
-            detail_zh = method_detail(method["chart"], "zh")
-            methods_en.append(
-                f"{en}: {p['kind']}; preparation steps={steps}; "
-                f"excluded observations={p['excluded']}; {detail}. "
-                "Full parameters and source references: manifest.json."
-            )
-            methods_zh.append(
-                f"{zh}：{p['kind']}；准备步骤={steps}；"
-                f"排除观测={p['excluded']}；{detail_zh}。"
-                "完整参数及来源见 manifest.json。"
-            )
-        else:
-            methods_en.append(
-                f"{en}: {p['kind']}; frozen legacy chart input and mappings; "
-                "prior cleaning records are not reconstructed."
-            )
-            methods_zh.append(
-                f"{zh}：{p['kind']}；使用冻结的旧图表输入与映射，不重建此前清洗记录。"
-            )
-        for layer in p.get("layers", []):
-            detail = method_detail(layer["method"]["chart"], "en")
-            detail_zh = method_detail(layer["method"]["chart"], "zh")
-            methods_en.append(f"{en}, layer {layer['kind']}: {detail}.")
-            methods_zh.append(f"{zh}，图层 {layer['kind']}：{detail_zh}。")
-        # A captured classic chart has no entry.
-        kinds = dict.fromkeys([p["kind"], *(layer["kind"] for layer in p.get("layers", []))])
-        for entry in (LAYERS[kind] for kind in kinds if kind in LAYERS):
-            if entry.output_note:
-                methods_en.append(f"{en}: {entry.output_note.en}")
-                methods_zh.append(f"{zh}：{entry.output_note.zh}")
+                processing_zh = f"排除观测 {omitted} 条。数据准备细节见 manifest.json。"
+            else:
+                processing_en = "Used the captured chart inputs and mappings."
+                processing_zh = "使用保存的图表输入与映射。"
+            for layer_method in added:
+                kind = layer_method["kind"]
+                spec = layer_method["method"]["chart"]
+                test_methods_en.append(f"{names_en[i]}, layer {kind}: {method_detail(spec, 'en')}.")
+                test_methods_zh.append(f"{names_zh[i]}，图层 {kind}：{method_detail(spec, 'zh')}。")
+            kinds = dict.fromkeys(layer["kind"] for _, layer in layers)
+            for entry in (LAYERS[kind] for kind in kinds if kind in LAYERS):
+                if entry.output_note:
+                    test_methods_en.append(entry.output_note.en)
+                    test_methods_zh.append(entry.output_note.zh)
+            methods_en.append(" ".join([f"{names_en[i]}:", *test_methods_en, processing_en]))
+            methods_zh.append("".join([f"{names_zh[i]}：", *test_methods_zh, processing_zh]))
+    sheet = workbook.create_sheet(ANALYSIS_SHEET)
+    xlsx_row(
+        sheet,
+        [
+            "panel",
+            "sheet",
+            "chartId",
+            "revisionId",
+            "resultSha256",
+            "method",
+            "methodVersion",
+            "source",
+        ],
+    )
+    for analysis_row in analysis_rows:
+        xlsx_row(sheet, analysis_row)
+    files[SOURCE_WORKBOOK] = workbook_bytes(workbook, board["createdAt"])
     notes = OutputNotes(
-        legend_en="\n".join(legends_en),
-        legend_zh="\n".join(legends_zh),
-        methods_en="\n".join(methods_en),
-        methods_zh="\n".join(methods_zh),
+        legend_en="\n\n".join(legends_en),
+        legend_zh="\n\n".join(legends_zh),
+        methods_en="\n\n".join(methods_en),
+        methods_zh="\n\n".join(methods_zh),
     )
     files["README.txt"] = (
         "LabViz research output / 研究输出\nThis ZIP is not a round-trip project backup. "
@@ -322,8 +700,10 @@ def materialize(
         "derived values, including exclusions. Legacy CSV: captured chart input values "
         "only.\nIdentifiers, groups, source references, exclusion reasons and user notes "
         "may be included. CSV formula-like text is prefixed with an apostrophe; JSON "
-        "retains recorded values.\nSelection overlays are not exported. No generated "
-        "significance or causal conclusion.\n"
+        "retains recorded values.\nSource Data.xlsx includes source rows, saved plot values "
+        "and an index of the tests. Workbook numeric cells use Excel precision.\n"
+        "Generated statistical annotations in manifest.json refer to the stored analysis. "
+        "Selection overlays are not exported.\n"
         "本包不是可恢复项目的备份。包含标识符、来源、排除理由及用户说明；"
         "不含原始上传文件。\n"
     ).encode()
@@ -354,8 +734,8 @@ def preview_output(
     store: ResearchStore, project_id: str, board_id: str, dpi: int = DEFAULT_TIFF_DPI
 ) -> dict[str, Any]:
     manifest, notes, files = materialize(store, project_id, board_id, dpi)
-    # Bind the previewed resolution in the existing opaque draft token.
-    token = f"{uuid4().hex}.{dpi}"
+    # Bind the resolution and file set the user saw in the opaque draft token.
+    token = f"{uuid4().hex}.{dpi}.{OUTPUT_DRAFT_VERSION}"
     with store.connect() as c:
         c.execute(
             (
@@ -390,13 +770,15 @@ def freeze_output(
             "SELECT * FROM research_output_drafts WHERE project_id=? AND token=?",
             (project_id, token),
         ).fetchone()
-    if draft is None or datetime.fromisoformat(draft["created_at"]) < datetime.now(UTC) - timedelta(
-        minutes=30
+    parts = token.split(".")
+    if (
+        draft is None
+        or len(parts) != 3
+        or parts[2] != OUTPUT_DRAFT_VERSION
+        or datetime.fromisoformat(draft["created_at"]) < datetime.now(UTC) - timedelta(minutes=30)
     ):
         raise PreparationError("preview-expired", "Preview the included output data again.")
-    # Older drafts reviewed the original three images. Retain their file list.
-    _, separator, resolution = token.partition(".")
-    dpi = tiff_resolution(resolution) if separator else None
+    dpi = tiff_resolution(parts[1])
     manifest, defaults, files = materialize(store, project_id, draft["board_id"], dpi)
     identifier, timestamp = uuid4().hex, now()
     files["notes.en.txt"] = (notes.legend_en + "\n\n" + notes.methods_en).encode("utf-8")

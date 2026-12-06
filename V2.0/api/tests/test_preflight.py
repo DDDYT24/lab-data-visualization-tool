@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import io
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, cast
 
 import pytest
@@ -12,6 +15,7 @@ from test_research_api import PLAN
 from test_research_chart_api import applied
 
 from labviz_api.preflight import inspect_figure
+from labviz_api.research_store import ResearchStore
 
 
 def errorbar() -> dict[str, Any]:
@@ -231,20 +235,28 @@ def test_resolution_when_enlarged_includes_on_demand_tiff(seed: dict[str, Any]) 
     assert observed == ["png", "tiff"]
 
 
-def test_saved_xy_reads_per_x_sample_counts(saved: Any) -> None:
+@pytest.mark.parametrize("kind", ["xy", "grouped_strip"])
+def test_saved_seed_findings_match_in_chart_and_board(saved: Any, kind: str) -> None:
     client, base, _ = saved
     project_id = base.split("/")[4]
+    rows = b"s,repeat,v,unit,x\na,1,2,mV,1\nb,1,4,mV,1\n"
+    if kind == "xy":
+        rows += b"c,1,7,mV,2\nd,1,8,mV,2\ne,1,9,mV,2\n"
     revision = applied(
         client,
         project_id,
-        b"s,repeat,v,unit,x\na,1,2,mV,1\nb,1,4,mV,1\nc,1,7,mV,2\nd,1,8,mV,2\ne,1,9,mV,2\n",
+        rows,
         {**PLAN, "mapping": {**cast("dict[str, str]", PLAN["mapping"]), "x": "x"}},
     )
     chart = client.post(
         base.replace("figure-boards", "charts"),
         json={
             "revisionId": revision,
-            "spec": {"kind": "xy", "summary": "mean_sd", "showPoints": False},
+            "spec": {
+                "kind": kind,
+                "summary": "mean_sd",
+                **({"showPoints": False} if kind == "xy" else {}),
+            },
         },
     )
     assert chart.status_code == 200, chart.text
@@ -254,4 +266,64 @@ def test_saved_xy_reads_per_x_sample_counts(saved: Any) -> None:
     assert response.status_code == 200, response.text
     findings = response.json()["findings"]
     assert [item["code"] for item in findings] == ["sd-small-n"]
-    assert [(group["x"], group["n"]) for group in findings[0]["measured"]["groups"]] == [(1, 2)]
+    x = 1 if kind == "xy" else 0
+    assert [(group["x"], group["n"]) for group in findings[0]["measured"]["groups"]] == [(x, 2)]
+    chart_url = f"{base.replace('figure-boards', 'charts')}/{chart.json()['id']}"
+    single = client.get(chart_url + "/preflight")
+    assert single.status_code == 200, single.text
+    assert single.json()["findings"] == findings
+
+
+def test_saved_single_chart_is_clean_and_read_only(
+    saved: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, base, ids = saved
+    url = f"{base.replace('figure-boards', 'charts')}/{ids[0]}"
+    snapshot = [client.get(url + suffix).content for suffix in ("", "/plan", "/artifact/pdf")]
+
+    connect = ResearchStore.connect
+
+    @contextmanager
+    def read_only(store: ResearchStore) -> Iterator[sqlite3.Connection]:
+        with connect(store) as connection:
+            connection.execute("PRAGMA query_only=ON")
+            yield connection
+
+    monkeypatch.setattr(ResearchStore, "connect", read_only)
+    response = client.get(url + "/preflight")
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    report = response.json()
+    assert report["findings"] == report["unavailablePanels"] == []
+    assert report["warningCount"] == report["noteCount"] == 0
+    assert report["widthMm"] == pytest.approx(203.2)
+    assert report["heightMm"] == pytest.approx(139.7)
+
+    smaller = client.get(url + "/preflight", params={"widthMm": 89})
+    assert smaller.status_code == 200, smaller.text
+    placed = smaller.json()
+    assert placed["widthMm"] == 89
+    assert placed["heightMm"] == pytest.approx(report["heightMm"] * 89 / report["widthMm"])
+    text = next(f for f in placed["findings"] if f["code"] == "font-too-small")
+    assert text["measured"]["pt"] == pytest.approx(
+        text["measured"]["nativePt"] * 89 / report["widthMm"]
+    )
+    enlarged = client.get(url + "/preflight", params={"widthMm": 300, "tiffDpi": 300})
+    assert enlarged.status_code == 200, enlarged.text
+    assert {
+        f["measured"]["format"]
+        for f in enlarged.json()["findings"]
+        if f["code"] == "raster-low-dpi"
+    } == {"png", "tiff"}
+    assert [
+        client.get(url + suffix).content for suffix in ("", "/plan", "/artifact/pdf")
+    ] == snapshot
+
+
+def test_single_preflight_reports_unknown_chart_like_other_chart_routes(saved: Any) -> None:
+    client, base, _ = saved
+    url = base.replace("figure-boards", "charts") + "/unknown"
+    chart = client.get(url)
+    report = client.get(url + "/preflight")
+    assert report.status_code == chart.status_code == 404
+    assert report.json()["code"] == chart.json()["code"] == "chart-not-found"

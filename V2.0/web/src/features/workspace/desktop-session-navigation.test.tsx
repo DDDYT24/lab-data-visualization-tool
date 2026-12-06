@@ -2,12 +2,19 @@
 import React, {act, useState} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import type { ChartHistory } from '@/domain/research-charts';
+import type { PreflightReport } from '@/lib/api/research-figure-api';
+import en from '@/messages/en.json';
 import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
 import {ResearchChartWorkspace} from './research-chart-workspace';
 
-const apiState=vi.hoisted(()=>({list:vi.fn(async()=>({charts:[]})),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;})}));
-vi.mock('@/lib/api/research-chart-api',()=>({researchChartApi:{list:apiState.list,get:apiState.get,artifact:()=>'/artifact'}}));
+const apiState=vi.hoisted(()=>({list:vi.fn<() => Promise<ChartHistory>>(),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;}),preflight:vi.fn<() => Promise<PreflightReport>>()}));
+vi.mock('@/lib/api/research-chart-api', async (original) => {
+ const { researchChartApi } = await original<typeof import('@/lib/api/research-chart-api')>();
+ return { researchChartApi: { ...researchChartApi, list: apiState.list, get: apiState.get, preflight: apiState.preflight } };
+});
 type Entry={base:{research:string};value:{title:string}};
 let root:Root|undefined,container:HTMLDivElement,captured:{entries:Record<string,Entry>};
 let profileSequence=0;
@@ -32,11 +39,12 @@ async function setup(actual=false,initial:Record<string,unknown>|null=null){
   return {ok:true,json:async()=>({})};
  }));
  container=document.createElement('div');document.body.append(container);root=createRoot(container);
- await act(async()=>root!.render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={{}}><DesktopSession localRuntime><Scene actual={actual}/></DesktopSession></NextIntlClientProvider>));
+ const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+ await act(async()=>root!.render(<QueryClientProvider client={queryClient}><NextIntlClientProvider locale="en" timeZone="UTC" messages={en}><DesktopSession localRuntime><Scene actual={actual}/></DesktopSession></NextIntlClientProvider></QueryClientProvider>));
 }
 async function click(id:string){await act(async()=>container.querySelector<HTMLButtonElement>(id)!.click());}
 async function save(){await act(async()=>window.labvizDesktopCheckpoint!('test-checkpoint'));}
-beforeEach(()=>{vi.useRealTimers();apiState.list.mockResolvedValue({charts:[]});apiState.get.mockResolvedValue(null);apiState.get.mockClear();});
+beforeEach(()=>{vi.useRealTimers();apiState.list.mockResolvedValue({charts:[]});apiState.get.mockResolvedValue(null);apiState.get.mockClear();apiState.preflight.mockReset().mockResolvedValue({findings:[], warningCount:0, noteCount:0, widthMm:203.2, heightMm:139.7, unavailablePanels:[]});});
 afterEach(async()=>{if(root)await act(async()=>root!.unmount());root=undefined;container?.remove();vi.unstubAllGlobals();});
 it('preserves a draft and checkpoint across normal editor unmount and return',async()=>{
  await setup();await click('#edit');await save();expect(captured.entries[key].value.title).toBe('UNSAVED title');
@@ -80,6 +88,44 @@ it('reloads saved chart pagination from the service instead of serializing resul
  await new Promise(r=>setTimeout(r,260));await save();
  expect(captured.entries[key].value).not.toHaveProperty('rows');
  expect(captured.entries[key].value).toHaveProperty('selectedChartOffset',100);
+});
+
+it('places the saved chart preflight above downloads and leaves them enabled while it loads', async () => {
+  const chartId = "chart-preflight";
+  apiState.list.mockResolvedValue({ charts: [{
+    id: chartId, revisionId: "r1", createdAt: "", spec: { kind: "grouped_strip", title: "Saved chart" },
+  }] });
+  apiState.get.mockResolvedValue({
+    id: chartId, revisionId: "r1", spec: { kind: "grouped_strip", title: "Saved chart", pairTimes: [],
+      jitterSeed: "test", summary: "none", summaryUnit: "experimental_unit" },
+    observations: 2, excluded: 0, groups: [], densityMethods: [], rows: [], sources: [], pairs: [],
+    hasPlan: false, pairCount: 0, offset: 0, totalRows: 2, resultSha256: "0123456789abcdef",
+  });
+  let finish!: (report: PreflightReport) => void;
+  apiState.preflight.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await setup(true);
+  expect(apiState.preflight).toHaveBeenCalledWith("p1", chartId, expect.any(AbortSignal));
+  const png = container.querySelector<HTMLAnchorElement>('a[download][href*="/artifact/png"]')!;
+  const tiff = Array.from(container.querySelectorAll('button')).find(button => button.textContent === "Download TIFF")!;
+  expect(png.href).toContain(`/research/charts/${chartId}/artifact/png?download=true`);
+  expect(tiff.disabled).toBe(false);
+  expect(container.querySelector('section[aria-label="Figure preflight"]')).toBeNull();
+  await act(async () => finish({
+    findings: [{
+      code: "sd-small-n", severity: "warning", panel: "A", measured: { minimum: 3 },
+      en: "Some SD bars use very small samples.", zh: "部分 SD 误差线的样本量过小。",
+    }],
+    warningCount: 1, noteCount: 0, widthMm: 203.2, heightMm: 139.7, unavailablePanels: [],
+  }));
+  await vi.waitFor(() => expect(container.querySelector('section[aria-label="Figure preflight"]')).not.toBeNull());
+  const panel = container.querySelector('section[aria-label="Figure preflight"]')!;
+  expect(panel.textContent).toContain("Some SD bars use very small samples.");
+  expect(panel.compareDocumentPosition(png) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(tiff.disabled).toBe(false);
+  const click = vi.fn((event: Event) => event.preventDefault());
+  png.addEventListener("click", click);
+  png.click();
+  expect(click).toHaveBeenCalledOnce();
 });
 
 it.each([
