@@ -1,20 +1,48 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { densePointThreshold } from "../src/domain/chart-render-contract";
 import { sampleBrowserMemory } from "./phase5-memory";
 import { expect, test } from "./fixtures";
 
-// Opt-in measurements run alone against the private test API; ordinary CI stays short.
+// The live launcher opts in with a local marker. The restart harness keeps its env opt-in.
+const localOutputDir = resolve("../outputs/v23-phase5");
+const markerOptIn = !process.env.CI && existsSync(resolve(localOutputDir, "live-performance.opt-in"));
+const outputDir = markerOptIn ? localOutputDir : resolve("../../outputs/v23-phase5");
+
+function listeningApiPid(): number {
+  const target = process.env.LABVIZ_API_PROXY_TARGET;
+  if (!target) throw new Error("Backend memory needs LABVIZ_API_PROXY_TARGET or an explicit API PID.");
+  const url = new URL(target);
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  const connections = execFileSync("netstat.exe", ["-ano"], {
+    encoding: "utf8", timeout: 10_000, windowsHide: true,
+  });
+  const listeners = new Set<number>();
+  for (const line of connections.split(/\r?\n/)) {
+    const [protocol, local, , state, pid] = line.trim().split(/\s+/);
+    if (protocol === "TCP" && local?.endsWith(`:${port}`) && state === "LISTENING") {
+      const id = Number(pid);
+      if (Number.isSafeInteger(id) && id > 0) listeners.add(id);
+    }
+  }
+  if (listeners.size !== 1) {
+    throw new Error(`Expected one API listener on port ${port}, found ${listeners.size}.`);
+  }
+  return [...listeners][0];
+}
+
 // DOM snapshot tracing changes the workload; opt in only for diagnostic comparison.
 const traceMode = process.env.LABVIZ_PHASE5_TRACE === "1" ? "retain-on-failure" : "off";
 test.use({ trace: traceMode });
-test.skip(!process.env.LABVIZ_PHASE5_PERF || !process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Opt-in isolated performance run.");
+test.skip(
+  !(process.env.LABVIZ_PHASE5_PERF || markerOptIn) || !process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY,
+  "Opt-in isolated performance run.",
+);
 for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as const) {
   test(`Phase 5 real browser ${mixed ? "mixed " : ""}${rows} rows`, async ({ page, browser }, testInfo) => {
     test.setTimeout(900_000);
-    const outputDir = resolve("../../outputs/v23-phase5");
     const reportSuffix = process.env.LABVIZ_PHASE5_REPORT_SUFFIX ?? "";
     const payloadPath = resolve(outputDir, `legacy-linear-${rows}.csv`);
     const payload = readFileSync(payloadPath);
@@ -29,6 +57,8 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       });
       expect(current.ok).toBeTruthy();
       actualApiPid = (await current.json()).actualApiPid;
+    } else if (!process.env.LABVIZ_PHASE5_API_PID) {
+      actualApiPid = listeningApiPid();
     }
     expect(Number.isSafeInteger(actualApiPid) && actualApiPid > 0).toBeTruthy();
     const serverTiming = (header: string | undefined, prefix: string, timings: Record<string, number>) => {
@@ -43,7 +73,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
     const observeFigureReadiness = (started: number, cold = false) => page.waitForFunction(({ expectedRows, cold }) => {
       const region = document.querySelector('[data-testid="figure-inspector"]');
       const image = region?.querySelector<HTMLImageElement>('img[alt="Saved composed figure"]');
-      const status = region?.querySelector('[role="status"]')?.textContent ?? "";
+      const status = region?.querySelector('[role="status"][aria-label="Selected input summary"]')?.textContent ?? "";
       const coldReady = !cold || (document.getElementById("research-tab-figures")?.getAttribute("aria-selected") === "true"
         && document.querySelectorAll(".MuiDataGrid-root").length === 0);
       return coldReady && !!image?.naturalWidth && image.complete && status.includes(`Matching panel rows: ${expectedRows}`);
@@ -201,7 +231,8 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       await page.getByRole("tab", { name: "Figures", exact: true }).click();
       timings.warmTaskSelectedMs = duration(start);
       const inspector = page.getByTestId("figure-inspector");
-      await expect(inspector.getByRole("status")).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });
+      const selectedInputSummary = inspector.getByRole("status", { name: "Selected input summary", exact: true });
+      await expect(selectedInputSummary).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });
       timings.warmInteractionReadyMs = duration(start);
       await expect.poll(() => inspector.getByRole("img", { name: "Saved composed figure", exact: true }).evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 120_000 }).toBeGreaterThan(0);
       timings.reopenToUsableFigureBrowserMs = duration(start);
@@ -229,7 +260,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Figures", exact: true })).toHaveAttribute("aria-selected", "true");
         await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
-        await expect(inspector.getByRole("status")).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });
+        await expect(selectedInputSummary).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });
         await expect.poll(() => inspector.getByRole("img", { name: "Saved composed figure", exact: true }).evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 120_000 }).toBeGreaterThan(0);
         timings.coldReopenToUsableFigureBrowserMs = duration(start);
         timings.coldObservedUsableBrowserMs = await coldObserved;
@@ -260,7 +291,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       sampler.stage("highlight");
       timings.highlightToPaintBrowserMs = await inspector.getByRole("table").getByRole("button").first().evaluate((button) => new Promise<number>((resolveTiming, reject) => {
         const region = button.closest('[data-testid="figure-inspector"]')!;
-        const status = region.querySelector('[role="status"]')!;
+        const status = region.querySelector('[role="status"][aria-label="Selected input summary"]')!;
         const start = performance.now();
         const timeout = setTimeout(() => { observer.disconnect(); reject(new Error("Highlight did not settle in 15 seconds")); }, 15_000);
         const observer = new MutationObserver(() => {
@@ -290,7 +321,8 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         element.setAttribute("data-test-hit-x", String(((event as MouseEvent).clientX - rect.left) * 1000 / rect.width));
         element.setAttribute("data-test-hit-y", String(((event as MouseEvent).clientY - rect.top) * 1000 / rect.height));
         if (recordPaint) {
-          const status = element.closest('[data-testid="figure-inspector"]')!.querySelector('[role="status"]')!;
+          const status = element.closest('[data-testid="figure-inspector"]')!
+            .querySelector('[role="status"][aria-label="Selected input summary"]')!;
           const started = Number(element.getAttribute("data-test-hit-start"));
           let loadingSeen = false;
           const observer = new MutationObserver(() => {
@@ -320,8 +352,8 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         + (item.cy * 1000 - click.y) ** 2 <= (item.kind === "point" ? 5.75 : 9.75) ** 2);
       expect(new URL(actualResponse.url()).searchParams.get("mark")).toBe(hit.id);
       const expectedSelection = await (await page.request.get(base + `/figure-boards/${boardId}/interaction?mark=${encodeURIComponent(hit.id)}`)).json();
-      await expect(inspector.getByRole("status")).toContainText(`Selected inputs: ${expectedSelection.selectedInputs}`);
-      await expect(inspector.getByRole("status")).toContainText(`Matching panel rows: ${expectedSelection.totalRows}`);
+      await expect(selectedInputSummary).toContainText(`Selected inputs: ${expectedSelection.selectedInputs}`);
+      await expect(selectedInputSummary).toContainText(`Matching panel rows: ${expectedSelection.totalRows}`);
       await expect(inspector.getByRole("table").getByRole("row")).toHaveCount(expectedSelection.rows.length + 1);
       timings.pointerClickToVerifiedPaintBrowserMs = await overlay.evaluate((element) => {
         const started = Number(element.getAttribute("data-test-hit-start"));
