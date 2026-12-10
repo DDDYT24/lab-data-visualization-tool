@@ -31,10 +31,12 @@ import { StepLayout } from "./step-layout";
 import { defaultTiffDpi, saveTiff, TiffDpiField, validTiffDpi } from "./tiff-download";
 import { useRefusalText } from "./use-refusal-text";
 import { CloudProjectActions } from "./cloud-project-actions";
+import { GenerationProgress } from "./generation-progress";
 import { useWorkspaceStore } from "./workspace-store";
 
 export function ExportStep({ onBack, active = true }: { onBack: () => void; active?: boolean }) {
   const t = useTranslations("export");
+  const generation = useTranslations("generation");
   const refusalText = useRefusalText();
   const chartSpec = useWorkspaceStore((state) => state.chartSpec);
   const projectId = useWorkspaceStore((state) => state.projectId);
@@ -61,15 +63,20 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
     staleTime: 30_000,
   });
   const exportMutation = useMutation({
-    mutationFn: async ({ chart, dpi }: { chart: ChartSpec; key: string; dpi?: number }) => {
-      if (!projectId) throw new Error("No project is open.");
+    mutationFn: async ({ projectId, chart, dpi, operationId }: {
+      projectId: string; chart: ChartSpec; key: string; dpi?: number; operationId: string;
+    }) => {
       if (dpi !== undefined) {
-        saveTiff(await labvizApi.requestTiff(projectId, chart, dpi), "chart.tiff");
+        saveTiff(await labvizApi.requestTiff(projectId, chart, dpi, operationId), "chart.tiff");
         return null;
       }
-      return labvizApi.requestExport(projectId, chart);
+      return labvizApi.requestExport(projectId, chart, undefined, operationId);
     },
     onSuccess: (_result, variables) => setPreparedSpecKey(variables.key),
+  });
+  const cancelMutation = useMutation({
+    mutationFn: ({ projectId, operationId }: { projectId: string; operationId: string }) =>
+      labvizApi.cancelExport(projectId, operationId),
   });
   const preparedExport =
     preparedSpecKey === chartSpecKey ? exportMutation.data : undefined;
@@ -77,6 +84,14 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
     exportMutation.variables?.key === chartSpecKey
       ? exportMutation.error
       : null;
+  const cancelled = currentExportError instanceof LabVizApiError
+    && currentExportError.status === 409 && currentExportError.code === "export-cancelled";
+  const pending = exportMutation.isPending ? exportMutation.variables : undefined;
+  const cancelForAttempt = pending && cancelMutation.variables?.operationId === pending.operationId;
+  const cancelRequested = cancelForAttempt && (cancelMutation.isPending || cancelMutation.isSuccess);
+  const cancelling = cancelRequested && cancelMutation.data?.status !== "not-cancellable";
+  const generationLabel = pending ? generation(cancelling ? "cancelling" : "exportRunning") : generation("cancelled");
+  const exportDisabled = pending ? cancelRequested : !projectId || (tiffSelected && !validTiffDpi(tiffDpi));
 
   if (!preview || !quality) {
     return (
@@ -136,7 +151,7 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
           {t("download", { format: chartSpec.export.format.toUpperCase() })}
         </Button>
       ) : null}
-      {currentExportError ? (
+      {currentExportError && !cancelled ? (
         <Alert severity="error">
           {currentExportError instanceof LabVizApiError
             ? refusalText(currentExportError)
@@ -329,22 +344,34 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
           }
           label={t("transparent")}
         />
-        <Stack direction="row" spacing={1}>
+        {(pending || cancelled) && <Stack spacing={0.75} data-testid="export-generation">
+          <Typography variant="body2" role="status">{generationLabel}</Typography>
+          {pending && <GenerationProgress label={generationLabel} />}
+          {cancelForAttempt && cancelMutation.error && <Alert severity="error">{refusalText(cancelMutation.error)}</Alert>}
+        </Stack>}
+        <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
           <Button onClick={onBack} startIcon={<ArrowBackRoundedIcon />} variant="outlined"
             sx={{ flexShrink: 0, whiteSpace: "nowrap" }}>
             {t("back")}
           </Button>
           <Button
-            endIcon={<DownloadRoundedIcon />}
-            loading={exportMutation.isPending}
-            disabled={tiffSelected && !validTiffDpi(tiffDpi)}
-            onClick={() =>
-              exportMutation.mutate({ chart: chartSpec, key: chartSpecKey, dpi: tiffSelected ? Number(tiffDpi) : undefined })
-            }
+            endIcon={pending ? undefined : <DownloadRoundedIcon />}
+            aria-disabled={!!exportDisabled}
+            disableRipple
+            onClick={() => {
+              if (exportDisabled) return;
+              if (pending) { cancelMutation.mutate(pending); return; }
+              if (projectId) exportMutation.mutate({
+                projectId, chart: chartSpec, key: chartSpecKey,
+                dpi: tiffSelected ? Number(tiffDpi) : undefined,
+                operationId: crypto.randomUUID(),
+              });
+            }}
             variant="contained"
-            sx={{ flex: 1 }}
+            sx={{ flex: 1, "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}
           >
-            {tiffSelected ? t("download", { format: "TIFF" }) : t("prepare")}
+            {pending ? generation("cancel") : cancelled ? generation("regenerate")
+              : tiffSelected ? t("download", { format: "TIFF" }) : t("prepare")}
           </Button>
         </Stack>
         <Button

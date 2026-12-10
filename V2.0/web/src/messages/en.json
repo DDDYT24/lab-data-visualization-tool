@@ -466,6 +466,15 @@
     "distributionPooled": "Values are pooled; grouping does not apply to this chart.",
     "dataTableLegend": "Highlighted cells are quality findings."
   },
+  "generation": {
+    "queued": "Queued",
+    "figureRunning": "Generating figure…",
+    "exportRunning": "Generating export…",
+    "cancelling": "Cancelling…",
+    "cancelled": "Cancelled",
+    "cancel": "Cancel generation",
+    "regenerate": "Regenerate"
+  },
   "export": {
     "title": "Prepare publication export",
     "loadingTitle": "Preparing export",
@@ -951,7 +960,9 @@
   "serviceErrors": {
     "api-error": "The LabViz API could not complete this request.",
     "desktop-draining": "The local workspace is pausing. Reopen LabViz to continue.",
+    "export-cancelled": "Export cancelled.",
     "export-not-found": "This export does not exist or has expired.",
+    "export-operation-in-use": "This export operation ID is already in use. Try again with a new ID.",
     "figure-preview-unavailable": "PDF figures cannot be previewed. Download the file instead.",
     "idempotency-key-reused": "This upload does not match an earlier request. Choose the file again.",
     "invalid-contract-response": "The API returned data in a form this version does not read.",

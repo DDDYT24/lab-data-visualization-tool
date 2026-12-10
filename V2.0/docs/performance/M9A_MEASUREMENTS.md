@@ -533,3 +533,20 @@ From `api/`, `.venv/Scripts/python.exe -m scripts.measure_v25_m9 --output run-b-
 | `cmd.exe /d /c npm --prefix web run typecheck` | Exit 0. |
 | `cmd.exe /d /c npm --prefix web run test` | Exit 0, 709 tests across 42 files. |
 | `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-b-final run-a` | Exit 0. All 14 fixed-input hashes matched Run A. |
+
+## Run C check
+
+From `V2.0/api`, `.venv/Scripts/python.exe -m scripts.measure_v25_m9 --output run-c.json --compare run-2.json` exited 0. The report is in `V2.0/outputs/v25-m9/run-c.json`. All eight limits were met across three repetitions at 100,000 rows. The export budget samples time direct rendering. The separate request trace also exercised the deferred build and counted the same calls as Run 2.
+
+| Measurement | Limit (ms) | Median (ms) | Maximum (ms) |
+| --- | ---: | ---: | ---: |
+| Four-panel PNG | 8,000 | 3,689.95 | 4,902.73 |
+| Four-panel SVG | 8,000 | 2,946.64 | 3,828.72 |
+| Four-panel PDF | 8,000 | 3,215.58 | 3,977.25 |
+| Six-panel PNG | 10,000 | 5,976.31 | 7,853.47 |
+| Six-panel SVG | 10,000 | 6,666.68 | 7,436.06 |
+| Six-panel PDF | 10,000 | 6,852.95 | 7,646.13 |
+| Strip recompute | 3,000 | 1,281.40 | 1,622.69 |
+| Violin recompute | 3,000 | 1,488.97 | 1,961.06 |
+
+The parity matrix from `V2.0/api` (`.venv/Scripts/python.exe -m scripts.run_v22_matrix --output ../outputs/v25-m9/run-c-matrix.json`) exited 0 with 342 parity cases passed across 38 files. From `V2.0`, `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-c run-a` and `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-c-v1-projection run-c --project-v1` both exited 0. All 14 fixed-input hashes matched Run A and all 14 matched the corresponding v2 projection.

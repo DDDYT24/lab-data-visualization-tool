@@ -14,6 +14,7 @@ from fastapi import Path as PathParameter
 from fastapi.responses import Response
 from pydantic_core import from_json, to_json
 
+from .cancellation import CancelResponse
 from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
@@ -192,6 +193,19 @@ def register_figure_routes(
         available()
         assert jobs is not None
         return jobs.retry(project_id, board_id)
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/cancel")
+    def cancel(
+        project_id: str,
+        board_id: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> CancelResponse:
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert jobs is not None
+        return {"status": jobs.cancel(project_id, board_id)}
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}")
     def read(

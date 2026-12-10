@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 from zipfile import BadZipFile, ZipFile
 
+from .cancellation import CancelToken
 from .cleaning_recipe import EXCLUDING_ACTIONS, FrozenRows
 from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
 from .engine.fit.classic import _advanced_analysis_disclosures, _fit_analysis
@@ -1872,6 +1873,7 @@ def render_chart(
     *,
     provenance: dict[str, Any] | None = None,
     tiff_dpi: int | None = None,
+    cancellation: CancelToken | None = None,
     _target_figure: Any = None,
     _target_axes: Any = None,
     _frozen_analysis: dict[str, Any] | None = None,
@@ -1881,6 +1883,8 @@ def render_chart(
     from matplotlib import font_manager
     from matplotlib.figure import Figure
 
+    if cancellation is not None:
+        cancellation.check()
     if frame.empty:
         raise ProcessingError("There are no rows available to export.", "empty-chart-data")
     export = chart.export_settings
@@ -1930,6 +1934,8 @@ def render_chart(
         for index in range(chart.panel_count)
     ]
     derived = _frozen_analysis or analyze_chart(frame, chart)
+    if cancellation is not None:
+        cancellation.check()
     analyses = derived["series"]
     preview = derived["preview"]
     if chart.type == "surface3d":
@@ -1947,6 +1953,8 @@ def render_chart(
         )
 
     for panel_index, axis in enumerate(axes, start=1):
+        if cancellation is not None:
+            cancellation.check()
         panel_series = [
             (series_index, item)
             for series_index, item in enumerate(chart.series)
@@ -1978,6 +1986,8 @@ def render_chart(
         if secondary_axis is not None:
             _configure_legend(secondary_axis, export.legend_position)
 
+    if cancellation is not None:
+        cancellation.check()
     if _target_axes is not None:
         return b""
 
@@ -2036,12 +2046,17 @@ def render_chart(
         from .research_tiff import encode_tiff
 
         with RENDER_LOCK:
-            return encode_tiff(
+            if cancellation is not None:
+                cancellation.check()
+            payload = encode_tiff(
                 figure,
                 tiff_dpi,
                 background=export.background_color,
                 transparent=export.transparent_background,
             )
+        if cancellation is not None:
+            cancellation.check()
+        return payload
     output = io.BytesIO()
     save_kwargs: dict[str, Any] = {
         "format": export.format,
@@ -2051,21 +2066,29 @@ def render_chart(
         "transparent": export.transparent_background,
     }
     with RENDER_LOCK:
+        if cancellation is not None:
+            cancellation.check()
         if export.format == "svg":
             with matplotlib.rc_context({"svg.fonttype": "none"}):
                 figure.savefig(output, **save_kwargs)
             if resolved_font_properties is not None:
-                return embed_svg_font(
-                    output.getvalue(),
-                    figure,
-                    str(resolved_font_properties.get_file()),
-                    resolved_font_family,
+                if cancellation is not None:
+                    cancellation.check()
+                output = io.BytesIO(
+                    embed_svg_font(
+                        output.getvalue(),
+                        figure,
+                        str(resolved_font_properties.get_file()),
+                        resolved_font_family,
+                    )
                 )
         elif export.format == "pdf":
             with matplotlib.rc_context({"pdf.fonttype": 42}):
                 figure.savefig(output, **save_kwargs)
         else:
             figure.savefig(output, **save_kwargs)
+    if cancellation is not None:
+        cancellation.check()
     return output.getvalue()
 
 
