@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable
+from threading import Lock
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -55,6 +56,9 @@ def register_figure_routes(
     # One immutable board per application, at most 200,000 distinct observations.
     # Access and existence checks always precede reuse. No export bytes are retained.
     cached: tuple[str, str, dict[str, Any], SceneIndex] | None = None
+    preflight_lock = Lock()
+    preflight_generation = 0
+    cached_preflight: tuple[tuple[str, str, float | None, int], PreflightReport] | None = None
 
     def remember(project_id: str, board_id: str, scene: dict[str, Any]) -> None:
         nonlocal cached
@@ -99,9 +103,13 @@ def register_figure_routes(
         app.state.figure_jobs = jobs
 
     def clear_project(project_id: str) -> None:
-        nonlocal cached
+        nonlocal cached, cached_preflight, preflight_generation
         if cached is not None and cached[0] == project_id:
             cached = None
+        with preflight_lock:
+            preflight_generation += 1
+            if cached_preflight is not None and cached_preflight[0][0] == project_id:
+                cached_preflight = None
         clear_previews(project_id)
 
     app.state.clear_research_caches = clear_project
@@ -359,11 +367,24 @@ def register_figure_routes(
         repository: Any = repository_dep,
     ) -> PreflightReport:
         """Check saved artifacts at native size or a proportionally resized placement."""
+        nonlocal cached_preflight
+        with preflight_lock:
+            generation = preflight_generation
         require_access(repository, project_id, user, guest_token, ready=True)
+        key = (project_id, board_id, width_mm, tiff_resolution(tiff_dpi))
+        with preflight_lock:
+            if cached_preflight is not None and cached_preflight[0] == key:
+                return cached_preflight[1]
         with tiff_work(slots, execution):
-            return board_preflight(
-                available(), project_id, board_id, width_mm, tiff_resolution(tiff_dpi)
-            )
+            with preflight_lock:
+                if cached_preflight is not None and cached_preflight[0] == key:
+                    return cached_preflight[1]
+            report = board_preflight(available(), *key)
+            with preflight_lock:
+                # Deletion can finish while the immutable artifacts are being inspected.
+                if generation == preflight_generation:
+                    cached_preflight = (key, report)
+            return report
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/interaction")
     def inspect(

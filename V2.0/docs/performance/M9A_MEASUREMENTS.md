@@ -286,3 +286,250 @@ These commands ran from `V2.0/api`.
 The configured focused API suite ran from `V2.0` after the measurements and passed all 465 tests. The first full suite encountered unavailable storage services, local backup file errors, a scan of existing local planning files, and the PowerShell execution policy blocking recovery tests. PostgreSQL and MinIO integration tests are **Not verified locally**.
 
 `npm run verify` from `V2.0/web` exited 0 in Command Prompt. Lint, type checking, all 707 tests and the production build passed. PowerShell refused to run its npm script shim on the first attempt. The configured lint, type check and unit-test commands also passed from `V2.0`.
+
+## Run B diagnosis
+
+The December 7 Run A replay used the original product code with timing probes. Run B applied two changes. The SQLite project, job and history lookups still expire records and sweep artifacts when expiry removes references. They skip the global sweep on an ordinary lookup. Explicit cleanup and the other existing maintenance callers still collect orphans. The figure workspace requests the source plan when the selected panel's Appearance inspector is visible and retains only the axes it uses.
+
+The SQLite sweep acquires a write transaction and scans artifact references. A read-only probe on the Run A strip database timed the reference query at 224.43–226.33 ms over three calls with zero unreferenced objects. Reading the four digest columns together took 36.46–37.05 ms from the chart row and 29.67–30.04 ms for the three figure digests. Each column follows a large JSON field in its table. The repeated sweep inflated even small project and figure responses and serialized the write transactions of overlapping reads. In Run A, the figure interaction stage itself took at most 8.21 ms on reopen and 0.99 ms on highlight.
+
+### Reopen request waterfall
+
+Each cell in the timing columns gives median HTTP / API / response-body JSON read in milliseconds. Browser resource start times, transfer sizes, and per-repeat data are in the preserved reports under `outputs/v25-m9/m9b-run-a/` and `outputs/v25-m9/m9b-run-b/`. Response-body JSON read includes waiting for the body and browser decoding. API time ends at response headers and includes access and request handling. Concurrent request times overlap. The body size is the median decoded byte count for each case.
+
+| Request | Strip / mixed bytes | Strip A | Strip B | Mixed A | Mixed B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Workspace | 18,100 / 18,100 | 1,067.8 / 1,058.0 / 0.8 | 69.2 / 62.7 / 0.8 | 2,119.4 / 2,113.2 / 0.5 | 38.0 / 31.6 / 0.6 |
+| Projects sidebar | 363 / 363 | 1,347.1 / 1,340.3 / 0.2 | 28.4 / 20.5 / 3.7 | 3,664.6 / 3,658.8 / 0.2 | 22.1 / 15.5 / 0.2 |
+| Research revision | 48,915 / 48,915 | 1,952.1 / 1,943.7 / 0.8 | 56.0 / 48.5 / 1.0 | 3,141.7 / 3,134.5 / 1.0 | 47.2 / 39.5 / 0.7 |
+| Figure list | 435 / 435 | 1,095.9 / 1,075.9 / 0.3 | 77.7 / 57.3 / 0.2 | 2,610.0 / 2,590.7 / 0.2 | 73.3 / 64.6 / 0.3 |
+| Board get | 2,085–2,086 / 2,071 | 561.4 / 545.5 / 0.2 | 35.5 / 21.4 / 0.4 | 1,056.6 / 1,038.1 / 0.3 | 41.5 / 21.5 / 0.2 |
+| Figure sources | 523 / 1,228 | 568.5 / 562.9 / 0.3 | 62.8 / 55.8 / 0.5 | 1,594.5 / 1,590.0 / 0.2 | 54.1 / 47.1 / 0.5 |
+| Interaction | ~502,000 / ~359,650 | 688.9 / 672.3 / 10.9 | 277.8 / 250.4 / 10.7 | 1,897.2 / 1,881.8 / 6.6 | 236.5 / 137.3 / 9.3 |
+| Preview PNG | ~86,000 / ~147,000 | 2,140.4 / 2,133.1 / — | 321.9 / 312.2 / — | 2,626.9 / 2,619.5 / — | 299.3 / 291.8 / — |
+| Preflight report | 115 / 115 | 2,288.4 / 2,280.7 / 0.35 (2) | In flight | 3,904.3 / 3,895.9 / 0.3 | 774.8 / 768.1 / 0.2 (1) |
+| Source chart plan | 6,263,399 / — | 3,125.8 / 2,897.0 / 248.1 | — | — | — |
+
+Numbers in parentheses give the count of preflight responses that finished by the highlight snapshot. Preflight was requested in all repeats. The available Run A preflight samples spent 702.27–1,099.80 ms in the check and 0.01–0.02 ms acquiring the execution lock. The one observed Run B completion spent 719.55 ms in the check and 0.02 ms acquiring the lock. The warm interactions reused the published index, with 0.00 ms lock wait at the recorded precision. No composed panel plan was fetched by the browser on reopen. The separate plan downloads used for hash diagnostics ran after highlight.
+
+### Browser and memory comparison
+
+Times are median / maximum in milliseconds. Memory is median / maximum of the three lifetime-peak readings in MiB. The caps come from the earlier M9A live baseline. The reload timer includes workspace readiness. The parallel paint audit also waits for image decoding and two animation frames.
+
+| Step | Target | Strip A | Strip B | Mixed A | Mixed B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Document load event | — | 39.30 / 45.00 | 29.40 / 40.80 | 30.60 / 33.30 | 34.60 / 37.00 |
+| Reload to workspace ready | — | 1,413.47 / 1,420.73 | 164.12 / 175.57 | 2,471.76 / 2,946.00 | 169.72 / 209.76 |
+| Reload to Figures click completion | — | 1,460.23 / 1,462.95 | 279.73 / 280.31 | 2,518.43 / 2,996.38 | 296.14 / 326.68 |
+| Reload to interaction status | — | 4,870.86 / 5,921.22 | 1,105.19 / 1,158.43 | 8,962.33 / 10,523.14 | 1,136.80 / 1,206.49 |
+| Reload to decoded image and second paint | — | 6,029.98 / 6,257.47 | 928.46 / 1,081.73 | 10,032.89 / 10,322.60 | 808.67 / 882.94 |
+| Warm reopen gate | 3,000 | 6,759.54 / 6,783.23 | 1,112.29 / 1,164.28 | 10,528.97 / 10,873.88 | 1,143.95 / 1,212.93 |
+| Highlight HTTP | — | 974.50 / 1,097.00 | 305.20 / 349.60 | 1,105.00 / 2,653.80 | 54.00 / 117.10 |
+| Highlight API | — | 922.79 / 1,089.52 | 258.71 / 284.94 | 1,091.49 / 2,648.50 | 34.93 / 38.16 |
+| Highlight interaction and encoding | — | 0.49 / 0.51 | 0.62 / 0.77 | 0.39 / 0.99 | 0.38 / 0.94 |
+| Highlight response-body JSON read | — | 0.40 / 0.80 | 0.20 / 0.20 | 0.30 / 0.40 | 0.30 / 0.50 |
+| Highlight click to DOM commit | — | — | 312.70 / 357.10 | — | 61.00 / 126.90 |
+| Highlight DOM commit to second paint | — | — | 4.30 / 7.10 | — | 10.30 / 11.40 |
+| Highlight gate | 200 | 990.70 / 1,107.90 | 317.00 / 364.20 | 1,123.80 / 2,668.90 | 72.40 / 136.00 |
+| Backend lifetime peak (MiB) | 1,217.07 / 1,222.82 | 1,216.36 / 1,216.59 | 1,213.22 / 1,214.01 | 1,218.48 / 1,218.84 | 1,218.44 / 1,219.84 |
+
+Run B passed all six warm reopen samples and all three mixed highlights. The strip highlights took **317.0, 364.2 and 98.5 ms**, missing the 200 ms gate by **117.0 and 164.2 ms**. In the slow samples, HTTP accounted for 305.2 and 349.6 ms, of which 258.71 and 284.94 ms were inside the API timing. The preflight request had started and its response had yet to finish at the highlight snapshot. The measurements localize the remaining delay to request handling outside the interaction calculation. They do not resolve how much came from SQLite, process scheduling or concurrent preflight work.
+
+The highlight responses carried about 3.9 kB for strip and 2.8 kB for mixed. Run B's browser script time across the highlight window peaked at 7.33 ms for strip and 10.11 ms for mixed. Layout peaked at 0.39 and 0.50 ms, respectively. These aggregate measurements cover the overlay, source table, Autocomplete and accordion. Component-level React render time was unverified in the production build. The DOM commit and image-decode audit include the actual UI and paint boundaries.
+
+One Run A fixed-input renderer invocation overlapped the first mixed browser repeat. The timings are observed local results. The raw hashes from independently imported browser data vary with generated row identities, which also affect jitter. The fixed-input parity check below uses the same captured strip and mixed source results in both runs.
+
+### Export and recompute budgets
+
+The baseline here is M9A's `run-2.json`. Run B used the same benchmark script and fixture. Each sample was within its budget. Strip recompute's median rose 16.29% and its maximum still finished 1,118.92 ms below the limit. The benchmark recorded the same request call counts and a change in the dominant phase for some measurements.
+
+| Measurement | Budget (ms) | M9A median / max (ms) | Run B median / max (ms) |
+| --- | ---: | ---: | ---: |
+| Four-panel PNG | 8,000 | 4,672.38 / 4,724.68 | 4,988.66 / 5,053.00 |
+| Four-panel SVG | 8,000 | 3,608.84 / 3,749.50 | 4,023.20 / 4,031.63 |
+| Four-panel PDF | 8,000 | 3,782.89 / 3,882.47 | 4,204.98 / 4,563.99 |
+| Six-panel PNG | 10,000 | 7,041.82 / 7,429.05 | 7,882.88 / 8,203.20 |
+| Six-panel SVG | 10,000 | 6,815.03 / 7,465.60 | 7,815.41 / 7,842.55 |
+| Six-panel PDF | 10,000 | 7,073.62 / 7,704.11 | 7,994.40 / 8,075.83 |
+| Strip recompute | 3,000 | 1,408.58 / 1,638.56 | 1,638.06 / 1,881.08 |
+| Violin recompute | 3,000 | 1,991.76 / 2,330.02 | 2,011.47 / 2,163.52 |
+
+### Fixed-input output hashes
+
+The read-only Run A database capture retained the mixed board's frozen legacy line, strip and violin results in `outputs/v25-m9/m9b-fixed-input.json`. The strip case repeats the captured strip in all four panels. The mixed case uses the same saved ordering as the browser. The local hash harness pins Matplotlib's creation time with `SOURCE_DATE_EPOCH` and pins the SVG ID salt in the renderer context. It hashes the resulting native bytes without rewriting the exports or normalizing the panel plans.
+
+All 14 hashes matched, covering SVG, PNG, PDF and each of four panel plans in both cases. Rendering the v2 projection of each v1 board produced the same 14 hashes. Full SHA-256 manifests are in `outputs/v25-m9/m9b-hash-run-a.json`, `outputs/v25-m9/m9b-hash-run-b.json` and `outputs/v25-m9/m9b-hash-v1-projection.json`.
+
+### Measurement commands
+
+| Directory | Command | Result |
+| --- | --- | --- |
+| `V2.0` | `node <live-e2e launcher> e2e/live-research-phase5-performance.spec.ts` | Run A and Run B each reported all three Playwright cases passing, with three repeats per case. Both launchers stalled during teardown. Interrupting each owned session returned exit 1. |
+| `V2.0` | `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-a` | Exit 0. Both manifests recorded before product edits. |
+| `V2.0/api` | `.venv/Scripts/python.exe -m scripts.measure_v25_m9 --output run-b.json --compare run-2.json` | Exit 0. All eight budgets passed. Report saved at `outputs/v25-m9/run-b.json`. |
+| `V2.0` | `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-b run-a` | Exit 0. All 14 hashes matched. |
+| `V2.0` | `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py v1-projection run-b --project-v1` | Exit 0. Both v1 boards and their v2 projections had identical output hashes. |
+
+The launcher was unchanged. The marker was removed after Run B. Browser measurements used temporary server timing headers, which were removed after collection. The final spec keeps the opt-in timing diagnostics. The direct plan requests and raw export capture used during diagnosis were removed from the spec.
+
+### Run B local checks
+
+| Directory | Command | Result |
+| --- | --- | --- |
+| `V2.0/api` | `.venv/Scripts/python.exe -m ruff check labviz_api tests migrations scripts` | Exit 0. |
+| `V2.0/api` | `.venv/Scripts/python.exe -m ruff format --check labviz_api tests migrations scripts` | Initial exit 1 flagged one new test line. After formatting, exit 0 with 266 files checked. |
+| `V2.0/api` | `.venv/Scripts/python.exe -m mypy labviz_api tests migrations scripts` | Exit 0 with 266 files checked. |
+| `V2.0` | `api\.venv\Scripts\python -m ruff check api/labviz_api api/tests api/migrations api/scripts` | Exit 0. |
+| `V2.0` | `api\.venv\Scripts\python -m ruff format --check api/labviz_api api/tests api/migrations api/scripts` | Exit 0 with 266 files checked. |
+| `V2.0` | `api\.venv\Scripts\python -m mypy --config-file api/pyproject.toml api/labviz_api api/tests api/migrations api/scripts` | Exit 0 with 266 files checked. |
+| `V2.0/web` | `npm.cmd run lint` | Exit 0. |
+| `V2.0/web` | `npm.cmd run typecheck` | Initial exit 1 flagged a readonly test fixture. After correcting the fixture type, exit 0. |
+| `V2.0/web` | `npm.cmd run test` | Exit 0. 708 passed across 41 files. |
+| `V2.0/web` | `npm.cmd run test -- --run src/features/workspace/research-figure-workspace.test.tsx` | Exit 0. One focused test passed. |
+| `V2.0` | `cmd.exe /d /c npm --prefix web run lint` | Exit 0. |
+| `V2.0` | `cmd.exe /d /c npm --prefix web run typecheck` | Exit 0. |
+| `V2.0` | `cmd.exe /d /c npm --prefix web run test` | Exit 0. 708 passed across 41 files. |
+| `V2.0` | `cmd.exe /d /c npm --prefix web run test:e2e -- e2e/analysis-guidance.spec.ts --project=chromium` | One case passed. Teardown stalled and interrupting the owned session returned exit 1. |
+| `V2.0/api` | `.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider tests/test_figure_spec.py tests/test_research_figure_board.py tests/test_research_figure_composition.py tests/test_research_figure_index.py tests/test_research_figure_jobs.py tests/test_local_artifact_migration.py tests/test_preflight.py` | Exit 0. FigureSpec, figure routes, preflight, artifact expiry and deletion regressions passed. |
+
+The configured API batch ran from `V2.0` and exited 0, including render-plan parity and research contract tests.
+
+```powershell
+api\.venv\Scripts\python -m pytest -q -p no:cacheprovider -c api/pyproject.toml --rootdir api api/tests/test_stats_survival.py api/tests/test_stats_contingency.py api/tests/test_plan_classic.py api/tests/test_plan_parity.py api/tests/test_p1_2_analysis.py api/tests/test_v22_statistics.py api/tests/test_analysis_memo.py api/tests/test_research_xy.py api/tests/test_research_fits.py api/tests/test_capabilities.py api/tests/test_v22_samples.py api/tests/test_architecture_boundaries.py api/tests/test_v25_reference_fixtures.py api/tests/test_research_charts.py api/tests/test_research_contract.py api/tests/test_render_plan.py api/tests/test_figure_layout.py api/tests/test_stats_association.py api/tests/test_stats_groups.py api/tests/test_plan_notes.py
+```
+
+The process and port check confirmed the recorded launcher, server and browser processes had exited. Ports 8000, 3100 and 3101 were free and the opt-in marker was absent. The benchmark and hash processes exited 0.
+
+PostgreSQL and MinIO tests are **Not verified locally**.
+
+### Retry isolation and highlight scheduling
+
+The in-process probe used the same four-panel strip sources with the real API access checks, SQLite store and warmed interaction index. It ran highlights during each preflight, then repeated the same lookup with preflight finished. It measured API round trips without the browser or proxy. Raw timestamps, thread CPU readings and cyclic-GC events are in `outputs/v25-m9/m9b-isolate-sampled/timings.json`. The probe ran with `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-isolate.py m9b-isolate-sampled` and exited 0.
+
+| Phase (ms, median / max) | Preflight in flight (69) | Preflight finished (69) |
+| --- | ---: | ---: |
+| Highlight request | 50.69 / 1,290.78 | 50.43 / 65.99 |
+| Project lookup | 11.51 / 556.02 | 17.93 / 31.24 |
+| Job lookup | 8.53 / 505.40 | 12.69 / 14.26 |
+| Expiry cleanup per lookup | 5.10 / 440.30 | 7.02 / 15.40 |
+| Interaction calculation | 1.37 / 1.79 | 1.36 / 1.96 |
+
+Preflight consumed 3.00–3.34 s of thread CPU in this probe. The slow lookup phases had low thread CPU. The longest cyclic-GC event was 37.39 ms, and some of the longest requests had no overlapping collection. The probe reproduced contention from concurrent preflight. It did not separate SQLite lock wait from time waiting to resume Python execution.
+
+The inspector now starts automatic preflight after its initial lookup settles and a one-second quiet interval. Selection, paging, and an unsettled filter reset the interval until the request starts. Once started, the report uses its existing cache and remains available while the user continues selecting. This schedules the existing check without changing its findings or the click-to-paint metric. Project deletion now sweeps after the database commit. Share and auth-session lookups enforce expiry and skip the global artifact sweep on ordinary reads.
+
+### Run B retry results
+
+The retry reports are in `outputs/v25-m9/m9b-run-b-retry/`. The table compares Run A and both Run B attempts using the same timing boundaries. Each case contains three repeats.
+
+| Case and metric | Limit | Run A median / max | Initial Run B median / max | Retry samples in order | Retry median / max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Strip reopen (ms) | 3,000 | 6,759.54 / 6,783.23 | 1,112.29 / 1,164.28 | 1,269.77, 1,253.51, 677.54 | 1,253.51 / 1,269.77 |
+| Strip highlight (ms) | 200 | 990.70 / 1,107.90 | 317.00 / 364.20 | 70.7, 69.5, 79.3 | 70.70 / 79.30 |
+| Strip backend peak (MiB) | 1,217.07 | 1,216.36 / 1,216.59 | 1,213.22 / 1,214.01 | 1,210.31, 1,210.39, 1,211.88 | 1,210.39 / 1,211.88 |
+| Mixed reopen (ms) | 3,000 | 10,528.97 / 10,873.88 | 1,143.95 / 1,212.93 | 1,208.17, 702.36, 1,250.72 | 1,208.17 / 1,250.72 |
+| Mixed highlight (ms) | 200 | 1,123.80 / 2,668.90 | 72.40 / 136.00 | 71.9, 65.1, 69.4 | 69.40 / 71.90 |
+| Mixed backend peak (MiB) | 1,222.82 | 1,218.48 / 1,218.84 | 1,218.44 / 1,219.84 | 1,213.21, 1,216.32, 1,216.82 | 1,216.32 / 1,216.82 |
+
+All six large reopens and highlights met their limits. The strip highlight HTTP median / maximum was 53.5 / 58.5 ms and mixed was 48.7 / 59.8 ms. The API log recorded seven completed board preflight responses across the nine repeats. The test navigates away after its checks, which can end the quiet interval before automatic preflight starts. A focused browser-component test waits through that interval and checks that the report appears.
+
+`node <live-e2e launcher> e2e/live-research-phase5-performance.spec.ts` reported all three cases passed. The launcher stalled during teardown. Interrupting the owned session returned exit 1. The marker was removed and ports 8000 and 3101 were free afterwards.
+
+The retry changed when the browser requests preflight and when deletion collects unreferenced files. The backend preflight calculations, rendering and figure persistence paths were unchanged. A fresh run from `api/` with `.venv/Scripts/python.exe -m scripts.measure_v25_m9 --output run-b-retry.json --compare run-2.json` exited 0 and saved `outputs/v25-m9/run-b-retry.json`. The script reports overruns in its table and still exits 0. All eight maxima exceeded their budgets.
+
+| Measurement | Budget (ms) | Retry median / max (ms) | Maximum over budget (ms) |
+| --- | ---: | ---: | ---: |
+| Four-panel PNG | 8,000 | 14,338.68 / 14,341.12 | 6,341.12 |
+| Four-panel SVG | 8,000 | 11,367.78 / 11,408.35 | 3,408.35 |
+| Four-panel PDF | 8,000 | 11,849.93 / 12,345.34 | 4,345.34 |
+| Six-panel PNG | 10,000 | 22,115.56 / 22,154.34 | 12,154.34 |
+| Six-panel SVG | 10,000 | 21,722.77 / 21,915.24 | 11,915.24 |
+| Six-panel PDF | 10,000 | 22,301.53 / 22,520.11 | 12,520.11 |
+| Strip recompute | 3,000 | 4,804.16 / 5,616.57 | 2,616.57 |
+| Violin recompute | 3,000 | 6,095.92 / 6,158.74 | 3,158.74 |
+
+The retry benchmark used the same script and fixture as M9A. The request trace kept the same call counts and dominant phases. The timed budgets use the direct rendering and recompute paths, which do not run browser preflight or project lookup. The extra time was measured in those core paths, including geometry construction and strip point construction. The cause of the slowdown in the unchanged workload was not measured. The export and recompute gate remains blocked.
+
+The retry repeated `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-b-retry run-a` and exited 0. All 14 fixed-input hashes matched.
+
+| Retry check | Result |
+| --- | --- |
+| `api\.venv\Scripts\python -m ruff check api/labviz_api api/tests api/migrations api/scripts` | Exit 0. |
+| `api\.venv\Scripts\python -m ruff format --check api/labviz_api api/tests api/migrations api/scripts` | Exit 0, 266 files. |
+| `api\.venv\Scripts\python -m mypy --config-file api/pyproject.toml api/labviz_api api/tests api/migrations api/scripts` | Exit 0, 266 files. |
+| `.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider tests/test_local_artifact_migration.py` from `api/` | Exit 0, nine tests. |
+| `npm.cmd run test -- --run src/features/workspace/research-figure-inspector.test.tsx` from `web/` | Exit 0, one focused test. |
+| `cmd.exe /d /c npm --prefix web run lint` | Exit 0. |
+| `cmd.exe /d /c npm --prefix web run typecheck` | Exit 0. |
+| `cmd.exe /d /c npm --prefix web run test` | Exit 0, 709 tests across 42 files. |
+| `cmd.exe /d /c npm --prefix web run test:e2e -- e2e/analysis-guidance.spec.ts --project=chromium` | One case passed. Interrupting the stalled teardown returned exit 1. |
+| `.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider tests/test_figure_spec.py tests/test_research_figure_board.py tests/test_research_figure_composition.py tests/test_research_figure_index.py tests/test_research_figure_jobs.py tests/test_local_artifact_migration.py tests/test_preflight.py` from `api/` | Exit 0, 132 tests. |
+
+The resumed attempt reran the configured API command listed above. All 465 tests passed in 266.56 s with exit 0. The earlier interrupted sessions had partial results only.
+
+Ports 8000, 3100 and 3101 were free after teardown. The recorded launcher, API and browser processes had exited, and the opt-in marker was absent.
+
+### Highlight while preflight is in flight
+
+The separate `live-preflight-overlap.opt-in` marker enables an additional reload after the regular measurements. It waits for the inspector's preflight request and measures a source-row highlight through the second paint opportunity. Playwright records network request start and response-header time. The browser records the actual click on the same epoch clock. Only clicks between those network timestamps count as overlap. The regular reopen, highlight and memory measurements keep their original boundaries.
+
+Both measurements use `node <live-e2e launcher> e2e/live-research-phase5-performance.spec.ts` from `V2.0`. All three baseline cases passed their assertions. The launcher stalled in teardown and interruption returned exit 1. Earlier reports are preserved at `outputs/v25-m9/m9b-before-overlap/` and the baseline diagnostic is at `outputs/v25-m9/m9b-overlap-before/`.
+
+| Case | Baseline overlap samples (ms) | Samples above 200 ms |
+| --- | --- | --- |
+| Strip | 174.4, 194.0, 361.4 | 361.4 (+161.4) |
+| Mixed | 331.6, 258.3, 223.4 | 331.6 (+131.6), 258.3 (+58.3), 223.4 (+23.4) |
+
+All six baseline clicks arrived before response headers. They landed 11.26 to 17.67 ms after the corresponding request began. The earlier isolation measurements show the expensive first preflight can delay interaction requests that go through the same API process.
+
+The API now keeps one report per application instance. The key contains project, saved board, requested width and TIFF DPI. The route checks access before reuse. Project deletion clears a matching entry and prevents a preflight already running from filling it again. First requests still inspect the source plans and figure artifacts. The focused test runs the real preflight and verifies report equality, cache key variation, eviction and access after deletion.
+
+The final diagnostic reserved 601 DPI for the two extra reloads on each newly saved board. Normal requests used the default 600 DPI and could already have run before the diagnostic. The first 601 DPI request therefore missed the cache. The second used the identical key, and the spec asserted that the two reports were equal. Both reloads took place after the regular timing and memory samples for that repeat.
+
+| Case and metric | Before cache, three repeats | After cache, three repeats | Limit |
+| --- | ---: | ---: | ---: |
+| Strip reopen (ms) | 854.09, 1,406.61, 601.78 | 796.13, 600.51, 555.43 | 3,000 |
+| Strip regular highlight (ms) | 72.2, 64.9, 76.2 | 82.2, 61.2, 59.9 | 200 |
+| Strip first-preflight overlap (ms) | 174.4, 194.0, 361.4 | 102.1, 88.5, 276.8 | 200 |
+| Strip cached-preflight overlap (ms) | — | 119.9, 87.7, 87.1 | 200 |
+| Strip backend peak (MiB) | 1,219.98 max | 1,215.95 max | 1,217.07 |
+| Mixed reopen (ms) | 623.69, 633.39, 562.73 | 633.24, 682.61, 732.20 | 3,000 |
+| Mixed regular highlight (ms) | 53.8, 56.6, 82.5 | 73.4, 67.4, 67.0 | 200 |
+| Mixed first-preflight overlap (ms) | 331.6, 258.3, 223.4 | 235.9, 66.2, 280.1 | 200 |
+| Mixed cached-preflight overlap (ms) | — | 106.8, 80.7, 74.1 | 200 |
+| Mixed backend peak (MiB) | 1,221.00 max | 1,221.09 max | 1,222.82 |
+
+The baseline overlap requests each ran full preflight because the cache was absent. All twelve final diagnostic clicks had `InFlightAtClick = 1`. First requests reached response headers in 758.02–1,169.15 ms. Cached requests took 31.59–98.12 ms to reach headers, and all cached highlights passed. First-preflight highlights still blocked acceptance. Strip repeat 3 missed by 76.8 ms, and mixed repeats 1 and 3 missed by 35.9 and 80.1 ms. These requests still inspect the full stored panel plans and artifacts in the same API process that serves the highlight request. As the earlier isolation showed, that concurrent work can delay highlighting. The cache removes repeat inspection for a matching key.
+
+All three cases passed their assertions on the final live run. The launcher stalled during teardown and interrupting its owned session returned exit 1. The reports are in `outputs/v25-m9/m9b-overlap-after/`. The interrupted earlier run is preserved at `outputs/v25-m9/m9b-overlap-interrupted/`. Both markers were removed, and ports 8000, 3100 and 3101 were free.
+
+### Standalone final backend benchmark
+
+Before the run on 2026-12-10 at 11:25:04 local time, `powercfg.exe /getactivescheme` reported the Performance plan. Four one-second `Get-Counter` samples of total CPU load were 3.73%, 5.39%, 3.17% and 0.65%. The corresponding processor performance counter was 79.28%, 89.77%, 81.26% and 64.27%. Over the sample window, `Get-Process` CPU-time deltas ranked the snapshot PowerShell process first at 1.078 s, then two unrelated desktop processes at 0.109 s each and four more at 0.062 s each. The benchmark ran alone after the launcher, API and browser had exited. Power settings and other processes were left as found.
+
+From `api/`, `.venv/Scripts/python.exe -m scripts.measure_v25_m9 --output run-b-final.json --compare run-2.json` exited 0. All eight budgets passed. The previous reports and the final report are preserved together in `outputs/v25-m9/`. The slowdown from the prior retry did not recur under the recorded conditions.
+
+| Workload | Budget (ms) | Run B median / max (ms) | Retry median / max (ms) | Final median / max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Four-panel PNG | 8,000 | 4,988.66 / 5,053.00 | 14,338.68 / 14,341.12 | 4,751.38 / 4,791.05 |
+| Four-panel SVG | 8,000 | 4,023.20 / 4,031.63 | 11,367.78 / 11,408.35 | 3,834.29 / 3,871.14 |
+| Four-panel PDF | 8,000 | 4,204.98 / 4,563.99 | 11,849.93 / 12,345.34 | 4,012.05 / 4,155.29 |
+| Six-panel PNG | 10,000 | 7,882.88 / 8,203.20 | 22,115.56 / 22,154.34 | 7,111.14 / 7,673.46 |
+| Six-panel SVG | 10,000 | 7,815.41 / 7,842.55 | 21,722.77 / 21,915.24 | 7,375.99 / 7,506.18 |
+| Six-panel PDF | 10,000 | 7,994.40 / 8,075.83 | 22,301.53 / 22,520.11 | 7,468.11 / 7,678.97 |
+| Strip recompute | 3,000 | 1,638.06 / 1,881.08 | 4,804.16 / 5,616.57 | 1,489.06 / 1,764.19 |
+| Violin recompute | 3,000 | 2,011.47 / 2,163.52 | 6,095.92 / 6,158.74 | 1,854.04 / 1,949.55 |
+
+### Final verification
+
+| Command | Result |
+| --- | --- |
+| `api\.venv\Scripts\python -m ruff check api/labviz_api api/tests api/migrations api/scripts` | Exit 0 after wrapping the long test line. |
+| `api\.venv\Scripts\python -m ruff format --check api/labviz_api api/tests api/migrations api/scripts` | Exit 0, 266 files. |
+| `api\.venv\Scripts\python -m mypy --config-file api/pyproject.toml api/labviz_api api/tests api/migrations api/scripts` | Exit 0, 266 files. |
+| Configured API pytest batch listed above | Exit 0, 465 tests in 133.80 s wall time. The batch ran alone. |
+| `.venv/Scripts/python.exe -m pytest -o addopts= -q -p no:cacheprovider tests/test_research_figure_board.py tests/test_preflight.py tests/test_local_artifact_migration.py` from `api/` | Exit 0, 44 tests in 48.47 s. |
+| `cmd.exe /d /c npm --prefix web run lint` | Exit 0. |
+| `cmd.exe /d /c npm --prefix web run typecheck` | Exit 0. |
+| `cmd.exe /d /c npm --prefix web run test` | Exit 0, 709 tests across 42 files. |
+| `api/.venv/Scripts/python.exe outputs/v25-m9/m9b-hash-outputs.py run-b-final run-a` | Exit 0. All 14 fixed-input hashes matched Run A. |

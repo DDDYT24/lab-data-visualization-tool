@@ -327,13 +327,13 @@ class ProjectRepository:
                 "UPDATE jobs SET updated_at = ? WHERE updated_at IS NULL", (iso_now(),)
             )
 
-    def cleanup_expired(self) -> None:
+    def cleanup_expired(self, *, collect_orphans: bool = True) -> None:
         now = iso_now()
         with self._connect() as connection:
-            connection.execute(
+            expired_exports = connection.execute(
                 "DELETE FROM exports WHERE expires_at IS NOT NULL AND expires_at < ?", (now,)
-            )
-            connection.execute(
+            ).rowcount
+            expired_projects = connection.execute(
                 """
                 DELETE FROM projects
                 WHERE storage_mode = 'temporary-cloud'
@@ -341,7 +341,7 @@ class ProjectRepository:
                   AND expires_at < ?
                 """,
                 (now,),
-            )
+            ).rowcount
             connection.execute(
                 """
                 DELETE FROM experiment_runs
@@ -367,8 +367,10 @@ class ProjectRepository:
                 "DELETE FROM auth_requests WHERE requested_at < ?", (request_cutoff,)
             )
             connection.execute("DELETE FROM auth_rate_limit_buckets WHERE expires_at <= ?", (now,))
-        # Expired exports and deleted projects leave their artifacts unreferenced.
-        sweep(self.database_path, self.artifacts)
+        # Access checks still enforce expiry. An ordinary lookup with no expired
+        # artifacts does not need a global scan of every saved figure's references.
+        if collect_orphans or expired_exports or expired_projects:
+            sweep(self.database_path, self.artifacts)
 
     def create_project(
         self,
@@ -679,7 +681,7 @@ class ProjectRepository:
         return dict(row) if row else None
 
     def get_job_for_project(self, project_id: str) -> dict[str, Any] | None:
-        self.cleanup_expired()
+        self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE project_id = ?", (project_id,)
@@ -759,7 +761,7 @@ class ProjectRepository:
         )
 
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None:
-        self.cleanup_expired()
+        self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
@@ -1040,7 +1042,7 @@ class ProjectRepository:
         return now
 
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
-        self.cleanup_expired()
+        self.cleanup_expired(collect_orphans=False)
         if owner_user_id is None:
             return []
         with self._connect() as connection:
@@ -1545,7 +1547,10 @@ class ProjectRepository:
                             """,
                             (experiment["experiment_id"], experiment["experiment_id"]),
                         )
-        return cursor.rowcount == 1
+        deleted = cursor.rowcount == 1
+        if deleted:
+            sweep(self.database_path, self.artifacts)
+        return deleted
 
     def create_share(
         self,
@@ -1578,7 +1583,7 @@ class ProjectRepository:
         return created_at
 
     def get_share(self, token: str) -> dict[str, Any] | None:
-        self.cleanup_expired()
+        self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM shares WHERE token = ? AND disabled = 0", (token,)
@@ -1826,7 +1831,7 @@ class ProjectRepository:
             )
 
     def get_auth_session(self, token_digest: str) -> dict[str, Any] | None:
-        self.cleanup_expired()
+        self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM auth_sessions WHERE token_digest = ?", (token_digest,)

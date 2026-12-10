@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+
+import type { RenderPlan } from "@/domain/render-plan";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { ResearchFigureWorkspace } from "./research-figure-workspace";
+
+vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
+vi.mock("@/components/layout/interface-mode", () => ({ useInterfaceMode: () => ({ mode: "overview" }) }));
+vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn() } }));
+vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn() } }));
+vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
+vi.mock("./research-figure-panel-editor", () => ({
+  ResearchFigurePanelEditor: ({ axes }: { axes: RenderPlan["panels"][number]["axes"] | null }) => <div>{axes?.x.title}</div>,
+}));
+
+it("loads the chart axes when the appearance tab opens and reuses them", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({
+    matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  const spec = { schemaVersion: 1, axisMode: "independent", title: "Saved figure", panelChartIds: ["chart"] } as const;
+  const board = { id: "board", createdAt: "", spec: { ...spec, panelChartIds: [...spec.panelChartIds] } };
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+  vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, composed: true, panels: [] });
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+    { id: "chart", revisionId: "revision", createdAt: "", legacy: false, spec: { kind: "grouped_strip", title: "Raw" } },
+  ] });
+  const axis: RenderPlan["panels"][number]["axes"]["x"] = {
+    scale: "linear", domain: [0, 1], ticks: [], title: "Frozen axis", niceRule: null, grid: false,
+  };
+  vi.mocked(researchChartApi.plan).mockResolvedValue({
+    schemaVersion: 1, contract: "render-plan-v1", planHash: "hash", disclosures: [],
+    source: { kind: "grouped_strip", resultSha256: "result", algorithmVersion: "v1" },
+    geometry: { contract: "chart-render-v2", axis: "linear", jitter: null, density: null, histogram: null, quantile: null, decimation: null },
+    rendering: { pointRendering: "auto", rasterizePoints: false },
+    panels: [{ id: "A", title: "", axes: { x: axis, y: axis, y2: null, z: null }, marks: [], legend: [] }],
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const select = (name: string) => act(async () => {
+    const tab = container.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${name}"]`);
+    expect(tab).not.toBeNull();
+    tab!.click();
+  });
+  try {
+    await act(async () => root.render(<ResearchFigureWorkspace projectId="project"
+      currentRevision="revision" refreshKey={0} />));
+    expect(container.textContent).toContain("Raw");
+    expect(researchChartApi.plan).not.toHaveBeenCalled();
+    await select("Panel appearance");
+    expect(researchChartApi.plan).toHaveBeenCalledWith("project", "chart");
+    expect(container.textContent).toContain("Frozen axis");
+    await select("Panel data");
+    await select("Panel appearance");
+    expect(researchChartApi.plan).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
