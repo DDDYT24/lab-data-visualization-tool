@@ -42,6 +42,28 @@ describe("the methods sentence", () => {
     expect(methodsSentence(repeated, spec, {}, "en")).toContain("counting each observation as n (n = 8 and 8; 40 observations from 10 units).");
   });
 
+  it.each([-5, null])("prints the achieved confidence of an exact rank interval with lower bound %s", (lower) => {
+    const base = analysis({ method: "mann_whitney" });
+    const exact = analysis({ ...base, result: {
+      ...base.result, exact: true, estimate: {
+        name: "location shift", value: -3, lower, upper: -1, level: 0.9684,
+      },
+    } });
+    expect(methodsSentence(exact, spec, {}, "en")).toContain("96.8% confidence intervals");
+    expect(methodsSentence(exact, spec, {}, "zh")).toContain("96.8% 置信区间");
+  });
+
+  it("discloses missing internal time points in AUC comparisons in both languages", () => {
+    const missing = { aucMissingInternalTimes: [{ group: "Control", experimentalUnit: "a", missingCount: 1 }] };
+    const result = analysis({ method: "welch_t", inputTransform: "signed-trapezoidal-auc", ...missing });
+    expect(methodsSentence(result, spec, {}, "en")).toContain(
+      "1 experimental unit had missing internal time points. AUC used the observed times.");
+    expect(methodsSentence(result, spec, {}, "zh")).toContain(
+      "1 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。");
+    const legacy = analysis({ method: "welch_t", inputTransform: "signed-trapezoidal-auc" });
+    expect(methodsSentence(legacy, spec, {}, "en")).not.toContain("missing internal time points");
+  });
+
   it("names the follow-up and its adjustment, and the factors by their columns", () => {
     const twoWay = analysis({
       method: "two_way_anova", design: { between: ["group", "factorB"], within: null },

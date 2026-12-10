@@ -1,4 +1,8 @@
-"""Kaplan–Meier estimates and log-rank tests for right-censored observations."""
+"""Kaplan–Meier estimates and log-rank tests for right-censored observations.
+
+A fully censored group contributes to the risk sets until its subjects are censored.
+At least one event is required across the groups.
+"""
 
 from __future__ import annotations
 
@@ -19,36 +23,36 @@ Sample = tuple[np.ndarray, np.ndarray]  # sorted times, event mask
 MAX_LOG_RANK_GROUPS = 100
 
 
+def _decimal(value: float | int | str) -> Decimal:
+    try:
+        if isinstance(value, str) and "_" in value:
+            raise InvalidOperation
+        return Decimal(value)
+    except InvalidOperation:
+        return Decimal("NaN")
+
+
 def survival_rows(rows: Sequence[tuple[float | str, int | str, str]]) -> tuple[SurvivalRow, ...]:
     if not rows:
         raise PreparationError("empty-input", "No measurement rows were found.")
     values = []
-    events: dict[str, bool] = {}
     for row, (time, event, group) in enumerate(rows, start=2):
-        try:
-            measured = Decimal(time)
-        except InvalidOperation:
-            measured = Decimal("NaN")
+        measured = _decimal(time)
         if not measured.is_finite() or measured < 0 or not math.isfinite(value := float(measured)):
             raise PreparationError(
                 "survival-time", "Enter a finite time of zero or greater.", row=row
             )
-        try:
-            indicator = Decimal(event)
-        except InvalidOperation:
-            indicator = Decimal("NaN")
+        indicator = _decimal(event)
         if not indicator.is_finite() or indicator not in (0, 1):
             raise PreparationError("survival-event", "Enter 0 or 1 for the event.", row=row)
         label = group.strip()
         if not label:
             raise PreparationError("survival-empty-group", "Enter a group.", row=row)
         values.append((value, int(indicator), label))
-        events[label] = events.get(label, False) or bool(indicator)
-    for label, observed in events.items():
-        if not observed:
-            raise PreparationError(
-                "survival-no-events", "Each group needs at least one event.", group=label
-            )
+    if not any(event for _, event, _ in values):
+        raise PreparationError(
+            "survival-no-events", "At least one group must have an observed event."
+        )
     return tuple(values)
 
 

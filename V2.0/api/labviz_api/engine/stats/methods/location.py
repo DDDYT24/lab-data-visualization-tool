@@ -7,13 +7,15 @@ paired readings compare the second minus the first, as a paired chart shows the 
 
 from __future__ import annotations
 
-from statistics import fmean
+from math import sqrt
+from statistics import fmean, variance
 from typing import Any
 
 from scipy import stats
 
+from ....refusals import PreparationError
 from ...text import Text
-from .base import Inputs, Method, Outcome, outcome
+from .base import Inputs, Method, Outcome, effectively_constant, outcome
 from .ranks import RankTest, rank_sum, signed_rank
 
 
@@ -40,27 +42,45 @@ def _two(inputs: Inputs) -> tuple[list[float], list[float]]:
     return inputs.x, inputs.y
 
 
+def _require_t_error(error: float, *means: float) -> None:
+    if effectively_constant(error, max(map(abs, means))):
+        raise PreparationError(
+            "stats-zero-variance", "The values do not vary; this test cannot be computed."
+        )
+
+
 def welch_t(inputs: Inputs) -> Outcome:
     x, y = _two(inputs)
+    mx, my = fmean(x), fmean(y)
+    _require_t_error(sqrt(variance(x) / len(x) + variance(y) / len(y)), mx, my)
     result = stats.ttest_ind(x, y, equal_var=False, alternative=inputs.alternative)
-    return _t(result, ("mean difference", fmean(x) - fmean(y)), inputs)
+    return _t(result, ("mean difference", mx - my), inputs)
 
 
 def student_t(inputs: Inputs) -> Outcome:
     x, y = _two(inputs)
+    mx, my = fmean(x), fmean(y)
+    nx, ny = len(x), len(y)
+    pooled = ((nx - 1) * variance(x) + (ny - 1) * variance(y)) / (nx + ny - 2)
+    _require_t_error(sqrt(pooled * (1 / nx + 1 / ny)), mx, my)
     result = stats.ttest_ind(x, y, equal_var=True, alternative=inputs.alternative)
-    return _t(result, ("mean difference", fmean(x) - fmean(y)), inputs)
+    return _t(result, ("mean difference", mx - my), inputs)
 
 
 def paired_t(inputs: Inputs) -> Outcome:
     x, y = _two(inputs)
+    differences = [a - b for a, b in zip(x, y, strict=True)]
+    centre = fmean(differences)
+    _require_t_error(sqrt(variance(differences) / len(differences)), centre)
     result = stats.ttest_rel(x, y, alternative=inputs.alternative)
-    return _t(result, ("mean difference", fmean(a - b for a, b in zip(x, y, strict=True))), inputs)
+    return _t(result, ("mean difference", centre), inputs)
 
 
 def one_sample_t(inputs: Inputs) -> Outcome:
+    centre = fmean(inputs.x)
+    _require_t_error(sqrt(variance(inputs.x) / len(inputs.x)), centre)
     result = stats.ttest_1samp(inputs.x, inputs.mu, alternative=inputs.alternative)
-    return _t(result, ("mean", fmean(inputs.x)), inputs)
+    return _t(result, ("mean", centre), inputs)
 
 
 def _ranks(test: RankTest, name: str) -> Outcome:

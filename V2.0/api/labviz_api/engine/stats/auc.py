@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from typing import Literal, TypedDict
 
@@ -20,6 +21,12 @@ class UnitArea(TypedDict):
     baseline: float
     area: float
     inputObservationIds: list[str]
+
+
+class InternalTimeGap(TypedDict):
+    group: str | None
+    experimentalUnit: str
+    missingCount: int
 
 
 def unit_areas(groups: Groups, baseline: Baseline, value: float | None) -> list[UnitArea]:
@@ -58,16 +65,35 @@ def unit_areas(groups: Groups, baseline: Baseline, value: float | None) -> list[
     return areas
 
 
+def missing_internal_times(areas: list[UnitArea]) -> list[InternalTimeGap]:
+    """Count gaps against the peer time grid. Each area already stores its observed times."""
+    times = sorted({time for row in areas for time in row["x"]})
+    gaps: list[InternalTimeGap] = []
+    for row in areas:
+        x = row["x"]
+        start, end = bisect_right(times, x[0]), bisect_left(times, x[-1])
+        missing = end - start - (len(x) - 2)
+        if missing:
+            gaps.append(
+                InternalTimeGap(
+                    group=row["group"],
+                    experimentalUnit=row["experimentalUnit"],
+                    missingCount=missing,
+                )
+            )
+    return gaps
+
+
 def comparable_areas(
     areas: list[UnitArea], labels: list[str | None]
-) -> dict[str | None, list[float]]:
-    windows = {(row["x"][0], row["x"][-1]) for row in areas if row["group"] in labels}
+) -> tuple[dict[str | None, list[float]], list[InternalTimeGap]]:
+    selected = [row for row in areas if row["group"] in labels]
+    windows = {(row["x"][0], row["x"][-1]) for row in selected}
     if len(windows) != 1:
         raise PreparationError(
             "auc-window-mismatch", "Compare areas measured over the same first and last times."
         )
     values: dict[str | None, list[float]] = defaultdict(list)
-    for row in areas:
-        if row["group"] in labels:
-            values[row["group"]].append(row["area"])
-    return dict(values)
+    for row in selected:
+        values[row["group"]].append(row["area"])
+    return dict(values), missing_internal_times(selected)

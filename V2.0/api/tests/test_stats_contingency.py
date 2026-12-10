@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from scipy import stats
 from test_research_api import project, settings, unlock
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
@@ -205,6 +206,51 @@ def test_r17_count_chart_matches_the_r_answer_key(style: str) -> None:
     assert [note["text"] for note in panel["notes"]] == ["26 / 7", "20 / 28", "14 / 43"]
     for group, note in enumerate(panel["notes"]):
         assert upper["y1"][group] < note["y"] < panel["axes"]["y"]["domain"][1]
+
+
+@pytest.mark.parametrize(
+    ("counts", "minimum", "low_expected"),
+    [
+        (((1, 49, 50, 50, 50), (1, 49, 50, 50, 50)), 1, False),
+        (((1, 49, 50, 50, 50), (0, 50, 50, 50, 50)), 0.5, True),
+        (((2, 4, 50), (2, 4, 50)), 2, True),
+    ],
+)
+def test_pearson_reports_expected_counts(
+    counts: tuple[tuple[int, ...], ...], minimum: float, low_expected: bool
+) -> None:
+    cells = [["Outcome", "A", "B"]]
+    cells += [[str(i), str(a), str(b)] for i, (a, b) in enumerate(zip(*counts, strict=True))]
+    result = count_chart(CountChartRequest(cells=cells))["analysis"]
+    assert result["method"] == "chi_square"
+    assert result["minExpectedCount"] == pytest.approx(minimum)
+    assert result["lowExpectedCounts"] is low_expected
+
+
+def test_count_chart_api_accepts_fisher_and_enforces_its_existing_limit(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        url = f"/api/v1/projects/{project(client)}/research/table/chart"
+        cells = [["Outcome", "A", "B"], ["Yes", "1", "8"], ["No", "9", "2"]]
+        response = client.post(url, json={"cells": cells, "method": "fisher_exact"})
+        assert response.status_code == 200, response.text
+        result = response.json()["analysis"]
+        expected = stats.fisher_exact([[1, 9], [8, 2]])
+        assert result["method"] == "fisher_exact" and result["exact"]
+        assert result["p"] == pytest.approx(expected.pvalue, rel=1e-12)
+        assert result["statistic"] is result["df"] is None
+        assert "minExpectedCount" not in result
+        assert client.post(url, json={"cells": cells}).json()["analysis"]["method"] == "chi_square"
+        cells[1][1] = str(FISHER_2X2_MAX_TOTAL)
+        refused = client.post(url, json={"cells": cells, "method": "fisher_exact"})
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "contingency-fisher-too-large"
+
+
+def test_count_grid_refuses_underscores_in_numbers() -> None:
+    cells = [["Outcome", "A", "B"], ["Yes", "1_5", "2"], ["No", "3", "4"]]
+    result = read_pasted(TableRequest(table_type="contingency", cells=cells))
+    assert result["refusal"]["code"] == "contingency-noninteger"
 
 
 def test_r17_preview_and_export_share_the_plan(tmp_path: Path) -> None:

@@ -1,4 +1,7 @@
-"""Tests of independence for a matrix of counts by group and outcome."""
+"""Tests of independence for a matrix of counts by group and outcome.
+
+Pearson's result flags any expected count below 1 or more than 20% below 5.
+"""
 
 from __future__ import annotations
 
@@ -27,6 +30,8 @@ MAX_COUNT_TOTAL = 2**53 - 1
 
 def _count(value: int | str) -> int:
     try:
+        if isinstance(value, str) and "_" in value:
+            raise InvalidOperation
         number = Decimal(value)
     except InvalidOperation:
         raise PreparationError(
@@ -109,6 +114,8 @@ def chi_square(inputs: Inputs) -> Outcome:
     yates_applied = (
         inputs.yates and df == 1 and counts[0][0] * counts[1][1] != counts[0][1] * counts[1][0]
     )
+    expected = result.expected_freq
+    minimum = float(expected.min())
     return {
         "statistic": {"name": "X-squared", "value": float(result.statistic)},
         "df": df,
@@ -116,6 +123,8 @@ def chi_square(inputs: Inputs) -> Outcome:
         "exact": False,
         "estimate": None,
         "yatesApplied": yates_applied,
+        "minExpectedCount": minimum,
+        "lowExpectedCounts": minimum < 1 or 5 * int(np.count_nonzero(expected < 5)) > expected.size,
     }
 
 

@@ -209,15 +209,27 @@ export function methodsSentence(
     core = zh ? `采用${label}（${side}）分析${x}与测量值的关系，${unit}（${count}）。`
       : `${label} (${side}) related ${x} to the value, ${unit} (${count}).`;
   }
-  const intervals = analysis.result.estimate?.lower !== null && analysis.result.estimate?.lower !== undefined
-    || analysis.result.comparisons?.rows.some((row) => row.lower !== null);
-  const level = `${Number((analysis.parameters.confidence * 100).toPrecision(4))}`;
+  const estimate = analysis.result.estimate;
+  const estimateInterval = estimate !== null && (estimate.lower !== null || estimate.upper !== null);
+  const intervals = estimateInterval
+    || analysis.result.comparisons?.rows.some((row) => row.lower !== null || row.upper !== null);
+  const confidenceLevel = estimateInterval ? estimate.level : analysis.parameters.confidence;
+  const digits = estimateInterval && analysis.result.exact ? 3 : 4;
+  const level = Number((confidenceLevel * 100).toPrecision(digits));
   const confidence = intervals ? (zh ? `区间为 ${level}% 置信区间。` : ` Intervals are ${level}% confidence intervals.`) : "";
   const spread = !!analysis.assumptions?.brownForsythe;
   const checks = !analysis.assumptions ? "" : zh
     ? `报告 Shapiro-Wilk${spread ? " 与 Brown-Forsythe" : ""} 检验结果，不用于选择检验方法。`
     : ` ${spread ? "Shapiro-Wilk and Brown-Forsythe tests are" : "The Shapiro-Wilk test is"} reported, not used to choose the test.`;
-  const auc = analysis.inputTransform ? (zh ? "每个实验单位贡献一个梯形 AUC。" : "Each experimental unit contributed one trapezoidal AUC. ") : "";
+  let auc = "";
+  if (analysis.inputTransform) {
+    auc = zh ? "每个实验单位贡献一个梯形 AUC。" : "Each experimental unit contributed one trapezoidal AUC. ";
+    const missing = analysis.aucMissingInternalTimes?.length;
+    if (missing) {
+      auc += zh ? `${missing} 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。`
+        : `${missing} experimental ${missing === 1 ? "unit" : "units"} had missing internal time points. AUC used the observed times. `;
+    }
+  }
   const sentence = `${normalised(spec, byBatch, language)}${auc}${core}${confidence}${checks}`;
   return zh ? spaced(sentence) : sentence;
 }

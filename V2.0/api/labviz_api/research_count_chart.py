@@ -18,6 +18,7 @@ class CountChartRequest(ResearchModel):
     cells: GridCells
     style: Literal["stacked", "percent_stacked"] = "stacked"
     locale: Literal["en", "zh"] = "en"
+    method: Literal["chi_square", "fisher_exact"] = "chi_square"
 
 
 def count_chart(request: CountChartRequest) -> dict[str, Any]:
@@ -31,6 +32,8 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
         raise PreparationError(
             "chart-many-levels", f"Filter to at most {MAX_GROUPS} outcomes.", limit=MAX_GROUPS
         )
+    method = METHODS[request.method]
+    analysis = method.compute(Inputs([], counts=counts))
 
     percent = request.style == "percent_stacked"
     totals = [sum(row) for row in counts]
@@ -131,8 +134,6 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
         "disclosures": [counts_order],
     }
     plan["planHash"] = plan_hash(plan)
-    method = METHODS["chi_square"]
-    analysis = method.compute(Inputs([], counts=counts))
     return {
         "plan": plan,
         "analysis": {"method": method.key, "methodVersion": method.version, **analysis},

@@ -21,10 +21,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from .engine.layers import LAYERS
-from .engine.stats.auc import UnitArea, comparable_areas
+from .engine.layers.xy import X_POOLING_FAMILIES
+from .engine.stats.auc import InternalTimeGap, UnitArea, comparable_areas
 from .engine.stats.methods import METHODS, Inputs, MethodKey
 from .engine.stats.methods.assumptions import checks
 from .engine.stats.methods.base import Adjustment, Comparisons, Level
+from .engine.stats.units import counted_repeats
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 
@@ -286,8 +288,8 @@ def run_test(
             **groups,
         )
 
-    # Repeats analysed as n: the observations and the units they come from.
     repeats: dict[str, int] | None = None
+    auc_gaps: list[InternalTimeGap] = []
     # Which observation fields are the factors, for a design of more than one.
     design: dict[str, Any] | None = None
     # The samples the assumption checks read, their names, and whether they are independent.
@@ -307,13 +309,8 @@ def run_test(
         group_counts: list[dict[str, Any]] = [{"group": label, "n": len(pairs)}]
         unit = "sample"
         # Pairs of samples that share an experimental unit are not independent: say how many units.
-        shared = {
-            item["experimentalUnit"]
-            for item in items
-            if item["id"] in {p["firstId"] for p in pairs}
-        }
-        if None not in shared and len(shared) < len(pairs):
-            repeats = {"observations": len(pairs), "units": len(shared)}
+        first_ids = {pair["firstId"] for pair in pairs}
+        repeats = counted_repeats([item for item in items if item["id"] in first_ids], len(pairs))
         checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
         independent = False
     else:
@@ -339,6 +336,17 @@ def run_test(
             one = method.family in {"one_sample", "association"}
             chosen = _chosen(test, labels, 1 if one else 2)
         items = [item for label in chosen for item in groups[label]]
+        if (
+            areas is None
+            and LAYERS[result["spec"]["kind"]].x_axis == "numeric"
+            and method.family in X_POOLING_FAMILIES
+            and len({item["xValue"] for item in items}) > 1
+        ):
+            raise PreparationError(
+                "stats-xy-pooling",
+                "This test pools multiple X values. Use AUC, filter to one X value, "
+                "or choose a test that accounts for X.",
+            )
         if method.family == "two_factor":
             samples, cells, levels = _cells(test, groups, chosen, summary_values)
             inputs = inputs_of(
@@ -378,7 +386,9 @@ def run_test(
             group_counts = [{"group": chosen[0], "n": len(x)}]
         else:
             samples = []
-            by_group = comparable_areas(areas, chosen) if areas is not None else None
+            by_group = None
+            if areas is not None:
+                by_group, auc_gaps = comparable_areas(areas, chosen)
             for label in chosen:
                 values = (
                     by_group[label]
@@ -397,10 +407,8 @@ def run_test(
             ]
             checked_samples, names = samples, [{"group": label} for label in chosen]
         unit = test.unit
-        if unit == "observation":
-            units = {item["experimentalUnit"] for item in items}
-            if None not in units and len(units) < len(items):
-                repeats = {"observations": len(items), "units": len(units)}
+        if method.family != "repeated" and areas is None:
+            repeats = counted_repeats(items, sum(row["n"] for row in group_counts))
     try:
         numbers = method.compute(inputs)
     except PreparationError:
@@ -433,4 +441,5 @@ def run_test(
         "result": numbers,
         "assumptions": checks(checked_samples, names, independent) if checked_samples else None,
         **({"inputTransform": "signed-trapezoidal-auc"} if areas is not None else {}),
+        **({"aucMissingInternalTimes": auc_gaps} if auc_gaps else {}),
     }

@@ -14,10 +14,10 @@ from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
 from .engine.stats import SummaryChoice
-from .engine.stats.auc import Baseline, unit_areas
+from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
-from .engine.stats.units import summarize, summary_values
+from .engine.stats.units import counted_repeats, summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_strip import JITTER, StripSpec, build_strip
@@ -200,11 +200,11 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     elif comparison := result.pop("fitComparison", None):
         assert spec.fit is not None
         group_counts = [
-            {"group": row["label"], "n": len(groups[row["label"]])} for row in result["groups"]
+            {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
         ]
         result["analysis"] = {
             "method": "ec50_extra_sum_of_squares",
-            "methodVersion": "ec50-extra-sum-of-squares-v1",
+            "methodVersion": "ec50-extra-sum-of-squares-v2",
             "parameters": {
                 **spec.fit.model_dump(),
                 "alternative": "two-sided",
@@ -218,10 +218,18 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             "analysisUnit": "observation",
             "design": {"between": ["group"], "within": None},
             **analysis_inputs(result, observations, group_counts),
-            "repeats": None,
+            "repeats": counted_repeats(observations, sum(row["n"] for row in group_counts)),
             "result": comparison,
             "assumptions": None,
         }
+    if areas is not None:
+        gaps = (
+            result["analysis"].get("aucMissingInternalTimes")
+            if spec.test is not None
+            else missing_internal_times(areas)
+        )
+        if gaps:
+            result["auc"]["missingInternalTimes"] = gaps
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"

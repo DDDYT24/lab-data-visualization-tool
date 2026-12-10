@@ -303,6 +303,18 @@ def test_limits_are_rejected_before_parsing_or_reshape(monkeypatch: pytest.Monke
     assert error.value.code == "row-limit"
 
 
+@pytest.mark.parametrize("field", ["value", "x", "limit"])
+def test_numeric_roles_refuse_csv_values_with_underscores(field: str) -> None:
+    raw = parse_sources("project", [("readings.csv", b"reading,withUnderscore\n1,1_5\n")])
+    mapping = {"value": "reading", field: "withUnderscore"}
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    assert (refused.value.code, refused.value.params) == (
+        "invalid-number",
+        {"field": "withUnderscore"},
+    )
+
+
 def test_generated_preparation_schema_matches_backend() -> None:
     import json
 

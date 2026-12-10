@@ -36,6 +36,9 @@ export const analysisSchema = z.object({
   method: z.string(),
   methodVersion: z.string(),
   inputTransform: z.literal("signed-trapezoidal-auc").optional(),
+  aucMissingInternalTimes: z.array(z.object({
+    group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
+  })).optional(),
   parameters: z.object({
     alternative: z.enum(["two-sided", "less", "greater"]),
     confidence: z.number(),
