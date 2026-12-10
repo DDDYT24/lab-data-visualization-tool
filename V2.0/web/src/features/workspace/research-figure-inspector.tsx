@@ -27,13 +27,6 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
 });
 
 export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true }: { projectId: string; boardId: string; active?: boolean; downloadsEnabled?: boolean }) {
-  const preflight = useQuery({
-    queryKey: ["figure-preflight", projectId, boardId],
-    queryFn: ({ signal }) => researchFigureApi.preflight(projectId, boardId, signal),
-    enabled: visible && downloadsEnabled,
-    staleTime: Infinity,
-    retry: false,
-  });
   const overview = useInterfaceMode().mode === "overview";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const zh = useLocale().startsWith("zh");
@@ -52,6 +45,23 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
   const refusalText = useRefusalText();
   const [retryKey, setRetryKey] = useState(0);
   const [loading, setLoading] = useState(true);
+  const preflightKey = projectId + ":" + boardId;
+  const [startedPreflight, setStartedPreflight] = useState<string | null>(null);
+  const canStartPreflight = visible && downloadsEnabled && !loading && queryInput === query;
+  useEffect(() => {
+    if (!canStartPreflight || startedPreflight === preflightKey) return;
+    // Preflight parses the frozen plans on the server. Give initial selection and
+    // consecutive source lookups priority while the inspector is in use.
+    const timer = setTimeout(() => setStartedPreflight(preflightKey), 1000);
+    return () => clearTimeout(timer);
+  }, [canStartPreflight, preflightKey, startedPreflight]);
+  const preflight = useQuery({
+    queryKey: ["figure-preflight", projectId, boardId],
+    queryFn: ({ signal }) => researchFigureApi.preflight(projectId, boardId, signal),
+    enabled: visible && downloadsEnabled && startedPreflight === preflightKey,
+    staleTime: Infinity,
+    retry: false,
+  });
   useDesktopDraft(`inspector:${projectId}:${boardId}`, projectId, {}, {detailsOpen,enlarged,selection,queryInput,query,descending,offset}, draft => {
     setDetailsOpen(draft.detailsOpen);setEnlarged(draft.enlarged);setSelection(draft.selection);
     setQueryInput(draft.queryInput);setQuery(draft.query);setDescending(draft.descending);setOffset(draft.offset);setLoading(true);

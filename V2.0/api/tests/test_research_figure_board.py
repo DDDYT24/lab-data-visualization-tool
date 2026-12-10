@@ -5,6 +5,7 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from test_research_chart_api import applied
 from labviz_api.figure_spec import FigureBoardSpec
 from labviz_api.main import create_app
 from labviz_api.repository import ProjectRepository
-from labviz_api.research_figure_board import install_boards
+from labviz_api.research_figure_board import board_preflight, install_boards
 from labviz_api.research_store import ResearchStore
 
 
@@ -30,6 +31,35 @@ def charts(client: TestClient, identifier: str) -> list[dict[str, Any]]:
     )
     assert second.status_code == 200, second.text
     return [first.json(), second.json()]
+
+
+def test_preflight_reuses_only_matching_saved_report(tmp_path: Path) -> None:
+    app = create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        unlock(client)
+        identifier = project(client)
+        chart = charts(client, identifier)[0]
+        base = f"/api/v1/projects/{identifier}"
+        saved = client.post(base + "/research/figure-boards", json={"panelChartIds": [chart["id"]]})
+        assert saved.status_code == 200, saved.text
+        path = base + f"/research/figure-boards/{saved.json()['id']}/preflight"
+        with patch(
+            "labviz_api.research_figure_routes.board_preflight", wraps=board_preflight
+        ) as run:
+            original = client.get(path)
+            assert original.status_code == 200, original.text
+            assert client.get(path).json() == original.json()
+            assert run.call_count == 1
+            assert client.get(path, params={"widthMm": 200}).status_code == 200
+            assert client.get(path, params={"widthMm": 200, "tiffDpi": 300}).status_code == 200
+            assert run.call_count == 3
+            assert client.get(path).json() == original.json()
+            app.state.clear_research_caches(identifier)
+            assert client.get(path).json() == original.json()
+            assert run.call_count == 5
+            assert client.delete(base).status_code == 204
+            assert client.get(path).status_code == 404
+            assert run.call_count == 5
 
 
 def test_one_two_four_panel_history_reordering_and_restart(tmp_path: Path) -> None:

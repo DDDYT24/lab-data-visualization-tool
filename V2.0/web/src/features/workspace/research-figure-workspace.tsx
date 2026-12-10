@@ -58,8 +58,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const refusalText = useRefusalText();
-  // Source chart plans by chart id: their axes frame the panel editor's limits and categories.
-  const [sourcePlans, setSourcePlans] = useState<Record<string, RenderPlan | null>>({});
+  // Only the plan's axes are used by the panel editor.
+  const [sourceAxes, setSourceAxes] = useState<Record<string, RenderPlan["panels"][number]["axes"] | null>>({});
   const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
   const editableCanvas = isJournalPreset(canvas.sizePreset) || canvas.sizePreset === "custom";
   const invalidDimension = (value: number | null) => value === null
@@ -188,15 +188,16 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const inspected = catalog.charts.find((c) => c.id === inspectedIds[inspectedIndex]);
   const inspectedBoard = inspectingPreview ? readyPreview : saved;
   const inspectedMetadata = inspectedBoard?.panels.find((panel) => panel.chartId === inspected?.id);
-  const editedChart = !inspectingPreview && inspected && !inspected.legacy ? inspected.id : null;
+  const editedChart = inspectorTab === "appearance" && (wide || inspectorOpen)
+    && !inspectingPreview && inspected && !inspected.legacy ? inspected.id : null;
   useEffect(() => {
-    if (!active || !editedChart || editedChart in sourcePlans) return;
+    if (!active || !editedChart || editedChart in sourceAxes) return;
     let mounted = true;
     // A chart whose plan cannot be read still takes axis controls and notes, without the hints.
-    researchChartApi.plan(projectId, editedChart).catch(() => null)
-      .then((plan) => { if (mounted) setSourcePlans((plans) => ({ ...plans, [editedChart]: plan })); });
+    researchChartApi.plan(projectId, editedChart).then((plan) => plan.panels[0]?.axes ?? null, () => null)
+      .then((axes) => { if (mounted) setSourceAxes((previous) => ({ ...previous, [editedChart]: axes })); });
     return () => { mounted = false; };
-  }, [active, editedChart, projectId, sourcePlans]);
+  }, [active, editedChart, projectId, sourceAxes]);
   function inspectIndex(index: number) { if (inspectingPreview) setPreviewPanel(index); else setSelectedPanel(index); }
   const state = useMemo(() => figureWorkspaceState({ saved, preview: readyPreview, loading,
     saving: busy && operation === "save", retrying: busy && operation === "retry", saveFailed: !!error && operation === "save", dirty }),
@@ -228,7 +229,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     {inspectorTab === "appearance" && !inspected?.legacy && (inspectingPreview || !inspected
       ? <Typography>{t("Palette, font, grid and axis sharing apply to the whole figure. Preview and exports use the saved revision until you save.", "配色、字号、网格与坐标共享作用于整个组合图。保存前，预览及导出仍使用已保存版本。")}</Typography>
       : <ResearchFigurePanelEditor key={`${inspectedIndex}:${inspected.id}`} panel={panels[inspectedIndex]!} label={PANEL_LABELS[inspectedIndex]!}
-        axes={sourcePlans[inspected.id]?.panels[0]?.axes ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
+        axes={sourceAxes[inspected.id] ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
         candidates={catalog.charts.filter((chart) => fitsWith(inspected.id)(chart.id) && !panelLayers(panels[inspectedIndex]!).includes(chart.id)).map((chart) => chart.id)}
         chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}

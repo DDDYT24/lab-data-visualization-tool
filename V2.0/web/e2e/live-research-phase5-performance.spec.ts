@@ -9,6 +9,7 @@ import { expect, test } from "./fixtures";
 // The live launcher opts in with a local marker. The restart harness keeps its env opt-in.
 const localOutputDir = resolve("../outputs/v23-phase5");
 const markerOptIn = !process.env.CI && existsSync(resolve(localOutputDir, "live-performance.opt-in"));
+const overlapOptIn = markerOptIn && existsSync(resolve(localOutputDir, "live-preflight-overlap.opt-in"));
 const outputDir = markerOptIn ? localOutputDir : resolve("../../outputs/v23-phase5");
 
 function listeningApiPid(): number {
@@ -50,6 +51,22 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
     const runs: Record<string, number>[] = [];
     const memory: unknown[] = [];
     const projectIds: string[] = [];
+    const overlapEnabled = overlapOptIn && rows === 100000;
+    const preflightRequests = new Map<string, number>();
+    if (overlapEnabled) page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/preflight")) preflightRequests.set(path, (preflightRequests.get(path) ?? 0) + 1);
+    });
+    const passiveDiagnostics = markerOptIn || Boolean(process.env.LABVIZ_PHASE5_DIAGNOSTICS);
+    if (markerOptIn) await page.addInitScript(() => {
+      const json = Response.prototype.json;
+      Response.prototype.json = async function () {
+        const started = performance.now();
+        const result = await json.call(this);
+        if (this.url) performance.measure(`read-json:${new URL(this.url).pathname}`, { start: started });
+        return result;
+      };
+    });
     let actualApiPid = Number(process.env.LABVIZ_PHASE5_API_PID);
     if (process.env.LABVIZ_PHASE5_RESTART_URL) {
       const current = await fetch(process.env.LABVIZ_PHASE5_RESTART_URL.replace(/\/restart$/, "/status"), {
@@ -87,29 +104,29 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
     });
     for (let repeat = 0; repeat < 3; repeat++) {
       const timings: Record<string, number> = {};
+      const rendererSession = passiveDiagnostics ? await page.context().newCDPSession(page) : null;
       const recordStage = async (stage: string) => {
-        if (!process.env.LABVIZ_PHASE5_DIAGNOSTICS) return;
-        const session = await page.context().newCDPSession(page);
-        try {
-          await session.send("Performance.enable");
-          const metrics = await session.send("Performance.getMetrics");
-          const dom = await session.send("Memory.getDOMCounters");
-          const heap = Object.fromEntries(metrics.metrics.filter((item) => ["JSHeapUsedSize", "JSHeapTotalSize"].includes(item.name)).map((item) => [item.name, item.value / 2 ** 20]));
-          const content = await page.evaluate(() => ({ elements: document.querySelectorAll("*").length, circles: document.querySelectorAll("circle").length, images: [...document.images].map((img) => ({ width: img.naturalWidth, height: img.naturalHeight })) }));
-          const navigation = await page.evaluate(() => ({
-            document: performance.getEntriesByType("navigation").map((entry) => {
-              const item = entry as PerformanceNavigationTiming;
-              return { responseStart: item.responseStart, responseEnd: item.responseEnd, domInteractive: item.domInteractive, domContentLoaded: item.domContentLoadedEventEnd, load: item.loadEventEnd };
-            }),
-            resources: (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map((item) => ({
-              path: new URL(item.name).pathname, initiator: item.initiatorType,
-              start: item.startTime, duration: item.duration, responseStart: item.responseStart,
-              responseEnd: item.responseEnd, transferBytes: item.transferSize, decodedBytes: item.decodedBodySize,
-            })),
-          }));
-          memory.push({ stage, repeat: repeat + 1, heapMiB: heap, dom, content, navigation,
-            rendererSeconds: Object.fromEntries(metrics.metrics.filter((item) => ["ScriptDuration", "TaskDuration", "LayoutDuration", "RecalcStyleDuration"].includes(item.name)).map((item) => [item.name, item.value])) });
-        } finally { await session.detach(); }
+        if (!rendererSession) return;
+        const metrics = await rendererSession.send("Performance.getMetrics");
+        const dom = await rendererSession.send("Memory.getDOMCounters");
+        const heap = Object.fromEntries(metrics.metrics.filter((item) => ["JSHeapUsedSize", "JSHeapTotalSize"].includes(item.name)).map((item) => [item.name, item.value / 2 ** 20]));
+        const content = await page.evaluate(() => ({ elements: document.querySelectorAll("*").length, circles: document.querySelectorAll("circle").length, images: [...document.images].map((img) => ({ width: img.naturalWidth, height: img.naturalHeight })) }));
+        const navigation = await page.evaluate(() => ({
+          document: performance.getEntriesByType("navigation").map((entry) => {
+            const item = entry as PerformanceNavigationTiming;
+            return { responseStart: item.responseStart, responseEnd: item.responseEnd, domInteractive: item.domInteractive, domContentLoaded: item.domContentLoadedEventEnd, load: item.loadEventEnd };
+          }),
+          resources: (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map((item) => ({
+            path: new URL(item.name).pathname, initiator: item.initiatorType,
+            start: item.startTime, duration: item.duration, responseStart: item.responseStart,
+            responseEnd: item.responseEnd, transferBytes: item.transferSize, decodedBytes: item.decodedBodySize,
+            server: item.serverTiming.map(({ name, duration }) => ({ name, duration })),
+          })),
+          jsonReads: performance.getEntriesByType("measure").filter((item) => item.name.startsWith("read-json:") || item.name.startsWith("highlight:"))
+            .map(({ name, startTime, duration }) => ({ name, startTime, duration })),
+        }));
+        memory.push({ stage, repeat: repeat + 1, heapMiB: heap, dom, content, navigation,
+          rendererSeconds: Object.fromEntries(metrics.metrics.filter((item) => ["ScriptDuration", "TaskDuration", "LayoutDuration", "RecalcStyleDuration"].includes(item.name)).map((item) => [item.name, item.value])) });
       };
       const memorySession = await browser.newBrowserCDPSession();
       const initialProcesses = await memorySession.send("SystemInfo.getProcessInfo");
@@ -117,6 +134,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       const root = initialProcesses.processInfo.find((p) => p.type === "browser");
       const sampler = sampleBrowserMemory(Number(root?.id), testInfo.outputPath(`memory-stop-${repeat}`));
       try {
+      await rendererSession?.send("Performance.enable");
       sampler.stage("local-session");
       const unlocked = await page.request.post("/api/v1/local/session", { headers: { "X-LabViz-Local-Key": process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY! } });
       expect(unlocked.ok()).toBeTruthy();
@@ -289,20 +307,29 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       }
       // Measure inside the browser, through DOM update and two paint opportunities.
       sampler.stage("highlight");
-      timings.highlightToPaintBrowserMs = await inspector.getByRole("table").getByRole("button").first().evaluate((button) => new Promise<number>((resolveTiming, reject) => {
+      await recordStage("before-highlight");
+      timings.highlightToPaintBrowserMs = await inspector.getByRole("table").getByRole("button").first().evaluate((button, diagnose) => new Promise<number>((resolveTiming, reject) => {
         const region = button.closest('[data-testid="figure-inspector"]')!;
         const status = region.querySelector('[role="status"][aria-label="Selected input summary"]')!;
         const start = performance.now();
         const timeout = setTimeout(() => { observer.disconnect(); reject(new Error("Highlight did not settle in 15 seconds")); }, 15_000);
         const observer = new MutationObserver(() => {
           if (status.textContent?.includes("Selected inputs: 1")) {
+            const committed = performance.now();
             observer.disconnect(); clearTimeout(timeout);
-            requestAnimationFrame(() => requestAnimationFrame(() => resolveTiming(Math.round((performance.now() - start) * 100) / 100)));
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              const painted = performance.now();
+              if (diagnose) {
+                performance.measure("highlight:click-to-commit", { start, end: committed });
+                performance.measure("highlight:commit-to-second-paint", { start: committed, end: painted });
+              }
+              resolveTiming(Math.round((painted - start) * 100) / 100);
+            }));
           }
         });
         observer.observe(status, { subtree: true, childList: true, characterData: true });
         (button as HTMLButtonElement).click();
-      }));
+      }), passiveDiagnostics);
       await expect(inspector.getByRole("table").getByRole("row")).toHaveCount(mixed ? 3 : 5);
       await recordStage("highlighted");
       sampler.stage("dense-point-pointer-selection");
@@ -365,6 +392,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         timings.pointerClickToUiPaintBrowserMs = Number(await overlay.getAttribute("data-test-pointer-paint-ms"));
         expect(timings.pointerClickToUiPaintBrowserMs).toBeGreaterThan(0);
       }
+      await recordStage("after-selection");
       const frozenAfterSelection = await (await page.request.get(base + `/figure-boards/${boardId}/artifact/png?download=true`)).body();
       expect(createHash("sha256").update(frozenAfterSelection).digest("hex")).toBe(frozenPngSha);
       const cdp = await browser.newBrowserCDPSession();
@@ -381,6 +409,71 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         const apiPeak = Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${apiPid}).PeakWorkingSet64`], { encoding: "utf8", windowsHide: true }));
         memory.push({ backendPid: apiPid, backendProcessLifetimePeakMiB: apiPeak / 2 ** 20 });
       }
+      let firstPreflightReport: unknown;
+      if (overlapEnabled) for (const prefix of ["preflightOverlap", "warmPreflightOverlap"]) {
+        sampler.stage("preflight-overlap");
+        await page.reload();
+        const preflightPath = base + `/figure-boards/${boardId}/preflight`;
+        // Use a fresh cache key even if the normal inspector already checked this board.
+        const diagnosticDpi = "601";
+        await page.evaluate(({ path, dpi }) => {
+          const fetch = window.fetch;
+          window.fetch = (input, init) => {
+            if (typeof input === "string") {
+              const url = new URL(input, location.href);
+              if (url.pathname === path) {
+                url.searchParams.set("tiffDpi", dpi);
+                return fetch(url, init);
+              }
+            }
+            return fetch(input, init);
+          };
+        }, { path: preflightPath, dpi: diagnosticDpi });
+        const preflightStarted = page.waitForRequest((request) => {
+          const url = new URL(request.url());
+          return url.pathname === preflightPath && url.searchParams.get("tiffDpi") === diagnosticDpi;
+        });
+        await page.getByRole("tab", { name: "Figures", exact: true }).click();
+        await expect(selectedInputSummary).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });
+        if (await sourceDockToggle.isVisible()) await sourceDockToggle.click();
+        const request = await preflightStarted;
+        const { clickEpochMs, paintMs } = await inspector.getByRole("table").getByRole("button").first().evaluate(
+          (button) => new Promise<{ clickEpochMs: number; paintMs: number }>((resolveTiming, reject) => {
+            const status = button.closest('[data-testid="figure-inspector"]')!
+              .querySelector('[role="status"][aria-label="Selected input summary"]')!;
+            const observer = new MutationObserver(() => {
+              if (!status.textContent?.includes("Selected inputs: 1")) return;
+              observer.disconnect();
+              clearTimeout(timeout);
+              requestAnimationFrame(() => requestAnimationFrame(() => resolveTiming({
+                clickEpochMs: performance.timeOrigin + started,
+                paintMs: performance.now() - started,
+              })));
+            });
+            const timeout = setTimeout(() => {
+              observer.disconnect();
+              reject(new Error("Overlap highlight did not settle"));
+            }, 15_000);
+            observer.observe(status, { subtree: true, childList: true, characterData: true });
+            const started = performance.now();
+            (button as HTMLButtonElement).click();
+          }),
+        );
+        const response = await request.response();
+        expect(response?.ok()).toBeTruthy();
+        await response!.finished();
+        const report: unknown = await response!.json();
+        if (prefix === "preflightOverlap") firstPreflightReport = report;
+        else expect(report).toEqual(firstPreflightReport);
+        const network = request.timing();
+        const requestStart = network.startTime + network.requestStart;
+        const responseStart = network.startTime + network.responseStart;
+        timings[prefix + "RequestNumber"] = preflightRequests.get(preflightPath)!;
+        timings[prefix + "ClickAfterRequestStartMs"] = clickEpochMs - requestStart;
+        timings[prefix + "ClickBeforeResponseStartMs"] = responseStart - clickEpochMs;
+        timings[prefix + "InFlightAtClick"] = Number(requestStart <= clickEpochMs && clickEpochMs < responseStart);
+        timings[prefix + "HighlightToPaintMs"] = paintMs;
+      }
       runs.push(timings);
       writeFileSync(resolve(outputDir, `browser-performance-${mixed ? "mixed-" : ""}${rows}${reportSuffix}-progress.json`), JSON.stringify({ rows, runs, memory }, null, 2) + "\n");
       console.log(JSON.stringify({ rows, repeat: repeat + 1, timings }));
@@ -389,10 +482,11 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       await page.request.delete(`/api/v1/projects/${projectId}`);
       } finally {
         memory.push(await sampler.stop());
+        await rendererSession?.detach();
       }
     }
     const maxMs = Object.fromEntries(Object.keys(runs[0]).map((key) => [key, Math.max(...runs.map((run) => run[key]))]));
-    const report = { rows, mixed, instrumentation: { reopenReadinessMeasurement: "legacy sequential assertions; parallel decoded-image/two-paint readiness audit", disclosurePreparation: "finite animations and native actionability before row-click timing", nativePointerPaintDiagnostic: process.env.LABVIZ_PHASE5_POINTER_PAINT === "1", fileInputMode: bufferInput ? "renderer-buffer-reconstruction" : "native-local-file-selection", tracing: traceMode, passiveStageDiagnostics: Boolean(process.env.LABVIZ_PHASE5_DIAGNOSTICS), forcedBrowserGC: false, coldApiRestart: Boolean(process.env.LABVIZ_PHASE5_RESTART_URL) }, datasetSha256: createHash("sha256").update(payload).digest("hex"), statistic: "maximum of three runs including first; not p95", scope: "Real production browser and HTTP. File selection uses a fixed local path by default; optional buffer-input diagnostics reconstruct a File in the renderer and are separately reported. Chart HTTP timing covers request start through complete response; the real Generate and save chart click ends after the decoded first preview and two paint opportunities. An opt-in native-pointer paint diagnostic ends at settled linked UI data and two paint opportunities; it does not replace the original verification metric or grant a budget exception. Pointer click timing includes HTTP selection, verified status/table, test assertion overhead and two paint opportunities; it is separate from the synthetic table-button highlight. Chart save includes computation, all three exports and persistence. Figure durableLayoutSaveHttpMs ends after the layout/job commit; layoutToAllArtifactsReadyHttpMs ends after all three frozen exports commit and remains distinct from the original complete-save budget. Per-format generation times exclude source loading and durable publication; cold vector timing must include geometry and rasterPreparation. Frozen downloads measure transfer only. When the private harness restart is enabled, coldReopen starts after a completely new API process is ready; startup and combined startup/reopen are also separately recorded. No application restart endpoint is added. Memory includes synchronized sampled working-set sums for the dedicated browser process tree, with actual sampling intervals/coverage, plus a separate sum of lifetime process peaks.", runs, maxMs, memory, projectIds, browserVersion: browser.version(), scriptSha256: createHash("sha256").update(readFileSync(testInfo.file)).digest("hex"), memorySamplerSha256: createHash("sha256").update(readFileSync(resolve("e2e/phase5-memory.ts"))).digest("hex") };
+    const report = { rows, mixed, instrumentation: { reopenReadinessMeasurement: "legacy sequential assertions; parallel decoded-image/two-paint readiness audit", disclosurePreparation: "finite animations and native actionability before row-click timing", nativePointerPaintDiagnostic: process.env.LABVIZ_PHASE5_POINTER_PAINT === "1", fileInputMode: bufferInput ? "renderer-buffer-reconstruction" : "native-local-file-selection", tracing: traceMode, passiveStageDiagnostics: passiveDiagnostics, forcedBrowserGC: false, coldApiRestart: Boolean(process.env.LABVIZ_PHASE5_RESTART_URL) }, datasetSha256: createHash("sha256").update(payload).digest("hex"), statistic: "maximum of three runs including first; not p95", scope: "Real production browser and HTTP. File selection uses a fixed local path by default; optional buffer-input diagnostics reconstruct a File in the renderer and are separately reported. Chart HTTP timing covers request start through complete response; the real Generate and save chart click ends after the decoded first preview and two paint opportunities. An opt-in native-pointer paint diagnostic ends at settled linked UI data and two paint opportunities; it does not replace the original verification metric or grant a budget exception. Pointer click timing includes HTTP selection, verified status/table, test assertion overhead and two paint opportunities; it is separate from the synthetic table-button highlight. Chart save includes computation, all three exports and persistence. Figure durableLayoutSaveHttpMs ends after the layout/job commit; layoutToAllArtifactsReadyHttpMs ends after all three frozen exports commit and remains distinct from the original complete-save budget. Per-format generation times exclude source loading and durable publication; cold vector timing must include geometry and rasterPreparation. Frozen downloads measure transfer only. When the private harness restart is enabled, coldReopen starts after a completely new API process is ready; startup and combined startup/reopen are also separately recorded. No application restart endpoint is added. Memory includes synchronized sampled working-set sums for the dedicated browser process tree, with actual sampling intervals/coverage, plus a separate sum of lifetime process peaks.", runs, maxMs, memory, projectIds, browserVersion: browser.version(), scriptSha256: createHash("sha256").update(readFileSync(testInfo.file)).digest("hex"), memorySamplerSha256: createHash("sha256").update(readFileSync(resolve("e2e/phase5-memory.ts"))).digest("hex") };
     mkdirSync(outputDir, { recursive: true });
     writeFileSync(resolve(outputDir, `browser-performance-${mixed ? "mixed-" : ""}${rows}${reportSuffix}.json`), JSON.stringify(report, null, 2) + "\n");
     await testInfo.attach("performance-report", { body: JSON.stringify(report), contentType: "application/json" });
