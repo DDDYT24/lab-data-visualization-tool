@@ -758,6 +758,10 @@
     "stats-unknown-group": [
       "group"
     ],
+    "stats-welch-zero-variance": [
+      "groups"
+    ],
+    "stats-xy-pooling": [],
     "stats-zero-variance": [],
     "strip-duplicate-id": [],
     "strip-empty": [],
@@ -772,9 +776,7 @@
     "survival-event": [
       "row"
     ],
-    "survival-no-events": [
-      "group"
-    ],
+    "survival-no-events": [],
     "survival-no-overlap": [],
     "survival-table": [],
     "survival-time": [

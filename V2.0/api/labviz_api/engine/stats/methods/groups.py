@@ -16,9 +16,10 @@ from typing import Any
 import numpy as np
 from scipy import optimize, stats
 
+from ....refusals import PreparationError
 from ...text import Text
 from .adjust import adjust
-from .base import Inputs, Method, Outcome
+from .base import Inputs, Method, Outcome, effectively_constant, require_residual_variance
 
 
 def _omnibus(name: str, statistic: float, df: list[float], p: float) -> Outcome:
@@ -32,10 +33,25 @@ def _omnibus(name: str, statistic: float, df: list[float], p: float) -> Outcome:
     }
 
 
-def _welch_df(samples: tuple[list[float], ...]) -> float:
+def _welch_df(inputs: Inputs) -> float:
     """The denominator degrees of freedom of Welch's ANOVA (as R's `oneway.test`)."""
+    samples = inputs.samples
     k = len(samples)
-    weights = [len(s) / float(np.var(s, ddof=1)) for s in samples]
+    variances = [float(np.var(s, ddof=1)) for s in samples]
+    constant = [
+        (inputs.labels[i] or "—") if inputs.labels else str(i + 1)
+        for i, (sample, spread) in enumerate(zip(samples, variances, strict=True))
+        if effectively_constant(math.sqrt(spread / len(sample)), abs(float(np.mean(sample))))
+    ]
+    if constant:
+        groups = ", ".join(constant)
+        raise PreparationError(
+            "stats-welch-zero-variance",
+            f"Welch ANOVA found zero variance in {groups}. Choose a test that accepts "
+            "constant groups or use a different normalisation.",
+            groups=groups,
+        )
+    weights = [len(s) / spread for s, spread in zip(samples, variances, strict=True)]
     total = sum(weights)
     spread = sum((1 - w / total) ** 2 / (len(s) - 1) for w, s in zip(weights, samples, strict=True))
     return (k**2 - 1) / (3 * spread)
@@ -190,6 +206,9 @@ def _follow(inputs: Inputs, outcome: Outcome) -> Outcome:
 
 
 def one_way_anova(inputs: Inputs) -> Outcome:
+    samples = tuple(np.asarray(sample) for sample in inputs.samples)
+    residual = sum(float(np.sum((sample - sample.mean()) ** 2)) for sample in samples)
+    require_residual_variance(residual, np.concatenate(samples))
     result = stats.f_oneway(*inputs.samples)
     total = sum(len(s) for s in inputs.samples)
     k = len(inputs.samples)
@@ -197,8 +216,8 @@ def one_way_anova(inputs: Inputs) -> Outcome:
 
 
 def welch_anova(inputs: Inputs) -> Outcome:
+    df = [len(inputs.samples) - 1, _welch_df(inputs)]
     result = stats.f_oneway(*inputs.samples, equal_var=False)
-    df = [len(inputs.samples) - 1, _welch_df(inputs.samples)]
     return _follow(inputs, _omnibus("F", result.statistic, df, result.pvalue))
 
 

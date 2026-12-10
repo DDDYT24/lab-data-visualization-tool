@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from scipy.stats import CensoredData, logrank
 from test_research_api import project, settings, unlock
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
@@ -206,7 +207,8 @@ def test_survival_grid_route_preserves_zero_time_and_censoring(tmp_path: Path) -
         (["1", "2", "B"], "survival-event", {"row": 3}),
         (["1", "1.0000000000000001", "B"], "survival-event", {"row": 3}),
         (["1", "1", " "], "survival-empty-group", {"row": 3}),
-        (["1", "0", "B"], "survival-no-events", {"group": "B"}),
+        (["1_5", "1", "B"], "survival-time", {"row": 3}),
+        (["1", "0_1", "B"], "survival-event", {"row": 3}),
     ],
 )
 def test_grid_refusals(row: list[str], code: str, params: dict[str, str | int]) -> None:
@@ -222,6 +224,41 @@ def test_survival_grid_requires_named_columns_and_data() -> None:
     for cells, code in [([HEADER], "empty-input"), ([["time", "event"]], "survival-columns")]:
         preview = read_pasted(TableRequest(table_type="survival", cells=cells))
         assert preview["refusal"]["code"] == code
+
+
+def test_survival_group_without_events_stays_at_one_and_contributes_to_log_rank() -> None:
+    cells = [
+        HEADER,
+        ["2", "0", "A"],
+        ["4", "0", "A"],
+        ["6", "0", "A"],
+        ["1", "1", "B"],
+        ["3", "1", "B"],
+        ["5", "0", "B"],
+    ]
+    preview = read_pasted(TableRequest(table_type="survival", cells=cells))
+    assert preview["refusal"] is None
+    chart_result = survival_chart(SurvivalChartRequest(table_type="survival", cells=cells))
+    curves = METHODS["kaplan_meier"].compute(Inputs([], survival=preview["table"]["rows"]))[
+        "curves"
+    ]
+    censored = curves[0]
+    assert censored["survival"] == censored["lower"] == censored["upper"] == [1.0] * 3
+    assert censored["atRisk"] == [3, 2, 1] and censored["censorTimes"] == [2.0, 4.0, 6.0]
+    assert censored["median"] == {"value": None, "lower": None, "upper": None}
+    expected = logrank(CensoredData(right=[2, 4, 6]), CensoredData([1, 3], right=[5]))
+    assert chart_result["logRank"]["p"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert chart_result["logRank"]["statistic"]["value"] == pytest.approx(expected.statistic**2)
+
+
+def test_survival_refuses_when_every_group_has_no_events() -> None:
+    cells = [HEADER, ["1", "0", "A"], ["2", "0", "B"]]
+    result = read_pasted(TableRequest(table_type="survival", cells=cells))
+    assert result["refusal"] == {
+        "code": "survival-no-events",
+        "params": {},
+        "message": "At least one group must have an observed event.",
+    }
 
 
 @pytest.mark.parametrize("groups", [2, 3])

@@ -99,6 +99,8 @@ def test_tables_the_importer_could_not_read_are_refused(
     [
         ("column", "WT\n1\nhigh\n", "table-invalid-number", {"row": 3, "column": "WT"}),
         ("xy", "Dose\tA\n0\t1\nlow\t2\n", "table-invalid-x", {"row": 3}),
+        ("column", "WT\n1\n1_5\n", "table-invalid-number", {"row": 3, "column": "WT"}),
+        ("xy", "Dose\tA\n0\t1\n1_5\t2\n", "table-invalid-x", {"row": 3}),
         ("grouped", "Time\tWT\n0 h\t1\n\t2\n", "table-row-label", {"row": 3}),
     ],
 )

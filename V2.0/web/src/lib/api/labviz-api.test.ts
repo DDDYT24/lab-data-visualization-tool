@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { labvizApi } from "./labviz-api";
+import { researchApi } from "./research-api";
 
 const readySession = {
   apiVersion: "v1",
@@ -39,6 +40,30 @@ afterEach(() => {
 });
 
 describe("LabViz API client contract", () => {
+  it("accepts expected-count diagnostics and Fisher results with no chi-square statistic", async () => {
+    const plan = {
+      schemaVersion: 1, contract: "render-plan-v1", planHash: "a".repeat(64), panels: [], disclosures: [],
+      source: { kind: "contingency", resultSha256: "b".repeat(64), algorithmVersion: "1" },
+      geometry: { contract: "chart-render-v2", axis: "nice-1-2-5-v1", jitter: null, density: null,
+        histogram: null, quantile: null, decimation: null },
+      rendering: { pointRendering: "vector", rasterizePoints: false },
+    };
+    const input = {
+      cells: [["Outcome", "A", "B"], ["Yes", "1", "2"], ["No", "3", "4"]],
+      style: "stacked", locale: "en",
+    } as const;
+    const counts = { ...input, cells: input.cells.map((row) => [...row]) };
+    const chi = { method: "chi_square", statistic: { value: 2 }, df: 1, p: 0.157, yatesApplied: true,
+      minExpectedCount: 1.2, lowExpectedCounts: true };
+    const fisher = { method: "fisher_exact", statistic: null, df: null, p: 1, exact: true };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(apiResponse({ plan, analysis: chi }))
+      .mockResolvedValueOnce(apiResponse({ plan, analysis: fisher }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await researchApi.countChart("project-regression", counts)).analysis).toEqual(chi);
+    expect((await researchApi.countChart("project-regression", { ...counts, method: "fisher_exact" })).analysis).toEqual(fisher);
+  });
+
   it("finishes reading the local bootstrap response before requesting project data", async () => {
     vi.resetModules();
     const bootstrap = apiResponse({ unlocked: true });

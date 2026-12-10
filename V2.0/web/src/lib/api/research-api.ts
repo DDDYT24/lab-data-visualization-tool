@@ -9,11 +9,22 @@ import { request, requestBlob } from "./labviz-api";
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const countChartSchema = z.object({
   plan: renderPlanSchema,
-  analysis: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), yatesApplied: z.boolean() }),
+  analysis: z.union([
+    z.object({
+      method: z.literal("chi_square").optional(),
+      statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), yatesApplied: z.boolean(),
+      minExpectedCount: z.number().optional(), lowExpectedCounts: z.boolean().optional(),
+    }),
+    z.object({
+      method: z.literal("fisher_exact"), statistic: z.null(), df: z.null(), p: z.number(), exact: z.literal(true),
+    }),
+  ]),
 });
 export const countChartStyles = ["stacked", "percent_stacked"] as const;
 export type CountChartStyle = (typeof countChartStyles)[number];
-export type CountChartInput = { cells: string[][]; style: CountChartStyle; locale: "en" | "zh" };
+export type CountChartInput = {
+  cells: string[][]; style: CountChartStyle; locale: "en" | "zh"; method?: "chi_square" | "fisher_exact";
+};
 export type CountChart = z.infer<typeof countChartSchema>;
 const survivalChartSchema = z.object({
   plan: renderPlanSchema,

@@ -652,26 +652,45 @@ def build_research_plan(
             "declared repeat means when grouping."
         )
     zh = spec["locale"] == "zh"
-    if "fits" in result:
-        disclosures.append(
-            "非线性最小二乘拟合使用观测值，Wald 区间假定残差独立且方差相同。"
-            if zh
-            else "Nonlinear least squares uses observations. Wald intervals assume independent "
-            "residuals with common variance."
-        )
+    if fits := result.get("fits"):
+        averaged = fits["method"] == "nonlinear-least-squares-v2"
+        if zh:
+            inputs = (
+                "非线性最小二乘拟合先对同一样本和 X 值下声明的技术重复取平均。"
+                if averaged
+                else "非线性最小二乘拟合使用观测值，"
+            )
+            assumptions = "Wald 区间假定残差独立且方差相同。"
+        else:
+            inputs = (
+                "Nonlinear least squares averages declared technical repeats at the same sample "
+                "and X value. "
+                if averaged
+                else "Nonlinear least squares uses observations. "
+            )
+            assumptions = "Wald intervals assume independent residuals with common variance."
+        disclosures.append(inputs + assumptions)
     if drawn.x_axis["scale"] == "log10":
         disclosures.append(
             "对数剂量轴要求所有纳入剂量大于零。"
             if zh
             else "The log dose axis requires every included dose to be positive."
         )
-    if "auc" in result:
+    if auc := result.get("auc"):
         disclosures.append(
             "AUC 为各实验单位在首末观测时间内相对所选基线的有符号梯形面积。"
             if zh
             else "Signed trapezoidal AUC is relative to the selected baseline and spans each "
             "unit’s first to last observed time."
         )
+        if gaps := auc.get("missingInternalTimes"):
+            count = len(gaps)
+            disclosures.append(
+                f"{count} 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。"
+                if zh
+                else f"Experimental units with missing internal time points: {count}. "
+                "AUC was calculated at the observed times."
+            )
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,

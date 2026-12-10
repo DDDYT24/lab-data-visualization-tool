@@ -10,12 +10,16 @@ from typing import TYPE_CHECKING
 from ...refusals import PreparationError
 from ..fit.nonlinear import LOGISTIC, Fit, fit_model
 from ..stats.fit_comparison import compare_ec50
-from ..stats.units import summarize
+from ..stats.methods import METHODS
+from ..stats.units import fit_values, summarize
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
 
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
+
+
+X_POOLING_FAMILIES = {"two_groups", "groups", "two_factor", "one_sample"}
 
 
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
@@ -31,7 +35,12 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     x_values = [point["observation"].get("xValue") for point in result["points"]]
     if any(x is None or not math.isfinite(x) for x in x_values):
         raise PreparationError("chart-xy-x-missing", "Map finite numeric X for every observation.")
-    if spec.fit is None and len(set(x_values)) < 2:
+    single_x_test = (
+        spec.test is not None
+        and spec.auc is None
+        and METHODS[spec.test.method].family in X_POOLING_FAMILIES
+    )
+    if spec.fit is None and len(set(x_values)) < 2 and not single_x_test:
         raise PreparationError("chart-xy-x-distinct", "XY needs at least two distinct X values.")
     result["jitterMethod"] = "none"
     for point, x in zip(result["points"], x_values, strict=True):
@@ -68,8 +77,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
     for group in result["groups"]:
         label = group["label"]
         members = groups[label]
-        x = [item["xValue"] for item in members]
-        y = [float(item["value"]) for item in members]
+        x, y = fit_values(members)
         fit = fit_model(request.model, x, y, request.confidence)
         curves.append((x, y, fit))
         frozen.append(
@@ -80,7 +88,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
             }
         )
     result["fits"] = {
-        "method": "nonlinear-least-squares-v1",
+        "method": "nonlinear-least-squares-v2",
         **request.model_dump(),
         "curves": frozen,
     }

@@ -154,8 +154,8 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   return <Stack spacing={1.5} data-testid="chart-test-results">
     <Typography component="h3" variant="h6">{t("Statistics", "统计检验")}</Typography>
     {analysis.repeats && <Alert severity="warning" role="status">{t(
-      `Technical repeats are counted as n: ${analysis.repeats.observations} observations come from ${analysis.repeats.units} independent units.`,
-      `技术重复被计为 n：${analysis.repeats.observations} 个观测来自 ${analysis.repeats.units} 个独立单位。`)}</Alert>}
+      `The test counts ${analysis.repeats.observations} values from ${analysis.repeats.units} experimental units toward n.`,
+      `检验将来自 ${analysis.repeats.units} 个实验单位的 ${analysis.repeats.observations} 个值计入 n。`)}</Alert>}
     <TableContainer>
       <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>

@@ -74,9 +74,9 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
     {shown && <>
       <RenderPlanChart key={shown.chart.plan.planHash} label={t(`countStyles.${style}`)} onSelect={ignoreSelection}
         plan={shown.chart.plan} selected={noSelection} />
-      <Typography variant="body2">{t("countTest", {
+      {shown.chart.analysis.method !== "fisher_exact" && <Typography variant="body2">{t("countTest", {
         df: shown.chart.analysis.df, statistic: formatNumber(shown.chart.analysis.statistic.value), p: formatP(shown.chart.analysis.p),
-      })}{shown.chart.analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>
+      })}{shown.chart.analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>

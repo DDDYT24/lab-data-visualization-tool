@@ -22,6 +22,7 @@ import pytest
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.adjust import adjust
 from labviz_api.engine.stats.methods.base import Comparisons
+from labviz_api.refusals import PreparationError
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = json.loads((ROOT / "tests/fixtures/answer_keys/groups.json").read_text(encoding="utf-8"))
@@ -35,6 +36,14 @@ DATA: dict[str, tuple[str, str, Comparisons]] = {
 # The absolute tolerance of a comparison's numbers, by comparison method.
 INTEGRATED = {"tukey": (1e-8, 1e-5), "games_howell": (1e-8, 1e-5), "dunnett": (1e-3, 1e-3)}
 CASES = [case for case in KEYS["cases"] if case["method"] != "adjust"]
+
+
+@pytest.mark.parametrize("comparisons", ["tukey", "dunnett"])
+def test_pooled_anova_refuses_constant_groups_before_follow_ups(comparisons: Comparisons) -> None:
+    data = Inputs([], samples=([0.1] * 3, [0.3] * 3), labels=("A", "B"), comparisons=comparisons)
+    with pytest.raises(PreparationError) as refused:
+        METHODS["one_way_anova"].compute(data)
+    assert refused.value.code == "stats-zero-variance"
 
 
 def inputs(case: dict[str, Any], seed: int = 20261129) -> Inputs:

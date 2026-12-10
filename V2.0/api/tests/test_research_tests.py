@@ -11,9 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from test_research_api import project, settings, unlock
+from test_research_chart_api import applied
 
+from labviz_api import research_tests
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
+from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 
@@ -466,6 +469,22 @@ def test_values_normalised_to_the_control_are_drawn_and_tested(
     assert percent["analysis"]["result"]["p"] == pytest.approx(key["p"], rel=1e-10)
 
 
+def test_welch_anova_names_constant_groups_after_batch_normalisation() -> None:
+    prepared = reference("R19_normalised", {**R19, "batch": "blot"})
+    with pytest.raises(PreparationError) as refused:
+        chart(
+            prepared,
+            normalise={"control": "Control"},
+            test={"method": "welch_anova", "unit": "observation", "comparisons": "games_howell"},
+        )
+    assert refused.value.code == "stats-welch-zero-variance"
+    assert refused.value.params == {"groups": "Control"}
+    assert (
+        "choose a test that accepts constant groups or use a different normalisation"
+        in str(refused.value).lower()
+    )
+
+
 def test_a_chart_without_normalisation_keeps_its_values_and_spec() -> None:
     result = chart(reference("R19_normalised", R19))
     assert "normalisation" not in result and "normalise" not in result["spec"]
@@ -533,6 +552,105 @@ def flat_plan(body: bytes, mapping: dict[str, str]) -> dict[str, Any]:
     return prepare(
         parse_sources("tests", [("data.csv", body)]), PreparationPlan.model_validate(plan)
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "kind", "choose", "n", "units"),
+    [
+        ("welch_t", "grouped_strip", [], 12, 6),
+        ("one_sample_t", "grouped_strip", ["A"], 6, 3),
+        ("pearson", "xy", ["A"], 6, 3),
+        ("two_way_anova", "grouped_strip", [], 12, 6),
+    ],
+)
+def test_counted_values_warn_when_they_share_units(
+    method: str, kind: str, choose: list[str], n: int, units: int
+) -> None:
+    rows = ["g,s,u,b,x,v"]
+    for g, shift in (("A", 0), ("B", 4)):
+        for level, b in enumerate(("low", "high")):
+            for u in range(3):
+                rows.append(f"{g},{g}-{b}-{u},{u},{b},{u + level},{u**2 + level + shift}")
+    mapping = {"group": "g", "sample": "s", "experimentalUnit": "u", "factorB": "b", "x": "x"}
+    options = {"method": method, "groups": choose}
+    # For two-factor ANOVA, the same unit contributes once in each factor B cell.
+    unit = "experimental_unit" if method == "two_way_anova" else "sample"
+    prepared = flat_plan("\n".join(rows).encode(), {"value": "v", **mapping})
+    result = chart(prepared, kind=kind, test={**options, "unit": unit})
+    assert result["analysis"]["repeats"] == {"observations": n, "units": units}
+
+
+def test_group_tests_do_not_warn_for_reused_labels_or_unknown_units() -> None:
+    body = b"g,s,u,v\nA,a1,1,1\nA,a2,2,2\nA,a3,3,3\nB,b1,1,2\nB,b2,2,4\nB,b3,3,5\n"
+    mapping = {"group": "g", "sample": "s", "value": "v"}
+    test = {"method": "welch_t", "unit": "observation"}
+    for unit in ({"experimentalUnit": "u"}, {}):
+        prepared = flat_plan(body, {**mapping, **unit})
+        assert chart(prepared, test=test)["analysis"]["repeats"] is None
+
+
+@pytest.mark.parametrize("method", ["welch_t", "one_way_anova", "two_way_anova", "one_sample_t"])
+def test_xy_group_tests_require_a_single_x(method: str) -> None:
+    rows = ["g,b,x,v"]
+    for g, shift in (("A", 0), ("B", 3)):
+        for x in (1, 2):
+            for b, offset in (("low", 0), ("high", 1)):
+                for y in (1, 2, 4):
+                    rows.append(f"{g},{b},{x},{y + shift + offset + x}")
+    mapping = {"group": "g", "x": "x", "value": "v", "factorB": "b"}
+    body = "\n".join(rows).encode()
+    test: dict[str, Any] = {"method": method, "unit": "observation"}
+    if method == "one_sample_t":
+        test["groups"] = ["A"]
+    with pytest.raises(PreparationError) as error:
+        chart(flat_plan(body, mapping), kind="xy", test=test)
+    assert error.value.code == "stats-xy-pooling"
+    at_one_x = [row for row in rows[1:] if row.split(",")[2] == "1"]
+    result = chart(
+        flat_plan("\n".join([rows[0], *at_one_x]).encode(), mapping), kind="xy", test=test
+    )
+    assert result["analysis"]["method"] == method
+    assert build_research_plan(result)["panels"][0]["axes"]["x"]["domain"][0] < 1
+
+
+def test_saved_xy_results_reopen_and_export_after_pooling_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        revision = applied(
+            client,
+            identifier,
+            b"g,x,v\nA,1,1\nA,1,2\nA,2,4\nB,1,2\nB,2,4\nB,2,5\n",
+            {"mapping": {"group": "g", "x": "x", "value": "v"}},
+        )
+        url = f"/api/v1/projects/{identifier}/research/charts"
+        body = {
+            "revisionId": revision,
+            "spec": {"kind": "xy", "test": {"method": "welch_t", "unit": "observation"}},
+        }
+        # Save a chart under the previous policy, then restore the current creation gate.
+        with monkeypatch.context() as previous:
+            previous.setattr(research_tests, "X_POOLING_FAMILIES", set(), raising=False)
+            saved = client.post(url, json=body)
+        assert saved.status_code == 200, saved.text
+        stored = saved.json()
+        frozen = f"{url}/{stored['id']}"
+        plan = client.get(f"{frozen}/plan")
+        svg = client.get(f"{frozen}/artifact/svg")
+        assert plan.status_code == svg.status_code == 200
+
+        refused = client.post(url, json=body)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "stats-xy-pooling"
+        assert "Use AUC, filter to one X value" in refused.json()["message"]
+        assert client.get(frozen).json()["analysis"] == stored["analysis"]
+        assert (
+            client.get(f"{frozen}/artifact/json").json()["result"]["analysis"] == stored["analysis"]
+        )
+        assert client.get(f"{frozen}/plan").content == plan.content
+        assert client.get(f"{frozen}/artifact/svg").content == svg.content
 
 
 REPEATED_MAPPING = {"value": "v", "group": "g", "sample": "u", "experimentalUnit": "u", "x": "t"}
@@ -643,4 +761,6 @@ def test_pairs_sharing_units_record_how_many_units() -> None:
 
 def test_repeated_measures_store_the_units_followed() -> None:
     prepared = reference("R12_time_course", {**R12, "x": "time_min"})
-    assert chart(prepared, test={"method": "repeated_anova"})["analysis"]["result"]["units"] == 24
+    analysis = chart(prepared, test={"method": "repeated_anova"})["analysis"]
+    assert analysis["result"]["units"] == 24
+    assert analysis["repeats"] is None

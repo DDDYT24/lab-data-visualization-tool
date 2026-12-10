@@ -101,6 +101,38 @@ def test_auc_orders_times_averages_declared_repeats_and_preserves_negative_area(
     assert len(unit["inputObservationIds"]) == 4
 
 
+def test_auc_comparison_discloses_internal_gaps_in_the_selected_groups() -> None:
+    result = chart(
+        "u,g,t,v\na,A,0,1\na,A,4,5\na2,A,0,2\na2,A,4,6\na3,A,0,2\na3,A,4,5\n"
+        "b,B,0,4\nb,B,2,6\nb,B,4,8\nb2,B,0,6\nb2,B,2,8\nb2,B,4,10\n"
+        "b3,B,0,5\nb3,B,2,7\nb3,B,4,9\nc,C,0,0\nc,C,1,1\nc,C,4,4\n",
+        {},
+        test={"method": "welch_t", "groups": ["A", "B"]},
+        x="t",
+        sample="u",
+        experimentalUnit="u",
+        group="g",
+    )
+    missing = [
+        {"group": "A", "experimentalUnit": unit, "missingCount": 1} for unit in ("a", "a2", "a3")
+    ]
+    assert result["auc"]["missingInternalTimes"] == missing
+    assert result["analysis"]["aucMissingInternalTimes"] == missing
+    assert result["analysis"]["repeats"] is None
+    assert {row["experimentalUnit"]: row["area"] for row in result["auc"]["units"]} == {
+        "a": 12,
+        "a2": 16,
+        "a3": 14,
+        "b": 24,
+        "b2": 32,
+        "b3": 28,
+        "c": 8,
+    }
+    assert "missing internal time points: 3" in build_research_plan(result)["disclosures"][-1]
+    result["spec"]["locale"] = "zh"
+    assert "3 个实验单位缺少内部时间点" in build_research_plan(result)["disclosures"][-1]
+
+
 @pytest.mark.parametrize(
     ("body", "mapping", "test", "code"),
     [

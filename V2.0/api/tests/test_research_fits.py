@@ -65,6 +65,78 @@ def parameters(curve: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {row["name"]: row for row in curve["parameters"]}
 
 
+def technical_fit_input() -> dict[str, Any]:
+    doses = (0.025, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
+    rows = ["g,s,u,x,r,v"]
+    for group in ("A", "B"):
+        for dose in doses:
+            for unit in range(3):
+                sample = f"{group}-{dose}-{unit}"
+                for repeat in range(1, 6):
+                    rows.append(f"{group},{sample},{sample},{dose},{repeat},0")
+    return prepared_csv(
+        "\n".join(rows), group="g", sample="s", experimentalUnit="u", x="x", technicalRepeat="r"
+    )
+
+
+def test_declared_repeats_produce_the_same_fit_and_ec50_as_hand_averaged_values() -> None:
+    prepared = technical_fit_input()
+    averaged: list[dict[str, Any]] = []
+    for items in np.array_split(prepared["observations"], 48):
+        item = min(items, key=lambda reading: reading["id"])
+        y = round(100 / (1 + item["xValue"] ** (1.6 if item["group"] == "A" else 1.3)))
+        y += len(averaged) % 3
+        for reading, offset in zip(items, (-2, -1, 0, 1, 2), strict=True):
+            reading["value"] = y + offset
+        averaged.append({**item, "value": y, "technicalRepeat": None})
+    result = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
+    manual_input = {
+        **prepared,
+        "observations": averaged,
+        "summary": {**prepared["summary"], "observations": len(averaged)},
+    }
+    manual = run(manual_input, nonlinear.LOGISTIC, compareEc50=True)
+    analysis = result["analysis"]
+    assert [row["n"] for row in analysis["groups"]] == [24, 24]
+    assert result["fits"]["method"] == "nonlinear-least-squares-v2"
+    assert analysis["methodVersion"] == "ec50-extra-sum-of-squares-v2"
+    assert analysis["result"] == manual["analysis"]["result"]
+    assert analysis["repeats"] is None
+    ids = []
+    for curve, expected in zip(result["fits"]["curves"], manual["fits"]["curves"], strict=True):
+        assert {k: v for k, v in curve.items() if k != "inputObservationIds"} == {
+            k: v for k, v in expected.items() if k != "inputObservationIds"
+        }
+        assert curve["n"] == 24
+        assert len(curve["inputObservationIds"]) == 120
+        ids.extend(curve["inputObservationIds"])
+    assert sorted(ids) == analysis["inputObservationIds"]
+
+    # An undeclared reading remains an individual fit value even beside declared repeats.
+    prepared["observations"][0]["technicalRepeat"] = None
+    mixed = run(prepared, nonlinear.LOGISTIC, compareEc50=True)["analysis"]
+    assert mixed["repeats"] == {"observations": 49, "units": 48}
+    assert [row["n"] for row in mixed["groups"]] == [25, 24]
+
+
+def test_ec50_null_simulation_with_technical_repeats() -> None:
+    rng = np.random.default_rng(481609)
+    prepared = technical_fit_input()
+    observations = prepared["observations"]
+    means = np.array([100 / (1 + item["xValue"] ** 1.4) for item in observations[::5]])
+    rejected = 0
+    simulations = 160
+    for _ in range(simulations):
+        # Identical true curves. Five readings share each independent unit's random error.
+        signal = means + rng.normal(0, 2, size=len(means))
+        values = np.repeat(signal, 5) + rng.normal(0, 0.3, size=len(observations))
+        for item, value in zip(observations, values, strict=True):
+            item["value"] = float(value)
+        result = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
+        rejected += result["analysis"]["result"]["p"] < 0.05
+    assert 0.01 <= rejected / simulations <= 0.10
+
+
 def test_reference_dose_response_and_nested_model_comparison() -> None:
     result = reference("R13", compare=True)
     first, second = result["fits"]["curves"]

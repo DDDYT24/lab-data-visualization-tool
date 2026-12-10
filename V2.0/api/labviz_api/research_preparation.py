@@ -271,11 +271,17 @@ def parse_sources(
     }
 
 
+def _float(value: str) -> float:
+    if "_" in value:
+        raise ValueError
+    return float(value)
+
+
 def number(value: str, field: str) -> float | None:
     if value.strip() == "":
         return None
     try:
-        parsed = float(value)
+        parsed = _float(value)
     except ValueError as exc:
         raise PreparationError(
             "invalid-number", f"{field}: expected a finite number.", field=field
@@ -467,7 +473,7 @@ def read_table(
         if filled and step.table_type == "xy":
             x_text = cells[step.row_field or ""]
             try:
-                x = float(x_text)
+                x = _float(x_text)
             except ValueError:
                 x = math.nan
             if not math.isfinite(x):
@@ -500,7 +506,7 @@ def read_table(
                 if not value:
                     continue
                 try:
-                    reading = float(value)
+                    reading = _float(value)
                 except ValueError:
                     reading = math.nan
                 if not math.isfinite(reading):

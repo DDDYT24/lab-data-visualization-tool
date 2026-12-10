@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+from math import nextafter
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import pytest
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.location import LOCATION
 from labviz_api.engine.stats.methods.ranks import ROOT_TOL
+from labviz_api.refusals import PreparationError
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = json.loads((ROOT / "tests/fixtures/answer_keys/location.json").read_text(encoding="utf-8"))
@@ -100,6 +102,22 @@ def test_each_method_matches_its_r_answer_key(case: dict[str, Any]) -> None:
     # R's method name says when it used the exact distribution.
     if result["exact"] is not None:
         assert result["exact"] == ("exact" in case["rMethod"])
+
+
+@pytest.mark.parametrize(
+    ("method", "values"),
+    [
+        ("one_sample_t", Inputs([0.1] * 3)),
+        ("one_sample_t", Inputs([0.1, 0.1, nextafter(0.1, 1)])),
+        ("paired_t", Inputs([0.1] * 3, [0.3] * 3)),
+        ("welch_t", Inputs([0.1] * 6, [0.1] * 3)),
+        ("student_t", Inputs([0.1] * 3, [0.3] * 3)),
+    ],
+)
+def test_t_tests_refuse_effectively_constant_data(method: str, values: Inputs) -> None:
+    with pytest.raises(PreparationError) as refused:
+        METHODS[method].compute(values)
+    assert refused.value.code == "stats-zero-variance"
 
 
 def test_the_keys_cover_every_location_method_and_both_wilcoxon_routes() -> None:
