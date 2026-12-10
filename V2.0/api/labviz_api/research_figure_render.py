@@ -18,6 +18,7 @@ import json
 from time import perf_counter
 from typing import Any, cast
 
+from .cancellation import CancelToken
 from .engine.layers import LAYERS
 from .engine.stats import summary_label
 from .figure_spec import (
@@ -254,6 +255,7 @@ def render_board(
     timings: dict[str, float] | None = None,
     tiff_dpi: int | None = None,
     layers: list[list[dict[str, Any]]] | None = None,
+    cancellation: CancelToken | None = None,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Draw a board. `sources` stand for the panels (their first layer); `layers` holds every
     layer's source per panel, bottom first, and defaults to the panel's one chart."""
@@ -267,6 +269,8 @@ def render_board(
     from .research_raster import freeze_raster_layers
 
     with RENDER_LOCK:
+        if cancellation is not None:
+            cancellation.check()
         started = perf_counter()
         spec = as_figure(board)
         count = len(sources)
@@ -334,6 +338,8 @@ def render_board(
         shared_brackets: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
         journal_labels: set[Text] = set()
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
+            if cancellation is not None:
+                cancellation.check()
             placed = spec.panels[i]
             has_bound = any(isinstance(note, BoundBracket) for note in placed.annotations)
             charts = (
@@ -429,6 +435,7 @@ def render_board(
                     _frozen_analysis=panel["analysis"],
                     _series_colors=series_colors,
                     _plan=full,
+                    cancellation=cancellation,
                 )
                 # Dense legacy line/scatter data artists share the same 300 dpi policy.
                 if panel["kind"] in {"line", "scatter"} and rasterize_points(
@@ -515,6 +522,8 @@ def render_board(
                     transform=ax.transAxes,
                     fontsize=min(8, max(6, spec.font_size - 2)),
                 )
+        if cancellation is not None:
+            cancellation.check()
         for dimension in ["x", "y"]:
             if spec.axis_mode not in {"shared_" + dimension, "shared_xy"}:
                 continue
@@ -687,6 +696,8 @@ def render_board(
             timings["geometry"] = (perf_counter() - started) * 1000
         with rc_context(VECTOR_TEXT):
             for kind in ["png", "svg", "pdf"]:
+                if cancellation is not None:
+                    cancellation.check()
                 format_started = perf_counter()
                 if kind == "svg":
                     # PNG retains its original direct Agg drawing; only vector containers
@@ -695,6 +706,8 @@ def render_board(
                     if timings is not None:
                         timings["rasterPreparation"] = (perf_counter() - format_started) * 1000
                     format_started = perf_counter()
+                    if cancellation is not None:
+                        cancellation.check()
                 stream: Any = io.StringIO() if kind == "svg" else io.BytesIO()
                 figure.savefig(
                     stream,
@@ -708,6 +721,8 @@ def render_board(
                 )
                 if timings is not None:
                     timings[kind] = (perf_counter() - format_started) * 1000
+        if cancellation is not None:
+            cancellation.check()
         if info is not None:
             artifacts["svg"] = embed_svg_font(artifacts["svg"], figure, info[1], info[0])
         figure.clear()

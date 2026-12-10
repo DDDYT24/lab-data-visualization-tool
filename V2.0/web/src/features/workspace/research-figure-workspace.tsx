@@ -8,6 +8,7 @@ import {
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { FigureArrangementPicker } from "./figure-arrangement-picker";
 import { FigureStatus } from "./figure-status";
+import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState, type FigureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
@@ -30,6 +31,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
 }) {
   const wide = useMediaQuery("(min-width:1400px)");
   const figureText = useTranslations("figureAppearance");
+  const generation = useTranslations("generation");
   const overview = useInterfaceMode().mode === "overview";
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
@@ -54,7 +56,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [redoDrafts, setRedoDrafts] = useState<FigureDraft[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry">("load");
+  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry" | "cancel">("load");
+  const [cancelRequest, setCancelRequest] = useState<{ id: string; accepted: boolean } | null>(null);
+  const generationAction = useRef<HTMLButtonElement>(null);
+  const figureHeading = useRef<HTMLHeadingElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const refusalText = useRefusalText();
@@ -113,6 +118,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   }, [projectId, refreshKey]);
   const savedIdentifier = saved?.id;
   const artifactState = saved?.artifactState;
+  const generating = artifactState === "queued" || artifactState === "running";
+  const cancelled = saved?.artifactRefusal === "job-cancelled";
   useEffect(() => {
     if (!active || !savedIdentifier || !["queued", "running"].includes(artifactState ?? "")) return;
     const identifier = savedIdentifier;
@@ -122,10 +129,14 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       try {
         const board = await researchFigureApi.get(projectId, identifier);
         if (disposed) return;
+        const pending = board.artifactState === "queued" || board.artifactState === "running";
+        if (!pending && board.artifactRefusal !== "job-cancelled" && document.activeElement === generationAction.current) {
+          figureHeading.current?.focus();
+        }
         // Polling updates the saved revision only; ongoing layout edits remain a draft.
         setSaved((previous) => previous?.id === identifier ? board : previous);
         if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
-        if (["queued", "running"].includes(board.artifactState ?? "")) timer = setTimeout(poll, 1000);
+        if (pending) timer = setTimeout(poll, 1000);
       } catch {
         if (!disposed) timer = setTimeout(poll, 2000);
       }
@@ -148,12 +159,22 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     setSaved(board); setDraft(draftFromSpec(board.spec));
     setDirty(false); setError(null);
   }
-  async function run(action: () => Promise<void>, phase: "load" | "save" | "capture" | "retry" = "load") {
+  async function run(action: () => Promise<void>, phase: typeof operation = "load") {
     setOperation(phase); setBusy(true); setError(null);
     try { await action(); }
     catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
+  const retryFigure = (id: string) => run(async () => {
+    const board = await researchFigureApi.retry(projectId, id);
+    setCancelRequest(null);
+    setSaved(board);
+    if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
+  }, "retry");
+  const cancelling = (busy && operation === "cancel") || (cancelRequest?.id === savedIdentifier && cancelRequest?.accepted);
+  const cancellationPending = generating && (cancelling || cancelRequest?.id === savedIdentifier);
+  const generationLabel = cancelled ? generation("cancelled") : cancelling
+    ? generation("cancelling") : generating ? generation(artifactState === "queued" ? "queued" : "figureRunning") : "";
   const blocked = loading || busy;
   const selectedIds = panels.slice(0, count).map((panel) => panel.chartId);
   const chartOf = (id: string) => catalog.charts.find((chart) => chart.id === id);
@@ -237,7 +258,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   return <Paper variant="outlined" sx={{ p: 2 }} data-testid="figure-workspace">
     <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:1400px)": { gridTemplateColumns: `minmax(0,1fr) ${overview ? "272px" : "240px"}` }, gap: 2, alignItems: "start" }}>
     <Stack spacing={overview ? 1 : 2} sx={{ minWidth: 0 }}>
-      <Typography component="h2" variant="h5">{overview ? t("Saved preview", "已保存预览") : t("Figure layout", "组合图布局")}</Typography>
+      <Typography component="h2" variant="h5" ref={figureHeading} tabIndex={-1}>{overview ? t("Saved preview", "已保存预览") : t("Figure layout", "组合图布局")}</Typography>
       {overview && <FigureStatus state={state} />}
       {overview && saved && <Typography variant="subtitle1">{figureOf(saved.spec).title || t("Untitled layout", "未命名布局")}</Typography>}
       {overview && <Box data-testid="saved-figure-summary" sx={{ display: "flex", gap: 1, flexWrap: "wrap", color: "text.secondary" }}>
@@ -245,22 +266,32 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <Typography variant="caption">{t("Panels", "面板")}: {saved ? chartIdsOf(saved.spec).length : 0}</Typography>
       </Box>}
       <Typography role="status" data-testid="figure-save-state" sx={overview ? { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" } : undefined}>
-        {loading ? t("Loading layout…", "正在加载布局…") : busy ? operation === "save" ? t("Saving layout…", "正在保存布局…") : operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
+        {loading ? t("Loading layout…", "正在加载布局…") : busy && operation === "save" ? t("Saving layout…", "正在保存布局…") : busy && operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : busy && operation === "load" ? t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
       </Typography>
       {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
       <Button sx={{ "@media (min-width:1400px)": { display: "none" } }} aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{t("Selected panel settings", "选中面板设置")}</Button>
       <Stack spacing={overview ? 1 : 2} sx={{ order: 1, minWidth: 0 }} data-testid="saved-figure-region">
-      {saved?.artifactState === "queued" && <Alert severity="info" role="status">{t("Layout saved locally. Figure generation is queued.", "布局已保存到本地，组合图等待生成。")}</Alert>}
-      {saved?.artifactState === "running" && <Alert severity="info" role="status">{t("Layout saved locally. Generating preview and export files…", "布局已保存到本地，正在生成预览和导出文件…")}</Alert>}
-      {saved?.artifactRefusal && <Alert severity="error" data-testid="figure-refused">
+      {saved && (generating || cancelled) && <Paper variant="outlined" sx={{ p: 1.25 }} data-testid="figure-generation">
+        <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="body2" role="status">{generationLabel}</Typography>
+          <Button ref={generationAction} aria-disabled={blocked || cancellationPending} disableRipple
+            sx={{ "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}
+            onClick={() => {
+              if (blocked || cancellationPending) return;
+              if (cancelled) void retryFigure(saved.id);
+              else void run(async () => {
+                const result = await researchFigureApi.cancel(projectId, saved.id);
+                setCancelRequest({ id: saved.id, accepted: result.status !== "not-cancellable" });
+              }, "cancel");
+            }}>{generation(cancelled ? "regenerate" : "cancel")}</Button>
+        </Stack>
+        {generating && <GenerationProgress label={generationLabel} />}
+      </Paper>}
+      {saved?.artifactRefusal && !cancelled && <Alert severity="error" data-testid="figure-refused">
         {t("This revision cannot be drawn: ", "此修订无法绘制：")}{refusalText({ code: saved.artifactRefusal, params: saved.artifactRefusalParams, message: saved.artifactError })} {t("Change the draft and save a new revision.", "请修改草稿后保存新的修订。")}
       </Alert>}
       {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && !saved.artifactRefusal && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}
-        <Button disabled={blocked} onClick={() => void run(async () => {
-          const board = await researchFigureApi.retry(projectId, saved.id);
-          setSaved(board);
-          if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
-        }, "retry")}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
+        <Button disabled={blocked} onClick={() => void retryFigure(saved.id)}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
       </Alert>}
       {overview && !state.downloadsReady && <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }} data-testid="figure-download-gate">
         <Typography sx={{ width: "100%" }}>{t("Waiting for complete figure · PNG / SVG / PDF", "等待完整图形就绪 · PNG / SVG / PDF")}</Typography>

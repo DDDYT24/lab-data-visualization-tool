@@ -11,7 +11,7 @@ import { ResearchFigureWorkspace } from "./research-figure-workspace";
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
 vi.mock("@/components/layout/interface-mode", () => ({ useInterfaceMode: () => ({ mode: "overview" }) }));
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn() } }));
-vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn() } }));
+vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn() } }));
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
 vi.mock("./research-figure-panel-editor", () => ({
   ResearchFigurePanelEditor: ({ axes }: { axes: RenderPlan["panels"][number]["axes"] | null }) => <div>{axes?.x.title}</div>,
@@ -57,6 +57,37 @@ it("loads the chart axes when the appearance tab opens and reuses them", async (
     await select("Panel data");
     await select("Panel appearance");
     expect(researchChartApi.plan).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a cancelled figure with a focused action that becomes Cancel generation after retry", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({
+    matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  const board = { id: "board", createdAt: "", composed: false, panels: [],
+    spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [] });
+  vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, artifactState: "failed", artifactRefusal: "job-cancelled" });
+  vi.mocked(researchFigureApi.retry).mockResolvedValue({ ...board, artifactState: "queued" });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} />));
+    const section = container.querySelector('[data-testid="figure-generation"]')!;
+    const action = section.querySelector("button")!;
+    expect(section.querySelector('[role="status"]')?.textContent).toBe("cancelled");
+    expect(container.querySelector('[data-testid="figure-refused"]')).toBeNull();
+    action.focus();
+    await act(async () => action.click());
+    expect(researchFigureApi.retry).toHaveBeenCalledWith("project", "board");
+    expect(action.textContent).toBe("cancel");
+    expect(document.activeElement).toBe(action);
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -100,13 +100,17 @@ def panel_metadata(
     return panels
 
 
+def job_error_text(code: str, message: str, params: dict[str, str | int] | None = None) -> str:
+    """Encode a structured failure for the job's error column."""
+    return json.dumps({"refusal": code, "message": message, "params": params or {}})
+
+
 def refusal_text(error: PreparationError) -> str:
-    """A refused build, stored in the job's error column so it reads back as a refusal."""
-    return json.dumps({"refusal": error.code, "message": str(error), "params": error.params})
+    return job_error_text(error.code, str(error), error.params)
 
 
 def refusal(error: str | None) -> dict[str, Any] | None:
-    """The refusal a failed build stored, or None for a failure worth retrying."""
+    """Decode a structured failure stored in the job's error column."""
     if not error or not error.startswith('{"refusal"'):
         return None
     # A refusal that 2.4 stored has no params.
@@ -120,7 +124,8 @@ def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
         (row["id"],),
     ).fetchone()
     if job:
-        refused = refusal(job["error"])
+        error = job["error"] if job["state"] == "failed" else None
+        refused = refusal(error)
         return {
             "id": row["id"],
             "createdAt": row["created_at"],
@@ -128,7 +133,7 @@ def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
             "panels": json.loads(job["panels_json"]),
             "composed": job["state"] == "ready",
             "artifactState": job["state"],
-            "artifactError": refused["message"] if refused else job["error"],
+            "artifactError": refused["message"] if refused else error,
             "artifactRefusal": refused["refusal"] if refused else None,
             "artifactRefusalParams": refused["params"] if refused else {},
             "artifactTimings": json.loads(job["timings_json"]),

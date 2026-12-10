@@ -2,6 +2,7 @@ import { z, type ZodType } from "zod";
 
 import {
   authStateSchema,
+  cancelResponseSchema,
   chartAnalysisSchema,
   cleaningDecisionsResponseSchema,
   dataPreviewSchema,
@@ -352,9 +353,21 @@ export const labvizApi = {
     );
   },
 
-  requestTiff(projectId: string, chart: ChartSpec, dpi: number) {
+  cancelExport(projectId: string, operationId: string) {
+    return request(
+      `/projects/${encodeURIComponent(projectId)}/exports/operations/${encodeURIComponent(operationId)}/cancel`,
+      cancelResponseSchema,
+      { method: "POST" },
+    );
+  },
+
+  requestTiff(projectId: string, chart: ChartSpec, dpi: number, operationId?: string) {
     return requestBlob(`/projects/${encodeURIComponent(projectId)}/exports/tiff?dpi=${dpi}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chart }),
+      method: "POST", body: JSON.stringify({ chart }),
+      headers: {
+        "Content-Type": "application/json",
+        ...(operationId && { "X-Export-Operation": operationId }),
+      },
     });
   },
 
@@ -362,6 +375,7 @@ export const labvizApi = {
     projectId: string,
     chart: ChartSpec,
     signal?: AbortSignal,
+    operationId?: string,
   ): Promise<ExportJob> {
     return request(
       `/projects/${encodeURIComponent(projectId)}/exports`,
@@ -369,7 +383,10 @@ export const labvizApi = {
       {
         method: "POST",
         body: JSON.stringify({ chart }),
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(operationId && { "X-Export-Operation": operationId }),
+        },
         signal,
       },
     );

@@ -466,6 +466,15 @@
     "distributionPooled": "数值合并统计，此图表不使用分组。",
     "dataTableLegend": "高亮单元格为质量问题。"
   },
+  "generation": {
+    "queued": "等待生成",
+    "figureRunning": "正在生成组合图…",
+    "exportRunning": "正在生成导出文件…",
+    "cancelling": "正在取消…",
+    "cancelled": "已取消",
+    "cancel": "取消生成",
+    "regenerate": "重新生成"
+  },
   "export": {
     "title": "准备论文图导出",
     "loadingTitle": "正在准备导出",
@@ -951,7 +960,9 @@
   "serviceErrors": {
     "api-error": "LabViz 处理服务未能完成这个请求。",
     "desktop-draining": "本地工作区正在暂停，请重新打开 LabViz 后继续。",
+    "export-cancelled": "导出已取消。",
     "export-not-found": "这个导出文件不存在或已过期。",
+    "export-operation-in-use": "此导出操作 ID 已使用，请用新的 ID 重试。",
     "figure-preview-unavailable": "PDF 图不能预览，请下载文件查看。",
     "idempotency-key-reused": "这次上传与之前的上传请求不一致，请重新选择文件。",
     "invalid-contract-response": "处理服务返回的数据格式与此版本不符。",

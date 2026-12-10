@@ -4,6 +4,7 @@ import {
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
+import { cancelResponseSchema } from "@/domain/api-contract";
 import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
@@ -42,6 +43,9 @@ export const researchFigureApi = {
   },
   retry(id: string, boardId: string) {
     return request(`${path(id)}/${encodeURIComponent(boardId)}/retry`, figureBoardSchema, { method: "POST" });
+  },
+  cancel(id: string, boardId: string) {
+    return request(`${path(id)}/${encodeURIComponent(boardId)}/cancel`, cancelResponseSchema, { method: "POST" });
   },
   save(id: string, spec: FigureBoardSpec | FigureSpec) {
     if (spec.schemaVersion === 1) figureBoardSpecSchema.parse(spec);

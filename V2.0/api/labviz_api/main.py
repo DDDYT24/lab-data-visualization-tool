@@ -10,9 +10,10 @@ import os
 import secrets
 import time
 import weakref
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
-from typing import Any, Final, Literal, cast
+from typing import Annotated, Any, Final, Literal, cast
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -36,6 +38,14 @@ from pydantic import ValidationError
 from . import __version__
 from .analysis_memo import AnalysisMemo
 from .auth import AuthError, AuthRepository, AuthService, build_auth_service
+from .cancellation import (
+    OPERATION_ID_PATTERN,
+    Cancelled,
+    CancelResponse,
+    CancelToken,
+    ExportOperations,
+    OperationInUse,
+)
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
@@ -1677,6 +1687,49 @@ def create_app(
             downloads=downloads,
         )
 
+    export_operations = ExportOperations()
+
+    @contextmanager
+    def export_rendering(project_id: str, operation_id: str | None) -> Iterator[CancelToken | None]:
+        try:
+            with export_operations.track(project_id, operation_id) as token:
+                yield token
+        except Cancelled as exc:
+            raise ApiProblem(409, "export-cancelled", "Export cancelled.") from exc
+        except OperationInUse as exc:
+            raise ApiProblem(
+                409, "export-operation-in-use", "Use a new export operation ID."
+            ) from exc
+
+    def render_export(
+        repository: ProjectStore,
+        project_id: str,
+        chart: ChartSpec,
+        provenance: dict[str, Any] | None,
+        token: CancelToken | None,
+        *,
+        resolution: int | None = None,
+    ) -> bytes:
+        try:
+            frame = repository.load_chart_dataframe(project_id)
+            return render_chart(
+                frame, chart, provenance=provenance, tiff_dpi=resolution, cancellation=token
+            )
+        except (ProcessingError, ValidationError) as exc:
+            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
+            raise ApiProblem(422, code, str(exc)) from exc
+
+    @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/operations/{{operation_id}}/cancel")
+    def cancel_export(
+        project_id: str,
+        operation_id: str = ApiPath(pattern=OPERATION_ID_PATTERN),
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> CancelResponse:
+        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        return {"status": export_operations.cancel(project_id, operation_id)}
+
     @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/tiff")
     def download_tiff(
         project_id: str,
@@ -1685,19 +1738,21 @@ def create_app(
         user: dict[str, str] | None = Depends(optional_user),
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
+        operation_id: Annotated[
+            str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
+        ] = None,
     ) -> Response:
         project = _require_project_access(repository, project_id, user, guest_token, ready=True)
         resolution = tiff_resolution(dpi)
-        try:
-            payload = render_chart(
-                repository.load_chart_dataframe(project_id),
+        with export_rendering(project_id, operation_id) as token:
+            payload = render_export(
+                repository,
+                project_id,
                 body.chart,
-                provenance=project.get("experiment"),
-                tiff_dpi=resolution,
+                project.get("experiment"),
+                token,
+                resolution=resolution,
             )
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
         return Response(
             payload,
             media_type="image/tiff",
@@ -1718,24 +1773,26 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         repository: ProjectStore = Depends(get_project_store),
+        operation_id: Annotated[
+            str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
+        ] = None,
     ) -> ExportJob:
         project = _require_project_access(repository, project_id, user, guest_token, ready=True)
-        try:
-            frame = repository.load_chart_dataframe(project_id)
-            payload = render_chart(frame, body.chart, provenance=project.get("experiment"))
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
-
-        export = repository.create_publication_export(
-            project_id=project_id,
-            expected_revision_id=project.get("current_revision_id"),
-            chart=_model_json(body.chart),
-            payload=payload,
-            owner_user_id=user["id"] if user else None,
-            guest_token_digest=_guest_digest(guest_token) if guest_token else None,
-            idempotency_key=idempotency_key,
-        )
+        with export_rendering(project_id, operation_id) as token:
+            payload = render_export(
+                repository, project_id, body.chart, project.get("experiment"), token
+            )
+            if token is not None:
+                token.finish()
+            export = repository.create_publication_export(
+                project_id=project_id,
+                expected_revision_id=project.get("current_revision_id"),
+                chart=_model_json(body.chart),
+                payload=payload,
+                owner_user_id=user["id"] if user else None,
+                guest_token_digest=_guest_digest(guest_token) if guest_token else None,
+                idempotency_key=idempotency_key,
+            )
         return ExportJob(
             id=export["id"],
             project_id=project_id,

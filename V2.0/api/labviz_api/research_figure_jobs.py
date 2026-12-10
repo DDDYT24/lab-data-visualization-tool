@@ -5,8 +5,10 @@ from __future__ import annotations
 import gc
 import json
 import logging
+import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
@@ -14,6 +16,7 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
+from .cancellation import Cancelled, CancelStatus, CancelToken
 from .figure_spec import (
     FigureBoardSpec,
     FigureSpec,
@@ -26,6 +29,7 @@ from .refusals import PreparationError
 from .research_figure_board import (
     SceneIndex,
     insert_artifacts,
+    job_error_text,
     read_board,
     refusal,
     refusal_text,
@@ -40,6 +44,8 @@ LOGGER = logging.getLogger(__name__)
 
 # Preparation errors that depend on the machine or the moment, not on the saved figure.
 RETRYABLE_CODES = frozenset({"chart-cjk-font", "research-busy"})
+JOB_CANCELLED = "job-cancelled"
+CANCELLED_ERROR = job_error_text(JOB_CANCELLED, "Figure generation cancelled.")
 
 
 class FigureJobs:
@@ -66,7 +72,7 @@ class FigureJobs:
         self.wake = threading.Event()
         self.thread: threading.Thread | None = None
         self.stopping = False
-        self.owned: dict[str, None] = {}
+        self.owned: dict[str, CancelToken] = {}
 
     def start(self) -> None:
         with self.lock:
@@ -74,6 +80,12 @@ class FigureJobs:
                 return
             self.stopping = False
             with self.store.connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute(
+                    "UPDATE research_figure_jobs SET state='failed' "
+                    "WHERE state='running' AND error=?",
+                    (CANCELLED_ERROR,),
+                )
                 # A crash cannot publish half of an artifact set. Interrupted immutable
                 # revisions restart from their saved bindings; committed sets remain untouched.
                 connection.execute(
@@ -84,7 +96,7 @@ class FigureJobs:
                     "SELECT board_id FROM research_figure_jobs WHERE state='queued' ORDER BY rowid"
                 ):
                     if self.slots.acquire(blocking=False):
-                        self.owned[row["board_id"]] = None
+                        self.owned[row["board_id"]] = CancelToken()
             self.thread = threading.Thread(
                 target=self._run, name="labviz-figure-build", daemon=True
             )
@@ -104,16 +116,28 @@ class FigureJobs:
             self.owned.clear()
             self.thread = None
 
+    @contextmanager
+    def _enqueue(self, identifier: str) -> Iterator[sqlite3.Connection]:
+        # The caller holds self.lock through the commit and ownership registration.
+        if not self.slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "One job is running and one is waiting.")
+        try:
+            with self.store.connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                yield connection
+        except BaseException:
+            self.slots.release()
+            raise
+        self.owned[identifier] = CancelToken()
+        self.wake.set()
+
     def save(self, project_id: str, spec: FigureBoardSpec | FigureSpec) -> dict[str, Any]:
         charts, placed, stacks = chart_ids(spec), as_figure(spec).panels, layer_ids(spec)
         check_figure(as_figure(spec))
         self.start()
-        if not self.slots.acquire(blocking=False):
-            raise PreparationError("research-busy", "One job is running and one is waiting.")
         identifier = uuid4().hex
-        try:
-            with self.store.connect() as connection:
-                connection.execute("BEGIN IMMEDIATE")
+        with self.lock:
+            with self._enqueue(identifier) as connection:
                 headers = {}
                 for chart_id in dict.fromkeys(charts + [key for stack in stacks for key in stack]):
                     cached = connection.execute(
@@ -185,22 +209,12 @@ class FigureJobs:
                     (identifier, json.dumps(panels, ensure_ascii=False, allow_nan=False)),
                 )
             # Success is returned only after the revision and the pending job commit together.
-            view = read_board(self.store, project_id, identifier)
-            with self.lock:
-                self.owned[identifier] = None
-                self.wake.set()
-            return view
-        except BaseException:
-            self.slots.release()
-            raise
+            return read_board(self.store, project_id, identifier)
 
     def retry(self, project_id: str, identifier: str) -> dict[str, Any]:
         self.start()
-        if not self.slots.acquire(blocking=False):
-            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
-        try:
-            with self.store.connect() as connection:
-                connection.execute("BEGIN IMMEDIATE")
+        with self.lock:
+            with self._enqueue(identifier) as connection:
                 row = connection.execute(
                     "SELECT j.state,j.error FROM research_figure_jobs j "
                     "JOIN research_figure_boards b ON b.id=j.board_id "
@@ -212,7 +226,7 @@ class FigureJobs:
                         "figure-not-found", "This generated revision is unavailable."
                     )
                 refused = refusal(row["error"])
-                if refused is not None:
+                if refused is not None and refused["refusal"] != JOB_CANCELLED:
                     raise PreparationError("figure-build-refused", refused["message"])
                 if row["state"] != "failed":
                     raise PreparationError(
@@ -223,14 +237,43 @@ class FigureJobs:
                     "WHERE board_id=? AND state='failed'",
                     (identifier,),
                 )
-            view = read_board(self.store, project_id, identifier)
-            with self.lock:
-                self.owned[identifier] = None
-                self.wake.set()
-            return view
-        except BaseException:
-            self.slots.release()
-            raise
+            return read_board(self.store, project_id, identifier)
+
+    def cancel(self, project_id: str, identifier: str) -> CancelStatus:
+        with self.lock:
+            with self.store.connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute(
+                    "SELECT j.state,j.error FROM research_figure_boards b "
+                    "LEFT JOIN research_figure_jobs j ON j.board_id=b.id "
+                    "WHERE b.id=? AND b.project_id=?",
+                    (identifier, project_id),
+                ).fetchone()
+                if row is None:
+                    raise PreparationError(
+                        "figure-not-found", "This generated revision is unavailable."
+                    )
+                state = row["state"]
+                if state not in {"queued", "running"}:
+                    return "not-cancellable"
+                if state == "queued":
+                    connection.execute(
+                        "UPDATE research_figure_jobs SET state='failed',error=? WHERE board_id=?",
+                        (CANCELLED_ERROR, identifier),
+                    )
+                elif row["error"] != CANCELLED_ERROR:
+                    # Persist the request so a restart cannot requeue a cancelled attempt.
+                    connection.execute(
+                        "UPDATE research_figure_jobs SET error=? WHERE board_id=?",
+                        (CANCELLED_ERROR, identifier),
+                    )
+            token = self.owned.get(identifier)
+            if token is not None:
+                token.cancel()
+                if state == "queued":
+                    del self.owned[identifier]
+                    self.slots.release()
+            return "cancelled" if state == "queued" else "cancelling"
 
     def _run(self) -> None:
         while True:
@@ -239,47 +282,57 @@ class FigureJobs:
             with self.lock:
                 if self.stopping:
                     return
-                identifiers = tuple(self.owned)
-            for identifier in identifiers:
+                pending = tuple(self.owned.items())
+            for identifier, token in pending:
                 with self.lock:
                     if self.stopping:
                         return
+                failure = None
                 try:
                     with self.execution:
-                        self._build(identifier)
+                        self._build(identifier, token)
+                except Cancelled:
+                    failure = CANCELLED_ERROR
                 except PreparationError as error:
                     # The figure cannot be drawn as saved (a note outside its axes, a log
                     # axis over zero): another attempt would fail the same way. A missing
                     # font or a busy service belongs to this machine and moment instead, so
                     # that failure stays retryable.
-                    stored = str(error) if error.code in RETRYABLE_CODES else refusal_text(error)
-                    with self.store.connect() as connection:
-                        connection.execute(
-                            "UPDATE research_figure_jobs SET state='failed', error=? "
-                            "WHERE board_id=? AND state IN ('queued','running')",
-                            (stored, identifier),
-                        )
+                    failure = str(error) if error.code in RETRYABLE_CODES else refusal_text(error)
                 except Exception:
-                    LOGGER.exception("Figure generation failed for %s", identifier)
+                    try:
+                        token.check()
+                    except Cancelled:
+                        failure = CANCELLED_ERROR
+                    else:
+                        LOGGER.exception("Figure generation failed for %s", identifier)
+                        failure = "Generation failed; layout retained. Retry generation."
+                finally:
+                    self._complete(identifier, token, failure)
+
+    def _complete(self, identifier: str, token: CancelToken, failure: str | None) -> None:
+        with self.lock:
+            if self.owned.get(identifier) is not token:
+                return
+            try:
+                if failure is not None:
                     with self.store.connect() as connection:
                         connection.execute(
-                            "UPDATE research_figure_jobs SET state='failed', error=? "
+                            "UPDATE research_figure_jobs SET state='failed', "
+                            "error=CASE WHEN error=? THEN error ELSE ? END "
                             "WHERE board_id=? AND state IN ('queued','running')",
-                            (
-                                "Generation failed; layout retained. Retry generation.",
-                                identifier,
-                            ),
+                            (CANCELLED_ERROR, failure, identifier),
                         )
-                finally:
-                    with self.lock:
-                        if identifier in self.owned:
-                            self.owned.pop(identifier)
-                            self.slots.release()
+            finally:
+                del self.owned[identifier]
+                self.slots.release()
 
-    def _build(self, identifier: str) -> None:
+    def _build(self, identifier: str, token: CancelToken) -> None:
         attempt = uuid4().hex
         started = perf_counter()
         with self.store.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            token.check()
             row = connection.execute(
                 "SELECT b.*,j.panels_json FROM research_figure_boards b "
                 "JOIN research_figure_jobs j ON j.board_id=b.id "
@@ -295,6 +348,7 @@ class FigureJobs:
             )
         if self.on_start:
             self.on_start()
+        token.check()
         spec = parse_figure(row["spec_json"])
         charts, stacks = chart_ids(spec), layer_ids(spec)
         # One bounded build holds the shared research execution lock. Avoid
@@ -309,6 +363,7 @@ class FigureJobs:
                     key: source(connection, row["project_id"], key)
                     for key in dict.fromkeys(charts + [key for stack in stacks for key in stack])
                 }
+            token.check()
             panels = json.loads(row["panels_json"])
             for panel in panels:
                 if loaded[panel["chartId"]]["resultSha256"] != panel["resultSha256"]:
@@ -323,6 +378,7 @@ class FigureJobs:
                 spec,
                 timings=formats,
                 layers=[[loaded[key] for key in stack] for stack in stacks],
+                cancellation=token,
             )
             render_end = perf_counter()
             scene["panelMetadata"] = panels
@@ -332,6 +388,7 @@ class FigureJobs:
         finally:
             if restore_gc:
                 gc.enable()
+        token.check()
         scene_json = to_json(scene, ensure_ascii=False, round_trip=True).decode("utf-8")
         serialized = perf_counter()
         # Prepare the bounded interaction cache before publication, without a writer lock.
@@ -346,14 +403,18 @@ class FigureJobs:
             if restore_index_gc:
                 gc.enable()
         indexed = perf_counter()
+        token.check()
         with self.store.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current = connection.execute(
-                "SELECT attempt,state FROM research_figure_jobs WHERE board_id=?",
+                "SELECT attempt,state,error FROM research_figure_jobs WHERE board_id=?",
                 (identifier,),
             ).fetchone()
             if current is None or current["attempt"] != attempt or current["state"] != "running":
                 return
+            if current["error"] == CANCELLED_ERROR:
+                raise Cancelled
+            token.check()
             insert_artifacts(connection, self.store, identifier, artifacts, scene_json)
             timings = {
                 **formats,
