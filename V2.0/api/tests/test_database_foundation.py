@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import logging
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -66,6 +68,19 @@ def alembic_config(url: str) -> Config:
     config = Config(str(API_ROOT / "alembic.ini"))
     config.attributes["database_url"] = url
     return config
+
+
+def test_programmatic_migration_preserves_application_logging(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("labviz_api.repository")
+    config = alembic_config("postgresql://localhost/labviz_test")
+    sql = io.StringIO()
+    config.output_buffer = sql
+    command.upgrade(config, "0001_core_foundation", sql=True)
+    assert "CREATE TABLE" in sql.getvalue()
+    logger.error("Application logging after migration")
+    assert "Application logging after migration" in caplog.messages
 
 
 @pytest.fixture(scope="module")
