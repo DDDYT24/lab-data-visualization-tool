@@ -102,6 +102,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   // The cells of the table the plan's exclusions name (the applied or the last previewed one).
   const [tableKey, setTableKey] = useState("");
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
+  const [tableNotice, setTableNotice] = useState<ResearchTable["notice"]>();
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
   // The plan and files of the entry not shown, kept while the user tries the other.
   const [parked, setParked] = useState<{ plan: PreparationPlan; files: File[] } | null>(null);
@@ -195,6 +196,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }
   function previewPreparation() {
     setExclusionsDropped(0);
+    setTableNotice(undefined);
     void run(async () => {
       let nextPlan = plan, nextFiles = files, nextKey = tableKey, batchLabel: string | undefined;
       if (entry === "table") {
@@ -203,6 +205,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: table.replicates,
           unit: table.unit, xUnit: table.xUnit, rowHeader }, table.cells);
         setTableProblem(read.refusal);
+        setTableNotice(read.notice);
         if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
         if (!read.table || !("plan" in read.table)) return;
         const readPlan = read.table.plan as PreparationPlan;
@@ -503,6 +506,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Stack spacing={2}>
       {!data && <Alert severity="info">{text("Apply or preview data in the Data task to inspect quality.", "请先在数据任务中预览或应用数据，再检查质量。")}</Alert>}
       {preview && exclusionsDropped > 0 && <Alert severity="warning" data-testid="research-exclusions-dropped">{tt("exclusionsDropped", { count: exclusionsDropped })}</Alert>}
+      {preview && tableNotice && <Alert severity="info" role="status">{tt(tableNotice)}</Alert>}
       {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="contained" disabled={busy} onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview.token, preview.expectedRevision)), "saving")}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
         <Button disabled={busy} onClick={() => selectTask("data")}>{text("Review field mapping", "返回检查字段映射")}</Button>

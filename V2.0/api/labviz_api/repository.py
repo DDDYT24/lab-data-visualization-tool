@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -20,6 +21,8 @@ from labviz_api.research_rows import copy_rows
 if TYPE_CHECKING:
     from labviz_api.cleaning_recipe import CleanedVersion, FrozenRows
     from labviz_api.parquet import ParquetArtifact
+
+LOGGER = logging.getLogger(__name__)
 
 
 def utc_now() -> datetime:
@@ -1419,11 +1422,14 @@ class ProjectRepository:
                         ).fetchall():
                             board_spec = json.loads(board["spec_json"])
                             if board_spec.get("schemaVersion") == 2:
-                                # A v2 figure names its charts in each panel's layers.
                                 for panel in board_spec["panels"]:
                                     for layer in panel["layers"]:
                                         if layer.get("chartId"):
                                             layer["chartId"] = chart_ids[layer["chartId"]]
+                                    for note in panel.get("annotations", []):
+                                        if note["kind"] == "bound_bracket":
+                                            old_id = note["chartId"]
+                                            note["chartId"] = chart_ids.get(old_id, old_id)
                             else:
                                 board_spec["panelChartIds"] = [
                                     chart_ids[key] for key in board_spec["panelChartIds"]
@@ -1549,7 +1555,10 @@ class ProjectRepository:
                         )
         deleted = cursor.rowcount == 1
         if deleted:
-            sweep(self.database_path, self.artifacts)
+            try:
+                sweep(self.database_path, self.artifacts)
+            except Exception:
+                LOGGER.exception("Project %s deleted; artifact cleanup deferred", project_id)
         return deleted
 
     def create_share(

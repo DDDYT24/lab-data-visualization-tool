@@ -141,6 +141,46 @@ def test_failed_generation_retains_layout_and_retry_preserves_inputs_and_ready_b
         assert reopened.get(url + "/artifact/svg").content == frozen
 
 
+def test_worker_builds_next_figure_after_failure_recording_breaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = settings(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+
+    def fail_first(*args: Any, **kwargs: Any) -> Any:
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(10)
+            raise RuntimeError("first build failed")
+        return render_board(*args, **kwargs)
+
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        identifier = project(client)
+        chart = charts(client, identifier)[0]
+        base = f"/api/v1/projects/{identifier}/research/figure-boards"
+        with ResearchStore(config.database_path).connect() as connection:
+            connection.execute(
+                "CREATE TRIGGER fail_record BEFORE UPDATE ON research_figure_jobs "
+                "WHEN NEW.state='failed' BEGIN "
+                "SELECT RAISE(ABORT, 'failure record unavailable'); END"
+            )
+        monkeypatch.setattr(jobs, "render_board", fail_first)
+        try:
+            first = client.post(
+                base + "?deferArtifacts=true", json={"panelChartIds": [chart["id"]]}
+            )
+            assert first.status_code == 202 and entered.wait(5)
+            second = client.post(
+                base + "?deferArtifacts=true", json={"panelChartIds": [chart["id"]]}
+            )
+            assert second.status_code == 202
+        finally:
+            release.set()
+        assert wait_state(client, base + "/" + second.json()["id"])["composed"]
+        assert "failure record unavailable" in caplog.text
+
+
 def test_restart_resumes_interrupted_immutable_generation(tmp_path: Path) -> None:
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:

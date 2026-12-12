@@ -46,6 +46,15 @@ def prepared(read: dict[str, Any], name: str = PASTED_NAME, batch: str | None = 
     return prepare(raw, PreparationPlan.model_validate(read["plan"]))
 
 
+@pytest.mark.parametrize("kind", ["column", "grouped", "xy", "contingency"])
+def test_numeric_first_row_is_kept_as_header_with_notice(kind: str) -> None:
+    result = read(kind, "-1\t2e1\t.5\n1\t4\t7\n2\t3\t8\n")
+    assert result["refusal"] is None and result["table"] is not None
+    assert result["cells"] == [["-1", "2e1", ".5"], ["1", "4", "7"], ["2", "3", "8"]]
+    assert result.get("notice") == "numericHeader"
+    assert read(kind, "Label\t2e1\t.5\n1\t4\t7\n2\t3\t8\n").get("notice") is None
+
+
 def test_blank_or_repeated_headers_continue_the_block_to_their_left() -> None:
     read = table("grouped", GROUPED)
     assert read["cells"][0] == ["Time", "WT", "WT (2)", "WT (3)", "KO", "KO (2)", "KO (3)"]

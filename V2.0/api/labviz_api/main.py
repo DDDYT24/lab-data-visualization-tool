@@ -11,7 +11,7 @@ import secrets
 import time
 import weakref
 from collections.abc import Iterator
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, cast
 from urllib.parse import quote
@@ -535,14 +535,15 @@ def create_app(
             while True:
                 await asyncio.sleep(60)
                 activity = getattr(_app.state, "desktop_activity", None)
-                if activity is None:
-                    await asyncio.to_thread(resolved_project_store.cleanup_expired)
-                    await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
-                else:
-                    with activity.operation() as admitted:
+                try:
+                    with (
+                        activity.operation() if activity is not None else nullcontext(True)
+                    ) as admitted:
                         if admitted:
                             await asyncio.to_thread(resolved_project_store.cleanup_expired)
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
+                except Exception:
+                    LOGGER.exception("Local maintenance failed this cycle")
 
         maintenance = asyncio.create_task(maintain_temporary_data())
         try:

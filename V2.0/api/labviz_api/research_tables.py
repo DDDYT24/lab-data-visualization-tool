@@ -40,6 +40,7 @@ GridCells = Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] 
 #: A line break inside a cell would move every later row to another line of the TSV, so
 #: lineage and refusals would no longer name the grid's rows.
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
+NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 class TableRequest(ResearchModel):
@@ -177,6 +178,13 @@ def read_pasted(request: TableRequest) -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    result = read_rows(request, rows)
+    if rows and rows[0] and all(NUMERIC_HEADER.fullmatch(cell.strip()) for cell in rows[0]):
+        result["notice"] = "numericHeader"
+    return result
+
+
+def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
     table_type = request.table_type
     try:
         if table_type == "contingency":

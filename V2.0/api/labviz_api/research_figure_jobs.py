@@ -323,6 +323,8 @@ class FigureJobs:
                             "WHERE board_id=? AND state IN ('queued','running')",
                             (CANCELLED_ERROR, failure, identifier),
                         )
+            except Exception:
+                LOGGER.exception("Could not record figure generation failure for %s", identifier)
             finally:
                 del self.owned[identifier]
                 self.slots.release()

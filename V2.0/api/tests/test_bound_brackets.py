@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from html import unescape
 from pathlib import Path
 from typing import Any, Literal
@@ -374,3 +376,51 @@ def test_reuse_recomputes_after_column_rename_and_refuses_missing_pair(tmp_path:
         assert (
             not blocked["figureReady"] and blocked["figureRefusal"]["code"] == "bracket-result-gone"
         )
+
+
+def test_duplicate_preserves_bound_bracket_for_export_save_and_reuse(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        recipe = table("column", COLUMN)
+        revision = applied(
+            client, identifier, recipe["text"].replace("\t", ",").encode(), recipe["plan"]
+        )
+        base = f"/api/v1/projects/{identifier}/research"
+        chart_response = client.post(
+            base + "/charts", json={"revisionId": revision, "spec": {"test": {"method": "welch_t"}}}
+        )
+        assert chart_response.status_code == 200, chart_response.text
+        key = chart_response.json()["id"]
+        figure = upgrade_board(FigureBoardSpec(panel_chart_ids=[key]))
+        figure.panels[0].annotations = [bracket(chartId=key)]
+        board = client.post(base + "/figure-boards", json=figure.model_dump())
+        assert board.status_code == 200, board.text
+        duplicate = client.post(f"/api/v1/projects/{identifier}/duplicate")
+        assert duplicate.status_code == 200, duplicate.text
+        copied_base = f"/api/v1/projects/{duplicate.json()['projectId']}/research"
+        boards = copied_base + "/figure-boards"
+        (copied,) = client.get(boards).json()["boards"]
+        tiff = client.get(f"{boards}/{copied['id']}/artifact/tiff?dpi=300")
+        assert tiff.status_code == 200, tiff.text
+        panel = copied["spec"]["panels"][0]
+        assert panel["annotations"][0]["chartId"] == panel["layers"][0]["chartId"] != key
+        saved = client.post(boards, json=copied["spec"])
+        assert saved.status_code == 200, saved.text
+        template = client.post(
+            copied_base + "/templates", json={"boardId": copied["id"], "name": "Comparison"}
+        )
+        assert template.status_code == 200, template.text
+        outputs = copied_base + "/outputs"
+        check = client.post(outputs + "/preview?dpi=300", json={"boardId": copied["id"]})
+        assert check.status_code == 200, check.text
+        draft = check.json()
+        output = client.post(
+            outputs,
+            json={"token": draft["token"], "notes": draft["notes"], "reviewedIncludedData": True},
+        )
+        assert output.status_code == 200, output.text
+        download = client.get(f"{outputs}/{output.json()['id']}/download")
+        assert download.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+            assert archive.read("figure.tiff") == tiff.content

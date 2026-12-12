@@ -17,6 +17,32 @@ from test_research_figure_composition import legacy
 
 from labviz_api.main import create_app
 from labviz_api.research_outputs import csv_bytes
+from labviz_api.research_preparation import PreparationPlan, parse_sources, transform
+from labviz_api.research_reuse import map_plan
+
+
+def test_wide_to_long_filter_follows_renamed_measurement_column() -> None:
+    plan = PreparationPlan.model_validate(
+        {
+            "mapping": {"group": "condition", "value": "reading"},
+            "steps": [
+                {"kind": "filter", "field": "batch", "values": ["Control"]},
+                {
+                    "kind": "wide_to_long",
+                    "fields": ["Control", "Treated"],
+                    "nameField": "condition",
+                    "valueField": "reading",
+                },
+                {"kind": "filter", "field": "condition", "values": ["Control"]},
+            ],
+        }
+    )
+    mapped = map_plan(plan, {"Control": "Baseline"})
+    raw = parse_sources("project", [("new.csv", b"batch,Baseline,Treated\nControl,3,9\n")])
+    _, rows, _ = transform(raw, mapped.steps)
+    assert [(row["cells"]["condition"], row["cells"]["reading"]) for row in rows] == [
+        ("Baseline", "3")
+    ]
 
 
 def setup(client: TestClient) -> tuple[str, str, str, str]:
