@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EC50 comparison analysis",
+  "description": "The EC50-specific fields of a scientific chart's analysis. Unit identities are scoped to their group. Ratios divide the first group's geometric mean EC50 by the second's, in analysis.groups order.",
+  "type": "object",
+  "required": ["method", "methodVersion", "analysisUnit", "result"],
+  "oneOf": [
+    {
+      "properties": {
+        "method": { "const": "ec50_per_unit_welch" },
+        "methodVersion": { "const": "ec50-per-unit-welch-v1" },
+        "analysisUnit": { "const": "experimental_unit" },
+        "ec50Fallback": false,
+        "result": {
+          "type": "object",
+          "required": ["unitEc50s", "estimate"],
+          "properties": {
+            "unitEc50s": {
+              "type": "array",
+              "minItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["group", "experimentalUnit", "ec50"],
+                "properties": {
+                  "group": { "type": ["string", "null"] },
+                  "experimentalUnit": { "type": "string" },
+                  "ec50": { "$ref": "#/$defs/positive" }
+                }
+              }
+            },
+            "estimate": {
+              "type": "object",
+              "required": ["name", "value", "lower", "upper", "level"],
+              "properties": {
+                "name": { "const": "ec50_ratio" },
+                "value": { "$ref": "#/$defs/positive" },
+                "lower": { "$ref": "#/$defs/positive" },
+                "upper": { "$ref": "#/$defs/positive" },
+                "level": { "type": "number", "minimum": 0.5, "maximum": 0.999 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "method": { "const": "ec50_extra_sum_of_squares" },
+        "methodVersion": { "enum": ["ec50-extra-sum-of-squares-v1", "ec50-extra-sum-of-squares-v2"] },
+        "analysisUnit": { "const": "observation" },
+        "result": { "type": "object" },
+        "ec50Fallback": {
+          "type": "object",
+          "required": ["reason"],
+          "oneOf": [
+            {
+              "properties": {
+                "reason": { "enum": ["units-not-declared", "too-few-units"] }
+              }
+            },
+            {
+              "required": ["group", "experimentalUnit"],
+              "properties": {
+                "reason": { "enum": ["incomplete-unit-curve", "unit-fit-failed"] },
+                "group": { "type": ["string", "null"] },
+                "experimentalUnit": { "type": "string" }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "positive": { "type": "number", "exclusiveMinimum": 0 }
+  }
+}

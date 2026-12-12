@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
 from scipy.special import expit
-from scipy.stats import f, t
+from scipy.stats import binomtest, f, t, ttest_ind
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
 from test_research_charts import prepared_csv
@@ -23,6 +23,7 @@ from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan, check_stored_plan, plan_bytes
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, result_fingerprint
+from labviz_api.research_outputs import statistical_annotation
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
 ANSWER_KEY = Path(__file__).parent / "fixtures/answer_keys/fits.json"
@@ -137,6 +138,153 @@ def test_ec50_null_simulation_with_technical_repeats() -> None:
     assert 0.01 <= rejected / simulations <= 0.10
 
 
+def unit_curves() -> dict[str, Any]:
+    rows = ["g,s,u,x,r,v"]
+    for group in ("A", "B"):
+        for i in range(3):
+            unit = f"{group}{i}"
+            for dose in (0.025, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2):
+                sample = f"{unit}-{dose}"
+                for repeat in (1, 2):
+                    rows.append(f"{group},{sample},{unit},{dose},{repeat},0")
+    return prepared_csv(
+        "\n".join(rows), group="g", sample="s", experimentalUnit="u", x="x", technicalRepeat="r"
+    )
+
+
+def set_unit_responses(
+    prepared: dict[str, Any], log_midpoints: dict[str, float], rng: np.random.Generator
+) -> None:
+    for item in prepared["observations"]:
+        ec50 = math.exp(log_midpoints[item["experimentalUnit"]])
+        item["value"] = float(5 + 90 / (1 + (item["xValue"] / ec50) ** 1.4) + rng.normal(0, 0.2))
+
+
+def test_per_unit_ec50_null_with_between_unit_log_sd_of_point_two() -> None:
+    rng = np.random.default_rng(9134)
+    prepared = unit_curves()
+    units = sorted({item["experimentalUnit"] for item in prepared["observations"]})
+    groups: dict[str | None, list[dict[str, Any]]] = {
+        group: [row for row in prepared["observations"] if row["group"] == group]
+        for group in ("A", "B")
+    }
+    simulations = 250
+    rejected = 0
+    for _ in range(simulations):
+        # Both groups draw independent unit midpoints from the same log-normal distribution.
+        ln_ec50 = dict(zip(units, rng.normal(math.log(0.3), 0.2, size=6), strict=True))
+        set_unit_responses(prepared, ln_ec50, rng)
+        # Only the independent-unit fits contribute to the null statistic.
+        comparison, fallback = fit_comparison.compare_ec50_by_unit(groups, 0.95)
+        assert fallback is None and comparison is not None
+        rejected += comparison["p"] < 0.05
+    evidence = binomtest(rejected, simulations, 0.05, alternative="greater")
+    print(f"Per-unit null simulation: {rejected}/{simulations} rejected, p = {evidence.pvalue:.3g}")
+    assert evidence.pvalue >= 0.05
+
+
+def test_per_unit_ec50_detects_shift_and_reports_geometric_mean_ratio() -> None:
+    prepared = unit_curves()
+    midpoints = {"A0": 0.09, "A1": 0.10, "A2": 0.11, "B0": 0.36, "B1": 0.4, "B2": 0.44}
+    set_unit_responses(
+        prepared,
+        {unit: math.log(ec50) for unit, ec50 in midpoints.items()},
+        np.random.default_rng(3),
+    )
+    chart = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
+    analysis = chart["analysis"]
+    assert analysis["method"] == "ec50_per_unit_welch"
+    assert analysis["methodVersion"] == "ec50-per-unit-welch-v1"
+    assert analysis["analysisUnit"] == "experimental_unit"
+    assert analysis["groups"] == [{"group": "A", "n": 3}, {"group": "B", "n": 3}]
+    assert analysis["observationCount"] == 96
+    assert analysis["repeats"] is None
+    assert "ec50Fallback" not in analysis
+    result = analysis["result"]
+    unit_ec50s = {row["experimentalUnit"]: row["ec50"] for row in result["unitEc50s"]}
+    assert unit_ec50s == pytest.approx(midpoints, rel=0.03)
+    a, b = ([math.log10(unit_ec50s[f"{group}{i}"]) for i in range(3)] for group in ("A", "B"))
+    expected = ttest_ind(a, b, equal_var=False)
+    low, high = expected.confidence_interval()
+    assert result["p"] == pytest.approx(expected.pvalue)
+    assert result["p"] < 0.05
+    assert result["estimate"] == {
+        "name": "ec50_ratio",
+        "value": pytest.approx(0.25, rel=0.03),
+        "lower": pytest.approx(10**low),
+        "upper": pytest.approx(10**high),
+        "level": 0.95,
+    }
+    assert chart["fits"]["curves"] == run(prepared, nonlinear.LOGISTIC)["fits"]["curves"]
+    notes = statistical_annotation(analysis, "test")
+    assert "Geometric mean EC50 ratio" in notes["textEn"]
+    assert "EC50 几何均值比" in notes["textZh"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "english", "chinese"),
+    [
+        ("units-not-declared", "lack experimental unit IDs", "未声明实验单位"),
+        ("too-few-units", "at least two experimental units", "至少需要两个实验单位"),
+        ("incomplete-unit-curve", "A0 has fewer than five", "A0 的不同剂量少于五个"),
+        ("unit-fit-failed", "4PL fit failed for unit A0", "A0 的 4PL 拟合失败"),
+    ],
+)
+def test_ec50_pooled_fallback_is_stored_and_disclosed(
+    reason: str, english: str, chinese: str
+) -> None:
+    prepared = unit_curves()
+    set_unit_responses(
+        prepared,
+        {f"{group}{i}": math.log(0.15 + 0.02 * i) for group in ("A", "B") for i in range(3)},
+        np.random.default_rng(48),
+    )
+    observations = prepared["observations"]
+    if reason == "units-not-declared":
+        observations[0]["experimentalUnit"] = None
+    elif reason == "too-few-units":
+        for item in observations:
+            if item["group"] == "A":
+                item["experimentalUnit"] = "A0"
+    elif reason == "incomplete-unit-curve":
+        prepared["observations"] = [
+            item
+            for item in observations
+            if item["experimentalUnit"] != "A0" or item["xValue"] <= 0.2
+        ]
+        prepared["summary"]["observations"] = len(prepared["observations"])
+    else:
+        for item in observations:
+            if item["experimentalUnit"] == "A0":
+                item["value"] = 45
+    for locale, message in (("en", english), ("zh", chinese)):
+        chart = compute_chart(
+            prepared,
+            ScientificChartSpec.model_validate(
+                {
+                    "kind": "xy",
+                    "locale": locale,
+                    "fit": {"model": nonlinear.LOGISTIC, "compareEc50": True},
+                }
+            ),
+        )
+        analysis = chart["analysis"]
+        assert analysis["method"] == "ec50_extra_sum_of_squares"
+        fallback = {"reason": reason}
+        if reason in {"incomplete-unit-curve", "unit-fit-failed"}:
+            fallback.update(group="A", experimentalUnit="A0")
+        assert analysis["ec50Fallback"] == fallback
+        assert "unitEc50s" not in analysis["result"]
+        assert analysis["result"]["statistic"]["name"] == "F"
+        disclosures = "\n".join(build_research_plan(chart)["disclosures"])
+        assert message in disclosures
+        text_key = "textEn" if locale == "en" else "textZh"
+        assert message in statistical_annotation(analysis, "test")[text_key]
+        if reason != "units-not-declared":
+            assert analysis["repeats"] is not None
+            assert ("observations from" if locale == "en" else "个观测") in disclosures
+
+
 def test_reference_dose_response_and_nested_model_comparison() -> None:
     result = reference("R13", compare=True)
     first, second = result["fits"]["curves"]
@@ -147,6 +295,7 @@ def test_reference_dose_response_and_nested_model_comparison() -> None:
     ] == pytest.approx([0.08, 0.6], rel=0.35)
     analysis = result["analysis"]
     assert analysis["method"] == "ec50_extra_sum_of_squares"
+    assert analysis["ec50Fallback"] == {"reason": "units-not-declared"}
     assert len(analysis["inputObservationIds"]) == analysis["observationCount"] == 54
     assert (
         sorted(first["inputObservationIds"] + second["inputObservationIds"])

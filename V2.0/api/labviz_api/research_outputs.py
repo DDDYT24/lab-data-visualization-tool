@@ -22,6 +22,7 @@ from pydantic import Field
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
 from .engine.stats import SUMMARIES, summary_label
+from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
 from .engine.stats.methods import METHODS
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
@@ -112,7 +113,6 @@ FOLLOW_UPS = {
     "per_time": Text("comparisons at each time", "各时间点比较"),
 }
 ADJUSTMENTS = {"holm": "Holm", "sidak": "Šidák", "bh": "Benjamini–Hochberg", "none": None}
-FIT_TEST = Text("EC50 extra sum-of-squares F test", "EC50 额外平方和 F 检验")
 
 
 def number(value: int | float) -> str:
@@ -132,11 +132,7 @@ def group_sizes(groups: list[dict[str, Any]], locale: str) -> str:
 def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     key, params, result = analysis["method"], analysis["parameters"], analysis["result"]
     method = METHODS.get(key)
-    title = (
-        method.label
-        if method
-        else (FIT_TEST if key == "ec50_extra_sum_of_squares" else Text(key, key))
-    )
+    title = method.label if method else METHOD_LABELS.get(key, Text(key, key))
     details = []
     sided = {"one_sample", "two_groups", "paired_readings", "association"}
     if method and method.family in sided:
@@ -173,9 +169,13 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     unit = getattr(UNIT_NAMES[analysis["analysisUnit"]], locale)
     if locale == "zh":
         details.append(f"按{unit}分析")
-        return f"采用{title.zh}（{'，'.join(details)}）"
+        sentence = f"采用{title.zh}（{'，'.join(details)}）"
+        notice = pooling_notice(analysis, locale) if key in METHOD_LABELS else ""
+        return f"{sentence}。{notice.removesuffix('。')}" if notice else sentence
     options = f" ({', '.join(details)})" if details else ""
-    return f"We used {title.en}{options} to analyse {unit}"
+    sentence = f"We used {title.en}{options} to analyse {unit}"
+    notice = pooling_notice(analysis, locale) if key in METHOD_LABELS else ""
+    return f"{sentence}. {notice.removesuffix('.')}" if notice else sentence
 
 
 EFFECT_NAMES = {
@@ -227,6 +227,8 @@ def statistical_annotation(analysis: dict[str, Any], chart_id: str) -> dict[str,
         ]
         if summary := statistic_text(result):
             rows.append(summary)
+        if analysis["method"] == UNIT_METHOD:
+            rows.append(ratio_text(analysis, locale))
         for effect in effects:
             term = effect["term"]
             title = getattr(EFFECT_NAMES.get(term, Text(term, term)), locale)

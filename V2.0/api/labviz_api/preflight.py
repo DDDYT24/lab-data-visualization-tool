@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable
+from functools import lru_cache
 from itertools import combinations
 from typing import Any, Literal, cast
 
@@ -48,6 +49,13 @@ CVD = {
 
 Severity = Literal["warning", "note"]
 MESSAGES: dict[str, tuple[Severity, str, str]] = {
+    "text-outside-page": ("warning", "有文字超出页面。", "Text extends outside the page."),
+    "missing-glyphs": ("warning", "字体缺少部分字符。", "Fonts lack glyphs for some characters."),
+    "fit-table-overlap": (
+        "warning",
+        "拟合参数表的文字重叠。",
+        "Text overlaps in the fit parameter table.",
+    ),
     "font-too-small": ("warning", "最终字号低于阈值。", "Text is too small at final size."),
     "stroke-too-thin": ("warning", "最终线宽低于阈值。", "A stroke is too thin at final size."),
     "pdf-type3-font": ("warning", "PDF 含 Type 3 字体。", "The PDF contains Type 3 fonts."),
@@ -199,7 +207,7 @@ def classic_sd_counts(mark: dict[str, Any], source: dict[str, Any]) -> list[dict
 
 
 def interval_checks(
-    plan: dict[str, Any], sources: dict[int, dict[str, Any]]
+    plan: dict[str, Any], sources: dict[int, dict[str, Any]], drawn: set[str]
 ) -> list[PreflightFinding]:
     panel = plan["panels"][0]
     marks = panel["marks"]
@@ -210,10 +218,14 @@ def interval_checks(
     }
     descriptions = "\n".join(
         [
-            panel.get("legendCaption") or "",
-            *(entry["label"] for entry in panel["legend"]),
-            *plan["disclosures"],
-            *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
+            label
+            for label in (
+                panel.get("legendCaption") or "",
+                *(entry["label"] for entry in panel["legend"]),
+                *plan["disclosures"],
+                *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
+            )
+            if label in drawn
         ]
     )
     declared = [kind for kind, pattern in ERROR_TYPES.items() if pattern.search(descriptions)]
@@ -421,6 +433,76 @@ def text_overlap(
     return list(overlaps.values())
 
 
+@lru_cache(maxsize=32)
+def font_codepoints(path: str, face: int, modified: int) -> frozenset[int]:
+    from matplotlib.font_manager import get_font
+
+    return frozenset(get_font(path).get_charmap())
+
+
+def text_geometry(
+    sections: list[tuple[str | None, ET.Element]], native: tuple[float, float]
+) -> list[PreflightFinding]:
+    from pathlib import Path
+
+    from matplotlib import font_manager
+    from matplotlib.textpath import TextToPath
+
+    from .processing import RENDER_LOCK
+
+    width, height = (side * 72 for side in native)
+    outside: dict[str | None, list[str]] = defaultdict(list)
+    missing: dict[str | None, set[str]] = defaultdict(set)
+    table_overlaps = []
+    with RENDER_LOCK:
+        metrics = TextToPath()
+        fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
+        fonts.update({"sans-serif", "serif", "monospace"})
+        coverage: dict[tuple[str, ...], set[int]] = {}
+        for panel, section in sections:
+            table = section.get("id", "").startswith("fit-parameter-table-")
+            boxes = []
+            for text in section.iter(SVG + "text"):
+                if not text.text or not text.text.strip() or "font-size" not in svg_style(text):
+                    continue
+                box = text_box(text, metrics, fonts).get_extents()
+                if box.x0 < -1 or box.y0 < -1 or box.x1 > width + 1 or box.y1 > height + 1:
+                    outside[panel].append(text.text)
+                if table:
+                    boxes.append(box)
+                style = svg_style(text)
+                families = tuple(
+                    name
+                    for part in style["font-family"].split(",")
+                    if (name := part.strip().strip("'\"")).lower() in fonts
+                ) or ("sans-serif",)
+                if families not in coverage:
+                    prop = font_manager.FontProperties(family=list(families))
+                    paths = font_manager.fontManager._find_fonts_by_props(prop)
+                    coverage[families] = set().union(
+                        *(
+                            font_codepoints(
+                                path, getattr(path, "face_index", 0), Path(path).stat().st_mtime_ns
+                            )
+                            for path in paths
+                        )
+                    )
+                for char in text.text:
+                    if not char.isspace() and ord(char) not in coverage[families]:
+                        missing[panel].add(f"U+{ord(char):04X}")
+            if any(first.overlaps(second) for first, second in combinations(boxes, 2)):
+                table_overlaps.append(finding("fit-table-overlap", panel, textCount=len(boxes)))
+    outside_findings = [
+        finding("text-outside-page", panel, text=labels[:10], count=len(labels))
+        for panel, labels in outside.items()
+    ]
+    glyph_findings = [
+        finding("missing-glyphs", panel, codePoints=sorted(points)[:20], count=len(points))
+        for panel, points in missing.items()
+    ]
+    return [*outside_findings, *glyph_findings, *table_overlaps]
+
+
 def raster_checks(
     png: bytes,
     native: tuple[float, float],
@@ -471,14 +553,22 @@ def inspect_figure(
     ):
         findings.append(finding("pdf-type3-font", None, fontCount=type3))
     findings.extend(raster_checks(png, native, scale, tiff_dpi))
+    drawn: dict[str | None, set[str]] = defaultdict(set)
+    for label, section in sections:
+        drawn[label].update(text.text or "" for text in section.iter(SVG + "text"))
     for label, plan in plans.items():
-        findings.extend(plan_checks(plan, sources.get(label, {})))
+        # A standalone chart places its disclosure block at figure level.
+        actual = drawn[label]
+        if len(labels) == 1 and any(line.startswith("Observations=") for line in drawn[None]):
+            actual = actual | drawn[None]
+        findings.extend(plan_checks(plan, sources.get(label, {}), actual))
     categories = {
         label
         for label, plan in plans.items()
         if plan["panels"][0]["axes"]["x"]["scale"] == "category"
     }
     findings.extend(text_overlap(sections, categories, provenance, scale))
+    findings.extend(text_geometry(sections, native))
     warnings = sum(item.severity == "warning" for item in findings)
     return PreflightReport(
         findings=findings,
@@ -519,10 +609,12 @@ def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return small
 
 
-def plan_checks(plan: dict[str, Any], sources: dict[int, dict[str, Any]]) -> list[PreflightFinding]:
+def plan_checks(
+    plan: dict[str, Any], sources: dict[int, dict[str, Any]], drawn: set[str]
+) -> list[PreflightFinding]:
     panel = plan["panels"][0]
     label, marks = panel["id"], panel["marks"]
-    results = interval_checks(plan, sources)
+    results = interval_checks(plan, sources, drawn)
     if close := close_colors(panel):
         results.append(
             finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])

@@ -15,6 +15,7 @@ from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
 from .engine.stats import SummaryChoice
 from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
+from .engine.stats.fit_comparison import UNIT_METHOD
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.units import counted_repeats, summarize, summary_values
@@ -178,6 +179,8 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         }
     labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
     styles = {item.group: item.model_dump() for item in spec.category_styles}
+    if styles:
+        result["categoryStyleOverrides"] = list(styles.values())
     result["spec"]["categoryStyles"] = [
         styles.get(label, category_style(label)) for label in labels
     ]
@@ -199,12 +202,19 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             result["xyRegression"] = {"x": line_x, "y": line_y}
     elif comparison := result.pop("fitComparison", None):
         assert spec.fit is not None
-        group_counts = [
-            {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
-        ]
+        per_unit = comparison["method"] == UNIT_METHOD
+        group_counts: list[dict[str, Any]]
+        if per_unit:
+            counts: dict[str | None, int] = defaultdict(int)
+            for unit in comparison["result"]["unitEc50s"]:
+                counts[unit["group"]] += 1
+            group_counts = [{"group": label, "n": n} for label, n in counts.items()]
+        else:
+            group_counts = [
+                {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
+            ]
         result["analysis"] = {
-            "method": "ec50_extra_sum_of_squares",
-            "methodVersion": "ec50-extra-sum-of-squares-v2",
+            **comparison,
             "parameters": {
                 **spec.fit.model_dump(),
                 "alternative": "two-sided",
@@ -215,11 +225,11 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 "groups": [row["group"] for row in group_counts],
             },
             "seed": 0,
-            "analysisUnit": "observation",
             "design": {"between": ["group"], "within": None},
             **analysis_inputs(result, observations, group_counts),
-            "repeats": counted_repeats(observations, sum(row["n"] for row in group_counts)),
-            "result": comparison,
+            "repeats": None
+            if per_unit
+            else counted_repeats(observations, sum(row["n"] for row in group_counts)),
             "assumptions": None,
         }
     if areas is not None:

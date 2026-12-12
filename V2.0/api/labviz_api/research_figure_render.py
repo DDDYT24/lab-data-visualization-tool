@@ -40,13 +40,25 @@ from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_notes import apply_notes, comparison, resolve_brackets
-from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font, series_rows
+from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, series_rows
 from .processing import render_chart as legacy_render
 from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
 from .render_plan_draw import draw_notes, layer_lift
-from .research_chart_render import COLORS, VECTOR_TEXT, draw_plan, rasterize_points
+from .research_chart_render import (
+    COLORS,
+    VECTOR_TEXT,
+    cached_pdf_fonts,
+    clear_bracket_title,
+    draw_plan,
+    embed_cached_svg_font,
+    fit_text_margins,
+    layout_fit_panel,
+    rasterize_points,
+    wrap_categories,
+)
+from .research_styles import figure_category_styles
 from .research_tiff import check_raster_size, encode_tiff
 
 
@@ -237,7 +249,7 @@ def adjusted(
         raise PreparationError(
             "figure-panel-unplanned", "This panel cannot take axis controls or annotations."
         )
-    plan = apply_axis_controls(plan, [panel.axes.model_dump(by_alias=True)])
+    plan = apply_axis_controls(plan, [panel.axes.model_dump(by_alias=True)], saved=True)
     notes = (
         resolve_brackets(plan, panel, charts or {})
         if any(isinstance(note, BoundBracket) for note in panel.annotations)
@@ -291,6 +303,17 @@ def render_board(
         use_grayscale = canvas.grayscale or spec.palette.categorical == "grayscale"
         palette = PALETTES["grayscale" if use_grayscale else spec.palette.categorical]
         use_okabe_ito = not use_grayscale and spec.palette.categorical == "okabe_ito"
+        resolved_styles = (
+            figure_category_styles(
+                layered, palette, use_palette=use_okabe_ito, grayscale=use_grayscale
+            )
+            if isinstance(board, FigureSpec)
+            else None
+        )
+        monochrome_lines = {
+            label: ("dashed", "dashdot", "dotted", "solid")[i % 4]
+            for i, label in enumerate(resolved_styles or {})
+        }
         if use_okabe_ito:
             labels = list(
                 dict.fromkeys(
@@ -355,7 +378,7 @@ def render_board(
                 for layer in layered[i]:
                     science = layer["scientific"]
                     group_colors = factor_colors if "factorLevels" in science else colors
-                    if use_okabe_ito:
+                    if use_okabe_ito and resolved_styles is None:
                         # Recolour frozen chart styles for this figure while retaining markers.
                         chart = science["spec"]
                         science = {
@@ -373,11 +396,19 @@ def render_board(
                         build_research_plan(
                             science,
                             group_colors=group_colors,
+                            resolved_styles=resolved_styles,
                             use_grayscale=use_grayscale,
                             point_rendering=spec.point_rendering,
                             category_counts=spec.category_counts,
+                            legacy_category_labels=isinstance(board, FigureBoardSpec),
                         )
                     )
+                    if use_grayscale and resolved_styles is not None:
+                        line_groups = [group["label"] for group in science["groups"]]
+                        for mark in layer_plans[-1]["panels"][0]["marks"]:
+                            name, _, index = mark["id"].partition(":")
+                            if mark["kind"] == "polyline" and name in {"xy-fit", "xy-mean"}:
+                                mark["lineStyle"] = monochrome_lines[line_groups[int(index)]]
                 planned = merge_layers(layer_plans)
                 drawn = adjusted(planned, placed, charts)
                 assert drawn is not None
@@ -385,7 +416,12 @@ def render_board(
                 if charts is not None and spec.axis_mode in {"shared_y", "shared_xy"}:
                     shared_brackets[i] = (charts, planned["panels"][0].get("notes", []))
                     drawn = {**drawn, "panels": [{**drawn["panels"][0], "notes": []}]}
-                draw_plan(drawn, target_figure=figure, target_axis=ax)
+                draw_plan(
+                    drawn,
+                    target_figure=figure,
+                    target_axis=ax,
+                    styled_legend=resolved_styles is not None,
+                )
             else:
                 chart = ChartSpec.model_validate(panel["legacySpec"])
                 chart.export_settings.font_size = spec.font_size
@@ -594,7 +630,12 @@ def render_board(
         *chosen, generic = FONT_FAMILIES[spec.font_family]
         for text in texts:
             prepare_label(text)
-            if info and spec.font_family == DEFAULT_FONT and text not in journal_labels:
+            if (
+                info
+                and spec.font_family == DEFAULT_FONT
+                and text not in journal_labels
+                and isinstance(board, FigureBoardSpec)
+            ):
                 # The bundled CJK file draws every text, as before the choice existed; the family
                 # name lets SVG text find the glyphs embed_svg_font adds.
                 text.set_fontproperties(
@@ -606,11 +647,37 @@ def render_board(
                 # A chosen font draws what it can; Chinese glyphs fall back to the CJK font.
                 text.set_fontfamily([*chosen, *([info[0]] if info else []), generic])
         # Transform coordinates after axis sharing/layout, using the same Figure as the exports.
-        FigureCanvasAgg(figure)
-        # Resolve transforms/text geometry without painting the full dense data twice.
-        figure.draw_without_rendering()
+        agg: Any = FigureCanvasAgg(figure)
+        # Tight bounds resolve the axes' layout without visiting every data artist.
+        # Keep the established layout pass for mixed and v1 boards.
+        if not isinstance(board, FigureSpec) or any("scientific" not in s for s in sources):
+            figure.draw_without_rendering()
         if not spec.provenance_on_figure:
             reclaim_footer_space(figure, axes, rows)
+        if isinstance(board, FigureSpec) and all("scientific" in source for source in sources):
+            renderer = agg.get_renderer()
+            for ax, plan in zip(axes, plans, strict=True):
+                if plan is None:
+                    continue
+                panel = plan["panels"][0]
+                if panel["axes"]["x"]["scale"] == "category":
+                    wrap_categories(ax, renderer)
+                    for text in ax.get_xticklabels():
+                        prepare_label(text)
+                clear_bracket_title(ax, panel.get("notes", []), renderer)
+            fit_text_margins(figure, axes)
+            for extra in figure.axes:
+                if (extra.get_gid() or "").startswith("fit-parameter-table-"):
+                    cell = extra.get_subplotspec()
+                    assert cell is not None
+                    slot = cell.get_topmost_subplotspec()
+                    parent = next(
+                        ax
+                        for ax in axes
+                        if (grid_cell := ax.get_subplotspec()) is not None
+                        and grid_cell.get_topmost_subplotspec() == slot
+                    )
+                    layout_fit_panel(parent, extra, renderer)
         if tiff_dpi is not None:
             with rc_context(VECTOR_TEXT):
                 payload = encode_tiff(
@@ -709,13 +776,16 @@ def render_board(
                     if cancellation is not None:
                         cancellation.check()
                 stream: Any = io.StringIO() if kind == "svg" else io.BytesIO()
-                figure.savefig(
-                    stream,
-                    format=kind,
-                    backend="module://labviz_api.research_svg_backend" if kind == "svg" else None,
-                    facecolor=canvas.background,
-                    transparent=canvas.transparent,
-                )
+                with cached_pdf_fonts(kind == "pdf" and isinstance(board, FigureSpec)):
+                    figure.savefig(
+                        stream,
+                        format=kind,
+                        backend="module://labviz_api.research_svg_backend"
+                        if kind == "svg"
+                        else None,
+                        facecolor=canvas.background,
+                        transparent=canvas.transparent,
+                    )
                 artifacts[kind] = (
                     stream.getvalue().encode("utf-8") if kind == "svg" else stream.getvalue()
                 )
@@ -724,6 +794,6 @@ def render_board(
         if cancellation is not None:
             cancellation.check()
         if info is not None:
-            artifacts["svg"] = embed_svg_font(artifacts["svg"], figure, info[1], info[0])
+            artifacts["svg"] = embed_cached_svg_font(artifacts["svg"], figure, info[1], info[0])
         figure.clear()
         return artifacts, scene
