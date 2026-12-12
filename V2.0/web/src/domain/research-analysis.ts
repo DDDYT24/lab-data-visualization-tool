@@ -35,6 +35,14 @@ const checked = z.object({ statistic: z.number(), p: z.number() });
 export const analysisSchema = z.object({
   method: z.string(),
   methodVersion: z.string(),
+  ec50Fallback: z.discriminatedUnion("reason", [
+    z.object({ reason: z.enum(["units-not-declared", "too-few-units"]) }),
+    z.object({
+      reason: z.enum(["incomplete-unit-curve", "unit-fit-failed"]),
+      group: z.string().nullable(),
+      experimentalUnit: z.string(),
+    }),
+  ]).optional(),
   inputTransform: z.literal("signed-trapezoidal-auc").optional(),
   aucMissingInternalTimes: z.array(z.object({
     group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
@@ -56,6 +64,9 @@ export const analysisSchema = z.object({
   observationCount: z.number(),
   repeats: z.object({ observations: z.number(), units: z.number() }).nullable(),
   result: z.object({
+    unitEc50s: z.array(z.object({
+      group: z.string().nullable(), experimentalUnit: z.string(), ec50: z.number().positive(),
+    })).optional(),
     statistic: statistic.nullable(),
     df: z.union([z.number(), z.array(z.number()), z.null()]),
     p: z.number().nullable(),

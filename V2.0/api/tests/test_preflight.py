@@ -64,6 +64,9 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
     if narrow:
         native = (89 / 25.4, 3.0)
     chart = Figure(figsize=native)
+    if narrow:
+        # Leave both count lines on the page to isolate horizontal collisions.
+        chart.subplots_adjust(bottom=0.22)
     ax = chart.subplots()
     ax.plot([0, 1], [1, 2], linewidth=0.1 if code == "stroke-too-thin" else 1)
     ax.set_title("Reference", fontsize=4 if code == "font-too-small" else 10)
@@ -95,7 +98,8 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
         marks = [errorbar()]
     elif code == "sd-small-n":
         marks = [summary("mean_sd"), errorbar()]
-        disclosures = ["均值 ± 标准差"]
+        disclosures = ["Mean ± SD"]
+        ax.text(0.5, 0.05, disclosures[0], transform=ax.transAxes)
     elif code == "bar-small-n-no-points":
         marks = [
             summary("mean"),
@@ -236,7 +240,7 @@ def test_resolution_when_enlarged_includes_on_demand_tiff(seed: dict[str, Any]) 
 
 
 @pytest.mark.parametrize("kind", ["xy", "grouped_strip"])
-def test_saved_seed_findings_match_in_chart_and_board(saved: Any, kind: str) -> None:
+def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -> None:
     client, base, _ = saved
     project_id = base.split("/")[4]
     rows = b"s,repeat,v,unit,x\na,1,2,mV,1\nb,1,4,mV,1\n"
@@ -265,13 +269,13 @@ def test_saved_seed_findings_match_in_chart_and_board(saved: Any, kind: str) -> 
     response = client.get(f"{base}/{board.json()['id']}/preflight")
     assert response.status_code == 200, response.text
     findings = response.json()["findings"]
-    assert [item["code"] for item in findings] == ["sd-small-n"]
+    assert [item["code"] for item in findings] == ["errorbar-type-undisclosed", "sd-small-n"]
     x = 1 if kind == "xy" else 0
-    assert [(group["x"], group["n"]) for group in findings[0]["measured"]["groups"]] == [(x, 2)]
+    assert [(group["x"], group["n"]) for group in findings[1]["measured"]["groups"]] == [(x, 2)]
     chart_url = f"{base.replace('figure-boards', 'charts')}/{chart.json()['id']}"
     single = client.get(chart_url + "/preflight")
     assert single.status_code == 200, single.text
-    assert single.json()["findings"] == findings
+    assert single.json()["findings"] == findings[1:]
 
 
 def test_saved_single_chart_is_clean_and_read_only(

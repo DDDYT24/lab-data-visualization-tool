@@ -63,18 +63,23 @@ class TableRequest(ResearchModel):
 
 def grid(request: TableRequest) -> list[list[str]]:
     """The table as rows of cells, rectangular, without trailing blank rows or columns."""
-    rows = [[LINE_BREAK.sub(" ", cell) for cell in row] for row in request.cells]
-    # A pasted spreadsheet range can end in blank cells, and typed grids keep spare ones.
-    while rows and not any(cell.strip() for cell in rows[-1]):
-        rows.pop()
-    width = max((len(row) for row in rows), default=0)
-    rows = [row + [""] * (width - len(row)) for row in rows]
-    while width and not any(row[width - 1].strip() for row in rows):
-        width -= 1
-        rows = [row[:width] for row in rows]
-    if width > LIMITS["columnsPerFile"]:
-        fail("column-limit", "A file has more than 128 columns.")
-    return rows
+    width = 0
+    height = 0
+    limit = LIMITS["columnsPerFile"]
+    for index, row in enumerate(request.cells, 1):
+        # Spare spreadsheet cells do not count toward the limit. Locate the last
+        # populated cell before copying, sanitizing or padding any rows.
+        for column in range(len(row), 0, -1):
+            if row[column - 1].strip():
+                if column > limit:
+                    fail("column-limit", f"A table can have at most {limit} columns.")
+                width = max(width, column)
+                height = index
+                break
+    return [
+        [LINE_BREAK.sub(" ", cell) for cell in row[:width]] + [""] * max(0, width - len(row))
+        for row in request.cells[:height]
+    ]
 
 
 def canonical(

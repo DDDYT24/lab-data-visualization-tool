@@ -40,6 +40,7 @@ const estimates: Record<string, Record<Language, string>> = {
   "location shift": { en: "Location shift", zh: "位置偏移" },
   pseudomedian: { en: "Pseudomedian", zh: "伪中位数" },
   ec50_difference: { en: "EC50 difference", zh: "EC50 差值" },
+  ec50_ratio: { en: "Geometric mean EC50 ratio", zh: "EC50 几何均值比" },
   r: { en: "Pearson r", zh: "Pearson r" },
   rho: { en: "Spearman rho", zh: "Spearman rho" },
 };
@@ -150,10 +151,36 @@ function normalised(spec: Spec, byBatch: boolean, language: Language) {
 
 /** One sentence for a paper's methods: the test, its units and n, and what followed it. */
 export function analysisMethodLabel(analysis: Analysis, language: Language) {
+  if (analysis.method === "ec50_per_unit_welch") {
+    return language === "zh" ? "按实验单位的 log10 EC50 进行 Welch t 检验" : "Welch t-test on per-unit log10 EC50";
+  }
   if (analysis.method === "ec50_extra_sum_of_squares") {
     return language === "zh" ? "EC50 额外平方和 F 检验" : "EC50 extra sum-of-squares F test";
   }
   return methods[analysis.method]?.label[language] ?? analysis.method;
+}
+
+function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {
+  const zh = language === "zh";
+  let reason: string;
+  switch (fallback.reason) {
+    case "units-not-declared":
+      reason = zh ? "部分或全部观测未声明实验单位" : "some or all observations lack experimental unit IDs";
+      break;
+    case "too-few-units":
+      reason = zh ? "每组至少需要两个实验单位" : "each group needs at least two experimental units";
+      break;
+    case "incomplete-unit-curve":
+      reason = zh ? `实验单位 ${fallback.experimentalUnit} 的不同剂量少于五个`
+        : `unit ${fallback.experimentalUnit} has fewer than five distinct doses`;
+      break;
+    case "unit-fit-failed":
+      reason = zh ? `实验单位 ${fallback.experimentalUnit} 的 4PL 拟合失败`
+        : `the 4PL fit failed for unit ${fallback.experimentalUnit}`;
+      break;
+  }
+  if ("group" in fallback && fallback.group !== null) reason += ` (${fallback.group})`;
+  return zh ? `使用合并曲线检验，原因是${reason}。` : ` The test used pooled curves because ${reason}.`;
 }
 
 export function methodsSentence(
@@ -168,9 +195,19 @@ export function methodsSentence(
   const unit = unitPhrase(analysis, language);
   const side = sides(analysis, language);
   let core: string;
-  if (analysis.method === "ec50_extra_sum_of_squares") {
+  if (analysis.method === "ec50_per_unit_welch") {
+    const count = counts(n, language);
+    core = zh ? `对${groupNames.join("和")}的每个实验单位分别拟合 4PL 曲线，用双侧 Welch t 检验比较 log10 EC50（实验单位数 n = ${count}）。将估计差值和置信区间反变换为 EC50 几何均值比及其区间。`
+      : `A 4PL curve was fitted to each experimental unit in ${groupNames.join(" and ")} (n = ${count} units). A two-sided Welch t-test compared log10 EC50, and the difference and its confidence interval were back-transformed to a geometric mean EC50 ratio and interval.`;
+  } else if (analysis.method === "ec50_extra_sum_of_squares") {
     core = zh ? `用${label}比较${groupNames.join("和")}的共享与独立 EC50 模型。`
       : `An ${label} compared the shared and separate EC50 models for ${groupNames.join(" and ")}.`;
+    if (analysis.ec50Fallback) core += poolingNotice(analysis.ec50Fallback, language);
+    if (analysis.repeats) {
+      const { observations, units } = analysis.repeats;
+      core += zh ? `检验计入来自 ${units} 个实验单位的 ${observations} 个观测。`
+        : ` The test counted ${observations} observations from ${units} experimental units.`;
+    }
   } else if (family === "one_sample") {
     const mu = formatNumber(analysis.parameters.mu);
     const count = nText(analysis, String(n[0]), language);

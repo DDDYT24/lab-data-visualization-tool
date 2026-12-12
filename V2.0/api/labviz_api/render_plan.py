@@ -19,6 +19,7 @@ from pydantic import Field, model_validator
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
 from .engine.stats import SummaryKey, summary_label
+from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
@@ -559,9 +560,11 @@ def build_research_plan(
     result: dict[str, Any],
     *,
     group_colors: dict[Any, str] | None = None,
+    resolved_styles: dict[str | None, dict[str, Any]] | None = None,
     use_grayscale: bool = False,
     point_rendering: str | None = None,
     category_counts: bool = True,
+    legacy_category_labels: bool = False,
 ) -> dict[str, Any]:
     """Plan one computed scientific chart; arguments mirror research_chart_render.render_chart.
 
@@ -577,13 +580,15 @@ def build_research_plan(
         else {group["label"]: COLORS[index % len(COLORS)] for index, group in enumerate(groups)}
     )
     styles = {item["group"]: item for item in spec.get("categoryStyles", [])}
+    if resolved_styles is not None:
+        styles.update({label: resolved_styles[label] for label in styles.keys() & resolved_styles})
     colors.update({key: item["color"] for key, item in styles.items()})
-    if factor_levels is not None and group_colors is not None:
+    if factor_levels is not None and group_colors is not None and resolved_styles is None:
         colors.update(
             {label: group_colors[label] for label in factor_levels if label in group_colors}
         )
     colors = {key: (grayscale(c) if use_grayscale else c).lower() for key, c in colors.items()}
-    if use_grayscale and factor_levels is not None:
+    if use_grayscale and factor_levels is not None and resolved_styles is None:
         shades = (*GRAYSCALE_PALETTE, "#404040", "#d0d0d0")
         for i, label in enumerate(factor_levels):
             colors[label] = shades[i % len(shades)].lower()
@@ -592,6 +597,10 @@ def build_research_plan(
     context = PlanContext(result, colors, use_grayscale, category_counts)
     # Draw order is list order: areas and lines, then points, then summaries on top.
     drawn = layer.plan(context)
+    if legacy_category_labels and layer.x_axis in {"group", "groupFactorB"}:
+        for tick in drawn.x_axis["ticks"]:
+            name, newline, count = tick["label"].partition("\n")
+            tick["label"] = name[:36] + newline + count
     if drawn.x_axis["scale"] == "linear":
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
@@ -670,6 +679,16 @@ def build_research_plan(
             )
             assumptions = "Wald intervals assume independent residuals with common variance."
         disclosures.append(inputs + assumptions)
+        analysis = result.get("analysis")
+        locale = spec["locale"]
+        if analysis and analysis["method"] in METHOD_LABELS:
+            label = getattr(METHOD_LABELS[analysis["method"]], locale)
+            if analysis["method"] == UNIT_METHOD:
+                n = ", ".join(str(group["n"]) for group in analysis["groups"])
+                unit = "实验单位" if zh else "experimental units"
+                disclosures.append(f"{label} (n = {n} {unit}). {ratio_text(analysis, locale)}")
+            elif notice := pooling_notice(analysis, locale):
+                disclosures.append(f"{label}. {notice}")
     if drawn.x_axis["scale"] == "log10":
         disclosures.append(
             "对数剂量轴要求所有纳入剂量大于零。"

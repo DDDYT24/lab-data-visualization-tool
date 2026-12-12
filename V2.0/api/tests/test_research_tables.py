@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -80,6 +81,24 @@ def test_blank_or_repeated_headers_continue_the_block_to_their_left() -> None:
     )
     assert typed["cells"] == [["Control", "Treated"], ["1.2", "2.3"]]
     assert typed["table"]["text"] == "Control\tTreated\n1.2\t2.3\n"
+
+
+def test_wide_pastes_refuse_before_normalizing_and_ignore_blank_padding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from labviz_api import research_tables
+
+    normalize = Mock(wraps=research_tables.LINE_BREAK)
+    monkeypatch.setattr(research_tables, "LINE_BREAK", normalize)
+    dense = read_pasted(TableRequest(table_type="column", cells=[["A"], ["1"] * 500]))
+    assert dense["refusal"]["code"] == "column-limit"
+    normalize.sub.assert_not_called()
+    assert "128 columns" in dense["refusal"]["message"]
+
+    padded = read_pasted(TableRequest(table_type="column", cells=[["A"], ["1"] + [" \r\n"] * 499]))
+    assert padded["refusal"] is None
+    assert padded["cells"] == [["A"], ["1"]]
+    assert normalize.sub.call_count == 2
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,7 @@ def grouped(context: PlanContext) -> LayerPlan:
     )
     for group in groups:
         count = "?" if group["independentUnits"] is None else str(group["independentUnits"])
-        label = context.name(group["label"])[:36]
+        label = context.name(group["label"])
         if context.category_counts:
             label += f"\nobs={group['observations']}, units={count}"
         built.x_axis["ticks"].append({"value": float(group["position"]), "label": label})

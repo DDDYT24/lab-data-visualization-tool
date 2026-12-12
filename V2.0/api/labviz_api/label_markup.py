@@ -18,6 +18,11 @@ _TOKEN = re.compile(
     r"|\*([^*$^_\\{}<>\r\n]+)\*|([_^])\{([^*$^_\\{}<>\r\n]+)\}"
     r"|([^\\*$^_{}<>\r\n]+)|([_^](?!\{))"
 )
+_UNSAFE_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]")
+
+
+def clean_label(value: str) -> str:
+    return _UNSAFE_TEXT.sub("", value).replace("\t", " ")
 
 
 def parse_label(line: str) -> list[tuple[str, str]]:
@@ -119,9 +124,10 @@ class _LabelRenderer:
 
 def prepare_label(text: Any) -> None:
     """Adapt only marked Text artists; retain native anchor, rotation and clipping."""
+    source = clean_label(text.get_text())
+    text.set_text(source)
     text.set_parse_math(False)
     text.set_usetex(False)
-    source = text.get_text()
     if text.get_wrap() and "$" in source:
         # Matplotlib's wrap measurement separately guesses math mode from dollar signs.
         def literal_width(line: str) -> int:

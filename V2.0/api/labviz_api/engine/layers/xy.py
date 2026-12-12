@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from ...refusals import PreparationError
 from ..fit.nonlinear import LOGISTIC, Fit, fit_model
-from ..stats.fit_comparison import compare_ec50
+from ..stats.fit_comparison import POOLED_METHOD, UNIT_METHOD, compare_ec50, compare_ec50_by_unit
 from ..stats.methods import METHODS
 from ..stats.units import fit_values, summarize
 from ..text import Text
@@ -93,7 +93,23 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         "curves": frozen,
     }
     if request.compare_ec50:
-        result["fitComparison"] = compare_ec50(curves, request.confidence)
+        ordered = {curve["group"]: groups[curve["group"]] for curve in frozen}
+        per_unit, fallback = compare_ec50_by_unit(ordered, request.confidence)
+        if per_unit is not None:
+            result["fitComparison"] = {
+                "method": UNIT_METHOD,
+                "methodVersion": "ec50-per-unit-welch-v1",
+                "analysisUnit": "experimental_unit",
+                "result": per_unit,
+            }
+        else:
+            result["fitComparison"] = {
+                "method": POOLED_METHOD,
+                "methodVersion": "ec50-extra-sum-of-squares-v2",
+                "analysisUnit": "observation",
+                "result": compare_ec50(curves, request.confidence),
+                "ec50Fallback": fallback,
+            }
 
 
 def fit_table(fits: Result, context: PlanContext) -> Result:
