@@ -75,6 +75,7 @@ export type TableOptions = { tableType: TableType; replicates: TableReplicates; 
 export const PASTED_TABLE = "pasted-table.tsv";
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
+  notice: z.literal("numericHeader").optional(),
   table: z.union([
     z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema }),
     z.object({ groups: z.array(z.string()), outcomes: z.array(z.string()), counts: z.array(z.array(z.number().int())) }),

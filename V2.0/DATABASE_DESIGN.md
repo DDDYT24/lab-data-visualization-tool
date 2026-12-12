@@ -298,7 +298,9 @@ The desktop keeps one SQLite database per profile. Its schema is a separate Alem
 `api/labviz_api/local_migrations` (revisions `0100`–`0111`), run by
 `local_schema.prepare_local_database` at startup. Binaries live in the content-addressed
 `objects/` store; every table column that names one is listed in `artifacts.REFERENCES`, and
-the sweep deletes any object none of them names.
+the sweep deletes any object none of them names. Project deletion commits before the sweep.
+If an open file prevents cleanup, the API reports the project as deleted and logs the error.
+The next maintenance sweep retries cleanup.
 
 A profile records the data epoch of the newest release that opened it. A release refuses a
 profile with a higher epoch before touching it, and the way back is the backup taken before an

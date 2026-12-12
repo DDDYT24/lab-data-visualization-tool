@@ -1017,6 +1017,7 @@
     "clear": "清空表格",
     "rowNumber": "行",
     "pasted": "已粘贴 {count} 个单元格",
+    "numericHeader": "首行数字已用作列名。如果这些数字是数据，请在上方加一行列名后重新粘贴。",
     "cleared": "已清空表格",
     "undo": "撤销",
     "exclusionsDropped": "表格已修改，原有的 {count} 条排除不再对应表格中的单元格，已被移除；请按需重新排除。",

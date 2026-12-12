@@ -310,24 +310,45 @@ def group_mapping(plan: PreparationPlan, mapping: dict[str, str]) -> dict[str, s
 
 def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
     value = plan.model_dump()
-    groups = group_mapping(plan, mapping)
+    labels_by_field: dict[str, dict[str, str]] = {}
     for role, field in value["mapping"].items():
         # Units are values, not columns.
         if role not in {"defaultUnit", "xUnit"} and field:
             value["mapping"][role] = mapping.get(field, field)
     for step in value["steps"]:
+        # Reshapes turn column names into cell values. Track these labels while
+        # their generated field is present, using the original recipe's field names.
+        if step["kind"] == "wide_to_long":
+            for field in step["fields"]:
+                labels_by_field.pop(field, None)
+            labels_by_field[step["nameField"]] = {
+                field: mapping[field] for field in step["fields"] if field in mapping
+            }
+        elif step["kind"] == "long_to_wide":
+            labels_by_field = {
+                field: labels
+                for field, labels in labels_by_field.items()
+                if field in step["indexFields"]
+            }
+        elif step["kind"] == "table_to_long":
+            groups = {}
+            for block in step["blocks"]:
+                for field in block["columns"]:
+                    labels_by_field.pop(field, None)
+                label = block["label"]
+                groups[label] = mapping.get(block["columns"][0], label)
+                block["label"] = groups[label]
+                block["columns"] = [mapping.get(field, field) for field in block["columns"]]
+            labels_by_field["group"] = groups
+        elif step["kind"] == "filter" and step["field"] in labels_by_field:
+            labels = labels_by_field[step["field"]]
+            step["values"] = [labels.get(value, value) for value in step["values"]]
         for key in ("field", "valueField", "unitField", "limitField", "nameField", "rowField"):
             if step.get(key):
                 step[key] = mapping.get(step[key], step[key])
         for key in ("fields", "indexFields"):
             if key in step:
                 step[key] = [mapping.get(field, field) for field in step[key]]
-        for block in step.get("blocks", []):
-            block["label"] = groups[block["label"]]
-            block["columns"] = [mapping.get(field, field) for field in block["columns"]]
-        # A filter on the groups a table writes keeps the same groups under their new names.
-        if groups and step["kind"] == "filter" and step["field"] == "group":
-            step["values"] = [groups.get(group, group) for group in step["values"]]
     return PreparationPlan.model_validate(value)
 
 

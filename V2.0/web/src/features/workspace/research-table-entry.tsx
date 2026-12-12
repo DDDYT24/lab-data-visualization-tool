@@ -69,7 +69,7 @@ export function pasteInto(cells: string[][], block: string[][], row: number, col
     Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
 }
 
-type Status = { kind: "pasted" | "cleared"; before: string[][]; after: string[][]; count: number } | { kind: "row-limit"; after: string[][] };
+type Status = { kind: "pasted" | "cleared"; before: string[][]; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
@@ -118,7 +118,10 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     if (next.length > MAX_ROWS + 1) { setStatus({ kind: "row-limit", after: cells }); return; }
     const count = block.flat().length;
     // One value is written like a typed one.
-    if (count > 1 || untouched) setStatus({ kind: "pasted", before: cells, after: next, count });
+    const numericHeader = (untouched || row === 0) && next[0].every(
+      cell => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()),
+    );
+    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", before: cells, after: next, count, numericHeader });
     set({ cells: next });
   }
 
@@ -198,6 +201,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           action={<Button color="inherit" size="small" disabled={disabled}
             onClick={() => { setStatus(null); set({ cells: shown.before }); }}>{t("undo")}</Button>}>
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
+          {shown.numericHeader && ` ${t("numericHeader")}`}
         </Alert>)}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) })}>{t("addRow")}</Button>
