@@ -119,6 +119,18 @@ it("replaces an untouched template with a paste, and clearing can be undone", as
   expect(value.cells).toBe(typed);
 });
 
+it.each([["en", "column names"], ["zh", "列名"]] as const)(
+  "explains numeric column names on paste in %s", async (locale, label) => {
+    await render(draft([["A", "B"]]), locale);
+    await paste("-1\t2e1\n4\t8\n");
+    await render(value, locale);
+    expect(value.cells).toEqual([["-1", "2e1"], ["4", "8"]]);
+    expect(status()?.textContent).toContain(label);
+    expect(researchTableSchema.parse({ cells: value.cells, table: null, refusal: null, notice: "numericHeader" }))
+      .toHaveProperty("notice", "numericHeader");
+  },
+);
+
 it("lets an untouched grid follow the table type and keeps typed values", async () => {
   await render(draft([["Group A", "Group B"], ["", ""]]));
   await act(async () => button("XY").click());

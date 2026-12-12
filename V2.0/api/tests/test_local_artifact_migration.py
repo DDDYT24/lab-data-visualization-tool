@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 from pathlib import Path
+
+import pytest
 
 from labviz_api.artifacts import (
     REFERENCES,
     REGISTRY_TABLE,
+    artifact_key,
     local_artifact_store,
     remember,
     sweep,
@@ -191,6 +195,41 @@ def test_sweep_leaves_an_unmigrated_profile_alone(tmp_path: Path) -> None:
     legacy_profile(database)
 
     assert sweep(database, local_artifact_store(database)) == 0
+
+
+def test_delete_succeeds_while_export_is_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    database = tmp_path / "labviz.db"
+    prepare_local_database(database, project_ttl_seconds=TTL)
+    repository = ProjectRepository(database, TTL)
+    repository.create_project(
+        project_id="p", job_id="job", title="Test", source={}, guest_token_digest="guest"
+    )
+    repository.save_export(
+        export_id="export",
+        project_id="p",
+        format_name="png",
+        payload=PNG,
+        expires_at="2999-01-01T00:00:00Z",
+        message="ready",
+    )
+    digest = sha(PNG)
+    store = repository.artifacts
+    with store.storage.open(artifact_key(digest)) as handle, monkeypatch.context() as patch:
+        if os.name != "nt":
+            # POSIX allows unlink on open files. Reproduce Windows sharing semantics there.
+            def deny_delete(key: str) -> bool:
+                assert key == digest and not handle.closed
+                raise PermissionError("File is open")
+
+            patch.setattr(store, "delete", deny_delete)
+        assert repository.delete_project("p")
+        assert repository.get_project("p") is None
+        assert store.exists(digest)
+    assert any(record.exc_info for record in caplog.records)
+    repository.cleanup_expired()
+    assert not store.exists(digest)
 
 
 def test_workspace_reads_only_sweep_when_expiry_removes_references(tmp_path: Path) -> None:

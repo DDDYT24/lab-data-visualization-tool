@@ -1017,6 +1017,7 @@
     "clear": "Clear table",
     "rowNumber": "Row",
     "pasted": "{count, plural, one {# cell pasted} other {# cells pasted}}",
+    "numericHeader": "The numbers in the first row serve as column names. If they are data, paste again with a header row above them.",
     "cleared": "Table cleared",
     "undo": "Undo",
     "exclusionsDropped": "{count, plural, one {# exclusion was} other {# exclusions were}} removed: the table changed, so they no longer name its cells. Exclude again where needed.",
