@@ -90,7 +90,7 @@ $v = "$root\versions\$($id.Substring(0, 24))"
 
 This makes V2.4.0 the active program again and restores the snapshot. When it worked, it prints one line that contains `"activated": true` and `"explicitRollback": true`. Any other result, an error or exit code 20, means V2.4.0 did not become active; keep the output when you report it. Work saved in V2.5 is not lost: it is kept beside the restored data in a folder whose name starts with `data.retained-`, together with a backup of it.
 
-Projects, plans and figures saved by V2.4.0 open unchanged in V2.5, and stored V2.4 files are read in the automated tests. Four charts and four composed figures (1, 2 and 4 panels, including grayscale, a shared y axis and Chinese labels) made by V2.4.0 and drawn again by a V2.5 build gave identical files in all 24 comparisons (PNG, SVG and PDF). That comparison used a build made before the later export changes.
+Projects, plans and figures saved by V2.4.0 open unchanged in V2.5, and stored V2.4 files are read in the automated tests. Four charts and four composed figures (1, 2 and 4 panels, including grayscale, a shared y axis and Chinese labels) made by V2.4.0 and drawn again by a V2.5 build gave identical files in all 24 comparisons (PNG, SVG and PDF), checked on the release build.
 
 ## Install
 
