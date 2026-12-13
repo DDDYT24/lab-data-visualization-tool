@@ -1,9 +1,17 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import aucKeys from "../../api/tests/fixtures/answer_keys/auc.json";
-import fitKeys from "../../api/tests/fixtures/answer_keys/fits.json";
 import { expect, test } from "./fixtures";
+
+// Read at run time: the web image builds this folder alone, without the API fixtures.
+type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
+type AnswerKey = { case: string; units?: { group: string; unit: string; area: number }[];
+  parameters?: FitParameter[]; statistic?: number; df?: unknown; p?: number };
+const answerKeys = (name: string): { cases: AnswerKey[] } =>
+  JSON.parse(readFileSync(resolve("../api/tests/fixtures/answer_keys", `${name}.json`), "utf8"));
+const aucKeys = answerKeys("auc");
+const fitKeys = answerKeys("fits");
 
 const accessKey = process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY;
 test.skip(!accessKey, "Requires the live local API launcher.");
@@ -82,7 +90,7 @@ async function captureTable(table: Locator, path: string) {
   }
 }
 
-async function expectFit(table: Locator, group: string, parameters: NonNullable<typeof fitKeys.cases[number]["parameters"]>) {
+async function expectFit(table: Locator, group: string, parameters: FitParameter[]) {
   for (const parameter of parameters) {
     const row = table.getByRole("row").filter({ has: table.page().getByRole("rowheader", { name: parameter.name, exact: true }) })
       .filter({ has: table.page().getByRole("cell", { name: group, exact: true }) });
