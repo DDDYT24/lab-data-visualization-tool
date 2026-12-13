@@ -6,7 +6,8 @@ Usage, from the repository root:
         --output <new folder> [--label <label>]
 
 The old Setup is named by its package id and Setup SHA-256, so a wrong file is refused. Each
-build's data epoch is read from its own package manifest. Everything runs silently in a fresh
+build's data epoch is read from its own package manifest. The old project also gets a research
+revision, so the research rows and their prepared data are checked across upgrade and rollback. Everything runs silently in a fresh
 synthetic installation under ~/LabVizD2/<label>, and the checks go to <output>/verification.json.
 This does not open a native window or sign off any native interaction. The newer installed helper
 performs the rollback; the older Setup is used unchanged.
@@ -159,6 +160,16 @@ def main():
             fields = [name for name in ('id', 'title', 'current_revision_id', 'source_json', 'storage_mode', 'experiment_run_id') if name in columns]
             records = db.execute('SELECT '+','.join(fields)+' FROM projects ORDER BY id').fetchall()
         return {str(row[0]): dict(zip(fields, row)) for row in records}
+    def research(data=None):
+        data = data or profile/'appdata/LabVizV23/data'
+        with closing(sqlite3.connect((data/'labviz.db').as_uri()+'?mode=ro', uri=True)) as db:
+            heads = dict(db.execute('SELECT project_id, revision_id FROM research_heads ORDER BY project_id').fetchall())
+            revisions = db.execute('SELECT id, project_id, parent_id FROM research_revisions ORDER BY id').fetchall()
+        return {'heads': heads, 'revisions': [list(row) for row in revisions]}
+    def research_view(view):
+        # Only what both versions present the same way: the head and the prepared measurements.
+        observations = view['data']['observations']
+        return {'revisionId': view['revisionId'], 'observations': sorted([item['group'], item['value']] for item in observations)}
     def draft_hashes(owner=profile):
         members = list((owner/'session').rglob('*'))
         if (owner/'preferences.json').exists():
@@ -243,13 +254,30 @@ def main():
             preview = request('projects/'+identifier+'/preview')
             assert preview['totalRows'] == 12 and len(preview['rows']) == 12
         return identifier, preview
+    def add_research(folder, label, identifier):
+        with services(folder, label) as (request, _):
+            boundary = 'LabVizResearch'+uuid.uuid4().hex
+            plan = {'schemaVersion': 1, 'mapping': {'value': 'value', 'sample': 'sample', 'group': 'group'}, 'steps': []}
+            content = b'sample,group,value\n'+b''.join(f'S{i},{"AB"[i % 2]},{i * 1.5}\n'.encode() for i in range(1, 7))
+            body = (f'--{boundary}\r\nContent-Disposition: form-data; name="plan"\r\n\r\n'+json.dumps(plan)+'\r\n'
+                    f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{label}.csv"\r\n'
+                    'Content-Type: text/csv\r\n\r\n').encode()+content+f'\r\n--{boundary}--\r\n'.encode()
+            staged = request('projects/'+identifier+'/research/preview', body, 'multipart/form-data; boundary='+boundary)
+            applied = request('projects/'+identifier+'/research/apply',
+                              json.dumps({'token': staged['token']}).encode(), 'application/json')
+            view = research_view(applied)
+            assert view['revisionId'] and len(view['observations']) == 6
+        return view
     def previews(folder, label, identifiers):
         with services(folder, label) as (request, _):
-            return {identifier: request('projects/'+identifier+'/preview') for identifier in identifiers}
+            return {identifier: (request('projects/'+identifier+'/preview'),
+                                 research_view(request('projects/'+identifier+'/research')))
+                    for identifier in identifiers}
     try:
         old_folder = install(old, 'old-setup-install')
         assert epoch() == old_epoch
         first_project, first_preview = upload(old_folder, 'before-upgrade')
+        first_research = add_research(old_folder, 'research-before-upgrade', first_project)
         old_source = draft('draft-before-upgrade')
         frozen = profile/'appdata/LabVizV23/data/objects/epoch-acceptance-frozen.bin'
         # The epoch-one package keeps rendered artifacts in SQLite and may not
@@ -257,16 +285,19 @@ def main():
         frozen.parent.mkdir(parents=True, exist_ok=True)
         frozen.write_bytes(b'Frozen synthetic output, preserved across epoch migration.\n')
         frozen_hash = sha(frozen)
-        baseline, baseline_drafts = science(), draft_hashes()
-        check('old-setup-and-synthetic-project', projectId=first_project, draftSourceSha256=old_source, frozenSha256=frozen_hash)
+        baseline, baseline_drafts, baseline_research = science(), draft_hashes(), research()
+        assert baseline_research['heads'] == {first_project: first_research['revisionId']}
+        check('old-setup-and-synthetic-project', projectId=first_project, researchRevisionId=first_research['revisionId'],
+              draftSourceSha256=old_source, frozenSha256=frozen_hash)
         new_folder = install(new, 'new-setup-upgrade')
         assert epoch() == new_epoch and science() == baseline and draft_hashes() == baseline_drafts and sha(frozen) == frozen_hash
-        assert previews(new_folder, 'upgraded-preview', [first_project])[first_project] == first_preview
+        assert research() == baseline_research
+        assert previews(new_folder, 'upgraded-preview', [first_project])[first_project] == (first_preview, first_research)
         upgrade_receipt = (program/'last-upgrade.json').read_bytes()
         check('new-setup-upgrade-preserves-data-and-draft')
         second_project, second_preview = upload(new_folder, 'after-upgrade')
         new_source = draft('draft-after-upgrade')
-        upgraded, upgraded_drafts = science(), draft_hashes()
+        upgraded, upgraded_drafts, upgraded_research = science(), draft_hashes(), research()
         install(new, 'new-setup-same-version-repair')
         assert epoch() == new_epoch and science() == upgraded and draft_hashes() == upgraded_drafts
         assert (program/'last-upgrade.json').read_bytes() == upgrade_receipt
@@ -277,18 +308,20 @@ def main():
         rollback = json.loads(rollback_log.read_text(encoding='utf-8-sig').splitlines()[-1])
         assert rollback['explicitRollback'] and rollback['packageId'] == old_id and current() == old_id
         assert epoch() == old_epoch and science() == baseline and draft_hashes() == baseline_drafts and sha(frozen) == frozen_hash
+        assert research() == baseline_research
         retained_data = unlinked(Path(rollback['retainedDataDirectory']))
         retained_desktop = unlinked(Path(rollback['retainedDesktopDirectory']))
         assert retained_data.parent == profile/'appdata/LabVizV23' and retained_data.name.startswith('data.retained-')
         assert retained_desktop.parent == profile and retained_desktop.name.startswith('desktop.retained-')
         assert science(retained_data) == upgraded and draft_hashes(retained_desktop) == upgraded_drafts
+        assert research(retained_data) == upgraded_research
         retained_backup = unlinked(Path(rollback['retainedCurrentBackup']['backupDirectory']))
         assert retained_backup.is_relative_to(profile/'backups')
         assert read(retained_backup/'desktop-backup.json')['manifest']['dataEpoch'] == new_epoch
         assert science(retained_backup/'data') == upgraded
         assert (retained_desktop/'session/files'/new_source).is_file()
         assert sha(retained_data/'objects/epoch-acceptance-frozen.bin') == frozen_hash
-        assert previews(old_folder, 'rolled-back-preview', [first_project])[first_project] == first_preview
+        assert previews(old_folder, 'rolled-back-preview', [first_project])[first_project] == (first_preview, first_research)
         assert second_project not in science() and second_project in science(retained_data)
         check('current-installed-helper-restores-the-old-package-and-retains-the-new-work',
               oldProjectId=first_project, retainedNewProjectId=second_project, retainedNewPreviewSha256=hashlib.sha256(encoded(second_preview)).hexdigest(),
