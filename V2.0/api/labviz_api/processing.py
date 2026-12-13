@@ -114,6 +114,16 @@ def _cjk_font_info() -> tuple[str, str] | None:
         except (OSError, RuntimeError, ValueError):
             continue
         if family:
+            # Text that names the family must be drawn from this file. An installed copy of the
+            # same family (Windows can add its own Noto Sans SC, another revision with other
+            # metrics) would otherwise win the lookup, and exports would depend on the machine.
+            # addfont above cleared matplotlib's lookup cache, so no stale match remains.
+            manager = font_manager.fontManager
+            manager.ttflist = [
+                font
+                for font in manager.ttflist
+                if font.name != family or Path(font.fname).resolve() == resolved
+            ]
             return family, str(resolved)
     return None
 
