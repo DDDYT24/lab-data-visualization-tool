@@ -2,6 +2,7 @@
 
 - **Last reviewed:** 2026-11-21
 - **Current release:** V2.4.0 Windows desktop release (2026-11-21; single Windows profile; unsigned)
+- **Next release:** V2.5.0 Windows desktop release (to be released; single Windows profile; unsigned)
 - **Previous release:** V2.3.0 Windows desktop release (2026-11-16)
 - **Future backlog and completion status:** kept by the maintainer outside this repository
 
@@ -15,6 +16,16 @@ research charts interactive, extends composed figures to six panels with axis co
 annotations and layers, and exports PDF and SVG with real text and a choice of font. It raises
 the data epoch to 3, which V2.3.0 refuses. See the [V2.4 notes](V2.0/RELEASE_NOTES_V2.4.md), and
 the GitHub release for its verification record.
+
+V2.5.0 takes a table of measurements to a submission figure with the statistics computed on
+the server. Tables are pasted or typed into a grid (column, grouped, XY, survival and counts);
+tests run per experimental unit and are checked against R; significance brackets are bound to
+stored results; research XY charts carry nonlinear fits, EC50 comparison and area under the
+curve; Kaplan-Meier, log-rank, Fisher and chi-square cover survival and counts; journal width
+presets, TIFF, rich-text labels, a final-size preflight check, generated legend and methods
+paragraphs and a Source Data workbook cover submission. It raises the data epoch to 4, which
+V2.4.0 refuses. No researcher outside the project has tried V2.5. See the
+[V2.5 notes](V2.0/RELEASE_NOTES_V2.5.md), and the GitHub release for its verification record.
 
 This file is a short version history, not a second backlog. It records what each
 major version actually delivered and the boundary that version did not claim.
@@ -38,6 +49,7 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
 | **V2.2.0** | Windows local release | Ready-to-run per-user installer; account-free SQLite/local-object history and figure gallery; seven synthetic examples; bilingual Help/About; themes/accessibility; prediction/Working–Hotelling bands and linear Huber; categorical/single-value chart defaults; histogram/axis content parity; WebKit navigation and production dependency patches | Single ordinary Windows profile; unsigned installer. Two-account ACL/loopback isolation is untested, authentic V2.1.1 installer upgrade/rollback is owner-waived, and preceding-candidate manual acceptance is owner testimony rather than independent final-hash proof. Exact commit/build/hash and fresh checks are in release assets. Cloud collaboration and native macOS/Linux packages remain deferred. |
 | **V2.3.0** | Windows desktop release | Native desktop window with Open/Save dialogs, embedded PDF preview and one installer; close-and-continue checkpoints; research workspace with explicit sample, experimental-unit, group, time-point and pair mappings; grouped raw-point, paired-change and violin charts; figures of up to four panels; frozen research outputs; Alembic-managed local SQLite with Parquet dataset versions and data epoch 2 | Single ordinary Windows profile; unsigned installer. Full keyboard pass, export step at 200% zoom, restore through the data tools, upgrade from rc.2 with rollback, clean machine, disconnected workflow and screen reader unchecked. Native macOS/Linux and hosted collaboration deferred |
 | **V2.4.0** | Windows desktop release | One server-side RenderPlan drawn by both the preview and the export for every chart kind; interactive research charts linked to source rows; exports draw every row and the full surface grid; FigureSpec v2 figures with up to six panels, grid or mosaic, log/symlog axes, manual domains and ticks, annotations and layered panels; TrueType fonts in PDF and text in SVG, a figure font choice, provenance off the figure by default; chart settings in Data/Method/Appearance tabs with appearance edits drawn without recomputation; data epoch 3 | V2.3.0 refuses profiles V2.4 has opened; the way back is the pre-upgrade backup. Unsigned. Full keyboard pass, clean machine, disconnected workflow and screen reader unchecked. Known issues are listed in the V2.4 notes |
+| **V2.5.0** | Windows desktop release | Paste-and-type tables (column, grouped with a second factor, XY with replicates, survival, counts); statistics per experimental unit, computed on the server, stored with the chart and checked against R answer keys: one-sample, two-group, paired, one-way and Welch ANOVA with Tukey-Kramer, Dunnett and Games-Howell, Kruskal-Wallis with Dunn, two-way ANOVA, repeated measures with Greenhouse-Geisser, Pearson, Spearman, normalisation to control; bar, box and strip with points, summary intervals, significance brackets bound to stored results; research XY with nonlinear fits (four-parameter logistic, Michaelis-Menten, decay, growth), EC50 comparison and area under the curve; Kaplan-Meier with log-rank, Fisher and chi-square on counts; 89 and 183 mm presets, Okabe-Ito palette, rich-text labels, LZW TIFF, a final-size preflight check, generated zh/en legend and methods text, Source Data workbook; faster reopen at 100,000 rows and cancellable exports; data epoch 4 | V2.4.0 refuses profiles V2.5 has opened; the way back is the pre-upgrade backup. Unsigned. No researcher outside the project has tried V2.5; the first outside trial follows the release. Mixed models, image panels, horizontal charts and compact letters are not included. Keyboard-only pass of older screens, clean machine, disconnected workflow and screen reader unchecked. Known issues are listed in the V2.5 notes |
 
 ## Release references
 
@@ -52,7 +64,8 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
 - Detailed release notes are [`V2.0/RELEASE_NOTES_V2.0.md`](V2.0/RELEASE_NOTES_V2.0.md),
   [`V2.0/RELEASE_NOTES_V2.1.md`](V2.0/RELEASE_NOTES_V2.1.md), [`V2.0/RELEASE_NOTES_V2.1.1.md`](V2.0/RELEASE_NOTES_V2.1.1.md), and
   [`V2.0/RELEASE_NOTES_V2.2.md`](V2.0/RELEASE_NOTES_V2.2.md), [`V2.0/RELEASE_NOTES_V2.3.md`](V2.0/RELEASE_NOTES_V2.3.md)
-  (the V2.3 release candidates) and [`V2.0/RELEASE_NOTES_V2.4.md`](V2.0/RELEASE_NOTES_V2.4.md).
+  (the V2.3 release candidates), [`V2.0/RELEASE_NOTES_V2.4.md`](V2.0/RELEASE_NOTES_V2.4.md) and
+  [`V2.0/RELEASE_NOTES_V2.5.md`](V2.0/RELEASE_NOTES_V2.5.md).
 
 ## Maintenance rule
 

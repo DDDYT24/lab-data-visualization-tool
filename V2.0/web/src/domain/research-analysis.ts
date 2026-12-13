@@ -121,10 +121,11 @@ export type TestSpec = {
  * The tests a chart can carry: paired tests on a paired chart, the others on a chart of groups,
  * and those that need a second factor only when the revision maps one (factor B, or x).
  */
-export function methodsFor(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined) {
+export function methodsFor(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined, auc = false) {
   const paired = layers[kind].xAxis === "pairTimes";
   return methodKeys.filter((key) => {
     const family = methods[key].family;
+    if (auc) return family === "two_groups" || family === "groups";
     if (family === "contingency" || family === "survival") return false;
     if (paired || family === "paired_readings") return paired && family === "paired_readings";
     if (family === "two_factor") return !!mapping?.factorB;

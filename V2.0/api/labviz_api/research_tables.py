@@ -1,9 +1,8 @@
 """Tables pasted or typed in the research workspace, read like a TSV file.
 
-The browser grid takes pastes and typing alike into its cells and sends the cells here. The
-adapter gives the table the canonical headers of its type, writes it as the TSV the importer
-already reads (``parse_sources``), and returns the plan that reads it. A table in the grid and
-the same TSV file therefore give the same revision, apart from the source name and the batch.
+The grid adapter writes a TSV and a preparation plan for the existing source importer.
+Measurement tables use the canonical headers as columns. Chart table plans keep their
+headers separately so the TSV can use unique, positional columns.
 """
 
 from __future__ import annotations
@@ -22,6 +21,8 @@ from .research_contract import ResearchModel
 from .research_preparation import (
     LIMITS,
     TABLE_FIELDS,
+    ChartTableStep,
+    ChartTableType,
     PreparationPlan,
     RoleMapping,
     TableBlock,
@@ -192,10 +193,31 @@ def read_pasted(request: TableRequest) -> dict[str, Any]:
 def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
     table_type = request.table_type
     try:
-        if table_type == "contingency":
-            return count_table(rows, request.row_header)
-        if table_type == "survival":
-            return survival_table(rows)
+        if table_type == "contingency" or table_type == "survival":
+            result = read_chart_grid(rows, table_type, request.row_header)
+            headers, *body = result["cells"]
+            columns = chart_columns(len(headers))
+            plan = PreparationPlan(
+                mapping=RoleMapping(
+                    value=columns[0], default_unit=request.unit, x_unit=request.x_unit
+                ),
+                steps=[
+                    ChartTableStep(
+                        kind="chart_table",
+                        table_type=table_type,
+                        headers=headers,
+                        replicates=request.replicates,
+                    )
+                ],
+                # As for measurement tables: the next grid the user saves starts from this plan.
+                analysis_unit="experimental_unit",
+            )
+            result["source"] = {
+                "name": PASTED_NAME,
+                "text": tsv(columns, body),
+                "plan": plan.model_dump(mode="json", by_alias=True),
+            }
+            return result
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
         headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
@@ -235,9 +257,34 @@ def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
     }
 
 
+def read_chart_grid(
+    cells: list[list[str]], kind: ChartTableType, row_header: str | None = None
+) -> dict[str, Any]:
+    return count_table(cells, row_header) if kind == "contingency" else survival_table(cells)
+
+
+def chart_columns(width: int) -> list[str]:
+    # The first count-table heading may coincide with a group label.
+    return [f"column_{index + 1}" for index in range(width)]
+
+
+def source_cells(raw: dict[str, Any], columns: list[str]) -> list[list[str]]:
+    return [[row["cells"][column] for column in columns] for row in raw["rows"]]
+
+
+def validate_chart_source(raw: dict[str, Any], step: ChartTableStep) -> None:
+    columns = chart_columns(len(step.headers))
+    if raw["columns"][:-2] != columns or [source["name"] for source in raw["sources"]] != [
+        PASTED_NAME
+    ]:
+        detail = "Save the chart table from its grid."
+        fail("invalid-research-plan", detail, detail=detail)
+    read_chart_grid([step.headers, *source_cells(raw, columns)], step.table_type)
+
+
 def from_table(plan: dict[str, Any]) -> bool:
     """True when the plan reads a table first; any later steps (a filter) are the user's."""
-    return bool(plan["steps"]) and plan["steps"][0]["kind"] == "table_to_long"
+    return bool(plan["steps"]) and plan["steps"][0]["kind"] in {"table_to_long", "chart_table"}
 
 
 def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
@@ -245,7 +292,7 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
     steps = plan["steps"]
     if [source["name"] for source in raw["sources"]] != [PASTED_NAME] or not from_table(plan):
         return None
-    headers = [name for name in raw["columns"] if not name.startswith("__labviz_")]
+    columns = [name for name in raw["columns"] if not name.startswith("__labviz_")]
     mapping = plan["mapping"]
     return {
         "tableType": steps[0]["tableType"],
@@ -253,5 +300,5 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         "unit": mapping["defaultUnit"],
         "xUnit": mapping["xUnit"],
         "batchLabel": raw["rows"][0]["cells"]["__labviz_batch"],
-        "cells": [headers, *([row["cells"][name] for name in headers] for row in raw["rows"])],
+        "cells": [steps[0].get("headers", columns), *source_cells(raw, columns)],
     }

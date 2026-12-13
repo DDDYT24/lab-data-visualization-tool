@@ -222,6 +222,8 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   await expect(dialog.getByText(/Shapiro-Wilk/).first()).toBeVisible();
   await expect(dialog.getByRole("table", { name: "Chart source data" })).toContainText("comparison.csv");
   await expect(grid.locator('tr[aria-selected="true"]')).toHaveAttribute("tabindex", "0");
+  // The reopened dialog fades in; scan it once fully opaque, not mid-transition.
+  await expect(page.locator(".MuiDialog-container").filter({ has: dialog })).toHaveCSS("opacity", "1");
   await checkAccessibility(page, '[role="dialog"][aria-labelledby="bracket-title"]');
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save new layout revision" }).click();

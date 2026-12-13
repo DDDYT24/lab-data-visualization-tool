@@ -44,7 +44,6 @@ REVIEWED_DEVELOPMENT_PACKAGES = frozenset(
         "typescript-eslint",
     }
 )
-REVIEWED_DEVELOPMENT_ADVISORIES = frozenset({"minimatch"})
 REVIEWED_DEVELOPMENT_SEVERITIES = frozenset({"info", "low", "moderate"})
 
 # Reviewed 2026-11-17, owner approved: GHSA-fc5q-39xc-vjpf (picomatch ReDoS through repeated
@@ -130,15 +129,11 @@ def unreviewed_development_findings(audit: dict) -> list[str]:
             finding
         ) or reviewed_picomatch_development_finding(audit, name):
             continue
-        advisories = {
-            source.get("name")
-            for source in finding.get("via", [])
-            if isinstance(source, dict)
-        }
+        # Match the advisory itself, not the package name: a new minimatch advisory still fails.
         if (
             name not in REVIEWED_DEVELOPMENT_PACKAGES
             or finding.get("severity") not in REVIEWED_DEVELOPMENT_SEVERITIES
-            or not advisories <= REVIEWED_DEVELOPMENT_ADVISORIES
+            or root_advisories(audit, name) != {REVIEWED_MINIMATCH_ADVISORY}
         ):
             unreviewed.append(name)
     return unreviewed

@@ -320,3 +320,14 @@ maps them, so a chart of data without them keeps the result and hash V2.4 gave; 
 read null. `0111` holds every schema change of V2.5: analysis results are stored in the
 chart's `result_json`, survival censoring is an observation state, and contingency counts are
 values with the outcome as factor B.
+
+Saved count and survival grids use the same revision and dataset storage as pasted measurement
+tables. Their `chart_table` preparation step records the table type, grid headers, and
+replicate layout. The table body uses positional columns in the Parquet dataset referenced by
+`research_revisions.dataset_version_id`. The saved-table endpoint combines those cells with the
+headers from the plan to reopen the grid. These revisions have no derived measurement
+observations. The table chart endpoint uses the reopened cells for preview and export.
+
+`POST /research/table` includes a `source` with `name`, `text`, and `plan` for validated
+count and survival grids. The editor passes this source to the existing preview and apply
+endpoints. Measurement tables continue to return their source in `table`.

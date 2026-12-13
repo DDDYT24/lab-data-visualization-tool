@@ -97,6 +97,60 @@ class DevelopmentTree(GateCase):
         )
         self.assert_fails_on("development", found, "glob")
 
+    def test_a_new_minimatch_advisory_on_a_reviewed_package_fails(self) -> None:
+        newer = {
+            **MINIMATCH,
+            "url": "https://github.com/advisories/GHSA-1111-1111-1111",
+        }
+        found = audit(
+            eslint={
+                "severity": "moderate",
+                "via": [newer],
+                "nodes": ["node_modules/eslint"],
+            }
+        )
+        self.assert_fails_on("development", found, "eslint")
+
+    def test_a_reviewed_package_reaching_a_new_minimatch_advisory_fails(self) -> None:
+        newer = {
+            **MINIMATCH,
+            "url": "https://github.com/advisories/GHSA-1111-1111-1111",
+        }
+        found = audit(
+            minimatch={
+                "severity": "moderate",
+                "via": [newer],
+                "nodes": ["node_modules/minimatch"],
+            },
+            eslint={
+                "severity": "moderate",
+                "via": ["minimatch"],
+                "nodes": ["node_modules/eslint"],
+            },
+        )
+        self.assertEqual(
+            [
+                line.split(" finding on ")[1].split(" ")[0]
+                for line in gate.problems("development", 1, found)
+            ],
+            ["eslint", "minimatch"],
+        )
+
+    def test_a_reviewed_package_reaching_the_reviewed_minimatch_passes(self) -> None:
+        found = audit(
+            minimatch={
+                "severity": "moderate",
+                "via": [MINIMATCH],
+                "nodes": ["node_modules/minimatch"],
+            },
+            eslint={
+                "severity": "moderate",
+                "via": ["minimatch"],
+                "nodes": ["node_modules/eslint"],
+            },
+        )
+        self.assertEqual(gate.problems("development", 1, found), [])
+
     def test_a_tool_chain_that_ends_in_picomatch_passes(self) -> None:
         found = audit(
             picomatch={

@@ -4,7 +4,7 @@ import { TiffDownload } from "./tiff-download";
 
 import { LabelMarkup } from "@/components/common/label-markup";
 
-import { Alert, Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -70,6 +70,8 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
   const panel = shown?.chart.plan.panels[0];
   const risk = panel?.riskTable;
   const test = shown?.chart.logRank;
+  const survival = shown?.chart.analysis;
+  const medianValue = (value: number | null) => value === null ? t("survivalNotReached") : formatNumber(value);
   return <Stack spacing={2}>
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
       <FormControlLabel label={t("survivalConfidenceBand")} disabled={locked}
@@ -101,6 +103,21 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
         df: test.df, statistic: formatNumber(test.statistic.value), p: formatP(test.p),
       })}</Typography>}
       {shown.chart.logRankRefusal && <Alert severity="info">{refusalText(shown.chart.logRankRefusal)}</Alert>}
+      {survival && <TableContainer>
+        <Table size="small" aria-label={t("survivalMedian")} sx={{ fontVariantNumeric: "tabular-nums" }}>
+          <TableHead><TableRow>
+            <TableCell scope="col">{t("survivalGroup")}</TableCell>
+            <TableCell scope="col" align="right">{t("survivalMedian")}</TableCell>
+            <TableCell scope="col" align="right">{t("survivalMedianInterval", { level: survival.confidence })}</TableCell>
+          </TableRow></TableHead>
+          <TableBody>{survival.curves.map(({ group, median }) => <TableRow key={group}>
+            <TableCell component="th" scope="row"><LabelMarkup label={group} /></TableCell>
+            <TableCell align="right">{medianValue(median.value)}</TableCell>
+            <TableCell align="right">{median.lower === null && median.upper === null
+              ? "—" : `[${medianValue(median.lower)}, ${medianValue(median.upper)}]`}</TableCell>
+          </TableRow>)}</TableBody>
+        </Table>
+      </TableContainer>}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <TiffDownload disabled={locked} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>

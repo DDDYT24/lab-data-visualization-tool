@@ -13,6 +13,7 @@ import { layers, methods } from "@/domain/capabilities";
 import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { ChartSourceTable, ChartTestResults, singleComparison, type Comparison } from "./research-chart-results";
+import { ResearchLabelField } from "./research-chart-test";
 import type { RenderPlan } from "@/domain/render-plan";
 
 type T = (en: string, cn: string) => string;
@@ -88,9 +89,8 @@ const KINDS: ManualNote["kind"][] = ["text", "hline", "vline", "rect", "bracket"
 function NoteFields({ note, axes, disabled, onChange, t }: {
   note: ManualNote; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
 }) {
-  const label = <TextField size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
+  const label = <ResearchLabelField size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
     value={note.kind === "text" ? note.text : note.label} error={note.kind === "text" && !note.text.trim()}
-    slotProps={{ htmlInput: { maxLength: 160 } }}
     onChange={(event) => onChange(note.kind === "text" ? { ...note, text: event.target.value } : { ...note, label: event.target.value })} />;
   const pair = (name: string, values: [number, number], axis: PlanAxis | undefined, set: (values: [number, number]) => void) => <>
     <PositionField t={t} label={t(`${name} from`, `${name} 起`)} value={values[0]} axis={axis} disabled={disabled} onChange={(value) => set([value, values[1]])} />
