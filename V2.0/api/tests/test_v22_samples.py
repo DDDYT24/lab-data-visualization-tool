@@ -323,3 +323,29 @@ def test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings(
             assert b"/FontFile2" in rendered
             assert b"/ToUnicode" in rendered
     _cjk_font_info.cache_clear()
+
+
+def test_cjk_family_name_finds_the_chosen_file_not_an_installed_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from matplotlib import font_manager
+
+    bundled_font = (SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-VF.ttf").resolve()
+    installed_copy = tmp_path / "NotoSansSC-VF.ttf"
+    installed_copy.write_bytes(bundled_font.read_bytes())
+    manager = font_manager.fontManager
+    monkeypatch.setattr(manager, "ttflist", list(manager.ttflist))
+    # Registered first, as the system font list is: it wins a tie unless it is dropped.
+    manager.addfont(str(installed_copy))
+    monkeypatch.setattr("labviz_api.processing._cjk_font_candidates", lambda: [bundled_font])
+    _cjk_font_info.cache_clear()
+    try:
+        info = _cjk_font_info()
+        assert info is not None
+        assert info[1] == str(bundled_font)
+        found = font_manager.findfont(font_manager.FontProperties(family=[info[0], "sans-serif"]))
+        assert Path(found).resolve() == bundled_font
+    finally:
+        _cjk_font_info.cache_clear()
+        # Lookups cached while the copy was registered must not outlive this test.
+        cast(Any, manager)._findfont_cached.cache_clear()
