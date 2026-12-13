@@ -1,9 +1,13 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import {
-  Alert, Box, ButtonBase, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, ButtonBase, IconButton, Paper, Stack,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Tooltip, Typography,
 } from "@mui/material";
 
@@ -17,6 +21,89 @@ import {
 } from "@/domain/methods-sentence";
 import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import { useRefusalText } from "./use-refusal-text";
+
+export function ChartXYResults({ projectId, chartId, showFit, showAuc, language }: {
+  projectId: string; chartId: string; showFit: boolean; showAuc: boolean; language: Language;
+}) {
+  const t = useTranslations("researchChart");
+  const refusalText = useRefusalText();
+  const [expanded, setExpanded] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const aucOpen = showAuc && expanded;
+  const details = useQuery({
+    queryKey: ["chart-details", projectId, chartId],
+    queryFn: ({ signal }) => researchChartApi.details(projectId, chartId, signal),
+    enabled: showFit || aucOpen, staleTime: Infinity, retry: false,
+  });
+  const fits = details.data?.result.fits;
+  const auc = details.data?.result.auc;
+  const pageSize = 100;
+  const progress = details.isError
+    ? <Alert severity="error" action={<Button size="small" onClick={() => void details.refetch()}>{t("retry")}</Button>}>
+      {refusalText(details.error)}
+    </Alert>
+    : <Typography variant="body2" role="status">{t("loading")}</Typography>;
+  return <Stack spacing={1.5}>
+    {(showFit || aucOpen) && !details.isSuccess && progress}
+    {showFit && fits && <TableContainer>
+      <Table size="small" aria-label={t("fitParameters")} sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <TableHead><TableRow>
+          <TableCell scope="col">{t("group")}</TableCell>
+          <TableCell scope="col">{t("parameter")}</TableCell>
+          <TableCell scope="col" align="right">{t("estimateSe")}</TableCell>
+          <TableCell scope="col" align="right">{t("interval", { level: fits.confidence })}</TableCell>
+        </TableRow></TableHead>
+        <TableBody>{fits.curves.flatMap(({ group, parameters }) => parameters.map((parameter) => (
+          <TableRow key={JSON.stringify([group, parameter.name])}>
+            <TableCell>{formatLevel(group, language)}</TableCell>
+            <TableCell component="th" scope="row">{parameter.name}</TableCell>
+            <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{formatNumber(parameter.estimate)} ± {formatNumber(parameter.se)}</TableCell>
+            <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>[{formatNumber(parameter.lower)}, {formatNumber(parameter.upper)}]</TableCell>
+          </TableRow>
+        )))}</TableBody>
+      </Table>
+    </TableContainer>}
+    {showFit && details.isSuccess && !fits && <Typography role="status">{t("detailsUnavailable")}</Typography>}
+    {showAuc && <Accordion expanded={expanded} onChange={(_, next) => setExpanded(next)}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>{t("auc")}</AccordionSummary>
+      {aucOpen && <AccordionDetails>
+        {details.isSuccess && !auc && <Typography role="status">{t("detailsUnavailable")}</Typography>}
+        {auc && <Stack spacing={1}>
+          {!!auc.missingInternalTimes?.length && <Alert severity="warning" role="status">
+            {t("aucGaps", { count: auc.missingInternalTimes.length })}
+          </Alert>}
+          <TableContainer>
+            <Table size="small" aria-label={t("auc")} sx={{ fontVariantNumeric: "tabular-nums" }}>
+              <TableHead><TableRow>
+                <TableCell scope="col">{t("group")}</TableCell>
+                <TableCell scope="col">{t("experimentalUnit")}</TableCell>
+                <TableCell scope="col" align="right">{t("xRange")}</TableCell>
+                <TableCell scope="col" align="right">{t("baseline")}</TableCell>
+                <TableCell scope="col" align="right">AUC</TableCell>
+              </TableRow></TableHead>
+              <TableBody>{auc.units.slice(offset, offset + pageSize).map(({ group, experimentalUnit, area, baseline, x }) => (
+                <TableRow key={JSON.stringify([group, experimentalUnit])}>
+                  <TableCell>{formatLevel(group, language)}</TableCell>
+                  <TableCell component="th" scope="row">{experimentalUnit}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>[{formatNumber(x[0])}, {formatNumber(x[1])}]</TableCell>
+                  <TableCell align="right">{formatNumber(baseline)}</TableCell>
+                  <TableCell align="right">{formatNumber(area)}</TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </TableContainer>
+          {auc.units.length > pageSize && <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            <Button disabled={!offset} onClick={() => setOffset(offset - pageSize)}>{t("previous")}</Button>
+            <Typography variant="body2">{offset + 1}–{Math.min(offset + pageSize, auc.units.length)} / {auc.units.length}</Typography>
+            <Button disabled={offset + pageSize >= auc.units.length} onClick={() => setOffset(offset + pageSize)}>{t("next")}</Button>
+          </Stack>}
+        </Stack>}
+      </AccordionDetails>}
+    </Accordion>}
+  </Stack>;
+}
 
 export function ChartSourceTable({ rows, sources, selected = [], t }: {
   rows: ScientificChart["rows"]; sources: ScientificChart["sources"]; selected?: string[]; t: (en: string, zh: string) => string;
@@ -78,6 +165,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   spec: { pairTimes: string[]; normalise?: { control: string; scale: "fold" | "percent" } | null };
 }) {
   const t = (en: string, zh: string) => (language === "zh" ? zh : en);
+  const ec50 = analysis.method === "ec50_per_unit_welch" || analysis.method === "ec50_extra_sum_of_squares";
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const sentenceRef = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Comparison | null>(null);
@@ -152,7 +240,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
     });
   };
   return <Stack spacing={1.5} data-testid="chart-test-results">
-    <Typography component="h3" variant="h6">{t("Statistics", "统计检验")}</Typography>
+    <Typography component="h3" variant="h6">{ec50 ? t("EC50 comparison", "EC50 比较") : t("Statistics", "统计检验")}</Typography>
     {analysis.repeats && <Alert severity="warning" role="status">{t(
       `The test counts ${analysis.repeats.observations} values from ${analysis.repeats.units} experimental units toward n.`,
       `检验将来自 ${analysis.repeats.units} 个实验单位的 ${analysis.repeats.observations} 个值计入 n。`)}</Alert>}

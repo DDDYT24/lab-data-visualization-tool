@@ -145,8 +145,25 @@ class TableStep(ResearchModel):
         return self
 
 
+ChartTableType = Literal["contingency", "survival"]
+
+
+class ChartTableStep(ResearchModel):
+    """A grid kept for its own chart, without deriving measurement observations."""
+
+    kind: Literal["chart_table"]
+    table_type: ChartTableType
+    headers: Annotated[
+        list[Annotated[str, Field(max_length=255)]], Field(min_length=3, max_length=128)
+    ]
+    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
+        "experimental_units"
+    )
+
+
 Step = Annotated[
-    FilterStep | ConvertStep | WideStep | LongStep | TableStep, Field(discriminator="kind")
+    FilterStep | ConvertStep | WideStep | LongStep | TableStep | ChartTableStep,
+    Field(discriminator="kind"),
 ]
 
 
@@ -163,6 +180,16 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def chart_table_is_standalone(self) -> PreparationPlan:
+        if any(isinstance(step, ChartTableStep) for step in self.steps) and (
+            len(self.steps) != 1 or self.exclusions or self.validate_pairs or self.pair_times
+        ):
+            raise ValueError(
+                "A chart table does not take preparation steps, exclusions or pairing."
+            )
+        return self
 
 
 def stable_id(namespace: str, *parts: str) -> str:
@@ -542,7 +569,15 @@ def read_table(
 
 
 def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
-    columns, rows, history = transform(raw, plan.steps)
+    rows: list[dict[str, Any]]
+    history: list[dict[str, Any]]
+    if plan.steps and isinstance(plan.steps[0], ChartTableStep):
+        from .research_tables import validate_chart_source
+
+        validate_chart_source(raw, plan.steps[0])
+        columns, rows, history = raw["columns"], [], []
+    else:
+        columns, rows, history = transform(raw, plan.steps)
     mapping = plan.mapping
     mapped = mapping.model_dump(by_alias=False)
     if mapping.value.startswith("__labviz_"):
@@ -572,9 +607,10 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         ):
             fail("unconverted-limit", "Convert the limit field with the measurement.")
     original_rows = {}
-    for original in raw["rows"]:
-        reference = next(iter(original["origins"].values()))[0]
-        original_rows[(reference["sourceId"], reference["row"])] = original["cells"]
+    if rows:
+        for original in raw["rows"]:
+            reference = next(iter(original["origins"].values()))[0]
+            original_rows[(reference["sourceId"], reference["row"])] = original["cells"]
 
     def original_text(row: dict[str, Any], field: str) -> str:
         return "; ".join(

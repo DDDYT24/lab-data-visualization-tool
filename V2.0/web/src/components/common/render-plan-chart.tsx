@@ -29,8 +29,9 @@ export function zoomedWindow(view: ZoomWindow, step: number): ZoomWindow {
   return { start: middle - half, end: middle + half };
 }
 
-export function RenderPlanChart({ label, onSelect, plan, selected }: {
+export function RenderPlanChart({ label, onSelect, plan, selected, showParameterTables = true }: {
   label: string; onSelect: (observationIds: string[]) => void; plan: RenderPlan; selected: readonly string[];
+  showParameterTables?: boolean;
 }) {
   const t = useTranslations("common");
   const zh = useLocale().startsWith("zh");
@@ -81,7 +82,7 @@ export function RenderPlanChart({ label, onSelect, plan, selected }: {
       <Button disabled={!zoomed} onClick={() => apply(zoomedWindow(view, ZOOM_STEP))} size="small">{t("zoomOut")}</Button>
       <Button disabled={!zoomed} onClick={() => apply(FULL_VIEW)} size="small">{t("resetView")}</Button>
     </Stack>
-    {plan.panels.flatMap((panel) => (panel.parameterTables ?? []).map((table, index) => (
+    {showParameterTables && plan.panels.flatMap((panel) => (panel.parameterTables ?? []).map((table, index) => (
       <TableContainer key={`${panel.id}:${index}`}>
         <Table aria-label={labelText(table.title)} size="small" sx={{ minWidth: 440, fontVariantNumeric: "tabular-nums" }}>
           <TableHead><TableRow>{table.columns.map((column, i) => (

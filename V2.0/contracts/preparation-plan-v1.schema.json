@@ -1,5 +1,51 @@
 {
   "$defs": {
+    "ChartTableStep": {
+      "additionalProperties": false,
+      "description": "A grid kept for its own chart, without deriving measurement observations.",
+      "properties": {
+        "kind": {
+          "const": "chart_table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "contingency",
+            "survival"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 3,
+          "title": "Headers",
+          "type": "array"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "headers"
+      ],
+      "title": "ChartTableStep",
+      "type": "object"
+    },
     "ConvertStep": {
       "additionalProperties": false,
       "properties": {
@@ -509,6 +555,7 @@
       "items": {
         "discriminator": {
           "mapping": {
+            "chart_table": "#/$defs/ChartTableStep",
             "convert_unit": "#/$defs/ConvertStep",
             "filter": "#/$defs/FilterStep",
             "long_to_wide": "#/$defs/LongStep",
@@ -532,6 +579,9 @@
           },
           {
             "$ref": "#/$defs/TableStep"
+          },
+          {
+            "$ref": "#/$defs/ChartTableStep"
           }
         ]
       },

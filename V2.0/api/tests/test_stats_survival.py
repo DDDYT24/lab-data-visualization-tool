@@ -187,11 +187,13 @@ def test_survival_grid_route_preserves_zero_time_and_censoring(tmp_path: Path) -
         response = client.post(url, json={"tableType": "survival", "cells": cells})
         assert response.status_code == 200, response.text
         preview = response.json()
+        source = preview.pop("source")
         assert preview == {
             "cells": [["group", "time", "event"], *cells[1:3]],
             "table": {"rows": [[0.0, 1, "A"], [2.5, 0, "A"]]},
             "refusal": None,
         }
+        assert source["plan"]["steps"][0]["headers"] == preview["cells"][0]
         (curve,) = METHODS["kaplan_meier"].compute(
             Inputs([], survival=tuple(tuple(row) for row in preview["table"]["rows"]))
         )["curves"]

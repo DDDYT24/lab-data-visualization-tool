@@ -48,6 +48,116 @@ def project(client: TestClient) -> str:
     return str(response.json()["projectId"])
 
 
+@pytest.mark.parametrize(
+    ("kind", "cells"),
+    [
+        ("contingency", [["A", "A", "B"], ["Alive", "2", "3"], ["Dead", "1", "2"]]),
+        ("survival", [["GROUP", "event", "time"], ["A", "1", "2"], ["B", "0", "3"]]),
+    ],
+)
+def test_chart_table_is_saved_in_project_and_reopens_after_restart(
+    tmp_path: Path, kind: str, cells: list[list[str]]
+) -> None:
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        identifier = project(client)
+        url = f"/api/v1/projects/{identifier}/research"
+        read = client.post(url + "/table", json={"tableType": kind, "cells": cells})
+        assert read.status_code == 200, read.text
+        grid = read.json()
+        source = grid["source"]
+        assert source["plan"]["analysisUnit"] == "experimental_unit"
+        preview = client.post(
+            url + "/preview",
+            data={"plan": json.dumps(source["plan"]), "batchLabel": "Saved grid"},
+            files={"files": (source["name"], source["text"], "text/tab-separated-values")},
+        )
+        assert preview.status_code == 200, preview.text
+        saved = client.post(url + "/apply", json={"token": preview.json()["token"]})
+        assert saved.status_code == 200, saved.text
+        revision = saved.json()["revisionId"]
+        chart_body = {"cells": grid["cells"]}
+        if kind == "survival":
+            chart_body["tableType"] = kind
+        before = client.post(url + "/table/chart?format=svg", json=chart_body)
+        assert before.status_code == 200, before.text
+    with sqlite3.connect(config.database_path) as connection:
+        plan_json, version = connection.execute(
+            "SELECT plan_json,dataset_version_id FROM research_revisions WHERE id=?", (revision,)
+        ).fetchone()
+        assert json.loads(plan_json)["steps"][0]["tableType"] == kind
+        assert version
+        # Reopen using only durable metadata and objects, with no prepared snapshot cache.
+        connection.execute("DELETE FROM research_public_views WHERE id=?", (revision,))
+        connection.execute("DELETE FROM research_prepared WHERE revision_id=?", (revision,))
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        view = client.get(url)
+        assert view.status_code == 200, view.text
+        assert view.json()["data"]["summary"]["observations"] == 0
+        reopened = client.get(url + "/table", params={"revision": revision})
+        assert reopened.status_code == 200, reopened.text
+        table = reopened.json()["table"]
+        assert table["tableType"] == kind
+        assert table["cells"] == grid["cells"]
+        assert table["batchLabel"] == "Saved grid"
+        exported = client.post(
+            url + "/table/chart?format=svg", json={**chart_body, "cells": table["cells"]}
+        )
+        assert exported.status_code == 200, exported.text
+        assert exported.headers["X-LabViz-Plan-Hash"] == before.headers["X-LabViz-Plan-Hash"]
+
+
+def test_legacy_measurement_table_reopens_with_its_frozen_export(tmp_path: Path) -> None:
+    # The original table_to_long document, written without chart table metadata.
+    legacy = {
+        "schemaVersion": 1,
+        "mapping": {
+            "value": "value",
+            "group": "group",
+            "sample": "sample",
+            "experimentalUnit": "unit",
+        },
+        "steps": [
+            {
+                "kind": "table_to_long",
+                "tableType": "column",
+                "blocks": [{"label": "A", "columns": ["A"]}, {"label": "B", "columns": ["B"]}],
+                "replicates": "experimental_units",
+                "rowField": None,
+            }
+        ],
+        "analysisUnit": "experimental_unit",
+    }
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        url = f"/api/v1/projects/{project(client)}/research"
+        preview = client.post(
+            url + "/preview",
+            data={"plan": json.dumps(legacy)},
+            files={
+                "files": ("pasted-table.tsv", b"A\tB\n1\t2\n3\t4\n", "text/tab-separated-values")
+            },
+        )
+        assert preview.status_code == 200, preview.text
+        saved = client.post(url + "/apply", json={"token": preview.json()["token"]})
+        assert saved.status_code == 200, saved.text
+        revision = saved.json()["revisionId"]
+        chart = client.post(url + "/charts", json={"revisionId": revision, "spec": {}})
+        assert chart.status_code == 200, chart.text
+        artifact_url = f"{url}/charts/{chart.json()['id']}/artifact/svg"
+        frozen = client.get(artifact_url).content
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        table = client.get(url + "/table", params={"revision": revision})
+        assert table.status_code == 200, table.text
+        assert table.json()["table"]["cells"] == [["A", "B"], ["1", "2"], ["3", "4"]]
+        exported = client.get(artifact_url)
+        assert exported.status_code == 200 and exported.content == frozen
+
+
 def test_preview_apply_conflict_restart_undo_redo_and_access(tmp_path: Path) -> None:
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:

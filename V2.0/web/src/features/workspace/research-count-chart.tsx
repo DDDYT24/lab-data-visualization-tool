@@ -22,15 +22,23 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const refusalText = useRefusalText();
   const [style, setStyle] = useState<CountChartStyle>("stacked");
+  const [useFisher, setUseFisher] = useState(false);
   const [pending, setPending] = useState<"preview" | "export" | null>(null);
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
   const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
-  const current = (input: CountChartInput) => input.cells === cells && input.style === style && input.locale === locale;
+  // Like the API's count grid, ignore spare rows and columns after the last populated cell.
+  const twoByTwo = cells.findLastIndex((row) => row.some((cell) => cell.trim())) === 2
+    && cells.some((row) => row[2]?.trim())
+    && !cells.some((row) => row.slice(3).some((cell) => cell.trim()));
+  const method = twoByTwo && useFisher ? "fisher_exact" : undefined;
+  const current = (input: CountChartInput) =>
+    input.cells === cells && input.style === style && input.locale === locale && input.method === method;
   const shown = preview && current(preview.input) ? preview : undefined;
+  const analysis = shown?.chart.analysis;
   const locked = disabled || pending !== null;
 
   async function createPreview() {
-    const input = { cells, style, locale } as const;
+    const input: CountChartInput = { cells, style, locale, ...(method && { method }) };
     setPending("preview");
     setProblem(undefined);
     setPreview(undefined);
@@ -67,6 +75,11 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
         onChange={(event) => setStyle(event.target.value as CountChartStyle)}>
         {countChartStyles.map((value) => <MenuItem key={value} value={value}>{t(`countStyles.${value}`)}</MenuItem>)}
       </TextField>
+      {twoByTwo && <TextField select size="small" label={t("countMethod")} value={method ?? "chi_square"} disabled={locked}
+        onChange={(event) => setUseFisher(event.target.value === "fisher_exact")}>
+        <MenuItem value="chi_square">{t("countChiSquare")}</MenuItem>
+        <MenuItem value="fisher_exact">{t("countFisher")}</MenuItem>
+      </TextField>}
       <Button variant="contained" disabled={locked || !cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()))}
         onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
     </Stack>
@@ -74,9 +87,14 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
     {shown && <>
       <RenderPlanChart key={shown.chart.plan.planHash} label={t(`countStyles.${style}`)} onSelect={ignoreSelection}
         plan={shown.chart.plan} selected={noSelection} />
-      {shown.chart.analysis.method !== "fisher_exact" && <Typography variant="body2">{t("countTest", {
-        df: shown.chart.analysis.df, statistic: formatNumber(shown.chart.analysis.statistic.value), p: formatP(shown.chart.analysis.p),
-      })}{shown.chart.analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>}
+      {analysis?.method === "fisher_exact" && <Typography variant="body2">{t("countFisherResult", { p: formatP(analysis.p) })}</Typography>}
+      {analysis && analysis.method !== "fisher_exact" && <>
+        <Typography variant="body2">{t("countTest", {
+          df: analysis.df, statistic: formatNumber(analysis.statistic.value), p: formatP(analysis.p),
+        })}{analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>
+        {analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
+          ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
+      </>}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>

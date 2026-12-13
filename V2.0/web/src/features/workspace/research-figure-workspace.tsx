@@ -12,6 +12,7 @@ import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState, type FigureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
+import { ResearchLabelField } from "./research-chart-test";
 import {
   chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, shares, specFromDraft, storedDraft, withChart, withCount,
   type DraftProblem, type FigureDraft, type PanelDraft,
@@ -362,8 +363,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </TextField>
       {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved)}>
         {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
-      <TextField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
-        slotProps={{ htmlInput: { maxLength: 160 } }} onChange={(e) => update({ ...draft, title: e.target.value })} />
+      <ResearchLabelField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
+        onChange={(e) => update({ ...draft, title: e.target.value })} />
       <TextField select label={t("Panel count", "面板数量")} value={count} disabled={blocked}
         onChange={(e) => update(withCount(draft, Number(e.target.value)))}>
         {Array.from({ length: MAX_PANELS }, (_, i) => i + 1).map((n) => <MenuItem value={n} key={n}>{n}</MenuItem>)}
@@ -449,8 +450,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                   return <MenuItem key={item.id} value={item.id}>{itemSpec.title || names[itemSpec.kind]} · {item.id.slice(0, 8)}</MenuItem>;
                 })}
               </TextField>
-              <TextField label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
-                value={panels[index]!.title} disabled={blocked} slotProps={{ htmlInput: { maxLength: 160 } }}
+              <ResearchLabelField label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
+                value={panels[index]!.title} disabled={blocked}
                 onChange={(e) => updatePanel(index, { ...panels[index]!, title: e.target.value })} />
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Button disabled={blocked || index === 0} onClick={() => update(movePanel(draft, index, -1))}

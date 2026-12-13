@@ -73,11 +73,13 @@ export type TableReplicates = (typeof tableReplicates)[number];
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
 /** The name the API gives a pasted table's source. */
 export const PASTED_TABLE = "pasted-table.tsv";
+const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema });
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
   notice: z.literal("numericHeader").optional(),
+  source: tableSourceSchema.optional(),
   table: z.union([
-    z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema }),
+    tableSourceSchema,
     z.object({ groups: z.array(z.string()), outcomes: z.array(z.string()), counts: z.array(z.array(z.number().int())) }),
     z.object({ rows: z.array(z.tuple([z.number().nonnegative(), z.union([z.literal(0), z.literal(1)]), z.string()])) }),
   ]).nullable(),

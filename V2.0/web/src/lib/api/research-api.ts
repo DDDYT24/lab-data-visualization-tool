@@ -28,6 +28,13 @@ export type CountChartInput = {
 export type CountChart = z.infer<typeof countChartSchema>;
 const survivalChartSchema = z.object({
   plan: renderPlanSchema,
+  analysis: z.object({
+    confidence: z.number(),
+    curves: z.array(z.object({
+      group: z.string(),
+      median: z.object({ value: z.number().nullable(), lower: z.number().nullable(), upper: z.number().nullable() }),
+    })),
+  }).optional(),
   logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number() }).nullable(),
   logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
 });
