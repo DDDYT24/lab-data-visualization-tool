@@ -1,6 +1,6 @@
 [package]
 name = "labviz-desktop"
-version = "2.5.0-preview.1"
+version = "2.5.0"
 edition = "2021"
 
 [[bin]]
