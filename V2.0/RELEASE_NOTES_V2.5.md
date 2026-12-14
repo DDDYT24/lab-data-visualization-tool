@@ -118,9 +118,6 @@ Download the setup file and `SHA256SUMS.txt` from the release, check the SHA-256
 - Not in this release: image panels in composed figures, horizontal charts, mixed-effects models, compact letter display, raincloud and estimation plots, Dunnett T3, formulas in cells.
 - picomatch has a published advisory with no fixed release (4.0.7 is the newest). It reaches only an unused part of one production package and development tools that are not shipped; see the [dependency review](docs/DEPENDENCY_SECURITY_REVIEW.md). A `minimatch` advisory in development tools is covered by the same review.
 - Not done:
-  - the Narrator pass over the new V2.5 flows;
-  - a clean machine that has never had LabViz, including the failure-and-Retry branch of the installer;
-  - native use of the installed build by the owner, and offline acceptance of the final candidate;
   - a keyboard-only pass of every older screen (carried over from V2.3.0);
   - a physically disconnected workflow and screen-reader use (carried over from V2.3.0).
 - Native macOS and Linux installers and hosted collaboration are outside this release.

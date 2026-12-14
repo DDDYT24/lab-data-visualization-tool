@@ -104,7 +104,7 @@ Source mode uses ports 3001 and 8001 and keeps data in `V2.0/api/.labviz/v23-dev
 ## What I can't promise yet
 
 - Code signing. Windows will warn you; keep its protection on rather than working around it.
-- Acceptance on a clean machine, a fully disconnected workflow, and screen-reader use.
+- A fully disconnected workflow and a full screen-reader pass of every screen.
 - One open advisory in `picomatch` has no fixed release yet. It reaches only an unused part of one production package and development tools that I don't ship; see the [dependency review](V2.0/docs/DEPENDENCY_SECURITY_REVIEW.md).
 
 Whether a figure of mine is ready for a journal depends on you checking its size, fonts, statistical assumptions and caption. I don't judge whether the experiment itself is sound.
