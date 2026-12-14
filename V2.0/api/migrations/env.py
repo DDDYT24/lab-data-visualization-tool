@@ -13,7 +13,8 @@ from labviz_api.db.base import Base
 
 config = context.config
 
-if config.config_file_name is not None:
+# Programmatic callers that supply a URL own the process logging configuration.
+if config.config_file_name is not None and "database_url" not in config.attributes:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata

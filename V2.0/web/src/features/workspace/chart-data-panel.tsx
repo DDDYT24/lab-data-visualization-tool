@@ -16,7 +16,7 @@ import type { SelectChangeEvent } from "@mui/material/Select";
 import { useTranslations } from "next-intl";
 
 import type { PreviewColumn } from "@/domain/api-contract";
-import type { ChartSpec } from "@/domain/chart-spec";
+import { updateDefaultChartTitle, type ChartSpec } from "@/domain/chart-spec";
 
 import { useWorkspaceStore } from "./workspace-store";
 
@@ -78,6 +78,7 @@ export function ChartDataPanel({ numericColumns }: { numericColumns: PreviewColu
     });
     if (nextSeries.length > 0) {
       updateChart({
+        title: updateDefaultChartTitle(chartSpec, chartSpec.xAxis.title, nextSeries[0].label),
         series: nextSeries,
         yAxis: {
           ...chartSpec.yAxis,
@@ -187,6 +188,7 @@ export function ChartDataPanel({ numericColumns }: { numericColumns: PreviewColu
                     : series,
                 );
                 updateChart({
+                  title: updateDefaultChartTitle(chartSpec, column.label, nextSeries[0].label),
                   xAxis: {
                     field: column.field,
                     title: column.label,

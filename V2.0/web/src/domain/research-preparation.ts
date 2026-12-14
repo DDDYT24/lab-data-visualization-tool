@@ -25,6 +25,8 @@ const summary = z.object({
 const observation = z.object({
   id: z.string(), sampleLabel: z.string().nullable(), experimentalUnit: z.string().nullable(),
   group: z.string().nullable(), time: z.string().nullable(), batch: z.string().nullable(),
+  // A revision has them only when it maps factor B or x.
+  factorB: z.string().nullable().optional(), xValue: z.number().nullable().optional(),
   technicalRepeat: z.number().nullable(), unit: z.string(), state: z.string(),
   value: z.number().nullable(), limit: z.number().nullable(), reportedText: z.string(), reportedUnit: z.string(),
   role: z.string(), notes: z.string().nullable(), recordLink: z.string().nullable(),
@@ -36,7 +38,8 @@ export const researchDataSchema = z.object({
   sources: z.array(source), columns: z.array(z.string()), summary,
   plan: preparationPlanSchema,
   samples: z.array(z.object({ id: z.string(), label: z.string(),
-    experimentalUnit: z.string().nullable(), parentSample: z.string().nullable(), group: z.string().nullable() })),
+    experimentalUnit: z.string().nullable(), parentSample: z.string().nullable(), group: z.string().nullable(),
+    factorB: z.string().nullable().optional() })),
   observations: z.array(observation),
   history: z.array(z.object({ inputRows: z.number(), outputRows: z.number(),
     algorithmVersion: z.string(), step: z.record(z.string(), z.unknown()) })),
@@ -62,3 +65,30 @@ export const researchPageSchema = z.object({
   samples: researchDataSchema.shape.samples,
 });
 export type ResearchPage = z.infer<typeof researchPageSchema>;
+
+export const tableTypes = ["column", "grouped", "xy", "contingency", "survival"] as const;
+export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units"] as const;
+export type TableType = (typeof tableTypes)[number];
+export type TableReplicates = (typeof tableReplicates)[number];
+export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
+/** The name the API gives a pasted table's source. */
+export const PASTED_TABLE = "pasted-table.tsv";
+const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema });
+export const researchTableSchema = z.object({
+  cells: z.array(z.array(z.string())),
+  notice: z.literal("numericHeader").optional(),
+  source: tableSourceSchema.optional(),
+  table: z.union([
+    tableSourceSchema,
+    z.object({ groups: z.array(z.string()), outcomes: z.array(z.string()), counts: z.array(z.array(z.number().int())) }),
+    z.object({ rows: z.array(z.tuple([z.number().nonnegative(), z.union([z.literal(0), z.literal(1)]), z.string()])) }),
+  ]).nullable(),
+  refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable(),
+});
+export const savedTableSchema = z.object({
+  table: z.object({
+    tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
+    batchLabel: z.string(), cells: z.array(z.array(z.string())),
+  }).nullable(),
+});
+export type ResearchTable = z.infer<typeof researchTableSchema>;

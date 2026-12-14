@@ -1,35 +1,42 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Drawer, FormControlLabel, MenuItem, useMediaQuery, Paper, Stack, Switch, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { FigureArrangementPicker } from "./figure-arrangement-picker";
 import { FigureStatus } from "./figure-status";
+import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState, type FigureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
+import { ResearchLabelField } from "./research-chart-test";
 import {
   chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, shares, specFromDraft, storedDraft, withChart, withCount,
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
-import { FIGURE_FONTS, type FigureFont } from "@/domain/figure-spec";
+import { layerKinds, layers } from "@/domain/capabilities";
+import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { FigureBoard, FigureBoardHistory, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
+import { useRefusalText } from "./use-refusal-text";
 
 export function ResearchFigureWorkspace({ projectId, active = true, currentRevision, refreshKey, onSaved, onStateChange, onSelectAnalysis }: {
   active?: boolean; projectId: string; currentRevision: string | null; refreshKey: number; onSaved?: () => void; onStateChange?: (state: FigureWorkspaceState) => void; onSelectAnalysis?: () => void;
 }) {
   const wide = useMediaQuery("(min-width:1400px)");
+  const figureText = useTranslations("figureAppearance");
+  const generation = useTranslations("generation");
   const overview = useInterfaceMode().mode === "overview";
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
+  const language = zh ? "zh" : "en";
   const [catalog, setCatalog] = useState<FigureSources>({ charts: [] });
   const [history, setHistory] = useState<FigureBoardHistory>({ boards: [] });
   const historyRefresh = useRef({ projectId, refreshKey });
@@ -50,12 +57,21 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [redoDrafts, setRedoDrafts] = useState<FigureDraft[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry">("load");
+  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry" | "cancel">("load");
+  const [cancelRequest, setCancelRequest] = useState<{ id: string; accepted: boolean } | null>(null);
+  const generationAction = useRef<HTMLButtonElement>(null);
+  const figureHeading = useRef<HTMLHeadingElement>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // Source chart plans by chart id: their axes frame the panel editor's limits and categories.
-  const [sourcePlans, setSourcePlans] = useState<Record<string, RenderPlan | null>>({});
-  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
+  const [error, setError] = useState<unknown>(null);
+  const refusalText = useRefusalText();
+  // Only the plan's axes are used by the panel editor.
+  const [sourceAxes, setSourceAxes] = useState<Record<string, RenderPlan["panels"][number]["axes"] | null>>({});
+  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
+  const editableCanvas = isJournalPreset(canvas.sizePreset) || canvas.sizePreset === "custom";
+  const invalidDimension = (value: number | null) => value === null
+    ? canvas.sizePreset === "custom"
+    : !Number.isFinite(value) || value <= 0 || value > 2000;
+  const invalidCanvas = editableCanvas && [canvas.width, canvas.height].some(invalidDimension);
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
     undoDrafts, redoDrafts, dirty, editOpen,
@@ -70,7 +86,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     researchFigureApi.sources(projectId).then((result) => {
       if (active) setCatalog(result);
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : "Chart list unavailable");
+      if (active) setError(cause);
     });
     return () => { active = false; };
   }, [projectId, refreshKey, loadAttempt]);
@@ -86,7 +102,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         setSaved(board); setDraft(draftFromSpec(board.spec));
       }
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : "Layout load failed");
+      if (active) setError(cause);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [projectId, loadAttempt]);
@@ -98,11 +114,13 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     if (previous.projectId !== projectId || previous.refreshKey === refreshKey) return;
     let active = true;
     researchFigureApi.list(projectId).then((result) => { if (active) setHistory(result); })
-      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Layout load failed"); });
+      .catch((cause: unknown) => { if (active) setError(cause); });
     return () => { active = false; };
   }, [projectId, refreshKey]);
   const savedIdentifier = saved?.id;
   const artifactState = saved?.artifactState;
+  const generating = artifactState === "queued" || artifactState === "running";
+  const cancelled = saved?.artifactRefusal === "job-cancelled";
   useEffect(() => {
     if (!active || !savedIdentifier || !["queued", "running"].includes(artifactState ?? "")) return;
     const identifier = savedIdentifier;
@@ -112,10 +130,14 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       try {
         const board = await researchFigureApi.get(projectId, identifier);
         if (disposed) return;
+        const pending = board.artifactState === "queued" || board.artifactState === "running";
+        if (!pending && board.artifactRefusal !== "job-cancelled" && document.activeElement === generationAction.current) {
+          figureHeading.current?.focus();
+        }
         // Polling updates the saved revision only; ongoing layout edits remain a draft.
         setSaved((previous) => previous?.id === identifier ? board : previous);
         if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
-        if (["queued", "running"].includes(board.artifactState ?? "")) timer = setTimeout(poll, 1000);
+        if (pending) timer = setTimeout(poll, 1000);
       } catch {
         if (!disposed) timer = setTimeout(poll, 2000);
       }
@@ -138,12 +160,22 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     setSaved(board); setDraft(draftFromSpec(board.spec));
     setDirty(false); setError(null);
   }
-  async function run(action: () => Promise<void>, phase: "load" | "save" | "capture" | "retry" = "load") {
+  async function run(action: () => Promise<void>, phase: typeof operation = "load") {
     setOperation(phase); setBusy(true); setError(null);
     try { await action(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Layout request failed"); }
+    catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
+  const retryFigure = (id: string) => run(async () => {
+    const board = await researchFigureApi.retry(projectId, id);
+    setCancelRequest(null);
+    setSaved(board);
+    if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
+  }, "retry");
+  const cancelling = (busy && operation === "cancel") || (cancelRequest?.id === savedIdentifier && cancelRequest?.accepted);
+  const cancellationPending = generating && (cancelling || cancelRequest?.id === savedIdentifier);
+  const generationLabel = cancelled ? generation("cancelled") : cancelling
+    ? generation("cancelling") : generating ? generation(artifactState === "queued" ? "queued" : "figureRunning") : "";
   const blocked = loading || busy;
   const selectedIds = panels.slice(0, count).map((panel) => panel.chartId);
   const chartOf = (id: string) => catalog.charts.find((chart) => chart.id === id);
@@ -157,7 +189,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   };
   const names: Record<string, string> = {
     line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"),
-    grouped_strip: t("Raw points", "原始点图"), paired: t("Paired change", "配对变化图"), violin: t("Violin", "小提琴图"),
+    ...Object.fromEntries(layerKinds.map((kind) => [kind, layers[kind].short[language]])),
   };
   const chartTitle = (id: string) => {
     const chart = chartOf(id);
@@ -165,8 +197,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   };
   const chartName = (id: string) => `${chartTitle(id)} · ${id.slice(0, 8)}`;
   // A panel's layers are research charts of its own chart's research revision on the same x axis:
-  // the API compares the same things (paired charts by their two times, others by the revision's groups).
-  const xAxisOf = (chart: FigureSources["charts"][number]) => chart.spec.kind === "paired" ? `paired:${chart.spec.pairTimes?.join("\n")}` : "groups";
+  // Paired charts also require the same ordered time labels.
+  const xAxisOf = (chart: FigureSources["charts"][number]) => layers[chart.spec.kind]?.xAxis === "pairTimes" ? `times:${chart.spec.pairTimes?.join("\n")}` : layers[chart.spec.kind]?.xAxis;
   const fitsWith = (own: string) => (id: string) => {
     const chart = chartOf(id), base = chartOf(own);
     return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base);
@@ -178,15 +210,16 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const inspected = catalog.charts.find((c) => c.id === inspectedIds[inspectedIndex]);
   const inspectedBoard = inspectingPreview ? readyPreview : saved;
   const inspectedMetadata = inspectedBoard?.panels.find((panel) => panel.chartId === inspected?.id);
-  const editedChart = !inspectingPreview && inspected && !inspected.legacy ? inspected.id : null;
+  const editedChart = inspectorTab === "appearance" && (wide || inspectorOpen)
+    && !inspectingPreview && inspected && !inspected.legacy ? inspected.id : null;
   useEffect(() => {
-    if (!active || !editedChart || editedChart in sourcePlans) return;
+    if (!active || !editedChart || editedChart in sourceAxes) return;
     let mounted = true;
     // A chart whose plan cannot be read still takes axis controls and notes, without the hints.
-    researchChartApi.plan(projectId, editedChart).catch(() => null)
-      .then((plan) => { if (mounted) setSourcePlans((plans) => ({ ...plans, [editedChart]: plan })); });
+    researchChartApi.plan(projectId, editedChart).then((plan) => plan.panels[0]?.axes ?? null, () => null)
+      .then((axes) => { if (mounted) setSourceAxes((previous) => ({ ...previous, [editedChart]: axes })); });
     return () => { mounted = false; };
-  }, [active, editedChart, projectId, sourcePlans]);
+  }, [active, editedChart, projectId, sourceAxes]);
   function inspectIndex(index: number) { if (inspectingPreview) setPreviewPanel(index); else setSelectedPanel(index); }
   const state = useMemo(() => figureWorkspaceState({ saved, preview: readyPreview, loading,
     saving: busy && operation === "save", retrying: busy && operation === "retry", saveFailed: !!error && operation === "save", dirty }),
@@ -218,15 +251,15 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     {inspectorTab === "appearance" && !inspected?.legacy && (inspectingPreview || !inspected
       ? <Typography>{t("Palette, font, grid and axis sharing apply to the whole figure. Preview and exports use the saved revision until you save.", "配色、字号、网格与坐标共享作用于整个组合图。保存前，预览及导出仍使用已保存版本。")}</Typography>
       : <ResearchFigurePanelEditor key={`${inspectedIndex}:${inspected.id}`} panel={panels[inspectedIndex]!} label={PANEL_LABELS[inspectedIndex]!}
-        axes={sourcePlans[inspected.id]?.panels[0]?.axes ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
+        axes={sourceAxes[inspected.id] ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
         candidates={catalog.charts.filter((chart) => fitsWith(inspected.id)(chart.id) && !panelLayers(panels[inspectedIndex]!).includes(chart.id)).map((chart) => chart.id)}
-        chartName={chartName} chartTitle={chartTitle}
+        chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}
   </Stack>;
   return <Paper variant="outlined" sx={{ p: 2 }} data-testid="figure-workspace">
     <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:1400px)": { gridTemplateColumns: `minmax(0,1fr) ${overview ? "272px" : "240px"}` }, gap: 2, alignItems: "start" }}>
     <Stack spacing={overview ? 1 : 2} sx={{ minWidth: 0 }}>
-      <Typography component="h2" variant="h5">{overview ? t("Saved preview", "已保存预览") : t("Figure layout", "组合图布局")}</Typography>
+      <Typography component="h2" variant="h5" ref={figureHeading} tabIndex={-1}>{overview ? t("Saved preview", "已保存预览") : t("Figure layout", "组合图布局")}</Typography>
       {overview && <FigureStatus state={state} />}
       {overview && saved && <Typography variant="subtitle1">{figureOf(saved.spec).title || t("Untitled layout", "未命名布局")}</Typography>}
       {overview && <Box data-testid="saved-figure-summary" sx={{ display: "flex", gap: 1, flexWrap: "wrap", color: "text.secondary" }}>
@@ -234,22 +267,32 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <Typography variant="caption">{t("Panels", "面板")}: {saved ? chartIdsOf(saved.spec).length : 0}</Typography>
       </Box>}
       <Typography role="status" data-testid="figure-save-state" sx={overview ? { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" } : undefined}>
-        {loading ? t("Loading layout…", "正在加载布局…") : busy ? operation === "save" ? t("Saving layout…", "正在保存布局…") : operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
+        {loading ? t("Loading layout…", "正在加载布局…") : busy && operation === "save" ? t("Saving layout…", "正在保存布局…") : busy && operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : busy && operation === "load" ? t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
       </Typography>
-      {error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{error}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
+      {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
       <Button sx={{ "@media (min-width:1400px)": { display: "none" } }} aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{t("Selected panel settings", "选中面板设置")}</Button>
       <Stack spacing={overview ? 1 : 2} sx={{ order: 1, minWidth: 0 }} data-testid="saved-figure-region">
-      {saved?.artifactState === "queued" && <Alert severity="info" role="status">{t("Layout saved locally. Figure generation is queued.", "布局已保存到本地，组合图等待生成。")}</Alert>}
-      {saved?.artifactState === "running" && <Alert severity="info" role="status">{t("Layout saved locally. Generating preview and export files…", "布局已保存到本地，正在生成预览和导出文件…")}</Alert>}
-      {saved?.artifactRefusal && <Alert severity="error" data-testid="figure-refused">
-        {t("This revision cannot be drawn: ", "此修订无法绘制：")}{saved.artifactError} {t("Change the draft and save a new revision.", "请修改草稿后保存新的修订。")}
+      {saved && (generating || cancelled) && <Paper variant="outlined" sx={{ p: 1.25 }} data-testid="figure-generation">
+        <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="body2" role="status">{generationLabel}</Typography>
+          <Button ref={generationAction} aria-disabled={blocked || cancellationPending} disableRipple
+            sx={{ "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } }}
+            onClick={() => {
+              if (blocked || cancellationPending) return;
+              if (cancelled) void retryFigure(saved.id);
+              else void run(async () => {
+                const result = await researchFigureApi.cancel(projectId, saved.id);
+                setCancelRequest({ id: saved.id, accepted: result.status !== "not-cancellable" });
+              }, "cancel");
+            }}>{generation(cancelled ? "regenerate" : "cancel")}</Button>
+        </Stack>
+        {generating && <GenerationProgress label={generationLabel} />}
+      </Paper>}
+      {saved?.artifactRefusal && !cancelled && <Alert severity="error" data-testid="figure-refused">
+        {t("This revision cannot be drawn: ", "此修订无法绘制：")}{refusalText({ code: saved.artifactRefusal, params: saved.artifactRefusalParams, message: saved.artifactError })} {t("Change the draft and save a new revision.", "请修改草稿后保存新的修订。")}
       </Alert>}
       {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && !saved.artifactRefusal && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}
-        <Button disabled={blocked} onClick={() => void run(async () => {
-          const board = await researchFigureApi.retry(projectId, saved.id);
-          setSaved(board);
-          if (figureFilesReady(board)) { setReadyPreview(board); onSaved?.(); }
-        }, "retry")}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
+        <Button disabled={blocked} onClick={() => void retryFigure(saved.id)}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
       </Alert>}
       {overview && !state.downloadsReady && <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }} data-testid="figure-download-gate">
         <Typography sx={{ width: "100%" }}>{t("Waiting for complete figure · PNG / SVG / PDF", "等待完整图形就绪 · PNG / SVG / PDF")}</Typography>
@@ -320,8 +363,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </TextField>
       {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved)}>
         {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
-      <TextField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
-        slotProps={{ htmlInput: { maxLength: 160 } }} onChange={(e) => update({ ...draft, title: e.target.value })} />
+      <ResearchLabelField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
+        onChange={(e) => update({ ...draft, title: e.target.value })} />
       <TextField select label={t("Panel count", "面板数量")} value={count} disabled={blocked}
         onChange={(e) => update(withCount(draft, Number(e.target.value)))}>
         {Array.from({ length: MAX_PANELS }, (_, i) => i + 1).map((n) => <MenuItem value={n} key={n}>{n}</MenuItem>)}
@@ -330,16 +373,37 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       <Accordion>
         <AccordionSummary>{t("Figure appearance and shared axes", "组合图外观与共享坐标")}</AccordionSummary>
         <AccordionDetails><Stack spacing={2}>
+      <TextField select label={figureText("canvasPreset")} value={canvas.sizePreset} disabled={blocked}
+        onChange={(e) => update({ ...draft, canvas: { ...canvas, sizePreset: e.target.value as FigureDraft["canvas"]["sizePreset"], width: null, height: null } })}>
+        <MenuItem value="single_column">{t("Single column", "单栏")}</MenuItem>
+        <MenuItem value="double_column">{t("Double column", "双栏")}</MenuItem>
+        <MenuItem value="journal_89">{figureText("journalWidth", { width: 89 })}</MenuItem>
+        <MenuItem value="journal_183">{figureText("journalWidth", { width: 183 })}</MenuItem>
+        <MenuItem value="custom">{t("Custom", "自定义")}</MenuItem>
+      </TextField>
+      {editableCanvas && <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+        {(["width", "height"] as const).map((dimension) => <TextField key={dimension} fullWidth type="number"
+          label={figureText(dimension, { unit: canvas.unit })} value={canvas[dimension] ?? ""}
+          disabled={blocked} required={canvas.sizePreset === "custom"} error={invalidDimension(canvas[dimension])}
+          slotProps={{ htmlInput: { min: 0, max: 2000, step: "any" } }}
+          onChange={(e) => update({ ...draft, canvas: {
+            ...canvas, [dimension]: e.target.value === "" ? null : Number(e.target.value),
+          } })} />)}
+      </Stack>}
       <TextField select label={t("Axis sharing", "坐标轴共享")} value={axisMode} disabled={blocked}
         onChange={(e) => update({ ...draft, axisMode: e.target.value as FigureDraft["axisMode"] })}>
         {[["independent", t("Independent", "独立")], ["shared_x", t("Shared X", "共享 X")], ["shared_y", t("Shared Y", "共享 Y")], ["shared_xy", t("Shared X and Y", "共享 X 和 Y")]].map(([v, label]) => <MenuItem key={v} value={v}>{label}</MenuItem>)}
       </TextField>
       <TextField select label={t("Figure palette", "组合图配色")} value={palette} disabled={blocked} onChange={(e) => update({ ...draft, palette: e.target.value as FigureDraft["palette"] })}>
         <MenuItem value="blue_teal">{t("Blue / teal", "蓝／青")}</MenuItem><MenuItem value="grayscale">{t("Grayscale", "灰度")}</MenuItem>
+        <MenuItem value="okabe_ito">Okabe–Ito</MenuItem>
       </TextField>
       <TextField select label={t("Panel labels", "面板标号")} value={labelStyle} disabled={blocked} onChange={(e) => update({ ...draft, labelStyle: e.target.value as FigureDraft["labelStyle"] })}>
         <MenuItem value="upper">A, B, C</MenuItem><MenuItem value="lower">a, b, c</MenuItem><MenuItem value="none">{t("None", "无")}</MenuItem>
+        <MenuItem value="journal">{figureText("journalLabels")}</MenuItem>
       </TextField>
+      {labelStyle === "journal" && <FormControlLabel label={figureText("showPanelTitles")} disabled={blocked}
+        control={<Switch checked={labelTitle} onChange={(e) => update({ ...draft, labelTitle: e.target.checked })} />} />}
       <TextField select label={t("Point layer export", "点层导出")} value={pointRendering}
         disabled={blocked} onChange={(e) => update({ ...draft, pointRendering: e.target.value as FigureDraft["pointRendering"] })}
         helperText={t("Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.", "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。")}>
@@ -386,8 +450,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                   return <MenuItem key={item.id} value={item.id}>{itemSpec.title || names[itemSpec.kind]} · {item.id.slice(0, 8)}</MenuItem>;
                 })}
               </TextField>
-              <TextField label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
-                value={panels[index]!.title} disabled={blocked} slotProps={{ htmlInput: { maxLength: 160 } }}
+              <ResearchLabelField label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
+                value={panels[index]!.title} disabled={blocked}
                 onChange={(e) => updatePanel(index, { ...panels[index]!, title: e.target.value })} />
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Button disabled={blocked || index === 0} onClick={() => update(movePanel(draft, index, -1))}
@@ -419,7 +483,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       {complete && !sameRevision && <Alert severity="info">{t(
         "Some panels use historical data revisions. Saving preserves those exact chart bindings.",
         "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
-      <Button variant="contained" disabled={blocked || !complete || problems.length > 0 || (!dirty && !!saved && (saved.composed || ["queued", "running", "failed"].includes(saved.artifactState ?? "")))}
+      <Button variant="contained" disabled={blocked || !complete || invalidCanvas || problems.length > 0 || (!dirty && !!saved && (saved.composed || ["queued", "running", "failed"].includes(saved.artifactState ?? "")))}
         onClick={() => void run(async () => {
           const board = await researchFigureApi.save(projectId, specFromDraft(draft));
           accept(board);

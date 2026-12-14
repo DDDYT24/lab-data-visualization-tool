@@ -1,10 +1,48 @@
+import { z } from "zod";
+import { renderPlanSchema } from "@/domain/render-plan";
 import {
-  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchViewSchema,
-  type PreparationPlan,
+  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
+  researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
 } from "@/domain/research-preparation";
-import { request } from "./labviz-api";
+import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
+const countChartSchema = z.object({
+  plan: renderPlanSchema,
+  analysis: z.union([
+    z.object({
+      method: z.literal("chi_square").optional(),
+      statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), yatesApplied: z.boolean(),
+      minExpectedCount: z.number().optional(), lowExpectedCounts: z.boolean().optional(),
+    }),
+    z.object({
+      method: z.literal("fisher_exact"), statistic: z.null(), df: z.null(), p: z.number(), exact: z.literal(true),
+    }),
+  ]),
+});
+export const countChartStyles = ["stacked", "percent_stacked"] as const;
+export type CountChartStyle = (typeof countChartStyles)[number];
+export type CountChartInput = {
+  cells: string[][]; style: CountChartStyle; locale: "en" | "zh"; method?: "chi_square" | "fisher_exact";
+};
+export type CountChart = z.infer<typeof countChartSchema>;
+const survivalChartSchema = z.object({
+  plan: renderPlanSchema,
+  analysis: z.object({
+    confidence: z.number(),
+    curves: z.array(z.object({
+      group: z.string(),
+      median: z.object({ value: z.number().nullable(), lower: z.number().nullable(), upper: z.number().nullable() }),
+    })),
+  }).optional(),
+  logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number() }).nullable(),
+  logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
+});
+export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh" };
+export type SurvivalChart = z.infer<typeof survivalChartSchema>;
+const chartRequest = (input: CountChartInput | (SurvivalChartInput & { tableType: "survival" })) => ({
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+});
 
 export const researchApi = {
   page(id: string, kind: "observations" | "samples", offset: number, revision: string | null, token?: string) {
@@ -19,11 +57,36 @@ export const researchApi = {
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
-  preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal) {
+  /** Canonical headers and the plan for the cells of the table grid. */
+  table(id: string, options: TableOptions & { rowHeader: string }, cells: string[][]) {
+    return request(path(id) + "/table", researchTableSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...options, cells }),
+    });
+  },
+  savedTable(id: string, revision: string) {
+    return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);
+  },
+  countChart(id: string, input: CountChartInput) {
+    return request(path(id) + "/table/chart", countChartSchema, chartRequest(input));
+  },
+  countChartArtifact(id: string, input: CountChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
+    const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
+    return requestBlob(path(id) + query, chartRequest(input));
+  },
+  survivalChart(id: string, input: SurvivalChartInput) {
+    return request(path(id) + "/table/chart", survivalChartSchema, chartRequest({ ...input, tableType: "survival" }));
+  },
+  survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
+    const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
+    return requestBlob(path(id) + query, chartRequest({ ...input, tableType: "survival" }));
+  },
+  preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);
     const body = new FormData();
     body.append("plan", JSON.stringify(plan));
     if (revision) body.append("expectedRevision", revision);
+    if (batchLabel) body.append("batchLabel", batchLabel);
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/preview", researchPreviewSchema, { method: "POST", body, signal });
   },

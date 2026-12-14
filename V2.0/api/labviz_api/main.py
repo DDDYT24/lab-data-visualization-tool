@@ -10,9 +10,10 @@ import os
 import secrets
 import time
 import weakref
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Iterator
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from pathlib import Path
-from typing import Any, Final, Literal, cast
+from typing import Annotated, Any, Final, Literal, cast
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -36,6 +38,14 @@ from pydantic import ValidationError
 from . import __version__
 from .analysis_memo import AnalysisMemo
 from .auth import AuthError, AuthRepository, AuthService, build_auth_service
+from .cancellation import (
+    OPERATION_ID_PATTERN,
+    Cancelled,
+    CancelResponse,
+    CancelToken,
+    ExportOperations,
+    OperationInUse,
+)
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
@@ -100,9 +110,11 @@ from .processing import (
     validate_upload,
 )
 from .rate_limits import AuthRateLimitUnavailable
+from .refusals import PreparationError
 from .repository import ProjectRepository
 from .research_routes import register_research_routes
-from .sample_catalog import SampleCatalogError, catalog_response, sample_payload
+from .research_tiff import tiff_resolution
+from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
 from .scientific_imports import prefetch
 from .source_data_routes import register_source_data_routes
 
@@ -376,6 +388,7 @@ def _process_project(
     header_row: int = 1,
     preferred_chart_type: str | None = None,
     save_local: bool = False,
+    sample_slug: str | None = None,
 ) -> None:
     try:
         repository.update_job(
@@ -411,9 +424,12 @@ def _process_project(
             available_sheets=available_sheets,
             header_row=resolved_header_row,
         )
+        run_field = sample_run_field(frame, sample_slug)
         preview = build_preview(project_id, frame)
         quality = build_quality_report(project_id, frame)
         chart = default_chart_spec(frame, preferred_chart_type)
+        if run_field is not None:
+            chart["groupField"] = run_field
         repository.complete_project(
             project_id=project_id,
             source=_model_json(source),
@@ -519,14 +535,15 @@ def create_app(
             while True:
                 await asyncio.sleep(60)
                 activity = getattr(_app.state, "desktop_activity", None)
-                if activity is None:
-                    await asyncio.to_thread(resolved_project_store.cleanup_expired)
-                    await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
-                else:
-                    with activity.operation() as admitted:
+                try:
+                    with (
+                        activity.operation() if activity is not None else nullcontext(True)
+                    ) as admitted:
                         if admitted:
                             await asyncio.to_thread(resolved_project_store.cleanup_expired)
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
+                except Exception:
+                    LOGGER.exception("Local maintenance failed this cycle")
 
         maintenance = asyncio.create_task(maintain_temporary_data())
         try:
@@ -639,6 +656,9 @@ def create_app(
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         first = exc.errors()[0] if exc.errors() else None
+        refused = first.get("ctx", {}).get("error") if first else None
+        if isinstance(refused, PreparationError):
+            return JSONResponse(status_code=refused.status, content=refused.body())
         message = (
             first.get("msg", "The request is invalid.") if first else "The request is invalid."
         )
@@ -930,6 +950,7 @@ def create_app(
             sample.sheet_name,
             sample.header_row,
             sample.recommended_chart,
+            sample_slug=sample_slug,
         )
         project = _require_project(repository, project_id)
         return _project_session(repository, project)
@@ -1667,6 +1688,81 @@ def create_app(
             downloads=downloads,
         )
 
+    export_operations = ExportOperations()
+
+    @contextmanager
+    def export_rendering(project_id: str, operation_id: str | None) -> Iterator[CancelToken | None]:
+        try:
+            with export_operations.track(project_id, operation_id) as token:
+                yield token
+        except Cancelled as exc:
+            raise ApiProblem(409, "export-cancelled", "Export cancelled.") from exc
+        except OperationInUse as exc:
+            raise ApiProblem(
+                409, "export-operation-in-use", "Use a new export operation ID."
+            ) from exc
+
+    def render_export(
+        repository: ProjectStore,
+        project_id: str,
+        chart: ChartSpec,
+        provenance: dict[str, Any] | None,
+        token: CancelToken | None,
+        *,
+        resolution: int | None = None,
+    ) -> bytes:
+        try:
+            frame = repository.load_chart_dataframe(project_id)
+            return render_chart(
+                frame, chart, provenance=provenance, tiff_dpi=resolution, cancellation=token
+            )
+        except (ProcessingError, ValidationError) as exc:
+            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
+            raise ApiProblem(422, code, str(exc)) from exc
+
+    @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/operations/{{operation_id}}/cancel")
+    def cancel_export(
+        project_id: str,
+        operation_id: str = ApiPath(pattern=OPERATION_ID_PATTERN),
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> CancelResponse:
+        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        return {"status": export_operations.cancel(project_id, operation_id)}
+
+    @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/tiff")
+    def download_tiff(
+        project_id: str,
+        body: ChartRequest,
+        dpi: str = "600",
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+        operation_id: Annotated[
+            str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
+        ] = None,
+    ) -> Response:
+        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        resolution = tiff_resolution(dpi)
+        with export_rendering(project_id, operation_id) as token:
+            payload = render_export(
+                repository,
+                project_id,
+                body.chart,
+                project.get("experiment"),
+                token,
+                resolution=resolution,
+            )
+        return Response(
+            payload,
+            media_type="image/tiff",
+            headers={
+                "Content-Disposition": 'attachment; filename="chart.tiff"',
+                "Cache-Control": "private, no-store",
+            },
+        )
+
     @app.post(
         f"{API_PREFIX}/projects/{{project_id}}/exports",
         response_model=ExportJob,
@@ -1678,24 +1774,26 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         repository: ProjectStore = Depends(get_project_store),
+        operation_id: Annotated[
+            str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
+        ] = None,
     ) -> ExportJob:
         project = _require_project_access(repository, project_id, user, guest_token, ready=True)
-        try:
-            frame = repository.load_chart_dataframe(project_id)
-            payload = render_chart(frame, body.chart, provenance=project.get("experiment"))
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
-
-        export = repository.create_publication_export(
-            project_id=project_id,
-            expected_revision_id=project.get("current_revision_id"),
-            chart=_model_json(body.chart),
-            payload=payload,
-            owner_user_id=user["id"] if user else None,
-            guest_token_digest=_guest_digest(guest_token) if guest_token else None,
-            idempotency_key=idempotency_key,
-        )
+        with export_rendering(project_id, operation_id) as token:
+            payload = render_export(
+                repository, project_id, body.chart, project.get("experiment"), token
+            )
+            if token is not None:
+                token.finish()
+            export = repository.create_publication_export(
+                project_id=project_id,
+                expected_revision_id=project.get("current_revision_id"),
+                chart=_model_json(body.chart),
+                payload=payload,
+                owner_user_id=user["id"] if user else None,
+                guest_token_digest=_guest_digest(guest_token) if guest_token else None,
+                idempotency_key=idempotency_key,
+            )
         return ExportJob(
             id=export["id"],
             project_id=project_id,

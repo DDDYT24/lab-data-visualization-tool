@@ -22,6 +22,7 @@ import { useState } from "react";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ChartCanvas } from "@/components/common/chart-canvas";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
+import { InfoTip } from "@/components/common/info-tip";
 import type { ChartAnalysis } from "@/domain/api-contract";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
@@ -30,6 +31,7 @@ import { ChartAppearancePanel } from "./chart-appearance-panel";
 import { ChartDataPanel, seriesColors, surfaceSetup } from "./chart-data-panel";
 import { ChartMethodPanel } from "./chart-method-panel";
 import { StepLayout } from "./step-layout";
+import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceStore } from "./workspace-store";
 
 // Data and method edits change what is computed; appearance edits only redraw the plan.
@@ -46,6 +48,7 @@ export function ChartStep({
   onContinue: () => void;
 }) {
   const t = useTranslations("chart");
+  const refusalText = useRefusalText();
   const projectId = useWorkspaceStore((state) => state.projectId);
   const chartSpec = useWorkspaceStore((state) => state.chartSpec);
   const issueActions = useWorkspaceStore((state) => state.issueActions);
@@ -263,15 +266,21 @@ export function ChartStep({
         {hasDeferredMethod ? (
           <Typography variant="caption">{t("deferredMethods")}</Typography>
         ) : null}
-        {uniqueAssumptions.length > 0 ? (
-          <Typography variant="caption">
-            <strong>{t("analysisAssumptions")}:</strong> {uniqueAssumptions.join(" ")}
-          </Typography>
-        ) : null}
-        {uniqueLimitations.length > 0 ? (
-          <Typography variant="caption">
-            <strong>{t("limitations")}:</strong> {uniqueLimitations.join(" ")}
-          </Typography>
+        {uniqueAssumptions.length > 0 || uniqueLimitations.length > 0 ? (
+          <Stack direction="row">
+            <InfoTip label={t("analysisDetails")}>
+              <Stack spacing={0.75}>
+                {uniqueAssumptions.length > 0 && <div>
+                  <strong>{t("analysisAssumptions")}</strong>
+                  <div>{uniqueAssumptions.join(" ")}</div>
+                </div>}
+                {uniqueLimitations.length > 0 && <div>
+                  <strong>{t("limitations")}</strong>
+                  <div>{uniqueLimitations.join(" ")}</div>
+                </div>}
+              </Stack>
+            </InfoTip>
+          </Stack>
         ) : null}
       </Stack>
     );
@@ -355,7 +364,7 @@ export function ChartStep({
             compact
             description={
               analysisQuery.error instanceof LabVizApiError
-                ? analysisQuery.error.message
+                ? refusalText(analysisQuery.error)
                 : t("analysisFailed")
             }
             kind="error"
@@ -521,7 +530,7 @@ export function ChartStep({
           {saveChart.error ? (
             <Alert severity="error">
               {saveChart.error instanceof LabVizApiError
-                ? saveChart.error.message
+                ? refusalText(saveChart.error)
                 : t("saveFailed")}
             </Alert>
           ) : null}

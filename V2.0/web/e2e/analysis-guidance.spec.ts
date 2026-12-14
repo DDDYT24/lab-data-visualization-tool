@@ -35,5 +35,8 @@ test("exposes analysis method, evidence, and deferred-method disclosures", async
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文" }).click();
   await expect(page.getByText(/样本量 n=4/)).toBeVisible();
-  await expect(page.getByText(/所选模型形式适合当前科研问题/)).toBeVisible();
+  await page.getByRole("button", { name: "拟合假设与限制", exact: true }).hover();
+  await expect(
+    page.getByRole("tooltip").getByText("所选模型形式适合当前科研问题。", { exact: true }),
+  ).toBeVisible();
 });

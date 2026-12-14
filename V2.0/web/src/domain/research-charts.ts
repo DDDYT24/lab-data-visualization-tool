@@ -1,30 +1,71 @@
 import { z } from "zod";
 import specJson from "../../../contracts/scientific-chart-v1.schema.json";
+import type { LayerKind, SummaryKey } from "./capabilities";
+import { analysisSchema, normalisationSchema, type TestSpec } from "./research-analysis";
 import { researchDataSchema } from "./research-preparation";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
+export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
+export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum as FitModel[];
+
 export type ScientificChartSpec = {
-  schemaVersion: 1; kind: "grouped_strip" | "paired" | "violin"; title: string; locale: "en" | "zh";
-  jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | "mean" | "median";
+  schemaVersion: 1; kind: LayerKind; title: string; locale: "en" | "zh";
+  jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | SummaryKey;
   summaryUnit: "observation" | "sample" | "experimental_unit"; pairTimes: string[];
   categoryStyles?: { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" }[];
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
+  test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
+  fit?: { model: FitModel; confidence?: number; compareEc50?: boolean } | null;
+  auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
 };
+
+// The paged chart response omits these fields. Read them from the frozen JSON
+// artifact only when the user opens the results.
+export const chartDetailsSchema = z.object({
+  result: z.object({
+    fits: z.object({
+      confidence: z.number(),
+      curves: z.array(z.object({
+        group: z.string().nullable(),
+        parameters: z.array(z.object({
+          name: z.string(), estimate: z.number(), se: z.number(), lower: z.number(), upper: z.number(),
+        })),
+      })),
+    }).optional(),
+    auc: z.object({
+      units: z.array(z.object({
+        group: z.string().nullable(), experimentalUnit: z.string(), area: z.number(),
+        baseline: z.number(),
+        x: z.array(z.number()).min(2).transform((x) => [x[0]!, x[x.length - 1]!] as const),
+      })),
+      missingInternalTimes: z.array(z.object({
+        group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
+      })).optional(),
+    }).optional(),
+  }),
+});
 const chartHeader = z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(),
   spec: scientificChartSpecSchema,
 });
 export const chartHistorySchema = z.object({ charts: z.array(chartHeader) });
+const summaryFields = {
+  summary: z.number().nullable(), summaryN: z.number().nullable(),
+  interval: z.tuple([z.number(), z.number()]).optional(),
+};
 export const scientificChartSchema = chartHeader.extend({
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
+  // Charts saved without a test or a normalisation, V2.4's included, have none.
+  analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
     label: z.string().nullable(), observations: z.number(), knownSamples: z.number(),
     unknownSamples: z.number(), independentUnits: z.number().nullable(),
-    summary: z.number().nullable(), summaryN: z.number().nullable(),
+    ...summaryFields,
+    cells: z.array(z.object({ label: z.string(), ...summaryFields })).optional(),
   })),
   pairs: z.array(z.object({
     sampleId: z.string(), sampleLabel: z.string().nullable(), pairKey: z.string(),

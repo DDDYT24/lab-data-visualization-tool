@@ -2,31 +2,32 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from labviz_api.scientific_imports import scientific_module
-
-if TYPE_CHECKING:
-    import numpy as np
-else:
-    np = scientific_module("numpy")
-
 import hashlib
 import math
 from collections import defaultdict
-from statistics import mean, median, stdev
 from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
-from .render_contract import GEOMETRY
+from .engine.fit.nonlinear import LOGISTIC, Model
+from .engine.fit.regression import regression_line
+from .engine.layers import LAYERS, LayerKind
+from .engine.stats import SummaryChoice
+from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
+from .engine.stats.fit_comparison import UNIT_METHOD
+from .engine.stats.methods import METHODS
+from .engine.stats.normalise import normalise
+from .engine.stats.units import counted_repeats, summarize, summary_values
+from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
-from .research_preparation import PreparationError
 from .research_strip import JITTER, StripSpec, build_strip
-from .research_styles import category_style
+from .research_styles import COLORS, category_style
+from .research_tests import TestSpec, _ordered, _pairs, analysis_inputs, check_kind, run_test
 
-DENSITY = GEOMETRY["density"]
+MAX_GROUPS = 100
+# The spec fields that only some kinds take.
+KIND_OPTIONS = sorted({option for layer in LAYERS.values() for option in layer.options})
 
 
 class CategoryStyle(ResearchModel):
@@ -35,86 +36,106 @@ class CategoryStyle(ResearchModel):
     marker: Literal["o", "s", "^", "D", "v"] = "o"
 
 
+class Normalisation(ResearchModel):
+    #: The group every value is divided by (its batch's mean when batches are declared).
+    control: str = Field(min_length=1, max_length=160)
+    scale: Literal["fold", "percent"] = "fold"
+
+
+class NonlinearFitSpec(ResearchModel):
+    model: Model
+    confidence: float = Field(default=0.95, ge=0.5, le=0.999)
+    compare_ec50: bool = False
+
+
+class AucSpec(ResearchModel):
+    baseline: Baseline = "zero"
+    value: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def check_baseline(self) -> AucSpec:
+        if (self.value is not None) != (self.baseline == "value"):
+            raise ValueError("A fixed AUC baseline needs a value; zero and first use no value.")
+        return self
+
+
 class ScientificChartSpec(ResearchModel):
     schema_version: Literal[1] = 1
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
-    kind: Literal["grouped_strip", "paired", "violin"] = "grouped_strip"
+    kind: LayerKind = "grouped_strip"
     title: str = Field(default="", max_length=160)
     locale: Literal["en", "zh"] = "en"
     jitter_seed: str = Field(default=JITTER["defaultSeed"], min_length=1, max_length=128)
     jitter_width: float = Field(default=JITTER["defaultWidth"], ge=0, le=JITTER["maxWidth"])
     show_points: bool = True
-    summary: Literal["none", "mean", "median"] = "none"
+    summary: SummaryChoice = "none"
     summary_unit: Literal["observation", "sample", "experimental_unit"] = "experimental_unit"
     pair_times: list[str] = Field(default_factory=list, max_length=2)
     bandwidth: float | None = Field(default=None, gt=0)
     density_scale: Literal["equal_width", "common_density"] = "equal_width"
     category_styles: list[CategoryStyle] = Field(default_factory=list, max_length=100)
+    #: A statistical test of the chart's units; charts without one keep their results and hashes.
+    test: TestSpec | None = None
+    #: Values drawn and tested over a control's mean; charts without it keep their hashes.
+    normalise: Normalisation | None = None
+    fit: NonlinearFitSpec | None = None
+    auc: AucSpec | None = None
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
         if len({item.group for item in self.category_styles}) != len(self.category_styles):
             raise ValueError("Category style keys must be unique.")
-        if self.kind == "paired":
-            if (
-                len(self.pair_times) != 2
-                or len(set(self.pair_times)) != 2
-                or any(not item.strip() for item in self.pair_times)
-            ):
-                raise ValueError("Paired plots require two distinct ordered time labels.")
-            if self.summary != "none":
-                raise ValueError("Paired plots expose individual deltas, not a pooled summary.")
-        elif self.pair_times:
-            raise ValueError("Time labels apply only to paired plots.")
-        if self.kind != "violin" and (self.bandwidth is not None or not self.show_points):
-            raise ValueError("Bandwidth and optional points apply only to violin plots.")
+        layer = LAYERS[self.kind]
+        layer.check(self)
+        if self.test is not None:
+            check_kind(self.test, self.kind)
+        for name in KIND_OPTIONS:
+            field = type(self).model_fields[name]
+            unused = field.get_default(call_default_factory=True)
+            if name not in layer.options and getattr(self, name) != unused:
+                raise ValueError(f"{field.alias} does not apply to this chart kind.")
         return self
 
 
-def reject(code: str, message: str) -> None:
+def reject(code: RefusalCode, message: str) -> None:
     raise PreparationError(code, message)
 
 
-def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
-    if unit == "observation":
-        return [float(item["value"]) for item in items]
-    key = "sampleId" if unit == "sample" else "experimentalUnit"
-    buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for item in items:
-        if item[key] is None:
-            reject("chart-unknown-summary-unit", "Declare all selected summary-unit identities.")
-        buckets[item[key]].append(item)
-    values = []
-    for members in buckets.values():
-        if len(members) > 1:
-            repeats = [item["technicalRepeat"] for item in members]
-            if (
-                None in repeats
-                or len(set(repeats)) != len(repeats)
-                or len({item["time"] for item in members}) != 1
-                or len({item["sampleId"] for item in members}) != 1
-            ):
-                reject(
-                    "chart-ambiguous-repeat",
-                    "Filter to one time/measurement or declare unique technical repeats.",
-                )
-        values.append(mean(item["value"] for item in members))
-    return values
-
-
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+    if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
+        raise PreparationError(
+            "fit-comparison-kind", "EC50 comparison needs two 4PL curves and no other test."
+        )
+    if (
+        spec.auc
+        and spec.test
+        and (
+            spec.test.unit != "experimental_unit"
+            or METHODS[spec.test.method].family not in {"two_groups", "groups"}
+        )
+    ):
+        raise PreparationError(
+            "auc-test-kind", "Compare AUC with a group test on experimental units."
+        )
+    normalisation = None
+    if spec.normalise is not None:
+        observations, normalisation = normalise(
+            prepared["observations"], spec.normalise.control, spec.normalise.scale
+        )
+        prepared = {**prepared, "observations": observations}
     result = build_strip(
         prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width)
     )
-    result["spec"] = spec.model_dump()
-    if len(result["groups"]) > 100:
+    # A spec without a test or a normalisation dumps as it did before they existed, so its hash
+    # stays.
+    unset = {name for name in ("test", "normalise", "fit", "auc") if getattr(spec, name) is None}
+    result["spec"] = spec.model_dump(exclude=unset or None)
+    if normalisation is not None:
+        result["normalisation"] = normalisation
+    if len(result["groups"]) > MAX_GROUPS:
         reject(
             "chart-many-groups", "Filter to at most 100 groups before creating a readable chart."
         )
-    styles = {item.group: item.model_dump() for item in spec.category_styles}
-    result["spec"]["categoryStyles"] = [
-        styles.get(group["label"], category_style(group["label"])) for group in result["groups"]
-    ]
     result["sources"] = prepared["sources"]
     result["algorithmVersion"] = "scientific-charts-v1"
     result["densities"] = []
@@ -125,128 +146,100 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     groups: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
     for item in observations:
         groups[item["group"]].append(item)
+    layer = LAYERS[spec.kind]
+    if layer.limits.get("minimumSummaries") and spec.summary == "none":
+        reject("chart-bar-summary", "Choose a summary for the height of each bar.")
+    if layer.x_axis == "groupFactorB":
+        levels = {item.get("factorB") for item in observations}
+        if None in levels:
+            reject("chart-missing-factor", "Map factor B for every included observation.")
+        if len(levels) > MAX_GROUPS:
+            raise PreparationError(
+                "chart-many-levels",
+                f"Filter to at most {MAX_GROUPS} factor B levels.",
+                limit=MAX_GROUPS,
+            )
+        result["factorLevels"] = _ordered(levels)
+    if layer.x_axis == "numeric":
+        result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
     for group in result["groups"]:
-        group["summary"] = None
-        group["summaryN"] = None
-        if spec.summary != "none":
-            values = summary_values(groups[group["label"]], spec.summary_unit)
-            group["summary"] = (mean if spec.summary == "mean" else median)(values)
-            group["summaryN"] = len(values)
-
-    if spec.kind == "paired":
-        pairs: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        key_samples: dict[str, str] = {}
-        for item in observations:
-            if not item["sampleId"] or not item["pairKey"] or not item["time"]:
-                reject(
-                    "chart-pair-identity", "Pairing requires explicit sample, pair and time fields."
-                )
-            if item["time"] not in spec.pair_times:
-                reject("chart-pair-time", "Filter to the two selected time labels.")
-            if item["pairKey"] in key_samples and key_samples[item["pairKey"]] != item["sampleId"]:
-                reject("chart-pair-key-reused", "A pair key cannot identify different samples.")
-            key_samples[item["pairKey"]] = item["sampleId"]
-            pairs[item["sampleId"]].append(item)
-        for sample_id, members in sorted(pairs.items()):
-            if len(members) != 2 or {item["time"] for item in members} != set(spec.pair_times):
-                reject(
-                    "chart-pair-partner", "Each sample requires exactly one reading at each time."
-                )
-            for key in ("pairKey", "experimentalUnit", "group"):
-                if len({item[key] for item in members}) != 1:
-                    reject("chart-pair-incompatible", "Pair metadata must agree within a sample.")
-            first, second = sorted(members, key=lambda item: spec.pair_times.index(item["time"]))
-            result["pairs"].append(
-                {
-                    "sampleId": sample_id,
-                    "sampleLabel": first["sampleLabel"],
-                    "pairKey": first["pairKey"],
-                    "group": first["group"],
-                    "firstId": first["id"],
-                    "secondId": second["id"],
-                    "first": first["value"],
-                    "second": second["value"],
-                    "delta": second["value"] - first["value"],
-                }
-            )
-        for point in result["points"]:
-            point["x"] = spec.pair_times.index(point["observation"]["time"])
-            point["jitterOffset"] = 0.0
-
-    if spec.kind == "violin":
-        for group in result["groups"]:
-            items = groups[group["label"]]
-            values = [float(item["value"]) for item in items]
-            if len(values) < 3:
-                reject(
-                    "chart-density-small",
-                    "Violin density needs at least three observations per group.",
-                )
-            sigma = stdev(values)
-            if sigma == 0:
-                reject(
-                    "chart-density-degenerate",
-                    "Constant data have no violin density; use raw points.",
-                )
-            bandwidth = spec.bandwidth or sigma * len(values) ** DENSITY["scottExponent"]
-            tail = DENSITY["tailBandwidths"] * bandwidth
-            low, high = min(values) - tail, max(values) + tail
-            if not all(math.isfinite(x) for x in (bandwidth, low, high)) or low >= high:
-                reject("chart-density-range", "Rescale these values before density estimation.")
-            span_in_bandwidths = (high - low) / bandwidth
-            if (
-                not math.isfinite(span_in_bandwidths)
-                or span_in_bandwidths > DENSITY["maxSpanBandwidths"]
-            ):
-                reject(
-                    "chart-density-resolution",
-                    "Increase bandwidth to resolve this density reliably.",
-                )
-            grid_size = max(
-                DENSITY["minGridPoints"],
-                math.ceil(span_in_bandwidths * DENSITY["gridPointsPerBandwidth"]) + 1,
-            )
-            grid = np.linspace(low, high, grid_size)
-            density = np.zeros(grid_size)
-            # Exact Gaussian sum in bounded chunks; no resampling or hidden data reduction.
-            for start in range(0, len(values), 2048):
-                with np.errstate(over="ignore", under="ignore"):
-                    z = (
-                        grid[:, None] - np.asarray(values[start : start + 2048])[None, :]
-                    ) / bandwidth
-                    density += np.exp(-0.5 * z * z).sum(axis=1)
-            density /= len(values) * bandwidth * math.sqrt(2 * math.pi)
-            if not np.isfinite(density).all() or float(density.max()) <= 0:
-                reject(
-                    "chart-density-numeric",
-                    "Bandwidth is numerically unsuitable; rescale or change it.",
-                )
-            result["densities"].append(
-                {
-                    "group": group["label"],
-                    "position": group["position"],
-                    "observationIds": [item["id"] for item in items],
-                    "nObservations": len(values),
-                    "bandwidth": bandwidth,
-                    "bandwidthRule": "explicit"
-                    if spec.bandwidth is not None
-                    else DENSITY["bandwidthRule"],
-                    "kernel": DENSITY["kernel"],
-                    "support": [low, high],
-                    "grid": grid.tolist(),
-                    "density": density.tolist(),
-                    "inputUnit": "observation",
-                    "boundaryCorrection": "none",
-                    "gridSize": grid_size,
-                }
-            )
-        peak = max(max(item["density"]) for item in result["densities"])
-        for item in result["densities"]:
-            denominator = max(item["density"]) if spec.density_scale == "equal_width" else peak
-            item["halfWidths"] = [
-                DENSITY["maxHalfWidth"] * value / denominator for value in item["density"]
+        if layer.x_axis in {"groupFactorB", "numeric"}:
+            group.update(summary=None, summaryN=None)
+        else:
+            group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
+    layer.compute(result, groups, spec)
+    areas = None
+    if spec.auc is not None:
+        areas = unit_areas(groups, spec.auc.baseline, spec.auc.value)
+        result["auc"] = {
+            "method": "signed-trapezoidal-v1",
+            "xField": result["xField"],
+            "parameters": spec.auc.model_dump(),
+            "units": areas,
+        }
+    labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
+    styles = {item.group: item.model_dump() for item in spec.category_styles}
+    if styles:
+        result["categoryStyleOverrides"] = list(styles.values())
+    result["spec"]["categoryStyles"] = [
+        styles.get(label, category_style(label)) for label in labels
+    ]
+    if "factorLevels" in result or spec.fit is not None:
+        used = {styles[label]["color"].lower() for label in labels if label in styles}
+        for style in result["spec"]["categoryStyles"]:
+            if style["group"] in styles:
+                continue
+            if style["color"] in used:
+                style["color"] = next((c for c in COLORS if c not in used), style["color"])
+            used.add(style["color"])
+    if spec.test is not None:
+        result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
+        if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
+            inputs = set(result["analysis"]["inputObservationIds"])
+            members = [item for item in observations if item["id"] in inputs]
+            x, y = _pairs(spec.test, members, summary_values)
+            line_x, line_y = regression_line(x, y)
+            result["xyRegression"] = {"x": line_x, "y": line_y}
+    elif comparison := result.pop("fitComparison", None):
+        assert spec.fit is not None
+        per_unit = comparison["method"] == UNIT_METHOD
+        group_counts: list[dict[str, Any]]
+        if per_unit:
+            counts: dict[str | None, int] = defaultdict(int)
+            for unit in comparison["result"]["unitEc50s"]:
+                counts[unit["group"]] += 1
+            group_counts = [{"group": label, "n": n} for label, n in counts.items()]
+        else:
+            group_counts = [
+                {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
             ]
-            item["scale"] = spec.density_scale
+        result["analysis"] = {
+            **comparison,
+            "parameters": {
+                **spec.fit.model_dump(),
+                "alternative": "two-sided",
+                "mu": 0,
+                "comparisons": "none",
+                "control": None,
+                "adjustment": "holm",
+                "groups": [row["group"] for row in group_counts],
+            },
+            "seed": 0,
+            "design": {"between": ["group"], "within": None},
+            **analysis_inputs(result, observations, group_counts),
+            "repeats": None
+            if per_unit
+            else counted_repeats(observations, sum(row["n"] for row in group_counts)),
+            "assumptions": None,
+        }
+    if areas is not None:
+        gaps = (
+            result["analysis"].get("aucMissingInternalTimes")
+            if spec.test is not None
+            else missing_internal_times(areas)
+        )
+        if gaps:
+            result["auc"]["missingInternalTimes"] = gaps
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"

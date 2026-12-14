@@ -17,6 +17,32 @@ from test_research_figure_composition import legacy
 
 from labviz_api.main import create_app
 from labviz_api.research_outputs import csv_bytes
+from labviz_api.research_preparation import PreparationPlan, parse_sources, transform
+from labviz_api.research_reuse import map_plan
+
+
+def test_wide_to_long_filter_follows_renamed_measurement_column() -> None:
+    plan = PreparationPlan.model_validate(
+        {
+            "mapping": {"group": "condition", "value": "reading"},
+            "steps": [
+                {"kind": "filter", "field": "batch", "values": ["Control"]},
+                {
+                    "kind": "wide_to_long",
+                    "fields": ["Control", "Treated"],
+                    "nameField": "condition",
+                    "valueField": "reading",
+                },
+                {"kind": "filter", "field": "condition", "values": ["Control"]},
+            ],
+        }
+    )
+    mapped = map_plan(plan, {"Control": "Baseline"})
+    raw = parse_sources("project", [("new.csv", b"batch,Baseline,Treated\nControl,3,9\n")])
+    _, rows, _ = transform(raw, mapped.steps)
+    assert [(row["cells"]["condition"], row["cells"]["reading"]) for row in rows] == [
+        ("Baseline", "3")
+    ]
 
 
 def setup(client: TestClient) -> tuple[str, str, str, str]:
@@ -92,7 +118,14 @@ def test_partial_panel_unit_block_and_stale_preview(tmp_path: Path) -> None:
         assert imported.status_code == 200, imported.text
         check = preview(client, base, imported.json()["id"], revision)
         assert [p["status"] for p in check["panels"]] == ["ready", "blocked"]
-        assert not check["figureReady"]
+        assert [p["refusal"] for p in check["panels"]] == [
+            None,
+            {
+                "code": "template-unit",
+                "params": {"expected": "V", "found": check["panels"][0]["unit"]},
+            },
+        ]
+        assert not check["figureReady"] and check["figureRefusal"] is None
         result = client.post(
             base + "/template-apply", json={"token": check["token"], "expectedRevision": revision}
         )

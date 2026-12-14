@@ -21,11 +21,13 @@ from uuid import uuid4
 
 from pydantic_core import from_json, to_json
 
+from .engine.layers import LAYERS
 from .models import ChartSpec
 from .plan_classic import envelope_positions
 from .processing import _json_value, analyze_chart, serialize_dataframe
+from .refusals import PreparationError
 from .research_panel_headers import remember_header, source_header
-from .research_preparation import PreparationError, stable_id
+from .research_preparation import stable_id
 
 
 def digest(value: Any) -> str:
@@ -230,17 +232,36 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
                 "label": "Density input subset",
             }
         )
+    by_cell: dict[tuple[Any, Any], list[str]] = {}
+    if result["spec"]["summary"] != "none" or any("box" in g for g in result["groups"]):
+        for row in rows:
+            key = (row["group"], row.get("factorB") if "factorLevels" in result else None)
+            by_cell.setdefault(key, []).append(row["id"])
     for group in result["groups"]:
-        if group["summary"] is not None:
-            marks.append(
-                {
-                    "kind": "aggregate",
-                    "x": group["position"],
-                    "y": group["summary"],
-                    "rowIds": [r["id"] for r in rows if r["group"] == group["label"]],
-                    "label": "Summary input subset",
-                }
-            )
+        for cell in group.get("cells", [group]):
+            if cell["summary"] is None and "box" not in cell:
+                continue
+            members = by_cell[group["label"], cell["label"] if "cells" in group else None]
+            if "box" in cell:
+                marks.append(
+                    {
+                        "kind": "aggregate",
+                        "x": cell["position"],
+                        "y": cell["box"]["median"],
+                        "rowIds": members,
+                        "label": "Box input subset",
+                    }
+                )
+            if cell["summary"] is not None:
+                marks.append(
+                    {
+                        "kind": "aggregate",
+                        "x": cell["position"],
+                        "y": cell["summary"],
+                        "rowIds": members,
+                        "label": "Summary input subset",
+                    }
+                )
     next_index = len(rows) if result["spec"]["showPoints"] else 0
     for mark in marks:
         if mark["kind"] != "point":
@@ -257,9 +278,7 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
         "marks": marks,
         "resultSha256": result["resultSha256"],
         "sampled": len(targets) < len(rows) and result["spec"]["showPoints"],
-        "xSignature": ["paired", result["spec"]["pairTimes"]]
-        if kind == "paired"
-        else ["group", [g["label"] for g in result["groups"]]],
+        "xSignature": LAYERS[kind].x_signature(result),
         "ySignature": ["numeric", rows[0]["measurementType"], result["unit"]],
     }
 

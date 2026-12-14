@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "AucSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "default": "zero",
+          "enum": [
+            "zero",
+            "first",
+            "value"
+          ],
+          "title": "Baseline",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "AucSpec",
+      "type": "object"
+    },
     "CategoryStyle": {
       "additionalProperties": false,
       "properties": {
@@ -38,6 +67,181 @@
       ],
       "title": "CategoryStyle",
       "type": "object"
+    },
+    "NonlinearFitSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": [
+            "four_parameter_logistic",
+            "michaelis_menten",
+            "one_phase_decay",
+            "one_phase_growth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "compareEc50": {
+          "default": false,
+          "title": "Compareec50",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "title": "NonlinearFitSpec",
+      "type": "object"
+    },
+    "Normalisation": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "scale": {
+          "default": "fold",
+          "enum": [
+            "fold",
+            "percent"
+          ],
+          "title": "Scale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control"
+      ],
+      "title": "Normalisation",
+      "type": "object"
+    },
+    "TestSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one_sample_t",
+            "wilcoxon_one_sample",
+            "welch_t",
+            "student_t",
+            "mann_whitney",
+            "paired_t",
+            "wilcoxon_paired",
+            "one_way_anova",
+            "welch_anova",
+            "kruskal_wallis",
+            "two_way_anova",
+            "repeated_anova",
+            "pearson",
+            "spearman",
+            "fisher_exact",
+            "chi_square",
+            "kaplan_meier",
+            "log_rank"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "unit": {
+          "default": "experimental_unit",
+          "enum": [
+            "observation",
+            "sample",
+            "experimental_unit"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "title": "Groups",
+          "type": "array"
+        },
+        "alternative": {
+          "default": "two-sided",
+          "enum": [
+            "two-sided",
+            "less",
+            "greater"
+          ],
+          "title": "Alternative",
+          "type": "string"
+        },
+        "mu": {
+          "default": 0.0,
+          "title": "Mu",
+          "type": "number"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "comparisons": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tukey",
+            "dunnett",
+            "games_howell",
+            "dunn",
+            "within_group",
+            "per_time"
+          ],
+          "title": "Comparisons",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "adjustment": {
+          "default": "holm",
+          "enum": [
+            "holm",
+            "sidak",
+            "bonferroni",
+            "bh"
+          ],
+          "title": "Adjustment",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "TestSpec",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -63,7 +267,12 @@
       "enum": [
         "grouped_strip",
         "paired",
-        "violin"
+        "violin",
+        "bar_points",
+        "box_points",
+        "factor_strip",
+        "factor_bar",
+        "xy"
       ],
       "title": "Kind",
       "type": "string"
@@ -107,7 +316,11 @@
       "enum": [
         "none",
         "mean",
-        "median"
+        "median",
+        "mean_sd",
+        "mean_sem",
+        "mean_ci95",
+        "median_iqr"
       ],
       "title": "Summary",
       "type": "string"
@@ -159,6 +372,50 @@
       "maxItems": 100,
       "title": "Categorystyles",
       "type": "array"
+    },
+    "test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TestSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "normalise": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Normalisation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "fit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NonlinearFitSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "auc": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AucSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "title": "ScientificChartSpec",

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Export cancellation v1",
+  "description": "Cancellation for deferred figure generation and synchronous classic export.",
+  "$defs": {
+    "OperationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "Client-generated ID sent as X-Export-Operation on POST /api/v1/projects/{project_id}/exports or /exports/tiff. Use a fresh ID for each attempt. The server scopes IDs to the project and remembers early cancellations and completed IDs for 60 seconds in the API process. Reusing an active or completed ID returns HTTP 409 export-operation-in-use. Reusing a cancelled ID returns HTTP 409 export-cancelled."
+    },
+    "CancelResponse": {
+      "type": "object",
+      "description": "HTTP 200 from POST /api/v1/projects/{project_id}/research/figure-boards/{board_id}/cancel or POST /api/v1/projects/{project_id}/exports/operations/{operation_id}/cancel.",
+      "properties": {
+        "status": {
+          "oneOf": [
+            {
+              "const": "cancelled",
+              "description": "A queued figure was cancelled, or the export cancellation is recorded."
+            },
+            {
+              "const": "cancelling",
+              "description": "The active operation will stop at a checkpoint before publication."
+            },
+            {
+              "const": "not-cancellable",
+              "description": "The figure is already terminal or the tracked export has passed its publication checkpoint."
+            }
+          ]
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "CancelledExport": {
+      "type": "object",
+      "description": "HTTP 409 from an export or TIFF request when cancellation precedes publication.",
+      "properties": {
+        "code": {"const": "export-cancelled"},
+        "message": {"type": "string"}
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    },
+    "CancelledFigure": {
+      "type": "object",
+      "description": "Fields on a saved figure after cancellation. The existing retry route can regenerate this revision.",
+      "properties": {
+        "artifactState": {"const": "failed"},
+        "artifactRefusal": {"const": "job-cancelled"}
+      },
+      "required": ["artifactState", "artifactRefusal"]
+    }
+  }
+}

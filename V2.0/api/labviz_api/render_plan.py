@@ -12,13 +12,17 @@ import hashlib
 import json
 import math
 import sys
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from .render_contract import GEOMETRY
+from .engine.layers import LAYERS
+from .engine.layers.base import PlanContext
+from .engine.stats import SummaryKey, summary_label
+from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
+from .refusals import PreparationError
+from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
-from .research_preparation import PreparationError
 from .research_styles import COLORS
 
 CONTRACT = "render-plan-v1"
@@ -41,8 +45,26 @@ LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
-Marker = Literal["o", "s", "^", "D", "v"]
+Marker = Literal["o", "s", "^", "D", "v", "|"]
 YAxisName = Literal["y", "y2"]
+# The research kinds of the registry, then the classic charts.
+if TYPE_CHECKING:
+    SourceKind = str
+else:
+    SourceKind = Literal[
+        (
+            *LAYERS,
+            "histogram",
+            "box",
+            "bar",
+            "line",
+            "scatter",
+            "heatmap",
+            "surface3d",
+            "contingency",
+            "survival",
+        )
+    ]
 
 
 class Tick(ResearchModel):
@@ -183,7 +205,7 @@ class SummaryMark(LayeredMark):
     x0: float
     x1: float
     y: float
-    statistic: Literal["mean", "median"]
+    statistic: SummaryKey
     summary_unit: Literal["observation", "sample", "experimental_unit"]
     n: int
 
@@ -259,6 +281,23 @@ class LegendEntry(ResearchModel):
     symbol: Literal["line", "marker", "dashed"]
 
 
+class ParameterTable(ResearchModel):
+    title: str
+    columns: tuple[str, str, str, str]
+    rows: list[tuple[str, str, str, str]]
+
+
+class RiskRow(ResearchModel):
+    group: str
+    color: Color
+    counts: list[Annotated[int, Field(ge=0)]]
+
+
+class RiskTable(ResearchModel):
+    title: str
+    rows: Annotated[list[RiskRow], Field(min_length=1)]
+
+
 class TextNote(ResearchModel):
     kind: Literal["text"]
     x: float
@@ -299,24 +338,32 @@ class Panel(ResearchModel):
     axes: PanelAxes
     marks: list[Mark]
     legend: list[LegendEntry]
+    legend_caption: str | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
     # Plans are built and hashed as dicts, and a panel without annotations has no notes key,
     # so plans built before notes keep their hash. Dumping this model would add an empty list.
     notes: list[Note] = Field(default_factory=list)
+    parameter_tables: list[ParameterTable] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+    # Each column sits directly under the corresponding x tick.
+    risk_table: RiskTable | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_risk_table(self) -> Panel:
+        if self.risk_table is not None and (
+            self.parameter_tables
+            or any(len(row.counts) != len(self.axes.x.ticks) for row in self.risk_table.rows)
+        ):
+            raise ValueError("The risk table needs one column per x tick and a dedicated panel.")
+        return self
 
 
 class PlanSource(ResearchModel):
-    kind: Literal[
-        "grouped_strip",
-        "paired",
-        "violin",
-        "histogram",
-        "box",
-        "bar",
-        "line",
-        "scatter",
-        "heatmap",
-        "surface3d",
-    ]
+    kind: SourceKind
     result_sha256: Digest
     algorithm_version: str
 
@@ -380,6 +427,15 @@ def nice_axis(low: float, high: float) -> tuple[tuple[float, float], list[dict[s
     return (low, high), axis_ticks(low, high)
 
 
+def bar_domain(low: float, high: float) -> tuple[float, float]:
+    """Bars grow from zero, so the axis starts there and only the far end gets a margin."""
+    (start, end), _ = nice_axis(low, high)
+    if low < high:
+        start = 0.0 if low == 0 else start
+        end = 0.0 if high == 0 else end
+    return start, end
+
+
 def axis_ticks(low: float, high: float, limit: int = AXIS_MAX_TICKS) -> list[dict[str, Any]]:
     """Tick a finished domain; a shared axis uses this after panels merge their domains."""
     magnitude = 10.0 ** math.floor(math.log10((high - low) / limit))
@@ -418,6 +474,10 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     axis["domain"] = [low, high]
     if axis["scale"] == "linear":
         axis["ticks"] = axis_ticks(low, high)
+    elif axis["scale"] == "log10":
+        from .plan_axes import controlled_axis
+
+        axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
 
 
@@ -458,6 +518,12 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             {**mark, "id": f"L{rank}:{mark['id']}", "layer": rank} for mark in other["marks"]
         )
         panel["legend"].extend(entry for entry in other["legend"] if entry not in panel["legend"])
+        if other.get("notes"):
+            notes = panel.setdefault("notes", [])
+            notes.extend(note for note in other["notes"] if note not in notes)
+        if other.get("parameterTables"):
+            tables = panel.setdefault("parameterTables", [])
+            tables.extend(table for table in other["parameterTables"] if table not in tables)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
             if merged["geometry"][rule] is None:
@@ -479,137 +545,92 @@ def plan_hash(plan: dict[str, Any]) -> str:
     return hashlib.sha256(plan_bytes(payload)).hexdigest()
 
 
+def check_stored_plan(payload: bytes) -> None:
+    """Refuse a saved plan that breaks the contract or no longer matches its own hash."""
+    try:
+        stated = RenderPlan.model_validate_json(payload).plan_hash
+        intact = plan_hash(json.loads(payload)) == stated
+    except ValueError:
+        intact = False
+    if not intact:
+        raise PreparationError("plan-invalid", "The saved drawing data cannot be read.")
+
+
 def build_research_plan(
     result: dict[str, Any],
     *,
     group_colors: dict[Any, str] | None = None,
+    resolved_styles: dict[str | None, dict[str, Any]] | None = None,
     use_grayscale: bool = False,
     point_rendering: str | None = None,
     category_counts: bool = True,
+    legacy_category_labels: bool = False,
 ) -> dict[str, Any]:
     """Plan one computed scientific chart; arguments mirror research_chart_render.render_chart.
 
     `category_counts` False leaves the "obs=, units=" line out of each category name.
     """
     spec = result["spec"]
-    zh = spec["locale"] == "zh"
-    undeclared = "未声明分组" if zh else "Undeclared"
-    names = {
-        "grouped_strip": ("Grouped raw points", "分组原始点图"),
-        "paired": ("Paired change", "配对变化图"),
-        "violin": ("Violin distribution", "小提琴分布图"),
-    }
+    layer = LAYERS[spec["kind"]]
     groups = result["groups"]
+    factor_levels = result.get("factorLevels")
     colors = (
         dict(group_colors)
         if group_colors is not None
         else {group["label"]: COLORS[index % len(COLORS)] for index, group in enumerate(groups)}
     )
     styles = {item["group"]: item for item in spec.get("categoryStyles", [])}
+    if resolved_styles is not None:
+        styles.update({label: resolved_styles[label] for label in styles.keys() & resolved_styles})
     colors.update({key: item["color"] for key, item in styles.items()})
+    if factor_levels is not None and group_colors is not None and resolved_styles is None:
+        colors.update(
+            {label: group_colors[label] for label in factor_levels if label in group_colors}
+        )
     colors = {key: (grayscale(c) if use_grayscale else c).lower() for key, c in colors.items()}
+    if use_grayscale and factor_levels is not None and resolved_styles is None:
+        shades = (*GRAYSCALE_PALETTE, "#404040", "#d0d0d0")
+        for i, label in enumerate(factor_levels):
+            colors[label] = shades[i % len(shades)].lower()
     mode = point_rendering or spec.get("pointRendering", "auto")
 
-    def name(group: str | None) -> str:
-        return group if group is not None else undeclared
-
+    context = PlanContext(result, colors, use_grayscale, category_counts)
     # Draw order is list order: areas and lines, then points, then summaries on top.
-    marks: list[dict[str, Any]] = []
-    summaries: list[dict[str, Any]] = []
-    legend: list[dict[str, Any]] = []
-    y_values: list[float] = []
-    if spec["kind"] == "paired":
-        for group in groups:
-            pairs = [p for p in result["pairs"] if p["group"] == group["label"]]
-            marks.append(
-                {
-                    "kind": "segments",
-                    "id": f"pairs:{group['position']}",
-                    "group": name(group["label"]),
-                    "color": colors[group["label"]],
-                    "width": 1.2,
-                    "opacity": 0.65,
-                    "x0": [0.0] * len(pairs),
-                    "y0": [float(p["first"]) for p in pairs],
-                    "x1": [1.0] * len(pairs),
-                    "y1": [float(p["second"]) for p in pairs],
-                    "sourceRefs": [[p["firstId"], p["secondId"]] for p in pairs],
-                }
+    drawn = layer.plan(context)
+    if legacy_category_labels and layer.x_axis in {"group", "groupFactorB"}:
+        for tick in drawn.x_axis["ticks"]:
+            name, newline, count = tick["label"].partition("\n")
+            tick["label"] = name[:36] + newline + count
+    if drawn.x_axis["scale"] == "linear":
+        x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
+        drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
+    elif drawn.x_axis["scale"] == "log10":
+        from .plan_axes import controlled_axis
+
+        try:
+            drawn.x_axis = controlled_axis(
+                drawn.x_axis, {"scale": "log10"}, list(drawn.x_axis["domain"])
             )
-            y_values += [float(p[k]) for p in pairs for k in ("first", "second")]
-            legend.append(
-                {"label": name(group["label"]), "color": colors[group["label"]], "symbol": "line"}
-            )
-        x_axis = {
-            "scale": "category",
-            "domain": (-0.35, 1.35),
-            "ticks": [{"value": float(i), "label": t} for i, t in enumerate(spec["pairTimes"])],
-            "title": "",
-            "niceRule": None,
-            "grid": False,
-        }
-    else:
-        for density in result["densities"]:
-            marks.append(
-                {
-                    "kind": "violin",
-                    "id": f"density:{density['position']}",
-                    "group": name(density["group"]),
-                    "color": colors[density["group"]],
-                    "opacity": 0.3,
-                    "position": float(density["position"]),
-                    "grid": density["grid"],
-                    "halfWidths": density["halfWidths"],
-                    "bandwidth": density["bandwidth"],
-                    "bandwidthRule": density["bandwidthRule"],
-                    "scale": density["scale"],
-                    "n": density["nObservations"],
-                    "sourceRefs": density["observationIds"],
-                }
-            )
-            y_values += density["support"]
-        ticks = []
-        for group in groups:
-            count = "?" if group["independentUnits"] is None else str(group["independentUnits"])
-            label = name(group["label"])[:36]
-            if category_counts:
-                label += f"\nobs={group['observations']}, units={count}"
-            ticks.append({"value": float(group["position"]), "label": label})
-            if group["summary"] is not None:
-                summaries.append(
-                    {
-                        "kind": "summary",
-                        "id": f"summary:{group['position']}",
-                        "group": name(group["label"]),
-                        "color": "#303030" if use_grayscale else "#192d40",
-                        "width": 2.4,
-                        "x0": group["position"] - 0.25,
-                        "x1": group["position"] + 0.25,
-                        "y": float(group["summary"]),
-                        "statistic": spec["summary"],
-                        "summaryUnit": spec["summaryUnit"],
-                        "n": group["summaryN"],
-                    }
-                )
-                y_values.append(float(group["summary"]))
-        x_axis = {
-            "scale": "category",
-            "domain": (-0.65, max(len(groups) - 0.35, 0.65)),
-            "ticks": ticks,
-            "title": "",
-            "niceRule": None,
-            "grid": False,
-        }
+        except ArithmeticError as exc:
+            raise PreparationError(
+                "chart-axis-range", "These values are too extreme to plot."
+            ) from exc
+    marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
-        for group in groups:
-            points = [p for p in result["points"] if p["observation"]["group"] == group["label"]]
+        field = "factorB" if "factorLevels" in result else "group"
+        labels = result.get("factorLevels", [group["label"] for group in groups])
+        by_label: dict[Any, list[dict[str, Any]]] = {}
+        for point in result["points"]:
+            by_label.setdefault(point["observation"][field], []).append(point)
+        for index, label in enumerate(labels):
+            points = by_label[label]
             marks.append(
                 {
                     "kind": "points",
-                    "id": f"points:{group['position']}",
-                    "group": name(group["label"]),
-                    "color": colors[group["label"]],
-                    "marker": styles.get(group["label"], {}).get("marker", "o"),
+                    "id": f"points:{index}",
+                    "group": context.name(label),
+                    "color": colors[label],
+                    "marker": styles.get(label, {}).get("marker", "o"),
                     "size": 4.0,
                     "opacity": 0.7,
                     "axis": "y",
@@ -620,20 +641,75 @@ def build_research_plan(
                 }
             )
             y_values += [float(p["y"]) for p in points]
-    marks += summaries
-    domain, y_ticks = nice_axis(min(y_values), max(y_values))
+    marks += drawn.above
+    if any(mark.get("shape") == "bars" for mark in drawn.below):
+        domain = bar_domain(min(y_values), max(y_values))
+        y_ticks = axis_ticks(*domain)
+    else:
+        domain, y_ticks = nice_axis(min(y_values), max(y_values))
     units = {p["observation"]["experimentalUnit"] for p in result["points"]}
     unit_text = "?" if None in units else str(len(units))
     disclosures = [
         f"Observations={len(result['points'])}; independent units={unit_text}; "
         f"excluded={len(result['excluded'])}"
     ]
-    if spec["kind"] == "violin":
-        disclosures.append("Gaussian KDE of observations; density is not additional data.")
+    if layer.plan_note:
+        disclosures.append(layer.plan_note)
     if spec["summary"] != "none":
         disclosures.append(
-            f"{spec['summary']} of {spec['summaryUnit']}; declared repeat means when grouping."
+            f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
+            "declared repeat means when grouping."
         )
+    zh = spec["locale"] == "zh"
+    if fits := result.get("fits"):
+        averaged = fits["method"] == "nonlinear-least-squares-v2"
+        if zh:
+            inputs = (
+                "非线性最小二乘拟合先对同一样本和 X 值下声明的技术重复取平均。"
+                if averaged
+                else "非线性最小二乘拟合使用观测值，"
+            )
+            assumptions = "Wald 区间假定残差独立且方差相同。"
+        else:
+            inputs = (
+                "Nonlinear least squares averages declared technical repeats at the same sample "
+                "and X value. "
+                if averaged
+                else "Nonlinear least squares uses observations. "
+            )
+            assumptions = "Wald intervals assume independent residuals with common variance."
+        disclosures.append(inputs + assumptions)
+        analysis = result.get("analysis")
+        locale = spec["locale"]
+        if analysis and analysis["method"] in METHOD_LABELS:
+            label = getattr(METHOD_LABELS[analysis["method"]], locale)
+            if analysis["method"] == UNIT_METHOD:
+                n = ", ".join(str(group["n"]) for group in analysis["groups"])
+                unit = "实验单位" if zh else "experimental units"
+                disclosures.append(f"{label} (n = {n} {unit}). {ratio_text(analysis, locale)}")
+            elif notice := pooling_notice(analysis, locale):
+                disclosures.append(f"{label}. {notice}")
+    if drawn.x_axis["scale"] == "log10":
+        disclosures.append(
+            "对数剂量轴要求所有纳入剂量大于零。"
+            if zh
+            else "The log dose axis requires every included dose to be positive."
+        )
+    if auc := result.get("auc"):
+        disclosures.append(
+            "AUC 为各实验单位在首末观测时间内相对所选基线的有符号梯形面积。"
+            if zh
+            else "Signed trapezoidal AUC is relative to the selected baseline and spans each "
+            "unit’s first to last observed time."
+        )
+        if gaps := auc.get("missingInternalTimes"):
+            count = len(gaps)
+            disclosures.append(
+                f"{count} 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。"
+                if zh
+                else f"Experimental units with missing internal time points: {count}. "
+                "AUC was calculated at the observed times."
+            )
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,
@@ -645,11 +721,10 @@ def build_research_plan(
         "geometry": {
             "contract": GEOMETRY["contractVersion"],
             "axis": AXIS_NICE_RULE,
-            "jitter": None if spec["kind"] == "paired" else GEOMETRY["jitter"]["rule"],
-            "density": GEOMETRY["density"]["rule"] if spec["kind"] == "violin" else None,
-            "histogram": None,
-            "quantile": None,
-            "decimation": None,
+            **{
+                rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
+                for rule in ("jitter", "density", "histogram", "quantile", "decimation")
+            },
         },
         "rendering": {
             "pointRendering": mode,
@@ -658,9 +733,9 @@ def build_research_plan(
         "panels": [
             {
                 "id": "A",
-                "title": spec["title"] or names[spec["kind"]][int(zh)],
+                "title": spec["title"] or getattr(layer.title, spec["locale"]),
                 "axes": {
-                    "x": x_axis,
+                    "x": drawn.x_axis,
                     "y": {
                         "scale": "linear",
                         "domain": domain,
@@ -673,11 +748,24 @@ def build_research_plan(
                     "z": None,
                 },
                 "marks": marks,
-                "legend": legend,
+                "legend": drawn.legend,
             }
         ],
         "disclosures": disclosures,
     }
+    if drawn.parameter_tables:
+        plan["panels"][0]["parameterTables"] = drawn.parameter_tables
+    if drawn.result_text is not None:
+        x_low, x_high = drawn.x_axis["domain"]
+        y_low, y_high = domain
+        plan["panels"][0]["notes"] = [
+            {
+                "kind": "text",
+                "x": (x_low + x_high) / 2,
+                "y": y_high - 0.07 * (y_high - y_low),
+                "text": drawn.result_text,
+            }
+        ]
     # Tuples and lists encode alike; JSON round trips give the same hash.
     plan = json.loads(json.dumps(plan, allow_nan=False))
     plan["planHash"] = plan_hash(plan)

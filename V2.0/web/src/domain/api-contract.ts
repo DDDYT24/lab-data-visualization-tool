@@ -3,6 +3,10 @@ import { z } from "zod";
 import { chartSpecSchema } from "./chart-spec";
 import { renderPlanSchema } from "./render-plan";
 
+export const cancelResponseSchema = z.object({
+  status: z.enum(["cancelled", "cancelling", "not-cancellable"]),
+});
+
 export const apiVersionSchema = z.literal("v1");
 export const PROJECT_DESCRIPTION_MAX_UTF8_BYTES = 4_000;
 const localizedTextSchema = z.object({

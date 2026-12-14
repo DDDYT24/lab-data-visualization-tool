@@ -8,7 +8,7 @@ import type {
   QualityReport,
   ShareSummary,
 } from "@/domain/api-contract";
-import { defaultChartSpec, type ChartSpec } from "@/domain/chart-spec";
+import { defaultChartSpec, updateDefaultChartTitle, type ChartSpec } from "@/domain/chart-spec";
 import { repairSingleValueChart } from "@/domain/single-value-chart";
 import { chartWithUserPreferences } from "@/features/settings/user-preferences";
 
@@ -304,7 +304,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
               panelCount: 1,
             }
           : null;
-      const chartSpec =
+      const fittedChartSpec =
         recommendedChartSpec ??
         (xColumn && yColumn
           ? {
@@ -328,6 +328,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
               ],
             }
           : state.chartSpec);
+      // The imported columns replace the default axes, so a default title follows them too.
+      const chartSpec =
+        fittedChartSpec === state.chartSpec
+          ? fittedChartSpec
+          : {
+              ...fittedChartSpec,
+              title: updateDefaultChartTitle(
+                { ...state.chartSpec, type: fittedChartSpec.type },
+                fittedChartSpec.xAxis.title,
+                fittedChartSpec.yAxis.title,
+              ),
+            };
 
       return {
         preview,

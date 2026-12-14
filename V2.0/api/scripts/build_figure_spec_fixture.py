@@ -108,6 +108,23 @@ ONLY_V2 = [
     one(fontFamily="Times New Roman"),
     one(categoryCounts=False),
     one(provenanceOnFigure=True),
+    {
+        "panels": [
+            panel(
+                1,
+                "A",
+                annotations=[
+                    {
+                        "kind": "bound_bracket",
+                        "chartId": "chart-1",
+                        "method": "welch_t",
+                        "pair": ["control", "treated"],
+                        "labelStyle": "stars",
+                    }
+                ],
+            )
+        ]
+    },
 ]
 INVALID = [
     {"panels": []},

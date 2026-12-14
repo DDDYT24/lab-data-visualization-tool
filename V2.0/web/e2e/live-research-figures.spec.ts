@@ -154,6 +154,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await board.getByRole("textbox", { name: "Panel A title (figure only)", exact: true }).fill("Panel-only title");
   await save("Shared scientific figure");
   const inspector = board.getByTestId("figure-inspector");
+  const selectedInputSummary = inspector.getByRole("status", { name: "Selected input summary", exact: true });
   const composed = inspector.getByRole("img", { name: "Saved composed figure" });
   const svgDownload = await inspector.getByRole("link", { name: "Download figure SVG", exact: true }).getAttribute("href");
   const hybridSvg = await (await page.request.get(svgDownload!)).text();
@@ -179,14 +180,14 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
         .getAttribute("data-testid")!);
     await inspector.getByTestId(target).click();
   }
-  await expect(inspector.getByRole("status")).toContainText("Selected inputs: 1");
+  await expect(selectedInputSummary).toContainText("Selected inputs: 1");
   const sourceTable = inspector.getByRole("table", { name: "Figure source observations" });
   await expect(sourceTable.getByRole("row")).toHaveCount(5);
   await expect(inspector.locator('circle[stroke="#8d5000"]')).not.toHaveCount(0);
   await page.getByRole("tab", { name: "Quality", exact: true }).click();
   await expect(inspector).toHaveCount(0);
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
-  await expect(inspector.getByRole("status")).toContainText("Selected inputs: 1");
+  await expect(selectedInputSummary).toContainText("Selected inputs: 1");
   await expect(sourceTable.getByRole("row")).toHaveCount(5);
 
   await inspector.getByRole("button", { name: "Reverse source order" }).click();
@@ -198,7 +199,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await inspector.getByRole("combobox", { name: "Select a mark (keyboard)" }).fill("density");
   await page.getByRole("option", { name: /density.*Density input subset/ }).click();
   await expect(inspector.getByText(/This aggregate\/density mark/)).toBeVisible();
-  await expect(inspector.getByRole("status")).toContainText("Selected inputs: 12");
+  await expect(selectedInputSummary).toContainText("Selected inputs: 12");
   for (const format of ["SVG", "PNG", "PDF"]) {
     const href = await inspector.getByRole("link", { name: `Download figure ${format}`, exact: true }).getAttribute("href");
     const artifact = await page.request.get(href!);
@@ -240,7 +241,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
         .getAttribute("data-testid")!);
     await inspector.getByTestId(target).click();
   }
-  await expect(inspector.getByRole("status")).toContainText("Selected inputs: 1");
+  await expect(selectedInputSummary).toContainText("Selected inputs: 1");
   await expect(inspector.getByRole("table").getByRole("row")).toHaveCount(5);
   await inspector.screenshot({ path: testInfo.outputPath("figure-mixed-desktop.png") });
   await page.route("**/research/figure-boards?deferArtifacts=true", async (route) => {

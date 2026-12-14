@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "AucSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "default": "zero",
+          "enum": [
+            "zero",
+            "first",
+            "value"
+          ],
+          "title": "Baseline",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "AucSpec",
+      "type": "object"
+    },
     "AxisSpec": {
       "properties": {
         "field": {
@@ -23,6 +52,92 @@
         "unit"
       ],
       "title": "AxisSpec",
+      "type": "object"
+    },
+    "BoundBracket": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "bound_bracket",
+          "default": "bound_bracket",
+          "title": "Kind",
+          "type": "string"
+        },
+        "chartId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Chartid",
+          "type": "string"
+        },
+        "method": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Method",
+          "type": "string"
+        },
+        "comparisonMethod": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonmethod"
+        },
+        "pair": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Pair",
+          "type": "array"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "labelStyle": {
+          "enum": [
+            "decimal",
+            "compact",
+            "p",
+            "stars"
+          ],
+          "title": "Labelstyle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chartId",
+        "method",
+        "pair",
+        "labelStyle"
+      ],
+      "title": "BoundBracket",
       "type": "object"
     },
     "CategoryStyle": {
@@ -152,6 +267,52 @@
         "export"
       ],
       "title": "ChartSpec",
+      "type": "object"
+    },
+    "ChartTableStep": {
+      "additionalProperties": false,
+      "description": "A grid kept for its own chart, without deriving measurement observations.",
+      "properties": {
+        "kind": {
+          "const": "chart_table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "contingency",
+            "survival"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 3,
+          "title": "Headers",
+          "type": "array"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "headers"
+      ],
+      "title": "ChartTableStep",
       "type": "object"
     },
     "ConvertStep": {
@@ -593,6 +754,63 @@
       "title": "LongStep",
       "type": "object"
     },
+    "NonlinearFitSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": [
+            "four_parameter_logistic",
+            "michaelis_menten",
+            "one_phase_decay",
+            "one_phase_growth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "compareEc50": {
+          "default": false,
+          "title": "Compareec50",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "title": "NonlinearFitSpec",
+      "type": "object"
+    },
+    "Normalisation": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "scale": {
+          "default": "fold",
+          "enum": [
+            "fold",
+            "percent"
+          ],
+          "title": "Scale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control"
+      ],
+      "title": "Normalisation",
+      "type": "object"
+    },
     "PreparationPlan": {
       "additionalProperties": false,
       "properties": {
@@ -609,9 +827,11 @@
           "items": {
             "discriminator": {
               "mapping": {
+                "chart_table": "#/$defs/ChartTableStep",
                 "convert_unit": "#/$defs/ConvertStep",
                 "filter": "#/$defs/FilterStep",
                 "long_to_wide": "#/$defs/LongStep",
+                "table_to_long": "#/$defs/TableStep",
                 "wide_to_long": "#/$defs/WideStep"
               },
               "propertyName": "kind"
@@ -628,6 +848,12 @@
               },
               {
                 "$ref": "#/$defs/LongStep"
+              },
+              {
+                "$ref": "#/$defs/TableStep"
+              },
+              {
+                "$ref": "#/$defs/ChartTableStep"
               }
             ]
           },
@@ -727,6 +953,18 @@
           "default": null,
           "title": "Group"
         },
+        "factorB": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Factorb"
+        },
         "time": {
           "anyOf": [
             {
@@ -738,6 +976,23 @@
           ],
           "default": null,
           "title": "Time"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "xUnit": {
+          "default": "unspecified",
+          "title": "Xunit",
+          "type": "string"
         },
         "batch": {
           "anyOf": [
@@ -907,7 +1162,12 @@
           "enum": [
             "grouped_strip",
             "paired",
-            "violin"
+            "violin",
+            "bar_points",
+            "box_points",
+            "factor_strip",
+            "factor_bar",
+            "xy"
           ],
           "title": "Kind",
           "type": "string"
@@ -951,7 +1211,11 @@
           "enum": [
             "none",
             "mean",
-            "median"
+            "median",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95",
+            "median_iqr"
           ],
           "title": "Summary",
           "type": "string"
@@ -1003,6 +1267,50 @@
           "maxItems": 100,
           "title": "Categorystyles",
           "type": "array"
+        },
+        "test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "normalise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Normalisation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonlinearFitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AucSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "ScientificChartSpec",
@@ -1096,6 +1404,91 @@
       "title": "SeriesSpec",
       "type": "object"
     },
+    "TableBlock": {
+      "additionalProperties": false,
+      "description": "One group of a table: its label and its columns, replicates in order.",
+      "properties": {
+        "label": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "columns"
+      ],
+      "title": "TableBlock",
+      "type": "object"
+    },
+    "TableStep": {
+      "additionalProperties": false,
+      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row.",
+      "properties": {
+        "kind": {
+          "const": "table_to_long",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "column",
+            "grouped",
+            "xy"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/TableBlock"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "rowField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rowfield"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "blocks"
+      ],
+      "title": "TableStep",
+      "type": "object"
+    },
     "TemplatePanel": {
       "additionalProperties": false,
       "properties": {
@@ -1164,6 +1557,14 @@
           "title": "Expectedunit",
           "type": "string"
         },
+        "boundBrackets": {
+          "items": {
+            "$ref": "#/$defs/BoundBracket"
+          },
+          "maxItems": 20,
+          "title": "Boundbrackets",
+          "type": "array"
+        },
         "legacyColors": {
           "items": {
             "additionalProperties": {
@@ -1192,6 +1593,124 @@
         "expectedUnit"
       ],
       "title": "TemplatePanel",
+      "type": "object"
+    },
+    "TestSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one_sample_t",
+            "wilcoxon_one_sample",
+            "welch_t",
+            "student_t",
+            "mann_whitney",
+            "paired_t",
+            "wilcoxon_paired",
+            "one_way_anova",
+            "welch_anova",
+            "kruskal_wallis",
+            "two_way_anova",
+            "repeated_anova",
+            "pearson",
+            "spearman",
+            "fisher_exact",
+            "chi_square",
+            "kaplan_meier",
+            "log_rank"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "unit": {
+          "default": "experimental_unit",
+          "enum": [
+            "observation",
+            "sample",
+            "experimental_unit"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "title": "Groups",
+          "type": "array"
+        },
+        "alternative": {
+          "default": "two-sided",
+          "enum": [
+            "two-sided",
+            "less",
+            "greater"
+          ],
+          "title": "Alternative",
+          "type": "string"
+        },
+        "mu": {
+          "default": 0.0,
+          "title": "Mu",
+          "type": "number"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "comparisons": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tukey",
+            "dunnett",
+            "games_howell",
+            "dunn",
+            "within_group",
+            "per_time"
+          ],
+          "title": "Comparisons",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "adjustment": {
+          "default": "holm",
+          "enum": [
+            "holm",
+            "sidak",
+            "bonferroni",
+            "bh"
+          ],
+          "title": "Adjustment",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "TestSpec",
       "type": "object"
     },
     "UncertaintySpec": {

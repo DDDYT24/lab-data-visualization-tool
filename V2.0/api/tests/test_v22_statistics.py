@@ -301,3 +301,16 @@ def test_api_statistics_contract_and_export_disclose_the_same_prediction_method(
     assert "prediction interval" in body
     assert "Deferred:" in body
     assert "multiplicity correction" in body
+
+    url = f"/api/v1/projects/{project_id}/exports/tiff"
+    tiff = api_client.post(url + "?dpi=325", json={"chart": chart_payload})
+    assert tiff.status_code == 200 and tiff.headers["content-type"] == "image/tiff"
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.open(BytesIO(tiff.content)) as image:
+        assert image.size == (int(3.35 * 325), int(2.6 * 325))
+        assert image.info["dpi"] == (325, 325) and image.info["compression"] == "tiff_lzw"
+    refused = api_client.post(url + "?dpi=wrong", json={"chart": chart_payload})
+    assert refused.status_code == 422 and refused.json()["code"] == "tiff-dpi"

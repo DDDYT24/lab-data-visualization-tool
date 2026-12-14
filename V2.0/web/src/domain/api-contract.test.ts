@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   chartAnalysisSchema,
+  cancelResponseSchema,
   dataPreviewSchema,
   exportJobSchema,
   experimentContextSchema,
@@ -11,6 +12,12 @@ import {
 } from "./api-contract";
 
 describe("LabViz API v1 contract", () => {
+  it("accepts only the cancellation states in the contract", () => {
+    for (const status of ["cancelled", "cancelling", "not-cancellable"]) {
+      expect(cancelResponseSchema.parse({ status })).toEqual({ status });
+    }
+    expect(cancelResponseSchema.safeParse({ status: "ready" }).success).toBe(false);
+  });
   it("accepts a bounded preview with typed columns", () => {
     const result = dataPreviewSchema.safeParse({
       apiVersion: "v1",

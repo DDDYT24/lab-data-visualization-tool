@@ -8,17 +8,24 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from .config import Settings
+from .refusals import PreparationError
+from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
+from .research_count_chart import CountChartRequest, count_chart
+from .research_dataset import version_sources
 from .research_figure_routes import register_figure_routes
-from .research_preparation import LIMITS, PreparationError, PreparationPlan, parse_sources, prepare
+from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
+from .research_survival_chart import SurvivalChartRequest, survival_chart
+from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
+from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 
 
 class ApplyResearch(ResearchModel):
@@ -51,26 +58,7 @@ def register_research_routes(
 
     @app.exception_handler(PreparationError)
     async def research_error(_request: Any, error: PreparationError) -> JSONResponse:
-        status = (
-            409
-            if error.code
-            in {"research-conflict", "preview-expired", "figure-not-ready", "figure-build-state"}
-            else 422
-        )
-        if error.code in {
-            "chart-not-found",
-            "chart-plan-missing",
-            "figure-not-found",
-            "figure-plan-missing",
-            "template-not-found",
-            "output-not-found",
-        }:
-            status = 404
-        if error.code == "research-busy":
-            status = 429
-        if error.code == "research-local-only":
-            status = 501
-        return JSONResponse(status_code=status, content={"code": error.code, "message": str(error)})
+        return JSONResponse(status_code=error.status, content=error.body())
 
     def available() -> ResearchStore:
         if store is None:
@@ -194,6 +182,7 @@ def register_research_routes(
         project_id: str,
         plan_json: str = Form(alias="plan"),
         expected_revision: str | None = Form(default=None, alias="expectedRevision"),
+        batch_label: str | None = Form(default=None, alias="batchLabel", max_length=128),
         files: list[UploadFile] | None = upload_dep,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
@@ -204,7 +193,11 @@ def register_research_routes(
         try:
             plan = PreparationPlan.model_validate_json(plan_json)
         except ValidationError as exc:
-            raise PreparationError("invalid-research-plan", str(exc)) from exc
+            first = exc.errors()[0]
+            where = ".".join(str(part) for part in first["loc"])
+            raise PreparationError(
+                "invalid-research-plan", str(exc), detail=f"{where}: {first['msg']}"
+            ) from exc
         if not slots.acquire(blocking=False):
             raise PreparationError(
                 "research-busy", "One research job is running and one is pending. Retry shortly."
@@ -224,7 +217,9 @@ def register_research_routes(
                                 "aggregate-byte-limit", "The combined input exceeds 100 MiB."
                             )
                         inputs.append((file.filename or "data.csv", payload))
-                    raw = parse_sources(project_id, inputs)
+                    raw = parse_sources(
+                        project_id, inputs, batch=(batch_label or "").strip() or None
+                    )
                 else:
                     with active_store.connect() as connection:
                         head = connection.execute(
@@ -246,6 +241,90 @@ def register_research_routes(
                 }
         finally:
             slots.release()
+
+    @app.post("/api/v1/projects/{project_id}/research/table")
+    def read_table(
+        project_id: str,
+        body: TableRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """Read a grid as a preparation plan, count table or time-to-event rows."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        return read_pasted(body)
+
+    @app.post("/api/v1/projects/{project_id}/research/table/chart", response_model=None)
+    def count_table_chart(
+        project_id: str,
+        body: CountChartRequest | SurvivalChartRequest,
+        format: Literal["png", "svg", "pdf", "tiff"] | None = None,
+        dpi: str = "600",
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any] | Response:
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        resolution = tiff_resolution(dpi) if format == "tiff" else DEFAULT_TIFF_DPI
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                if isinstance(body, SurvivalChartRequest):
+                    chart, filename = survival_chart(body), "survival-chart"
+                else:
+                    chart, filename = count_chart(body), "count-chart"
+                if format is None:
+                    return chart
+                plan = chart["plan"]
+                media = {
+                    "png": "image/png",
+                    "svg": "image/svg+xml",
+                    "pdf": "application/pdf",
+                    "tiff": "image/tiff",
+                }
+                return Response(
+                    draw_plan(plan, formats=(format,), tiff_dpi=resolution)[format],
+                    media_type=media[format],
+                    headers={
+                        "Content-Disposition": f'attachment; filename="{filename}.{format}"',
+                        "X-LabViz-Plan-Hash": plan["planHash"],
+                    },
+                )
+        finally:
+            slots.release()
+
+    @app.get("/api/v1/projects/{project_id}/research/table")
+    def read_saved_table(
+        project_id: str,
+        revision: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """The table the applied revision was pasted or typed from, or null for files."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        active_store = available()
+        with active_store.connect() as connection:
+            head = connection.execute(
+                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
+            ).fetchone()
+            if head is None or head["revision_id"] != revision:
+                raise PreparationError(
+                    "research-conflict", "The revision changed. Reload research."
+                )
+            version = active_store.revision(connection, project_id, revision)
+            plan = json.loads(version["plan_json"])
+            # Only a pasted table is read whole; a large file is never loaded here.
+            names = [
+                item["name"] for item in version_sources(connection, version["dataset_version_id"])
+            ]
+            if names != [PASTED_NAME] or not from_table(plan):
+                return {"table": None}
+            raw = active_store.raw(connection, project_id, revision)
+        return {"table": saved_table(raw, plan)}
 
     @app.post("/api/v1/projects/{project_id}/research/apply")
     def apply_research(

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -29,6 +31,37 @@ from labviz_api.processing import (
 )
 from labviz_api.rate_limits import AuthRateLimitUnavailable
 from labviz_api.repository import ProjectRepository
+
+
+def test_maintenance_continues_after_cleanup_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = create_app(
+        Settings(
+            database_path=tmp_path / "labviz.db",
+            allowed_origins=(),
+            public_web_url="http://localhost",
+        )
+    )
+    recovered = threading.Event()
+    calls = 0
+    sleep = asyncio.sleep
+
+    async def short_cycle(delay: float) -> None:
+        await sleep(0.01 if delay == 60 else delay)
+
+    def cleanup() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("temporary cleanup failure")
+        recovered.set()
+
+    monkeypatch.setattr(asyncio, "sleep", short_cycle)
+    monkeypatch.setattr(app.state.project_store, "cleanup_expired", cleanup)
+    with TestClient(app):
+        assert recovered.wait(3)
+    assert "temporary cleanup failure" in caplog.text
 
 
 @pytest.fixture

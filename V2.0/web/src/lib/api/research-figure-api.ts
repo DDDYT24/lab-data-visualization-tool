@@ -4,12 +4,36 @@ import {
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
-import { request } from "./labviz-api";
+import { cancelResponseSchema } from "@/domain/api-contract";
+import { request, requestBlob } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
+export const preflightReportSchema = z.object({
+  findings: z.array(z.object({
+    code: z.string(),
+    severity: z.enum(["warning", "note"]),
+    panel: z.string().nullable(),
+    measured: z.record(z.string(), z.json()),
+    zh: z.string(),
+    en: z.string(),
+  })),
+  warningCount: z.number().int().nonnegative(),
+  noteCount: z.number().int().nonnegative(),
+  widthMm: z.number(),
+  heightMm: z.number(),
+  unavailablePanels: z.array(z.string()),
+});
+export type PreflightReport = z.infer<typeof preflightReportSchema>;
+
 export const researchFigureApi = {
+  preflight(id: string, board: string, signal?: AbortSignal) {
+    return request(`${path(id)}/${encodeURIComponent(board)}/preflight`, preflightReportSchema, { signal });
+  },
   sources(id: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources`, figureSourceSchema); },
   capture(id: string, panel: number, sampleField: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources?panel=${panel}${sampleField ? `&sampleField=${encodeURIComponent(sampleField)}` : ""}`, z.object({ id: z.string() }), { method: "POST" }); },
+  tiff(id: string, board: string, dpi: number) {
+    return requestBlob(path(id) + `/${encodeURIComponent(board)}/artifact/tiff?download=true&dpi=${dpi}`);
+  },
   artifact(id: string, board: string, format: string, download = false, preview = false) { return `/api/v1${path(id)}/${encodeURIComponent(board)}/artifact/${format}?download=${download}&preview=${preview}`; },
   interaction(id: string, board: string, params: URLSearchParams, signal?: AbortSignal) { return request(`${path(id)}/${encodeURIComponent(board)}/interaction?${params}`, figureInteractionSchema, { signal }); },
   panelPlan(id: string, board: string, panel: string) { return request(`${path(id)}/${encodeURIComponent(board)}/plans/${panel}`, renderPlanSchema); },
@@ -19,6 +43,9 @@ export const researchFigureApi = {
   },
   retry(id: string, boardId: string) {
     return request(`${path(id)}/${encodeURIComponent(boardId)}/retry`, figureBoardSchema, { method: "POST" });
+  },
+  cancel(id: string, boardId: string) {
+    return request(`${path(id)}/${encodeURIComponent(boardId)}/cancel`, cancelResponseSchema, { method: "POST" });
   },
   save(id: string, spec: FigureBoardSpec | FigureSpec) {
     if (spec.schemaVersion === 1) figureBoardSpecSchema.parse(spec);

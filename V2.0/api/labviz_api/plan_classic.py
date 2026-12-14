@@ -38,6 +38,7 @@ from .render_plan import (
     AXIS_NICE_RULE,
     CONTRACT,
     axis_ticks,
+    bar_domain,
     grayscale,
     nice_axis,
     plan_hash,
@@ -274,15 +275,6 @@ def box_panel(
             "z": None,
         },
     }
-
-
-def bar_domain(low: float, high: float) -> tuple[float, float]:
-    """Bars grow from zero, so the axis starts there and only the far end gets a margin."""
-    (start, end), _ = nice_axis(low, high)
-    if low < high:
-        start = 0.0 if low == 0 else start
-        end = 0.0 if high == 0 else end
-    return start, end
 
 
 def is_finite(value: Any) -> bool:

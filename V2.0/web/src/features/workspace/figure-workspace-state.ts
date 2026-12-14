@@ -2,7 +2,7 @@ import type { FigureBoard } from "@/domain/research-figure-board";
 
 export type FigureWorkspaceState = {
   layout: "loading" | "saving" | "saveFailed" | "draft" | "saved";
-  generation: "none" | "queued" | "running" | "ready" | "failed" | "unavailable" | "retrying";
+  generation: "none" | "queued" | "running" | "ready" | "failed" | "cancelled" | "unavailable" | "retrying";
   savedId: string | null;
   previewId: string | null;
   downloadsReady: boolean;
@@ -18,7 +18,8 @@ export function figureWorkspaceState({ saved, preview, loading, saving, saveFail
 }): FigureWorkspaceState {
   return {
     layout: loading ? "loading" : saving ? "saving" : saveFailed ? "saveFailed" : dirty || !saved ? "draft" : "saved",
-    generation: retrying ? "retrying" : saved ? figureFilesReady(saved) ? "ready" : saved.artifactState && saved.artifactState !== "ready" ? saved.artifactState : "unavailable" : "none",
+    generation: retrying ? "retrying" : saved?.artifactRefusal === "job-cancelled" ? "cancelled"
+      : saved ? figureFilesReady(saved) ? "ready" : saved.artifactState && saved.artifactState !== "ready" ? saved.artifactState : "unavailable" : "none",
     savedId: saved?.id ?? null, previewId: preview?.id ?? null,
     downloadsReady: figureFilesReady(saved),
   };
@@ -33,5 +34,6 @@ export const figureGenerationLabels = {
   none: ["Not submitted", "尚未提交"], queued: ["Queued", "排队生成"],
   running: ["Generating", "生成中"], ready: ["Files ready", "文件已就绪"],
   retrying: ["Retrying", "重试中"],
+  cancelled: ["Cancelled", "已取消"],
   failed: ["Generation failed", "生成失败"], unavailable: ["Files unavailable", "文件不可用"],
 } as const;

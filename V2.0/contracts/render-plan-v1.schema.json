@@ -648,6 +648,17 @@
           "title": "Legend",
           "type": "array"
         },
+        "legendCaption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Legendcaption"
+        },
         "notes": {
           "items": {
             "discriminator": {
@@ -677,6 +688,30 @@
           },
           "title": "Notes",
           "type": "array"
+        },
+        "parameterTables": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ParameterTable"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parametertables"
+        },
+        "riskTable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -727,6 +762,65 @@
         "z"
       ],
       "title": "PanelAxes",
+      "type": "object"
+    },
+    "ParameterTable": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "columns": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "columns",
+        "rows"
+      ],
+      "title": "ParameterTable",
       "type": "object"
     },
     "PlanGeometry": {
@@ -841,13 +935,20 @@
             "grouped_strip",
             "paired",
             "violin",
+            "bar_points",
+            "box_points",
+            "factor_strip",
+            "factor_bar",
+            "xy",
             "histogram",
             "box",
             "bar",
             "line",
             "scatter",
             "heatmap",
-            "surface3d"
+            "surface3d",
+            "contingency",
+            "survival"
           ],
           "title": "Kind",
           "type": "string"
@@ -910,7 +1011,8 @@
             "s",
             "^",
             "D",
-            "v"
+            "v",
+            "|"
           ],
           "title": "Marker",
           "type": "string"
@@ -1261,6 +1363,58 @@
       "title": "RectsMark",
       "type": "object"
     },
+    "RiskRow": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "color": {
+          "pattern": "^#[0-9a-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "counts": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group",
+        "color",
+        "counts"
+      ],
+      "title": "RiskRow",
+      "type": "object"
+    },
+    "RiskTable": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RiskRow"
+          },
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "rows"
+      ],
+      "title": "RiskTable",
+      "type": "object"
+    },
     "RuleNote": {
       "additionalProperties": false,
       "properties": {
@@ -1446,7 +1600,11 @@
         "statistic": {
           "enum": [
             "mean",
-            "median"
+            "median",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95",
+            "median_iqr"
           ],
           "title": "Statistic",
           "type": "string"

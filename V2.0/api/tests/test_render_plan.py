@@ -1,22 +1,23 @@
 from __future__ import annotations
 
+import io
 import json
 import math
+import xml.etree.ElementTree as ET
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 import pytest
 from matplotlib.figure import Figure
+from test_research_charts import prepared_csv
 
+from labviz_api.label_markup import parse_label, prepare_label
+from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan, grayscale, nice_axis
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
-from labviz_api.research_preparation import (
-    PreparationError,
-    PreparationPlan,
-    parse_sources,
-    prepare,
-)
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts/render-plan-v1.schema.json"
 
@@ -62,6 +63,76 @@ def assert_axis_frames(axis: dict[str, Any], values: list[float]) -> None:
     step = ticks[1] - ticks[0]
     mantissa = step / 10 ** math.floor(math.log10(step))
     assert any(math.isclose(mantissa, m) for m in (1, 2, 5))
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        r"$\x$",
+        "<script>*x*</script>",
+        r"\input{a}",
+        r"\alphax",
+        r"C:\dir\name",
+        r"C:\alpha",
+        "***",
+        "x_{",
+        "x^{a_{b}}",
+    ],
+)
+def test_unsupported_label_is_literal(label: str) -> None:
+    assert parse_label(label) == [("plain", label)]
+
+
+def test_markup_runs() -> None:
+    assert parse_label(r"*E. coli* H_{2} mm^{2} \alpha") == [
+        ("italic", "E. coli"),
+        ("plain", " H"),
+        ("sub", "2"),
+        ("plain", " mm"),
+        ("sup", "2"),
+        ("plain", " "),
+        ("plain", "α"),
+    ]
+    assert "".join(s for _, s in parse_label("x_y^2")) == "x_y^2"
+
+
+def test_plain_labels_keep_the_existing_pixels() -> None:
+    fig = Figure(figsize=(2, 1))
+    label = fig.text(0.02, 0.5, r"run_01 x^2 \path $5", parse_math=False)
+    before, after = io.BytesIO(), io.BytesIO()
+    fig.savefig(before, format="png")
+    prepare_label(label)
+    fig.savefig(after, format="png")
+    assert before.getvalue() == after.getvalue()
+
+
+REFERENCE_PLANS = json.loads((CONTRACT.parent / "fixtures/v25-research-plans.json").read_bytes())
+
+
+@pytest.mark.parametrize("name", REFERENCE_PLANS)
+def test_reference_chart_draws_vector_label_runs(name: str) -> None:
+    plan = deepcopy(REFERENCE_PLANS[name])
+    panel = plan["panels"][0]
+    panel["title"] = r"*Species* H_{lower} x^{upper} \alpha"
+    panel["axes"]["y"]["title"] = r"literal $\x$ label"
+    panel["notes"] = [{"kind": "text", "x": 0, "y": 0, "text": r"<script>\input{label}</script>"}]
+    panel["axes"]["x"]["ticks"][0] = {**panel["axes"]["x"]["ticks"][0], "label": "sample_id^2"}
+    artifacts = draw_plan(plan)
+    assert artifacts["png"].startswith(b"\x89PNG")
+    assert b"/Type3" not in artifacts["pdf"] and b"/FontFile2" in artifacts["pdf"]
+    nodes = {
+        node.text: node
+        for node in ET.fromstring(artifacts["svg"]).iter("{http://www.w3.org/2000/svg}text")
+    }
+    assert "font-style: italic" in nodes["Species"].attrib["style"]
+    assert "α" in nodes and r"literal $\x$ label" in nodes and "sample_id^2" in nodes
+    assert r"<script>\input{label}</script>" in nodes and b"<script>" not in artifacts["svg"]
+
+    def baseline(word: str) -> float:
+        coords = nodes[word].attrib["transform"].removeprefix("translate(").split(")")[0]
+        return float(coords.split()[1])
+
+    assert baseline("upper") < baseline("Species") < baseline("lower")
 
 
 def test_schema_matches_checked_in_contract() -> None:
@@ -235,11 +306,36 @@ def test_values_no_axis_can_hold_are_refused(low: float, high: float) -> None:
     assert error.value.code == "chart-axis-range"
 
 
+RESEARCH_KINDS = {
+    "bar_points": "mean_sd",
+    "box_points": "median_iqr",
+    "factor_strip": "median_iqr",
+    "factor_bar": "mean_sem",
+}
+
+
+def research_example(kind: str) -> dict[str, Any]:
+    prepared = prepared_csv(
+        "g,b,v\nA,2,-5\nA,2,-4\nA,2,-3\nA,10,-2\nA,10,9\nB,10,-7\nB,10,-6\n",
+        group="g",
+        factorB="b",
+    )
+    return compute_chart(
+        prepared,
+        ScientificChartSpec(
+            kind=kind,
+            summary=RESEARCH_KINDS[kind],
+            summary_unit="observation",
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     "result",
     [
         pytest.param(lambda: grouped({"summary": "mean", "summaryUnit": "observation"}), id="dots"),
         pytest.param(paired, id="paired"),
+        *(pytest.param(lambda k=kind: research_example(k), id=kind) for kind in RESEARCH_KINDS),
         pytest.param(lambda: grouped({"kind": "violin"}), id="violin"),
     ],
 )

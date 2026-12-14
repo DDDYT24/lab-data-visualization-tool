@@ -1,16 +1,22 @@
 import { z } from "zod";
 import generatedSpec from "../../../contracts/figure-spec-v2.schema.json";
 import type { FigureBoardSpec } from "./research-figure-board";
+import type { Level } from "./research-analysis";
 
 type AxisControl = { scale: "linear" | "log10" | "symlog"; domain: [number, number] | null; ticks: number[] | null };
 export type FigureAnnotation =
+  | BoundBracket
   | { kind: "text"; x: number; y: number; text: string }
   | { kind: "hline" | "vline"; value: number; label: string }
   | { kind: "rect"; x: [number, number]; y: [number, number]; label: string }
   | { kind: "bracket"; x: [number, number]; y: number; label: string };
+export type BoundBracket = {
+  kind: "bound_bracket"; chartId: string; method: string; comparisonMethod: string | null;
+  pair: [Level, Level]; at: Level; labelStyle: "decimal" | "compact" | "p" | "stars";
+};
 export type FigureLayer = {
   kind: "chart" | "line" | "scatter" | "bar" | "histogram" | "box" | "violin" | "strip" | "paired"
-    | "heatmap" | "contour" | "surface3d" | "fit" | "errorbar" | "band" | "reference";
+    | "heatmap" | "contour" | "surface3d" | "fit" | "errorbar" | "band" | "reference" | "xy";
   chartId: string | null;
   encoding: Record<"x" | "y" | "y2" | "z" | "group" | "error" | "weight" | "sampleId", string | null>;
   method: { id: string; params: Record<string, boolean | number | string | null>; seed: string | null } | null;
@@ -31,13 +37,21 @@ export type FigureSpec = {
   axisMode: FigureBoardSpec["axisMode"]; pointRendering: "auto" | "vector" | "raster";
   fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
   canvas: {
-    sizePreset: "single_column" | "double_column" | "custom"; width: number | null; height: number | null;
+    sizePreset: "single_column" | "double_column" | "custom" | "journal_89" | "journal_183"; width: number | null; height: number | null;
     unit: "mm" | "in"; dpi: number; background: string; transparent: boolean; grayscale: boolean;
   };
-  layout: { kind: "grid" | "mosaic"; rows: number; cols: number; mosaic: string[] | null; gutter: number; labelStyle: "upper" | "lower" | "none" };
+  layout: { kind: "grid" | "mosaic"; rows: number; cols: number; mosaic: string[] | null; gutter: number; labelStyle: "upper" | "lower" | "none" | "journal"; labelTitle?: boolean };
   palette: { categorical: string; sequential: string; diverging: string };
   panels: FigurePanel[];
 };
+
+export const DEFAULT_CANVAS: Readonly<FigureSpec["canvas"]> = {
+  sizePreset: "double_column", width: null, height: null, unit: "mm", dpi: 300,
+  background: "#ffffff", transparent: false, grayscale: false,
+};
+
+export const isJournalPreset = (preset: FigureSpec["canvas"]["sizePreset"]) =>
+  preset === "journal_89" || preset === "journal_183";
 
 const increasing = (values: number[]) => values.every((value, index) => index === 0 || values[index - 1] < value);
 
@@ -49,7 +63,7 @@ function problems(figure: FigureSpec): string[] {
     found.push("Panel ids and labels must be unique, ignoring case.");
   const { canvas, layout } = figure;
   const sized = canvas.width != null && canvas.height != null;
-  if ((canvas.sizePreset === "custom") !== sized || (canvas.width == null) !== (canvas.height == null))
+  if (!isJournalPreset(canvas.sizePreset) && ((canvas.sizePreset === "custom") !== sized || (canvas.width == null) !== (canvas.height == null)))
     found.push("Give width and height for a custom canvas, and only then.");
   if (layout.kind === "grid") {
     const cells = layout.rows * layout.cols;
@@ -91,12 +105,15 @@ type Loose = Record<string, unknown>;
 
 // Fills every default the API fills, in the API's key order, so both sides hold the same object.
 export function completeFigure(raw: Loose): FigureSpec {
+  const { labelTitle, ...layout } = (raw.layout ?? {}) as Loose;
   const panels = (raw.panels as Loose[]).map((panel) => {
     const axes = (panel.axes ?? {}) as Loose;
     return {
       id: panel.id, label: panel.label, title: panel.title ?? "", datasetRef: panel.datasetRef ?? null,
       axes: { x: { ...axis(), ...(axes.x as object) }, y: { ...axis(), ...(axes.y as object) } },
-      annotations: ((panel.annotations ?? []) as Loose[]).map((note) => (note.kind === "text" ? note : { ...note, label: note.label ?? "" })),
+      annotations: ((panel.annotations ?? []) as Loose[]).map((note) => note.kind === "bound_bracket"
+        ? { ...note, comparisonMethod: note.comparisonMethod ?? null, at: note.at ?? null }
+        : note.kind === "text" ? note : { ...note, label: note.label ?? "" }),
       layers: (panel.layers as Loose[]).map((layer) => ({
         kind: layer.kind, chartId: layer.chartId ?? null, encoding: { ...emptyEncoding(), ...(layer.encoding as object) },
         method: layer.method ? { id: (layer.method as Loose).id, params: (layer.method as Loose).params ?? {}, seed: (layer.method as Loose).seed ?? null } : null,
@@ -109,8 +126,8 @@ export function completeFigure(raw: Loose): FigureSpec {
     axisMode: raw.axisMode ?? "independent", pointRendering: raw.pointRendering ?? "auto",
     fontFamily: raw.fontFamily ?? "DejaVu Sans", categoryCounts: raw.categoryCounts ?? true,
     provenanceOnFigure: raw.provenanceOnFigure ?? false,
-    canvas: { sizePreset: "double_column", width: null, height: null, unit: "mm", dpi: 300, background: "#ffffff", transparent: false, grayscale: false, ...(raw.canvas as object) },
-    layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...(raw.layout as object) },
+    canvas: { ...DEFAULT_CANVAS, ...(raw.canvas as object) },
+    layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...layout, ...(labelTitle === false ? { labelTitle } : {}) },
     palette: { categorical: "blue_teal", sequential: "viridis", diverging: "blue_red", ...(raw.palette as object) },
     panels,
   } as FigureSpec;

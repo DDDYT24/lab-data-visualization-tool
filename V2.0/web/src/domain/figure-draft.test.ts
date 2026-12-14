@@ -4,7 +4,7 @@ import {
   addLayer, ARRANGEMENTS, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, layoutCells, MAX_LAYERS, MAX_PANELS, moveLayer, noteDefaults,
   panelLayers, removeLayer, specFromDraft, storedDraft, withChart, withCount, type FigureDraft,
 } from "./figure-draft";
-import { figureSpecSchema, type FigureSpec } from "./figure-spec";
+import { figureSpecSchema, parseFigureSpec, projectBoard, type FigureSpec } from "./figure-spec";
 import type { FigureBoardSpec } from "./research-figure-board";
 
 const MOSAIC = ["AAB", "CDE", "CDF"];
@@ -20,6 +20,51 @@ const axis = (scale: "linear" | "category", ticks: number[]) => ({
 describe("figure draft", () => {
   it.each(matrix.roundTrip)("opens and saves v1 board %# unchanged", (pair) => {
     expect(specFromDraft(draftFromSpec(pair.v1 as FigureBoardSpec))).toEqual(pair.v1);
+  });
+
+  it.each(matrix.roundTrip)("opens and saves a pre-change v2 figure %# unchanged", ({ v2 }) => {
+    const draft = draftFromSpec(parseFigureSpec(v2));
+    expect(draft.labelTitle).toBe(true);
+    expect(specFromDraft(draft)).toEqual(v2);
+  });
+
+  it.each([
+    ["journal_89", null, null],
+    ["journal_89", 3.6, null],
+    ["journal_183", null, 4.5],
+    ["journal_183", 7.2, 4.5],
+  ] as const)("reopens %s with width %s and height %s", (sizePreset, width, height) => {
+    const draft = six();
+    const edited = {
+      ...draft,
+      canvas: { ...draft.canvas, sizePreset, width, height, unit: "in" as const },
+      labelStyle: "journal" as const,
+      labelTitle: false,
+      palette: "okabe_ito" as const,
+    };
+    const spec = parseFigureSpec(specFromDraft(edited));
+    expect(spec.canvas).toEqual(edited.canvas);
+    expect(spec.layout).toMatchObject({ labelStyle: "journal", labelTitle: false });
+    expect(spec.palette.categorical).toBe("okabe_ito");
+    expect(specFromDraft(draftFromSpec(spec))).toEqual(spec);
+    const showing = parseFigureSpec(specFromDraft({ ...edited, labelTitle: true }));
+    expect(showing.layout).not.toHaveProperty("labelTitle");
+    expect(draftFromSpec(showing).labelTitle).toBe(true);
+  });
+
+  it("keeps Okabe–Ito in v2 in a figure that can otherwise use v1", () => {
+    const draft = draftFromSpec(matrix.roundTrip[0]!.v1 as FigureBoardSpec);
+    const spec = parseFigureSpec(specFromDraft({ ...draft, palette: "okabe_ito" }));
+    expect(projectBoard(spec)).toBeNull();
+    expect(draftFromSpec(spec).palette).toBe("okabe_ito");
+  });
+
+  it("restores the canvas from a pre-change desktop draft", () => {
+    const { canvas, ...draft } = six();
+    const oldCanvas = { ...canvas, sizePreset: "custom", width: 180, height: 120, dpi: 600 };
+    const restored = storedDraft({ ...draft, kept: { canvas: oldCanvas } });
+    expect(restored.canvas).toEqual(oldCanvas);
+    expect(parseFigureSpec(specFromDraft(restored)).canvas).toEqual(oldCanvas);
   });
 
   it("saves a six-panel mosaic with a log axis and a bracket as v2, and reopens it", () => {
@@ -94,6 +139,8 @@ describe("figure draft", () => {
       expect(draft.panels[count - 1]).toMatchObject({ chartId: "a", title: "T" });
     }
     expect(duplicatePanel(draft, 0)).toBeNull();
+    expect(withCount(draft, MAX_PANELS + 1)).toBe(draft);
+    expect(storedDraft({ ...draft, count: MAX_PANELS + 1 }).count).toBe(MAX_PANELS);
   });
 
   it("reads a desktop draft stored before six panels existed", () => {

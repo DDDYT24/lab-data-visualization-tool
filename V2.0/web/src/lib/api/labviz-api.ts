@@ -2,6 +2,7 @@ import { z, type ZodType } from "zod";
 
 import {
   authStateSchema,
+  cancelResponseSchema,
   chartAnalysisSchema,
   cleaningDecisionsResponseSchema,
   dataPreviewSchema,
@@ -61,17 +62,14 @@ export class LabVizApiError extends Error {
     message: string,
     readonly status: number,
     readonly code = "api-error",
+    readonly params: Record<string, string | number> = {},
   ) {
     super(message);
     this.name = "LabVizApiError";
   }
 }
 
-export async function request<T>(
-  path: string,
-  schema: ZodType<T>,
-  init?: RequestInit,
-): Promise<T> {
+async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
 
   try {
@@ -93,19 +91,29 @@ export async function request<T>(
     );
   }
 
-  const contentType = response.headers.get("content-type") ?? "";
-  const body = contentType.includes("application/json")
-    ? await response.json()
-    : null;
-
   if (!response.ok) {
+    const body = await jsonBody(response);
     const message =
       typeof body?.message === "string"
         ? body.message
         : "The LabViz API could not complete this request.";
     const code = typeof body?.code === "string" ? body.code : "api-error";
-    throw new LabVizApiError(message, response.status, code);
+    throw new LabVizApiError(message, response.status, code, body?.params ?? {});
   }
+  return response;
+}
+
+function jsonBody(response: Response) {
+  return response.headers.get("content-type")?.includes("application/json") ? response.json() : null;
+}
+
+export async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
+  return (await fetchResponse(path, init)).blob();
+}
+
+export async function request<T>(path: string, schema: ZodType<T>, init?: RequestInit): Promise<T> {
+  const response = await fetchResponse(path, init);
+  const body = await jsonBody(response);
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
@@ -345,10 +353,29 @@ export const labvizApi = {
     );
   },
 
+  cancelExport(projectId: string, operationId: string) {
+    return request(
+      `/projects/${encodeURIComponent(projectId)}/exports/operations/${encodeURIComponent(operationId)}/cancel`,
+      cancelResponseSchema,
+      { method: "POST" },
+    );
+  },
+
+  requestTiff(projectId: string, chart: ChartSpec, dpi: number, operationId?: string) {
+    return requestBlob(`/projects/${encodeURIComponent(projectId)}/exports/tiff?dpi=${dpi}`, {
+      method: "POST", body: JSON.stringify({ chart }),
+      headers: {
+        "Content-Type": "application/json",
+        ...(operationId && { "X-Export-Operation": operationId }),
+      },
+    });
+  },
+
   requestExport(
     projectId: string,
     chart: ChartSpec,
     signal?: AbortSignal,
+    operationId?: string,
   ): Promise<ExportJob> {
     return request(
       `/projects/${encodeURIComponent(projectId)}/exports`,
@@ -356,7 +383,10 @@ export const labvizApi = {
       {
         method: "POST",
         body: JSON.stringify({ chart }),
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(operationId && { "X-Export-Operation": operationId }),
+        },
         signal,
       },
     );

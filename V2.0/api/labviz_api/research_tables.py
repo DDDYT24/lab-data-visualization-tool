@@ -1,0 +1,304 @@
+"""Tables pasted or typed in the research workspace, read like a TSV file.
+
+The grid adapter writes a TSV and a preparation plan for the existing source importer.
+Measurement tables use the canonical headers as columns. Chart table plans keep their
+headers separately so the TSV can use unique, positional columns.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, model_validator
+
+from .engine.stats.methods.contingency import count_matrix
+from .engine.stats.methods.survival import survival_rows
+from .refusals import PreparationError
+from .research_contract import ResearchModel
+from .research_preparation import (
+    LIMITS,
+    TABLE_FIELDS,
+    ChartTableStep,
+    ChartTableType,
+    PreparationPlan,
+    RoleMapping,
+    TableBlock,
+    TableStep,
+    fail,
+)
+
+#: The source name of a pasted table; the browser shows it as "Pasted table".
+PASTED_NAME = "pasted-table.tsv"
+#: The header of the row column when the table leaves it blank and the request names none.
+ROW_HEADERS = {"grouped": "Factor B", "xy": "X"}
+#: A group's label is its first column's header (``TableBlock.label``).
+HEADER_LENGTH = 255
+Label = Annotated[str, Field(min_length=1, max_length=64)]
+GridCells = Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] + 1)]
+#: A line break inside a cell would move every later row to another line of the TSV, so
+#: lineage and refusals would no longer name the grid's rows.
+LINE_BREAK = re.compile(r"\r\n|\r|\n")
+NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
+class TableRequest(ResearchModel):
+    table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
+    cells: GridCells
+    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
+        "experimental_units"
+    )
+    unit: Label = "unspecified"
+    x_unit: Label = "unspecified"
+    #: The browser's word for a blank row header, in the user's language.
+    row_header: Label | None = None
+
+    @model_validator(mode="after")
+    def units_have_rows(self) -> TableRequest:
+        if self.table_type == "column" and self.replicates == "repeated_units":
+            raise ValueError("The rows of a column table are its units.")
+        return self
+
+
+def grid(request: TableRequest) -> list[list[str]]:
+    """The table as rows of cells, rectangular, without trailing blank rows or columns."""
+    width = 0
+    height = 0
+    limit = LIMITS["columnsPerFile"]
+    for index, row in enumerate(request.cells, 1):
+        # Spare spreadsheet cells do not count toward the limit. Locate the last
+        # populated cell before copying, sanitizing or padding any rows.
+        for column in range(len(row), 0, -1):
+            if row[column - 1].strip():
+                if column > limit:
+                    fail("column-limit", f"A table can have at most {limit} columns.")
+                width = max(width, column)
+                height = index
+                break
+    return [
+        [LINE_BREAK.sub(" ", cell) for cell in row[:width]] + [""] * max(0, width - len(row))
+        for row in request.cells[:height]
+    ]
+
+
+def canonical(
+    table_type: str, header: list[str], row_header: str | None = None
+) -> tuple[list[str], str | None, list[TableBlock]]:
+    """Name every column. A blank header, or the one to its left repeated, continues a block.
+
+    So does the name this gives that column (``WT (2)`` after ``WT``), so a canonical table,
+    shown in the grid and read again, keeps its blocks. A real group named ``WT (2)`` right
+    after ``WT`` is therefore read as a replicate of WT.
+    """
+    labels = [cell.strip() for cell in header]
+    if any(len(label) > HEADER_LENGTH for label in labels):
+        fail("table-header-length", "Shorten each header to 255 characters or fewer.")
+    row_field = None
+    if table_type != "column":
+        row_field = labels.pop(0) or row_header or ROW_HEADERS[table_type]
+        if row_field in TABLE_FIELDS:
+            fail("reshape-collision", "A column is named like a field the table writes.")
+    blocks: list[tuple[str, list[str]]] = []
+    for label in labels:
+        following = f"{blocks[-1][0]} ({len(blocks[-1][1]) + 1})" if blocks else None
+        if blocks and label in ("", blocks[-1][0], following):
+            blocks[-1][1].append(str(following))
+        elif not label:
+            fail("table-block-label", "Name the first column of each group in the header row.")
+        elif any(name == label for name, _ in blocks):
+            fail(
+                "table-duplicate-block",
+                f"{label} appears twice; keep its columns next to each other.",
+                block=label,
+            )
+        else:
+            blocks.append((label, [label]))
+    if not blocks:
+        fail("table-block-label", "Name the first column of each group in the header row.")
+    headers = ([row_field] if row_field else []) + [
+        column for _, columns in blocks for column in columns
+    ]
+    if len(set(headers)) != len(headers) or any(name.startswith("__labviz_") for name in headers):
+        fail("invalid-columns", "Headers must be non-empty, unique and not reserved.")
+    return headers, row_field, [TableBlock(label=name, columns=columns) for name, columns in blocks]
+
+
+def tsv(headers: list[str], body: list[list[str]]) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter="\t", lineterminator="\n")
+    writer.writerow(headers)
+    writer.writerows(body)
+    return output.getvalue()
+
+
+def count_table(rows: list[list[str]], row_header: str | None) -> dict[str, Any]:
+    """M3 grid columns are groups (A), and rows are outcomes (B)."""
+    if len(rows) < 2 or not any(cell.strip() for row in rows[1:] for cell in row[1:]):
+        fail("contingency-empty", "Enter counts before running a test.")
+    headers = [cell.strip() for cell in rows[0]]
+    if any(len(header) > HEADER_LENGTH for header in headers):
+        fail("table-header-length", "Shorten each header to 255 characters or fewer.")
+    groups = headers[1:]
+    if not all(groups) or len(set(groups)) != len(groups):
+        fail("invalid-columns", "Group headers must be non-empty and unique.")
+    body = rows[1:]
+    outcomes = [row[0].strip() for row in body]
+    for row_number, outcome in enumerate(outcomes, start=2):
+        if not outcome:
+            fail("table-row-label", "Enter an outcome in the first column.", row=row_number)
+    if len(set(outcomes)) != len(outcomes):
+        fail("contingency-outcomes", "Each outcome must have a unique label.")
+    counts = count_matrix(tuple(zip(*(row[1:] for row in body), strict=True)))
+    headers[0] = headers[0] or row_header or ROW_HEADERS["grouped"]
+    return {
+        "cells": [
+            headers,
+            *([outcome, *row[1:]] for outcome, row in zip(outcomes, body, strict=True)),
+        ],
+        "table": {"groups": groups, "outcomes": outcomes, "counts": counts},
+        "refusal": None,
+    }
+
+
+def survival_table(rows: list[list[str]]) -> dict[str, Any]:
+    """Each row describes one subject followed to an event or a censoring time."""
+    if not rows:
+        fail("empty-input", "No measurement rows were found.")
+    header = [cell.strip().lower() for cell in rows[0]]
+    if len(header) != 3 or set(header) != {"time", "event", "group"}:
+        fail("survival-columns", "Use three columns named time, event and group.")
+    time, event, group = (header.index(name) for name in ("time", "event", "group"))
+    values = survival_rows([(row[time], row[event], row[group]) for row in rows[1:]])
+    return {"cells": [header, *rows[1:]], "table": {"rows": values}, "refusal": None}
+
+
+def read_pasted(request: TableRequest) -> dict[str, Any]:
+    """The table's cells and, once its headers can be named, its TSV and the plan that reads it.
+
+    A table that cannot be read yet comes back with its cells and the refusal, so the grid
+    shows what was pasted and it can be corrected there.
+    """
+    try:
+        rows = grid(request)
+    except PreparationError as error:
+        return {"cells": [], "table": None, "refusal": error.body()}
+    result = read_rows(request, rows)
+    if rows and rows[0] and all(NUMERIC_HEADER.fullmatch(cell.strip()) for cell in rows[0]):
+        result["notice"] = "numericHeader"
+    return result
+
+
+def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
+    table_type = request.table_type
+    try:
+        if table_type == "contingency" or table_type == "survival":
+            result = read_chart_grid(rows, table_type, request.row_header)
+            headers, *body = result["cells"]
+            columns = chart_columns(len(headers))
+            plan = PreparationPlan(
+                mapping=RoleMapping(
+                    value=columns[0], default_unit=request.unit, x_unit=request.x_unit
+                ),
+                steps=[
+                    ChartTableStep(
+                        kind="chart_table",
+                        table_type=table_type,
+                        headers=headers,
+                        replicates=request.replicates,
+                    )
+                ],
+                # As for measurement tables: the next grid the user saves starts from this plan.
+                analysis_unit="experimental_unit",
+            )
+            result["source"] = {
+                "name": PASTED_NAME,
+                "text": tsv(columns, body),
+                "plan": plan.model_dump(mode="json", by_alias=True),
+            }
+            return result
+        if len(rows) < 2:
+            fail("empty-input", "No measurement rows were found.")
+        headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
+    except PreparationError as error:
+        return {"cells": rows, "table": None, "refusal": error.body()}
+    body = rows[1:]
+    step = TableStep(
+        kind="table_to_long",
+        table_type=table_type,
+        blocks=blocks,
+        row_field=row_field,
+        replicates=request.replicates,
+    )
+    mapping = RoleMapping(
+        value="value",
+        group="group",
+        sample="sample",
+        experimental_unit="unit",
+        technical_repeat="repeat" if request.replicates == "technical_repeats" else None,
+        factor_b=row_field if request.table_type == "grouped" else None,
+        x=row_field if request.table_type == "xy" else None,
+        x_unit=request.x_unit if request.table_type == "xy" else "unspecified",
+        default_unit=request.unit,
+        # The label the table's batch was given (``parse_sources``).
+        batch="__labviz_batch",
+    )
+    # The units are declared, so the analysis is by unit (P13).
+    plan = PreparationPlan(mapping=mapping, steps=[step], analysis_unit="experimental_unit")
+    return {
+        "cells": [headers, *body],
+        "table": {
+            "name": PASTED_NAME,
+            "text": tsv(headers, body),
+            "plan": plan.model_dump(mode="json", by_alias=True),
+        },
+        "refusal": None,
+    }
+
+
+def read_chart_grid(
+    cells: list[list[str]], kind: ChartTableType, row_header: str | None = None
+) -> dict[str, Any]:
+    return count_table(cells, row_header) if kind == "contingency" else survival_table(cells)
+
+
+def chart_columns(width: int) -> list[str]:
+    # The first count-table heading may coincide with a group label.
+    return [f"column_{index + 1}" for index in range(width)]
+
+
+def source_cells(raw: dict[str, Any], columns: list[str]) -> list[list[str]]:
+    return [[row["cells"][column] for column in columns] for row in raw["rows"]]
+
+
+def validate_chart_source(raw: dict[str, Any], step: ChartTableStep) -> None:
+    columns = chart_columns(len(step.headers))
+    if raw["columns"][:-2] != columns or [source["name"] for source in raw["sources"]] != [
+        PASTED_NAME
+    ]:
+        detail = "Save the chart table from its grid."
+        fail("invalid-research-plan", detail, detail=detail)
+    read_chart_grid([step.headers, *source_cells(raw, columns)], step.table_type)
+
+
+def from_table(plan: dict[str, Any]) -> bool:
+    """True when the plan reads a table first; any later steps (a filter) are the user's."""
+    return bool(plan["steps"]) and plan["steps"][0]["kind"] in {"table_to_long", "chart_table"}
+
+
+def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
+    """The table a revision was pasted or typed from, to edit again; None for files."""
+    steps = plan["steps"]
+    if [source["name"] for source in raw["sources"]] != [PASTED_NAME] or not from_table(plan):
+        return None
+    columns = [name for name in raw["columns"] if not name.startswith("__labviz_")]
+    mapping = plan["mapping"]
+    return {
+        "tableType": steps[0]["tableType"],
+        "replicates": steps[0]["replicates"],
+        "unit": mapping["defaultUnit"],
+        "xUnit": mapping["xUnit"],
+        "batchLabel": raw["rows"][0]["cells"]["__labviz_batch"],
+        "cells": [steps[0].get("headers", columns), *source_cells(raw, columns)],
+    }

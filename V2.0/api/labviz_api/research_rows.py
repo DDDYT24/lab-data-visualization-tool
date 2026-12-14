@@ -7,7 +7,9 @@ sample and source row. The snapshot stays as the cache that charts read whole; t
 are what pages, filters and provenance queries read.
 
 Columns mirror ``research_preparation.prepare`` field for field, so a row rebuilds the
-exact object the snapshot holds.
+exact object the snapshot holds, except that ``factorB`` and ``xValue`` read as null where
+the snapshot has none: a revision has them only when it maps their roles (and none before
+migration 0111).
 """
 
 from __future__ import annotations
@@ -16,6 +18,8 @@ import json
 import sqlite3
 from typing import Any
 
+#: Snapshot keys ``prepare`` writes only when their role is mapped; their rows hold null otherwise.
+MAPPED_ONLY = frozenset({"factorB", "xValue"})
 #: (snapshot key, column) in the order ``prepare`` writes an observation.
 OBSERVATION_FIELDS = (
     ("id", "observation_id"),
@@ -23,7 +27,9 @@ OBSERVATION_FIELDS = (
     ("sampleLabel", "sample_label"),
     ("experimentalUnit", "experimental_unit"),
     ("group", "group_label"),
+    ("factorB", "factor_b_label"),
     ("time", "time_label"),
+    ("xValue", "x_value"),
     ("batch", "batch"),
     ("technicalRepeat", "technical_repeat"),
     ("pairKey", "pair_key"),
@@ -45,6 +51,7 @@ SAMPLE_FIELDS = (
     ("experimentalUnit", "experimental_unit"),
     ("parentSample", "parent_sample"),
     ("group", "group_label"),
+    ("factorB", "factor_b_label"),
 )
 LINEAGE_FIELDS = (
     ("sourceId", "source_id"),
@@ -61,18 +68,32 @@ TABLES = (
 )
 
 
-def write_rows(connection: sqlite3.Connection, revision_id: str, prepared: dict[str, Any]) -> None:
+Fields = tuple[tuple[str, str], ...]
+
+
+def value(item: dict[str, Any], key: str) -> Any:
+    return item.get(key) if key in MAPPED_ONLY else item[key]
+
+
+def write_rows(
+    connection: sqlite3.Connection,
+    revision_id: str,
+    prepared: dict[str, Any],
+    *,
+    observation_fields: Fields = OBSERVATION_FIELDS,
+    sample_fields: Fields = SAMPLE_FIELDS,
+) -> None:
     """Record a prepared revision's contents; a revision is written once.
 
-    Migration 0104 backfills existing revisions through this function, so a later change
-    to these tables needs a migration that stops relying on it.
+    Migration 0104 backfills existing revisions through this function with the fields its
+    tables had then, so later columns do not break an upgrade that starts before them.
     """
-    columns = ",".join(column for _, column in OBSERVATION_FIELDS)
-    marks = ",".join("?" for _ in OBSERVATION_FIELDS)
+    columns = ",".join(column for _, column in observation_fields)
+    marks = ",".join("?" for _ in observation_fields)
     connection.executemany(
         f"INSERT INTO research_observations (revision_id,ordinal,{columns}) VALUES (?,?,{marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in OBSERVATION_FIELDS))
+            (revision_id, ordinal, *(value(item, key) for key, _ in observation_fields))
             for ordinal, item in enumerate(prepared["observations"])
         ),
     )
@@ -85,12 +106,13 @@ def write_rows(connection: sqlite3.Connection, revision_id: str, prepared: dict[
             for index, ref in enumerate(item["lineage"])
         ),
     )
-    sample_columns = ",".join(column for _, column in SAMPLE_FIELDS)
+    sample_columns = ",".join(column for _, column in sample_fields)
+    sample_marks = ",".join("?" for _ in sample_fields)
     connection.executemany(
         f"INSERT INTO research_samples (revision_id,ordinal,{sample_columns}) "
-        "VALUES (?,?,?,?,?,?,?)",
+        f"VALUES (?,?,{sample_marks})",
         (
-            (revision_id, ordinal, *(item[key] for key, _ in SAMPLE_FIELDS))
+            (revision_id, ordinal, *(value(item, key) for key, _ in sample_fields))
             for ordinal, item in enumerate(prepared["samples"])
         ),
     )

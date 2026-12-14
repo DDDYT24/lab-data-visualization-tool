@@ -11,6 +11,7 @@ import math
 import sys
 from typing import Any
 
+from .refusals import PreparationError
 from .render_contract import GEOMETRY
 from .render_plan import (
     AXIS_MARGIN,
@@ -21,7 +22,6 @@ from .render_plan import (
     plan_hash,
     tick_labels,
 )
-from .research_preparation import PreparationError
 
 # Symlog is linear near zero: position = sign(v) * log10(1 + |v| / threshold).
 SYMLOG_THRESHOLD: float = GEOMETRY["axis"]["symlogThreshold"]
@@ -134,9 +134,9 @@ def controlled_axis(
     axis: dict[str, Any], control: dict[str, Any], values: list[float]
 ) -> dict[str, Any]:
     """The axis a control asks for; the plain control leaves the axis as it was built."""
-    control = {**PLAIN_CONTROL, **control}
-    if control == PLAIN_CONTROL:
+    if not control:
         return axis
+    control = {**PLAIN_CONTROL, "scale": axis["scale"], **control}
     limits, chosen_ticks = control["domain"], control["ticks"]
     if (limits is not None and not limits[0] < limits[1]) or (
         chosen_ticks is not None
@@ -211,7 +211,7 @@ def rebase_histograms(panel: dict[str, Any]) -> None:
 
 
 def apply_axis_controls(
-    plan: dict[str, Any], controls: list[dict[str, Any] | None]
+    plan: dict[str, Any], controls: list[dict[str, Any] | None], *, saved: bool = False
 ) -> dict[str, Any]:
     """A copy of the plan with one `{x, y}` control per panel applied; None leaves a panel."""
     if len(controls) != len(plan["panels"]):
@@ -220,8 +220,14 @@ def apply_axis_controls(
     for panel, control in zip(changed["panels"], controls, strict=True):
         for dimension in ("x", "y"):
             wanted = (control or {}).get(dimension) or {}
-            if {**PLAIN_CONTROL, **wanted} == PLAIN_CONTROL:
+            axis = panel["axes"][dimension]
+            if {**PLAIN_CONTROL, **wanted} == PLAIN_CONTROL and (
+                saved or axis["scale"] != "log10" or "scale" not in wanted
+            ):
                 continue
+            if saved and axis["scale"] == "log10" and wanted.get("scale") == "linear":
+                # Saved v2 controls serialized their default scale, even with only limits/ticks.
+                wanted = {**wanted, "scale": "log10"}
             if panel["axes"]["z"] is not None:
                 raise PreparationError("axis-control-3d", "A 3D panel keeps linear axes.")
             counts = dimension == "y" and wanted.get("scale") == "log10"
@@ -242,7 +248,7 @@ def apply_axis_controls(
                     else mark_values(mark, dimension)
                 )
             ]
-            panel["axes"][dimension] = controlled_axis(panel["axes"][dimension], wanted, values)
+            panel["axes"][dimension] = controlled_axis(axis, wanted, values)
             if counts:
                 rebase_histograms(panel)
     changed["planHash"] = plan_hash(changed)

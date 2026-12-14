@@ -17,10 +17,12 @@ from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
-from .research_figure_render import render_board
+from .preflight import PreflightReport, inspect_figure
+from .refusals import PreparationError
+from .research_chart_store import read_stored_plan
+from .research_figure_render import figure_inches, render_board
 from .research_figure_sources import source
 from .research_panel_headers import install_headers
-from .research_preparation import PreparationError
 from .research_store import ResearchStore
 
 ARTIFACT_KINDS = ("svg", "png", "pdf")
@@ -98,17 +100,21 @@ def panel_metadata(
     return panels
 
 
+def job_error_text(code: str, message: str, params: dict[str, str | int] | None = None) -> str:
+    """Encode a structured failure for the job's error column."""
+    return json.dumps({"refusal": code, "message": message, "params": params or {}})
+
+
 def refusal_text(error: PreparationError) -> str:
-    """A refused build, stored in the job's error column so it reads back as a refusal."""
-    return json.dumps({"refusal": error.code, "message": str(error)})
+    return job_error_text(error.code, str(error), error.params)
 
 
-def refusal(error: str | None) -> dict[str, str] | None:
-    """The refusal a failed build stored, or None for a failure worth retrying."""
+def refusal(error: str | None) -> dict[str, Any] | None:
+    """Decode a structured failure stored in the job's error column."""
     if not error or not error.startswith('{"refusal"'):
         return None
-    stored: dict[str, str] = json.loads(error)
-    return stored
+    # A refusal that 2.4 stored has no params.
+    return {"params": {}, **json.loads(error)}
 
 
 def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
@@ -118,7 +124,8 @@ def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
         (row["id"],),
     ).fetchone()
     if job:
-        refused = refusal(job["error"])
+        error = job["error"] if job["state"] == "failed" else None
+        refused = refusal(error)
         return {
             "id": row["id"],
             "createdAt": row["created_at"],
@@ -126,8 +133,9 @@ def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
             "panels": json.loads(job["panels_json"]),
             "composed": job["state"] == "ready",
             "artifactState": job["state"],
-            "artifactError": refused["message"] if refused else job["error"],
+            "artifactError": refused["message"] if refused else error,
             "artifactRefusal": refused["refusal"] if refused else None,
+            "artifactRefusalParams": refused["params"] if refused else {},
             "artifactTimings": json.loads(job["timings_json"]),
         }
     artifact = connection.execute(
@@ -155,6 +163,7 @@ def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
         "artifactState": "ready" if artifact else "unavailable",
         "artifactError": None,
         "artifactRefusal": None,
+        "artifactRefusalParams": {},
     }
 
 
@@ -227,6 +236,7 @@ def save_board(
         view["artifactState"] = "ready"
         view["artifactError"] = None
         view["artifactRefusal"] = None
+        view["artifactRefusalParams"] = {}
     persisted_end = perf_counter()
     if on_scene is not None:
         on_scene(row["id"], scene)
@@ -249,6 +259,28 @@ def read_board(store: ResearchStore, project_id: str, identifier: str) -> dict[s
                 "figure-not-found", "This layout is not available in this project."
             )
         return board_view(connection, row)
+
+
+def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
+    """Replay the immutable layout and full source layers without creating an artifact row."""
+    if not board["composed"]:
+        raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
+    spec = parse_figure(json.dumps(board["spec"]))
+    stacks = layer_ids(spec)
+    with store.connect() as connection:
+        loaded = {
+            key: source(connection, project_id, key)
+            for key in dict.fromkeys(key for stack in stacks for key in stack)
+        }
+    layers = [[loaded[key] for key in stack] for stack in stacks]
+    panels = [loaded[key] for key in chart_ids(spec)]
+    for panel, saved in zip(panels, board["panels"], strict=True):
+        if panel["resultSha256"] != saved["resultSha256"]:
+            raise PreparationError(
+                "figure-source-changed", "The frozen source fingerprint changed."
+            )
+    artifacts, _ = render_board(panels, spec, layers=layers, tiff_dpi=dpi)
+    return artifacts["tiff"]
 
 
 def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
@@ -330,7 +362,7 @@ def artifact_row(
         if pending:
             raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
         raise PreparationError(
-            "figure-not-found", "Save a new layout revision to create composed artifacts."
+            "figure-files-missing", "Save a new layout revision to create composed artifacts."
         )
     artifact = dict(row)
     if field is None:
@@ -351,7 +383,54 @@ def read_panel_plan(store: ResearchStore, project_id: str, board_id: str, panel:
         ).fetchone()
     if row is None:
         raise PreparationError("figure-plan-missing", "This panel has no render plan.")
-    return store.artifacts.read(row["plan_sha256"])
+    return read_stored_plan(store, row["plan_sha256"])
+
+
+def board_preflight(
+    store: ResearchStore, project_id: str, board_id: str, width_mm: float | None, tiff_dpi: int
+) -> PreflightReport:
+    board = read_board(store, project_id, board_id)
+    if not board["composed"]:
+        raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
+    saved = parse_figure(json.dumps(board["spec"]))
+    spec = as_figure(saved)
+    labels = [panel.label for panel in spec.panels]
+    plans, sources = {}, {}
+    for label, stack in zip(labels, layer_ids(saved), strict=True):
+        try:
+            plan = json.loads(read_panel_plan(store, project_id, board_id, label))
+        except PreparationError as error:
+            if error.code != "figure-plan-missing":
+                raise
+            continue
+        plans[label] = plan
+        # Group summaries carry n and the statistic in the saved plan. XY and classic
+        # bars need their frozen chart result for the method and per-X sample sizes.
+        ranks = {
+            mark.get("layer", 0)
+            for mark in plan["panels"][0]["marks"]
+            if mark["kind"] == "errorbar" and mark["id"].rsplit(":", 2)[-2] != "interval"
+        }
+        if ranks:
+            with store.connect() as connection:
+                sources[label] = {
+                    rank: source(connection, project_id, stack[rank]) for rank in sorted(ranks)
+                }
+    svg = artifact_row(store, project_id, board_id, "svg")["svg"]
+    png = artifact_row(store, project_id, board_id, "png")["png"]
+    pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
+    return inspect_figure(
+        native=figure_inches(spec),
+        labels=labels,
+        plans=plans,
+        sources=sources,
+        svg=svg,
+        png=png,
+        pdf=pdf,
+        provenance=spec.provenance_on_figure,
+        width_mm=width_mm,
+        tiff_dpi=tiff_dpi,
+    )
 
 
 def scene_row_references(scene: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:

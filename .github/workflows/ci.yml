@@ -60,6 +60,13 @@ jobs:
           name: browser-failure-evidence
           path: V2.0/web/test-results/
           retention-days: 7
+      # Last and independent of the checks above: a new advisory upstream must not hide their results.
+      - name: Test the npm audit gate
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s ../../.github/scripts -p "test_*.py"
+      - name: Audit dependencies (only owner-reviewed findings pass)
+        if: ${{ !cancelled() }}
+        run: python3 ../../.github/scripts/npm_audit_gate.py
 
   v2-api:
     runs-on: ubuntu-latest
@@ -106,6 +113,38 @@ jobs:
       - name: Stop API integration services
         if: always()
         run: docker compose down -v --remove-orphans
+
+  # The system and Python minor version the Setup ships (packaging/windows-v23/runtimes.json).
+  v2-windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            V2.0/api/requirements.lock.txt
+            V2.0/api/requirements-dev.lock.txt
+      # In V2.0/api/.venv, where source-data-v23.ps1 (and so test_v23_phase6_recovery) looks for it.
+      - name: Install dependencies
+        run: |
+          python -m venv V2.0/api/.venv
+          V2.0/api/.venv/Scripts/python -m pip install --require-hashes -r V2.0/api/requirements-dev.lock.txt
+      # What needs PostgreSQL or MinIO runs in v2-api.
+      - name: API tests
+        working-directory: V2.0/api
+        run: >-
+          .venv/Scripts/python -m pytest -k "not minio"
+          --ignore=tests/test_phase5b3_object_storage.py
+          --ignore=tests/test_phase6b_auth_rate_limits.py
+          --ignore=tests/test_phase6b_project_descriptions.py
+      - name: Desktop tests
+        if: ${{ !cancelled() }}
+        run: V2.0/api/.venv/Scripts/python -m unittest discover -s desktop/tests -p "test_*.py"
 
   plan-parity:
     runs-on: ubuntu-latest
@@ -195,6 +234,9 @@ jobs:
           npx playwright test --project=chromium --workers=1
           e2e/live-classic-plans.spec.ts e2e/live-research-charts.spec.ts
           e2e/live-research-figures.spec.ts e2e/live-distribution-parity.spec.ts
+          e2e/live-research-tables.spec.ts e2e/live-research-m7-charts.spec.ts
+          e2e/live-research-m8-export.spec.ts e2e/live-generation-cancellation.spec.ts
+          e2e/live-research-statistics.spec.ts
       - name: Preserve live failure evidence
         if: failure()
         uses: actions/upload-artifact@v4

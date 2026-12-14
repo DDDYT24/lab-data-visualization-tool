@@ -28,6 +28,38 @@ down_revision: str | Sequence[str] | None = "0103_research_revision_datasets"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+#: The row fields as this revision created them. ``write_rows`` writes the current ones, which
+#: later revisions extend, so the backfill names its own.
+OBSERVATION_FIELDS = (
+    ("id", "observation_id"),
+    ("sampleId", "sample_id"),
+    ("sampleLabel", "sample_label"),
+    ("experimentalUnit", "experimental_unit"),
+    ("group", "group_label"),
+    ("time", "time_label"),
+    ("batch", "batch"),
+    ("technicalRepeat", "technical_repeat"),
+    ("pairKey", "pair_key"),
+    ("unit", "unit"),
+    ("state", "state"),
+    ("value", "value"),
+    ("limit", "limit_value"),
+    ("reportedText", "reported_text"),
+    ("reportedUnit", "reported_unit"),
+    ("measurementType", "measurement_type"),
+    ("role", "role"),
+    ("notes", "notes"),
+    ("recordLink", "record_link"),
+    ("exclusionReason", "exclusion_reason"),
+)
+SAMPLE_FIELDS = (
+    ("id", "sample_id"),
+    ("label", "label"),
+    ("experimentalUnit", "experimental_unit"),
+    ("parentSample", "parent_sample"),
+    ("group", "group_label"),
+)
+
 STATEMENTS = (
     """
     CREATE TABLE IF NOT EXISTS research_observations (
@@ -141,7 +173,13 @@ def upgrade() -> None:
         (prepared_json,) = connection.execute(
             "SELECT prepared_json FROM research_prepared WHERE revision_id = ?", (revision_id,)
         ).fetchone()
-        write_rows(connection, revision_id, json.loads(prepared_json))
+        write_rows(
+            connection,
+            revision_id,
+            json.loads(prepared_json),
+            observation_fields=OBSERVATION_FIELDS,
+            sample_fields=SAMPLE_FIELDS,
+        )
 
 
 def downgrade() -> None:

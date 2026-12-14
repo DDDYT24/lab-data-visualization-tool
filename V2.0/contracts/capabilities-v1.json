@@ -1,0 +1,829 @@
+{
+  "schemaVersion": 1,
+  "contracts": {
+    "renderPlan": "render-plan-v1",
+    "chartRender": "chart-render-v2"
+  },
+  "limits": {
+    "groupsPerChart": 100
+  },
+  "layers": {
+    "grouped_strip": {
+      "title": {
+        "en": "Grouped raw points",
+        "zh": "分组原始点图"
+      },
+      "short": {
+        "en": "Raw points",
+        "zh": "原始点图"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {}
+    },
+    "paired": {
+      "title": {
+        "en": "Paired change",
+        "zh": "配对变化图"
+      },
+      "short": {
+        "en": "Paired change",
+        "zh": "配对变化图"
+      },
+      "options": [
+        "pairTimes"
+      ],
+      "roles": [
+        "sample",
+        "pair",
+        "time"
+      ],
+      "xAxis": "pairTimes",
+      "limits": {}
+    },
+    "violin": {
+      "title": {
+        "en": "Violin distribution",
+        "zh": "小提琴分布图"
+      },
+      "short": {
+        "en": "Violin",
+        "zh": "小提琴图"
+      },
+      "options": [
+        "summary",
+        "bandwidth",
+        "showPoints"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {
+        "observationsPerGroup": 3
+      }
+    },
+    "bar_points": {
+      "title": {
+        "en": "Bar with points",
+        "zh": "柱状图叠加原始点"
+      },
+      "short": {
+        "en": "Bar with points",
+        "zh": "柱状图叠加原始点"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {
+        "minimumSummaries": 1
+      }
+    },
+    "box_points": {
+      "title": {
+        "en": "Box with points",
+        "zh": "箱线图叠加原始点"
+      },
+      "short": {
+        "en": "Box with points",
+        "zh": "箱线图叠加原始点"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [],
+      "xAxis": "group",
+      "limits": {}
+    },
+    "factor_strip": {
+      "title": {
+        "en": "Grouped strip",
+        "zh": "双因素分组散点图"
+      },
+      "short": {
+        "en": "Grouped strip",
+        "zh": "双因素分组散点图"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [
+        "factorB"
+      ],
+      "xAxis": "groupFactorB",
+      "limits": {}
+    },
+    "factor_bar": {
+      "title": {
+        "en": "Grouped bar",
+        "zh": "双因素分组柱状图"
+      },
+      "short": {
+        "en": "Grouped bar",
+        "zh": "双因素分组柱状图"
+      },
+      "options": [
+        "summary"
+      ],
+      "roles": [
+        "factorB"
+      ],
+      "xAxis": "groupFactorB",
+      "limits": {
+        "minimumSummaries": 1
+      }
+    },
+    "xy": {
+      "title": {
+        "en": "XY",
+        "zh": "XY 图"
+      },
+      "short": {
+        "en": "XY",
+        "zh": "XY 图"
+      },
+      "options": [
+        "summary",
+        "showPoints",
+        "fit",
+        "auc"
+      ],
+      "roles": [
+        "x"
+      ],
+      "xAxis": "numeric",
+      "limits": {}
+    }
+  },
+  "summaries": {
+    "mean": {
+      "label": {
+        "en": "Mean",
+        "zh": "均值"
+      }
+    },
+    "median": {
+      "label": {
+        "en": "Median",
+        "zh": "中位数"
+      }
+    },
+    "mean_sd": {
+      "label": {
+        "en": "Mean ± SD",
+        "zh": "均值 ± 标准差"
+      }
+    },
+    "mean_sem": {
+      "label": {
+        "en": "Mean ± SEM",
+        "zh": "均值 ± 标准误"
+      }
+    },
+    "mean_ci95": {
+      "label": {
+        "en": "Mean with 95% t confidence interval",
+        "zh": "均值及 95% t 置信区间"
+      }
+    },
+    "median_iqr": {
+      "label": {
+        "en": "Median with interquartile range",
+        "zh": "中位数及四分位区间"
+      }
+    }
+  },
+  "methods": {
+    "one_sample_t": {
+      "label": {
+        "en": "One-sample t-test",
+        "zh": "单样本 t 检验"
+      },
+      "family": "one_sample",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Values are independent and roughly normal.",
+        "zh": "数值相互独立，近似正态分布。"
+      },
+      "reference": "t.test(x, mu = mu)",
+      "note": null
+    },
+    "wilcoxon_one_sample": {
+      "label": {
+        "en": "Wilcoxon signed-rank test against a value",
+        "zh": "与给定值比较的 Wilcoxon 符号秩检验"
+      },
+      "family": "one_sample",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Values are independent and symmetric about their median. Exact below 50 values, ties included, as in R 4.6.",
+        "zh": "数值相互独立，关于中位数对称。少于 50 个值时用精确分布（含结，与 R 4.6 相同）。"
+      },
+      "reference": "wilcox.test(x, mu = mu, conf.int = TRUE)",
+      "note": null
+    },
+    "welch_t": {
+      "label": {
+        "en": "Welch's t-test",
+        "zh": "Welch t 检验"
+      },
+      "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Two independent groups of roughly normal values; their variances may differ.",
+        "zh": "两组相互独立，数值近似正态；方差可以不同。"
+      },
+      "reference": "t.test(x, y)",
+      "note": null
+    },
+    "student_t": {
+      "label": {
+        "en": "Student's t-test",
+        "zh": "Student t 检验"
+      },
+      "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Two independent groups of roughly normal values with equal variances.",
+        "zh": "两组相互独立，数值近似正态，方差相等。"
+      },
+      "reference": "t.test(x, y, var.equal = TRUE)",
+      "note": null
+    },
+    "mann_whitney": {
+      "label": {
+        "en": "Mann-Whitney U test",
+        "zh": "Mann-Whitney U 检验"
+      },
+      "family": "two_groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Two independent groups; compares their distributions, a shift when they share a shape. Exact below 50 values per group.",
+        "zh": "两组相互独立；比较两者的分布，形状相同时即为位置偏移。每组少于 50 个值时用精确分布。"
+      },
+      "reference": "wilcox.test(x, y, conf.int = TRUE)",
+      "note": null
+    },
+    "paired_t": {
+      "label": {
+        "en": "Paired t-test",
+        "zh": "配对 t 检验"
+      },
+      "family": "paired_readings",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "The differences between paired readings are roughly normal.",
+        "zh": "配对读数之差近似正态。"
+      },
+      "reference": "t.test(second, first, paired = TRUE)",
+      "note": null
+    },
+    "wilcoxon_paired": {
+      "label": {
+        "en": "Wilcoxon signed-rank test",
+        "zh": "Wilcoxon 符号秩检验"
+      },
+      "family": "paired_readings",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "The differences between paired readings are symmetric about their median.",
+        "zh": "配对读数之差关于中位数对称。"
+      },
+      "reference": "wilcox.test(second, first, paired = TRUE, conf.int = TRUE)",
+      "note": null
+    },
+    "one_way_anova": {
+      "label": {
+        "en": "One-way ANOVA",
+        "zh": "单因素方差分析"
+      },
+      "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "tukey",
+        "dunnett"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Independent groups of roughly normal values with equal variances.",
+        "zh": "各组相互独立，数值近似正态，方差相等。"
+      },
+      "reference": "aov; TukeyHSD; multcomp::glht(mcp(group = \"Dunnett\"))",
+      "note": {
+        "en": "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so a result repeats, and agrees with R within 1e-3.",
+        "zh": "Dunnett 的积分在 R 和 SciPy 中都是随机化的；LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。"
+      }
+    },
+    "welch_anova": {
+      "label": {
+        "en": "Welch's ANOVA",
+        "zh": "Welch 方差分析"
+      },
+      "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "games_howell"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Independent groups of roughly normal values; their variances may differ.",
+        "zh": "各组相互独立，数值近似正态；方差可以不同。"
+      },
+      "reference": "oneway.test(var.equal = FALSE); rstatix::games_howell_test",
+      "note": null
+    },
+    "kruskal_wallis": {
+      "label": {
+        "en": "Kruskal-Wallis test",
+        "zh": "Kruskal-Wallis 检验"
+      },
+      "family": "groups",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "dunn"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent groups; compares their distributions.",
+        "zh": "各组相互独立；比较各组的分布。"
+      },
+      "reference": "kruskal.test; FSA::dunnTest",
+      "note": {
+        "en": "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's dunnTest leaves that step out and can report smaller values.",
+        "zh": "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；FSA 的 dunnTest 省略这一步，可能给出更小的值。"
+      }
+    },
+    "two_way_anova": {
+      "label": {
+        "en": "Two-way ANOVA",
+        "zh": "双因素方差分析"
+      },
+      "family": "two_factor",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "within_group"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent cells of roughly normal values with equal variances; every combination of the factors has values.",
+        "zh": "各组合相互独立，数值近似正态且方差相等；两个因素的每个组合都要有数值。"
+      },
+      "reference": "car::Anova(lm(y ~ a * b), type = 3) with contr.sum; emmeans",
+      "note": {
+        "en": "Type III sums of squares: with cells of different sizes each cell weighs the same, as GraphPad Prism reports it. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "采用 III 型平方和：各组合样本量不同时每个组合同等加权，与 GraphPad Prism 的报告方式相同。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "repeated_anova": {
+      "label": {
+        "en": "Repeated-measures ANOVA",
+        "zh": "重复测量方差分析"
+      },
+      "family": "repeated",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "per_time"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Every unit has one reading at every level, roughly normal. Sphericity is not assumed: the within terms are Greenhouse-Geisser corrected.",
+        "zh": "每个单位在每个水平都有一个读数，近似正态。不假设球形性：组内项采用 Greenhouse-Geisser 校正。"
+      },
+      "reference": "afex::aov_car(type = 3); emmeans(model = \"multivariate\")",
+      "note": {
+        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "pearson": {
+      "label": {
+        "en": "Pearson correlation",
+        "zh": "Pearson 相关"
+      },
+      "family": "association",
+      "version": "2",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 3,
+      "assumes": {
+        "en": "Independent pairs; x and y roughly bivariate normal and linearly related.",
+        "zh": "各对相互独立；x 与 y 近似二元正态，呈线性关系。"
+      },
+      "reference": "cor.test(x, y)",
+      "note": null
+    },
+    "spearman": {
+      "label": {
+        "en": "Spearman correlation",
+        "zh": "Spearman 秩相关"
+      },
+      "family": "association",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 3,
+      "assumes": {
+        "en": "Independent pairs; x and y monotonically related.",
+        "zh": "各对相互独立；x 与 y 呈单调关系。"
+      },
+      "reference": "cor.test(x, y, method = \"spearman\")",
+      "note": {
+        "en": "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's default series can report p = 0, so LabViz does not follow it.",
+        "zh": "不超过 9 对且无结时用精确分布，否则用 t 近似：10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。"
+      }
+    },
+    "fisher_exact": {
+      "label": {
+        "en": "Fisher's exact test",
+        "zh": "Fisher 精确检验"
+      },
+      "family": "contingency",
+      "version": "2",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent counts in each cell.",
+        "zh": "单元格计数来自独立观测。"
+      },
+      "reference": "fisher.test(counts)",
+      "note": {
+        "en": "2 × 2 tables use the exact hypergeometric test up to a total count of 1024. Larger tables use exact permutations up to a total count of 7.",
+        "zh": "2 × 2 表在总计数不超过 1024 时使用超几何分布进行精确检验。更大的表在总计数不超过 7 时使用精确置换。"
+      }
+    },
+    "chi_square": {
+      "label": {
+        "en": "Pearson's chi-square test",
+        "zh": "Pearson 卡方检验"
+      },
+      "family": "contingency",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent counts and sufficiently large expected counts.",
+        "zh": "计数来自独立观测，且期望频数足够大。"
+      },
+      "reference": "chisq.test(counts, correct = ...)",
+      "note": {
+        "en": "Yates's continuity correction is available for 2 × 2 tables.",
+        "zh": "2 × 2 表可使用 Yates 连续性校正。"
+      }
+    },
+    "kaplan_meier": {
+      "label": {
+        "en": "Kaplan–Meier",
+        "zh": "Kaplan–Meier 生存估计"
+      },
+      "family": "survival",
+      "version": "1",
+      "supportsRightCensoring": true,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent subjects and non-informative censoring.",
+        "zh": "个体独立，且删失无信息性。"
+      },
+      "reference": "survfit(Surv(time, event) ~ group, conf.type = \"log-log\")",
+      "note": null
+    },
+    "log_rank": {
+      "label": {
+        "en": "Log-rank test",
+        "zh": "对数秩检验"
+      },
+      "family": "survival",
+      "version": "1",
+      "supportsRightCensoring": true,
+      "followUps": [
+        "none"
+      ],
+      "minimum": 1,
+      "assumes": {
+        "en": "Independent subjects and non-informative censoring.",
+        "zh": "个体独立，且删失无信息性。"
+      },
+      "reference": "survdiff(Surv(time, event) ~ group)",
+      "note": null
+    }
+  },
+  "refusals": {
+    "absent-state-has-value": [],
+    "aggregate-byte-limit": [],
+    "annotation-3d": [],
+    "annotation-outside": [],
+    "auc-test-kind": [],
+    "auc-too-few-times": [],
+    "auc-window-mismatch": [],
+    "axis-control-3d": [],
+    "axis-control-category": [],
+    "axis-control-invalid": [],
+    "axis-log-bars": [],
+    "axis-log-nonpositive": [],
+    "axis-ticks-outside": [],
+    "bracket-chart": [],
+    "bracket-method": [],
+    "bracket-no-analysis": [],
+    "bracket-nonfinite-p": [],
+    "bracket-result-gone": [],
+    "bracket-unplaceable": [],
+    "chart-ambiguous-repeat": [],
+    "chart-axis-range": [],
+    "chart-bar-summary": [],
+    "chart-cjk-font": [],
+    "chart-density-degenerate": [],
+    "chart-density-numeric": [],
+    "chart-density-range": [],
+    "chart-density-resolution": [],
+    "chart-density-small": [],
+    "chart-interval-small": [],
+    "chart-many-groups": [],
+    "chart-many-levels": [
+      "limit"
+    ],
+    "chart-missing-factor": [],
+    "chart-mixed-measurements": [],
+    "chart-normalise-control": [
+      "batch"
+    ],
+    "chart-normalise-zero": [],
+    "chart-not-found": [],
+    "chart-numeric-range": [],
+    "chart-pair-identity": [],
+    "chart-pair-incompatible": [],
+    "chart-pair-key-reused": [],
+    "chart-pair-partner": [],
+    "chart-pair-time": [],
+    "chart-pair-times": [],
+    "chart-plan-missing": [],
+    "chart-unknown-summary-unit": [],
+    "chart-xy-empty": [],
+    "chart-xy-summary": [],
+    "chart-xy-x-distinct": [],
+    "chart-xy-x-missing": [],
+    "column-limit": [],
+    "conflicting-sample": [
+      "sample"
+    ],
+    "contingency-count-range": [],
+    "contingency-count-table": [],
+    "contingency-empty": [],
+    "contingency-fisher-too-large": [
+      "limit"
+    ],
+    "contingency-negative": [],
+    "contingency-noninteger": [],
+    "contingency-outcomes": [],
+    "contingency-shape": [],
+    "contingency-zero-margin": [],
+    "duplicate-field": [],
+    "duplicate-or-missing-pair": [],
+    "duplicate-pivot-key": [],
+    "duplicate-source": [],
+    "empty-input": [],
+    "empty-selection": [],
+    "figure-build-refused": [],
+    "figure-build-state": [],
+    "figure-canvas-too-large": [],
+    "figure-capture-failed": [
+      "detail"
+    ],
+    "figure-chart-unavailable": [],
+    "figure-files-missing": [],
+    "figure-incompatible-axis": [
+      "axis"
+    ],
+    "figure-layer-axis": [],
+    "figure-layer-repeated": [],
+    "figure-layer-revision": [],
+    "figure-layer-unplanned": [],
+    "figure-layer-unsupported": [],
+    "figure-mark": [],
+    "figure-not-found": [],
+    "figure-not-ready": [],
+    "figure-palette-gradients": [],
+    "figure-palette-unknown": [],
+    "figure-panel": [],
+    "figure-panel-limit": [],
+    "figure-panel-unplanned": [],
+    "figure-plan-missing": [],
+    "figure-row": [],
+    "figure-sample-mapping": [],
+    "figure-secondary-axis": [],
+    "figure-shared-axis-control": [
+      "axis"
+    ],
+    "figure-size": [],
+    "figure-source-changed": [],
+    "figure-type": [],
+    "file-count-limit": [],
+    "fit-comparison-kind": [],
+    "fit-comparison-undefined": [],
+    "fit-nonconvergent": [],
+    "fit-parameter-boundary": [],
+    "fit-too-few": [],
+    "fit-x-negative": [],
+    "incompatible-pair": [],
+    "incompatible-unit": [
+      "found",
+      "target"
+    ],
+    "invalid-columns": [],
+    "invalid-csv": [
+      "file"
+    ],
+    "invalid-exclusion": [],
+    "invalid-number": [
+      "field"
+    ],
+    "invalid-parent": [],
+    "invalid-repeat": [],
+    "invalid-research-plan": [
+      "detail"
+    ],
+    "invalid-role": [],
+    "limit-required": [],
+    "missing-field": [
+      "fields"
+    ],
+    "missing-pivot-key": [],
+    "no-redo": [],
+    "no-undo": [],
+    "observed-requires-value": [],
+    "output-not-found": [],
+    "output-review": [],
+    "pair-key-required": [],
+    "pair-times": [],
+    "plan-invalid": [],
+    "preview-expired": [],
+    "research-busy": [],
+    "research-conflict": [],
+    "research-input-required": [],
+    "research-local-only": [],
+    "reserved-value-field": [],
+    "reshape-collision": [],
+    "reuse-figure-unsupported": [],
+    "row-limit": [],
+    "row-width": [
+      "file",
+      "row"
+    ],
+    "schema-mismatch": [],
+    "single-file-limit": [
+      "file"
+    ],
+    "source-encoding": [],
+    "stats-choose-groups": [],
+    "stats-empty-cell": [
+      "group",
+      "level"
+    ],
+    "stats-follow-up": [],
+    "stats-method-kind": [],
+    "stats-needs-factor": [],
+    "stats-needs-groups": [],
+    "stats-no-replicates": [],
+    "stats-perfect-correlation": [],
+    "stats-repeated-unit": [],
+    "stats-too-few": [
+      "group",
+      "n",
+      "minimum"
+    ],
+    "stats-two-sided-only": [],
+    "stats-unbalanced": [
+      "unit",
+      "level"
+    ],
+    "stats-unknown-group": [
+      "group"
+    ],
+    "stats-welch-zero-variance": [
+      "groups"
+    ],
+    "stats-xy-pooling": [],
+    "stats-zero-variance": [],
+    "strip-duplicate-id": [],
+    "strip-empty": [],
+    "strip-incomplete-input": [],
+    "strip-invalid-value": [],
+    "strip-mixed-units": [],
+    "strip-non-observed": [],
+    "survival-columns": [],
+    "survival-empty-group": [
+      "row"
+    ],
+    "survival-event": [
+      "row"
+    ],
+    "survival-no-events": [],
+    "survival-no-overlap": [],
+    "survival-table": [],
+    "survival-time": [
+      "row"
+    ],
+    "survival-too-many-groups": [
+      "limit"
+    ],
+    "table-block-label": [],
+    "table-duplicate-block": [
+      "block"
+    ],
+    "table-header-length": [],
+    "table-invalid-number": [
+      "row",
+      "column"
+    ],
+    "table-invalid-x": [
+      "row"
+    ],
+    "table-repeated-level": [
+      "row",
+      "level"
+    ],
+    "table-row-label": [
+      "row"
+    ],
+    "table-unread-column": [
+      "column"
+    ],
+    "template-blocked": [],
+    "template-field": [
+      "field"
+    ],
+    "template-mapping": [],
+    "template-not-found": [],
+    "template-unit": [
+      "expected",
+      "found"
+    ],
+    "tiff-dpi": [],
+    "unconverted-limit": [],
+    "unit-mapping-mismatch": [],
+    "unit-without-sample": [],
+    "unknown-exclusion": [],
+    "unknown-measurement-state": [],
+    "unsupported-research-format": [],
+    "unsupported-unit": []
+  }
+}

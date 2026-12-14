@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { scientificChartSpecSchema } from "@/domain/research-charts";
+import { analysisSchema } from "@/domain/research-analysis";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import en from "@/messages/en.json";
+import zh from "@/messages/zh.json";
+import { ResearchChartWorkspace } from "./research-chart-workspace";
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root;
+let container: HTMLDivElement;
+let queryClient: QueryClient;
+
+async function render(locale: "en" | "zh" = "en", fitGroupCount = 2) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  queryClient = new QueryClient();
+  const groups = ["Control", "Drug", "Third"].slice(0, fitGroupCount);
+  const props = { projectId: "project", revisionId: "revision", pending: false, mapping: { x: "Dose", experimentalUnit: "Animal" },
+    groups, fitGroupCount };
+  await act(async () => root.render(<QueryClientProvider client={queryClient}>
+    <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
+      <ResearchChartWorkspace {...props} />
+    </NextIntlClientProvider>
+  </QueryClientProvider>));
+}
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  queryClient.clear();
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+async function select(label: string, option: string) {
+  const field = Array.from(container.querySelectorAll('[role="combobox"]'))
+    .find((el) => el.getAttribute("aria-labelledby")?.split(" ")
+      .some((id) => document.getElementById(id)?.textContent === label));
+  expect(field, label).toBeDefined();
+  await act(async () => field!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+  const choice = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === option);
+  expect(choice, option).toBeDefined();
+  await act(async () => choice!.click());
+}
+
+const checkbox = (label: string) => Array.from(container.querySelectorAll("label"))
+  .find((el) => el.textContent === label)?.querySelector("input");
+
+async function generate() {
+  const button = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === "Generate and save chart");
+  expect(button?.disabled).toBe(false);
+  await act(async () => button!.click());
+}
+
+function emptyHistory() {
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  return vi.spyOn(researchChartApi, "create").mockRejectedValue({ message: "End of test request" });
+}
+
+it("omits a one-sample comparison after the reference value is cleared", async () => {
+  const create = emptyHistory();
+  await render();
+  await select("Statistical test", "One-sample t-test");
+  const input = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+  const replaceValue = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await replaceValue("-2.5");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.test).toMatchObject({ method: "one_sample_t", mu: -2.5 });
+  await replaceValue("");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.test).toBeNull();
+  // The test and its field stay, so a new value can be typed after clearing the old one.
+  expect(input.isConnected).toBe(true);
+  await replaceValue("3");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.test).toMatchObject({ method: "one_sample_t", mu: 3 });
+});
+
+it.each([
+  ["en", "Label formatting for Chart title", "subscript"],
+  ["zh", "图表标题的标签格式", "下标"],
+] as const)("keeps label formatting examples in a tooltip in %s", async (locale, label, description) => {
+  emptyHistory();
+  await render(locale);
+  const tip = Array.from(container.querySelectorAll("button"))
+    .find((item) => item.getAttribute("aria-label") === label);
+  expect(tip).toBeDefined();
+  expect(container.textContent).not.toContain("H_{2}O");
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  await act(async () => tip!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(description);
+  });
+  const examples = document.querySelector('[role="tooltip"]')?.textContent;
+  for (const example of ["H_{2}O", "mm^{2}", "*E. coli*"]) expect(examples).toContain(example);
+});
+
+it("offers the API fit models and saves the selected nonlinear model", async () => {
+  const create = emptyHistory();
+  await render();
+  await select("Chart family", "XY");
+  for (const label of ["4-parameter logistic (4PL)", "One-phase decay", "One-phase growth", "Michaelis–Menten"]) {
+    await select("Fit model", label);
+  }
+  await generate();
+  const spec = create.mock.lastCall?.[2];
+  expect(spec).toMatchObject({ kind: "xy", fit: { model: "michaelis_menten" } });
+  expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
+});
+
+it("can compare EC50 for two 4PL groups and leaves other tests out of the request", async () => {
+  const create = emptyHistory();
+  await render();
+  await select("Chart family", "XY");
+  await select("Fit model", "4-parameter logistic (4PL)");
+  await select("Statistical test", "Pearson correlation");
+  expect(checkbox("Compare EC50")?.disabled).toBe(true);
+  await select("Statistical test", "None");
+  await act(async () => checkbox("Compare EC50")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]).toMatchObject({ fit: { model: "four_parameter_logistic", compareEc50: true }, test: null });
+  await select("Fit model", "Michaelis–Menten");
+  expect(checkbox("Compare EC50")).toBeUndefined();
+  await generate();
+  expect(create.mock.lastCall?.[2]?.fit).not.toHaveProperty("compareEc50", true);
+});
+
+it("withholds EC50 comparison for three 4PL groups", async () => {
+  emptyHistory();
+  await render("en", 3);
+  await select("Chart family", "XY");
+  await select("Fit model", "4-parameter logistic (4PL)");
+  expect(checkbox("Compare EC50")).toBeUndefined();
+});
+
+it("requests AUC for XY using the existing spec and drops it when switching chart families", async () => {
+  const create = emptyHistory();
+  await render();
+  await select("Chart family", "XY");
+  expect(checkbox("Area under the curve (AUC) by experimental unit")).toBeDefined();
+  await act(async () => checkbox("Area under the curve (AUC) by experimental unit")!.click());
+  await generate();
+  const spec = create.mock.lastCall?.[2];
+  expect(spec).toMatchObject({ kind: "xy", auc: { baseline: "zero" } });
+  expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
+  await select("Chart family", "Grouped raw points");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.auc).toBeUndefined();
+});
+
+it.each([
+  ["en", "Show fit parameters", "Area under the curve (AUC)", "Fit parameters", "95% CI"],
+  ["zh", "显示拟合参数", "曲线下面积（AUC）", "拟合参数", "95% 置信区间"],
+] as const)("renders saved intervals and per-unit AUC in %s", async (locale, showFit, auc, fit, ci) => {
+  const spec = scientificChartSpecSchema.parse({ kind: "xy", fit: { model: "four_parameter_logistic", compareEc50: true }, auc: {} });
+  const header = { id: "saved", revisionId: "revision", createdAt: "now", spec };
+  const pooled = locale === "zh";
+  const analysis = analysisSchema.parse({
+    method: pooled ? "ec50_extra_sum_of_squares" : "ec50_per_unit_welch",
+    methodVersion: pooled ? "ec50-extra-sum-of-squares-v2" : "ec50-per-unit-welch-v1",
+    ec50Fallback: pooled ? { reason: "too-few-units" } : undefined,
+    parameters: { alternative: "two-sided", confidence: 0.95, mu: 0, comparisons: "none", control: null, adjustment: "holm", groups: [] },
+    seed: 0, analysisUnit: pooled ? "observation" : "experimental_unit", observationCount: 24,
+    independentUnitCount: pooled ? null : 6, repeats: null,
+    groups: [{ group: "Control", n: 3 }, { group: "Drug", n: 3 }],
+    result: { statistic: { name: pooled ? "F" : "t", value: 3 }, df: pooled ? [1, 8] : 4, p: 0.04, exact: null,
+      estimate: pooled ? { name: "ec50_difference", value: 1.25, lower: null, upper: null, level: 0.95 }
+        : { name: "ec50_ratio", value: 2, lower: 1.3, upper: 2.9, level: 0.95 } },
+  });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 6,
+    excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => String(url).endsWith("/artifact/json")
+    ? Response.json({ chartId: "saved", revisionId: "revision", result: {
+      fits: { confidence: 0.95, curves: [
+        { group: "Drug", parameters: [{ name: "EC50", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] },
+        { group: "Control", parameters: [{ name: "EC50", estimate: 1, se: 0.1, lower: 0.7, upper: 1.3 }] },
+      ] },
+      auc: { units: [{ group: "Drug", experimentalUnit: "Mouse-1", area: -12.5, baseline: 0, x: [1, 2] }] },
+    } })
+    : Response.json({ code: "unavailable" }, { status: 404 }));
+  await render(locale);
+  expect(container.querySelector('[data-testid="chart-test-results"] h3')?.textContent)
+    .toBe(pooled ? "EC50 比较" : "EC50 comparison");
+  expect(container.textContent).toContain(pooled ? "额外平方和 F 检验" : "Welch t-test on per-unit log10 EC50");
+  expect(container.textContent).toContain(pooled ? "每组至少需要两个实验单位" : "Geometric mean EC50 ratio 2 (95% CI 1.3 to 2.9)");
+  expect(checkbox(showFit)).toBeDefined();
+  await act(async () => checkbox(showFit)!.click());
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
+  });
+  expect(container.textContent).toContain(ci);
+  await act(async () => checkbox(showFit)!.click());
+  expect(container.querySelector(`table[aria-label="${fit}"]`)).toBeNull();
+  const button = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === auc);
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(container.querySelector(`table[aria-label="${auc}"]`)?.textContent).toContain("Mouse-1");
+  expect(container.textContent).toContain("−12.5");
+});

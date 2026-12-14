@@ -51,6 +51,92 @@
       "title": "AxisControl",
       "type": "object"
     },
+    "BoundBracket": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "bound_bracket",
+          "default": "bound_bracket",
+          "title": "Kind",
+          "type": "string"
+        },
+        "chartId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Chartid",
+          "type": "string"
+        },
+        "method": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Method",
+          "type": "string"
+        },
+        "comparisonMethod": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonmethod"
+        },
+        "pair": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Pair",
+          "type": "array"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "labelStyle": {
+          "enum": [
+            "decimal",
+            "compact",
+            "p",
+            "stars"
+          ],
+          "title": "Labelstyle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chartId",
+        "method",
+        "pair",
+        "labelStyle"
+      ],
+      "title": "BoundBracket",
+      "type": "object"
+    },
     "BracketNote": {
       "additionalProperties": false,
       "properties": {
@@ -95,7 +181,9 @@
           "enum": [
             "single_column",
             "double_column",
-            "custom"
+            "custom",
+            "journal_89",
+            "journal_183"
           ],
           "title": "Sizepreset",
           "type": "string"
@@ -341,6 +429,7 @@
           "items": {
             "discriminator": {
               "mapping": {
+                "bound_bracket": "#/$defs/BoundBracket",
                 "bracket": "#/$defs/BracketNote",
                 "hline": "#/$defs/LineNote",
                 "rect": "#/$defs/RectNote",
@@ -361,6 +450,9 @@
               },
               {
                 "$ref": "#/$defs/BracketNote"
+              },
+              {
+                "$ref": "#/$defs/BoundBracket"
               }
             ]
           },
@@ -406,7 +498,8 @@
             "fit",
             "errorbar",
             "band",
-            "reference"
+            "reference",
+            "xy"
           ],
           "title": "Kind",
           "type": "string"
@@ -504,10 +597,16 @@
           "enum": [
             "upper",
             "lower",
-            "none"
+            "none",
+            "journal"
           ],
           "title": "Labelstyle",
           "type": "string"
+        },
+        "labelTitle": {
+          "description": "Show the title with a journal panel label. Defaults to true.",
+          "title": "Labeltitle",
+          "type": "boolean"
         }
       },
       "title": "Layout",

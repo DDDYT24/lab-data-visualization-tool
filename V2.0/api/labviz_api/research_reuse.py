@@ -21,9 +21,19 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from .artifacts import MEDIA_TYPES, remember
-from .figure_spec import FigureBoardSpec, parse_figure, project_board
+from .engine.layers import LAYERS
+from .engine.stats.methods import METHODS
+from .figure_spec import (
+    BoundBracket,
+    FigureBoardSpec,
+    FigureSpec,
+    parse_figure,
+    project_board,
+    upgrade_board,
+)
 from .models import ChartSpec
 from .processing import ProcessingError
+from .refusals import PreparationError
 from .render_plan import build_research_plan, plan_bytes
 from .research_chart_render import COLORS, draw_plan
 from .research_charts import ScientificChartSpec, compute_chart
@@ -32,7 +42,7 @@ from .research_dataset import encode_raw
 from .research_figure_board import insert_artifacts
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
-from .research_preparation import PreparationError, PreparationPlan, prepare
+from .research_preparation import PreparationPlan, prepare
 from .research_store import ResearchStore
 
 
@@ -44,6 +54,9 @@ class TemplatePanel(ResearchModel):
     legacy_chart: ChartSpec | None = None
     sample_field: str | None = None
     expected_unit: str
+    bound_brackets: list[BoundBracket] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda notes: not notes
+    )
     legacy_colors: list[dict[str, str | int | None]] = Field(default_factory=list, max_length=240)
 
     @model_validator(mode="after")
@@ -87,7 +100,21 @@ class WorkflowTemplate(ResearchModel):
             f"panel-{i}" for i in range(len(self.panels))
         ]:
             raise ValueError("Template panels use positional recipe keys, never experiment IDs.")
+        for i, recipe in enumerate(self.panels):
+            if any(note.chart_id != f"panel-{i}" for note in recipe.bound_brackets):
+                raise ValueError("Each bracket must reference its own panel recipe.")
         return self
+
+    def bind_figure(self, ids: list[str]) -> FigureBoardSpec | FigureSpec:
+        board = self.figure.model_copy(update={"panel_chart_ids": ids})
+        if not any(recipe.bound_brackets for recipe in self.panels):
+            return board
+        figure = upgrade_board(board)
+        for panel, recipe, key in zip(figure.panels, self.panels, ids, strict=True):
+            panel.annotations = [
+                note.model_copy(update={"chart_id": key}) for note in recipe.bound_brackets
+            ]
+        return figure
 
 
 def now() -> str:
@@ -140,15 +167,27 @@ def template_from_board(
         if board is None:
             raise PreparationError("figure-not-found", "Choose a saved figure.")
         stored = parse_figure(board["spec_json"])
-        # A v2 figure that says nothing v1 cannot is templated as its v1 board.
+        brackets = []
+        if isinstance(stored, FigureSpec):
+            for placed in stored.panels:
+                notes = [n for n in placed.annotations if isinstance(n, BoundBracket)]
+                brackets.append(notes)
+                placed.annotations = [
+                    n for n in placed.annotations if not isinstance(n, BoundBracket)
+                ]
         figure = stored if isinstance(stored, FigureBoardSpec) else project_board(stored)
         if figure is None:
             raise PreparationError(
                 "reuse-figure-unsupported",
-                "A template can be made from a one-, two- or four-panel grid figure without "
-                "layers, axis settings, annotations, panel label styles, a font choice, a hidden "
-                "count line or the provenance footer only.",
+                "Use the default one-, two- or four-panel grid with one chart per panel. "
+                "Restore the default axis settings, font choice and count line. Remove the "
+                "provenance footer and other annotations. Templates support result-bound brackets.",
             )
+        for i, notes in enumerate(brackets):
+            if any(note.chart_id != figure.panel_chart_ids[i] for note in notes):
+                raise PreparationError(
+                    "bracket-chart", "The bracket must reference the panel chart."
+                )
         panels = [source(c, project_id, key) for key in figure.panel_chart_ids]
         labels = sorted(
             {g["label"] for p in panels if "scientific" in p for g in p["scientific"]["groups"]},
@@ -160,18 +199,36 @@ def template_from_board(
             else ["#20252d", "#5b616b", "#858b94", "#b0b4ba"]
         )
         recipes = []
-        for panel in panels:
+        for i, panel in enumerate(panels):
             if "scientific" in panel:
                 revision = store.revision(c, project_id, panel["revisionId"])
                 raw = store.raw(c, project_id, panel["revisionId"])
                 plan = PreparationPlan.model_validate_json(revision["plan_json"])
                 plan.exclusions = []
                 chart = ScientificChartSpec.model_validate(panel["scientific"]["spec"])
+                analysis = panel["scientific"].get("analysis")
+                if (
+                    "xyRegression" in panel["scientific"]
+                    and analysis
+                    and chart.test
+                    and not chart.test.groups
+                ):
+                    chart.test.groups = [analysis["groups"][0]["group"]]
+                if (
+                    brackets
+                    and brackets[i]
+                    and analysis
+                    and chart.test
+                    and not chart.test.groups
+                    and METHODS[chart.test.method].family in {"two_groups", "paired_readings"}
+                ):
+                    # Keep the test direction when mapped group names sort differently.
+                    chart.test.groups = [group["group"] for group in analysis["groups"]]
                 existing_styles = {item.group: item.model_dump() for item in chart.category_styles}
                 styles = [
                     {"group": label, "color": palette[i % len(palette)], "marker": "o"}
                     | existing_styles.get(label, {})
-                    for i, label in enumerate(labels)
+                    for i, label in enumerate(panel["scientific"].get("factorLevels", labels))
                 ]
                 chart = ScientificChartSpec.model_validate(
                     chart.model_dump() | {"categoryStyles": styles}
@@ -222,6 +279,10 @@ def template_from_board(
                     )
                 )
         figure.panel_chart_ids = [f"panel-{i}" for i in range(len(recipes))]
+        for i, notes in enumerate(brackets):
+            recipes[i].bound_brackets = [
+                n.model_copy(update={"chart_id": f"panel-{i}"}) for n in notes
+            ]
         return WorkflowTemplate(name=name, figure=figure, panels=recipes)
 
 
@@ -238,13 +299,51 @@ def read_template(store: ResearchStore, project_id: str, template_id: str) -> Wo
     return WorkflowTemplate.model_validate_json(row["spec_json"])
 
 
+def group_mapping(plan: PreparationPlan, mapping: dict[str, str]) -> dict[str, str]:
+    # A table's groups are named by their first columns, so they follow those columns' new names.
+    groups: dict[str, str] = {}
+    for step in plan.model_dump()["steps"]:
+        for block in step.get("blocks", []):
+            groups[block["label"]] = mapping.get(block["columns"][0], block["label"])
+    return groups
+
+
 def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
-    value = copy.deepcopy(plan.model_dump())
+    value = plan.model_dump()
+    labels_by_field: dict[str, dict[str, str]] = {}
     for role, field in value["mapping"].items():
-        if role != "defaultUnit" and field:
+        # Units are values, not columns.
+        if role not in {"defaultUnit", "xUnit"} and field:
             value["mapping"][role] = mapping.get(field, field)
     for step in value["steps"]:
-        for key in ("field", "valueField", "unitField", "limitField", "nameField"):
+        # Reshapes turn column names into cell values. Track these labels while
+        # their generated field is present, using the original recipe's field names.
+        if step["kind"] == "wide_to_long":
+            for field in step["fields"]:
+                labels_by_field.pop(field, None)
+            labels_by_field[step["nameField"]] = {
+                field: mapping[field] for field in step["fields"] if field in mapping
+            }
+        elif step["kind"] == "long_to_wide":
+            labels_by_field = {
+                field: labels
+                for field, labels in labels_by_field.items()
+                if field in step["indexFields"]
+            }
+        elif step["kind"] == "table_to_long":
+            groups = {}
+            for block in step["blocks"]:
+                for field in block["columns"]:
+                    labels_by_field.pop(field, None)
+                label = block["label"]
+                groups[label] = mapping.get(block["columns"][0], label)
+                block["label"] = groups[label]
+                block["columns"] = [mapping.get(field, field) for field in block["columns"]]
+            labels_by_field["group"] = groups
+        elif step["kind"] == "filter" and step["field"] in labels_by_field:
+            labels = labels_by_field[step["field"]]
+            step["values"] = [labels.get(value, value) for value in step["values"]]
+        for key in ("field", "valueField", "unitField", "limitField", "nameField", "rowField"):
             if step.get(key):
                 step[key] = mapping.get(step[key], step[key])
         for key in ("fields", "indexFields"):
@@ -274,7 +373,7 @@ def legacy_replacement(
         numeric.append(chart["uncertainty"]["errorField"])
     for field in numeric:
         if field not in frame:
-            raise PreparationError("template-field", f"Map the missing field: {field}")
+            raise PreparationError("template-field", f"Map the missing field: {field}", field=field)
         frame[field] = pd.to_numeric(frame[field], errors="raise")
     x = chart["xAxis"]["field"]
     if x in frame and pd.to_numeric(frame[x], errors="coerce").notna().all():
@@ -308,6 +407,13 @@ def legacy_replacement(
     return result
 
 
+def refusal_view(error: Exception) -> dict[str, Any] | None:
+    """The code and values the browser words; other errors carry only their message."""
+    if not isinstance(error, PreparationError):
+        return None
+    return {"code": error.code, "params": error.params}
+
+
 def preview_template(
     store: ResearchStore,
     project_id: str,
@@ -323,6 +429,7 @@ def preview_template(
         )
     reports: list[dict[str, Any]] = []
     ready: list[dict[str, Any]] = []
+    spec = spec.model_copy(deep=True)
     for i, recipe in enumerate(spec.panels):
         label = "ABCD"[i]
         try:
@@ -330,8 +437,29 @@ def preview_template(
                 assert recipe.plan is not None and recipe.chart is not None
                 prepared = prepare(raw, map_plan(recipe.plan, mapping))
                 chart_data = recipe.chart.model_dump()
+                renames = group_mapping(recipe.plan, mapping)
+
+                def renamed(label: Any, names: dict[str, str] = renames) -> Any:
+                    return names.get(label, label)
+
+                clustered = LAYERS[recipe.chart.kind].x_axis == "groupFactorB"
+                if not clustered:
+                    for style in chart_data["categoryStyles"]:
+                        style["group"] = renamed(style["group"])
+                if normalise := chart_data.get("normalise"):
+                    normalise["control"] = renamed(normalise["control"])
+                if test := chart_data.get("test"):
+                    test["groups"] = [renamed(group) for group in test["groups"]]
+                    test["control"] = renamed(test["control"])
+                for note in recipe.bound_brackets:
+                    if note.comparison_method == "within_group" or (
+                        note.method in METHODS and METHODS[note.method].family == "paired_readings"
+                    ):
+                        note.at = renamed(note.at)
+                    else:
+                        note.pair = [renamed(group) for group in note.pair]
                 known = {s["group"] for s in chart_data["categoryStyles"]}
-                groups = {o["group"] for o in prepared["observations"]}
+                groups = {o["factorB" if clustered else "group"] for o in prepared["observations"]}
                 for group in sorted(groups - known, key=lambda x: (x is not None, x or "")):
                     chart_data["categoryStyles"].append(
                         {
@@ -343,12 +471,30 @@ def preview_template(
                             "marker": "o",
                         }
                     )
-                result = compute_chart(prepared, ScientificChartSpec.model_validate(chart_data))
+                try:
+                    result = compute_chart(prepared, ScientificChartSpec.model_validate(chart_data))
+                except PreparationError as error:
+                    if recipe.bound_brackets and error.code in {
+                        "stats-unknown-group",
+                        "stats-choose-groups",
+                        "stats-needs-groups",
+                        "stats-needs-factor",
+                        "stats-empty-cell",
+                        "stats-too-few",
+                        "stats-unbalanced",
+                    }:
+                        raise PreparationError(
+                            "bracket-result-gone",
+                            "Replacement data no longer holds the selected comparison.",
+                        ) from error
+                    raise
                 if result["unit"] != recipe.expected_unit:
                     raise PreparationError(
                         "template-unit",
                         f"Expected {recipe.expected_unit}; got {result['unit']}. "
                         "Add an explicit conversion to the recipe.",
+                        expected=recipe.expected_unit,
+                        found=result["unit"],
                     )
                 ready.append(
                     {"index": i, "kind": "scientific", "prepared": prepared, "result": result}
@@ -370,6 +516,7 @@ def preview_template(
                     "message": (
                         "Ready. Review source identity, QC and declared units before applying."
                     ),
+                    "refusal": None,
                 }
             )
         except (PreparationError, ProcessingError, ValueError, KeyError) as error:
@@ -381,9 +528,10 @@ def preview_template(
                     "unit": recipe.expected_unit,
                     "styles": [],
                     "message": str(error),
+                    "refusal": refusal_view(error),
                 }
             )
-    figure_error = None
+    figure_error, figure_refusal = None, None
     if len(ready) == len(spec.panels):
         try:
             panels = [
@@ -392,9 +540,9 @@ def preview_template(
                 else p["result"]
                 for p in ready
             ]
-            render_board(panels, spec.figure)
+            render_board(panels, spec.bind_figure(spec.figure.panel_chart_ids))
         except (PreparationError, ValueError) as error:
-            figure_error = str(error)
+            figure_error, figure_refusal = str(error), refusal_view(error)
     token = uuid4().hex
     payload = {
         "raw": raw,
@@ -424,6 +572,7 @@ def preview_template(
         "readyCount": len(ready),
         "figureReady": len(ready) == len(spec.panels) and figure_error is None,
         "figureError": figure_error,
+        "figureRefusal": figure_refusal,
         "source": raw["sources"],
         "notice": (
             "No old row exclusions are copied. Legacy units use declared axes. "
@@ -492,8 +641,8 @@ def apply_template(
     artifacts = None
     scene = None
     if len(ids) == len(spec.panels) and payload["figureError"] is None:
-        spec.figure.panel_chart_ids = ids
-        artifacts, scene = render_board(sources, spec.figure)
+        figure = spec.bind_figure(ids)
+        artifacts, scene = render_board(sources, figure)
         board_id = uuid4().hex
     with store.connect() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -557,7 +706,7 @@ def apply_template(
             c.execute(
                 "INSERT INTO research_figure_boards (id,project_id,spec_json,created_at) "
                 "VALUES (?,?,?,?)",
-                (board_id, project_id, spec.figure.model_dump_json(), timestamp),
+                (board_id, project_id, figure.model_dump_json(), timestamp),
             )
             insert_artifacts(c, store, board_id, artifacts, json.dumps(scene, allow_nan=False))
         c.execute("DELETE FROM research_workflow_drafts WHERE project_id=?", (project_id,))

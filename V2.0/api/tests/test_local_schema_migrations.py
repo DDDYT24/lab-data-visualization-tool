@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
@@ -125,6 +126,49 @@ def test_an_upgrade_stopped_after_0109_altered_the_table_starts_again(tmp_path: 
 
     assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
     assert "research_figure_panel_plans" in tables(database)
+
+
+def test_an_upgrade_stopped_inside_0111_starts_again(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    prepare_local_database(database, project_ttl_seconds=TTL)
+    # The columns exist, but the run stopped before the table and Alembic's version row.
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP TABLE research_figure_panel_images")
+        connection.execute(f"UPDATE {VERSION_TABLE} SET version_num = '0110_figure_panel_plans'")
+
+    assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
+    assert "research_figure_panel_images" in tables(database)
+
+
+def test_0111_keeps_the_rows_written_before_it(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    install_local_baseline(database, project_ttl_seconds=TTL)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_PATH))
+    config.attributes["database_url"] = sqlite_url(database)
+    command.stamp(config, BASELINE_REVISION)
+    command.upgrade(config, "0110_figure_panel_plans")
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO research_observations (revision_id, ordinal, observation_id, state, "
+            "reported_text, role, group_label, value) "
+            "VALUES ('r1', 0, 'o1', 'observed', '1.5', 'sample', 'WT', 1.5)"
+        )
+        connection.execute(
+            "INSERT INTO research_samples (revision_id, ordinal, sample_id, label, group_label) "
+            "VALUES ('r1', 0, 's1', 'a1', 'WT')"
+        )
+
+    assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
+    with sqlite3.connect(database) as connection:
+        observation = connection.execute(
+            "SELECT group_label, value, factor_b_label, x_value FROM research_observations"
+        ).fetchone()
+        sample = connection.execute(
+            "SELECT label, group_label, factor_b_label FROM research_samples"
+        ).fetchone()
+    assert observation == ("WT", 1.5, None, None)
+    assert sample == ("a1", "WT", None)
 
 
 def test_the_local_chain_is_separate_from_the_postgresql_chain(tmp_path: Path) -> None:

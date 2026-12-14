@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable
+from threading import Lock
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -13,11 +14,16 @@ from fastapi import Path as PathParameter
 from fastapi.responses import Response
 from pydantic_core import from_json, to_json
 
+from .cancellation import CancelResponse
 from .figure_spec import AnyFigure, FigureBoardSpec
+from .preflight import PreflightReport
 from .processing import ProcessingError
+from .refusals import PreparationError
 from .research_figure_board import (
     SceneIndex,
     artifact_row,
+    board_preflight,
+    board_tiff,
     install_boards,
     interaction,
     list_boards,
@@ -28,9 +34,9 @@ from .research_figure_board import (
 from .research_figure_jobs import FigureJobs
 from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_legacy
-from .research_preparation import PreparationError
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
+from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 
 
 def register_figure_routes(
@@ -51,6 +57,9 @@ def register_figure_routes(
     # One immutable board per application, at most 200,000 distinct observations.
     # Access and existence checks always precede reuse. No export bytes are retained.
     cached: tuple[str, str, dict[str, Any], SceneIndex] | None = None
+    preflight_lock = Lock()
+    preflight_generation = 0
+    cached_preflight: tuple[tuple[str, str, float | None, int], PreflightReport] | None = None
 
     def remember(project_id: str, board_id: str, scene: dict[str, Any]) -> None:
         nonlocal cached
@@ -95,9 +104,13 @@ def register_figure_routes(
         app.state.figure_jobs = jobs
 
     def clear_project(project_id: str) -> None:
-        nonlocal cached
+        nonlocal cached, cached_preflight, preflight_generation
         if cached is not None and cached[0] == project_id:
             cached = None
+        with preflight_lock:
+            preflight_generation += 1
+            if cached_preflight is not None and cached_preflight[0][0] == project_id:
+                cached_preflight = None
         clear_previews(project_id)
 
     app.state.clear_research_caches = clear_project
@@ -180,6 +193,19 @@ def register_figure_routes(
         available()
         assert jobs is not None
         return jobs.retry(project_id, board_id)
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/cancel")
+    def cancel(
+        project_id: str,
+        board_id: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> CancelResponse:
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert jobs is not None
+        return {"status": jobs.cancel(project_id, board_id)}
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}")
     def read(
@@ -274,7 +300,9 @@ def register_figure_routes(
                     # Validate renderability before retaining the immutable source.
                     render_board([result], FigureBoardSpec(panel_chart_ids=["validation"]))
                 except ProcessingError as error:
-                    raise PreparationError(error.code, str(error)) from error
+                    raise PreparationError(
+                        "figure-capture-failed", str(error), detail=str(error)
+                    ) from error
                 identifier = save_legacy(active, project_id, result)
                 large = len(result["rows"]) > 20_000
                 del result
@@ -288,7 +316,8 @@ def register_figure_routes(
     def artifact(
         project_id: str,
         board_id: str,
-        format: Literal["svg", "png", "pdf"],
+        format: Literal["svg", "png", "pdf", "tiff"],
+        dpi: str = "600",
         download: bool = False,
         preview: bool = False,
         user: Any = user_dep,
@@ -296,15 +325,25 @@ def register_figure_routes(
         repository: Any = repository_dep,
     ) -> Response:
         require_access(repository, project_id, user, guest_token, ready=True)
-        row = artifact_row(available(), project_id, board_id, format)
-        payload = row[format]
+        active = available()
+        if format == "tiff":
+            resolution = tiff_resolution(dpi)
+            with tiff_work(slots, execution):
+                payload = board_tiff(
+                    active, project_id, read_board(active, project_id, board_id), resolution
+                )
+        else:
+            payload = artifact_row(active, project_id, board_id, format)[format]
         if preview and format == "png" and not download:
             payload = preview_png(project_id, board_id, payload, 1400)
         return Response(
             payload,
-            media_type={"svg": "image/svg+xml", "png": "image/png", "pdf": "application/pdf"}[
-                format
-            ],
+            media_type={
+                "svg": "image/svg+xml",
+                "png": "image/png",
+                "pdf": "application/pdf",
+                "tiff": "image/tiff",
+            }[format],
             headers={
                 "Cache-Control": "private, no-store",
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -330,6 +369,36 @@ def register_figure_routes(
             media_type="application/json",
             headers={"Cache-Control": "private, no-store"},
         )
+
+    @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/preflight")
+    def preflight(
+        project_id: str,
+        board_id: str,
+        width_mm: float | None = Query(default=None, alias="widthMm", gt=0, le=2000),
+        tiff_dpi: str = Query(default=str(DEFAULT_TIFF_DPI), alias="tiffDpi"),
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> PreflightReport:
+        """Check saved artifacts at native size or a proportionally resized placement."""
+        nonlocal cached_preflight
+        with preflight_lock:
+            generation = preflight_generation
+        require_access(repository, project_id, user, guest_token, ready=True)
+        key = (project_id, board_id, width_mm, tiff_resolution(tiff_dpi))
+        with preflight_lock:
+            if cached_preflight is not None and cached_preflight[0] == key:
+                return cached_preflight[1]
+        with tiff_work(slots, execution):
+            with preflight_lock:
+                if cached_preflight is not None and cached_preflight[0] == key:
+                    return cached_preflight[1]
+            report = board_preflight(available(), *key)
+            with preflight_lock:
+                # Deletion can finish while the immutable artifacts are being inspected.
+                if generation == preflight_generation:
+                    cached_preflight = (key, report)
+            return report
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/interaction")
     def inspect(
