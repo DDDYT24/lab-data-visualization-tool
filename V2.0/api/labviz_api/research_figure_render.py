@@ -436,13 +436,22 @@ def figure_elements(
 ) -> list[dict[str, Any]]:
     """Where each editable part is drawn: `box` is left, top, width and height as fractions of
     the figure. A note is named by its place in the panel's annotations."""
+    from matplotlib.axis import Axis
+
     width, height = figure.bbox.width, figure.bbox.height
     elements: list[dict[str, Any]] = []
 
     def add(
         kind: str, artists: list[Any], panel: str | None = None, note: int | None = None
     ) -> None:
-        boxes = [artist.get_window_extent(renderer) for artist in artists]
+        # An axis is its title with its tick labels.
+        boxes: list[Any] = [
+            artist.get_tightbbox(renderer)
+            if isinstance(artist, Axis)
+            else artist.get_window_extent(renderer)
+            for artist in artists
+        ]
+        boxes = [box for box in boxes if box is not None]
         if not boxes:
             return
         x0, x1 = (min(b.x0 for b in boxes) / width, max(b.x1 for b in boxes) / width)
@@ -460,8 +469,8 @@ def figure_elements(
         add("panel", [ax.patch], placed.label)
         add("panelTitle", words(ax.title), placed.label)
         add("panelLabel", [text for text in journal_labels if text.axes is ax], placed.label)
-        add("xAxis", words(ax.xaxis.label), placed.label)
-        add("yAxis", words(ax.yaxis.label), placed.label)
+        add("xAxis", [ax.xaxis], placed.label)
+        add("yAxis", [ax.yaxis], placed.label)
         if (legend := ax.get_legend()) is not None:
             add("legend", [legend], placed.label)
         # Results and counts that a chart draws itself come before the panel's own annotations.

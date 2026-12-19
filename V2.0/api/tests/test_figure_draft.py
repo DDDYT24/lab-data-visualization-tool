@@ -81,7 +81,7 @@ def test_a_draft_states_every_element_and_writes_nothing(opened: Any) -> None:
     found = {(e["kind"], e["panel"], e["note"]): e["box"] for e in view["elements"]}
     assert len(found) == len(view["elements"])
     assert {("title", None, None), ("panel", "A", None), ("panelTitle", "B", None)} <= set(found)
-    assert {("panelLabel", "B", None), ("yAxis", "A", None)} <= set(found)
+    assert {("panelLabel", "B", None), ("yAxis", "A", None), ("xAxis", "A", None)} <= set(found)
     assert [key for key in found if key[0] == "note"] == [("note", "B", n) for n in range(3)]
     assert all(0 <= edge <= 1 for x, y, w, h in found.values() for edge in (x, y, x + w, y + h))
     # Panel B is on the right; its notes are inside it and its title above it.
@@ -92,6 +92,10 @@ def test_a_draft_states_every_element_and_writes_nothing(opened: Any) -> None:
         assert left - 0.01 <= x and x + w <= left + width + 0.01
         assert top - 0.01 <= y and y + h <= top + height + 0.01
     assert found["panelTitle", "B", None][1] < top
+    # The axes are beside the panel; a box holds the labels of every tick, not a title alone.
+    assert found["xAxis", "B", None][1] >= top + height
+    x, _, w, h = found["yAxis", "B", None]
+    assert x + w <= left and h > height / 2
 
 
 def tmp_files(config: Any) -> list[Path]:

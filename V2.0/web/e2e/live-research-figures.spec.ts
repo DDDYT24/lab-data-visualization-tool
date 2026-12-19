@@ -222,8 +222,9 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await board.getByRole("button", { name: "Capture saved main-workspace chart" }).click();
   expect((await capturedResponse).ok()).toBeTruthy();
   await expect(board.getByRole("button", { name: "Capture saved main-workspace chart" })).toBeEnabled();
-  await select("Chart for panel A", /Legacy captured/);
+  // The draft is drawn as it stands, and these panels cannot share axes.
   await select("Axis sharing", "Independent");
+  await select("Chart for panel A", /Legacy captured/);
   await save("Mixed composed figure");
   await expect.poll(() => composed.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await page.reload();
@@ -468,8 +469,16 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await shot("drawn");
     await part("Figure title", "组合图标题").click();
     await expect(title).toBeFocused();
+    // A journal label stands on its own; its field is in a section that opens for it.
+    const appearance = board.getByRole("button", { name: t("Figure appearance and shared axes", "组合图外观与共享坐标"), exact: true });
+    const labels = board.getByRole("combobox", { name: t("Panel labels", "面板标号"), exact: true });
+    await appearance.click();
+    await labels.click();
+    await redrawn(() => page.getByRole("option", { name: t("Journal", "期刊标号"), exact: true }).click());
+    await appearance.click();
+    await expect(labels).toBeHidden();
     await part("Label of panel A", "面板 A 的标号").click();
-    await expect(board.getByRole("combobox", { name: t("Panel labels", "面板标号"), exact: true })).toBeFocused();
+    await expect(labels).toBeFocused();
 
     // On a narrow screen the panel's fields are in a drawer, which closes back to the figure.
     const back = page.getByRole("button", { name: t("Return to figure", "返回组合图"), exact: true });
