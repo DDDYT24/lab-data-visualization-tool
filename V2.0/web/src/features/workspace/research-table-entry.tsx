@@ -6,10 +6,17 @@ import { useTranslations } from "next-intl";
 import { useState, type KeyboardEvent } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
-import { tableReplicates, tableTypes, type TableOptions, type TableType } from "@/domain/research-preparation";
+import { tableReplicates, tableTypes, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
 import { useRefusalText } from "./use-refusal-text";
 
-export type TableDraft = TableOptions & { cells: string[][]; batchLabel: string };
+export type TableDraft = Omit<TableOptions, "replicates"> & {
+  cells: string[][]; batchLabel: string;
+  /** Empty for a table opened from Prism, which does not say, until the user chooses. */
+  replicates: TableOptions["replicates"] | "";
+  /** Cells struck out in Prism; one whose text has changed is no longer struck out. */
+  struck?: { row: number; column: number; text: string }[];
+  origin?: PrismOrigin;
+};
 type Translate = ReturnType<typeof useTranslations<"researchTable">>;
 
 const PAGE = 100;
@@ -25,7 +32,7 @@ export function templateTable(tableType: TableType, t: Translate): string[][] {
   return [header, ...Array.from({ length: 5 }, () => header.map(() => ""))];
 }
 
-export function newTableDraft(t: Translate): TableDraft {
+export function newTableDraft(t: Translate): TableDraft & TableOptions {
   return {
     tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
     batchLabel: t("defaultBatch"), cells: templateTable("column", t),
@@ -69,6 +76,10 @@ export function pasteInto(cells: string[][], block: string[][], row: number, col
     Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
 }
 
+/** The struck cells that still hold the value struck out in Prism. */
+export const struckCells = ({ cells, struck = [] }: TableDraft) =>
+  struck.filter(({ row, column, text }) => cells[row]?.[column] === text);
+
 type Status = { kind: "pasted" | "cleared"; before: string[][]; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
@@ -100,7 +111,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
       field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 112,
     })),
   ];
-  const set = (next: Partial<TableDraft>) => onChange({ ...value, ...next });
+  // Changed cells are no longer those of the Prism table.
+  const set = (next: Partial<TableDraft>) => onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next });
+  const struck = new Set(struckCells(value).map(({ row, column }) => `${row}:c${column}`));
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
   // Shown until the cells change again.
@@ -139,7 +152,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           })}
           onChange={(_, next: TableType | null) => {
             if (!next) return;
-            const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
+            const asks = next === "grouped" || next === "xy";
+            const replicates = (next === "column" && value.replicates === "repeated_units") || (!asks && !value.replicates)
+              ? "experimental_units" : value.replicates;
             // An untouched grid follows the type; one with values keeps them.
             set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) });
           }}>
@@ -150,6 +165,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         </InfoTip>
         {measurementTable && <>
         <TextField select size="small" label={t("replicates")} value={value.replicates} disabled={disabled} sx={{ minWidth: 260 }}
+          required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
           onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] })}>
           {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
             .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
@@ -170,7 +186,8 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           paste(text, target);
         }}
         sx={{ height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (cells.length > PAGE ? 52 : 0), 460), width: "100%",
-          "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" } }}>
+          "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
+          "& .labviz-struck": { textDecoration: "line-through", color: "text.secondary" } }}>
         <DataGrid
           aria-label={t("grid")}
           rows={rows}
@@ -183,6 +200,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           paginationModel={page}
           onPaginationModelChange={setPage}
           pageSizeOptions={[PAGE]}
+          getCellClassName={(params) => struck.has(`${params.id}:${params.field}`) ? "labviz-struck" : ""}
           getRowClassName={(params) => params.id === 0 ? "labviz-table-header" : ""}
           // Left to the grid, Ctrl+V opens the cell's editor and the whole range lands in that cell.
           onCellKeyDown={(params, event) => { if (params.cellMode === "view" && pasteShortcut(event)) event.defaultMuiPrevented = true; }}

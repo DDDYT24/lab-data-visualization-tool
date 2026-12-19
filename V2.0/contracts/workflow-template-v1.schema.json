@@ -898,6 +898,30 @@
       "title": "PreparationPlan",
       "type": "object"
     },
+    "PrismOrigin": {
+      "additionalProperties": false,
+      "description": "The Prism file and data table a table was opened from, while its cells are unchanged.",
+      "properties": {
+        "file": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "File",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "table"
+      ],
+      "title": "PrismOrigin",
+      "type": "object"
+    },
     "RoleMapping": {
       "additionalProperties": false,
       "properties": {
@@ -1479,6 +1503,17 @@
           ],
           "title": "Replicates",
           "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrismOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

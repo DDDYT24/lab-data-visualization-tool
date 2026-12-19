@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
-  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
-  researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
+  preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
+  researchViewSchema, savedTableSchema, type PreparationPlan, type PrismOrigin, type TableOptions,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
 import { preflightReportSchema } from "./research-figure-api";
@@ -59,11 +59,18 @@ export const researchApi = {
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** Canonical headers and the plan for the cells of the table grid. */
-  table(id: string, options: TableOptions & { rowHeader: string }, cells: string[][]) {
+  table(id: string, options: TableOptions & {
+    rowHeader: string; struck?: number[][]; struckReason?: string; origin?: PrismOrigin;
+  }, cells: string[][]) {
     return request(path(id) + "/table", researchTableSchema, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...options, cells }),
     });
+  },
+  prism(id: string, file: File) {
+    const body = new FormData();
+    body.append("file", file);
+    return request(path(id) + "/prism", prismFileSchema, { method: "POST", body });
   },
   savedTable(id: string, revision: string) {
     return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);

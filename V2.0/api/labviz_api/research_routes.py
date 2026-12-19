@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from .config import Settings
 from .preflight import PreflightReport, inspect_chart
+from .prism_files import read_prism
 from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
@@ -54,6 +55,7 @@ def register_research_routes(
     user_dep = Depends(user_dependency)
     repository_dep = Depends(repository_dependency)
     upload_dep = File(default=None)
+    prism_dep = File()
     slots = threading.BoundedSemaphore(2)
     execution = threading.Lock()
 
@@ -254,7 +256,28 @@ def register_research_routes(
         """Read a grid as a preparation plan, count table or time-to-event rows."""
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
-        return read_pasted(body)
+        return read_pasted(body, project_id)
+
+    @app.post("/api/v1/projects/{project_id}/research/prism")
+    def read_prism_file(
+        project_id: str,
+        file: UploadFile = prism_dep,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """The data tables of a Prism file, to show in the grid; nothing is stored."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                return read_prism(
+                    file.filename or "data.pzfx", file.file.read(LIMITS["singleFileBytes"] + 1)
+                )
+        finally:
+            slots.release()
 
     @app.post("/api/v1/projects/{project_id}/research/table/chart", response_model=None)
     def count_table_chart(

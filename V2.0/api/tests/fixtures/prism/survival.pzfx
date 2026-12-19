@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">
+<Created>
+<OriginalVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="7.0d.179" Login="yue.jiang" DateTime="2018-08-02T22:42:37-07:00"></OriginalVersion>
+<MostRecentVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="7.0d.179" Login="yue.jiang" DateTime="2018-08-02T23:19:35-07:00"></MostRecentVersion>
+</Created>
+<InfoSequence>
+<Ref ID="Info0" Selected="1"></Ref>
+</InfoSequence>
+<Info ID="Info0">
+<Title>Project info 1</Title>
+<Notes>
+</Notes>
+<Constant><Name>Experiment Date</Name><Value>2018-08-03</Value></Constant>
+<Constant><Name>Experiment ID</Name><Value></Value></Constant>
+<Constant><Name>Notebook ID</Name><Value></Value></Constant>
+<Constant><Name>Project</Name><Value></Value></Constant>
+<Constant><Name>Experimenter</Name><Value></Value></Constant>
+<Constant><Name>Protocol</Name><Value></Value></Constant>
+</Info>
+
+<TableSequence Selected="1">
+
+<Ref ID="Table0" Selected="1"></Ref>
+</TableSequence>
+<Table ID="Table0" XFormat="numbers" TableType="Survival" EVFormat="AsteriskAfterNumber">
+<Title>Three groups</Title>
+<FloatingNote ID="Sticky0" Auto="0" Color="Yellow" Left="293" Top="134" Width="706" Height="375" ScrWidth="0" ScrHeight="0" ScrDPI="96">
+<WebLink Flags="0" ToolTip="@help:stat_howto_survival" URL="@help:stat_howto_survival">
+Step by step instructions for analyzing survival data
+</WebLink>
+
+<B><Font Size="11" Color="#000000" Face="Verdana">
+How the data are organized
+</Font></B>
+<Font Size="11" Color="#000000" Face="Verdana">
+<BR></BR>Each row represents one subject. The X values are time.  The Y values are entered into three columns that define the treatment groups  The Y value is  &quot;1&quot; when the subject died at the specified time, and &quot;0&quot; when the subject&apos;s data was
+</Font>
+<I><Font Size="11" Color="#000000" Face="Verdana">
+censored
+</Font></I>
+<Font Size="11" Color="#000000" Face="Verdana">
+at that time (either because we don&apos;t know what happened after that time, or we do know but can&apos;t use the data because the protocol was not being followed).   Note that unlike some programs, you don&apos;t enter group ID into a column in Prism, but rather define the treatment groups by the Y columns.
+</Font>
+<B><Font Size="11" Color="#000000" Face="Verdana">
+<BR></BR><BR></BR>The goals
+</Font></B>
+<Font Size="11" Color="#000000" Face="Verdana">
+<BR></BR>- To create a Kaplan-Meier survival curve.<BR></BR>- To determine whether the difference between survival <BR></BR>   curves is more than expected by  chance.
+</Font>
+<B><Font Size="11" Color="#000000" Face="Verdana">
+<BR></BR><BR></BR>Viewing the results
+</Font></B>
+<Font Size="11" Color="#000000" Face="Verdana">
+<BR></BR>Survival analysis is unique. You don&apos;t need to click the Analyze button because Prism automatically analyzes survival data. Simply view the linked results sheet and graph.  Click below to learn more about survival analysis.
+</Font>
+</FloatingNote>
+
+<RowTitlesColumn Width="44">
+<Subcolumn>
+<d>CO</d>
+<d>NT</d>
+<d>RO</d>
+<d>LT</d>
+<d>RE</d>
+<d>AT</d>
+<d>ME</d>
+<d>NT</d>
+<d>WO</d>
+<d>RK</d>
+<d>PL</d>
+<d>AC</d>
+<d>EB</d>
+<d>OT</d>
+<d>RE</d>
+<d>AT</d>
+<d>ME</d>
+<d>NT</d>
+<d>XX</d>
+<d>XY</d>
+<d>BO</d>
+<d>OW</d>
+<d>HO</d>
+<d>TO</d>
+<d>YO</d>
+<d>UT</d>
+<d>OO</d>
+</Subcolumn>
+</RowTitlesColumn>
+<XColumn Width="92" Subcolumns="1" Decimals="0">
+<Title>Days</Title>
+<Subcolumn>
+<d>78</d>
+<d>34</d>
+<d>123</d>
+<d>45</d>
+<d>234</d>
+<d>345</d>
+<d>123</d>
+<d>211</d>
+<d>356</d>
+<d>378</d>
+<d>88</d>
+<d>321</d>
+<d>211</d>
+<d>111</d>
+<d>156</d>
+<d>178</d>
+<d>236</d>
+<d>198</d>
+<d>211</d>
+<d>234</d>
+<d>257</d>
+<d>322</d>
+<d>344</d>
+<d>365</d>
+<d>245</d>
+<d>299</d>
+<d>351</d>
+</Subcolumn>
+</XColumn>
+<XAdvancedColumn Version="1" Width="92" Decimals="0" Subcolumns="1">
+<Title>Days</Title>
+<Subcolumn>
+<d>78</d>
+<d>34</d>
+<d>123</d>
+<d>45</d>
+<d>234</d>
+<d>345</d>
+<d>123</d>
+<d>211</d>
+<d>356</d>
+<d>378</d>
+<d>88</d>
+<d>321</d>
+<d>211</d>
+<d>111</d>
+<d>156</d>
+<d>178</d>
+<d>236</d>
+<d>198</d>
+<d>211</d>
+<d>234</d>
+<d>257</d>
+<d>322</d>
+<d>344</d>
+<d>365</d>
+<d>245</d>
+<d>299</d>
+<d>351</d>
+</Subcolumn>
+</XAdvancedColumn>
+<YColumn Width="81" Decimals="0" Subcolumns="1">
+<Title>Control</Title>
+<Subcolumn>
+<d>1</d>
+<d>1</d>
+<d>0</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>0</d>
+</Subcolumn>
+</YColumn>
+<YColumn Width="94" Decimals="0" Subcolumns="1">
+<Title>Treatment A</Title>
+<Subcolumn>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>0</d>
+<d>0</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+</Subcolumn>
+</YColumn>
+<YColumn Width="95" Decimals="0" Subcolumns="1">
+<Title>Treatment B</Title>
+<Subcolumn>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d></d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>1</d>
+<d>0</d>
+<d>1</d>
+<d>1</d>
+</Subcolumn>
+</YColumn>
+</Table>
+
+<!--Analyses, graphs and layouts as compressed binary. Don&apos;t edit this part of the file.-->
+
+<Template dt:dt="bin.base64" xmlns:dt="urn:schemas-microsoft-com:datatypes"></Template></GraphPadPrismFile>

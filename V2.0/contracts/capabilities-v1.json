@@ -717,6 +717,15 @@
     "pair-times": [],
     "plan-invalid": [],
     "preview-expired": [],
+    "prism-empty": [],
+    "prism-format": [],
+    "prism-no-tables": [],
+    "prism-summary": [],
+    "prism-table-type": [
+      "type"
+    ],
+    "prism-unreadable": [],
+    "prism-unsafe": [],
     "research-busy": [],
     "research-conflict": [],
     "research-input-required": [],

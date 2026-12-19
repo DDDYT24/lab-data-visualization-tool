@@ -910,6 +910,13 @@
     "reserved-value-field": "系统生成的来源标签不能作为测量值。",
     "reshape-collision": "新字段名不能彼此相同，也不能与已有名称或保留名称冲突。",
     "reuse-figure-unsupported": "请使用默认的 1、2 或 4 面板网格，每个面板保留一张图表。请恢复默认的坐标轴设置、字体、计数行和拟合参数表位置，并移除显示来源信息的页脚及其他注释。模板支持绑定检验结果的括线。",
+    "prism-empty": "这个表没有数值。",
+    "prism-format": "LabViz 读取 .pzfx 文件。请在 Prism 中另存为 .pzfx，再选择该文件。",
+    "prism-no-tables": "文件里没有数据表。",
+    "prism-summary": "这个表只有均值和误差。LabViz 需要原始数值：请打开重复值形式的表，或直接粘贴数值。",
+    "prism-table-type": "暂不读取 Prism 的 {type} 表，可读取列表、分组表和 XY 表。",
+    "prism-unreadable": "无法按 Prism .pzfx 文件读取。",
+    "prism-unsafe": "已拒绝该文件：它的结构不是 Prism 文件的结构。",
     "row-limit": "数据超过 100,000 行。",
     "row-width": "{file} 第 {row} 行的单元格数与表头不一致。",
     "schema-mismatch": "合并的文件必须表头相同且顺序一致。",
@@ -1035,6 +1042,19 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "prismOpen": "打开 Prism 文件",
+    "prismTables": "文件中的数据表",
+    "prismShape": "{type} · {rows} 行 × {columns} 列",
+    "prismOpened": "已从 {file} 打开 {table}。",
+    "prismStruck": "在 Prism 中剔除的 {count} 个值已排除。",
+    "prismStruckReason": "在 Prism 中已剔除",
+    "replicatesChoose": "请选择重复列的含义",
+    "prismNote": {
+      "rowTitles": "这种表格不使用行标题。",
+      "xDates": "X 为距第一个日期的时间，与 Prism 保存的一致。",
+      "xError": "不使用 X 的误差。"
+    },
+    "cancel": "取消",
     "saveTable": "保存表格",
     "saveTableTitle": "替换当前数据？",
     "saveTableReplaces": "这张表格将成为项目当前的数据版本。撤销这次保存之前，无法基于当前数据生成图表。",

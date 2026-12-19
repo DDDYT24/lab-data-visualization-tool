@@ -8,6 +8,7 @@ headers separately so the TSV can use unique, positional columns.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import re
 from typing import Annotated, Any, Literal
@@ -23,11 +24,14 @@ from .research_preparation import (
     TABLE_FIELDS,
     ChartTableStep,
     ChartTableType,
+    ExclusionDecision,
     PreparationPlan,
+    PrismOrigin,
     RoleMapping,
     TableBlock,
     TableStep,
     fail,
+    stable_id,
 )
 
 #: The source name of a pasted table; the browser shows it as "Pasted table".
@@ -54,6 +58,14 @@ class TableRequest(ResearchModel):
     x_unit: Label = "unspecified"
     #: The browser's word for a blank row header, in the user's language.
     row_header: Label | None = None
+    #: Cells struck out in Prism, as [row, column] of ``cells``; their values are excluded.
+    struck: Annotated[
+        list[Annotated[list[int], Field(min_length=2, max_length=2)]],
+        Field(max_length=LIMITS["aggregateRows"]),
+    ] = Field(default_factory=list)
+    #: The reason written for them, in the user's language.
+    struck_reason: Label = "Excluded in Prism"
+    origin: PrismOrigin | None = None
 
     @model_validator(mode="after")
     def units_have_rows(self) -> TableRequest:
@@ -174,7 +186,7 @@ def survival_table(rows: list[list[str]]) -> dict[str, Any]:
     return {"cells": [header, *rows[1:]], "table": {"rows": values}, "refusal": None}
 
 
-def read_pasted(request: TableRequest) -> dict[str, Any]:
+def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
     """The table's cells and, once its headers can be named, its TSV and the plan that reads it.
 
     A table that cannot be read yet comes back with its cells and the refusal, so the grid
@@ -184,13 +196,34 @@ def read_pasted(request: TableRequest) -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
-    result = read_rows(request, rows)
+    result = read_rows(request, rows, namespace)
     if rows and rows[0] and all(NUMERIC_HEADER.fullmatch(cell.strip()) for cell in rows[0]):
         result["notice"] = "numericHeader"
     return result
 
 
-def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
+def struck_out(
+    request: TableRequest, namespace: str, headers: list[str], body: list[list[str]]
+) -> list[ExclusionDecision]:
+    """Exclusions for the struck cells that hold a value, under the ids the import gives them."""
+    if not request.struck:
+        return []
+    source = stable_id(namespace, hashlib.sha256(tsv(headers, body).encode()).hexdigest())
+    first = 0 if request.table_type == "column" else 1
+    cells = sorted({(row, column) for row, column in request.struck})
+    return [
+        ExclusionDecision(
+            observation_id=stable_id(stable_id(source, str(row + 1)), headers[column]),
+            reason=request.struck_reason,
+        )
+        for row, column in cells
+        if 1 <= row <= len(body)
+        and first <= column < len(headers)
+        and body[row - 1][column].strip()
+    ]
+
+
+def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> dict[str, Any]:
     table_type = request.table_type
     try:
         if table_type == "contingency" or table_type == "survival":
@@ -230,6 +263,7 @@ def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
         blocks=blocks,
         row_field=row_field,
         replicates=request.replicates,
+        origin=request.origin,
     )
     mapping = RoleMapping(
         value="value",
@@ -245,7 +279,12 @@ def read_rows(request: TableRequest, rows: list[list[str]]) -> dict[str, Any]:
         batch="__labviz_batch",
     )
     # The units are declared, so the analysis is by unit (P13).
-    plan = PreparationPlan(mapping=mapping, steps=[step], analysis_unit="experimental_unit")
+    plan = PreparationPlan(
+        mapping=mapping,
+        steps=[step],
+        exclusions=struck_out(request, namespace, headers, body),
+        analysis_unit="experimental_unit",
+    )
     return {
         "cells": [headers, *body],
         "table": {
@@ -301,4 +340,4 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         "xUnit": mapping["xUnit"],
         "batchLabel": raw["rows"][0]["cells"]["__labviz_batch"],
         "cells": [steps[0].get("headers", columns), *source_cells(raw, columns)],
-    }
+    } | ({"origin": steps[0]["origin"]} if "origin" in steps[0] else {})

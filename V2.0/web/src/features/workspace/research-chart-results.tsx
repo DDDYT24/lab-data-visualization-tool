@@ -21,6 +21,7 @@ import {
 } from "@/domain/methods-sentence";
 import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
+import { sourceCell } from "@/domain/research-preparation";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -118,7 +119,7 @@ export function ChartSourceTable({ rows, sources, selected = [], t }: {
             <TableCell>{row.value ?? "—"} {row.unit}<br />{row.reportedText} {row.reportedUnit}</TableCell>
             <TableCell>{row.state} / {row.exclusionReason ?? "—"}</TableCell>
             <TableCell>{row.lineage.map((cell, i) => <Box key={i}>
-              {sources.find((source) => source.id === cell.sourceId)?.name}: {cell.row}, {cell.column}
+              {sourceCell(cell, sources.find((source) => source.id === cell.sourceId)?.name ?? "")}
             </Box>)}</TableCell>
           </TableRow>)}</TableBody>
         </Table></TableContainer>);

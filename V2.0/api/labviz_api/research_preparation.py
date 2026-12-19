@@ -119,6 +119,13 @@ class TableBlock(ResearchModel):
 TABLE_FIELDS = ("group", "sample", "unit", "repeat", "value")
 
 
+class PrismOrigin(ResearchModel):
+    """The Prism file and data table a table was opened from, while its cells are unchanged."""
+
+    file: Annotated[str, Field(min_length=1, max_length=255)]
+    table: Annotated[str, Field(min_length=1, max_length=255)]
+
+
 class TableStep(ResearchModel):
     """A column, grouped or XY table, read cell by cell into one row per value.
 
@@ -135,6 +142,8 @@ class TableStep(ResearchModel):
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
     )
+    #: Names the Prism table in each value's lineage. Row 1 of the table is its header row.
+    origin: PrismOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_layout(self) -> TableStep:
@@ -559,7 +568,11 @@ def read_table(
                     zip(TABLE_FIELDS, (block.label, sample, unit, repeat, value), strict=True)
                 )
                 origins = {key: row["origins"].get(key, []) for key in remaining}
-                origins.update({key: row["origins"][field] for key in TABLE_FIELDS})
+                cell = row["origins"][field]
+                if step.origin:
+                    sheet = f"{step.origin.file} / {step.origin.table}"
+                    cell = [{**ref, "sheet": sheet} for ref in cell]
+                origins.update({key: cell for key in TABLE_FIELDS})
                 expanded.append(
                     {
                         "id": stable_id(row["id"], field),

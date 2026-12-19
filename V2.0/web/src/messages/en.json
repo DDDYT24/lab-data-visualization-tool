@@ -910,6 +910,13 @@
     "reserved-value-field": "A generated source label is not a measurement.",
     "reshape-collision": "The new field names must differ from each other and from existing or reserved names.",
     "reuse-figure-unsupported": "Use the default one-, two- or four-panel grid with one chart per panel. Restore the default axis settings, font choice, count line and fit table. Remove the provenance footer and other annotations. Templates support result-bound brackets.",
+    "prism-empty": "The table holds no values.",
+    "prism-format": "LabViz reads .pzfx files. In Prism, save a copy as .pzfx and choose that file.",
+    "prism-no-tables": "The file holds no data tables.",
+    "prism-summary": "This table holds means with errors. LabViz needs the values behind them: open a table of replicates, or paste them.",
+    "prism-table-type": "Prism {type} tables are not read yet. Column, grouped and XY tables are.",
+    "prism-unreadable": "This file cannot be read as a Prism .pzfx file.",
+    "prism-unsafe": "The file was refused: it is built in a way Prism files are not.",
     "row-limit": "The table exceeds 100,000 rows.",
     "row-width": "{file}, row {row}: the number of cells differs from the header.",
     "schema-mismatch": "Stacked files need the same headers in the same order.",
@@ -1035,6 +1042,19 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "prismOpen": "Open Prism file",
+    "prismTables": "Data tables in this file",
+    "prismShape": "{type} · {rows} rows × {columns} columns",
+    "prismOpened": "Opened {table} from {file}.",
+    "prismStruck": "{count, plural, one {# value struck out in Prism is excluded} other {# values struck out in Prism are excluded}}.",
+    "prismStruckReason": "Excluded in Prism",
+    "replicatesChoose": "Choose what the replicates are",
+    "prismNote": {
+      "rowTitles": "Row titles are not used in this type of table.",
+      "xDates": "X holds the time since the first date, as Prism stores it.",
+      "xError": "Errors of X are not used."
+    },
+    "cancel": "Cancel",
     "saveTable": "Save table",
     "saveTableTitle": "Replace the current data?",
     "saveTableReplaces": "This table becomes the project's current data revision. Charts from the current data cannot be generated until you undo the save.",

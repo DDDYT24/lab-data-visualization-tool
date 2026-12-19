@@ -3,11 +3,11 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
-import { PASTED_TABLE, researchTableSchema, type ResearchView } from "@/domain/research-preparation";
+import { PASTED_TABLE, researchTableSchema, sourceCell, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -16,7 +16,7 @@ import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
-import { clipboardCells, pasteInto, ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
+import { clipboardCells, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { ResearchWorkspace } from "./research-workspace";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
@@ -31,7 +31,7 @@ let workspaceQueries: QueryClient | undefined;
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
 
-const draft = (cells: string[][], extra: Partial<TableDraft> = {}): TableDraft => ({
+const draft = (cells: string[][], extra: Partial<TableDraft & TableOptions> = {}): TableDraft & TableOptions => ({
   tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
   batchLabel: "Pasted table", cells, ...extra,
 });
@@ -559,4 +559,58 @@ it.each([
   expect(selector()).toBeUndefined();
   await act(async () => button(previewLabel).click());
   expect(JSON.parse(String(fetchChart.mock.lastCall?.[1]?.body)).method).toBeUndefined();
+});
+
+describe("a Prism file", () => {
+  const prismTable = (name: string, change: Partial<PrismTable> = {}): PrismTable => ({
+    name, tableType: "xy", cells: [["Dose", "Drug", ""], ["1", "5", "90"], ["2", "6", "7"]],
+    struck: [[1, 2]], notes: ["rowTitles"], refusal: null, ...change,
+  });
+  async function open(...tables: PrismTable[]) {
+    vi.spyOn(researchApi, "prism").mockResolvedValue({ file: "study.pzfx", tables });
+    const input = container.querySelector<HTMLInputElement>('input[accept^=".pzfx"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "study.pzfx")] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  const struck = () => Array.from(container.querySelectorAll(".labviz-struck")).map((cell) => cell.textContent);
+
+  it("opens in the grid, asks what its replicates are and sends what was struck out", async () => {
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en");
+    await open(prismTable("Viability"));
+    expect(container.querySelector('[data-testid="research-prism-status"]')?.textContent)
+      .toContain("Opened Viability from study.pzfx. 1 value struck out in Prism is excluded. Row titles");
+    expect(struck()).toEqual(["90"]);
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    expect(container.textContent).toContain("Choose what the replicates are");
+
+    const select = container.querySelector<HTMLElement>('[role="combobox"][aria-labelledby]')!;
+    await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    const technical = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent?.includes("echnical"))!;
+    await act(async () => technical.click());
+    await act(async () => button("Preview preparation")!.click());
+    expect(read).toHaveBeenCalledWith("empty-project", expect.objectContaining({
+      tableType: "xy", replicates: "technical_repeats", struck: [[1, 2]], struckReason: "Excluded in Prism",
+      origin: { file: "study.pzfx", table: "Viability" },
+    }), prismTable("").cells);
+  });
+
+  it("lists several tables and says why one cannot be opened", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Means", { tableType: null, cells: [], refusal: { code: "prism-summary", message: "", params: {} } }), prismTable("Raw"));
+    const items = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] [role="button"]'));
+    expect(items()[0].getAttribute("aria-disabled")).toBe("true");
+    expect(items()[0].textContent).toContain("means with errors");
+    expect(items()[1].textContent).toContain("XY · 2 rows × 3 columns");
+    await act(async () => items()[1].click());
+    expect(struck()).toEqual(["90"]);
+  });
+
+  it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {
+    const value = { ...newTableDraft(((key: string) => key) as never), cells: [["A"], ["1"], ["2"]],
+      struck: [{ row: 1, column: 0, text: "1" }, { row: 2, column: 0, text: "3" }, { row: 9, column: 0, text: "1" }] };
+    expect(struckCells(value)).toEqual([{ row: 1, column: 0, text: "1" }]);
+    expect(sourceCell({ row: 3, column: "A", sheet: "study.pzfx / Raw" }, "Pasted table")).toBe("study.pzfx / Raw: 2, A");
+    expect(sourceCell({ row: 3, column: "A", sheet: null }, "Pasted table")).toBe("Pasted table: 3, A");
+  });
 });

@@ -31,7 +31,7 @@ const observation = z.object({
   value: z.number().nullable(), limit: z.number().nullable(), reportedText: z.string(), reportedUnit: z.string(),
   role: z.string(), notes: z.string().nullable(), recordLink: z.string().nullable(),
   exclusionReason: z.string().nullable(),
-  lineage: z.array(z.object({ sourceId: z.string(), row: z.number(), column: z.string() })),
+  lineage: z.array(z.object({ sourceId: z.string(), row: z.number(), column: z.string(), sheet: z.string().nullish() })),
 });
 export const researchDataSchema = z.object({
   schemaVersion: z.literal(1), revisionId: z.string().nullable(), supported: z.literal(true),
@@ -73,6 +73,13 @@ export type TableReplicates = (typeof tableReplicates)[number];
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
 /** The name the API gives a pasted table's source. */
 export const PASTED_TABLE = "pasted-table.tsv";
+/** The Prism file and data table a table came from, while its cells are as they were opened. */
+const originSchema = z.object({ file: z.string(), table: z.string() });
+export type PrismOrigin = z.infer<typeof originSchema>;
+
+/** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
+export const sourceCell = (cell: { row: number; column: string; sheet?: string | null }, source: string) =>
+  cell.sheet ? `${cell.sheet}: ${cell.row - 1}, ${cell.column}` : `${source}: ${cell.row}, ${cell.column}`;
 const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema });
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
@@ -85,10 +92,20 @@ export const researchTableSchema = z.object({
   ]).nullable(),
   refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable(),
 });
+export const prismFileSchema = z.object({
+  file: z.string(),
+  tables: z.array(z.object({
+    name: z.string(), tableType: z.enum(["column", "grouped", "xy"]).nullable(), cells: z.array(z.array(z.string())),
+    struck: z.array(z.tuple([z.number(), z.number()])), notes: z.array(z.enum(["rowTitles", "xDates", "xError"])),
+    refusal: researchTableSchema.shape.refusal,
+  })),
+});
+export type PrismFile = z.infer<typeof prismFileSchema>;
+export type PrismTable = PrismFile["tables"][number];
 export const savedTableSchema = z.object({
   table: z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
-    batchLabel: z.string(), cells: z.array(z.array(z.string())),
+    batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
   }).nullable(),
 });
 export type ResearchTable = z.infer<typeof researchTableSchema>;

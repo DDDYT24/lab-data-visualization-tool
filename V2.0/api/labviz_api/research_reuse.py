@@ -43,7 +43,7 @@ from .research_dataset import encode_raw
 from .research_figure_board import insert_artifacts
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
-from .research_preparation import PreparationPlan, prepare
+from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
 
 
@@ -221,6 +221,10 @@ def template_from_board(
                 raw = store.raw(c, project_id, panel["revisionId"])
                 plan = PreparationPlan.model_validate_json(revision["plan_json"])
                 plan.exclusions = []
+                # Other data have not come from this Prism file.
+                for step in plan.steps:
+                    if isinstance(step, TableStep):
+                        step.origin = None
                 chart = ScientificChartSpec.model_validate(panel["scientific"]["spec"])
                 analysis = panel["scientific"].get("analysis")
                 if (

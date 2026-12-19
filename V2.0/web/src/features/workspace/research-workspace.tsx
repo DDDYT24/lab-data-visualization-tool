@@ -9,7 +9,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fittedGroupCount, PASTED_TABLE, type PreparationPlan, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { fittedGroupCount, PASTED_TABLE, sourceCell, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
@@ -21,7 +21,8 @@ import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
-import { ResearchTableEntry, newTableDraft, tableHasValues, type TableDraft } from "./research-table-entry";
+import { ResearchPrismImport } from "./research-prism-import";
+import { ResearchTableEntry, newTableDraft, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -108,6 +109,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
   const [tableNotice, setTableNotice] = useState<ResearchTable["notice"]>();
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
+  // What was opened from Prism, shown with an undo until the table changes.
+  const [prismOpened, setPrismOpened] = useState<{ before: TableDraft; after: string[][]; notes: PrismTable["notes"] } | null>(null);
   // The plan and files of the entry not shown, kept while the user tries the other.
   const [parked, setParked] = useState<{ plan: PreparationPlan; files: File[] } | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -198,7 +201,23 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setParked({ plan, files });
     setFiles(restored.files); edit(restored.plan);
   }
+  function openPrism(file: string, opened: PrismTable) {
+    if (entry !== "table") chooseEntry("table");
+    const tableType = opened.tableType!;
+    setPrismOpened({ before: table, after: opened.cells, notes: opened.notes });
+    // No exclusion of the table before applies to this one.
+    setTableKey(""); setPlan((old) => ({ ...old, exclusions: [] })); setTableProblem(null); setTableNotice(undefined);
+    changeTable({
+      ...newTableDraft(tt), tableType, cells: opened.cells, batchLabel: opened.name.slice(0, 128),
+      // Each row of a column table is a unit. Elsewhere Prism does not say what its replicates are.
+      replicates: tableType === "column" ? "experimental_units" : "",
+      struck: opened.struck.map(([row, column]) => ({ row, column, text: opened.cells[row][column] })),
+      origin: { file: file.slice(0, 255), table: opened.name.slice(0, 255) },
+    });
+  }
   function previewPreparation(saveChartTable = false) {
+    const replicates = table.replicates;
+    if (entry === "table" && !replicates) return;
     setExclusionsDropped(0);
     setTableNotice(undefined);
     void run(async () => {
@@ -207,8 +226,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // A blank row header is named in the user's language.
         const rowHeader = tt(table.tableType === "xy" ? "templateX"
           : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB");
-        const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: table.replicates,
-          unit: table.unit, xUnit: table.xUnit, rowHeader }, table.cells);
+        const struck = struckCells(table).map(({ row, column }) => [row, column]);
+        const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
+          unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
+          ...(struck.length ? { struck, struckReason: tt("prismStruckReason") } : {}) }, table.cells);
         setTableProblem(read.refusal);
         setTableNotice(read.notice);
         if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
@@ -221,8 +242,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           // The user's own steps follow the table's step. Pairing needs pair and time columns,
           // which a table has not, so it stays off.
           steps: [...readPlan.steps, ...plan.steps.filter((step) => !isGridStep(step))],
-          // Exclusions name the cells of the table they were made on; a changed table has new ones.
-          exclusions: nextKey === tableKey ? plan.exclusions : [], analysisUnit: plan.analysisUnit,
+          // Exclusions name the cells of the table they were made on; a changed table has new ones,
+          // the values struck out in Prism among them.
+          exclusions: nextKey === tableKey ? plan.exclusions : readPlan.exclusions, analysisUnit: plan.analysisUnit,
         };
         nextFiles = [new File([source.text], source.name, { type: "text/tab-separated-values" })];
         batchLabel = table.batchLabel.trim() || tt("defaultBatch");
@@ -420,11 +442,25 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack spacing={2}>
               <Typography component="h2" variant="h6">{text("1. Sources and field roles", "1. 数据来源与字段含义")}</Typography>
+              <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
               <ToggleButtonGroup exclusive size="small" value={entry} aria-label={tt("source")}
                 onChange={(_, next: "files" | "table" | null) => { if (next) chooseEntry(next); }}>
                 <ToggleButton value="files" sx={{ minHeight: 44, px: 2 }}>{tt("files")}</ToggleButton>
                 <ToggleButton value="table" sx={{ minHeight: 44, px: 2 }}>{tt("table")}</ToggleButton>
               </ToggleButtonGroup>
+              <ResearchPrismImport disabled={busy} onOpen={openPrism} read={async (file) => {
+                let found = null;
+                await run(async () => { found = await researchApi.prism(projectId, file); });
+                return found;
+              }} />
+              </Stack>
+              {entry === "table" && prismOpened?.after === table.cells && table.origin && <Alert severity="info" role="status"
+                data-testid="research-prism-status" sx={{ overflowWrap: "anywhere" }}
+                action={<Button color="inherit" size="small" onClick={() => { changeTable(prismOpened.before); setPrismOpened(null); }}>{tt("undo")}</Button>}>
+                {[tt("prismOpened", { file: table.origin.file, table: table.origin.table }),
+                  ...(table.struck?.length ? [tt("prismStruck", { count: table.struck.length })] : []),
+                  ...prismOpened.notes.map((note) => tt(`prismNote.${note}`))].join(zh ? "" : " ")}
+              </Alert>}
               {entry === "table" ? <>
                 <ResearchTableEntry value={table} onChange={changeTable} disabled={busy} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
@@ -548,7 +584,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           </Accordion>
           <Stack direction="row" spacing={2}>
             <Button variant="outlined" onClick={() => previewPreparation()}
-              disabled={entry === "table" ? !tableHasValues(table.cells) : !plan.mapping.value || (!files.length && !view?.data)}>
+              disabled={entry === "table" ? !tableHasValues(table.cells) || !table.replicates : !plan.mapping.value || (!files.length && !view?.data)}>
               {text("Preview preparation", "预览数据准备")}</Button>
             <Button variant="contained" disabled={!preview}
               onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision)), "saving")}>
@@ -648,7 +684,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 {observation.limit !== null && ` (limit ${observation.limit})`}
               </TableCell>
               <TableCell>{observation.lineage.map((cell, index) => <Box key={index}>
-                {sourceName(data.sources.find((source) => source.id === cell.sourceId)?.name ?? "")}: {cell.row}, {cell.column}
+                {sourceCell(cell, sourceName(data.sources.find((source) => source.id === cell.sourceId)?.name ?? ""))}
               </Box>)}</TableCell>
               <TableCell>{observation.notes} {observation.recordLink} {observation.exclusionReason}</TableCell>
             </TableRow>)}</TableBody>

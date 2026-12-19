@@ -13,6 +13,7 @@ import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layerKinds, layers, methods, summaries, summaryKeys } from "@/domain/capabilities";
 import { methodsFor, type TestSpec } from "@/domain/research-analysis";
 import { fitModels, type ChartHistory, type FitModel, type ScientificChart, type ScientificChartSpec } from "@/domain/research-charts";
+import { sourceCell } from "@/domain/research-preparation";
 import { densePointThreshold, geometryContract } from "@/domain/chart-render-contract";
 import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -334,7 +335,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           showFit={showFit} language={language} projectId={projectId} selected={selected} />}
         {selectedRow && <Typography role="status" variant="body2" data-testid="chart-selection">
           {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {selectedRow.unit} ·{" "}
-          {selectedRow.lineage.map((cell) => `${chart.sources.find((source) => source.id === cell.sourceId)?.name}: ${cell.row}, ${cell.column}`).join("; ")}
+          {selectedRow.lineage.map((cell) => sourceCell(cell, chart.sources.find((source) => source.id === cell.sourceId)?.name ?? "")).join("; ")}
         </Typography>}
         {active && <ChartPreflight queryKey={[projectId, chart.id]} load={(signal) => researchChartApi.preflight(projectId, chart.id, signal)} />}
         <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
