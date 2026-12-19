@@ -126,6 +126,20 @@
           ],
           "title": "Labelstyle",
           "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far above its automatic height the bracket is drawn, as a share of the y axis length; it stays inside the axes. Absent: at the automatic height.",
+          "title": "Offset"
         }
       },
       "required": [
@@ -468,6 +482,25 @@
           "minItems": 1,
           "title": "Layers",
           "type": "array"
+        },
+        "legendAt": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 50,
+                "minimum": -50,
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The legend's top left corner as fractions of the axes, from their left and bottom edges; it may lie outside them. Absent: placed automatically.",
+          "title": "Legendat"
         }
       },
       "required": [
@@ -607,6 +640,44 @@
           "description": "Show the title with a journal panel label. Defaults to true.",
           "title": "Labeltitle",
           "type": "boolean"
+        },
+        "columnRatios": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The columns' widths relative to each other, left first. Absent: all equal.",
+          "title": "Columnratios"
+        },
+        "rowRatios": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rows' heights relative to each other, top first. Absent: all equal.",
+          "title": "Rowratios"
         }
       },
       "title": "Layout",

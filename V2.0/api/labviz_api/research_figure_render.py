@@ -40,7 +40,7 @@ from .label_markup import prepare_label
 from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
 from .plan_classic import SERIES_KINDS, build_classic_plan
-from .plan_notes import apply_notes, comparison, resolve_brackets
+from .plan_notes import apply_notes, check_note, comparison, resolve_brackets
 from .processing import (
     RENDER_LOCK,
     _cjk_font_info,
@@ -69,12 +69,14 @@ from .research_chart_render import (
     fit_parameter_table,
     fit_text_margins,
     layout_fit_panel,
+    place_legend,
     rasterize_points,
     table_lines,
     thin_y_ticks,
     wrap_categories,
     wrap_results,
 )
+from .research_figure_moves import edge_elements, movable_parts
 from .research_styles import figure_category_styles
 from .research_tiff import check_raster_size, encode_tiff
 
@@ -199,7 +201,11 @@ def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) ->
         # Places the axis title, which follows the tick labels only when it is laid out.
         ax.xaxis.get_tightbbox(renderer)
         names = [text for text in (*ax.get_xticklabels(), ax.xaxis.label) if text.get_text()]
-        if (legend := ax.get_legend()) and legend.get_window_extent(renderer).y1 < ax.bbox.y0:
+        if (
+            (legend := ax.get_legend())
+            and legend.get_in_layout()
+            and legend.get_window_extent(renderer).y1 < ax.bbox.y0
+        ):
             names.append(legend)
         box = footer.get_window_extent(renderer)
         clear = (
@@ -401,7 +407,11 @@ def position_result_notes(
 
 
 def adjusted(
-    plan: dict[str, Any] | None, panel: FigurePanel, charts: dict[str, Any] | None = None
+    plan: dict[str, Any] | None,
+    panel: FigurePanel,
+    charts: dict[str, Any] | None = None,
+    automatic: dict[int, float] | None = None,
+    own: tuple[str, ...] = ("x", "y"),
 ) -> dict[str, Any] | None:
     """The panel's plan with its axis controls and annotations applied."""
     if not (controlled(panel, "x") or controlled(panel, "y") or panel.annotations):
@@ -415,7 +425,7 @@ def adjusted(
         )
     plan = apply_axis_controls(plan, [panel.axes.model_dump(by_alias=True)], saved=True)
     notes = (
-        resolve_brackets(plan, panel, charts or {})
+        resolve_brackets(plan, panel, charts or {}, automatic)
         if any(isinstance(note, BoundBracket) for note in panel.annotations)
         else [note.model_dump() for note in panel.annotations]
     )
@@ -424,7 +434,7 @@ def adjusted(
     # Result text is placed in the panel; the counts stay above their bars.
     if plan["source"]["kind"] != "contingency":
         generated = position_result_notes(plotted, generated)
-    return apply_notes(plan, [generated + notes])
+    return apply_notes(plan, [generated + notes], own=own)
 
 
 def figure_elements(
@@ -436,14 +446,14 @@ def figure_elements(
     renderer: Any,
 ) -> list[dict[str, Any]]:
     """Where each editable part is drawn: `box` is left, top, width and height as fractions of
-    the figure. A note is named by its place in the panel's annotations."""
+    the figure. `index` is a note's place in the panel's annotations."""
     from matplotlib.axis import Axis
 
     width, height = figure.bbox.width, figure.bbox.height
     elements: list[dict[str, Any]] = []
 
     def add(
-        kind: str, artists: list[Any], panel: str | None = None, note: int | None = None
+        kind: str, artists: list[Any], panel: str | None = None, index: int | None = None
     ) -> None:
         # An axis is its title with its tick labels.
         boxes: list[Any] = [
@@ -459,7 +469,7 @@ def figure_elements(
         y0, y1 = (min(b.y0 for b in boxes) / height, max(b.y1 for b in boxes) / height)
         x0, x1, y0, y1 = (float(min(1.0, max(0.0, edge))) for edge in (x0, x1, y0, y1))
         elements.append(
-            {"kind": kind, "panel": panel, "note": note, "box": [x0, 1 - y1, x1 - x0, y1 - y0]}
+            {"kind": kind, "panel": panel, "index": index, "box": [x0, 1 - y1, x1 - x0, y1 - y0]}
         )
 
     def words(*texts: Any) -> list[Any]:
@@ -522,7 +532,8 @@ def render_board(
     lowest); `layers` holds every layer's source per panel, bottom first, and defaults to the
     panel's one chart.
 
-    A `draft` is the same figure as one PNG for the screen, with its size and element boxes.
+    A `draft` is the same figure as one PNG for the screen, with its size, its element boxes and
+    its movable `parts`, which stay on the server.
     `known_plans` holds the plans of the draft before it, and is brought up to date."""
     from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -549,7 +560,12 @@ def render_board(
             check_raster_size(*figure_inches(spec), tiff_dpi)
         dpi = min(canvas.dpi, DRAFT_PIXELS / figure_inches(spec)[0]) if draft else canvas.dpi
         figure = Figure(figsize=figure_inches(spec), dpi=dpi)
-        grid = figure.add_gridspec(rows, columns)
+        grid = figure.add_gridspec(
+            rows,
+            columns,
+            width_ratios=spec.layout.column_ratios,
+            height_ratios=spec.layout.row_ratios,
+        )
         axes = [
             figure.add_subplot(grid[row : row + tall, column : column + wide])
             for row, column, tall, wide in panel_cells(spec)
@@ -613,6 +629,11 @@ def render_board(
         x_positions: list[dict[str, float]] = [{} for _ in range(count)]
         stacks = layer_ids(spec)
         shared_brackets: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+        automatic: list[dict[int, float]] = [{} for _ in range(count)]
+        shared = {"shared_x": ("x",), "shared_y": ("y",), "shared_xy": ("x", "y")}.get(
+            spec.axis_mode, ()
+        )
+        own = tuple(dimension for dimension in ("x", "y") if dimension not in shared)
         journal_labels: set[Text] = set()
         tables: dict[int, Any] = {}
         without_table: list[Any] = []
@@ -669,7 +690,7 @@ def render_board(
                             if mark["kind"] == "polyline" and name in {"xy-fit", "xy-mean"}:
                                 mark["lineStyle"] = monochrome_lines[line_groups[int(index)]]
                 planned = merge_layers(layer_plans)
-                drawn = adjusted(planned, placed, charts)
+                drawn = adjusted(planned, placed, charts, automatic[i], own)
                 assert drawn is not None
                 plans[i] = drawn
                 if spec.fit_table != "panel" and "parameterTables" in drawn["panels"][0]:
@@ -699,7 +720,7 @@ def render_board(
                         {**item, "color": palette[j % len(palette)]}
                         for j, item in enumerate(body[part])
                     ]
-                plans[i] = adjusted({**counted, "panels": [body]}, placed, charts)
+                plans[i] = adjusted({**counted, "panels": [body]}, placed, charts, own=own)
                 draw_plan(
                     cast(dict[str, Any], plans[i]),
                     target_figure=figure,
@@ -739,8 +760,8 @@ def render_board(
                         ),
                     }
                 stored, full = (
-                    adjusted(stored, placed, charts),
-                    adjusted(full, placed, charts),
+                    adjusted(stored, placed, charts, own=own),
+                    adjusted(full, placed, charts, own=own),
                 )
                 plans[i] = stored
                 if stored is not None and stored["panels"][0]["axes"]["x"]["scale"] == "category":
@@ -838,6 +859,7 @@ def render_board(
             if legend:
                 for text in legend.get_texts():
                     text.set_fontsize(spec.font_size)
+                legend.set_in_layout(placed.legend_at is None)
             if spec.provenance_on_figure:
                 footers.append(
                     (
@@ -891,11 +913,13 @@ def render_board(
                             [tick["value"] for tick in axis["ticks"]],
                             [tick["label"] for tick in axis["ticks"]],
                         )
+                    for note in plan["panels"][0].get("notes", []):
+                        check_note(note, plan["panels"][0]["axes"], (dimension,))
                 getattr(ax, setter)((high, low) if reverse else (low, high))
         for index, (charts, generated) in shared_brackets.items():
             plan = plans[index]
             assert plan is not None
-            notes = resolve_brackets(plan, spec.panels[index], charts)
+            notes = resolve_brackets(plan, spec.panels[index], charts, automatic[index])
             generated = position_result_notes(plan["panels"][0], generated)
             plan = apply_notes(plan, [generated + notes])
             plans[index] = plan
@@ -997,6 +1021,16 @@ def render_board(
             extend_for_tables(figure, spec, axes, plans, tables, agg)
             width, taller = figure.get_size_inches()
             check_raster_size(width, taller, tiff_dpi or canvas.dpi)
+        for ax, placed in zip(axes, spec.panels, strict=True):
+            if placed.legend_at is None or ax.get_legend() is None:
+                continue
+            place_legend(ax, placed.legend_at)
+            # It may lie over the next panel, which would otherwise be drawn on top of it.
+            own = cast(Any, ax).get_subplotspec().get_topmost_subplotspec()
+            for other in figure.axes:
+                cell = other.get_subplotspec()
+                if cell is not None and cell.get_topmost_subplotspec() == own:
+                    other.set_zorder(other.get_zorder() + 1)
         if tiff_dpi is not None:
             with rc_context(VECTOR_TEXT):
                 payload = encode_tiff(
@@ -1012,15 +1046,26 @@ def render_board(
                 image, format="png", facecolor=canvas.background, transparent=canvas.transparent
             )
             # After drawing, which places wrapped titles and the legend.
-            elements = figure_elements(
-                figure, axes, spec, plans, journal_labels, agg.get_renderer()
+            renderer = agg.get_renderer()
+            elements = figure_elements(figure, axes, spec, plans, journal_labels, renderer)
+            parts = movable_parts(
+                figure, grid, axes, spec, plans, automatic, figure_inches(spec), renderer
             )
+            boxes = {(e["kind"], e["panel"], e["index"]): e["box"] for e in elements}
+            elements += [
+                {"kind": kind, "panel": panel, "index": index, "box": box}
+                for (kind, panel, index), box in edge_elements(spec, boxes)
+            ]
+            for element in elements:
+                movable = parts.get((element["kind"], element["panel"], element["index"]))
+                element["reach"] = None if movable is None else list(movable.reach)
             width, height = (round(side) for side in (figure.bbox.width, figure.bbox.height))
             figure.clear()
             return {"png": image.getvalue()}, {
                 "width": width,
                 "height": height,
                 "elements": elements,
+                "parts": parts,
             }
         artifacts: dict[str, bytes] = {}
         for label, plan in zip(panel_labels, plans, strict=True):

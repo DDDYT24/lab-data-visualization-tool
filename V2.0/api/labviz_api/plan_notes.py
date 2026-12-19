@@ -115,10 +115,21 @@ def mark_top(mark: dict[str, Any], left: float, right: float) -> float:
     return -math.inf
 
 
+def bracket_share(automatic: float, offset: float | None) -> float:
+    """Where a bound bracket is drawn, as a share of the y axis, feet included."""
+    return automatic if offset is None else min(max(automatic + offset, BRACKET_DROP), 1.0)
+
+
 def resolve_brackets(
-    plan: dict[str, Any], panel: FigurePanel, charts: dict[str, Any]
+    plan: dict[str, Any],
+    panel: FigurePanel,
+    charts: dict[str, Any],
+    automatic: dict[int, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Resolve references against this build's immutable layers, after applying axis controls."""
+    """Resolve references against this build's immutable layers, after applying axis controls.
+
+    `automatic` takes each bound bracket's height before its offset, as a share of the y axis.
+    """
     drawn = plan["panels"][0]
     axis = drawn["axes"]["y"]
     scale = axis["scale"]
@@ -177,6 +188,13 @@ def resolve_brackets(
         )
     for (index, *_), (_, _, levels_for_note) in zip(bound, constraints, strict=True):
         y = max(start + n * 2 * BRACKET_DROP * span for start, n in levels_for_note)
+        annotation = panel.annotations[index]
+        assert isinstance(annotation, BoundBracket)
+        if automatic is not None:
+            automatic[index] = (y - low) / span
+        # The brackets above keep their places: they are stacked on the automatic height.
+        if annotation.offset is not None:
+            y = low + bracket_share((y - low) / span, annotation.offset) * span
         notes[index]["y"] = axis_value(scale, y)
     return notes
 
@@ -186,8 +204,17 @@ def inside(axis: dict[str, Any], *values: float) -> bool:
     return all(low <= value <= high for value in values)
 
 
+def check_note(note: dict[str, Any], axes: dict[str, Any], dimensions: tuple[str, ...]) -> None:
+    """Refuse a note that leaves these axes."""
+    for name in dimensions:
+        line = "y" if note["kind"] == "hline" else "x"
+        value = note["value"] if "value" in note and name == line else note.get(name, [])
+        if not inside(axes[name], *(value if isinstance(value, list) else [value])):
+            raise PreparationError("annotation-outside", "An annotation must lie inside the axes.")
+
+
 def planned_note(note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str, Any]) -> Any:
-    """The note as the plan states it; refuses a note that leaves the axes."""
+    """The note as the plan states it."""
     kind = note["kind"]
     xs: list[float]
     ys: list[float]
@@ -202,8 +229,6 @@ def planned_note(note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str,
         xs, ys = [float(v) for v in note["x"]], [float(v) for v in note["y"]]
     else:
         xs, ys = [float(v) for v in note["x"]], [float(note["y"])]
-    if not inside(x_axis, *xs) or not inside(y_axis, *ys):
-        raise PreparationError("annotation-outside", "An annotation must lie inside the axes.")
     if kind == "text":
         return {"kind": kind, "x": xs[0], "y": ys[0], "text": note["text"]}
     label = note.get("label", "")
@@ -228,10 +253,13 @@ def planned_note(note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str,
     }
 
 
-def apply_notes(plan: dict[str, Any], notes: list[list[dict[str, Any]]]) -> dict[str, Any]:
+def apply_notes(
+    plan: dict[str, Any], notes: list[list[dict[str, Any]]], *, own: tuple[str, ...] = ("x", "y")
+) -> dict[str, Any]:
     """A copy of the plan with each panel's notes added; no notes returns the plan as it is.
 
-    Apply axis controls first: a note is checked against the axes the panel ends up with.
+    Apply axis controls first: a note is checked against the axes the panel ends up with. An axis
+    that is not the panel's `own` is checked once it is shared, with `check_note`.
     """
     if len(notes) != len(plan["panels"]):
         raise ValueError("One list of annotations per panel is required.")
@@ -243,6 +271,8 @@ def apply_notes(plan: dict[str, Any], notes: list[list[dict[str, Any]]]) -> dict
             continue
         if panel["axes"]["z"] is not None:
             raise PreparationError("annotation-3d", "A 3D panel takes no annotations.")
+        for note in wanted:
+            check_note(note, panel["axes"], own)
         panel["notes"] = [
             planned_note(note, panel["axes"]["x"], panel["axes"]["y"]) for note in wanted
         ]

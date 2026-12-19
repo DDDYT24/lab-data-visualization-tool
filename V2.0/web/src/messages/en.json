@@ -55,7 +55,10 @@
     "xAxis": "X axis of panel {panel}",
     "yAxis": "Y axis of panel {panel}",
     "legend": "Legend of panel {panel}",
-    "note": "Annotation {number} of panel {panel}"
+    "note": "Annotation {number} of panel {panel}",
+    "columnEdge": "Edge between columns {number} and {next}",
+    "rowEdge": "Edge between rows {number} and {next}",
+    "move": "Drag it or press the arrow keys to move it."
   },
   "figureAppearance": {
     "canvasPreset": "Canvas width preset",
@@ -890,6 +893,7 @@
     "figure-panel-limit": "A figure supports up to 6 panels.",
     "figure-panel": "The selected panel has no series.",
     "figure-panel-unplanned": "This panel takes no axis settings or annotations.",
+    "figure-part-gone": "This part is no longer on the figure.",
     "figure-plan-missing": "This panel has no drawing data.",
     "figure-row": "This row is not part of the saved figure.",
     "figure-sample-mapping": "Choose an existing sample column and apply a research revision first.",
@@ -1183,6 +1187,8 @@
       "fitTable": "fit table",
       "count": "number of panels",
       "layout": "arrangement",
+      "panelSizes": "panel sizes",
+      "legend": "legend of panel {on}",
       "kept": "saved settings",
       "panels": "panels",
       "panelChart": "chart of panel {on}",

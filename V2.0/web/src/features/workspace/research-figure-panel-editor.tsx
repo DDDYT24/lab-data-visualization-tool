@@ -46,9 +46,12 @@ function NumberField({ label, name, value, onChange, placeholder, required = fal
 function PositionField({ label, value, onChange, axis, disabled, t }: {
   t: T; label: string; value: number; onChange: (value: number) => void; axis: PlanAxis | undefined; disabled?: boolean;
 }) {
+  // Text dragged between two groups has the place of neither.
+  const between = axis?.scale === "category" && !axis.ticks.some((tick) => tick.value === value);
   if (axis?.scale !== "category") return <NumberField t={t} label={label} value={value} required disabled={disabled} onChange={(next) => onChange(next!)} />;
   return <TextField select size="small" label={label} value={value} disabled={disabled} onChange={(event) => onChange(Number(event.target.value))}>
     {axis.ticks.map((tick) => <MenuItem key={tick.value} value={tick.value}>{tick.label.split("\n")[0]}</MenuItem>)}
+    {between && <MenuItem value={value}>{t("Placed by hand", "手动放置")}</MenuItem>}
   </TextField>;
 }
 
@@ -81,6 +84,16 @@ function AxisControls({ field, name, axis, control, shared, disabled, onChange, 
     </Box>
     {half && <Typography role="alert" variant="caption" color="error">{half}</Typography>}
   </Stack>;
+}
+
+/** Where the legend is: wherever it fits, or where it was dropped on the figure. */
+export function LegendField({ panel, disabled, onChange, t }: { panel: PanelDraft; disabled: boolean; onChange: (panel: PanelDraft) => void; t: T }) {
+  const { legendAt, ...automatic } = panel;
+  return <TextField select size="small" data-figure-field="legend" label={t("Legend position", "图例位置")} value={legendAt ? "placed" : "automatic"}
+    disabled={disabled} onChange={(event) => { if (event.target.value === "automatic") onChange(automatic); }}>
+    <MenuItem value="automatic">{t("Automatic", "自动")}</MenuItem>
+    {legendAt && <MenuItem value="placed">{t("Placed by hand", "手动放置")}</MenuItem>}
+  </TextField>;
 }
 
 type ManualNote = Exclude<FigureAnnotation, BoundBracket>;
@@ -163,8 +176,8 @@ function LayerList({ panel, label, candidates, chartName, chartTitle, disabled, 
 }
 
 /** The selected panel's layers, own axes and annotations. */
-export function ResearchFigurePanelEditor({ projectId, language, panel, label, axes, sharedX, sharedY, candidates, chartName, chartTitle, disabled, onChange, t }: {
-  projectId: string; language: "zh" | "en";
+export function ResearchFigurePanelEditor({ projectId, language, panel, label, axes, sharedX, sharedY, legend, candidates, chartName, chartTitle, disabled, onChange, t }: {
+  projectId: string; language: "zh" | "en"; legend: boolean;
   panel: PanelDraft; label: string; axes: PlanAxes | null; sharedX: boolean; sharedY: boolean;
   candidates: string[]; chartName: (id: string) => string; chartTitle: (id: string) => string; disabled: boolean;
   onChange: (panel: PanelDraft) => void; t: T;
@@ -186,6 +199,7 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
       onChange={(x) => onChange({ ...panel, axes: { ...panel.axes, x } })} />
     <AxisControls field="yAxis" name={t("Y axis", "Y 轴")} axis={axes?.y} control={panel.axes.y} shared={sharedY} disabled={disabled} t={t}
       onChange={(y) => onChange({ ...panel, axes: { ...panel.axes, y } })} />
+    {legend && <LegendField panel={panel} disabled={disabled} onChange={onChange} t={t} />}
     <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
       <Typography variant="subtitle2">{t("Annotations", "标注")}</Typography>
       <Button size="small" disabled={disabled || panel.notes.length >= 20} aria-haspopup="menu" onClick={(event) => setMenu(event.currentTarget)}
@@ -208,6 +222,8 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
           <IconButton size="small" disabled={disabled} aria-label={t(`Remove ${kinds[note.kind]} ${index + 1}`, `删除${kinds[note.kind]} ${index + 1}`)}
             onClick={() => setNote(index, null)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
         </Stack>
+        {note.kind === "bound_bracket" && note.offset !== undefined && <Button size="small" disabled={disabled}
+          onClick={() => { const automatic = { ...note }; delete automatic.offset; setNote(index, automatic); }}>{t("Automatic height", "自动高度")}</Button>}
         {note.kind === "bound_bracket"
           ? <Button disabled={disabled} data-figure-field={`note:${index}`} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
           : <NoteFields field={`note:${index}`} note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
@@ -297,7 +313,7 @@ function BracketDialog({ projectId, language, ids, note, chartName, t, onSave, o
     <DialogActions><Button onClick={onClose}>{t("Close", "关闭")}</Button>
       <Button disabled={!chosen || error} onClick={() => { if (chosen && analysis) onSave({
         kind: "bound_bracket", chartId: id, method: analysis.method, comparisonMethod: comparisons?.method ?? null,
-        pair: chosen.pair, at: chosen.at, labelStyle: style,
+        pair: chosen.pair, at: chosen.at, labelStyle: style, ...(note?.offset !== undefined && { offset: note.offset }),
       }); }}>{note ? t("Update bracket", "更新括线") : t("Add bracket", "添加括线")}</Button>
     </DialogActions>
   </Dialog>;

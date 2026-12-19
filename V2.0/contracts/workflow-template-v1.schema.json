@@ -129,6 +129,20 @@
           ],
           "title": "Labelstyle",
           "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far above its automatic height the bracket is drawn, as a share of the y axis length; it stays inside the axes. Absent: at the automatic height.",
+          "title": "Offset"
         }
       },
       "required": [

@@ -39,11 +39,18 @@ export const figureBoardSchema = boardHeader.extend({
 export type FigureBoard = z.infer<typeof figureBoardSchema>;
 export type FigureBoardHistory = z.infer<typeof figureBoardHistorySchema>;
 
-/** A part of the drawn figure: `box` is left, top, width and height as shares of the figure. */
+/** A change of place on the figure, right and down, as shares of its width and height. */
+export type Distance = [number, number];
+/**
+ * A part of the drawn figure: `box` is left, top, width and height as shares of the figure, and
+ * `reach` how far it can be moved to the left, right, top and bottom; null for a part that stays.
+ * `index` is a note's place in its panel, or an edge's among those between columns or rows.
+ */
 export const figurePartSchema = z.object({
-  kind: z.enum(["title", "panel", "panelTitle", "panelLabel", "xAxis", "yAxis", "legend", "note"]),
-  panel: z.string().nullable(), note: z.number().int().nullable(),
+  kind: z.enum(["title", "panel", "panelTitle", "panelLabel", "xAxis", "yAxis", "legend", "note", "columnEdge", "rowEdge"]),
+  panel: z.string().nullable(), index: z.number().int().nullable(),
   box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  reach: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
 });
 export type FigurePart = z.infer<typeof figurePartSchema>;
 const drawnFigureSchema = z.object({
@@ -51,9 +58,17 @@ const drawnFigureSchema = z.object({
   width: z.number().positive(), height: z.number().positive(), elements: z.array(figurePartSchema),
 });
 export type DrawnFigure = z.infer<typeof drawnFigureSchema>;
-export const figureDraftSchema = z.discriminatedUnion("superseded", [
-  drawnFigureSchema, z.object({ superseded: z.literal(true), sequence: z.number() }),
+const supersededSchema = z.object({ superseded: z.literal(true), sequence: z.number() });
+export const figureDraftSchema = z.discriminatedUnion("superseded", [drawnFigureSchema, supersededSchema]);
+/** The one field that puts a moved part where it was dropped. */
+const figureChangeSchema = z.union([
+  z.strictObject({ legendAt: z.tuple([z.number(), z.number()]) }),
+  z.strictObject({ annotation: z.looseObject({ kind: z.string() }) }),
+  z.strictObject({ columnRatios: z.array(z.number()) }),
+  z.strictObject({ rowRatios: z.array(z.number()) }),
 ]);
+export type FigureChange = z.infer<typeof figureChangeSchema>;
+export const figureMoveSchema = z.discriminatedUnion("superseded", [drawnFigureSchema.extend({ change: figureChangeSchema }), supersededSchema]);
 
 export const figureInteractionSchema = z.object({
   marks: z.array(z.object({ id: z.string(), panel: z.string(), kind: z.string(), label: z.string(),

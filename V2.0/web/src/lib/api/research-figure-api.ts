@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  figureDraftSchema, figureInteractionSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, figureBoardSpecSchema, type FigureBoardSpec,
+  figureDraftSchema, figureInteractionSchema, figureMoveSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, figureBoardSpecSchema, type Distance, type FigureBoardSpec, type FigurePart,
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
@@ -57,6 +57,13 @@ export const researchFigureApi = {
   draft(id: string, session: string, sequence: number, spec: string, signal?: AbortSignal) {
     return request(`/projects/${encodeURIComponent(id)}/research/figure-drafts?session=${session}&sequence=${sequence}`, figureDraftSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: spec, signal,
+    });
+  },
+  /** Moves a part of the draft `spec` and draws it there. */
+  move(id: string, session: string, sequence: number, spec: string, { kind, panel, index }: FigurePart, by: Distance, signal?: AbortSignal) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-moves?session=${session}&sequence=${sequence}`, figureMoveSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ figure: JSON.parse(spec), kind, panel, index, by }),
     });
   },
   save(id: string, spec: FigureBoardSpec | FigureSpec) {

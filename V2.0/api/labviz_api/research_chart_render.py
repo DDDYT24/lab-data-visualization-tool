@@ -353,12 +353,23 @@ def fit_parameter_table(axis: Any, renderer: Any) -> None:
         text.set_ha("left")
 
 
+def place_legend(ax: Any, at: list[float]) -> None:
+    """Draw the legend where it was put: its top left corner, in fractions of the axes.
+
+    A legend put by hand is out of the layout from the start, so that no panel makes room for it.
+    """
+    legend = ax.get_legend()
+    legend.borderaxespad = 0
+    legend.set_loc("upper left")
+    legend.set_bbox_to_anchor(tuple(at), transform=ax.transAxes)
+
+
 def fit_legend(ax: Any, renderer: Any) -> None:
     """Move the best-positioned legend into its own space when it covers plotted data."""
     from matplotlib.transforms import offset_copy
 
     legend = ax.get_legend()
-    if legend is None:
+    if legend is None or not legend.get_in_layout():
         return
     box = legend.get_window_extent(renderer)
     if not any(
@@ -410,6 +421,7 @@ def redraw_legend(ax: Any, names: list[str], size: float, columns: int) -> Any:
         bbox_to_anchor=(0.5, -0.15),
     )
     legend.set_zorder(old.get_zorder())
+    legend.set_in_layout(old.get_in_layout())
     for text in legend.get_texts():
         prepare_label(text)
     return legend
@@ -420,7 +432,7 @@ def axis_text_bottom(ax: Any, renderer: Any) -> float:
     # Measuring also places the axis title, which follows the tick labels.
     below = ax.xaxis.get_tightbbox(renderer)
     bottom = float(below.y0) if below is not None else float(ax.bbox.y0)
-    if legend := ax.get_legend():
+    if (legend := ax.get_legend()) and legend.get_in_layout():
         box = legend.get_window_extent(renderer)
         if box.y1 < ax.bbox.y0:
             bottom = min(bottom, float(box.y0))
@@ -447,7 +459,7 @@ def drop_legend(ax: Any, renderer: Any) -> bool:
             length = max(4, length - 2)
         rows = ["\n".join(textwrap.wrap(name, length)) for name in names]
         legend = redraw_legend(ax, rows, size, columns)
-    if not legend.get_window_extent(renderer).overlaps(below):
+    if not legend.get_in_layout() or not legend.get_window_extent(renderer).overlaps(below):
         return False
     offset = (below.y0 - ax.bbox.y0) / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
     legend.borderaxespad = 0
@@ -500,7 +512,7 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> 
         table.set_position([slot.x0, floor, slot.width, table_height])
         ax.set_position([slot.x0, slot.y1 - remaining, slot.width, remaining])
     fit_parameter_table(table, renderer)
-    if compact and (legend := ax.get_legend()):
+    if compact and (legend := ax.get_legend()) and legend.get_in_layout():
         box = legend.get_window_extent(renderer)
         reserve = (box.height + renderer.points_to_pixels(6)) / ax.figure.bbox.height
         if remaining > reserve:

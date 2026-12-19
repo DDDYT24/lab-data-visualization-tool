@@ -1,7 +1,7 @@
 "use client";
 
-import { Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { ARRANGEMENTS, layoutCells, PANEL_LABELS, sameLayout, type FigureLayout } from "@/domain/figure-draft";
+import { Button, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { ARRANGEMENTS, evenLayout, layoutCells, PANEL_LABELS, sameLayout, type FigureLayout } from "@/domain/figure-draft";
 
 type T = (en: string, cn: string) => string;
 
@@ -46,5 +46,7 @@ export function FigureArrangementPicker({ count, value, disabled, onChange, t }:
         </ToggleButton>;
       })}
     </ToggleButtonGroup>
+    {(value.columnRatios || value.rowRatios) && <Button size="small" disabled={disabled} sx={{ alignSelf: "flex-start" }}
+      onClick={() => onChange(evenLayout(value))}>{t("Make panels equal in size", "各面板等大")}</Button>}
   </Stack>;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { DrawnFigure } from "@/domain/research-figure-board";
+import type { Distance, DrawnFigure, FigurePart } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 
 /** How long the draft must rest before it is drawn, so typing asks once. */
@@ -30,8 +30,15 @@ export function useDraftRender(projectId: string, spec: string | null) {
     }, REST);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [projectId, session, spec, shown, failed]);
+  /** Draws `from` (the draft shown) with a part moved; null once a newer draft was asked for. */
+  const move = useCallback(async (from: string, part: FigurePart, by: Distance) => {
+    const result = await researchFigureApi.move(projectId, session, ++sequence.current, from, part, by);
+    return result.superseded ? null : result;
+  }, [projectId, session]);
+  /** Shows the image a move answered with, as that of the draft it led to. */
+  const show = useCallback((next: string, drawn: DrawnFigure) => { setImage({ spec: next, drawn }); setFailure(null); }, []);
   const retry = useCallback(() => setFailure(null), []);
   /** Drops the image: the next draft is of another layout. */
   const clear = useCallback(() => { setImage(null); setFailure(null); }, []);
-  return { drawn: image?.drawn ?? null, drawing: spec !== null && !shown && !failed, error: failed ? failure.error : null, retry, clear };
+  return { drawn: image?.drawn ?? null, drawing: spec !== null && !shown && !failed, error: failed ? failure.error : null, move, show, retry, clear };
 }

@@ -82,7 +82,7 @@ def test_a_draft_states_every_element_and_writes_nothing(opened: Any) -> None:
 
     with Image.open(io.BytesIO(base64.b64decode(view["image"]))) as image:
         assert image.size == (view["width"], view["height"]) and image.width == DRAFT_PIXELS
-    found = {(e["kind"], e["panel"], e["note"]): e["box"] for e in view["elements"]}
+    found = {(e["kind"], e["panel"], e["index"]): e["box"] for e in view["elements"]}
     assert len(found) == len(view["elements"])
     assert {("title", None, None), ("panel", "A", None), ("panelTitle", "B", None)} <= set(found)
     assert {("panelLabel", "B", None), ("yAxis", "A", None), ("xAxis", "A", None)} <= set(found)
@@ -139,10 +139,12 @@ def test_the_boxes_of_a_draft_are_those_of_the_saved_figure(
 
     monkeypatch.setattr(Figure, "savefig", capture)
     assert client.post(base + "/figure-boards", json=body).status_code == 200
-    assert [(e["kind"], e["panel"], e["note"]) for e in seen] == [
-        (e["kind"], e["panel"], e["note"]) for e in view["elements"]
+    # The edges between panels are no drawing, only a place to take hold of.
+    parts = [e for e in view["elements"] if not e["kind"].endswith("Edge")]
+    assert [(e["kind"], e["panel"], e["index"]) for e in seen] == [
+        (e["kind"], e["panel"], e["index"]) for e in parts
     ]
-    for mine, theirs in zip(view["elements"], seen, strict=True):
+    for mine, theirs in zip(parts, seen, strict=True):
         # Text is measured in whole pixels, which are larger in the draft.
         assert mine["box"] == pytest.approx(theirs["box"], abs=0.008), mine
 
@@ -316,7 +318,7 @@ def test_legends_and_brackets_are_parts_also_on_a_shared_axis() -> None:
     for source in sources:
         source["ySignature"] = sources[0]["ySignature"]
     _, scene = render_board(sources, spec, draft=True)
-    found = {(e["kind"], e["panel"], e["note"]): e["box"] for e in scene["elements"]}
+    found = {(e["kind"], e["panel"], e["index"]): e["box"] for e in scene["elements"]}
     assert ("legend", "B", None) in found
     left, top, width, height = found["panel", "A", None]
     for note in range(2):

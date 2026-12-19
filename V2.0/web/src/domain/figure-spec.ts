@@ -13,6 +13,8 @@ export type FigureAnnotation =
 export type BoundBracket = {
   kind: "bound_bracket"; chartId: string; method: string; comparisonMethod: string | null;
   pair: [Level, Level]; at: Level; labelStyle: "decimal" | "compact" | "p" | "stars";
+  /** How far above its automatic height it is drawn, as a share of the y axis. */
+  offset?: number;
 };
 export type FigureLayer = {
   kind: "chart" | "line" | "scatter" | "bar" | "histogram" | "box" | "violin" | "strip" | "paired"
@@ -28,6 +30,8 @@ export type FigureLayer = {
 export type FigurePanel = {
   id: string; label: string; title: string; datasetRef: { datasetId: string; versionId: string } | null;
   axes: { x: AxisControl; y: AxisControl }; annotations: FigureAnnotation[]; layers: FigureLayer[];
+  /** The legend's top left corner in shares of the axes, from the left and the bottom; absent: placed automatically. */
+  legendAt?: [number, number];
 };
 /** Every text of the figure; DejaVu Sans is what figures used before there was a choice. */
 export const FIGURE_FONTS = ["DejaVu Sans", "Arial", "Times New Roman"] as const;
@@ -44,7 +48,10 @@ export type FigureSpec = {
     sizePreset: "single_column" | "double_column" | "custom" | "journal_89" | "journal_183"; width: number | null; height: number | null;
     unit: "mm" | "in"; dpi: number; background: string; transparent: boolean; grayscale: boolean;
   };
-  layout: { kind: "grid" | "mosaic"; rows: number; cols: number; mosaic: string[] | null; gutter: number; labelStyle: "upper" | "lower" | "none" | "journal"; labelTitle?: boolean };
+  layout: { kind: "grid" | "mosaic"; rows: number; cols: number; mosaic: string[] | null; gutter: number; labelStyle: "upper" | "lower" | "none" | "journal"; labelTitle?: boolean;
+    /** Sizes of the columns and rows relative to each other; absent: equal. */
+    columnRatios?: number[]; rowRatios?: number[];
+  };
   palette: { categorical: string; sequential: string; diverging: string };
   panels: FigurePanel[];
 };
@@ -56,6 +63,9 @@ export const DEFAULT_CANVAS: Readonly<FigureSpec["canvas"]> = {
 
 export const isJournalPreset = (preset: FigureSpec["canvas"]["sizePreset"]) =>
   preset === "journal_89" || preset === "journal_183";
+
+/** The smallest column or row, as a share of the average one. */
+const SMALLEST_RATIO = 0.2;
 
 const increasing = (values: number[]) => values.every((value, index) => index === 0 || values[index - 1] < value);
 
@@ -69,6 +79,12 @@ function problems(figure: FigureSpec): string[] {
   const sized = canvas.width != null && canvas.height != null;
   if (!isJournalPreset(canvas.sizePreset) && ((canvas.sizePreset === "custom") !== sized || (canvas.width == null) !== (canvas.height == null)))
     found.push("Give width and height for a custom canvas, and only then.");
+  for (const [ratios, count] of [[layout.columnRatios, layout.cols], [layout.rowRatios, layout.rows]] as const) {
+    if (!ratios) continue;
+    if (ratios.length !== count) found.push("Give one ratio for each column or row.");
+    else if (Math.min(...ratios) < SMALLEST_RATIO * ratios.reduce((sum, ratio) => sum + ratio, 0) / count - 1e-9)
+      found.push("A column or row is at least a fifth of the average size.");
+  }
   if (layout.kind === "grid") {
     const cells = layout.rows * layout.cols;
     if (layout.mosaic != null || cells < labels.length || cells >= labels.length + layout.cols)
@@ -107,22 +123,27 @@ const emptyEncoding = (): FigureLayer["encoding"] => ({ x: null, y: null, y2: nu
 const plainStyle = (): FigureLayer["style"] => ({ color: null, colorBy: null, marker: null, size: null, lineStyle: null, width: null, opacity: 1, zIndex: 0 });
 type Loose = Record<string, unknown>;
 
+function bracket({ offset, ...note }: Loose): Loose {
+  return { ...note, comparisonMethod: note.comparisonMethod ?? null, at: note.at ?? null, ...(offset == null ? {} : { offset }) };
+}
+
 // Fills every default the API fills, in the API's key order, so both sides hold the same object.
 export function completeFigure(raw: Loose): FigureSpec {
-  const { labelTitle, ...layout } = (raw.layout ?? {}) as Loose;
+  const { labelTitle, columnRatios, rowRatios, ...layout } = (raw.layout ?? {}) as Loose;
   const panels = (raw.panels as Loose[]).map((panel) => {
     const axes = (panel.axes ?? {}) as Loose;
     return {
       id: panel.id, label: panel.label, title: panel.title ?? "", datasetRef: panel.datasetRef ?? null,
       axes: { x: { ...axis(), ...(axes.x as object) }, y: { ...axis(), ...(axes.y as object) } },
       annotations: ((panel.annotations ?? []) as Loose[]).map((note) => note.kind === "bound_bracket"
-        ? { ...note, comparisonMethod: note.comparisonMethod ?? null, at: note.at ?? null }
+        ? bracket(note)
         : note.kind === "text" ? note : { ...note, label: note.label ?? "" }),
       layers: (panel.layers as Loose[]).map((layer) => ({
         kind: layer.kind, chartId: layer.chartId ?? null, encoding: { ...emptyEncoding(), ...(layer.encoding as object) },
         method: layer.method ? { id: (layer.method as Loose).id, params: (layer.method as Loose).params ?? {}, seed: (layer.method as Loose).seed ?? null } : null,
         style: { ...plainStyle(), ...(layer.style as object) },
       })),
+      ...(panel.legendAt ? { legendAt: panel.legendAt } : {}),
     };
   });
   return {
@@ -132,7 +153,8 @@ export function completeFigure(raw: Loose): FigureSpec {
     provenanceOnFigure: raw.provenanceOnFigure ?? false,
     ...(raw.fitTable && raw.fitTable !== "panel" ? { fitTable: raw.fitTable } : {}),
     canvas: { ...DEFAULT_CANVAS, ...(raw.canvas as object) },
-    layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...layout, ...(labelTitle === false ? { labelTitle } : {}) },
+    layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...layout, ...(labelTitle === false ? { labelTitle } : {}),
+      ...(columnRatios ? { columnRatios } : {}), ...(rowRatios ? { rowRatios } : {}) },
     palette: { categorical: "blue_teal", sequential: "viridis", diverging: "blue_red", ...(raw.palette as object) },
     panels,
   } as FigureSpec;

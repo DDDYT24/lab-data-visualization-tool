@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import type { FigureSpec } from "@/domain/figure-spec";
 import { figureDraftSchema, type FigurePart } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
@@ -15,7 +16,7 @@ import { ResearchFigureWorkspace } from "./research-figure-workspace";
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
 
 const chartId = "a".repeat(32);
-const part = (kind: FigurePart["kind"], panel: string | null = "A", note: number | null = null): FigurePart => ({ kind, panel, note, box: [0.1, 0.1, 0.5, 0.01] });
+const part = (kind: FigurePart["kind"], panel: string | null = "A", index: number | null = null, reach: FigurePart["reach"] = null): FigurePart => ({ kind, panel, index, box: [0.1, 0.1, 0.5, 0.01], reach });
 const parts = [part("title", null), part("panel"), part("panelTitle"), part("panelLabel"), part("xAxis"), part("yAxis"), part("legend"), part("note", "A", 0), part("note", "A", 1)];
 const board = { id: "board", createdAt: "", composed: true, panels: [], artifactState: "ready" as const, spec: {
   schemaVersion: 2, title: "Saved", fontSize: 10, gridVisible: true, axisMode: "independent", pointRendering: "auto", fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
@@ -145,7 +146,7 @@ it.each([
   ["Annotation 1 of panel A", "Text"],
   ["Annotation 2 of panel A", "WT − KO"],
   ["Panel A", "Selected panel A"],
-  ["Legend of panel A", "Selected panel A"],
+  ["Legend of panel A", "Legend position"],
 ])("opens the field that sets: %s", async (name, field) => {
   await act(async () => button("Edit on the figure")!.click());
   await rest();
@@ -159,6 +160,104 @@ it.each([
     expect(label).toBe(field);
   });
   expect(target.getAttribute("aria-pressed")).toBe("true");
+});
+
+const canvasButton = (name: string) => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="figure-canvas"] button')).find((item) => item.getAttribute("aria-label") === name)!;
+/** Where the middle of a part is, in percent of the figure. */
+const place = (target: HTMLElement) => [target.style.left, target.style.top].map((side) => Number(parseFloat(side).toFixed(3)));
+const pointer = (target: HTMLElement, type: string, x: number, y: number) => act(async () => {
+  target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }), { pointerId: 1 }));
+});
+const key = (target: HTMLElement, name: string, shiftKey = false) => act(async () => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
+});
+const reach: FigurePart["reach"] = [-0.1, 0.4, -0.1, 0.5];
+const movableParts = [part("legend", "A", null, reach), part("note", "A", 0, reach), part("title", null), part("columnEdge", null, 0, [-0.2, 0.2, 0, 0])];
+const moves: { part: FigurePart; by: number[]; spec: FigureSpec; done: (value: unknown) => void; fail: (cause: unknown) => void }[] = [];
+/** A drawn figure of 1000 by 500 pixels whose parts can be moved. */
+async function editing() {
+  moves.length = 0;
+  vi.spyOn(researchFigureApi, "move").mockImplementation((_, __, ___, spec, moved, by) => new Promise((done, fail) => {
+    moves.push({ part: moved, by, spec: JSON.parse(spec), done: done as never, fail });
+  }));
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1000, height: 500 } as DOMRect);
+  await act(async () => button("Edit on the figure")!.click());
+  await rest();
+  await act(async () => pending[0]!.done({ ...drawn("AAAA"), elements: movableParts }));
+}
+const answer = (name: string, change: object) => ({ ...drawn(name, 2), elements: movableParts, change });
+
+it("drags a part, draws it where it was dropped, and takes the drop back as one step", async () => {
+  await editing();
+  const legend = canvasButton("Legend of panel A");
+  await pointer(legend, "pointerdown", 100, 100);
+  await pointer(legend, "pointermove", 102, 101);
+  expect(container.querySelector('[data-testid="moved-part"]')).toBeNull();
+  await pointer(legend, "pointermove", 200, 150);
+  expect(place(legend)).toEqual([45, 20.5]);
+  // It stops where the service said it would.
+  await pointer(legend, "pointermove", 900, 1000);
+  expect(place(legend)).toEqual([75, 60.5]);
+  await pointer(legend, "pointermove", 200, 150);
+  await pointer(legend, "pointerup", 200, 150);
+  await act(async () => legend.click());
+  expect(legend.getAttribute("aria-pressed")).toBe("false");
+  expect(moves.map(({ part: { kind, panel }, by }) => [kind, panel, by])).toEqual([["legend", "A", [0.1, 0.1]]]);
+  expect(place(legend)[0]).toBe(45);
+  // Nothing else moves meanwhile.
+  await pointer(canvasButton("Annotation 1 of panel A"), "pointerdown", 0, 0);
+  await pointer(canvasButton("Annotation 1 of panel A"), "pointermove", 50, 50);
+  await pointer(canvasButton("Annotation 1 of panel A"), "pointerup", 50, 50);
+  expect(moves).toHaveLength(1);
+  await act(async () => moves[0]!.done(answer("BBBB", { legendAt: [0.25, 0.75] })));
+  expect([image(), ...place(legend)]).toEqual(["BBBB", 35, 10.5]);
+  // The answer was the image of the new draft, which is not drawn a second time.
+  await rest();
+  expect(pending).toHaveLength(1);
+  await act(async () => button("Undo: legend of panel A")!.click());
+  await rest();
+  expect(pending).toHaveLength(2);
+  expect((pending[1]!.spec as unknown as FigureSpec).panels[0]!.legendAt).toBeUndefined();
+  await act(async () => button("Redo: legend of panel A")!.click());
+  expect(button("Undo: legend of panel A")).toBeDefined();
+});
+
+it("moves a part by the arrow keys as one drop, and gives it back on Escape", async () => {
+  await editing();
+  const note = canvasButton("Annotation 1 of panel A");
+  await act(async () => note.focus());
+  for (let i = 0; i < 3; i++) await key(note, "ArrowRight");
+  await key(note, "ArrowDown", true);
+  expect(moves).toHaveLength(0);
+  await act(async () => { await new Promise((done) => setTimeout(done, 480)); });
+  expect(moves).toHaveLength(1);
+  expect(moves[0]!.by[0]).toBeCloseTo(0.003); expect(moves[0]!.by[1]).toBeCloseTo(0.02);
+  await act(async () => moves[0]!.done(answer("BBBB", { annotation: { kind: "text", x: 1.1, y: 0.9, text: "Here" } })));
+  await key(note, "ArrowLeft");
+  await key(note, "Escape");
+  await act(async () => { await new Promise((done) => setTimeout(done, 480)); });
+  expect(moves).toHaveLength(1);
+  expect(button("Undo: annotation of panel A")).toBeDefined();
+});
+
+it("leaves the figure as it was when a drop is refused, overtaken or goes nowhere", async () => {
+  await editing();
+  const edge = canvasButton("Edge between columns 1 and 2");
+  const drag = async (x: number) => { await pointer(edge, "pointerdown", 0, 0); await pointer(edge, "pointermove", x, 0); await pointer(edge, "pointerup", x, 0); };
+  await drag(50);
+  await act(async () => moves[0]!.fail(new LabVizApiError("This part is no longer on the figure.", 422, "")));
+  expect(container.querySelector('[data-testid="figure-canvas"] [role="alert"]')!.textContent).toContain("This part is no longer on the figure.");
+  expect([image(), place(edge)[0]]).toEqual(["AAAA", 35]);
+  await drag(50);
+  await act(async () => moves[1]!.done({ sequence: 3, superseded: true }));
+  expect([image(), place(edge)[0]]).toEqual(["AAAA", 35]);
+  // Typed while the drop was on its way: the answer belongs to an older draft.
+  await drag(50);
+  await entitle("New");
+  await act(async () => moves[2]!.done(answer("CCCC", { columnRatios: [1.1, 0.9] })));
+  expect(image()).toBe("AAAA");
+  expect(button("Undo: title")).toBeDefined();
+  expect(container.querySelector('[data-testid="figure-canvas"] [role="alert"]')).toBeNull();
 });
 
 it("reads what the service answers, and nothing else", () => {

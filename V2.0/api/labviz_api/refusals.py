@@ -96,6 +96,7 @@ RefusalCode = Literal[
     "figure-panel",
     "figure-panel-limit",
     "figure-panel-unplanned",
+    "figure-part-gone",
     "figure-plan-missing",
     "figure-row",
     "figure-sample-mapping",

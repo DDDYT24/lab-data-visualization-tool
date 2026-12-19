@@ -12,17 +12,17 @@ import { FigureStatus } from "./figure-status";
 import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState, type FigureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
-import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
+import { LegendField, ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 import { ResearchLabelField } from "./research-chart-test";
 import {
-  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, storedDraft, withChart, withCount,
+  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, storedDraft, withChart, withCount, withMove,
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
 import { layerKinds, layers } from "@/domain/capabilities";
 import type { EditLabel } from "@/domain/edit-history";
 import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
-import type { FigureBoard, FigureBoardHistory, FigurePart, FigureSources } from "@/domain/research-figure-board";
+import type { Distance, FigureBoard, FigureBoardHistory, FigurePart, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
@@ -34,9 +34,7 @@ import { useRefusalText } from "./use-refusal-text";
 
 /** The field that sets a part of the figure, by its `data-figure-field`. */
 function fieldOf(part: FigurePart): string {
-  if (part.kind === "panelTitle") return `panelTitle:${part.panel}`;
-  // A legend has no field of its own yet.
-  return part.kind === "legend" ? "panel" : part.kind === "note" ? `note:${part.note}` : part.kind;
+  return part.kind === "panelTitle" ? `panelTitle:${part.panel}` : part.kind === "note" ? `note:${part.index}` : part.kind;
 }
 /** Moves the focus to a field, and says whether it could: one in a drawer or section that opens takes a moment. */
 function focusField(name: string): boolean {
@@ -242,6 +240,20 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     if (part.kind === "panelTitle" || part.kind === "panelLabel") return;
     setInspectorSource("layout"); setInspectorTab("appearance"); setInspectorOpen(!wide);
   }
+  const latest = useRef({ draft, update });
+  useEffect(() => { latest.current = { draft, update }; });
+  /** A dropped part: the service finds the value that puts it there, and answers with the image. */
+  async function movePart(part: FigurePart, by: Distance) {
+    setCanvasOpen(true);
+    const moved = await canvasRender.move(draftSpec!, part, by);
+    // Something else was edited meanwhile, and the drop was taken from an older image.
+    if (!moved || latest.current.draft !== draft) return;
+    const next = withMove(draft, part, moved.change);
+    canvasRender.show(JSON.stringify(specFromDraft(next)), moved);
+    latest.current.update(next);
+  }
+  const hasLegend = (index: number) => !!panels[index]?.legendAt
+    || !!canvasRender.drawn?.elements.some((part) => part.kind === "legend" && part.panel === PANEL_LABELS[index]);
   useEffect(() => {
     if (!wantedField) return;
     let frame = 0, tries = 0;
@@ -329,11 +341,12 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       {inspected?.spec.kind !== "contingency" && <Typography sx={{ overflowWrap: "anywhere" }}>{t("Bound revision", "绑定版本")}: {inspected?.revisionId ?? "—"}</Typography>}<Typography>{t("Changing a binding never modifies the saved source chart.", "调整绑定不会修改已保存的来源图表。")}</Typography></>}
     {inspectorTab === "method" && <><Typography>{t("Chart method", "图表方法")}: {inspected ? names[inspected.spec.kind] : "—"}. {t("Parameters belong to the saved chart. Create a new chart in Analysis to change them.", "参数属于已保存图表，修改方法请在分析任务中生成新图表。")}</Typography>{onSelectAnalysis && <Button onClick={() => { setInspectorOpen(false); onSelectAnalysis(); }}>{t("Open Analysis to create a new version", "前往分析任务生成新版本")}</Button>}</>}
     {inspectorTab === "appearance" && inspected?.legacy && !inspectingPreview
-      && <Typography>{t("Captured panels keep the axes they were captured with.", "捕获的面板保留捕获时的坐标轴。")}</Typography>}
+      && <><Typography>{t("Captured panels keep the axes they were captured with.", "捕获的面板保留捕获时的坐标轴。")}</Typography>
+        {hasLegend(inspectedIndex) && <LegendField panel={panels[inspectedIndex]!} disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />}</>}
     {inspectorTab === "appearance" && !inspected?.legacy && (inspectingPreview || !inspected
       ? <Typography>{t("Palette, font, grid and axis sharing apply to the whole figure. Preview and exports use the saved revision until you save.", "配色、字号、网格与坐标共享作用于整个组合图。保存前，预览及导出仍使用已保存版本。")}</Typography>
       : <ResearchFigurePanelEditor key={`${inspectedIndex}:${inspected.id}`} panel={panels[inspectedIndex]!} label={PANEL_LABELS[inspectedIndex]!}
-        axes={sourceAxes[inspected.id] ?? null} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
+        axes={sourceAxes[inspected.id] ?? null} legend={hasLegend(inspectedIndex)} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
         candidates={catalog.charts.filter((chart) => fitsWith(inspected.id)(chart.id) && !panelLayers(panels[inspectedIndex]!).includes(chart.id)).map((chart) => chart.id)}
         chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}
@@ -421,6 +434,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
       </Stack>
       {showCanvas ? <FigureCanvas drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
+        onMove={draftSpec !== null && !canvasRender.drawing && canvasRender.error === null ? movePart : undefined}
         onRetry={canvasRender.retry} onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
         : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
           onClick={() => setCanvasOpen(true)}>{canvasText("edit")}</Button>}

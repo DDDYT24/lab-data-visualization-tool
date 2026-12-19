@@ -55,7 +55,10 @@
     "xAxis": "面板 {panel} 的 X 轴",
     "yAxis": "面板 {panel} 的 Y 轴",
     "legend": "面板 {panel} 的图例",
-    "note": "面板 {panel} 的标注 {number}"
+    "note": "面板 {panel} 的标注 {number}",
+    "columnEdge": "第 {number} 与第 {next} 列的分界",
+    "rowEdge": "第 {number} 与第 {next} 行的分界",
+    "move": "可拖动，或按方向键移动。"
   },
   "figureAppearance": {
     "canvasPreset": "画布宽度预设",
@@ -890,6 +893,7 @@
     "figure-panel-limit": "一张图最多支持 6 个面板。",
     "figure-panel": "所选面板没有数据系列。",
     "figure-panel-unplanned": "该面板不支持坐标轴设置或标注。",
+    "figure-part-gone": "图中已没有这一部分。",
     "figure-plan-missing": "该面板没有绘图数据。",
     "figure-row": "该数据行不属于已保存的组合图。",
     "figure-sample-mapping": "请选择已有的样本列，并先应用研究版本。",
@@ -1183,6 +1187,8 @@
       "fitTable": "拟合参数表",
       "count": "面板数量",
       "layout": "排列方式",
+      "panelSizes": "面板大小",
+      "legend": "面板 {on} 的图例",
       "kept": "已保存设置",
       "panels": "面板",
       "panelChart": "面板 {on} 的图表",

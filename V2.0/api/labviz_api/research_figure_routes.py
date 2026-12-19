@@ -34,6 +34,7 @@ from .research_figure_board import (
 )
 from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
+from .research_figure_moves import FigureMove
 from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
@@ -198,6 +199,22 @@ def register_figure_routes(
         repository: Any = repository_dep,
     ) -> Response:
         """Draw a figure that is not saved. A newer draft of the same editor ends this one."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        return interaction_response(drafts.render(project_id, session, sequence, body))
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-moves")
+    def move(
+        project_id: str,
+        body: FigureMove,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """Move a part of a draft, and draw it there. Takes its turn among the editor's drafts."""
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         assert drafts is not None
