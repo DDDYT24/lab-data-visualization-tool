@@ -52,11 +52,11 @@ function PositionField({ label, value, onChange, axis, disabled, t }: {
   </TextField>;
 }
 
-function AxisControls({ name, axis, control, shared, disabled, onChange, t }: {
-  name: string; axis: PlanAxis | undefined; control: AxisDraft; shared: boolean; disabled: boolean; onChange: (control: AxisDraft) => void; t: T;
+function AxisControls({ field, name, axis, control, shared, disabled, onChange, t }: {
+  field: string; name: string; axis: PlanAxis | undefined; control: AxisDraft; shared: boolean; disabled: boolean; onChange: (control: AxisDraft) => void; t: T;
 }) {
   if (axis?.scale === "category" || shared) {
-    return <Stack direction="row" spacing={1} sx={{ alignItems: "baseline" }}>
+    return <Stack direction="row" spacing={1} sx={{ alignItems: "baseline" }} data-figure-field={field} tabIndex={-1}>
       <Typography variant="subtitle2">{name}</Typography>
       <Typography variant="body2" color="text.secondary">{shared ? t("Shared across panels", "各面板共享") : t("Categories", "分类")}</Typography>
     </Stack>;
@@ -67,7 +67,7 @@ function AxisControls({ name, axis, control, shared, disabled, onChange, t }: {
     ...control, domain: next[0] === null && next[1] === null ? null : next as [number, number],
   });
   const half = low === null || high === null ? (low === null && high === null ? null : t("Give both limits", "请填写上下限")) : low >= high ? t("Lower limit must be below upper", "下限须小于上限") : null;
-  return <Stack spacing={1}>
+  return <Stack spacing={1} data-figure-field={field}>
     <Typography variant="subtitle2">{name}</Typography>
     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1, "& > :first-of-type": { gridColumn: "1 / -1" } }}>
       <TextField select size="small" label={t(`${name} scale`, `${name}刻度`)} value={control.scale} disabled={disabled}
@@ -86,10 +86,10 @@ function AxisControls({ name, axis, control, shared, disabled, onChange, t }: {
 type ManualNote = Exclude<FigureAnnotation, BoundBracket>;
 const KINDS: ManualNote["kind"][] = ["text", "hline", "vline", "rect", "bracket"];
 
-function NoteFields({ note, axes, disabled, onChange, t }: {
-  note: ManualNote; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
+function NoteFields({ field, note, axes, disabled, onChange, t }: {
+  field: string; note: ManualNote; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
 }) {
-  const label = <ResearchLabelField size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
+  const label = <ResearchLabelField data-figure-field={field} size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
     value={note.kind === "text" ? note.text : note.label} error={note.kind === "text" && !note.text.trim()}
     onChange={(event) => onChange(note.kind === "text" ? { ...note, text: event.target.value } : { ...note, label: event.target.value })} />;
   const pair = (name: string, values: [number, number], axis: PlanAxis | undefined, set: (values: [number, number]) => void) => <>
@@ -182,9 +182,9 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
   });
   return <Stack spacing={2} data-testid="figure-panel-editor">
     <LayerList panel={panel} label={label} candidates={candidates} chartName={chartName} chartTitle={chartTitle} disabled={disabled} onChange={onChange} t={t} />
-    <AxisControls name={t("X axis", "X 轴")} axis={axes?.x} control={panel.axes.x} shared={sharedX} disabled={disabled} t={t}
+    <AxisControls field="xAxis" name={t("X axis", "X 轴")} axis={axes?.x} control={panel.axes.x} shared={sharedX} disabled={disabled} t={t}
       onChange={(x) => onChange({ ...panel, axes: { ...panel.axes, x } })} />
-    <AxisControls name={t("Y axis", "Y 轴")} axis={axes?.y} control={panel.axes.y} shared={sharedY} disabled={disabled} t={t}
+    <AxisControls field="yAxis" name={t("Y axis", "Y 轴")} axis={axes?.y} control={panel.axes.y} shared={sharedY} disabled={disabled} t={t}
       onChange={(y) => onChange({ ...panel, axes: { ...panel.axes, y } })} />
     <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
       <Typography variant="subtitle2">{t("Annotations", "标注")}</Typography>
@@ -209,8 +209,8 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
             onClick={() => setNote(index, null)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
         </Stack>
         {note.kind === "bound_bracket"
-          ? <Button disabled={disabled} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
-          : <NoteFields note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
+          ? <Button disabled={disabled} data-figure-field={`note:${index}`} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
+          : <NoteFields field={`note:${index}`} note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
       </Stack>
     </Paper>)}
     {editing !== null && <BracketDialog projectId={projectId} language={language} ids={panelLayers(panel)}

@@ -115,7 +115,7 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, mu, 
 }
 
 export function ResearchLabelField({ label, ...field }: Pick<TextFieldProps, "size" | "value" | "onChange" | "disabled" | "error"> & {
-  label: string;
+  label: string; "data-figure-field"?: string;
 }) {
   const t = useTranslations("researchLabels");
   return <TextField {...field} label={label} slotProps={{

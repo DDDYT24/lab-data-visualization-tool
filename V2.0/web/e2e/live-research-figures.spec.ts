@@ -435,3 +435,62 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await select("Inspector section", "Appearance");
   await expect(inspector.getByRole("list", { name: "Layers of panel A", exact: true }).getByRole("listitem")).toHaveText([/Points/, /Spread/]);
 });
+
+for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
+  test(`a click on a part of the drawn draft opens its field at ${width}px, ${locale}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const t = (en: string, zh: string) => locale === "zh" ? zh : en;
+    const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
+    const shot = async (step: string) => { if (shots) await page.screenshot({ path: `${shots}/canvas-${width}-${step}.png` }); };
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { select } = await openFigures(page);
+    const board = page.getByTestId("figure-workspace");
+    const canvas = board.getByTestId("figure-canvas");
+    await select("Chart for panel A", /Points/);
+    const image = canvas.getByRole("img");
+    await expect(image).toBeVisible({ timeout: 60_000 });
+    await page.setViewportSize({ width, height: 1000 });
+    if (locale === "zh") {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.getByLabel("Language", { exact: true }).click();
+      await page.getByRole("option", { name: "中文", exact: true }).click();
+      await expect(canvas.getByRole("button", { name: "面板 A", exact: true })).toBeVisible();
+    }
+    const part = (en: string, zh: string) => canvas.getByRole("button", { name: t(en, zh), exact: true });
+    const redrawn = async (act: () => Promise<void>) => {
+      const before = await image.getAttribute("src");
+      await act();
+      await expect(image).not.toHaveAttribute("src", before!, { timeout: 60_000 });
+      await expect(canvas.getByRole("progressbar")).toHaveCount(0);
+    };
+    const title = board.getByRole("textbox", { name: t("Figure title", "组合图标题"), exact: true });
+    await redrawn(() => title.fill("Response"));
+    await shot("drawn");
+    await part("Figure title", "组合图标题").click();
+    await expect(title).toBeFocused();
+    await part("Label of panel A", "面板 A 的标号").click();
+    await expect(board.getByRole("combobox", { name: t("Panel labels", "面板标号"), exact: true })).toBeFocused();
+
+    // On a narrow screen the panel's fields are in a drawer, which closes back to the figure.
+    const back = page.getByRole("button", { name: t("Return to figure", "返回组合图"), exact: true });
+    const close = async () => { if (width === 390) { await back.click(); await expect(back).toHaveCount(0); } };
+    await part("Y axis of panel A", "面板 A 的 Y 轴").click();
+    await expect(page.getByRole("combobox", { name: t("Y axis scale", "Y 轴刻度"), exact: true })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: t("Y axis from", "Y 轴下限"), exact: true })).toBeVisible();
+    await page.waitForTimeout(400);
+    await shot("axis");
+    await page.getByRole("button", { name: t("Add annotation to panel A", "添加标注到面板 A"), exact: true }).click();
+    await redrawn(() => page.getByRole("menuitem", { name: t("Text", "文字"), exact: true }).click());
+    await close();
+    await part("Annotation 1 of panel A", "面板 A 的标注 1").click();
+    const text = page.getByRole("textbox", { name: t("Text", "文字"), exact: true });
+    await expect(text).toBeFocused();
+    await redrawn(() => text.fill("Peak"));
+    await close();
+    await shot("note");
+    await expect(part("Annotation 1 of panel A", "面板 A 的标注 1")).toHaveAttribute("aria-pressed", "true");
+    const accessibility = await new AxeBuilder({ page }).include('[data-testid="figure-workspace"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(accessibility.violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+  });
+}

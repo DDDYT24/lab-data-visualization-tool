@@ -39,6 +39,22 @@ export const figureBoardSchema = boardHeader.extend({
 export type FigureBoard = z.infer<typeof figureBoardSchema>;
 export type FigureBoardHistory = z.infer<typeof figureBoardHistorySchema>;
 
+/** A part of the drawn figure: `box` is left, top, width and height as shares of the figure. */
+export const figurePartSchema = z.object({
+  kind: z.enum(["title", "panel", "panelTitle", "panelLabel", "xAxis", "yAxis", "legend", "note"]),
+  panel: z.string().nullable(), note: z.number().int().nullable(),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+});
+export type FigurePart = z.infer<typeof figurePartSchema>;
+const drawnFigureSchema = z.object({
+  superseded: z.literal(false), sequence: z.number(), image: z.base64(),
+  width: z.number().positive(), height: z.number().positive(), elements: z.array(figurePartSchema),
+});
+export type DrawnFigure = z.infer<typeof drawnFigureSchema>;
+export const figureDraftSchema = z.discriminatedUnion("superseded", [
+  drawnFigureSchema, z.object({ superseded: z.literal(true), sequence: z.number() }),
+]);
+
 export const figureInteractionSchema = z.object({
   marks: z.array(z.object({ id: z.string(), panel: z.string(), kind: z.string(), label: z.string(),
     cx: z.number(), cy: z.number(), inputCount: z.number(), highlighted: z.boolean() })),

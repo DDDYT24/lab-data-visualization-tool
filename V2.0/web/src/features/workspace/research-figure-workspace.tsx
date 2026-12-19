@@ -7,6 +7,7 @@ import {
 } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { FigureArrangementPicker } from "./figure-arrangement-picker";
+import { FigureCanvas } from "./figure-canvas";
 import { FigureStatus } from "./figure-status";
 import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState, type FigureWorkspaceState } from "./figure-workspace-state";
@@ -21,13 +22,28 @@ import { layerKinds, layers } from "@/domain/capabilities";
 import type { EditLabel } from "@/domain/edit-history";
 import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
-import type { FigureBoard, FigureBoardHistory, FigureSources } from "@/domain/research-figure-board";
+import type { FigureBoard, FigureBoardHistory, FigurePart, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
+import { useDraftRender } from "./use-draft-render";
 import { useRefusalText } from "./use-refusal-text";
+
+/** The field that sets a part of the figure, by its `data-figure-field`. */
+function fieldOf(part: FigurePart): string {
+  if (part.kind === "panelTitle") return `panelTitle:${part.panel}`;
+  // A legend has no field of its own yet.
+  return part.kind === "legend" ? "panel" : part.kind === "note" ? `note:${part.note}` : part.kind;
+}
+/** Moves the focus to a field, and says whether it could: one in a drawer or section that opens takes a moment. */
+function focusField(name: string): boolean {
+  const field = document.querySelector<HTMLElement>(`[data-figure-field="${name}"]`);
+  const target = field?.matches("button, [tabindex]") ? field : field?.querySelector<HTMLElement>('[role="combobox"], input, textarea');
+  target?.focus();
+  return !!target && document.activeElement === target;
+}
 
 type FigureState = { draft: FigureDraft; saved: FigureBoard | null };
 type FigureStep = { draft: FigureDraft; opened?: { board: FigureBoard | null } | null };
@@ -37,6 +53,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
 }) {
   const wide = useMediaQuery("(min-width:1400px)");
   const figureText = useTranslations("figureAppearance");
+  const canvasText = useTranslations("figureCanvas");
   const generation = useTranslations("generation");
   const overview = useInterfaceMode().mode === "overview";
   const zh = useLocale().startsWith("zh");
@@ -57,6 +74,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [previewPanel, setPreviewPanel] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [showPanelPreviews, setShowPanelPreviews] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(false);
+  const [selectedPart, setSelectedPart] = useState<FigurePart | null>(null);
+  const [wantedField, setWantedField] = useState<string | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState("data");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -201,6 +222,32 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const hasFit = panels.slice(0, count).flatMap(panelLayers).some((id) => chartOf(id)?.spec.fit);
   const complete = panels.slice(0, count).every((panel) => panel.chartId && panelLayers(panel).every((id) => chartOf(id)));
   const problems = draftProblems(draft);
+  // An unsaved draft is drawn as it is edited; a saved figure, once someone asks to edit on it.
+  const drawable = active && !blocked && (dirty || canvasOpen) && (!overview || editOpen) && complete && !invalidCanvas && !problems.length;
+  const draftSpec = useMemo(() => drawable ? JSON.stringify(specFromDraft(draft)) : null, [drawable, draft]);
+  const canvasRender = useDraftRender(projectId, draftSpec);
+  const showCanvas = (dirty || canvasOpen) && (draftSpec !== null || canvasRender.drawn !== null);
+  function selectPart(part: FigurePart) {
+    // The draft stays drawn where it is being edited, also once it is saved.
+    setCanvasOpen(true); setSelectedPart(part); setWantedField(fieldOf(part));
+    if (part.kind === "panelLabel") setAppearanceOpen(true);
+    const index = part.panel === null ? -1 : PANEL_LABELS.indexOf(part.panel);
+    if (index < 0) return;
+    setSelectedPanel(index);
+    if (part.kind === "panelTitle" || part.kind === "panelLabel") return;
+    setInspectorSource("layout"); setInspectorTab("appearance"); setInspectorOpen(!wide);
+  }
+  useEffect(() => {
+    if (!wantedField) return;
+    let frame = 0, tries = 0;
+    const look = () => {
+      // A captured chart has no fields in the inspector, which then takes the focus itself.
+      if (focusField(wantedField) || (++tries > 60 && (focusField("panel") || tries > 120))) setWantedField(null);
+      else frame = requestAnimationFrame(look);
+    };
+    look();
+    return () => cancelAnimationFrame(frame);
+  }, [wantedField]);
   const problemText: Record<DraftProblem["kind"], string> = {
     "limits-half": t("give both axis limits, or clear both", "请填写两个坐标轴界限，或都清空"),
     "limits-order": t("the lower axis limit must be below the upper", "坐标轴下限须小于上限"),
@@ -251,7 +298,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   useEffect(() => { onStateChange?.(state); }, [onStateChange, state]);
   const previewBoard = overview ? readyPreview : figureFilesReady(saved) ? saved : null;
   const inspectorBody = <Stack spacing={2}>
-    <Typography component="h3" variant="h6">{t("Selected panel", "选中面板")} {PANEL_LABELS[inspectedIndex]}</Typography>
+    <Typography component="h3" variant="h6" data-figure-field="panel" tabIndex={-1}>{t("Selected panel", "选中面板")} {PANEL_LABELS[inspectedIndex]}</Typography>
     {overview ? <Tabs value={inspectorTab} onChange={(_, value: string) => setInspectorTab(value)} variant="fullWidth" aria-label={t("Panel inspector sections", "面板设置分区")}>
       <Tab value="data" aria-label={t("Panel data", "面板数据")} label={t("Data", "数据")} sx={{ minWidth: 0, px: 0.5, fontSize: 12 }} />
       <Tab value="method" aria-label={t("Panel method", "面板方法")} label={t("Method", "方法")} sx={{ minWidth: 0, px: 0.5, fontSize: 12 }} />
@@ -356,6 +403,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <AccordionDetails sx={{ p: overview ? 2 : 0 }} id="figure-draft-controls">
           <Stack spacing={2} sx={{ minWidth: 0 }}>
       <EditHistoryButtons history={edits} disabled={blocked} />
+      {showCanvas ? <FigureCanvas {...canvasRender} selected={selectedPart} onSelect={selectPart}
+        onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
+        : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
+          onClick={() => setCanvasOpen(true)}>{canvasText("edit")}</Button>}
       {!catalog.charts.length && <Typography>{t(
         "Generate a scientific chart in Analysis to start a layout.",
         "先在分析任务中生成并保存科学图表，再选择面板。")}</Typography>}
@@ -384,14 +435,14 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </TextField>
       {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved, { key: "discardDraft" })}>
         {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
-      <ResearchLabelField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
+      <ResearchLabelField data-figure-field="title" label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
         onChange={(e) => update({ ...draft, title: e.target.value })} />
       <TextField select label={t("Panel count", "面板数量")} value={count} disabled={blocked}
         onChange={(e) => update(withCount(draft, Number(e.target.value)))}>
         {Array.from({ length: MAX_PANELS }, (_, i) => i + 1).map((n) => <MenuItem value={n} key={n}>{n}</MenuItem>)}
       </TextField>
       <FigureArrangementPicker count={count} value={draft.layout} disabled={blocked} t={t} onChange={(layout) => update({ ...draft, layout })} />
-      <Accordion>
+      <Accordion expanded={appearanceOpen} onChange={(_, expanded) => setAppearanceOpen(expanded)}>
         <AccordionSummary>{t("Figure appearance and shared axes", "组合图外观与共享坐标")}</AccordionSummary>
         <AccordionDetails><Stack spacing={2}>
       <TextField select label={figureText("canvasPreset")} value={canvas.sizePreset} disabled={blocked}
@@ -419,7 +470,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <MenuItem value="blue_teal">{t("Blue / teal", "蓝／青")}</MenuItem><MenuItem value="grayscale">{t("Grayscale", "灰度")}</MenuItem>
         <MenuItem value="okabe_ito">Okabe–Ito</MenuItem>
       </TextField>
-      <TextField select label={t("Panel labels", "面板标号")} value={labelStyle} disabled={blocked} onChange={(e) => update({ ...draft, labelStyle: e.target.value as FigureDraft["labelStyle"] })}>
+      <TextField select data-figure-field="panelLabel" label={t("Panel labels", "面板标号")} value={labelStyle} disabled={blocked} onChange={(e) => update({ ...draft, labelStyle: e.target.value as FigureDraft["labelStyle"] })}>
         <MenuItem value="upper">A, B, C</MenuItem><MenuItem value="lower">a, b, c</MenuItem><MenuItem value="none">{t("None", "无")}</MenuItem>
         <MenuItem value="journal">{figureText("journalLabels")}</MenuItem>
       </TextField>
@@ -475,7 +526,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                   return <MenuItem key={item.id} value={item.id}>{itemSpec.title || names[itemSpec.kind]} · {item.id.slice(0, 8)}</MenuItem>;
                 })}
               </TextField>
-              <ResearchLabelField label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
+              <ResearchLabelField data-figure-field={`panelTitle:${label}`} label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
                 value={panels[index]!.title} disabled={blocked}
                 onChange={(e) => updatePanel(index, { ...panels[index]!, title: e.target.value })} />
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>

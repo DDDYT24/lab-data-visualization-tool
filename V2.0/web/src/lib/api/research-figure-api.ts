@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  figureInteractionSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, figureBoardSpecSchema, type FigureBoardSpec,
+  figureDraftSchema, figureInteractionSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, figureBoardSpecSchema, type FigureBoardSpec,
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
@@ -52,6 +52,12 @@ export const researchFigureApi = {
   },
   cancel(id: string, boardId: string) {
     return request(`${path(id)}/${encodeURIComponent(boardId)}/cancel`, cancelResponseSchema, { method: "POST" });
+  },
+  /** Draw a figure without saving it; `spec` is its JSON. */
+  draft(id: string, session: string, sequence: number, spec: string, signal?: AbortSignal) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-drafts?session=${session}&sequence=${sequence}`, figureDraftSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: spec, signal,
+    });
   },
   save(id: string, spec: FigureBoardSpec | FigureSpec) {
     if (spec.schemaVersion === 1) figureBoardSpecSchema.parse(spec);

@@ -39,6 +39,23 @@
       "boundsPt": "Bounds (pt)"
     }
   },
+  "figureCanvas": {
+    "edit": "Edit on the figure",
+    "image": "The figure as edited",
+    "parts": "Parts of the figure",
+    "drawing": "Drawing the figure",
+    "undo": "Undo",
+    "failed": "This draft cannot be drawn.",
+    "failedKept": "This draft cannot be drawn; the image is the one before it.",
+    "title": "Figure title",
+    "panel": "Panel {panel}",
+    "panelTitle": "Title of panel {panel}",
+    "panelLabel": "Label of panel {panel}",
+    "xAxis": "X axis of panel {panel}",
+    "yAxis": "Y axis of panel {panel}",
+    "legend": "Legend of panel {panel}",
+    "note": "Annotation {number} of panel {panel}"
+  },
   "figureAppearance": {
     "canvasPreset": "Canvas width preset",
     "journalWidth": "Journal · {width} mm",
