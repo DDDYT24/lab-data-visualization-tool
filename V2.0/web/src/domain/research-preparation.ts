@@ -92,3 +92,8 @@ export const savedTableSchema = z.object({
   }).nullable(),
 });
 export type ResearchTable = z.infer<typeof researchTableSchema>;
+
+/** The curves a fit draws, counted as the API groups them: observations without a group are one more curve. */
+export function fittedGroupCount(observations: readonly { group: string | null; exclusionReason: string | null }[]) {
+  return new Set(observations.filter((row) => row.exclusionReason === null).map((row) => row.group)).size;
+}

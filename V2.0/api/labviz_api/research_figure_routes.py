@@ -328,7 +328,15 @@ def register_figure_routes(
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
             with execution:
-                return {"id": save_source(active, project_id, count_source(body))}
+                frozen = count_source(body)
+                with active.connect() as connection:
+                    same = connection.execute(
+                        "SELECT id FROM research_figure_sources WHERE project_id=? "
+                        "AND json_extract(result_json, '$.resultSha256')=?",
+                        (project_id, frozen["resultSha256"]),
+                    ).fetchone()
+                # The same chart again is the source a figure can already choose.
+                return {"id": same["id"] if same else save_source(active, project_id, frozen)}
         finally:
             slots.release()
 

@@ -27,6 +27,7 @@ from .figure_spec import (
     BoundBracket,
     FigureBoardSpec,
     FigureSpec,
+    chart_ids,
     parse_figure,
     project_board,
     upgrade_board,
@@ -177,6 +178,10 @@ def template_from_board(
         if board is None:
             raise PreparationError("figure-not-found", "Choose a saved figure.")
         stored = parse_figure(board["spec_json"])
+        # Before the grid: no grid makes a figure with counts a template.
+        kept = {key: source(c, project_id, key) for key in dict.fromkeys(chart_ids(stored))}
+        if any("countChart" in panel for panel in kept.values()):
+            raise_count_table()
         brackets = []
         if isinstance(stored, FigureSpec):
             for placed in stored.panels:
@@ -199,9 +204,7 @@ def template_from_board(
                 raise PreparationError(
                     "bracket-chart", "The bracket must reference the panel chart."
                 )
-        panels = [source(c, project_id, key) for key in figure.panel_chart_ids]
-        if any("countChart" in panel for panel in panels):
-            raise_count_table()
+        panels = [kept[key] for key in figure.panel_chart_ids]
         labels = sorted(
             {g["label"] for p in panels if "scientific" in p for g in p["scientific"]["groups"]},
             key=lambda x: (x is not None, x or ""),

@@ -290,11 +290,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
                 else f"。单位为 {chart['unit']}"
             )
     elif "countChart" in chart:
-        totals: dict[str, int] = {}
-        for row in chart["rows"]:
-            cell = row["values"]
-            totals[cell["group"]] = totals.get(cell["group"], 0) + cell["count"]
-        sizes = group_sizes([{"group": name, "n": n} for name, n in totals.items()], locale)
+        sizes = group_sizes(count_sizes(chart), locale)
         order = getattr(COUNTS_ORDER, locale).rstrip(".。")
         description += f". {sizes}. {order}" if locale == "en" else f"。{sizes}。{order}"
     else:
@@ -323,9 +319,37 @@ def count_method(analysis: dict[str, Any], locale: str) -> str:
     result = f"p = {p}"
     if statistic := analysis["statistic"]:
         result = f"{statistic['name']}({analysis['df']}) = {statistic['value']:.4g}, {result}"
+    # The screen gives the same warning beside the chart.
+    low = analysis.get("lowExpectedCounts")
     if locale == "zh":
-        return f"对计数采用{name}，{result}。"
-    return f"We compared the counts using {name}: {result}."
+        space = " " if name[0].isascii() else ""
+        warning = "期望计数偏小，p 值可能不可靠。" if low else ""
+        return f"对计数采用{space}{name}，{result.replace(', p', '，p')}。{warning}"
+    warning = " Small expected counts can make the p-value unreliable." if low else ""
+    return f"We compared the counts using {name}: {result}.{warning}"
+
+
+def count_annotation(panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
+    """The test of a count chart as `statistical_annotation` gives those of research charts."""
+    analysis, groups = panel["countChart"]["analysis"], count_sizes(panel)
+    annotation = {
+        "generated": True,
+        "chartId": chart_id,
+        "method": analysis["method"],
+        "groups": groups,
+        "effects": [],
+    }
+    for locale, key in (("en", "textEn"), ("zh", "textZh")):
+        annotation[key] = f"{count_method(analysis, locale)}\n{group_sizes(groups, locale)}"
+    return annotation
+
+
+def count_sizes(panel: dict[str, Any]) -> list[dict[str, Any]]:
+    totals: dict[str, int] = {}
+    for row in panel["rows"]:
+        cell = row["values"]
+        totals[cell["group"]] = totals.get(cell["group"], 0) + cell["count"]
+    return [{"group": name, "n": n} for name, n in totals.items()]
 
 
 SOURCE_WORKBOOK = "Source Data.xlsx"
@@ -604,6 +628,24 @@ def materialize(
                 test_methods_en.append(count_method(counts["analysis"], "en"))
                 test_methods_zh.append(count_method(counts["analysis"], "zh"))
             tab_name = sheet_name(label, used_sheet_names)
+            if counts:
+                filename = f"panels/{label}-analysis.json"
+                annotations.append(
+                    count_annotation(panel, chart_id)
+                    | {"source": filename, "resultSha256": panel["resultSha256"]}
+                )
+                analysis_rows.append(
+                    [
+                        label,
+                        tab_name,
+                        chart_id,
+                        panel["revisionId"],
+                        panel["resultSha256"],
+                        counts["analysis"]["method"],
+                        counts["analysis"]["methodVersion"],
+                        filename,
+                    ]
+                )
             for index, (identifier, layer) in enumerate(layers):
                 if not (layer_science := layer.get("scientific")):
                     continue

@@ -14,6 +14,7 @@ from itertools import combinations
 from typing import Any, Literal, cast
 
 from .plan_axes import mark_values
+from .research_chart_render import COUNT_LABEL
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -392,6 +393,11 @@ def text_overlap(
                     kind = "provenance"
                     if not rows or not (rows[0].text or "").startswith("Input rows="):
                         continue
+                elif identifier.startswith(COUNT_LABEL):
+                    rows = [
+                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                    ]
+                    kind = "count"
                 elif identifier.startswith("xtick_") and panel in categories:
                     rows = [
                         node for node in group.iter(SVG + "text") if node.text and node.text.strip()

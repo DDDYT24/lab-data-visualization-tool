@@ -9,7 +9,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PASTED_TABLE, type PreparationPlan, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { fittedGroupCount, PASTED_TABLE, type PreparationPlan, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
@@ -281,7 +281,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     .sort((a, b) => a.localeCompare(b)), [view]);
   const applied = view?.data;
   const fitGroupCount = applied && !applied.previewSampled
-    ? new Set(applied.observations.filter((row) => row.exclusionReason === null).map((row) => row.group)).size
+    ? fittedGroupCount(applied.observations)
     : undefined;
   const pageKey = preview?.token ?? view?.revisionId ?? "";
   const observationPage = pages.observations?.key === pageKey ? pages.observations : null;

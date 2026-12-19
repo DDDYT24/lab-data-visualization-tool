@@ -394,9 +394,21 @@ function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame:
   }
 }
 
+/** The counts over a bar, on further lines where its group is narrower than they are, as exports draw them. */
+function countItem(text: string, group: number, top: number, api: RenderApi, frame: Frame, look: NoteStyle) {
+  const at = api.coord([group, top]);
+  // These rise above the plot, so the series is not clipped; zooming still hides what is out of view.
+  const visible = at[0]! >= frame.x && at[0]! <= frame.x + frame.width && at[1]! >= frame.y && at[1]! <= frame.y + frame.height;
+  const width = Math.abs(api.coord([group + 1, top])[0]! - at[0]!) * 0.88;
+  return { type: "group", children: visible ? noteLabel(text, at, 0, -NOTE_GAP, "center", "bottom", look, width) : [] };
+}
+
 /** A panel's annotations: shaded ranges under the marks, everything else over them. */
-function noteSeries(panel: RenderPlanPanel, look: NoteStyle) {
+function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean) {
   const notes = panel.notes ?? [];
+  // A count chart's own notes come first, one for each group.
+  const counts = countChart ? panel.axes.x.ticks.length : 0;
+  const tops = panel.marks.at(-1);
   const rects = notes.filter((note): note is Extract<RenderPlanNote, { kind: "rect" }> => note.kind === "rect");
   const base = { type: "custom", coordinateSystem: "cartesian2d", clip: true, silent: true, tooltip: { show: false } };
   return [
@@ -408,9 +420,12 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle) {
       },
     }] : []),
     ...(notes.length ? [{
-      ...base, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
+      ...base, clip: !counts, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
       renderItem: (params: { dataIndex: number; coordSys: Frame }, api: RenderApi) => {
         const note = notes[params.dataIndex]!;
+        if (params.dataIndex < counts && note.kind === "text" && tops && "y1" in tops) {
+          return countItem(note.text, note.x, (tops.y1 as number[])[params.dataIndex]!, api, params.coordSys, look);
+        }
         return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look);
       },
     }] : []),
@@ -592,7 +607,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       }),
       // After every mark, so a mark's series index is still its place in the plan.
       ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
-      ...panels.flatMap((item, index) => noteSeries(item, { color: colors.text, fontFamily }).map((series) => ({
+      ...panels.flatMap((item, index) => noteSeries(item, { color: colors.text, fontFamily }, countChart).map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),
       {

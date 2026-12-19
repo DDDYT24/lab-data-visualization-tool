@@ -26,7 +26,7 @@ export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
   const [style, setStyle] = useState<CountChartStyle>("stacked");
   const [useFisher, setUseFisher] = useState(false);
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
-  const [captured, setCaptured] = useState<CountChartInput>();
+  const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
   const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
   // Like the API's count grid, ignore spare rows and columns after the last populated cell.
@@ -54,12 +54,12 @@ export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
     }
   }
 
-  async function capture(input: CountChartInput) {
+  async function capture(input: CountChartInput, planHash: string) {
     setPending("capture");
     setProblem(undefined);
     try {
       await researchFigureApi.captureCounts(projectId, input);
-      setCaptured(input);
+      setCaptured(planHash);
       onCaptured?.();
     } catch (error) {
       setProblem({ input, error });
@@ -115,8 +115,9 @@ export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
       <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
         load={(signal) => researchApi.tableChartPreflight(projectId, shown.input, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Button variant="outlined" disabled={locked || captured === shown.input} onClick={() => void capture(shown.input)}>
-          {t(captured === shown.input ? "countInFigures" : "countUseInFigure")}</Button>
+        <Button variant="outlined" disabled={locked || captured === shown.chart.plan.planHash}
+          onClick={() => void capture(shown.input, shown.chart.plan.planHash)}>
+          {t(captured === shown.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
         <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}

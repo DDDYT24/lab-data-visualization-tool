@@ -63,6 +63,7 @@ from .research_chart_render import (
     drop_footer,
     drop_legend,
     embed_cached_svg_font,
+    fit_counts,
     fit_legend,
     fit_parameter_table,
     fit_text_margins,
@@ -862,6 +863,8 @@ def render_board(
                     wrap_categories(ax, renderer)
                     for text in ax.get_xticklabels():
                         prepare_label(text)
+                if plan["source"]["kind"] == "contingency":
+                    fit_counts(ax, panel, renderer)
                 clear_bracket_title(ax, panel.get("notes", []), renderer)
                 if plan["source"]["kind"] == "contingency":
                     drop_legend(ax, renderer)
@@ -875,6 +878,12 @@ def render_board(
             fit_text_margins(figure, axes)
             for ax, plan in zip(axes, plans, strict=True):
                 if plan is not None:
+                    if plan["source"]["kind"] == "contingency":
+                        # The plot may be shorter by now, which lifts the counts towards the title.
+                        fit_counts(ax, plan["panels"][0], renderer)
+                        clear_bracket_title(ax, plan["panels"][0]["notes"], renderer)
+                        drop_legend(ax, renderer)
+                        fit_text_margins(figure, axes)
                     wrap_results(ax, plan["panels"][0].get("notes", []), renderer)
             for ax in without_table:
                 fit_legend(ax, renderer)

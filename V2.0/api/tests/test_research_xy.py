@@ -229,3 +229,13 @@ def test_xy_template_round_trip_recomputes_overlay_on_remapped_data(tmp_path: Pa
         assert new_plan["panels"][0]["axes"]["x"]["title"] == "dose"
         assert new_plan["panels"][0]["notes"] != saved_plan["panels"][0]["notes"]
         assert new_plan["source"]["resultSha256"] != saved_plan["source"]["resultSha256"]
+
+
+def test_observations_without_a_group_are_one_more_curve() -> None:
+    """The browser counts groups the same way before it offers the comparison of two curves."""
+    rows = [f"{x},{v},{g}" for g in ("A", "") for x, v in ((1, 9), (2, 8), (4, 5), (8, 2), (16, 1))]
+    result = compute_chart(
+        prepared_csv("x,v,g\n" + "\n".join(rows) + "\n", x="x", group="g"),
+        ScientificChartSpec(kind="xy"),
+    )
+    assert sorted(str(group["label"]) for group in result["groups"]) == ["A", "None"]

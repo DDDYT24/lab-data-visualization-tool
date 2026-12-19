@@ -77,6 +77,31 @@ it("keeps count stacks intact and leaves their server-supplied labels as the val
   expect(built.legend).toMatchObject({ bottom: 6, selectedMode: false });
   expect(built.tooltip).toMatchObject({ show: false });
 });
+
+it("draws the counts of a stack above its bar, within the width of its group", () => {
+  const panel = plan.panels[0]!;
+  const axis = { ...panel.axes.x, scale: "category" as const, ticks: [{ value: 0, label: "A" }, { value: 1, label: "B" }] };
+  const countChart: RenderPlan = { ...plan, source: { ...plan.source, kind: "contingency" }, panels: [{
+    ...panel, axes: { ...panel.axes, x: axis },
+    marks: [{ kind: "bars", id: "c", group: "g", color: "#000000", x0: [-0.4, 0.6], x1: [0.4, 1.4], y0: [0, 0], y1: [10, 20] } as unknown as RenderPlanMark],
+    notes: [{ kind: "text", x: 0, y: 11, text: "4 / 6" }, { kind: "text", x: 1, y: 21, text: "9 / 11" }],
+  }] };
+  const counts = (option({ plan: countChart }).series as Series[]).find((item) => item.id === `notes-${panel.id}`)!;
+  expect(counts.clip).toBe(false);
+  const frame = { x: 0, y: 0, width: 200, height: 300 };
+  const api = { coord: ([x, y]: number[]) => [50 + x! * 100, 300 - y! * 10] };
+  const label = counts.renderItem({ dataIndex: 1, coordSys: frame }, api).children[0].style;
+  expect(label).toMatchObject({ text: "9 / 11", x: 150, align: "center", verticalAlign: "bottom", overflow: "break", width: 88 });
+  expect(label.y).toBeLessThan(100);
+  // A group scrolled out of view by zooming keeps no label beside the plot.
+  expect(counts.renderItem({ dataIndex: 1, coordSys: { ...frame, width: 120 } }, api).children).toEqual([]);
+});
+
+it("gives a long legend one line below the title instead of a block over the plot", () => {
+  const built = option();
+  expect(built.legend).toMatchObject({ type: "scroll", top: 38 });
+  expect(built.grid[0]).toMatchObject({ top: 74 });
+});
 const series = (index: number) => option().series[index] as Series;
 
 const classicMarks: RenderPlanMark[] = [
