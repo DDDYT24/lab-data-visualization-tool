@@ -355,11 +355,11 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
 
 type NoteStyle = { color: string; fontFamily?: string };
 
-function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle) {
+function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle, width?: number) {
   const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT, fontFamily);
   return text ? [{
     type: "text",
-    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign },
+    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: NOTE.fontSize * PIXELS_PER_POINT * 1.3 } : {}) },
   }] : [];
 }
 
@@ -370,7 +370,7 @@ function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame:
   const at = api.coord(anchor);
   switch (note.kind) {
     case "text":
-      return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", look) };
+      return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };
     case "hline":
       return { type: "group", children: [
         { type: "line", shape: { x1: frame.x, y1: at[1], x2: frame.x + frame.width, y2: at[1] }, style: rule },
@@ -450,7 +450,7 @@ function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
   const widest = Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length));
   const left = widest * LABEL_PIXELS + 36;
   // Room for the colour scale beside a heatmap.
-  if (count === 1) return { left, right: cellMesh(panel) ? 96 : 24, top: 64, bottom: 72 };
+  if (count === 1) return { left, right: cellMesh(panel) ? 96 : 24, top: 74, bottom: 72 };
   const rows = Math.ceil(count / 2);
   return {
     left: `${5 + (index % 2) * 49}%`, top: `${16 + Math.floor(index / 2) * (76 / rows)}%`,
@@ -548,8 +548,8 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     title: { text: title.format(panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
     legend: {
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
-      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
-      ...(survivalChart ? { type: "scroll", top: 34, left: 12, right: 12, selectedMode: false as const } : {}),
+      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38, right: 16 }),
+      ...(survivalChart ? { type: "scroll", top: 38, left: 12, right: 12, selectedMode: false as const } : {}),
       formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],

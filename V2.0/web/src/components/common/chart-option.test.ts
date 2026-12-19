@@ -49,6 +49,14 @@ describe("classic chart option", () => {
     expect(option.title.text).toBe(defaultChartSpec.title);
   });
 
+  it("draws the title, subtitle and legend in a colour that is read on the dark canvas", () => {
+    const planned = plan("line", [panel([line], { legend: [{ label: "A", color: "#1768ac", symbol: "line" }] })]);
+    const option = buildChartOption({ analysis: analysisOf(planned), colorMode: "dark", spec: spec("line") }) as Option;
+    expect(option.title.textStyle.color).toBe("#ECECEC");
+    expect(option.title.subtextStyle.color).toBe("#B4B4B4");
+    expect(option.legend.textStyle).toEqual({ color: "#ECECEC" });
+  });
+
   it("hides the legend a box plan does not have", () => {
     const box: RenderPlanMark = { kind: "box", id: "box:0", group: "A", color: "#000000", medianColor: "#ff7f0e", width: 1, position: 1, halfWidth: 0.25, low: 1, q1: 2, median: 3, q3: 4, high: 5, outliers: [] };
     const option = buildChartOption({ analysis: analysisOf(plan("box", [panel([box])])), spec: spec("box") }) as Option;

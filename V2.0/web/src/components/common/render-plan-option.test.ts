@@ -425,6 +425,9 @@ describe("annotations", () => {
     const layer = (styled.series as Series[]).find((series) => series.id === "notes-A")!;
     const label = layer.renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
     expect(label.style).toMatchObject({ text: "peak", fontFamily: "Arial, sans-serif" });
+    // A result longer than a phone's plot wraps inside it.
+    expect(label.style).toMatchObject({ overflow: "break" });
+    expect(label.style.width).toBeLessThan(frame.width);
     const squared: RenderPlan = { ...plan, panels: [{ ...plan.panels[0]!, notes: [{ kind: "text", x: 1, y: 2, text: "R^{2}" }] }] };
     const raised = (buildPlanOption({ plan: squared, text, fontFamily: "Arial, sans-serif" }).series as Series[]).find((series) => series.id === "notes-A")!
       .renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];

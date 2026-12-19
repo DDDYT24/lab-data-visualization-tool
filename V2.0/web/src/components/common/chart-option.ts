@@ -9,15 +9,17 @@ import { buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planText, typ
 // The preview draws the API's RenderPlan and nothing else: no statistic, bin or axis is computed
 // here (see no-statistics.test.ts). The page adds only its own title, legend place and theme.
 
-function legendOption(position: ChartSpec["export"]["legendPosition"]) {
+function legendOption(position: ChartSpec["export"]["legendPosition"], color: string) {
   if (position === "none") return { show: false };
+  const textStyle = { color };
   if (position === "left" || position === "right") {
-    return { orient: "vertical" as const, [position]: 8, top: "middle" };
+    return { orient: "vertical" as const, [position]: 8, top: "middle", textStyle };
   }
   return {
     left: "center",
     top: position === "bottom" ? undefined : 42,
     bottom: position === "bottom" ? 8 : undefined,
+    textStyle,
   };
 }
 
@@ -63,6 +65,7 @@ export function buildChartOption({
   if (!plan) return null;
   const text = colorMode === "dark" ? "#ECECEC" : "#172033";
   const colors = { grid: colorMode === "dark" ? "#424242" : gridColor, text };
+  const subtitle = colorMode === "dark" ? "#B4B4B4" : "#475467";
   const common = {
     animation: false,
     backgroundColor: spec.export.transparentBackground
@@ -70,13 +73,14 @@ export function buildChartOption({
       : colorMode === "dark"
         ? "#2F2F2F"
         : spec.export.backgroundColor,
-    legend: showLegend ? legendOption(spec.export.legendPosition) : { show: false },
+    legend: showLegend ? legendOption(spec.export.legendPosition, text) : { show: false },
     textStyle: { color: text, fontFamily: spec.export.fontFamily, fontSize: spec.export.fontSize },
     title: {
       left: "center",
       subtext: spec.subtitle || undefined,
+      subtextStyle: { color: subtitle },
       text: spec.title,
-      textStyle: { fontSize: Math.max(16, spec.export.fontSize + 6), fontWeight: 600 },
+      textStyle: { color: text, fontSize: Math.max(16, spec.export.fontSize + 6), fontWeight: 600 },
     },
   };
 
@@ -85,7 +89,7 @@ export function buildChartOption({
       ...common,
       tooltip: {},
       ...buildSurfacePlanOption({
-        colors: { ...colors, axis: colorMode === "dark" ? "#B4B4B4" : "#475467" },
+        colors: { ...colors, axis: subtitle },
         plan,
         pointLimit: surfacePointLimit,
         showAxes,
