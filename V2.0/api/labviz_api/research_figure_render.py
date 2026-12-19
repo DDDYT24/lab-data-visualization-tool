@@ -54,11 +54,13 @@ from .render_plan import build_research_plan, merge_axis, merge_layers, plan_byt
 from .render_plan_draw import draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
+    FOOTER_PAD_POINTS,
     VECTOR_TEXT,
     cached_pdf_fonts,
     clear_bracket_title,
     draw_parameter_tables,
     draw_plan,
+    drop_footer,
     embed_cached_svg_font,
     fit_legend,
     fit_parameter_table,
@@ -126,10 +128,20 @@ MILLIMETRES_PER_INCH = 25.4
 TEXT_PAD_POINTS = 8.0
 # A footer moved below wrapped category names.
 SMALLEST_FOOTER_POINTS = 6.0
-FOOTER_PAD_POINTS = 4.0
 # A fit table drawn below its panel: each row (8 pt text and its rule) and the gap above it.
 ROW_POINTS = 10.0
 TABLE_PAD_POINTS = 8.0
+
+
+def holds_table(ax: Any) -> bool:
+    """Whether a fit table shares the panel's slot, which `layout_fit_panel` divides."""
+    slot = ax.get_subplotspec().get_topmost_subplotspec()
+    return any(
+        (other.get_gid() or "").startswith("fit-parameter-table-")
+        and other.get_subplotspec() is not None
+        and other.get_subplotspec().get_topmost_subplotspec() == slot
+        for other in ax.figure.axes
+    )
 
 
 def fit_footer_space(figure: Any, axes: list[Any], rows: int, *, footer: bool) -> None:
@@ -137,12 +149,16 @@ def fit_footer_space(figure: Any, axes: list[Any], rows: int, *, footer: bool) -
 
     Runs after a layout-only draw, so tick labels and titles have their final extents. Without
     the footer it only shrinks: where the text already needs more than the footer's room, that
-    room stays. With the footer it only grows.
+    room stays. With the footer it only grows, except under a panel that keeps its footer and fit
+    table inside its own slot.
     """
     choose = max if footer else min
     renderer = figure.canvas.get_renderer()
     boxes = [(ax.bbox, ax.get_tightbbox(renderer)) for ax in axes]
-    below = max(frame.y0 - tight.y0 for frame, tight in boxes)
+    below = max(
+        0 if footer and holds_table(ax) else frame.y0 - tight.y0
+        for ax, (frame, tight) in zip(axes, boxes, strict=True)
+    )
     above = max(tight.y1 - frame.y1 for frame, tight in boxes)
     pad = TEXT_PAD_POINTS * figure.dpi / 72
     height = figure.bbox.height
@@ -162,24 +178,26 @@ def fit_footer_space(figure: Any, axes: list[Any], rows: int, *, footer: bool) -
 
 
 def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) -> bool:
-    """Move footers that would cover category names or a neighbour below the names, wrapped.
+    """Move footers that would cover axis text, a neighbour or a fit table below the axis text.
 
     Returns whether any moved; where the default place is clear, the layout stays as it was.
     """
-    from matplotlib.transforms import offset_copy
-
     points = renderer.points_to_pixels(1)
     moved = False
     for ax, footer in footers:
         starts = [other.bbox.x0 for other, _ in footers if other.bbox.x0 > ax.bbox.x1]
         room = min([*starts, figure.bbox.x1]) - ax.bbox.x0 - FOOTER_PAD_POINTS * points
+        # Places the axis title, which follows the tick labels only when it is laid out.
+        ax.xaxis.get_tightbbox(renderer)
         names = [
             text.get_window_extent(renderer)
             for text in (*ax.get_xticklabels(), ax.xaxis.label)
             if text.get_text()
         ]
         box = footer.get_window_extent(renderer)
-        if box.width <= room and not any(box.overlaps(name) for name in names):
+        clear = box.width <= room and not any(box.overlaps(name) for name in names)
+        # A plot that makes room for its table shrinks, and takes a footer in axes units with it.
+        if clear and not holds_table(ax):
             continue
         moved = True
         footer.set_fontsize(SMALLEST_FOOTER_POINTS)
@@ -196,11 +214,7 @@ def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) ->
                 row = longer
             lines.append(row)
         footer.set_text("\n".join(lines))
-        drop = ax.bbox.y0 - min(name.y0 for name in names) if names else 0
-        footer.set_y(0)
-        footer.set_transform(
-            offset_copy(ax.transAxes, figure, y=-drop / points - FOOTER_PAD_POINTS, units="points")
-        )
+        drop_footer(ax, footer, renderer)
     return moved
 
 
@@ -837,7 +851,7 @@ def render_board(
                         if (grid_cell := ax.get_subplotspec()) is not None
                         and grid_cell.get_topmost_subplotspec() == slot
                     )
-                    layout_fit_panel(parent, extra, renderer)
+                    layout_fit_panel(parent, extra, renderer, dict(footers).get(parent))
         if tables:
             extend_for_tables(figure, spec, axes, plans, tables, agg)
             width, taller = figure.get_size_inches()

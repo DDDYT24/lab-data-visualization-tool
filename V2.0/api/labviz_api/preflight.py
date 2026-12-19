@@ -455,6 +455,7 @@ def text_geometry(
     outside: dict[str | None, list[str]] = defaultdict(list)
     missing: dict[str | None, set[str]] = defaultdict(set)
     table_overlaps = []
+    earlier: list[Any] = []
     with RENDER_LOCK:
         metrics = TextToPath()
         fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
@@ -491,8 +492,12 @@ def text_geometry(
                 for char in text.text:
                     if not char.isspace() and ord(char) not in coverage[families]:
                         missing[panel].add(f"U+{ord(char):04X}")
-            if any(first.overlaps(second) for first, second in combinations(boxes, 2)):
+            # A table wider than its panel runs into the next panel's table.
+            if any(first.overlaps(second) for first, second in combinations(boxes, 2)) or any(
+                box.overlaps(other) for box in boxes for other in earlier
+            ):
                 table_overlaps.append(finding("fit-table-overlap", panel, textCount=len(boxes)))
+            earlier.extend(boxes)
     outside_findings = [
         finding("text-outside-page", panel, text=labels[:10], count=len(labels))
         for panel, labels in outside.items()

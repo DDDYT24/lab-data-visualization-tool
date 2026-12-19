@@ -384,3 +384,57 @@ def test_y_axis_takes_the_column_name_when_no_unit_was_given() -> None:
     # A result stored before the field existed still draws as it did.
     del plain["valueField"]
     assert build_research_plan(plain)["panels"][0]["axes"]["y"]["title"] == "unspecified"
+
+
+@pytest.mark.parametrize("case", ["R13", "R14"])
+@pytest.mark.parametrize("place", ["panel", "below", "none"])
+def test_a_footer_covers_neither_the_axis_title_nor_the_fit_table(
+    monkeypatch: pytest.MonkeyPatch, case: str, place: str
+) -> None:
+    original = Figure.savefig
+    checked: list[Any] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not checked:
+            self.draw_without_rendering()
+            renderer = self.canvas.get_renderer()
+            ax, *tables = self.axes
+            (footer,) = [t for t in ax.texts if t.get_text().startswith("Input rows=")]
+            box = footer.get_window_extent(renderer)
+            axis = [ax.xaxis.label, *ax.get_xticklabels()]
+            cells = [text for table in tables for text in table.texts]
+            others = [text.get_window_extent(renderer) for text in (*axis, *cells)]
+            checked.append((box, others, ax.bbox.height / self.dpi))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    canvas = {"sizePreset": "journal_89", "dpi": 100}
+    spec = board(canvas=canvas, fitTable=place, provenanceOnFigure=True)
+    render([source(reference(case))], spec)
+    box, others, height = checked[0]
+    assert not any(box.overlaps(other) for other in others)
+    # The footer's room is not reserved twice. Eight rows in the panel leave little in any case.
+    assert height > (0.15 if (case, place) == ("R13", "panel") else 0.8)
+
+
+def test_preflight_reports_fit_tables_that_run_into_each_other() -> None:
+    layout, canvas = {"cols": 2}, {"sizePreset": "journal_89"}
+    sources = [source(reference("R13")), source(reference("R14"))]
+    spec = FigureSpec.model_validate(
+        figure(["c"], "AB", layout=layout, canvas=canvas, fitTable="below")
+    )
+    artifacts = render(sources, spec)
+    plans = {label: planned(artifacts, label) for label in "AB"}
+    report = inspect_figure(
+        native=drawn_inches(spec, list(plans.values())),
+        labels=["A", "B"],
+        plans=plans,
+        sources={},
+        provenance=False,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    assert "fit-table-overlap" in {item.code for item in report.findings}

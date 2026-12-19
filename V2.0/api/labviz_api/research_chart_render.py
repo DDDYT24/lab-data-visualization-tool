@@ -33,6 +33,8 @@ VECTOR_TEXT: dict[RcKeyType, Any] = {"pdf.fonttype": 42, "svg.fonttype": "none"}
 TABLE_ROW_INCHES = 0.19
 TABLE_GAP_INCHES = 0.28
 SMALLEST_CATEGORY_POINTS = 6.0
+# Between the axis text and a footer moved below it.
+FOOTER_PAD_POINTS = 4.0
 
 _svg_fonts: OrderedDict[tuple[str, str, int, frozenset[str]], bytes] = OrderedDict()
 
@@ -283,17 +285,27 @@ def fit_legend(ax: Any, renderer: Any) -> None:
     ax.set_title(ax.get_title(), pad=box.height / renderer.points_to_pixels(1) + 8)
 
 
-def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
+def drop_footer(ax: Any, footer: Any, renderer: Any) -> None:
+    """Put a footer just below the axis text, at a distance the plot's height does not change."""
+    from matplotlib.transforms import offset_copy
+
+    # Measuring also places the axis title, which follows the tick labels.
+    below = ax.xaxis.get_tightbbox(renderer)
+    drop = ax.bbox.y0 - below.y0 if below is not None else 0
+    offset = -drop / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
+    footer.set_y(0)
+    footer.set_transform(offset_copy(ax.transAxes, ax.figure, y=offset, units="points"))
+
+
+def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> None:
     """Divide a panel's existing slot using physical row heights and measured axis labels."""
     slot = ax.get_subplotspec().get_topmost_subplotspec().get_position(ax.figure)
     height = ax.figure.get_figheight() * 72
     compact = slot.height * height < 240
-    # The bottom row can use the area originally reserved for the provenance footer.
-    floor = slot.y0
-    if ax.get_subplotspec().get_topmost_subplotspec().is_last_row() and not any(
-        text.get_text().startswith("Input rows=") for text in ax.texts
-    ):
-        floor = 8 / height
+    # The bottom row can use the area reserved for the provenance footer: the footer, when there
+    # is one, sits between the plot and the table.
+    last = ax.get_subplotspec().get_topmost_subplotspec().is_last_row()
+    floor = 8 / height if last else slot.y0
     if compact:
         ax.tick_params(labelsize=6, pad=1)
         ax.xaxis.label.set_fontsize(7)
@@ -303,6 +315,8 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
         if legend := ax.get_legend():
             for text in legend.get_texts():
                 text.set_fontsize(6)
+    if footer is not None:
+        drop_footer(ax, footer, renderer)
     bottom = ax.get_tightbbox(renderer).y0
     gap = (ax.bbox.y0 - bottom + renderer.points_to_pixels(5)) / ax.figure.bbox.height
     table_height = table.get_ylim()[1] * (7 if compact else 12) / height
