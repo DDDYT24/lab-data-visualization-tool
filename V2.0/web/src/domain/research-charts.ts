@@ -18,6 +18,8 @@ export type ScientificChartSpec = {
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
   fit?: { model: FitModel; confidence?: number; compareEc50?: boolean } | null;
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
+  /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
+  levelOrder?: "natural" | string[];
 };
 
 // The paged chart response omits these fields. Read them from the frozen JSON

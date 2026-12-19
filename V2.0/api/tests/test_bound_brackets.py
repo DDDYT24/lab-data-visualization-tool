@@ -115,7 +115,12 @@ def test_stack_above_data_and_interval(scale: Literal["linear", "log10", "symlog
 
 
 @pytest.mark.parametrize(
-    ("method", "follow"), [("two_way_anova", "within_group"), ("repeated_anova", "per_time")]
+    ("method", "follow"),
+    [
+        ("two_way_anova", "within_group"),
+        ("repeated_anova", "per_time"),
+        ("repeated_anova", "levels_first"),
+    ],
 )
 def test_factor_positions_and_adjusted_p(method: str, follow: str) -> None:
     data = (
@@ -133,7 +138,7 @@ def test_factor_positions_and_adjusted_p(method: str, follow: str) -> None:
     note = bracket(method=method, comparisonMethod=follow, pair=row["groups"], at=row["at"])
     xs, p = comparison(note, {"chart": result})
     cells = {(g["label"], c["label"]): c["position"] for g in result["groups"] for c in g["cells"]}
-    keys = [(row["at"], v) if follow == "within_group" else (v, row["at"]) for v in row["groups"]]
+    keys = [(v, row["at"]) if follow == "per_time" else (row["at"], v) for v in row["groups"]]
     assert xs == sorted(cells[key] for key in keys)
     assert p == row["p"]
     plain = chart(data, test={"method": method, "comparisons": follow})

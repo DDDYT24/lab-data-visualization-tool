@@ -23,6 +23,7 @@ from pydantic import Field, model_validator
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS
+from .engine.stats.methods.base import WITHIN_GROUPS
 from .figure_spec import (
     BoundBracket,
     FigureBoardSpec,
@@ -472,7 +473,7 @@ def preview_template(
                     test["groups"] = [renamed(group) for group in test["groups"]]
                     test["control"] = renamed(test["control"])
                 for note in recipe.bound_brackets:
-                    if note.comparison_method == "within_group" or (
+                    if note.comparison_method in WITHIN_GROUPS or (
                         note.method in METHODS and METHODS[note.method].family == "paired_readings"
                     ):
                         note.at = renamed(note.at)

@@ -24,7 +24,15 @@ from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
-from .research_tests import TestSpec, _ordered, _pairs, analysis_inputs, check_kind, run_test
+from .research_tests import (
+    LevelOrder,
+    TestSpec,
+    _ordered,
+    _pairs,
+    analysis_inputs,
+    check_kind,
+    run_test,
+)
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -81,11 +89,17 @@ class ScientificChartSpec(ResearchModel):
     normalise: Normalisation | None = None
     fit: NonlinearFitSpec | None = None
     auc: AucSpec | None = None
+    #: The order of factor B's text levels; charts without it keep V2.5's, as text.
+    level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
         if len({item.group for item in self.category_styles}) != len(self.category_styles):
             raise ValueError("Category style keys must be unique.")
+        if isinstance(self.level_order, list) and len(set(self.level_order)) != len(
+            self.level_order
+        ):
+            raise ValueError("Level order names each level once.")
         layer = LAYERS[self.kind]
         layer.check(self)
         if self.test is not None:
@@ -165,7 +179,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 f"Filter to at most {MAX_GROUPS} factor B levels.",
                 limit=MAX_GROUPS,
             )
-        result["factorLevels"] = _ordered(levels)
+        result["factorLevels"] = _ordered(levels, spec.level_order)
     if layer.x_axis == "numeric":
         result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
     for group in result["groups"]:

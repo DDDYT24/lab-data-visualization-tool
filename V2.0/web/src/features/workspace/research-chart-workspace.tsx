@@ -60,8 +60,8 @@ function ChartPreview({ alt, chart, onSelect, projectId, selected, spec, showFit
 
 type Normalise = { control: string; scale: "fold" | "percent" };
 
-export function ResearchChartWorkspace({ projectId, revisionId, active = true, pending, onSaved, refreshKey = 0, mapping, groups = [], fitGroupCount }: {
-  mapping?: Record<string, string | null>; groups?: string[]; fitGroupCount?: number;
+export function ResearchChartWorkspace({ projectId, revisionId, active = true, pending, onSaved, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: {
+  mapping?: Record<string, string | null>; groups?: string[]; levels?: string[]; fitGroupCount?: number;
   active?: boolean; projectId: string; revisionId: string | null; pending: boolean; onSaved?: () => void; refreshKey?: number;
 }) {
   const zh = useLocale().startsWith("zh");
@@ -86,6 +86,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const [showFitParameters, setShowFitParameters] = useState<boolean | null>(null);
   const [aucEnabled, setAucEnabled] = useState(false);
   const [normalise, setNormalise] = useState<Normalise | null>(null);
+  const [levelOrder, setLevelOrder] = useState<string[]>([]);
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [chart, setChart] = useState<ScientificChart | null>(null);
   const [selection, setSelection] = useState<{ chartId: string; ids: string[] } | null>(null);
@@ -99,7 +100,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const initialSelection = useRef(recoveredSelection);
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
     pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, normalise,
-    fitModel, compareEc50, showFitParameters, aucEnabled,
+    fitModel, compareEc50, showFitParameters, aucEnabled, levelOrder,
     selectedChartId: chart?.id ?? recoveredSelection ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
   }, draft => {
     setPointRendering(draft.pointRendering); setKind(layers[draft.kind as string] ? draft.kind : layerKinds[0]); setTitle(draft.title); setSeed(draft.seed);
@@ -109,6 +110,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
     setTest(draft.test && methods[draft.test.method] ? draft.test : null); setNormalise(draft.normalise ?? null);
     setFitModel(draft.fitModel && fitModels.includes(draft.fitModel) ? draft.fitModel : null); setCompareEc50(draft.compareEc50 ?? false);
     setShowFitParameters(draft.showFitParameters ?? null); setAucEnabled(draft.aucEnabled ?? false);
+    setLevelOrder(draft.levelOrder ?? []);
   }, !active || !busy, active && busy);
   useEffect(() => {
     if (!active) return;
@@ -237,6 +239,11 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {numericX && <FormControlLabel
             control={<Checkbox checked={points} onChange={(e) => setPoints(e.target.checked)} />}
             label={t("Show observed points", "显示原始观测点")} />}
+          {mapping?.factorB && <Autocomplete multiple filterSelectedOptions options={levels} value={levelOrder}
+            getOptionLabel={(level) => level} onChange={(_, next) => setLevelOrder(next)}
+            renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping.factorB}`, `${mapping.factorB} 的顺序`)}
+              placeholder={levelOrder.length ? undefined : t("Natural", "自然顺序")}
+              slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
           {takes("bandwidth") && <>
             <TextField label={t("Bandwidth (blank = Scott)", "带宽（留空使用 Scott）")} type="number" value={bandwidth} error={badBandwidth}
               helperText={badBandwidth ? t("Greater than zero", "必须大于零") : undefined}
@@ -295,6 +302,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 densityScale: scale, pointRendering,
                 test: muCleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
                 ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
+                ...(mapping?.factorB && { levelOrder: levelOrder.length ? levelOrder : "natural" as const }),
               });
               initialSelection.current = created.id; setChart(created); onSaved?.(); setHistory(await researchChartApi.list(projectId));
             })}>{busy ? t("Working…", "处理中…") : t("Generate and save chart", "生成并保存图表")}</Button>

@@ -150,9 +150,11 @@ ASSOCIATION = (
         reference='cor.test(x, y, method = "spearman")',
         note=Text(
             "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's "
-            "default series can report p = 0, so LabViz does not follow it.",
+            "default series can report p = 0, so LabViz does not follow it. Prism 11 is exact up "
+            "to 17 pairs, ties included, so its p differs for 10 to 17 pairs or with ties.",
             "不超过 9 对且无结时用精确分布，否则用 t 近似："
-            "10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。",
+            "10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。"
+            "Prism 11 在 17 对以内（含有结时）都用精确分布，因此 10 至 17 对或有结时 p 值会不同。",
         ),
     ),
 )

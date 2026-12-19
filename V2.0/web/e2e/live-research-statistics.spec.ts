@@ -114,3 +114,44 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await expect(results.getByTestId("methods-sentence")).toContainText("with 6 of 144 readings missing; the groups were compared at each level on the fitted model");
   if (shots) await results.screenshot({ path: `${shots}/mixed-model.png` });
 });
+
+test("levels are compared in natural or chosen order and bound to a figure's axis", async ({ page }) => {
+  const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
+  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
+  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
+  expect((await unlocked).ok()).toBeTruthy();
+  const days = ["Day 0", "Day 7", "Day 14"];
+  const rows = [1, 2, 3, 4, 5].flatMap((mouse) => days.map((day, k) => `M${mouse},M${mouse} ${day},Drug,${day},${10 * k + mouse + (mouse * k) % 3}`));
+  const file = { name: "days.csv", mimeType: "text/csv", buffer: Buffer.from(["mouse,reading,group,day,size", ...rows].join("\n")) };
+  const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
+  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
+  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
+  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const mapping = { value: "size", group: "group", sample: "reading", experimentalUnit: "mouse", factorB: "day" };
+  const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
+  await json(await page.request.post(`${base}/apply`, { data: { token } }));
+
+  await page.goto(`/workspace/${upload.projectId}`);
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  const charts = page.getByTestId("research-charts");
+  const generate = charts.getByRole("button", { name: "Generate and save chart" });
+  await expect(generate).toBeEnabled();
+  const choose = async (label: string, option: string) => {
+    await charts.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  await choose("Chart family", "Grouped strip");
+  await choose("Statistical test", "Repeated-measures ANOVA");
+  await choose("Comparisons", "Each level with the first");
+  await generate.click();
+  const results = charts.getByTestId("chart-test-results");
+  const compared = results.getByRole("grid").or(results.getByRole("table", { name: "Comparisons", exact: true }));
+  await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 7\) − \(Day 0\)/, /Drug: \(Day 14\) − \(Day 0\)/]);
+  await expect(results.getByTestId("methods-sentence")).toContainText("each level was compared with the first on each unit's own change");
+  if (shots) await charts.screenshot({ path: `${shots}/levels-natural.png` });
+
+  await choose("Order of day", "Day 7");
+  await generate.click();
+  await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 0\) − \(Day 7\)/, /Drug: \(Day 14\) − \(Day 7\)/]);
+});

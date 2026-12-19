@@ -277,9 +277,11 @@ GROUPS = (
         reference="kruskal.test; FSA::dunnTest",
         note=Text(
             "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's "
-            "dunnTest leaves that step out and can report smaller values.",
+            "dunnTest leaves that step out and can report smaller values. Prism multiplies by the "
+            "number of comparisons: choose Bonferroni for its values.",
             "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；"
-            "FSA 的 dunnTest 省略这一步，可能给出更小的值。",
+            "FSA 的 dunnTest 省略这一步，可能给出更小的值。"
+            "Prism 是乘以比较次数：要得到与它相同的值，请选 Bonferroni。",
         ),
     ),
 )

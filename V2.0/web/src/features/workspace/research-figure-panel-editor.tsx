@@ -244,13 +244,14 @@ function BracketDialog({ projectId, language, ids, note, chartName, t, onSave, o
   const analysis = chart?.analysis;
   const spec = chart?.spec as ScientificChartSpec | undefined;
   const comparisons = analysis?.result.comparisons;
+  const withinGroups = ["within_group", "levels_first", "levels_all"].includes(comparisons?.method ?? "");
   const family = analysis && methods[analysis.method]?.family;
   const layout = spec && layers[spec.kind].xAxis;
   const canSelect = (c: Comparison) => {
     const cell = (group: Comparison["at"], level: Comparison["at"]) =>
       chart?.groups.find((g) => g.label === group)?.cells?.some((item) => item.label === level);
-    if (comparisons?.method === "within_group") return c.pair.every((level) => cell(c.at, level));
     if (comparisons?.method === "per_time") return c.pair.every((group) => cell(group, c.at));
+    if (withinGroups) return c.pair.every((level) => cell(c.at, level));
     return family === "paired_readings" ? layout === "pairTimes" : layout === "group";
   };
   const available = analysis && spec ? comparisons?.rows.map((r) => ({ pair: r.groups, at: r.at ?? null }))
@@ -263,7 +264,7 @@ function BracketDialog({ projectId, language, ids, note, chartName, t, onSave, o
   const rows = !chart || !chosen ? [] : chart.rows.filter((r) => {
     if (r.exclusionReason || r.state !== "observed") return false;
     if (family === "paired_readings") return r.group === chosen.at && chosen.pair.includes(r.time);
-    if (comparisons?.method === "within_group") return r.group === chosen.at && chosen.pair.includes(r.factorB ?? null);
+    if (withinGroups) return r.group === chosen.at && chosen.pair.includes(r.factorB ?? null);
     if (comparisons?.method === "per_time") return r.factorB === chosen.at && chosen.pair.includes(r.group);
     return chosen.pair.includes(r.group);
   });

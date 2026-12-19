@@ -924,6 +924,7 @@
     "stats-choose-groups": "请选择此检验要比较的组。",
     "stats-empty-cell": "{group} 在 {level} 没有数值；每个组合都需要数值。",
     "stats-follow-up": "这些比较不能接在此检验之后，请另选。",
+    "stats-many-comparisons": "这会产生 {n} 个比较，最多 {limit} 个。请改为与第一个水平比较，或筛选水平。",
     "stats-method-kind": "配对检验需要配对图，组间检验需要分组图。",
     "stats-mixed-fit": "混合模型对这些读数没有收敛。",
     "stats-mixed-readings": "在多个水平有读数的单位太少，无法区分单位之间与单位内部的变异。",

@@ -308,6 +308,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const chartGroups = useMemo(() => [...new Set([...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
     .map((item) => item.group).filter((group): group is string => group !== null))]
     .sort((a, b) => a.localeCompare(b)), [view]);
+  const chartLevels = useMemo(() => [...new Set((view?.data?.observations ?? [])
+    .map((item) => item.factorB).filter((level): level is string => !!level))]
+    .sort(new Intl.Collator(undefined, { numeric: true }).compare), [view]);
   const applied = view?.data;
   const fitGroupCount = applied && !applied.previewSampled
     ? fittedGroupCount(applied.observations)
@@ -715,7 +718,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box role="tabpanel" id="research-region-analysis" aria-labelledby="research-tab-analysis" hidden={task !== "analysis"}>
       {openedTasks.has("analysis") && view?.supported && <ResearchChartWorkspace active={active && task === "analysis"} refreshKey={reuseGeneration} projectId={projectId}
         revisionId={appliedChartTable ? null : view.revisionId}
-        mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} fitGroupCount={fitGroupCount}
+        mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
         pending={busy || (dirty && !chartTableEntry) || preview !== null} onSaved={() => setChartGeneration((value) => value + 1)} />}
       </Box>
       <Box role="tabpanel" id="research-region-figures" aria-labelledby="research-tab-figures" hidden={task !== "figures"}>

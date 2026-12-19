@@ -21,7 +21,7 @@ const familyNames: Record<MethodFamily, Record<Language, string>> = {
   contingency: { en: "Contingency", zh: "列联检验" },
   survival: { en: "Survival", zh: "生存分析" },
 };
-const adjusted: Comparisons[] = ["dunn", "within_group", "per_time"];
+const adjusted: Comparisons[] = ["dunn", "within_group", "per_time", "levels_first", "levels_all"];
 const sided: MethodFamily[] = ["one_sample", "two_groups", "paired_readings", "association"];
 
 function GroupField({ label, groups, value, onChange }: {

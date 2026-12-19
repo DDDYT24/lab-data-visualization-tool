@@ -113,6 +113,8 @@ FOLLOW_UPS = {
     "dunn": Text("Dunn", "Dunn"),
     "within_group": Text("comparisons within each group", "各组内比较"),
     "per_time": Text("comparisons at each time", "各时间点比较"),
+    "levels_first": Text("each level with the first", "各水平与第一个水平比较"),
+    "levels_all": Text("every pair of levels", "各水平两两比较"),
 }
 ADJUSTMENTS = {"holm": "Holm", "sidak": "Šidák", "bh": "Benjamini–Hochberg", "none": None}
 

@@ -13,6 +13,7 @@ from typing import Any
 
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS
+from .engine.stats.methods.base import WITHIN_GROUPS
 from .figure_spec import BoundBracket, FigurePanel
 from .plan_axes import axis_position, axis_value, controlled_axis, mark_values
 from .refusals import PreparationError
@@ -65,7 +66,7 @@ def comparison(note: BoundBracket, charts: dict[str, Any]) -> tuple[list[float],
             if same_pair and row.get("at") == note.at:
                 p = row["p"]
                 break
-        if comparisons["method"] == "within_group":
+        if comparisons["method"] in WITHIN_GROUPS:
             xs = [cell.get((note.at, level)) for level in note.pair]
         elif comparisons["method"] == "per_time":
             xs = [cell.get((group, note.at)) for group in note.pair]

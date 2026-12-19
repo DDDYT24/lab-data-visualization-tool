@@ -19,6 +19,7 @@ from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_tests import _ordered
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
@@ -411,6 +412,71 @@ def test_a_missing_reading_gets_the_mixed_model_and_the_result_names_it() -> Non
     # Complete readings keep the analysis they had, unless the mixed model is asked for.
     assert chart(data, test={"method": "repeated_anova"})["analysis"]["method"] == "repeated_anova"
     assert chart(data, test={"method": "mixed_model"})["analysis"]["method"] == "mixed_model"
+
+
+def days(labels: tuple[str, ...], units: int = 3) -> dict[str, Any]:
+    rows = [
+        f"{g},{g}{u},{g}{u} {day},{day},{10 * k + u + (u * k) % 3 + (g == 'B')}"
+        for g in "AB"
+        for u in range(1, units + 1)
+        for k, day in enumerate(labels)
+    ]
+    raw = parse_sources("tests", [("days.csv", "\n".join(["g,u,reading,day,v", *rows]).encode())])
+    mapping = {
+        "value": "v",
+        "group": "g",
+        "sample": "reading",
+        "experimentalUnit": "u",
+        "factorB": "day",
+    }
+    return prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+
+
+def test_text_levels_are_ordered_as_the_chart_says_and_as_text_without_an_order() -> None:
+    prepared = days(("Day 14", "Day 7", "Day -3"))
+    test = {"method": "repeated_anova", "comparisons": "levels_first"}
+
+    def drawn(**spec: Any) -> tuple[list[str], list[list[str]]]:
+        result = chart(prepared, kind="factor_strip", test=test, **spec)
+        assert result["factorLevels"] == result["analysis"]["result"]["levels"]
+        rows = result["analysis"]["result"]["comparisons"]["rows"]
+        assert [row["at"] for row in rows] == ["A", "A", "B", "B"]
+        return result["factorLevels"], [row["groups"] for row in rows[:2]]
+
+    assert drawn() == (["Day -3", "Day 14", "Day 7"], [["Day 14", "Day -3"], ["Day 7", "Day -3"]])
+    assert drawn(level_order="natural")[0] == ["Day -3", "Day 7", "Day 14"]
+    # The levels named come first, the others after them in natural order.
+    assert drawn(level_order=["Day 14", "Gone"])[0] == ["Day 14", "Day -3", "Day 7"]
+    # A chart without an order holds no field for it, so its hash is V2.5's.
+    assert "levelOrder" not in chart(prepared, kind="factor_strip")["spec"]
+    with pytest.raises(ValidationError):
+        ScientificChartSpec.model_validate({"level_order": ["a", "a"]})
+
+
+@pytest.mark.parametrize(
+    ("labels", "ordered"),
+    [
+        (("10 µM", "2.5 µM", "Vehicle"), ["2.5 µM", "10 µM", "Vehicle"]),
+        (("Day-14", "Day-7"), ["Day-7", "Day-14"]),  # a hyphen, not a sign
+        (("8-24 h", "0-8 h"), ["0-8 h", "8-24 h"]),
+        (("a10b2", "a10b10", "a9"), ["a9", "a10b2", "a10b10"]),
+        (("10", "9", "x"), ["9", "10", "x"]),
+    ],
+)
+def test_natural_order_reads_the_numbers_in_a_label(
+    labels: tuple[str, ...], ordered: list[str]
+) -> None:
+    assert _ordered(set(labels), "natural") == ordered
+
+
+def test_too_many_level_comparisons_are_refused_before_they_are_computed() -> None:
+    prepared = days(tuple(f"Day {k}" for k in range(40)))
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova", "comparisons": "levels_all"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-many-comparisons",
+        {"n": 1560, "limit": 1000},
+    )
 
 
 def test_repeated_measures_refuse_an_empty_cell_and_observations_as_n() -> None:

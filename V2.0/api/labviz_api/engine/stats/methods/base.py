@@ -15,10 +15,21 @@ Alternative = Literal["two-sided", "less", "greater"]
 
 
 #: `within_group`: two factors, the factor-B levels compared within each group; `per_time`:
-#: repeated measures, the groups compared at each level of the repeated factor.
+#: repeated measures, the groups compared at each level of the repeated factor; `levels_first` and
+#: `levels_all`: repeated measures, each level against the first, or every pair, within each group.
 Comparisons = Literal[
-    "none", "tukey", "dunnett", "games_howell", "dunn", "within_group", "per_time"
+    "none",
+    "tukey",
+    "dunnett",
+    "games_howell",
+    "dunn",
+    "within_group",
+    "per_time",
+    "levels_first",
+    "levels_all",
 ]
+#: These compare levels inside one group, which a row names in `at`.
+WITHIN_GROUPS = frozenset({"within_group", "levels_first", "levels_all"})
 Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
 #: A level of factor B (text) or of a numeric x.
 Level = str | float | None

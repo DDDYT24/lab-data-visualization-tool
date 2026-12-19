@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +111,31 @@ def test_repeated_measures_and_their_comparisons_match_r(
         assert result["comparisons"] is None
     else:
         check_rows(result["comparisons"], case["comparisons"][adjustment], adjustment)
+
+
+@pytest.mark.parametrize("adjustment", ADJUSTMENTS)
+@pytest.mark.parametrize("which", ["levels_all", "levels_first"])
+@pytest.mark.parametrize("case", REPEATED, ids=lambda case: case["case"])
+def test_levels_compared_within_each_group_match_r(
+    case: dict[str, Any], which: str, adjustment: str
+) -> None:
+    inputs = replace(repeated(case, adjustment), comparisons=which)  # type: ignore[arg-type]
+    result = METHODS["repeated_anova"].compute(inputs)
+    assert result["comparisons"]["method"] == which
+    key = case["levelsAll" if which == "levels_all" else "levelsFirst"]
+    check_rows(result["comparisons"], key[adjustment], adjustment)
+
+
+def test_levels_of_one_group_are_paired_t_tests() -> None:
+    (case,) = [case for case in REPEATED if len(case["groups"]) == 1]
+    inputs = replace(repeated(case, "bonferroni"), comparisons="levels_first")
+    for k, row in enumerate(METHODS["repeated_anova"].compute(inputs)["comparisons"]["rows"], 1):
+        paired = stats.ttest_rel(
+            [unit[k] for unit in inputs.samples], [u[0] for u in inputs.samples]
+        )
+        assert close(row["statistic"], paired.statistic) and close(
+            row["pUnadjusted"], paired.pvalue
+        )
 
 
 def test_unequal_cells_make_type_ii_and_iii_differ() -> None:

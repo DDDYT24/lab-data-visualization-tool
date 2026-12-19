@@ -67,6 +67,8 @@ const comparisonNames: Record<string, Record<Language, string>> = {
   dunn: { en: "Dunn", zh: "Dunn" },
   within_group: { en: "Within each group", zh: "组内比较" },
   per_time: { en: "At each level", zh: "按水平比较" },
+  levels_first: { en: "Each level with the first", zh: "各水平与第一个水平比较" },
+  levels_all: { en: "Every pair of levels", zh: "各水平两两比较" },
 };
 
 export function comparisonName(key: string, language: Language) {
@@ -136,6 +138,14 @@ function followUp(analysis: Analysis, names: FactorNames, language: Language) {
         : `; the groups were compared at each level on the fitted model, with one error for all levels and ${adjustment} adjustment`;
       return zh ? `；在每个水平用该水平自身的误差比较各组，作 ${adjustment} 校正`
       : `; the groups were compared at each level on that level's own error, with ${adjustment} adjustment`;
+    case "levels_first":
+    case "levels_all": {
+      const fitted = analysis.method === "mixed_model";
+      const several = analysis.groups.length > 1;
+      const adjusted = zh ? `，作 ${adjustment} 校正` : `, with ${adjustment} adjustment`;
+      if (zh) return `；${several ? `在每个${group}水平内` : ""}${fitted ? "基于拟合的模型" : "用每个单位自身的变化量"}${chosen === "levels_first" ? "将各水平与第一个水平比较" : "两两比较各水平"}${adjusted}`;
+      return `; ${chosen === "levels_first" ? "each level was compared with the first" : "every pair of levels was compared"}${several ? ` within each ${group}` : ""} on ${fitted ? "the fitted model" : "each unit's own change"}${adjusted}`;
+    }
     default: return "";
   }
 }

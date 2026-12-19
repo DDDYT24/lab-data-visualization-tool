@@ -25,8 +25,8 @@ from scipy import linalg, optimize, stats
 
 from ....refusals import PreparationError
 from ...text import Text
-from .adjust import t_comparisons
-from .base import Inputs, Method, Outcome, require_residual_variance
+from .adjust import level_pairs, t_comparisons
+from .base import Inputs, Level, Method, Outcome, require_residual_variance
 from .factorial import designed
 
 Array = NDArray[Any]
@@ -230,6 +230,21 @@ def wald(model: Fit, contrasts: Array) -> tuple[float, int, float]:
     return float(factor * statistic), q, float(df)
 
 
+def differences(model: Fit, first: Any, second: Any) -> tuple[Array, Array]:
+    """The standard errors and Kenward-Roger df of differences between two cells' means.
+
+    `wald` for one degree of freedom, where its formulas reduce to df = 2 / a1.
+    """
+    along = model.plain[first] - model.plain[second]
+    rows = np.arange(len(first))
+    variance = along[rows, first] - along[rows, second]
+    parts = [((along @ s) * along).sum(axis=1) / variance for s in model.slopes]
+    share = sum(model.spread[i, j] * parts[i] * parts[j] for i in range(2) for j in range(2))
+    adjusted = model.adjusted
+    squares = adjusted[first, first] + adjusted[second, second] - 2 * adjusted[first, second]
+    return np.sqrt(squares), np.asarray(2 / share)
+
+
 def missing_readings(readings: Array) -> dict[str, object]:
     """How many readings are missing, and whether units mostly leave before the last level."""
     missing = np.isnan(readings)
@@ -277,18 +292,32 @@ def mixed_model(inputs: Inputs) -> Outcome:
     outcome["units"] = readings.shape[0]
     outcome["variances"] = {"unit": model.unit_variance, "residual": model.residual_variance}
     outcome["missing"] = missing_readings(readings)
-    if inputs.comparisons == "per_time":
-        pairs, degrees = [], []
-        for k, time in enumerate(inputs.times):
-            for i, j in combinations(range(len(groups)), 2):
-                contrast = np.zeros((1, model.means.size))
-                contrast[0, i * levels + k], contrast[0, j * levels + k] = 1, -1
-                error = float(np.sqrt((contrast @ model.adjusted @ contrast.T)[0, 0]))
-                pairs.append(
-                    (time, groups[i], groups[j], float((contrast @ model.means)[0]), error)
-                )
-                degrees.append(wald(model, contrast)[2])
-        outcome["comparisons"] = t_comparisons(pairs, degrees, inputs)
+    if inputs.comparisons != "none":
+        # Each comparison: where it is made, its two sides, and the cells they are.
+        compared: list[tuple[Level, Level, Level, int, int]] = []
+        if inputs.comparisons == "per_time":
+            for k, time in enumerate(inputs.times):
+                for i, j in combinations(range(len(groups)), 2):
+                    compared.append((time, groups[i], groups[j], i * levels + k, j * levels + k))
+        else:
+            for j, group in enumerate(groups):
+                for k, other in level_pairs(levels, inputs.comparisons):
+                    compared.append(
+                        (
+                            group,
+                            inputs.times[k],
+                            inputs.times[other],
+                            j * levels + k,
+                            j * levels + other,
+                        )
+                    )
+        first, second = np.array([row[3:] for row in compared]).T
+        errors, degrees = differences(model, first, second)
+        pairs = [
+            (at, a, b, float(model.means[i] - model.means[j]), float(error))
+            for (at, a, b, i, j), error in zip(compared, errors, strict=True)
+        ]
+        outcome["comparisons"] = t_comparisons(pairs, degrees.tolist(), inputs)
     return outcome
 
 
@@ -300,7 +329,7 @@ MIXED = (
         "1",
         mixed_model,
         2,
-        ("none", "per_time"),
+        ("none", "per_time", "levels_first", "levels_all"),
         assumes=Text(
             "Missing readings are missing at random. The readings of a unit are equally correlated "
             "at every pair of levels (sphericity), and units and errors are roughly normal.",
@@ -310,12 +339,12 @@ MIXED = (
         reference='afex::mixed(method = "KR"); emmeans(lmer.df = "kenward-roger")',
         note=Text(
             "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. "
-            "The groups are compared at each level on the fitted model, with one error for all "
-            "levels; the repeated-measures ANOVA uses each level's own error. Prism 11 fits this "
-            "model; Prism 8 to 10 use other degrees of freedom, so their p-values differ when "
-            "readings are missing.",
+            "The groups at each level, and the levels within each group, are compared on the "
+            "fitted model, with one error for all levels; the repeated-measures ANOVA uses each "
+            "level's own error. Prism 11 fits this model; Prism 8 to 10 use other degrees of "
+            "freedom, so their p-values differ when readings are missing.",
             "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。"
-            "各水平上的组间比较基于拟合的模型，所有水平共用一个误差；"
+            "各水平上的组间比较与组内各水平的比较都基于拟合的模型，所有水平共用一个误差；"
             "重复测量方差分析则用各水平自身的误差。Prism 11 拟合的是这个模型；"
             "Prism 8 至 10 的自由度算法不同，有缺失读数时 p 值会不同。",
         ),

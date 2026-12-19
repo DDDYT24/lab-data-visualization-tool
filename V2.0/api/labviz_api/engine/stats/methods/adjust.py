@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from itertools import combinations
 from typing import Any
 
 from scipy import stats
 
-from .base import Adjustment, Inputs, Level
+from .base import Adjustment, Comparisons, Inputs, Level
 
 
 def adjust(p: list[float], method: Adjustment) -> list[float]:
@@ -33,6 +34,13 @@ def adjust(p: list[float], method: Adjustment) -> list[float]:
         running = min(running, m / (rank + 1) * p[i])
         adjusted[i] = running
     return adjusted
+
+
+def level_pairs(count: int, comparisons: Comparisons) -> list[tuple[int, int]]:
+    """The levels compared inside a group, the first of a pair minus the second."""
+    if comparisons == "levels_first":
+        return [(level, 0) for level in range(1, count)]
+    return list(combinations(range(count), 2))
 
 
 def t_comparisons(

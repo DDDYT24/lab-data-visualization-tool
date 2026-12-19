@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,25 @@ def test_the_mixed_model_matches_r(name: str, adjustment: str) -> None:
             assert near(row[field], theirs[field], 1e-6)
         for field in ("lower", "upper"):
             assert row[field] == pytest.approx(theirs[field], abs=1e-6 * theirs["se"])
+
+
+@pytest.mark.parametrize("which", ["levels_all", "levels_first"])
+@pytest.mark.parametrize("name", CASES)
+def test_levels_compared_on_the_fitted_model_match_r(name: str, which: str) -> None:
+    case = CASES[name]
+    key = case["levelsAll" if which == "levels_all" else "levelsFirst"]
+    for adjustment in ("holm", "sidak"):
+        one = replace(inputs(case, adjustment), comparisons=which)  # type: ignore[arg-type]
+        rows = MIXED.compute(one)["comparisons"]["rows"]
+        keyed = {(row["at"], tuple(row["groups"])): row for row in key[adjustment]}
+        assert len(rows) == len(keyed)
+        for row in rows:
+            theirs = keyed[row["at"], tuple(row["groups"])]
+            assert near(row["estimate"], theirs["estimate"], 1e-6)
+            assert near(row["statistic"], theirs["statistic"], 1e-6)
+            assert near(row["df"], theirs["df"], 1e-6)
+            # A p of 1e-40 moves with the last digits of t.
+            assert near(row["p"], theirs["p"], 1e-5)
 
 
 def test_complete_readings_give_the_anova_without_correction() -> None:

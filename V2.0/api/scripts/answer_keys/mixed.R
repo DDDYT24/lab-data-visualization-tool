@@ -1,7 +1,8 @@
 # Answer keys for the mixed model (V2.6 M3a): group x time with a random intercept per animal, fitted
 # by REML, some animals without a reading at some times. Type III tests with Kenward-Roger degrees of
 # freedom, and the groups compared at each time on the fitted model, each comparison with its own
-# Kenward-Roger df. The readings are written with the key, so the Python tests read what R used. The
+# Kenward-Roger df, as are the times within each group (every pair, and each against the first). The
+# readings are written with the key, so the Python tests read what R used. The
 # optimizer's tolerances are tightened, or the estimates differ in the sixth digit.
 # Run from V2.0/api:  Rscript scripts/answer_keys/mixed.R
 suppressPackageStartupMessages({
@@ -27,26 +28,32 @@ mixed_key <- function(case, d) {
   effects <- lapply(intersect(names(terms), rownames(table)), function(term) list(
     term = unname(terms[term]), statistic = table[term, "F"],
     df = list(table[term, "num Df"], table[term, "den Df"]), p = table[term, "Pr(>F)"]))
-  comparisons <- NULL
-  if (between) {
-    pr <- pairs(emmeans(fit$full_model, ~ group | time))
-    raw <- as.data.frame(summary(pr, by = NULL, adjust = "none", infer = c(TRUE, TRUE)))
-    comparisons <- list()
+  adjusted <- function(contrasts, by) {
+    tables <- list()
+    raw <- as.data.frame(summary(contrasts, by = NULL, adjust = "none", infer = c(TRUE, TRUE)))
     for (adjust in c("holm", "sidak")) {
-      x <- as.data.frame(summary(pr, by = NULL, adjust = adjust, infer = c(TRUE, TRUE)))
-      comparisons[[adjust]] <- lapply(seq_len(nrow(x)), function(i) list(
-        at = as.character(x$time[i]), groups = contrast_parts(x$contrast[i]), estimate = x$estimate[i],
-        se = x$SE[i], df = x$df[i], lower = x$lower.CL[i], upper = x$upper.CL[i],
+      x <- as.data.frame(summary(contrasts, by = NULL, adjust = adjust, infer = c(TRUE, TRUE)))
+      tables[[adjust]] <- lapply(seq_len(nrow(x)), function(i) list(
+        at = if (is.null(by)) groups[[1]] else as.character(x[[by]][i]),
+        groups = lapply(contrast_parts(x$contrast[i]), function(part) sub("^time", "", part)),
+        estimate = x$estimate[i], se = x$SE[i], df = x$df[i], lower = x$lower.CL[i], upper = x$upper.CL[i],
         statistic = x$t.ratio[i], p = x$p.value[i], pUnadjusted = raw$p.value[i]))
     }
+    tables
   }
+  comparisons <- if (between) adjusted(pairs(emmeans(fit$full_model, ~ group | time)), "time")
+  # The times within each group, every pair and each against the first.
+  at_levels <- if (between) emmeans(fit$full_model, ~ time | group) else emmeans(fit$full_model, ~ time)
+  by <- if (between) "group"
+  levels_all <- adjusted(pairs(at_levels), by)
+  levels_first <- adjusted(contrast(at_levels, "trt.vs.ctrl1"), by)
   wide <- tapply(d$glucose, list(d$animal, d$time), mean)
   variances <- as.data.frame(lme4::VarCorr(fit$full_model))$vcov
   list(case = case, groups = as.list(groups), times = as.list(levels(d$time)),
     labels = as.list(as.character(d$group[match(rownames(wide), d$animal)])),
     readings = lapply(seq_len(nrow(wide)), function(i) as.list(unname(wide[i, ]))),
     variances = list(unit = variances[1], residual = variances[2]),
-    effects = effects, comparisons = comparisons)
+    effects = effects, comparisons = comparisons, levelsAll = levels_all, levelsFirst = levels_first)
 }
 
 cases <- list()

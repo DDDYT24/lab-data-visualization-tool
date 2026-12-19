@@ -209,7 +209,9 @@
             "games_howell",
             "dunn",
             "within_group",
-            "per_time"
+            "per_time",
+            "levels_first",
+            "levels_all"
           ],
           "title": "Comparisons",
           "type": "string"
@@ -417,6 +419,26 @@
         }
       ],
       "default": null
+    },
+    "levelOrder": {
+      "anyOf": [
+        {
+          "const": "natural",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Levelorder"
     }
   },
   "title": "ScientificChartSpec",
