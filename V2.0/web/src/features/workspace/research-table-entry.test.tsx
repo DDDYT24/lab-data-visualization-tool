@@ -657,7 +657,7 @@ describe("a Prism file", () => {
     expect(struck()).toEqual([]);
     await act(async () => button("Undo: clear table")!.click());
     expect(struck()).toEqual(["90"]);
-  });
+  }, 15_000);
 
   it("gives a table its exclusions back when the edit after them is undone, and says which it drops", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });

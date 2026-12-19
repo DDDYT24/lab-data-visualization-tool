@@ -27,6 +27,7 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
+import { HoldPlace } from "./hold-place";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useDraftRender } from "./use-draft-render";
 import { useRefusalText } from "./use-refusal-text";
@@ -44,6 +45,8 @@ function focusField(name: string): boolean {
   target?.focus();
   return !!target && document.activeElement === target;
 }
+
+const unsaved = (draft: FigureDraft, saved: FigureBoard | null) => !saved || !sameDraft(draft, draftFromSpec(saved.spec));
 
 type FigureState = { draft: FigureDraft; saved: FigureBoard | null };
 type FigureStep = { draft: FigureDraft; opened?: { board: FigureBoard | null } | null };
@@ -106,7 +109,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     apply: (from, step: FigureStep) => ({ draft: step.draft, saved: step.opened ? step.opened.board : from.saved }),
     restore(next) {
       if (next.saved?.id !== saved?.id) canvasRender.clear();
-      setDraft(next.draft); setSaved(next.saved); setDirty(!next.saved || !sameDraft(next.draft, draftFromSpec(next.saved.spec)));
+      setDraft(next.draft); setSaved(next.saved); setDirty(unsaved(next.draft, next.saved));
       if (next.saved !== saved && next.saved && figureFilesReady(next.saved)) setReadyPreview(next.saved);
     },
   });
@@ -186,7 +189,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     return () => { disposed = true; clearTimeout(timer); };
   }, [active, projectId, savedIdentifier, artifactState, onSaved]);
   /** Every edit goes through here, so undo restores the whole figure as it was. */
-  function update(next: FigureDraft, label = figureEdit(draft, next)) { edits.record({ draft: next, saved }, label); setDirty(true); setDraft(next); }
+  function update(next: FigureDraft, label = figureEdit(draft, next)) { edits.record({ draft: next, saved }, label); setDirty(unsaved(next, saved)); setDraft(next); }
   function updatePanel(index: number, panel: PanelDraft) { update({ ...draft, panels: panels.map((item, i) => (i === index ? panel : item)) }); }
   function duplicate(index: number) {
     const result = duplicatePanel(draft, index);
@@ -410,11 +413,19 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         </AccordionSummary>
         <AccordionDetails sx={{ p: overview ? 2 : 0 }} id="figure-draft-controls">
           <Stack spacing={2} sx={{ minWidth: 0 }}>
-      <EditHistoryButtons history={edits} disabled={blocked} />
+      <HoldPlace>
+        <Stack spacing={2}>
+      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
+        <EditHistoryButtons history={edits} disabled={blocked} />
+        {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved, { key: "discardDraft" })}>
+          {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
+      </Stack>
       {showCanvas ? <FigureCanvas drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
         onRetry={canvasRender.retry} onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
         : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
           onClick={() => setCanvasOpen(true)}>{canvasText("edit")}</Button>}
+        </Stack>
+      </HoldPlace>
       {!catalog.charts.length && <Typography>{t(
         "Generate a scientific chart in Analysis to start a layout.",
         "先在分析任务中生成并保存科学图表，再选择面板。")}</Typography>}
@@ -441,8 +452,6 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           {figureOf(board.spec).title || t("Untitled layout", "未命名布局")} · {board.id.slice(0, 8)}
         </MenuItem>)}
       </TextField>
-      {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved, { key: "discardDraft" })}>
-        {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
       <ResearchLabelField data-figure-field="title" label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
         onChange={(e) => update({ ...draft, title: e.target.value })} />
       <TextField select label={t("Panel count", "面板数量")} value={count} disabled={blocked}

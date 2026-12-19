@@ -526,6 +526,8 @@ test("the draft drawn above a field does not move the field", async ({ page }) =
   const canvas = board.getByTestId("figure-canvas").locator("img");
   await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(canvas).toHaveCount(0);
+  // The check of the saved figure, above, adds a line when it arrives.
+  await expect(board.getByText("No problems found", { exact: true })).toBeVisible();
   await title.click();
   const before = (await title.boundingBox())!.y;
   await title.press("R");
@@ -534,4 +536,11 @@ test("the draft drawn above a field does not move the field", async ({ page }) =
   await title.press("Backspace");
   await expect(canvas).toHaveCount(0);
   expect(Math.abs((await title.boundingBox())!.y - before)).toBeLessThan(2);
+  // Asked for, it appears where the button was.
+  const edit = board.getByRole("button", { name: "Edit on the figure", exact: true });
+  await edit.scrollIntoViewIfNeeded();
+  const top = (await edit.boundingBox())!.y;
+  await edit.click();
+  await expect(canvas).toBeVisible({ timeout: 60_000 });
+  expect(Math.abs((await canvas.boundingBox())!.y - top)).toBeLessThan(8);
 });
