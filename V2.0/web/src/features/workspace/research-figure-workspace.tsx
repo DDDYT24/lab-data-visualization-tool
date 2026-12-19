@@ -29,6 +29,9 @@ import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
+type FigureState = { draft: FigureDraft; saved: FigureBoard | null };
+type FigureStep = { draft: FigureDraft; opened?: { board: FigureBoard | null } | null };
+
 export function ResearchFigureWorkspace({ projectId, active = true, currentRevision, refreshKey, onSaved, onStateChange, onSelectAnalysis }: {
   active?: boolean; projectId: string; currentRevision: string | null; refreshKey: number; onSaved?: () => void; onStateChange?: (state: FigureWorkspaceState) => void; onSelectAnalysis?: () => void;
 }) {
@@ -73,8 +76,17 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     : !Number.isFinite(value) || value <= 0 || value > 2000;
   const invalidCanvas = editableCanvas && [canvas.width, canvas.height].some(invalidDimension);
   const edits = useEditHistory({
-    value: draft, active: active && !loading && !busy, diff: (from: FigureDraft, to) => (sameDraft(from, to) ? null : to), apply: (_, to: FigureDraft) => to,
-    restore: (value) => { setDraft(value); setDirty(!saved || !sameDraft(value, draftFromSpec(saved.spec))); },
+    value: { draft, saved }, active: active && !loading && !busy,
+    // Opening a layout also changes which one is the saved one, and only then does a step hold it.
+    diff(from: FigureState, to): FigureStep | null {
+      const opened = from.saved?.id !== to.saved?.id;
+      return opened || !sameDraft(from.draft, to.draft) ? { draft: to.draft, ...(opened && { opened: { board: to.saved } }) } : null;
+    },
+    apply: (from, step: FigureStep) => ({ draft: step.draft, saved: step.opened ? step.opened.board : from.saved }),
+    restore(next) {
+      setDraft(next.draft); setSaved(next.saved); setDirty(!next.saved || !sameDraft(next.draft, draftFromSpec(next.saved.spec)));
+      if (next.saved !== saved && next.saved && figureFilesReady(next.saved)) setReadyPreview(next.saved);
+    },
   });
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
@@ -152,7 +164,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     return () => { disposed = true; clearTimeout(timer); };
   }, [active, projectId, savedIdentifier, artifactState, onSaved]);
   /** Every edit goes through here, so undo restores the whole figure as it was. */
-  function update(next: FigureDraft, label = figureEdit(draft, next)) { edits.record(next, label); setDirty(true); setDraft(next); }
+  function update(next: FigureDraft, label = figureEdit(draft, next)) { edits.record({ draft: next, saved }, label); setDirty(true); setDraft(next); }
   function updatePanel(index: number, panel: PanelDraft) { update({ ...draft, panels: panels.map((item, i) => (i === index ? panel : item)) }); }
   function duplicate(index: number) {
     const result = duplicatePanel(draft, index);
@@ -163,7 +175,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   function accept(board: FigureBoard, label?: EditLabel) {
     if (figureFilesReady(board)) setReadyPreview(board);
     const opened = draftFromSpec(board.spec);
-    if (label) edits.record(opened, label);
+    if (label) edits.record({ draft: opened, saved: board }, label);
     setSaved(board); setDraft(opened);
     setDirty(false); setError(null);
   }

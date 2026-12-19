@@ -174,6 +174,14 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
   await preview.click();
   await expect(counts).toContainText("Excluded: 0");
   await expect(research.getByTestId("research-exclusions-dropped")).toBeVisible();
+
+  // Taken back, the edit gives the table its exclusion again.
+  await data.click();
+  await research.getByRole("button", { name: "Undo: cell A2", exact: true }).click();
+  await expect(research.getByTestId("research-table-grid").locator('[data-id="1"] [data-field="c0"]')).not.toHaveText("5");
+  await preview.click();
+  await expect(counts).toContainText("Excluded: 1");
+  await expect(research.getByTestId("research-exclusions-dropped")).toHaveCount(0);
 });
 
 test("edits of the grid, a chart's settings and a figure are taken back where they were made", async ({ page }) => {

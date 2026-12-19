@@ -23,3 +23,24 @@ export function pushEdit<P>(stack: EditStack<P>, step: Edit<P>): EditStack<P> {
   }
   return { undo, redo: [] };
 }
+
+/** Takes the last step of `from` off, and puts what leads back (`null` for nothing) on the other side. */
+export function takeEdit<P>(stack: EditStack<P>, from: "undo" | "redo", back: Edit<P> | null): EditStack<P> {
+  const to = from === "undo" ? "redo" : "undo";
+  const left = stack[from].slice(0, -1), right = back ? [...stack[to], back] : [...stack[to]];
+  let size = [...left, ...right].reduce((sum, step) => sum + step.size, 0);
+  // The way back may be larger than the step; the steps farthest from here go first.
+  while (size > MAX_HISTORY && left.length + right.length > 1) size -= (left.length ? left : right).shift()!.size;
+  return from === "undo" ? { undo: left, redo: right } : { undo: right, redo: left };
+}
+
+/**
+ * Whether two drafts hold the same. A desktop checkpoint gives back its objects with their keys
+ * in another order, and null for a field that was left out.
+ */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if ((a ?? null) === (b ?? null)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) => sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}

@@ -45,6 +45,12 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     await expect(grid.locator(".labviz-struck")).toHaveText(["90", "60", "2"]);
     await expect(preview).toBeDisabled();
     await shot("1-opened");
+    // Taken back to the files it was opened over, it can be opened again from there.
+    await research.getByRole("button", { name: t("Undo: open Prism file", "撤销：打开 Prism 文件"), exact: true }).click();
+    await expect(grid).toHaveCount(0);
+    await shot("1-undone");
+    await research.getByRole("button", { name: t("Redo: open Prism file", "重做：打开 Prism 文件"), exact: true }).click();
+    await expect(grid.locator(".labviz-struck")).toHaveText(["90", "60", "2"]);
     await research.getByRole("combobox", { name: t("Replicate columns", "重复列") }).click();
     await page.getByRole("option", { name: t("Technical repeats of one unit", "同一单位的技术重复") }).click();
     await preview.click();

@@ -203,6 +203,28 @@ it("takes the text typed into one field as one step and leaves the keys to the f
   expect(title.value).toBe("");
   await act(async () => buttonNamed("Redo: title")!.click());
   expect(title.value).toBe("Dose");
+  // Come back to, the field starts another step.
+  title.focus(); await type("Dose A"); title.blur(); title.focus(); await type("Dose AB"); title.blur();
+  await act(async () => buttonNamed("Undo: title")!.click());
+  expect(title.value).toBe("Dose A");
+});
+
+it("takes each level picked as its own step, and the keys act on them while nothing is typed", async () => {
+  emptyHistory();
+  await render("en", 2, { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, levels: ["Day 0", "Day 7", "Day 21"] });
+  await select("Chart family", "Grouped strip");
+  const label = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of day")!;
+  const input = document.getElementById(label.htmlFor) as HTMLInputElement;
+  const picked = () => Array.from(container.querySelectorAll(".MuiAutocomplete-tag, .MuiChip-label"), (el) => el.textContent).filter((text, at, all) => text?.startsWith("Day") && all.indexOf(text) === at);
+  for (const level of ["Day 21", "Day 0"]) {
+    await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
+    await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === level)!.click());
+  }
+  expect(picked()).toEqual(["Day 21", "Day 0"]);
+  await press(input, "z");
+  expect(picked()).toEqual(["Day 21"]);
+  await press(input, "z");
+  expect(picked()).toEqual([]);
 });
 
 it("starts the steps again, and says so, when the research revision changes", async () => {

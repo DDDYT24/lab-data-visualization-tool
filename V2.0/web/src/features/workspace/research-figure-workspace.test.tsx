@@ -99,6 +99,40 @@ it("keeps the undo steps of a figure when it is saved", async () => {
   }
 });
 
+it("goes back to the layout that was open, which then is the saved one again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({
+    matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  const board = (id: string) => ({ id, createdAt: "", composed: true, panels: [], artifactState: "ready" as const,
+    spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: id, panelChartIds: ["chart"] } });
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board("first"), board("second")] });
+  vi.mocked(researchFigureApi.get).mockImplementation(async (_, id) => board(id));
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+    { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const click = (name: string) => act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name)!.click());
+  const shown = () => [container.querySelector('[data-testid="saved-figure-summary"]')!.textContent!.match(/first|second/)![0],
+    container.querySelector('[data-testid="figure-save-state"]')!.textContent];
+  try {
+    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} />));
+    expect(shown()).toEqual(["first", "Saved locally"]);
+    const select = Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((item) => document.getElementById(item.getAttribute("aria-labelledby")!.split(" ")[0]!)?.textContent === "Saved layouts")!;
+    await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent!.includes("second"))!.click());
+    expect(shown()).toEqual(["second", "Saved locally"]);
+    await click("undoStep");
+    expect(shown()).toEqual(["first", "Saved locally"]);
+    await click("redoStep");
+    expect(shown()).toEqual(["second", "Saved locally"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("opens a cancelled figure with a focused action that becomes Cancel generation after retry", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", vi.fn(() => ({

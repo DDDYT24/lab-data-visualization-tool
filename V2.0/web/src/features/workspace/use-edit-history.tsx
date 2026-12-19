@@ -6,50 +6,53 @@ import RedoRoundedIcon from "@mui/icons-material/RedoRounded";
 import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import { useTranslations } from "next-intl";
 
-import { edit, emptyStack, pushEdit, type EditLabel, type EditStack } from "@/domain/edit-history";
+import { edit, emptyStack, pushEdit, takeEdit, type EditLabel, type EditStack } from "@/domain/edit-history";
 
-/** Fields that keep the browser's own undo while they are edited. */
 const isTextEntry = (element: EventTarget | null) => element instanceof HTMLElement && (element.isContentEditable
   || element instanceof HTMLTextAreaElement
   || (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "range", "file"].includes(element.type)));
+/** Fields that keep the browser's own undo while they are edited; a pick leaves a combobox with nothing typed to undo. */
+const undoesItself = (element: EventTarget | null) => isTextEntry(element)
+  && !(element instanceof HTMLInputElement && element.role === "combobox" && !element.value);
 
 /**
  * The undo stack of one editing surface (a figure draft, a chart's settings, the table grid).
  * `diff` gives what leads from one state to another, or null when they are the same; `apply`
  * follows it. Ctrl+Z and Ctrl+Y act on the surface that has the focus, or on the active one
- * when nothing has it.
+ * when nothing has it. `reaches` leaves out the steps that cannot be taken from what is shown.
  */
-export function useEditHistory<T, P>({ value, restore, diff, apply, active }: {
+export function useEditHistory<T, P>({ value, restore, diff, apply, active, reaches = () => true }: {
   value: T; restore: (next: T) => void; active: boolean;
   diff: (from: T, to: T) => P | null; apply: (from: T, patch: P) => T;
+  reaches?: (patch: P) => boolean;
 }) {
   const [stack, setStack] = useState<EditStack<P>>(emptyStack);
   const [restarted, setRestarted] = useState(false);
   const typed = useRef<Element | null>(null);
+  const reached = (from: "undo" | "redo") => { const last = stack[from].at(-1); return last && reaches(last.patch) ? last : undefined; };
 
-  /** Record an edit that leads to `next`; the caller applies it. */
-  function record(next: T, label: EditLabel) {
+  /** Record an edit that leads to `next`; the caller applies it. `picked`: not typed, though a field has the focus. */
+  function record(next: T, label: EditLabel, picked = false) {
     const patch = diff(next, value);
     if (patch === null) return;
     setRestarted(false);
-    const focused = isTextEntry(document.activeElement) ? document.activeElement : null;
+    const focused = !picked && isTextEntry(document.activeElement) ? document.activeElement : null;
     const last = stack.undo.at(-1)?.label;
-    // Text typed into one field is one step.
+    // Text typed into one field without leaving it is one step.
     const continues = focused !== null && typed.current === focused && last?.key === label.key && last.on === label.on;
     typed.current = focused;
     setStack(continues ? { undo: stack.undo, redo: [] } : pushEdit(stack, edit(label, patch)));
   }
   function step(from: "undo" | "redo") {
-    const last = stack[from].at(-1);
+    const last = reached(from);
     if (!last) return;
     const next = apply(value, last.patch), back = diff(next, value);
-    const to = from === "undo" ? "redo" : "undo";
     typed.current = null;
-    setStack({ ...stack, [from]: stack[from].slice(0, -1), ...(back !== null && { [to]: [...stack[to], edit(last.label, back)] }) });
+    setStack(takeEdit(stack, from, back === null ? null : edit(last.label, back)));
     restore(next);
   }
   function onKeyDown(event: KeyboardEvent | ReactKeyboardEvent) {
-    if (!active || event.altKey || !(event.ctrlKey || event.metaKey) || isTextEntry(event.target)) return;
+    if (!active || event.altKey || !(event.ctrlKey || event.metaKey) || undoesItself(event.target)) return;
     const key = event.key.toLowerCase();
     const from = key === "z" ? (event.shiftKey ? "redo" : "undo") : key === "y" && !event.shiftKey ? "redo" : null;
     if (!from) return;
@@ -61,11 +64,13 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active }: {
   useEffect(() => {
     // A button that is disabled by its own click leaves the focus on the page.
     const listen = (event: KeyboardEvent) => { if (event.target === document.body) latest.current(event); };
+    const leave = () => { typed.current = null; };
     document.addEventListener("keydown", listen);
-    return () => document.removeEventListener("keydown", listen);
+    document.addEventListener("focusout", leave);
+    return () => { document.removeEventListener("keydown", listen); document.removeEventListener("focusout", leave); };
   }, []);
   return {
-    stack, restarted, record, onKeyDown,
+    stack, restarted, record, onKeyDown, can: { undo: !!reached("undo"), redo: !!reached("redo") },
     undo: () => step("undo"), redo: () => step("redo"), load: setStack,
     /** Forget the edits, which belong to data that are no longer the current ones. */
     restart(tell: boolean) {
@@ -75,18 +80,18 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active }: {
   };
 }
 
-export type EditHistory = Pick<ReturnType<typeof useEditHistory>, "stack" | "restarted" | "undo" | "redo" | "onKeyDown">;
+export type EditHistory = Pick<ReturnType<typeof useEditHistory>, "stack" | "can" | "restarted" | "undo" | "redo" | "onKeyDown">;
 
 /** Undo and redo, each naming the step it takes. */
 export function EditHistoryButtons({ history, disabled }: { history: EditHistory; disabled: boolean }) {
   const t = useTranslations("editHistory");
   const name = (direction: "undo" | "redo") => {
-    const label = history.stack[direction].at(-1)?.label;
+    const label = history.can[direction] ? history.stack[direction].at(-1)!.label : undefined;
     return label ? t(`${direction}Step`, { step: t(`step.${label.key}` as "undo", { on: label.on ?? "" }) }) : t(direction);
   };
   return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
-    <Button startIcon={<UndoRoundedIcon />} disabled={disabled || !history.stack.undo.length} onClick={history.undo}>{name("undo")}</Button>
-    <Button startIcon={<RedoRoundedIcon />} disabled={disabled || !history.stack.redo.length} onClick={history.redo}>{name("redo")}</Button>
+    <Button startIcon={<UndoRoundedIcon />} disabled={disabled || !history.can.undo} onClick={history.undo}>{name("undo")}</Button>
+    <Button startIcon={<RedoRoundedIcon />} disabled={disabled || !history.can.redo} onClick={history.redo}>{name("redo")}</Button>
     {history.restarted && <Typography variant="caption" role="status">{t("restarted")}</Typography>}
   </Stack>;
 }

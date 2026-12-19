@@ -24,6 +24,7 @@ import { ChartPreflight } from "./chart-preflight";
 import { ChartSourceTable, ChartTestResults, ChartXYResults } from "./research-chart-results";
 import { ChartTestSettings, ChartXYSettings, ResearchLabelField } from "./research-chart-test";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
+import { sameValue } from "@/domain/edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
 /** Interactive when the chart has a plan a browser can hold; otherwise the frozen PNG. */
@@ -84,14 +85,14 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const initialSelection = useRef(recoveredSelection);
   const edits = useEditHistory({
     value: settings, restore: setSettings, active: active && !busy, apply: (_, to: ChartSettings) => to,
-    diff: (from: ChartSettings, to) => (JSON.stringify(from) === JSON.stringify(to) ? null : to),
+    diff: (from: ChartSettings, to) => (sameValue(from, to) ? null : to),
   });
   // The steps name groups, levels and tests of the revision they were made on.
   const [editedRevision, setEditedRevision] = useState(revisionId);
   if (editedRevision !== revisionId) { setEditedRevision(revisionId); edits.restart(true); }
-  function change(part: Partial<ChartSettings>) {
+  function change(part: Partial<ChartSettings>, picked = false) {
     const next = { ...settings, ...part };
-    edits.record(next, chartSettingsEdit(settings, next)); setSettings(next);
+    edits.record(next, chartSettingsEdit(settings, next), picked); setSettings(next);
   }
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
     ...settings, history: edits.stack,
@@ -234,7 +235,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
             label={t("Show observed points", "显示原始观测点")} />}
           {ordersLevels && <Autocomplete multiple filterSelectedOptions options={levels} value={order}
-            getOptionLabel={(level) => level} onChange={(_, next) => change({ levelOrder: next })}
+            getOptionLabel={(level) => level} onChange={(_, next) => change({ levelOrder: next }, true)}
             renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping!.factorB}`, `${mapping!.factorB} 的顺序`)}
               placeholder={order.length ? undefined : t("Natural", "自然顺序")}
               slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}

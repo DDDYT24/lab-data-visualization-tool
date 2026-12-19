@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { chartSettingsEdit, newChartSettings } from "./chart-settings";
-import { edit, emptyStack, MAX_EDITS, MAX_HISTORY, pushEdit, stackSize, type EditStack } from "./edit-history";
-import { emptyDraft, figureEdit, movePanel, withCount, type FigureDraft } from "./figure-draft";
-import { patchTable, tablePatch } from "./table-patch";
+import { edit, emptyStack, MAX_EDITS, MAX_HISTORY, pushEdit, sameValue, stackSize, takeEdit, type EditStack } from "./edit-history";
+import { draftFromSpec, emptyDraft, figureEdit, movePanel, sameDraft, specFromDraft, storedDraft, withCount, type FigureDraft } from "./figure-draft";
+import { patchTable, tableDigest, tablePatch } from "./table-patch";
 import en from "@/messages/en.json";
 
 const steps = (count: number, patch = "x") => Array.from({ length: count })
@@ -21,9 +21,39 @@ describe("an undo stack", () => {
   it("forgets what was undone once there is a new edit", () => {
     expect(pushEdit({ undo: [], redo: [edit({ key: "cell" }, "y")] }, edit({ key: "unit" }, "z")).redo).toEqual([]);
   });
+  it("stays within its size when the way back is larger than the step, farthest steps first", () => {
+    const back = edit({ key: "paste" }, "x".repeat(MAX_HISTORY - 10));
+    expect(takeEdit(steps(8), "undo", back)).toEqual({ undo: steps(2).undo, redo: [back] });
+    expect(takeEdit(steps(8), "undo", edit({ key: "paste" }, "x".repeat(MAX_HISTORY + 1)))).toMatchObject({ undo: [], redo: [{}] });
+    expect(takeEdit({ undo: [], redo: steps(2).undo }, "redo", null)).toEqual({ undo: [], redo: steps(1).undo });
+  });
+});
+
+describe("two drafts", () => {
+  /** What the desktop host gives back: keys sorted, and null for a field left out. */
+  const restored = (value: unknown): unknown => Array.isArray(value) ? value.map(restored)
+    : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => [key, restored(item)]))
+      : value ?? null;
+  it("are the same after a checkpoint", () => {
+    const draft = draftFromSpec(specFromDraft({ ...emptyDraft(), title: "T", panels: emptyDraft().panels.map((item) => ({ ...item, chartId: "a".repeat(32) })) }));
+    expect(sameDraft(storedDraft(restored(draft)), draft)).toBe(true);
+    expect(sameDraft(storedDraft(restored(draft)), { ...draft, title: "U" })).toBe(false);
+  });
+  it("differ by any value, its place in a list and its type", () => {
+    expect(sameValue({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
+    expect(sameValue({ a: [] }, { a: {} })).toBe(false);
+    expect(sameValue([1], [1, 2])).toBe(false);
+    expect(sameValue({ a: 0 }, {})).toBe(false);
+  });
 });
 
 describe("a table patch", () => {
+  it("names the cells of a table by what they hold", () => {
+    const names = Array.from({ length: 2000 }, (_, at) => tableDigest(JSON.stringify(["column", [["A"], [String(at)]]])));
+    expect(new Set(names).size).toBe(2000);
+    expect(tableDigest("[a]")).toBe(tableDigest("[a]"));
+    expect(names[0]!.length).toBeLessThan(24);
+  });
   const row = (size: number) => Array.from({ length: size }, (_, at) => String(at));
   it.each([
     ["a cell", [["A"], ["1"]], [["A"], ["2"]]],

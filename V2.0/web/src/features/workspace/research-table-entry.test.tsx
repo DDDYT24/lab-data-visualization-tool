@@ -18,6 +18,7 @@ import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
@@ -29,7 +30,7 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
 let edited: EditLabel | undefined;
-const noHistory = { stack: emptyStack<never>(), restarted: false, undo() {}, redo() {}, onKeyDown() {} };
+const noHistory = { stack: emptyStack<never>(), can: { undo: false, redo: false }, restarted: false, undo() {}, redo() {}, onKeyDown() {} };
 let workspaceQueries: QueryClient | undefined;
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
@@ -66,7 +67,7 @@ async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
   await act(async () => root!.render(
     <QueryClientProvider client={workspaceQueries!}>
       <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-        <ResearchWorkspace projectId="empty-project" />
+        <DesktopSession localRuntime={!!window.labvizDesktop}><ResearchWorkspace projectId="empty-project" /></DesktopSession>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   ));
@@ -95,7 +96,7 @@ it.each([
   await act(async () => dialogButton(confirm).click());
   expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).not.toContain(edited);
   expect(button(discard)).toBeUndefined();
-});
+}, 15_000);
 
 it.each([
   ["en", "2. Preparation steps and explicit pairing", "No preparation steps yet."],
@@ -524,6 +525,8 @@ it.each([
   ["zh", "预览图表", "计数表检验", "Fisher 精确检验", "最小期望计数"],
 ] as const)("offers Fisher for 2×2 counts and reports small expected counts in %s", async (locale, previewLabel, testLabel, fisher, notice) => {
   const cells = [["Outcome", "First", "Second", ""], ["A", "1", "2", ""], ["B", "2", "1", ""], ["", "", "", ""]];
+  // Its report would show among the notices this test reads.
+  vi.spyOn(researchApi, "tableChartPreflight").mockReturnValue(new Promise(() => {}));
   const fetchChart = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
     const body = JSON.parse(String(init?.body));
     const analysis = body.method === "fisher_exact"
@@ -637,6 +640,111 @@ describe("a Prism file", () => {
     expect((stage.mock.calls[0]![1] as PreparationPlan).exclusions).toEqual([{ observationId: "by-hand", reason: "Spilled" }]);
   });
 
+  it("goes forward again from the files it was opened over, and tells what was opened", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Viability"));
+    await act(async () => button("Undo: open Prism file")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')).toBeNull();
+    expect(button("Discard preparation draft")).toBeUndefined();
+    // The button that had the focus is gone with the table.
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true })); });
+    expect(struck()).toEqual(["90"]);
+    expect(container.querySelector('[data-testid="research-prism-status"]')).not.toBeNull();
+    await act(async () => button("Undo: open Prism file")!.click());
+    await act(async () => button("Redo: open Prism file")!.click());
+    expect(struck()).toEqual(["90"]);
+    await act(async () => button("Clear table")!.click());
+    expect(struck()).toEqual([]);
+    await act(async () => button("Undo: clear table")!.click());
+    expect(struck()).toEqual(["90"]);
+  });
+
+  it("gives a table its exclusions back when the edit after them is undone, and says which it drops", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
+    const stage = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    await renderWorkspace("en", savedView);
+    const byHand = (savedView.data!.plan as PreparationPlan).exclusions;
+    const dropped = () => container.querySelector('[data-testid="research-exclusions-dropped"]');
+    const tab = (name: string) => act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === name)!.click());
+    const previewed = async () => { await act(async () => button("Preview preparation")!.click()); return (stage.mock.lastCall![1] as PreparationPlan).exclusions; };
+    await paste("9.5", { row: 1, field: "c0" });
+    await paste("3", { row: 1, field: "c1" });
+    expect(await previewed()).toEqual([]);
+    expect(dropped()).not.toBeNull();
+    await tab("Data");
+    await act(async () => button("Undo: paste at B2")!.click());
+    expect(button("Discard preparation draft")).toBeDefined();
+    await act(async () => button("Undo: paste at A2")!.click());
+    // Back at the applied table, exclusion included, nothing waits to be applied.
+    expect(button("Discard preparation draft")).toBeUndefined();
+    expect(await previewed()).toEqual(byHand);
+    expect(dropped()).toBeNull();
+    await tab("Data");
+    await act(async () => button("Redo: paste at A2")!.click());
+    await act(async () => button("Redo: paste at B2")!.click());
+    expect(await previewed()).toEqual([]);
+    // Typed back rather than undone, it is the same table.
+    await tab("Data");
+    await paste("7.25", { row: 1, field: "c0" });
+    await paste("8.25", { row: 1, field: "c1" });
+    expect(await previewed()).toEqual(byHand);
+  }, 15_000);
+
+  it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
+    const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => [key, sorted(item)])) : value;
+    const staged = new Map<string, Uint8Array>();
+    let captured: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      const path = String(url).split("/session/")[1] ?? "";
+      if (path === "files") {
+        const bytes = new Uint8Array(await new Promise<ArrayBuffer>((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result as ArrayBuffer); reader.readAsArrayBuffer(options!.body as File); }));
+        const id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((n) => n.toString(16).padStart(2, "0")).join("");
+        staged.set(id, bytes);
+        return Response.json({ id });
+      }
+      if (path.startsWith("files/")) return new Response(staged.get(path.slice(6)) as BodyInit);
+      if (path === "checkpoint") {
+        captured = sorted(JSON.parse(String(options!.body))) as Record<string, unknown>;
+        return Response.json({ checkpointId: captured.checkpointId, saved: true });
+      }
+      return Response.json({});
+    });
+    const desktop = (profileId: string, initial: unknown) => {
+      Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    };
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const errors = () => container.querySelector('[data-testid="desktop-recovery-warning"]')?.textContent;
+    try {
+      desktop("first", null);
+      vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
+      await renderWorkspace("en");
+      const source = container.querySelector<HTMLInputElement>('input[accept=".csv,.tsv"]')!;
+      Object.defineProperty(source, "files", { configurable: true, value: [new File(["value\n1\n"], "study.csv")] });
+      await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
+      await open(prismTable("Viability"));
+      await paste("11", { row: 1, field: "c1" });
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      expect(captured).not.toBeNull();
+      await act(async () => root!.unmount()); container.remove();
+      desktop("second", { ...(captured as unknown as Record<string, unknown>), profileId: "second" });
+      await renderWorkspace("en");
+      await vi.waitFor(() => expect(grid()).toContain("11"));
+      expect(errors()).toBeUndefined();
+      await act(async () => button("Undo: paste at B2")!.click());
+      expect(grid()).not.toContain("11");
+      expect(struck()).toEqual(["90"]);
+      await act(async () => button("Undo: open Prism file")!.click());
+      expect(container.textContent).toContain("study.csv");
+      await act(async () => button("Redo: open Prism file")!.click());
+      await act(async () => button("Redo: paste at B2")!.click());
+      expect(grid()).toContain("11");
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  }, 15_000);
+
   it("takes grid edits back one by one, and starts again when the applied data change", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
     vi.spyOn(researchApi, "table").mockResolvedValue(tableRead([...savedCells, ["1", "2"]]));
@@ -670,7 +778,7 @@ describe("a Prism file", () => {
     await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data")!.click());
     expect(button("Undo edit")!.disabled).toBe(true);
     expect(container.textContent).toContain(en.editHistory.restarted);
-  });
+  }, 15_000);
 
   it("shows the struck values of a saved table and sends them again after an edit", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } });

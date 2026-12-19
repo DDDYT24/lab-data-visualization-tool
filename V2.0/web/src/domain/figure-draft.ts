@@ -1,4 +1,4 @@
-import type { EditLabel } from "./edit-history";
+import { sameValue, type EditLabel } from "./edit-history";
 import type { RenderPlan } from "./render-plan";
 import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec, type FitTablePlace } from "./figure-spec";
 import type { FigureBoardSpec } from "./research-figure-board";
@@ -259,8 +259,8 @@ export function autoLimits(axis: PlanAxis | undefined, scale: AxisDraft["scale"]
   return axis && axis.scale === scale ? axis.domain : null;
 }
 
-const differ = (a: unknown, b: unknown) => a !== b && JSON.stringify(a) !== JSON.stringify(b);
-export const sameDraft = (a: FigureDraft, b: FigureDraft) => !differ(a, b);
+const differ = (a: unknown, b: unknown) => !sameValue(a, b);
+export const sameDraft = (a: FigureDraft, b: FigureDraft) => sameValue(a, b);
 
 /** The name of an edit of the figure, from what it changed. */
 export function figureEdit(before: FigureDraft, after: FigureDraft): EditLabel {
