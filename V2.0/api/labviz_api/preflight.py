@@ -225,7 +225,7 @@ def interval_checks(
                 *plan["disclosures"],
                 *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
             )
-            if label in drawn
+            if any(label in text for text in drawn)
         ]
     )
     declared = [kind for kind, pattern in ERROR_TYPES.items() if pattern.search(descriptions)]
@@ -562,6 +562,12 @@ def inspect_figure(
     drawn: dict[str | None, set[str]] = defaultdict(set)
     for label, section in sections:
         drawn[label].update(text.text or "" for text in section.iter(SVG + "text"))
+        # A wrapped footer is one group with a text element for each line.
+        drawn[label].update(
+            " ".join(text.text or "" for text in group.iter(SVG + "text"))
+            for group in section.iter(SVG + "g")
+            if group.get("id", "").startswith("text_")
+        )
     for label, plan in plans.items():
         # A standalone chart places its disclosure block at figure level.
         actual = drawn[label]

@@ -68,6 +68,7 @@ from .research_chart_render import (
     layout_fit_panel,
     rasterize_points,
     table_lines,
+    thin_y_ticks,
     wrap_categories,
 )
 from .research_styles import figure_category_styles
@@ -178,28 +179,29 @@ def fit_footer_space(figure: Any, axes: list[Any], rows: int, *, footer: bool) -
 
 
 def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) -> bool:
-    """Move footers that would cover axis text, a neighbour or a fit table below the axis text.
+    """Put the footers below the axis text, wrapped, when one would cover text or a fit table.
 
-    Returns whether any moved; where the default place is clear, the layout stays as it was.
+    Returns whether they moved. They move together: the rows resize with them, and a footer left
+    at its default place, in axes units, would move with the rows.
     """
     points = renderer.points_to_pixels(1)
-    moved = False
+    rooms = []
+    clear = not any((ax.get_gid() or "").startswith("fit-parameter-table-") for ax in figure.axes)
     for ax, footer in footers:
         starts = [other.bbox.x0 for other, _ in footers if other.bbox.x0 > ax.bbox.x1]
-        room = min([*starts, figure.bbox.x1]) - ax.bbox.x0 - FOOTER_PAD_POINTS * points
+        rooms.append(min([*starts, figure.bbox.x1]) - ax.bbox.x0 - FOOTER_PAD_POINTS * points)
         # Places the axis title, which follows the tick labels only when it is laid out.
         ax.xaxis.get_tightbbox(renderer)
-        names = [
-            text.get_window_extent(renderer)
-            for text in (*ax.get_xticklabels(), ax.xaxis.label)
-            if text.get_text()
-        ]
+        names = [text for text in (*ax.get_xticklabels(), ax.xaxis.label) if text.get_text()]
         box = footer.get_window_extent(renderer)
-        clear = box.width <= room and not any(box.overlaps(name) for name in names)
-        # A plot that makes room for its table shrinks, and takes a footer in axes units with it.
-        if clear and not holds_table(ax):
-            continue
-        moved = True
+        clear = (
+            clear
+            and box.width <= rooms[-1]
+            and not any(box.overlaps(name.get_window_extent(renderer)) for name in names)
+        )
+    if clear:
+        return False
+    for (ax, footer), room in zip(footers, rooms, strict=True):
         footer.set_fontsize(SMALLEST_FOOTER_POINTS)
         font = footer.get_fontproperties()
         lines: list[str] = []
@@ -215,7 +217,7 @@ def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) ->
             lines.append(row)
         footer.set_text("\n".join(lines))
         drop_footer(ax, footer, renderer)
-    return moved
+    return True
 
 
 def panel_rows(spec: FigureSpec) -> list[tuple[int, int]]:
@@ -822,7 +824,7 @@ def render_board(
             figure.draw_without_rendering()
         if not spec.provenance_on_figure:
             fit_footer_space(figure, axes, rows, footer=False)
-        if isinstance(board, FigureSpec) and all("scientific" in source for source in sources):
+        if isinstance(board, FigureSpec):
             renderer = agg.get_renderer()
             for ax, plan in zip(axes, plans, strict=True):
                 if plan is None:
@@ -835,6 +837,8 @@ def render_board(
                 clear_bracket_title(ax, panel.get("notes", []), renderer)
             if footers and place_footers(figure, footers, renderer):
                 fit_footer_space(figure, axes, rows, footer=True)
+                for ax in axes:
+                    thin_y_ticks(ax, renderer)
             fit_text_margins(figure, axes)
             for ax in without_table:
                 fit_legend(ax, renderer)

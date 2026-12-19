@@ -4,24 +4,30 @@ import json
 import sqlite3
 import warnings
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
+from test_figure_exports import groups
+from test_figure_exports import source as grouped_source
+from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_charts import prepared_csv
 from test_research_figure_board import charts
 
 from labviz_api.artifacts import local_artifact_store, sweep
-from labviz_api.figure_spec import FigureBoardSpec
+from labviz_api.figure_spec import FigureBoardSpec, FigureSpec
 from labviz_api.main import create_app
+from labviz_api.preflight import inspect_figure
 from labviz_api.render_plan import RenderPlan, plan_hash
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_figure_board import interaction, scene_row_references
-from labviz_api.research_figure_render import render_board
+from labviz_api.research_figure_render import figure_inches, render_board
 from labviz_api.research_figure_sources import scientific_source
+from labviz_api.research_figure_sources import source as load_source
 
 
 @pytest.mark.parametrize("grid_visible", [False, True])
@@ -332,6 +338,35 @@ def test_board_plans_state_the_grid_the_board_draws(grid_visible: bool) -> None:
     for label in "AB":
         axes = json.loads(artifacts["plan:" + label])["panels"][0]["axes"]
         assert (axes["x"]["grid"], axes["y"]["grid"]) == (grid_visible, grid_visible)
+
+
+def test_names_and_footers_stay_apart_beside_a_classic_chart(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier, _, captured = legacy(client, "line")
+    with closing(sqlite3.connect(settings(tmp_path).database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        classic = load_source(connection, identifier, captured)
+    grouped = grouped_source(groups(["Control", "Low exposure", "High exposure"]))
+    canvas = {"sizePreset": "custom", "width": 180, "height": 62}
+    spec = FigureSpec.model_validate(
+        figure(["c"], "ABC", layout={"cols": 3}, canvas=canvas, provenanceOnFigure=True)
+    )
+    artifacts, _ = render_board([classic, grouped, grouped], spec)
+    report = inspect_figure(
+        native=figure_inches(spec),
+        labels=["A", "B", "C"],
+        plans={label: json.loads(artifacts[f"plan:{label}"]) for label in "ABC"},
+        sources={},
+        provenance=True,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    codes = {item.code for item in report.findings}
+    assert not codes & {"category-text-overlap", "text-outside-page"}
 
 
 def test_rejected_shared_axis_is_atomic_and_selection_never_changes_counts(tmp_path: Path) -> None:

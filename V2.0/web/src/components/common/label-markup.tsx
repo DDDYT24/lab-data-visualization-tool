@@ -25,10 +25,11 @@ export function parseLabel(line: string): Run[] {
   return runs;
 }
 
-const richStyles = (size: number) => ({
-  italic: { fontStyle: "italic" as const },
-  sub: { fontSize: size * 0.72, verticalAlign: "bottom" as const },
-  sup: { fontSize: size * 0.72, verticalAlign: "top" as const },
+// The canvas does not pass a custom text's font on to its styled runs.
+const richStyles = (size: number, fontFamily?: string) => ({
+  italic: { fontFamily, fontStyle: "italic" as const },
+  sub: { fontFamily, fontSize: size * 0.72, verticalAlign: "bottom" as const },
+  sup: { fontFamily, fontSize: size * 0.72, verticalAlign: "top" as const },
 });
 
 function canvasLabel(label: string, rich: boolean) {
@@ -38,9 +39,9 @@ function canvasLabel(label: string, rich: boolean) {
   ).join("")).join("\n");
 }
 
-export function canvasLabels(labels: string[], size: number) {
+export function canvasLabels(labels: string[], size: number, fontFamily?: string) {
   const styled = labels.some(label => label.split("\n").some(line => parseLabel(line).some(run => run.style !== "plain")));
-  return { format: (s: string) => canvasLabel(s, styled), style: styled ? { rich: richStyles(size) } : {} };
+  return { format: (s: string) => canvasLabel(s, styled), style: styled ? { rich: richStyles(size, fontFamily) } : {} };
 }
 
 export function labelText(label: string) {

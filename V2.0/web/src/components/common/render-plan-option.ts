@@ -356,7 +356,7 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
 type NoteStyle = { color: string; fontFamily?: string };
 
 function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle) {
-  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT);
+  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT, fontFamily);
   return text ? [{
     type: "text",
     style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign },

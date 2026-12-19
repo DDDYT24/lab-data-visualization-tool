@@ -386,35 +386,109 @@ def test_y_axis_takes_the_column_name_when_no_unit_was_given() -> None:
     assert build_research_plan(plain)["panels"][0]["axes"]["y"]["title"] == "unspecified"
 
 
+def placed_footers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, list[Any], float]]:
+    """Each panel's footer box, every box it must not cover, and the plot height in inches."""
+    original = Figure.savefig
+    placed: list[tuple[Any, list[Any], float]] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not placed:
+            self.draw_without_rendering()
+            renderer = self.canvas.get_renderer()
+            found, texts = [], []
+            for ax in self.axes:
+                mine = [t for t in ax.texts if t.get_text().startswith("Input rows=")]
+                found += [(footer, ax.bbox.height / self.dpi) for footer in mine]
+                axis = [ax.xaxis.label, ax.title, *ax.get_xticklabels()]
+                texts += [t for t in (*axis, *ax.texts) if t.get_text() and t not in mine]
+            boxes = [text.get_window_extent(renderer) for text in texts]
+            placed.extend((t.get_window_extent(renderer), boxes, height) for t, height in found)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    return placed
+
+
 @pytest.mark.parametrize("case", ["R13", "R14"])
 @pytest.mark.parametrize("place", ["panel", "below", "none"])
 def test_a_footer_covers_neither_the_axis_title_nor_the_fit_table(
     monkeypatch: pytest.MonkeyPatch, case: str, place: str
 ) -> None:
-    original = Figure.savefig
-    checked: list[Any] = []
-
-    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if not checked:
-            self.draw_without_rendering()
-            renderer = self.canvas.get_renderer()
-            ax, *tables = self.axes
-            (footer,) = [t for t in ax.texts if t.get_text().startswith("Input rows=")]
-            box = footer.get_window_extent(renderer)
-            axis = [ax.xaxis.label, *ax.get_xticklabels()]
-            cells = [text for table in tables for text in table.texts]
-            others = [text.get_window_extent(renderer) for text in (*axis, *cells)]
-            checked.append((box, others, ax.bbox.height / self.dpi))
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(Figure, "savefig", capture)
+    placed = placed_footers(monkeypatch)
     canvas = {"sizePreset": "journal_89", "dpi": 100}
     spec = board(canvas=canvas, fitTable=place, provenanceOnFigure=True)
     render([source(reference(case))], spec)
-    box, others, height = checked[0]
+    ((box, others, height),) = placed
     assert not any(box.overlaps(other) for other in others)
     # The footer's room is not reserved twice. Eight rows in the panel leave little in any case.
     assert height > (0.15 if (case, place) == ("R13", "panel") else 0.8)
+
+
+@pytest.mark.parametrize(
+    ("layout", "size", "place", "fits"),
+    [
+        ({"kind": "mosaic", "rows": 2, "cols": 2, "mosaic": ["AB", "AC"]}, (183, 90), "panel", ""),
+        ({"rows": 2}, (89, 160), "panel", "AB"),
+        ({"rows": 2, "cols": 2}, (183, 144), "panel", "AB"),
+        (
+            {"kind": "mosaic", "rows": 2, "cols": 2, "mosaic": ["AB", "AC"]},
+            (183, 150),
+            "below",
+            "AB",
+        ),
+    ],
+)
+def test_footers_stay_clear_in_every_row_of_a_layout(
+    monkeypatch: pytest.MonkeyPatch,
+    layout: dict[str, Any],
+    size: tuple[int, int],
+    place: str,
+    fits: str,
+) -> None:
+    placed = placed_footers(monkeypatch)
+    labels = "ABC" if "mosaic" in layout else "ABCD"[: layout["rows"] * layout.get("cols", 1)]
+    plain = source(groups(["Control", "Low exposure", "High exposure"], summary="mean_sd"))
+    fitted = {"A": source(reference("R13")), "B": source(reference("R14"))}
+    canvas = {"sizePreset": "custom", "width": size[0], "height": size[1], "dpi": 100}
+    spec = FigureSpec.model_validate(
+        figure(["c"], labels, layout=layout, canvas=canvas, fitTable=place, provenanceOnFigure=True)
+    )
+    render([fitted[label] if label in fits else plain for label in labels], spec)
+    assert len(placed) == len(labels)
+    assert not any(box.overlaps(other) for box, others, _ in placed for other in others)
+
+
+def test_a_wrapped_footer_still_discloses_its_error_bars() -> None:
+    sources = [source(groups(["Control", "Low exposure"], summary="mean_sd"))] * 3
+    canvas = {"sizePreset": "custom", "width": 150, "height": 62}
+    spec = FigureSpec.model_validate(
+        figure(["c"], "ABC", layout={"cols": 3}, canvas=canvas, provenanceOnFigure=True)
+    )
+    artifacts = render(sources, spec)
+    lines = {
+        text.text
+        for text in ET.fromstring(artifacts["svg"]).iter("{http://www.w3.org/2000/svg}text")
+    }
+    assert "Mean ± SD of observation; declared repeat means." not in lines
+    plans = {label: planned(artifacts, label) for label in "ABC"}
+    report = inspect_figure(
+        native=drawn_inches(spec, list(plans.values())),
+        labels=["A", "B", "C"],
+        plans=plans,
+        sources={},
+        provenance=True,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    codes = {item.code for item in report.findings}
+    assert not codes & {
+        "errorbar-type-undisclosed",
+        "category-text-overlap",
+        "text-outside-page",
+    }
 
 
 def test_preflight_reports_fit_tables_that_run_into_each_other() -> None:

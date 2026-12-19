@@ -425,6 +425,10 @@ describe("annotations", () => {
     const layer = (styled.series as Series[]).find((series) => series.id === "notes-A")!;
     const label = layer.renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
     expect(label.style).toMatchObject({ text: "peak", fontFamily: "Arial, sans-serif" });
+    const squared: RenderPlan = { ...plan, panels: [{ ...plan.panels[0]!, notes: [{ kind: "text", x: 1, y: 2, text: "R^{2}" }] }] };
+    const raised = (buildPlanOption({ plan: squared, text, fontFamily: "Arial, sans-serif" }).series as Series[]).find((series) => series.id === "notes-A")!
+      .renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
+    expect(raised.style.rich.sup.fontFamily).toBe("Arial, sans-serif");
   });
 
   it("adds nothing to a plan without notes", () => {

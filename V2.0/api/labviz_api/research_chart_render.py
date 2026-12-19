@@ -264,6 +264,8 @@ def fit_parameter_table(axis: Any, renderer: Any) -> None:
 
 def fit_legend(ax: Any, renderer: Any) -> None:
     """Move the best-positioned legend into its own space when it covers plotted data."""
+    from matplotlib.transforms import offset_copy
+
     legend = ax.get_legend()
     if legend is None:
         return
@@ -281,8 +283,26 @@ def fit_legend(ax: Any, renderer: Any) -> None:
     ax.set_position([original.x0, original.y0, original.width, original.height - height])
     legend.set_loc("lower center")
     legend.borderaxespad = 0
-    legend.set_bbox_to_anchor((0.5, 1.04))
-    ax.set_title(ax.get_title(), pad=box.height / renderer.points_to_pixels(1) + 8)
+    # In points, so that a plot made taller later keeps the legend clear of its title.
+    points = renderer.points_to_pixels(1)
+    gap = 0.04 * ax.bbox.height / points
+    legend.set_bbox_to_anchor(
+        (0.5, 1), transform=offset_copy(ax.transAxes, ax.figure, y=gap, units="points")
+    )
+    ax.set_title(ax.get_title(), pad=box.height / points + max(8, gap + 5))
+
+
+def thin_y_ticks(ax: Any, renderer: Any) -> None:
+    """Keep the endpoints and as many labels between them as a very short plot can show."""
+    ticks = ax.get_yticklabels()
+    if not ticks:
+        return
+    line = max(8.0, ticks[0].get_fontsize())
+    capacity = max(2, int(ax.bbox.height / renderer.points_to_pixels(line)))
+    if len(ticks) > capacity:
+        shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
+        for i, tick in enumerate(ticks):
+            tick.set_visible(i in shown)
 
 
 def drop_footer(ax: Any, footer: Any, renderer: Any) -> None:
@@ -304,8 +324,13 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> 
     compact = slot.height * height < 240
     # The bottom row can use the area reserved for the provenance footer: the footer, when there
     # is one, sits between the plot and the table.
-    last = ax.get_subplotspec().get_topmost_subplotspec().is_last_row()
-    floor = 8 / height if last else slot.y0
+    cell = ax.get_subplotspec().get_topmost_subplotspec()
+    floor = 8 / height if cell.is_last_row() else slot.y0
+    if footer is not None and not cell.is_last_row():
+        # The gap below was sized for the footer; only the next row's title still needs it.
+        tops = cell.get_gridspec().get_grid_positions(ax.figure)[1]
+        title = ax.get_tightbbox(renderer).y1 - ax.bbox.y1 + renderer.points_to_pixels(8)
+        floor = min(floor, tops[cell.rowspan.stop] + title / ax.figure.bbox.height)
     if compact:
         ax.tick_params(labelsize=6, pad=1)
         ax.xaxis.label.set_fontsize(7)
@@ -337,13 +362,7 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> 
     else:
         fit_legend(ax, renderer)
     if compact:
-        # Keep the endpoints readable when the legend leaves a very short plot.
-        ticks = ax.get_yticklabels()
-        capacity = max(2, int(ax.bbox.height / renderer.points_to_pixels(8)))
-        if len(ticks) > capacity:
-            shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
-            for i, tick in enumerate(ticks):
-                tick.set_visible(i in shown)
+        thin_y_ticks(ax, renderer)
 
 
 def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True) -> None:
