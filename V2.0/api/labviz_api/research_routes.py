@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from .config import Settings
+from .preflight import PreflightReport, inspect_chart
 from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
@@ -292,6 +293,36 @@ def register_research_routes(
                         "Content-Disposition": f'attachment; filename="{filename}.{format}"',
                         "X-LabViz-Plan-Hash": plan["planHash"],
                     },
+                )
+        finally:
+            slots.release()
+
+    @app.post("/api/v1/projects/{project_id}/research/table/chart/preflight")
+    def table_chart_preflight(
+        project_id: str,
+        body: CountChartRequest | SurvivalChartRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> PreflightReport:
+        """Inspect the exports of a count or survival chart, which is drawn on request."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                chart = (
+                    survival_chart(body)
+                    if isinstance(body, SurvivalChartRequest)
+                    else count_chart(body)
+                )
+                return inspect_chart(
+                    plan=chart["plan"],
+                    sources={},
+                    **draw_plan(chart["plan"]),
+                    width_mm=None,
+                    tiff_dpi=DEFAULT_TIFF_DPI,
                 )
         finally:
             slots.release()

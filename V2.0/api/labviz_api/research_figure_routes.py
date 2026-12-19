@@ -19,6 +19,7 @@ from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
 from .refusals import PreparationError
+from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     SceneIndex,
     artifact_row,
@@ -33,7 +34,7 @@ from .research_figure_board import (
 )
 from .research_figure_jobs import FigureJobs
 from .research_figure_render import render_board
-from .research_figure_sources import legacy_snapshot, save_legacy
+from .research_figure_sources import legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
@@ -303,12 +304,31 @@ def register_figure_routes(
                     raise PreparationError(
                         "figure-capture-failed", str(error), detail=str(error)
                     ) from error
-                identifier = save_legacy(active, project_id, result)
+                identifier = save_source(active, project_id, result)
                 large = len(result["rows"]) > 20_000
                 del result
                 if large:
                     gc.collect()
                 return {"id": identifier}
+        finally:
+            slots.release()
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-sources/counts")
+    def capture_counts(
+        project_id: str,
+        body: CountChartRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, str]:
+        """Freeze the count chart of a table so that a figure can hold it."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        active = available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                return {"id": save_source(active, project_id, count_source(body))}
         finally:
             slots.release()
 

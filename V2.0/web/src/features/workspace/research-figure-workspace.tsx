@@ -189,7 +189,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     "text-empty": t("a text annotation needs text", "文字标注不能为空"),
   };
   const names: Record<string, string> = {
-    line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"),
+    line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"), contingency: t("Counts", "计数图"),
     ...Object.fromEntries(layerKinds.map((kind) => [kind, layers[kind].short[language]])),
   };
   const chartTitle = (id: string) => {
@@ -204,7 +204,11 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     const chart = chartOf(id), base = chartOf(own);
     return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base);
   };
-  const sameRevision = selectedIds.every((id) => catalog.charts.find((chart) => chart.id === id)?.revisionId === currentRevision);
+  // A count chart is drawn from its own table and belongs to no research revision.
+  const sameRevision = selectedIds.every((id) => {
+    const chart = chartOf(id);
+    return chart?.spec.kind === "contingency" || chart?.revisionId === currentRevision;
+  });
   const inspectingPreview = overview && inspectorSource === "preview" && !!readyPreview;
   const inspectedIds = inspectingPreview ? chartIdsOf(readyPreview.spec) : selectedIds;
   const inspectedIndex = Math.min(inspectingPreview ? previewPanel : selectedPanel, inspectedIds.length - 1);
@@ -471,9 +475,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                 {active && !loading && (!saved?.composed || dirty || showPanelPreviews) && !chart.legacy && <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true, 480)}
                   alt={`${label}: ${spec.title || names[spec.kind]}`}
                   sx={{ width: "100%", height: "auto", bgcolor: "white" }} />}
-                {chart.legacy && <Typography>{t("Captured legacy panel; save to preview composition.", "已捕获旧图表面板；保存后预览组合图。")}</Typography> }
+                {chart.legacy && (!saved?.composed || dirty) && <Typography>{t("Captured chart; save to preview the figure.", "已捕获的图表；保存后预览组合图。")}</Typography> }
                 <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                  {scaled ? t("Own axis settings", "自定坐标轴") : t("Independent axes", "独立坐标轴")}{layered ? ` · ${layered} ${t("layers", "个图层")}` : ""}{noted ? ` · ${noted} ${t(noted === 1 ? "annotation" : "annotations", "个标注")}` : ""} · {t("research revision", "研究版本")}: {chart.revisionId.slice(0, 8)}
+                  {scaled ? t("Own axis settings", "自定坐标轴") : t("Independent axes", "独立坐标轴")}{layered ? ` · ${layered} ${t("layers", "个图层")}` : ""}{noted ? ` · ${noted} ${t(noted === 1 ? "annotation" : "annotations", "个标注")}` : ""}{chart.spec.kind === "contingency" ? "" : ` · ${t("research revision", "研究版本")}: ${chart.revisionId.slice(0, 8)}`}
                 </Typography>
                 {metadata && <Typography variant="caption">
                   {t("Observations", "观测")}: {metadata.observations} · {t("Independent units", "独立单位")}: {metadata.independentUnits ?? "?"} · {metadata.unit}

@@ -28,6 +28,7 @@ from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
 from .research_contract import ResearchModel
+from .research_count_chart import COUNTS_ORDER
 from .research_dataset import version_sources
 from .research_figure_board import artifact_row, board_tiff, read_board, read_panel_plan
 from .research_figure_sources import source
@@ -288,6 +289,14 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
                 if locale == "en"
                 else f"。单位为 {chart['unit']}"
             )
+    elif "countChart" in chart:
+        totals: dict[str, int] = {}
+        for row in chart["rows"]:
+            cell = row["values"]
+            totals[cell["group"]] = totals.get(cell["group"], 0) + cell["count"]
+        sizes = group_sizes([{"group": name, "n": n} for name, n in totals.items()], locale)
+        order = getattr(COUNTS_ORDER, locale).rstrip(".。")
+        description += f". {sizes}. {order}" if locale == "en" else f"。{sizes}。{order}"
     else:
         if chart["kind"] in {"line", "scatter"}:
             groups = [
@@ -304,6 +313,19 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         if mode != "none":
             description += f". Uncertainty: {mode}" if locale == "en" else f"。误差线类型为 {mode}"
     return description + ("." if locale == "en" else "。")
+
+
+def count_method(analysis: dict[str, Any], locale: str) -> str:
+    method = METHODS[analysis["method"]]
+    name, p = getattr(method.label, locale), format(analysis["p"], ".3g")
+    if analysis.get("yatesApplied"):
+        name += " with Yates's correction" if locale == "en" else "（Yates 校正）"
+    result = f"p = {p}"
+    if statistic := analysis["statistic"]:
+        result = f"{statistic['name']}({analysis['df']}) = {statistic['value']:.4g}, {result}"
+    if locale == "zh":
+        return f"对计数采用{name}，{result}。"
+    return f"We compared the counts using {name}: {result}."
 
 
 SOURCE_WORKBOOK = "Source Data.xlsx"
@@ -508,6 +530,16 @@ def materialize(
                 excluded = len(science["excluded"])
                 units = {r.get("experimentalUnit") for r in panel["rows"]}
                 independent = None if None in units else len(units)
+            elif counts := panel.get("countChart"):
+                headers = ["panel", "rowId", "group", "outcome", "count"]
+                csv_rows = [
+                    {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
+                ]
+                method = {"chart": counts["request"], "sourcePolicy": "Counts as entered."}
+                analysis = {**counts["analysis"], "resultSha256": panel["resultSha256"]}
+                reported_role = "Counts entered in a table; it holds no observation-level rows."
+                count, excluded, independent = panel["observations"], None, None
+                dataset = None
             else:
                 csv_rows = [
                     {
@@ -568,6 +600,9 @@ def materialize(
             files[f"panels/{label}-analysis.json"] = encoded(analysis)
             annotations = []
             test_methods_en, test_methods_zh = [], []
+            if counts := panel.get("countChart"):
+                test_methods_en.append(count_method(counts["analysis"], "en"))
+                test_methods_zh.append(count_method(counts["analysis"], "zh"))
             tab_name = sheet_name(label, used_sheet_names)
             for index, (identifier, layer) in enumerate(layers):
                 if not (layer_science := layer.get("scientific")):

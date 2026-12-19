@@ -574,6 +574,7 @@
     "annotation-outside": [],
     "auc-test-kind": [],
     "auc-too-few-times": [],
+    "auc-unknown-unit": [],
     "auc-window-mismatch": [],
     "axis-control-3d": [],
     "axis-control-category": [],
@@ -808,6 +809,7 @@
       "column"
     ],
     "template-blocked": [],
+    "template-count-table": [],
     "template-field": [
       "field"
     ],

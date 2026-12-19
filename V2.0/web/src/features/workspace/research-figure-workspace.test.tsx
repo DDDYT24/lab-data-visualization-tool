@@ -119,3 +119,28 @@ it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
       vi.unstubAllGlobals();
     }
   });
+
+it.each([["contingency", "counts:1", false], ["xy", "older", true]] as const)(
+  "tells a saved %s panel apart from one of an earlier research revision", async (kind, revisionId, historical) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const board = { id: "board", createdAt: "", composed: true, panels: [],
+      spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
+    vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+    vi.mocked(researchFigureApi.get).mockResolvedValue(board);
+    vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+      { id: "chart", revisionId, createdAt: "", legacy: kind === "contingency", spec: { kind, title: "Counts" } },
+    ] });
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="revision" refreshKey={0} />));
+      expect(container.textContent!.includes("historical data revisions")).toBe(historical);
+      expect(container.textContent!.includes("research revision:")).toBe(historical);
+      expect(container.textContent).not.toContain("save to preview the figure");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });

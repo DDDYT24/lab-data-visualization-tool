@@ -11,6 +11,7 @@ import { PASTED_TABLE, researchTableSchema, type ResearchView } from "@/domain/r
 import { researchApi } from "@/lib/api/research-api";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { researchFigureApi } from "@/lib/api/research-figure-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
@@ -27,6 +28,8 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
 let workspaceQueries: QueryClient | undefined;
+const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
 
 const draft = (cells: string[][], extra: Partial<TableDraft> = {}): TableDraft => ({
   tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
@@ -394,7 +397,7 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   const toggle = async (name: string) => {
@@ -442,10 +445,13 @@ it("requests each chart style from the server and hides a stale preview", async 
     analysis: { statistic: { value: 7.25 }, df: 1, p: 0.007, yatesApplied: true },
   });
   const cells = [["Outcome", "First", "Second"], ["A", "26", "20"], ["B", "7", "28"]];
+  const inspect = vi.spyOn(researchApi, "tableChartPreflight").mockResolvedValue(report);
+  const capture = vi.spyOn(researchFigureApi, "captureCounts").mockResolvedValue({ id: "source-1" });
+  const captured = vi.fn();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchCountChart projectId="project-counts" cells={grid} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project-counts" cells={grid} disabled={false} onCaptured={captured} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);
@@ -453,6 +459,14 @@ it("requests each chart style from the server and hides a stale preview", async 
   expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "stacked" });
   expect(container.textContent).toContain("Pearson χ²(1) = 7.25");
   expect(container.textContent).toContain("Yates correction applied.");
+  // The report arrives in a later task than the plan.
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  expect(inspect).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, expect.any(AbortSignal));
+  expect(container.textContent).toContain(en.figurePreflight.clean);
+  await act(async () => button("Use in a figure").click());
+  expect(capture).toHaveBeenCalledExactlyOnceWith("project-counts", { cells, locale: "en", style: "stacked" });
+  expect(captured).toHaveBeenCalledOnce();
+  expect(button("Added to figures").disabled).toBe(true);
   const dpiInput = container.querySelector<HTMLInputElement>('input[type="number"]')!;
   expect(dpiInput.value).toBe("600");
   const setDpi = async (dpi: string) => act(async () => {
@@ -495,7 +509,7 @@ it.each([
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchSurvivalChart projectId="project" cells={cells} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project" cells={cells} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await act(async () => button(previewLabel).click());
@@ -520,7 +534,7 @@ it.each([
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchCountChart projectId="project" cells={grid} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project" cells={grid} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);

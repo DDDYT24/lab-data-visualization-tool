@@ -61,6 +61,7 @@ from .research_chart_render import (
     draw_parameter_tables,
     draw_plan,
     drop_footer,
+    drop_legend,
     embed_cached_svg_font,
     fit_legend,
     fit_parameter_table,
@@ -70,6 +71,7 @@ from .research_chart_render import (
     table_lines,
     thin_y_ticks,
     wrap_categories,
+    wrap_results,
 )
 from .research_styles import figure_category_styles
 from .research_tiff import check_raster_size, encode_tiff
@@ -193,6 +195,8 @@ def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) ->
         # Places the axis title, which follows the tick labels only when it is laid out.
         ax.xaxis.get_tightbbox(renderer)
         names = [text for text in (*ax.get_xticklabels(), ax.xaxis.label) if text.get_text()]
+        if (legend := ax.get_legend()) and legend.get_window_extent(renderer).y1 < ax.bbox.y0:
+            names.append(legend)
         box = footer.get_window_extent(renderer)
         clear = (
             clear
@@ -412,7 +416,10 @@ def adjusted(
         else [note.model_dump() for note in panel.annotations]
     )
     plotted = plan["panels"][0]
-    generated = position_result_notes(plotted, plotted.get("notes", []))
+    generated = plotted.get("notes", [])
+    # Result text is placed in the panel; the counts stay above their bars.
+    if plan["source"]["kind"] != "contingency":
+        generated = position_result_notes(plotted, generated)
     return apply_notes(plan, [generated + notes])
 
 
@@ -591,6 +598,21 @@ def render_board(
                     target_axis=ax,
                     styled_legend=resolved_styles is not None,
                 )
+            elif "countChart" in panel:
+                counted = panel["countChart"]["plan"]
+                body = dict(counted["panels"][0])
+                for part in ("marks", "legend"):
+                    body[part] = [
+                        {**item, "color": palette[j % len(palette)]}
+                        for j, item in enumerate(body[part])
+                    ]
+                plans[i] = adjusted({**counted, "panels": [body]}, placed, charts)
+                draw_plan(
+                    cast(dict[str, Any], plans[i]),
+                    target_figure=figure,
+                    target_axis=ax,
+                    styled_legend=resolved_styles is not None,
+                )
             else:
                 chart = ChartSpec.model_validate(panel["legacySpec"])
                 chart.export_settings.font_size = spec.font_size
@@ -695,6 +717,11 @@ def render_board(
                             f"of {chart['summaryUnit']}; declared repeat means."
                         )
                 footer += "".join("\n" + line for line in dict.fromkeys(methods))
+            elif "countChart" in panel:
+                footer += f"\nCounted observations={panel['observations']}"
+                footer += "".join(
+                    "\n" + line for line in panel["countChart"]["plan"]["disclosures"]
+                )
             else:
                 legacy_spec = panel["legacySpec"]
                 if legacy_spec["fitting"]["model"] != "none":
@@ -826,6 +853,7 @@ def render_board(
             fit_footer_space(figure, axes, rows, footer=False)
         if isinstance(board, FigureSpec):
             renderer = agg.get_renderer()
+            below_legend = False
             for ax, plan in zip(axes, plans, strict=True):
                 if plan is None:
                     continue
@@ -835,11 +863,19 @@ def render_board(
                     for text in ax.get_xticklabels():
                         prepare_label(text)
                 clear_bracket_title(ax, panel.get("notes", []), renderer)
+                if plan["source"]["kind"] == "contingency":
+                    drop_legend(ax, renderer)
+                    below_legend = True
+            if below_legend and not footers:
+                fit_footer_space(figure, axes, rows, footer=True)
             if footers and place_footers(figure, footers, renderer):
                 fit_footer_space(figure, axes, rows, footer=True)
                 for ax in axes:
                     thin_y_ticks(ax, renderer)
             fit_text_margins(figure, axes)
+            for ax, plan in zip(axes, plans, strict=True):
+                if plan is not None:
+                    wrap_results(ax, plan["panels"][0].get("notes", []), renderer)
             for ax in without_table:
                 fit_legend(ax, renderer)
             for extra in figure.axes:

@@ -136,7 +136,7 @@ def test_auc_comparison_discloses_internal_gaps_in_the_selected_groups() -> None
 @pytest.mark.parametrize(
     ("body", "mapping", "test", "code"),
     [
-        ("u,t,v\na,0,3\na,1,4\n", {}, None, "chart-unknown-summary-unit"),
+        ("u,t,v\na,0,3\na,1,4\n", {}, None, "auc-unknown-unit"),
         (
             "u,t,v\na,0,3\nb,1,4\n",
             {"sample": "u", "experimentalUnit": "u"},

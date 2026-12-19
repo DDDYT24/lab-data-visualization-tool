@@ -428,7 +428,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {entry === "table" ? <>
                 <ResearchTableEntry value={table} onChange={changeTable} disabled={busy} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
-                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />
+                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy}
+                  onCaptured={() => setChartGeneration((value) => value + 1)} />
                   : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />
                   : null}
                 {chartTableEntry && <Button variant="contained" sx={{ alignSelf: "flex-start" }}

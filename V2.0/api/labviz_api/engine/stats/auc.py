@@ -37,7 +37,7 @@ def unit_areas(groups: Groups, baseline: Baseline, value: float | None) -> list[
             unit = item["experimentalUnit"]
             if unit is None:
                 raise PreparationError(
-                    "chart-unknown-summary-unit", "Declare all selected summary-unit identities."
+                    "auc-unknown-unit", "AUC needs the experimental unit of every observation."
                 )
             series[unit][item["xValue"]].append(item)
         for unit, readings in sorted(series.items()):

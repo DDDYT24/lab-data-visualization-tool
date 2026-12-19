@@ -92,7 +92,7 @@ def panel_metadata(
                 "kind": panel["kind"],
                 "title": placed.title or panel["title"],
                 "unit": panel["unit"],
-                "observations": len(observations),
+                "observations": panel.get("observations", len(observations)),
                 "independentUnits": None if None in units else len(units),
                 "resultSha256": panel["resultSha256"],
             }

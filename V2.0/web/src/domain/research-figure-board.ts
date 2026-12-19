@@ -32,7 +32,7 @@ export const figureBoardSchema = boardHeader.extend({
   artifactRefusalParams: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   panels: z.array(z.object({
     label: z.string().regex(/^[A-Za-z]$/), chartId: z.string(), revisionId: z.string(),
-    kind: z.enum([...layerKinds, "line", "scatter", "box", "heatmap"]), title: z.string(), unit: z.string(),
+    kind: z.enum([...layerKinds, "line", "scatter", "box", "heatmap", "contingency"]), title: z.string(), unit: z.string(),
     observations: z.number(), independentUnits: z.number().nullable(), resultSha256: z.string(),
   })),
 });

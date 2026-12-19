@@ -6,6 +6,7 @@ import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { cancelResponseSchema } from "@/domain/api-contract";
 import { request, requestBlob } from "./labviz-api";
+import type { CountChartInput } from "./research-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
 export const preflightReportSchema = z.object({
@@ -31,6 +32,11 @@ export const researchFigureApi = {
   },
   sources(id: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources`, figureSourceSchema); },
   capture(id: string, panel: number, sampleField: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources?panel=${panel}${sampleField ? `&sampleField=${encodeURIComponent(sampleField)}` : ""}`, z.object({ id: z.string() }), { method: "POST" }); },
+  captureCounts(id: string, input: CountChartInput) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-sources/counts`, z.object({ id: z.string() }), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+    });
+  },
   tiff(id: string, board: string, dpi: number) {
     return requestBlob(path(id) + `/${encodeURIComponent(board)}/artifact/tiff?download=true&dpi=${dpi}`);
   },

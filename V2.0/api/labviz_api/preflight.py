@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -589,6 +590,35 @@ def inspect_figure(
         width_mm=width,
         height_mm=native[1] * MILLIMETRES_PER_INCH * scale,
         unavailable_panels=[label for label in labels if label not in plans],
+    )
+
+
+def inspect_chart(
+    *,
+    plan: dict[str, Any] | None,
+    sources: dict[int, dict[str, Any]],
+    svg: bytes,
+    png: bytes,
+    pdf: bytes,
+    width_mm: float | None,
+    tiff_dpi: int,
+) -> PreflightReport:
+    """Inspect a chart drawn on its own, whose one panel is named by its plan."""
+    label = plan["panels"][0]["id"] if plan else "A"
+    # Matplotlib's saved viewBox dimensions are in points and include any fit tables.
+    _, root = next(ET.iterparse(io.BytesIO(svg), events=("start",)))
+    _, _, width, height = map(float, root.attrib["viewBox"].split())
+    return inspect_figure(
+        native=(width / 72, height / 72),
+        labels=[label],
+        plans={label: plan} if plan else {},
+        sources={label: sources},
+        svg=svg,
+        png=png,
+        pdf=pdf,
+        provenance=False,
+        width_mm=width_mm,
+        tiff_dpi=tiff_dpi,
     )
 
 

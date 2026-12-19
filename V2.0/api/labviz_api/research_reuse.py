@@ -15,7 +15,7 @@ import copy
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -147,6 +147,9 @@ def install_reuse(store: ResearchStore) -> None:
 
 
 def save_template(store: ResearchStore, project_id: str, spec: WorkflowTemplate) -> dict[str, Any]:
+    plans = [panel.plan for panel in spec.panels if panel.plan is not None]
+    if any(step.kind == "chart_table" for plan in plans for step in plan.steps):
+        raise_count_table()
     identifier = uuid4().hex
     with store.connect() as c:
         c.execute(
@@ -154,6 +157,13 @@ def save_template(store: ResearchStore, project_id: str, spec: WorkflowTemplate)
             (identifier, project_id, spec.model_dump_json(), now()),
         )
     return {"id": identifier, "spec": spec.model_dump()}
+
+
+def raise_count_table() -> NoReturn:
+    """Counts and survival times belong to one table; a template could never be applied."""
+    raise PreparationError(
+        "template-count-table", "Templates cannot be made from a counts or survival table."
+    )
 
 
 def template_from_board(
@@ -190,6 +200,8 @@ def template_from_board(
                     "bracket-chart", "The bracket must reference the panel chart."
                 )
         panels = [source(c, project_id, key) for key in figure.panel_chart_ids]
+        if any("countChart" in panel for panel in panels):
+            raise_count_table()
         labels = sorted(
             {g["label"] for p in panels if "scientific" in p for g in p["scientific"]["groups"]},
             key=lambda x: (x is not None, x or ""),

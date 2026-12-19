@@ -188,6 +188,28 @@ def wrap_categories(ax: Any, renderer: Any) -> None:
     )
 
 
+def wrap_results(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
+    """Break a result written across the plot where the plot is narrower than its text."""
+    places = {(note["x"], note["y"]) for note in notes if note["kind"] == "text"}
+    available = ax.bbox.width - renderer.points_to_pixels(8)
+    for text in ax.texts:
+        box = text.get_window_extent(renderer)
+        if text.get_position() not in places or box.width <= available:
+            continue
+        font, lines = text.get_fontproperties(), [""]
+        for word in text.get_text().split(" "):
+            line = f"{lines[-1]} {word}".strip()
+            if lines[-1] and renderer.get_text_width_height_descent(line, font, False)[0] > (
+                available
+            ):
+                lines.append(word)
+            else:
+                lines[-1] = line
+        # Further lines go down from where the single line stood, inside the plot.
+        top = ax.transData.inverted().transform((box.x0, box.y1))[1]
+        text.set(text="\n".join(lines), verticalalignment="top", y=top)
+
+
 def clear_bracket_title(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
     from matplotlib.text import Annotation
 
@@ -297,7 +319,7 @@ def thin_y_ticks(ax: Any, renderer: Any) -> None:
     ticks = ax.get_yticklabels()
     if not ticks:
         return
-    line = max(8.0, ticks[0].get_fontsize())
+    line = max(8.0, 1.25 * ticks[0].get_fontsize())
     capacity = max(2, int(ax.bbox.height / renderer.points_to_pixels(line)))
     if len(ticks) > capacity:
         shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
@@ -305,13 +327,40 @@ def thin_y_ticks(ax: Any, renderer: Any) -> None:
             tick.set_visible(i in shown)
 
 
+def axis_text_bottom(ax: Any, renderer: Any) -> float:
+    """The lowest edge, in pixels, of the axis text and of a legend kept under the plot."""
+    # Measuring also places the axis title, which follows the tick labels.
+    below = ax.xaxis.get_tightbbox(renderer)
+    bottom = float(below.y0) if below is not None else float(ax.bbox.y0)
+    if legend := ax.get_legend():
+        box = legend.get_window_extent(renderer)
+        if box.y1 < ax.bbox.y0:
+            bottom = min(bottom, float(box.y0))
+    return bottom
+
+
+def drop_legend(ax: Any, renderer: Any) -> bool:
+    """Move a legend kept under the plot below the axis text when it covers that text."""
+    from matplotlib.transforms import offset_copy
+
+    legend, below = ax.get_legend(), ax.xaxis.get_tightbbox(renderer)
+    if legend is None or below is None:
+        return False
+    if not legend.get_window_extent(renderer).overlaps(below):
+        return False
+    offset = (below.y0 - ax.bbox.y0) / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
+    legend.borderaxespad = 0
+    legend.set_bbox_to_anchor(
+        (0.5, 0), transform=offset_copy(ax.transAxes, ax.figure, y=offset, units="points")
+    )
+    return True
+
+
 def drop_footer(ax: Any, footer: Any, renderer: Any) -> None:
     """Put a footer just below the axis text, at a distance the plot's height does not change."""
     from matplotlib.transforms import offset_copy
 
-    # Measuring also places the axis title, which follows the tick labels.
-    below = ax.xaxis.get_tightbbox(renderer)
-    drop = ax.bbox.y0 - below.y0 if below is not None else 0
+    drop = ax.bbox.y0 - axis_text_bottom(ax, renderer)
     offset = -drop / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
     footer.set_y(0)
     footer.set_transform(offset_copy(ax.transAxes, ax.figure, y=offset, units="points"))
@@ -563,7 +612,15 @@ def draw_plan(
             for text in ax.get_xticklabels():
                 prepare_label(text)
         clear_bracket_title(ax, panel.get("notes", []), renderer)
+        if plan["source"]["kind"] == "contingency" and drop_legend(ax, renderer):
+            # The line under the chart keeps its place; the plot makes the room.
+            lowest = figure.texts[-1].get_window_extent(renderer).y1
+            short = lowest + renderer.points_to_pixels(4) - axis_text_bottom(ax, renderer)
+            if short > 0:
+                bottom = figure.subplotpars.bottom + short / figure.bbox.height
+                figure.subplots_adjust(bottom=min(bottom, figure.subplotpars.top - 0.2))
         fit_text_margins(figure, [ax])
+        wrap_results(ax, panel.get("notes", []), renderer)
         if table_axis is not None and not risk:
             fit_parameter_table(table_axis, renderer)
             fit_legend(ax, renderer)

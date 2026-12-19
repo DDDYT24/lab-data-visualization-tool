@@ -5,6 +5,7 @@ import {
   researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
+import { preflightReportSchema } from "./research-figure-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const countChartSchema = z.object({
@@ -80,6 +81,9 @@ export const researchApi = {
   survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
     const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
     return requestBlob(path(id) + query, chartRequest({ ...input, tableType: "survival" }));
+  },
+  tableChartPreflight(id: string, input: CountChartInput | (SurvivalChartInput & { tableType: "survival" }), signal?: AbortSignal) {
+    return request(path(id) + "/table/chart/preflight", preflightReportSchema, { ...chartRequest(input), signal });
   },
   preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);

@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartPreflight } from "./chart-preflight";
 import { TiffDownload } from "./tiff-download";
 
 import { LabelMarkup } from "@/components/common/label-markup";
@@ -118,6 +119,8 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
           </TableRow>)}</TableBody>
         </Table>
       </TableContainer>}
+      <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, { ...shown.input, tableType: "survival" }, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <TiffDownload disabled={locked} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
