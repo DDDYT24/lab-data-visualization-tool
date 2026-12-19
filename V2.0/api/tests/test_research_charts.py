@@ -166,6 +166,18 @@ def test_pairs_use_sample_identity_and_explicit_time_order() -> None:
     assert [p["delta"] for p in reversed_result["pairs"]] == [-2, -2]
 
 
+def test_pairs_without_a_group_column_name_no_group() -> None:
+    prepared = paired_data()
+    for row in (*prepared["observations"], *prepared["samples"]):
+        row["group"] = None
+    result = compute_chart(
+        prepared, ScientificChartSpec(kind="paired", pair_times=["before", "after"])
+    )
+    plan = build_research_plan(result)
+    assert plan["panels"][0]["legend"] == []
+    assert "Undeclared" not in json.dumps([plan["panels"][0]["axes"], plan["disclosures"]])
+
+
 @pytest.mark.parametrize(
     "fault", ["missing", "duplicate", "key", "sample", "time", "unit", "group"]
 )
