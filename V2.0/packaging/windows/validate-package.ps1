@@ -33,7 +33,7 @@ $requiredFiles = @(
     "V2.0\web\public\about\about.zh.md",
     "V2.0\web\public\about\response-2d.svg",
     "V2.0\web\public\about\surface-3d.svg",
-    "V2.0\assets\fonts\NotoSansSC-VF.ttf",
+    "V2.0\assets\fonts\NotoSansSC-Regular.ttf",
     "V2.0\assets\fonts\OFL.txt",
     "bin\start-labviz-portable.cmd",
     "bin\start-labviz-portable.ps1",

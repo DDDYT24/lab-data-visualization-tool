@@ -60,6 +60,8 @@ MIN_GRID_COVERAGE = 0.8
 UNIT_PATTERN = re.compile(r"^\s*(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$")
 CJK_FONT_ENV = "LABVIZ_CJK_FONT_PATH"
 CJK_FONT_NAMES = (
+    "NotoSansSC-Regular.ttf",
+    # Windows can install this one. Matplotlib draws its default weight, Thin.
     "NotoSansSC-VF.ttf",
     "NotoSansCJKsc-Regular.otf",
     "NotoSansCJK-Regular.ttc",

@@ -38,7 +38,7 @@ def test_windows_package_contract_is_local_first_and_honest_about_release_status
     assert "V2.0/assets/labviz-logo.svg" in included
     assert "V2.0/assets/fonts" in included
     fonts = REPO_ROOT / "V2.0" / "assets" / "fonts"
-    assert (fonts / "NotoSansSC-VF.ttf").is_file()
+    assert (fonts / "NotoSansSC-Regular.ttf").is_file()
     assert "SIL OPEN FONT LICENSE" in (fonts / "OFL.txt").read_text(encoding="utf-8")
     excluded = "\n".join(manifest["exclude"]).lower()
     for prohibited in (".env", ".labviz", ".venv", "node_modules", "raw user", "credentials"):
