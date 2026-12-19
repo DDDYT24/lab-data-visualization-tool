@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from pydantic import Field
 
@@ -144,6 +144,15 @@ def _enough(method: str, label: str | None, n: int) -> None:
         )
 
 
+def _empty_cell(label: str | None, level: Level) -> NoReturn:
+    raise PreparationError(
+        "stats-empty-cell",
+        f"{label} has no values at {level}; every combination needs values.",
+        group=str(label),
+        level=str(level),
+    )
+
+
 def _ordered(levels: set[Level]) -> list[Level]:
     """Levels in numeric order when every one is a number (times, doses), else as text."""
 
@@ -181,12 +190,7 @@ def _cells(
         for level in levels:
             members = [item for item in groups[label] if item.get("factorB") == level]
             if not members:
-                raise PreparationError(
-                    "stats-empty-cell",
-                    f"{label} has no values at {level}; every combination needs values.",
-                    group=str(label),
-                    level=str(level),
-                )
+                _empty_cell(label, level)
             samples.append(summary_values(members, test.unit))
             cells.append((label, level))
     return samples, cells, levels
@@ -226,7 +230,10 @@ def _pairs(
 def _subjects(
     test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
 ) -> tuple[list[list[float]], list[str | None], list[Level], str]:
-    """Repeated measures: each unit's value at every level, the units of each group in turn."""
+    """Repeated measures: each unit's value at every level, the units of each group in turn.
+
+    A level at which a unit was not read is NaN; a group read by nobody at a level is refused.
+    """
     items = [item for label in chosen for item in groups[label]]
     field = "factorB" if any(item.get("factorB") is not None for item in items) else "xValue"
     levels = _levels(items, field)
@@ -242,22 +249,18 @@ def _subjects(
             units[item[key]][item[field]].append(item)
         _enough(test.method, label, len(units))
         for unit in sorted(units, key=str):
-            first = next(iter(units[unit].values()))[0]
-            name = first["experimentalUnit"] if key == "experimentalUnit" else first["sampleLabel"]
             values = []
             for level in levels:
                 if level not in units[unit]:
-                    raise PreparationError(
-                        "stats-unbalanced",
-                        f"{name} has no reading at {level}; repeated measures need every unit "
-                        "at every level.",
-                        unit=str(name),
-                        level=str(level),
-                    )
+                    values.append(math.nan)
+                    continue
                 (value,) = summary_values(units[unit][level], test.unit)
                 values.append(value)
             readings.append(values)
             members.append(label)
+        for k, level in enumerate(levels):
+            if all(math.isnan(values[k]) for values in readings[-len(units) :]):
+                _empty_cell(label, level)
     return readings, members, levels, field
 
 
@@ -377,6 +380,10 @@ def run_test(
             inputs = inputs_of(
                 [], None, samples=tuple(readings), labels=tuple(members), times=tuple(levels)
             )
+            # The repeated-measures ANOVA needs every reading; without some, the mixed model is the
+            # same design, and equals it (uncorrected) when none is missing.
+            if any(math.isnan(value) for values in readings for value in values):
+                method = METHODS["mixed_model"]
             group_counts = [{"group": label, "n": members.count(label)} for label in chosen]
             design = {"between": ["group"], "within": field}
         elif method.family == "association":

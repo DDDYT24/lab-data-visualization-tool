@@ -148,6 +148,17 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
         details.append(
             "Greenhouse–Geisser correction" if locale == "en" else "Greenhouse–Geisser 校正"
         )
+    if key == "mixed_model":
+        details.append(
+            "Kenward–Roger degrees of freedom" if locale == "en" else "Kenward–Roger 自由度"
+        )
+        if missing := result["missing"]["readings"]:
+            possible = result["units"] * len(result["levels"])
+            details.append(
+                f"{missing} of {possible} readings missing"
+                if locale == "en"
+                else f"{possible} 个读数中缺失 {missing} 个"
+            )
     if "yates" in params:
         enabled = params["yates"]
         if locale == "en":

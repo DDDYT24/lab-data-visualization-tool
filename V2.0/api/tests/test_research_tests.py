@@ -380,15 +380,48 @@ def test_one_group_over_time_is_the_one_way_design() -> None:
     assert refused.value.code == "stats-follow-up"
 
 
-def test_repeated_measures_refuse_a_missing_reading_and_observations_as_n() -> None:
-    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", b"g2-3,Diet,60,"))])
-    assert len(raw["rows"]) == 143
+def test_a_missing_reading_gets_the_mixed_model_and_the_result_names_it() -> None:
+    case = {
+        entry["case"]: entry
+        for entry in json.loads(
+            (ROOT / "tests/fixtures/answer_keys/mixed.json").read_text(encoding="utf-8")
+        )["cases"]
+    }["drop-out"]
+    data = reference("R12_time_course", {**R12, "x": "time_min"})
+    animals = sorted({item["experimentalUnit"] for item in data["observations"]})
+    gone = [
+        f"{animal},{label},{time},".encode()
+        for animal, label, row in zip(animals, case["labels"], case["readings"], strict=True)
+        for time, value in zip(case["times"], row, strict=True)
+        if value is None
+    ]
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", *gone))])
+    assert len(raw["rows"]) == 134
+    mapping = {**R12, "x": "time_min"}
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    for asked in ("repeated_anova", "mixed_model"):
+        test = {"method": asked, "comparisons": "per_time"}
+        analysis = chart(prepared, test=test)["analysis"]
+        assert (analysis["method"], analysis["parameters"]["method"]) == ("mixed_model", asked)
+        assert analysis["groups"] == [{"group": g, "n": 8} for g in case["groups"]]
+        assert analysis["observationCount"] == 134
+        assert analysis["result"]["missing"]["dropOut"] is True
+        for mine, theirs in zip(analysis["result"]["effects"], case["effects"], strict=True):
+            assert mine["statistic"]["value"] == pytest.approx(theirs["statistic"], rel=1e-6)
+    # Complete readings keep the analysis they had, unless the mixed model is asked for.
+    assert chart(data, test={"method": "repeated_anova"})["analysis"]["method"] == "repeated_anova"
+    assert chart(data, test={"method": "mixed_model"})["analysis"]["method"] == "mixed_model"
+
+
+def test_repeated_measures_refuse_an_empty_cell_and_observations_as_n() -> None:
+    gone = [f"g2-{animal},Diet,60,".encode() for animal in range(1, 9)]
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", *gone))])
     prepared = prepare(raw, PreparationPlan.model_validate({"mapping": {**R12, "x": "time_min"}}))
     with pytest.raises(PreparationError) as refused:
         chart(prepared, test={"method": "repeated_anova"})
     assert (refused.value.code, refused.value.params) == (
-        "stats-unbalanced",
-        {"unit": "g2-3", "level": "60.0"},
+        "stats-empty-cell",
+        {"group": "Diet", "level": "60.0"},
     )
     with pytest.raises((PreparationError, ValidationError)) as invalid:
         ScientificChartSpec.model_validate(

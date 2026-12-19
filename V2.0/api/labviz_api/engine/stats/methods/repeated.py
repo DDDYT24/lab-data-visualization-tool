@@ -1,11 +1,11 @@
 """Repeated measures: one-way, and the chart's groups (between units) by a repeated factor.
 
-Every unit has one reading at every level of the repeated factor; mixed models for missing
-readings are V2.6. The readings become orthonormal contrasts of the levels, and the within terms
-are the traces of their hypothesis and error matrices, so the result equals the univariate tables
-of `car::Anova` and `afex::aov_car`: Type III (the levels' effect weighs the groups equally, which
-matters when groups differ in size), with the Greenhouse-Geisser correction on both degrees of
-freedom of the within terms. The between term is the one-way ANOVA of the units' mean readings.
+Every unit has one reading at every level of the repeated factor; `mixed.py` fits readings with
+gaps. The readings become orthonormal contrasts of the levels, and the within terms are the traces
+of their hypothesis and error matrices, so the result equals the univariate tables of `car::Anova`
+and `afex::aov_car`: Type III (the levels' effect weighs the groups equally, which matters when
+groups differ in size), with the Greenhouse-Geisser correction on both degrees of freedom of the
+within terms. The between term is the one-way ANOVA of the units' mean readings.
 
 The comparisons are the groups at each level, the first minus the second, on that level's own
 error (pooled over the groups at that level, df = units - groups), as emmeans' multivariate
@@ -126,9 +126,11 @@ REPEATED = (
         reference='afex::aov_car(type = 3); emmeans(model = "multivariate")',
         note=Text(
             "The groups are compared at each level on that level's own error (df = units minus "
-            "groups), not on an error pooled over the levels. With Holm or BH the intervals take "
-            "Bonferroni's level, as emmeans gives them.",
+            "groups), not on an error pooled over the levels. When units have no reading at some "
+            "levels, the mixed model is fitted instead and the result names it. With Holm or BH "
+            "the intervals take Bonferroni's level, as emmeans gives them.",
             "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。"
+            "有单位在某些水平没有读数时，改为拟合混合模型，结果中会写明。"
             "选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。",
         ),
     ),

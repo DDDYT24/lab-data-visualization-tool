@@ -501,7 +501,7 @@ def preview_template(
                         "stats-needs-factor",
                         "stats-empty-cell",
                         "stats-too-few",
-                        "stats-unbalanced",
+                        "stats-mixed-readings",
                     }:
                         raise PreparationError(
                             "bracket-result-gone",

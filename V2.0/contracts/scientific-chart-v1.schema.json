@@ -142,6 +142,7 @@
             "kruskal_wallis",
             "two_way_anova",
             "repeated_anova",
+            "mixed_model",
             "pearson",
             "spearman",
             "fisher_exact",

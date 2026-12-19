@@ -131,7 +131,10 @@ function followUp(analysis: Analysis, names: FactorNames, language: Language) {
       return zh ? `；在每个${group}水平内用合并误差比较${b}各水平，作 ${adjustment} 校正`
         : `; the levels of ${b} were compared within each ${group} on the pooled error, with ${adjustment} adjustment`;
     }
-    case "per_time": return zh ? `；在每个水平用该水平自身的误差比较各组，作 ${adjustment} 校正`
+    case "per_time":
+      if (analysis.method === "mixed_model") return zh ? `；在每个水平基于拟合的模型比较各组，所有水平共用一个误差，作 ${adjustment} 校正`
+        : `; the groups were compared at each level on the fitted model, with one error for all levels and ${adjustment} adjustment`;
+      return zh ? `；在每个水平用该水平自身的误差比较各组，作 ${adjustment} 校正`
       : `; the groups were compared at each level on that level's own error, with ${adjustment} adjustment`;
     default: return "";
   }
@@ -238,7 +241,13 @@ export function methodsSentence(
     const units = analysis.result.units ?? "?";
     const a = names.group || (zh ? "分组" : "group");
     const between = n.length > 1 ? (zh ? `，分为${a}的 ${n.length} 组` : ` in ${n.length} groups of ${a}`) : "";
-    core = zh ? `采用${label}（Greenhouse-Geisser 校正）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${followUp(analysis, names, language)}。`
+    if (analysis.method === "mixed_model") {
+      const missing = analysis.result.missing?.readings ?? 0;
+      const possible = levels * (analysis.result.units ?? 0);
+      const gaps = !missing ? "" : zh ? `，${possible} 个读数中缺失 ${missing} 个` : `, with ${missing} of ${possible} readings missing`;
+      core = zh ? `采用${label}（每个单位一个随机截距，Kenward-Roger 自由度）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${gaps}${followUp(analysis, names, language)}。`
+        : `${label} with a random intercept per unit and Kenward-Roger degrees of freedom followed ${units} units over ${levels} levels of ${within}${between}${gaps}${followUp(analysis, names, language)}.`;
+    } else core = zh ? `采用${label}（Greenhouse-Geisser 校正）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${followUp(analysis, names, language)}。`
       : `${label} with the Greenhouse-Geisser correction followed ${units} units over ${levels} levels of ${within}${between}${followUp(analysis, names, language)}.`;
   } else {
     const x = names.x || "x";

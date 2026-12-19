@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
+import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
@@ -22,7 +24,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(/16 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -73,4 +75,42 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   const scan = await new AxeBuilder({ page }).include('[data-testid="research-charts"]').analyze();
   expect(scan.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
   await results.screenshot({ path: testInfo.outputPath("statistics-results.png") });
+});
+
+test("repeated measures with readings missing give the mixed model and say so", async ({ page }) => {
+  const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
+  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
+  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
+  expect((await unlocked).ok()).toBeTruthy();
+  // R12 without the last readings of three animals on the diet.
+  const gone = /^g2-1,Diet,(90|120),|^g2-2,Diet,120,|^g2-3,Diet,(60|90|120),/;
+  const text = (await readFile("../contracts/fixtures/v25/R12_time_course.csv", "utf8")).split(/\r?\n/).filter((line) => !gone.test(line)).join("\n");
+  const file = { name: "time-course.csv", mimeType: "text/csv", buffer: Buffer.from(text) };
+  const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
+  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
+  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
+  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const mapping = { value: "glucose", group: "group", sample: "animal", experimentalUnit: "animal", x: "time_min" };
+  const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
+  await json(await page.request.post(`${base}/apply`, { data: { token } }));
+
+  await page.goto(`/workspace/${upload.projectId}`);
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  const charts = page.getByTestId("research-charts");
+  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  const picker = charts.getByTestId("chart-test");
+  await picker.getByRole("combobox").first().click();
+  await expect(page.getByRole("option", { name: "Mixed model (REML)", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "Repeated-measures ANOVA", exact: true }).click();
+  await picker.getByRole("combobox", { name: "Comparisons", exact: true }).click();
+  await page.getByRole("option", { name: /each/ }).first().click();
+  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+
+  const results = charts.getByTestId("chart-test-results");
+  await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
+  await expect(results.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
+  await expect(results.getByRole("table", { name: "Test results", exact: true }).getByRole("row")).toHaveCount(4);
+  await expect(results.getByTestId("methods-sentence")).toContainText("with 6 of 144 readings missing; the groups were compared at each level on the fitted model");
+  if (shots) await results.screenshot({ path: `${shots}/mixed-model.png` });
 });

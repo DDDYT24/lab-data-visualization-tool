@@ -439,8 +439,31 @@
       },
       "reference": "afex::aov_car(type = 3); emmeans(model = \"multivariate\")",
       "note": {
-        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
-        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. When units have no reading at some levels, the mixed model is fitted instead and the result names it. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。有单位在某些水平没有读数时，改为拟合混合模型，结果中会写明。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "mixed_model": {
+      "label": {
+        "en": "Mixed model (REML)",
+        "zh": "混合模型（REML）"
+      },
+      "family": "repeated",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "per_time"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Missing readings are missing at random. The readings of a unit are equally correlated at every pair of levels (sphericity), and units and errors are roughly normal.",
+        "zh": "缺失读数为随机缺失。同一单位在任意两个水平的读数相关性相同（球形性），单位效应与误差近似正态。"
+      },
+      "reference": "afex::mixed(method = \"KR\"); emmeans(lmer.df = \"kenward-roger\")",
+      "note": {
+        "en": "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. The groups are compared at each level on the fitted model, with one error for all levels; the repeated-measures ANOVA uses each level's own error. Prism 11 fits this model; Prism 8 to 10 use other degrees of freedom, so their p-values differ when readings are missing.",
+        "zh": "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。各水平上的组间比较基于拟合的模型，所有水平共用一个误差；重复测量方差分析则用各水平自身的误差。Prism 11 拟合的是这个模型；Prism 8 至 10 的自由度算法不同，有缺失读数时 p 值会不同。"
       }
     },
     "pearson": {
@@ -750,6 +773,8 @@
     ],
     "stats-follow-up": [],
     "stats-method-kind": [],
+    "stats-mixed-fit": [],
+    "stats-mixed-readings": [],
     "stats-needs-factor": [],
     "stats-needs-groups": [],
     "stats-no-replicates": [],
@@ -761,10 +786,6 @@
       "minimum"
     ],
     "stats-two-sided-only": [],
-    "stats-unbalanced": [
-      "unit",
-      "level"
-    ],
     "stats-unknown-group": [
       "group"
     ],

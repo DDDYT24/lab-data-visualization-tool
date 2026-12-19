@@ -89,6 +89,11 @@ describe("the methods sentence", () => {
     });
     expect(methodsSentence(repeated, spec, { group: "group", x: "time_min" }, "en")).toBe(
       "Repeated-measures ANOVA with the Greenhouse-Geisser correction followed 24 units over 6 levels of time_min in 3 groups of group.");
+    const mixed = { ...repeated, method: "mixed_model", parameters: { ...repeated.parameters, comparisons: "per_time" }, result: { ...repeated.result, missing: { readings: 14, units: 8, leftEarly: 3, dropOut: false },
+      comparisons: { method: "per_time", adjustment: "holm", rows: [] } } };
+    expect(methodsSentence(mixed, spec, { group: "group", x: "time_min" }, "en")).toMatch(
+      /^Mixed model \(REML\) with a random intercept per unit and Kenward-Roger degrees of freedom followed 24 units over 6 levels of time_min in 3 groups of group, with 14 of 144 readings missing; the groups were compared at each level on the fitted model, with one error for all levels and Holm adjustment\.$/);
+    expect(methodsSentence(mixed, spec, {}, "zh")).toContain("144 个读数中缺失 14 个");
     const normalised = { pairTimes: [], normalise: { control: "Control", scale: "fold" as const } };
     expect(methodsSentence(analysis({ method: "one_sample_t", groups: [{ group: "Treated", n: 4 }],
       parameters: { alternative: "two-sided", confidence: 0.95, mu: 1, comparisons: "none", control: null, adjustment: "holm", groups: ["Treated"] } }),

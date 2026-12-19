@@ -48,6 +48,8 @@ export const analysisSchema = z.object({
     group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
   })).optional(),
   parameters: z.object({
+    // The test asked for. Repeated measures with readings missing are answered by the mixed model.
+    method: z.string().optional(),
     alternative: z.enum(["two-sided", "less", "greater"]),
     confidence: z.number(),
     mu: z.number(),
@@ -84,6 +86,8 @@ export const analysisSchema = z.object({
     levels: z.array(level).optional(),
     // Repeated measures: the units followed, each known within its group.
     units: z.number().optional(),
+    // The mixed model: the readings units have not, and whether units mostly leave before the last level.
+    missing: z.object({ readings: z.number(), units: z.number(), leftEarly: z.number(), dropOut: z.boolean() }).optional(),
   }),
   assumptions: z.object({
     normality: z.array(z.object({

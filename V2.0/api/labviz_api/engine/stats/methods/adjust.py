@@ -36,9 +36,12 @@ def adjust(p: list[float], method: Adjustment) -> list[float]:
 
 
 def t_comparisons(
-    pairs: Sequence[tuple[Level, Level, Level, float, float]], df: float, inputs: Inputs
+    pairs: Sequence[tuple[Level, Level, Level, float, float]],
+    df: float | Sequence[float],
+    inputs: Inputs,
 ) -> dict[str, Any]:
-    """Two-sided t comparisons `(at, first, second, difference, standard error)` on `df`.
+    """Two-sided t comparisons `(at, first, second, difference, standard error)` on `df`, one for
+    all or one for each.
 
     The p-values are adjusted together. Holm and BH adjust p-values only, so the intervals then
     take Bonferroni's level, as emmeans gives them; Šidák's intervals take Šidák's.
@@ -46,13 +49,14 @@ def t_comparisons(
     m = len(pairs)
     alpha = 1 - inputs.confidence
     each = 1 - inputs.confidence ** (1 / m) if inputs.adjustment == "sidak" else alpha / m
-    critical = float(stats.t.isf(each / 2, df))
+    degrees = [float(df)] * m if isinstance(df, (int, float)) else list(df)
     rows, raw = [], []
-    for at, first, second, difference, error in pairs:
+    for (at, first, second, difference, error), own in zip(pairs, degrees, strict=True):
+        critical = float(stats.t.isf(each / 2, own))
         statistic = difference / error
         if not math.isfinite(statistic):
             raise ZeroDivisionError("A comparison has no spread.")
-        p = 2 * float(stats.t.sf(abs(statistic), df))
+        p = 2 * float(stats.t.sf(abs(statistic), own))
         raw.append(p)
         rows.append(
             {
@@ -62,7 +66,7 @@ def t_comparisons(
                 "lower": difference - critical * error,
                 "upper": difference + critical * error,
                 "statistic": statistic,
-                "df": float(df),
+                "df": own,
                 "pUnadjusted": p,
             }
         )
