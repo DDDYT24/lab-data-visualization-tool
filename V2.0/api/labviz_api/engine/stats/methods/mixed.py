@@ -5,7 +5,7 @@ intercept (compound symmetry), and the two variances are estimated by REML. The 
 weigh the cells equally (Type III) and take Kenward and Roger's (1997) covariance and degrees of
 freedom, in the form the R package `pbkrtest` documents (Halekoh and Højsgaard 2014). With one
 reading of every unit at every level they equal the repeated-measures ANOVA without its sphericity
-correction.
+correction, unless the variance of units is estimated at zero.
 
 The covariance of a unit with n readings is ``s²(I + r·J)``, so each inverse and product the method
 needs is again a multiple of I plus a multiple of J. Every sum over units is therefore a diagonal
@@ -30,8 +30,9 @@ from .base import Inputs, Level, Method, Outcome, require_residual_variance
 from .factorial import designed
 
 Array = NDArray[Any]
-#: Where the criterion is first looked at: the variance of units over the residual one.
-RATIOS = np.concatenate([[0.0], np.geomspace(1e-6, 1e8, 141)])
+#: Where the criterion is first looked at: the variance of units over the residual one. Units that
+#: differ by more than 10,000 times the spread within them are past its end and are refused.
+RATIOS = np.concatenate([[0.0], np.geomspace(1e-6, 1e8, 57)])
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,14 @@ class Fit:
     spread: Array
     unit_variance: float
     residual_variance: float
+
+
+def _too_few() -> PreparationError:
+    return PreparationError(
+        "stats-mixed-readings",
+        "Too few units have readings at several levels to tell the variation between units "
+        "from the variation within them.",
+    )
 
 
 def _unfit() -> PreparationError:
@@ -78,11 +87,7 @@ def _within_squares(present: list[Array], values: list[Array]) -> float:
     units = sum(block.shape[0] for block in present)
     cells = sum(block.shape[1] for block in present)
     if readings - units - rank < 1 or units + rank - cells < 1:
-        raise PreparationError(
-            "stats-mixed-readings",
-            "Too few units have readings at several levels to tell the variation between units "
-            "from the variation within them.",
-        )
+        raise _too_few()
     return squares
 
 
@@ -220,13 +225,17 @@ def wald(model: Fit, contrasts: Array) -> tuple[float, int, float]:
     top, middle_term, last = 1 + c1 * b, 1 - c2 * b, 1 - c3 * b
     # Both vanish together in the balanced case with two degrees of freedom of error.
     share = 1.0 if abs(expected) < 1e-10 and abs(middle_term) < 1e-10 else expected / middle_term
-    rho = share**2 * (0.0 if abs(top) < 1e-10 else top) / last / q
+    # `last` is zero in the smallest complete design (3 and 3 units at 2 levels): df is then 4.
+    with np.errstate(divide="ignore"):
+        rho = share**2 * (0.0 if abs(top) < 1e-10 else top) / np.float64(last) / q
     df = 4 + (q + 2) / (q * rho - 1)
     factor = 1.0 if abs(df - 2) < 1e-2 else df * expected / (df - 2)
     difference = contrasts @ model.means
     statistic = difference @ solved(contrasts @ model.adjusted @ contrasts.T, difference) / q
-    if not (np.isfinite(df) and df > 0 and np.isfinite(statistic)):
-        raise _unfit()
+    # Very sparse readings leave no error to test against: the approximation then has no df, or a
+    # negative scale that would make F negative.
+    if not (np.isfinite(df) and df > 0 and factor > 0 and statistic >= 0):
+        raise _too_few()
     return float(factor * statistic), q, float(df)
 
 
@@ -242,6 +251,8 @@ def differences(model: Fit, first: Any, second: Any) -> tuple[Array, Array]:
     share = sum(model.spread[i, j] * parts[i] * parts[j] for i in range(2) for j in range(2))
     adjusted = model.adjusted
     squares = adjusted[first, first] + adjusted[second, second] - 2 * adjusted[first, second]
+    if not (np.all(share > 0) and np.all(squares > 0)):
+        raise _too_few()
     return np.sqrt(squares), np.asarray(2 / share)
 
 

@@ -428,7 +428,7 @@ def run_test(
                 [], None, samples=tuple(readings), labels=tuple(members), times=tuple(levels)
             )
             # The repeated-measures ANOVA needs every reading; without some, the mixed model is the
-            # same design, and equals it (uncorrected) when none is missing.
+            # same design, and fits complete readings too.
             if any(math.isnan(value) for values in readings for value in values):
                 method = METHODS["mixed_model"]
             group_counts = [{"group": label, "n": members.count(label)} for label in chosen]

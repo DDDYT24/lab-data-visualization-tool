@@ -3,8 +3,8 @@ Kenward-Roger degrees of freedom, `emmeans` on the fitted model).
 
 Tolerance, measured on 2026-12-19: both sides estimate the variances by iteration and `pbkrtest`
 takes numerical steps, so F agrees within 5e-7, degrees of freedom within 2e-8 and p within 5e-6
-relative (a p of 1e-70 follows F that closely). On complete data the result is closed form and
-equals the repeated-measures ANOVA within 1e-9.
+relative (a p of 1e-70 follows F that closely). On complete data whose variance of
+units is above zero the result is closed form and equals the repeated-measures ANOVA within 1e-9.
 """
 
 from __future__ import annotations
@@ -15,10 +15,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 
-from labviz_api.engine.stats.methods import METHODS, Inputs, mixed
+from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.refusals import PreparationError
 
 KEY = Path(__file__).parent / "fixtures/answer_keys/mixed.json"
@@ -136,6 +135,11 @@ N = math.nan
         # Units differ by a constant, so nothing is left within them.
         ([[1.0, 2.0, 3.0], [2.0, 3.0, 4.0], [5.0, N, 7.0], [4.0, 5.0, N]], "stats-zero-variance"),
         ([[1.0, 1.0], [1.0, 1.0], [1.0, N]], "stats-zero-variance"),
+        # Units 9,000 times further apart than their readings: no minimum within the range searched.
+        (
+            [[9000.0 * u + (7 * u * k) % 5 for k in range(3)] for u in range(1, 8)],
+            "stats-mixed-fit",
+        ),
     ],
 )
 def test_readings_that_cannot_be_fitted_are_refused(readings: list[list[float]], code: str) -> None:
@@ -148,9 +152,18 @@ def test_readings_that_cannot_be_fitted_are_refused(readings: list[list[float]],
     assert refused.value.code == code
 
 
-def test_a_fit_without_a_minimum_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # No readings are known to do this: the grid is narrowed until the minimum lies outside it.
-    monkeypatch.setattr(mixed, "RATIOS", np.array([0.0, 1e-6, 1e-5]))
+def test_readings_too_sparse_for_the_approximation_are_refused() -> None:
+    # The fit converges, but Kenward and Roger's scale is negative: R reports F = -0.009, p = 1.
+    readings = [
+        [N, -7.899, -7.938],
+        [-4.421, N, N],
+        [-3.916, N, -5.024],
+        [N, -5.212, -4.478],
+        [N, -3.468, N],
+        [N, -5.315, -6.039],
+    ]
     with pytest.raises(PreparationError) as refused:
-        MIXED.compute(inputs(CASES["complete"]))
-    assert refused.value.code == "stats-mixed-fit"
+        MIXED.compute(
+            Inputs([], samples=tuple(readings), labels=tuple("aabbbb"), times=("0", "1", "2"))
+        )
+    assert refused.value.code == "stats-mixed-readings"

@@ -161,6 +161,13 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
                 if locale == "en"
                 else f"{possible} 个读数中缺失 {missing} 个"
             )
+        if result["missing"]["dropOut"]:
+            left = result["missing"]["leftEarly"]
+            details.append(
+                f"{left} units without readings after some level"
+                if locale == "en"
+                else f"{left} 个单位从某个水平起不再有读数"
+            )
     if "yates" in params:
         enabled = params["yates"]
         if locale == "en":
@@ -170,6 +177,8 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     if comparisons := result.get("comparisons"):
         follow_up = comparisons["method"]
         details.append(getattr(FOLLOW_UPS.get(follow_up, Text(follow_up, follow_up)), locale))
+        if key == "mixed_model":
+            details[-1] += " on the fitted model" if locale == "en" else "（基于拟合的模型）"
         if follow_up == "dunnett":
             details.append(getattr(ALTERNATIVES[params["alternative"]], locale))
             control = comparisons["rows"][0]["groups"][1]

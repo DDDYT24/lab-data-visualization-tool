@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from itertools import combinations
 from typing import Any
 
+import numpy as np
 from scipy import stats
 
 from .base import Adjustment, Comparisons, Inputs, Level
@@ -58,14 +59,15 @@ def t_comparisons(
     alpha = 1 - inputs.confidence
     each = 1 - inputs.confidence ** (1 / m) if inputs.adjustment == "sidak" else alpha / m
     degrees = [float(df)] * m if isinstance(df, (int, float)) else list(df)
-    rows, raw = [], []
-    for (at, first, second, difference, error), own in zip(pairs, degrees, strict=True):
-        critical = float(stats.t.isf(each / 2, own))
-        statistic = difference / error
-        if not math.isfinite(statistic):
-            raise ZeroDivisionError("A comparison has no spread.")
-        p = 2 * float(stats.t.sf(abs(statistic), own))
-        raw.append(p)
+    statistics = [difference / error for *_, difference, error in pairs]
+    if not all(map(math.isfinite, statistics)):
+        raise ZeroDivisionError("A comparison has no spread.")
+    raw = (2 * stats.t.sf(np.abs(statistics), degrees)).tolist()
+    criticals = stats.t.isf(each / 2, degrees).tolist()
+    rows = []
+    for (at, first, second, difference, error), own, statistic, critical, p in zip(
+        pairs, degrees, statistics, criticals, raw, strict=True
+    ):
         rows.append(
             {
                 "at": at,

@@ -18,6 +18,7 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_tests import _ordered
 
@@ -409,6 +410,13 @@ def test_a_missing_reading_gets_the_mixed_model_and_the_result_names_it() -> Non
         assert analysis["result"]["missing"]["dropOut"] is True
         for mine, theirs in zip(analysis["result"]["effects"], case["effects"], strict=True):
             assert mine["statistic"]["value"] == pytest.approx(theirs["statistic"], rel=1e-6)
+        footnote = analysis_method(analysis, "en")
+        assert footnote.startswith("We used Mixed model (REML) (Kenward–Roger degrees of freedom, ")
+        assert "10 of 144 readings missing, 4 units without readings after some level" in footnote
+        assert "comparisons at each time on the fitted model, Holm adjustment" in footnote
+        assert "144 个读数中缺失 10 个，4 个单位从某个水平起不再有读数" in analysis_method(
+            analysis, "zh"
+        )
     # Complete readings keep the analysis they had, unless the mixed model is asked for.
     assert chart(data, test={"method": "repeated_anova"})["analysis"]["method"] == "repeated_anova"
     assert chart(data, test={"method": "mixed_model"})["analysis"]["method"] == "mixed_model"

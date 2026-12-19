@@ -120,6 +120,8 @@ def test_stack_above_data_and_interval(scale: Literal["linear", "log10", "symlog
         ("two_way_anova", "within_group"),
         ("repeated_anova", "per_time"),
         ("repeated_anova", "levels_first"),
+        ("mixed_model", "per_time"),
+        ("mixed_model", "levels_all"),
     ],
 )
 def test_factor_positions_and_adjusted_p(method: str, follow: str) -> None:
@@ -155,6 +157,7 @@ def test_refusals_distinguish_binding_analysis_method_and_pair() -> None:
     for charts, note, code in [
         ({}, bracket(), "bracket-chart"),
         ({"chart": chart(r01())}, bracket(), "bracket-no-analysis"),
+        # Also a template whose new data have readings missing: the ANOVA became a mixed model.
         ({"chart": result}, bracket(method="paired_t"), "bracket-method"),
         ({"chart": result}, bracket(pair=["Control", "Gone"]), "bracket-result-gone"),
         ({"chart": directional}, reversed_pair, "bracket-result-gone"),

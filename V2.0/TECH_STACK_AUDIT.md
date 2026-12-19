@@ -31,7 +31,7 @@ library is present.
 - SciPy's floor is 1.18.0 since V2.5 M4, the version the statistics answer keys were checked on
   against R 4.6.2 (Welch's ANOVA needs 1.16 and r×c `fisher_exact` 1.15); the locks already pinned
   1.18.0. The statistical methods take no other package: the two-way and repeated-measures ANOVA,
-  Dunn's test, the adjustments, the exact Wilcoxon and Spearman distributions and the Games-Howell
+  the mixed model for repeated readings with gaps (REML, Kenward-Roger, V2.6), Dunn's test, the adjustments, the exact Wilcoxon and Spearman distributions and the Games-Howell
   intervals are written in `engine/stats/methods` on SciPy and NumPy (no statsmodels; R packages
   are answer keys only, never shipped).
 - Pillow (MIT-CMU licence) reads and writes images for stored previews (`persistence/sqlite.py`,
