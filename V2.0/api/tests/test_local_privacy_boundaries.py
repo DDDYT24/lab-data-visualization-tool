@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -89,16 +90,14 @@ def test_public_markdown_has_no_internal_tool_or_model_references() -> None:
         re.IGNORECASE,
     )
     matches = {}
-    excluded = {".git", "node_modules", ".venv", "outputs"}
-    for root, directories, filenames in REPO_ROOT.walk():
-        # Prune before descending: staged runtimes can contain hundreds of thousands of files.
-        directories[:] = [name for name in directories if name not in excluded]
-        for name in filenames:
-            if not name.lower().endswith(".md"):
-                continue
-            path = root / name
-            found = forbidden.findall(path.read_text(encoding="utf-8"))
-            if found:
-                matches[str(path.relative_to(REPO_ROOT))] = found
+    # Only what the repository publishes: local notes and staged runtimes are not tracked.
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "*.md"], cwd=REPO_ROOT, capture_output=True, check=True
+    ).stdout.decode("utf-8")
+    names = [name for name in tracked.split("\0") if name and (REPO_ROOT / name).exists()]
+    assert "README.md" in names
+    for name in names:
+        if found := forbidden.findall((REPO_ROOT / name).read_text(encoding="utf-8")):
+            matches[name] = found
 
     assert matches == {}

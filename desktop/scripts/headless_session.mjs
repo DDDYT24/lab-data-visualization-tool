@@ -23,7 +23,10 @@ if(restart){
   for(const name of new Set(archive)){
     const old=path.join(trial,name);if(fs.existsSync(old))fs.renameSync(old,path.join(trial,Date.now()+'-'+name));
   }
-}else fs.mkdirSync(trial,{recursive:false});
+}else{
+  if(fs.existsSync(trial))throw new Error(`An earlier run left ${trial}. Use another label, or move that folder away.`);
+  fs.mkdirSync(trial,{recursive:false});
+}
 const bundle=path.resolve(process.argv[3]??path.join(root,'outputs/desktop-d34/bundle'));
 const profile=path.join(trial,'profile');
 const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'desktop-runtime.json')));
