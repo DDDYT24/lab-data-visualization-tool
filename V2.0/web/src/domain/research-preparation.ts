@@ -43,6 +43,8 @@ export const researchDataSchema = z.object({
   observations: z.array(observation),
   history: z.array(z.object({ inputRows: z.number(), outputRows: z.number(),
     algorithmVersion: z.string(), step: z.record(z.string(), z.unknown()) })),
+  // Every label, not only those of the rows shown; a revision applied by V2.5 has none stored.
+  groups: z.array(z.string()).optional(), levels: z.array(z.string()).optional(),
   displayedObservations: z.number(), displayedSamples: z.number(), previewSampled: z.boolean(),
 });
 export const researchViewSchema = z.object({

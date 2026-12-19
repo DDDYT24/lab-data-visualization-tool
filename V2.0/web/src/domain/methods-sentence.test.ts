@@ -93,11 +93,12 @@ describe("the methods sentence", () => {
       comparisons: { method: "per_time", adjustment: "holm", rows: [] } } };
     expect(methodsSentence(mixed, spec, { group: "group", x: "time_min" }, "en")).toMatch(
       /^Mixed model \(REML\) with a random intercept per unit and Kenward-Roger degrees of freedom followed 24 units over 6 levels of time_min in 3 groups of group, with 14 of 144 readings missing; the groups were compared at each level on the fitted model, with one error for all levels and Holm adjustment\.$/);
+    const against0 = { at: "Diet", groups: [15, 0] as [number, number], estimate: 1, lower: null, upper: null, statistic: 2, p: 0.1, pUnadjusted: 0.05 };
     const levels = (entry: typeof mixed | typeof repeated, comparisons: string, language: "en" | "zh" = "en") =>
-      methodsSentence({ ...entry, parameters: { ...entry.parameters, comparisons } }, spec, { group: "group" }, language);
-    expect(levels(repeated, "levels_first")).toContain("; each level was compared with the first within each group on each unit's own change, with Holm adjustment");
+      methodsSentence({ ...entry, parameters: { ...entry.parameters, comparisons }, result: { ...entry.result, comparisons: { method: comparisons, adjustment: "holm", rows: [against0] } } }, spec, { group: "group" }, language);
+    expect(levels(repeated, "levels_first")).toContain("; each level was compared with 0 within each group on each unit's own change, with Holm adjustment");
     expect(levels(mixed, "levels_all")).toContain("; every pair of levels was compared within each group on the fitted model, with Holm adjustment");
-    expect(levels(repeated, "levels_first", "zh")).toContain("将各水平与第一个水平比较，作 Holm 校正");
+    expect(levels(repeated, "levels_first", "zh")).toContain("将各水平与 0 比较，作 Holm 校正");
     expect(methodsSentence(mixed, spec, {}, "zh")).toContain("144 个读数中缺失 14 个");
     const normalised = { pairTimes: [], normalise: { control: "Control", scale: "fold" as const } };
     expect(methodsSentence(analysis({ method: "one_sample_t", groups: [{ group: "Treated", n: 4 }],

@@ -924,6 +924,7 @@
     "stats-choose-groups": "Choose the groups this test compares.",
     "stats-empty-cell": "{group} has no values at {level}; every combination needs values.",
     "stats-follow-up": "These comparisons do not follow this test; choose another.",
+    "stats-comparison-variance": "Every unit agrees at {comparison}, so that comparison has no error to test against. Choose other comparisons, or none.",
     "stats-many-comparisons": "This would make {n} comparisons; at most {limit} fit. Compare each level with the first, or filter the levels.",
     "stats-method-kind": "Paired tests need a paired chart, and group tests a chart of groups.",
     "stats-mixed-fit": "The mixed model did not converge for these readings.",

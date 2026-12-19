@@ -20,6 +20,7 @@ from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_store import present
 from labviz_api.research_tests import _ordered
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -469,12 +470,46 @@ def test_text_levels_are_ordered_as_the_chart_says_and_as_text_without_an_order(
         (("8-24 h", "0-8 h"), ["0-8 h", "8-24 h"]),
         (("a10b2", "a10b10", "a9"), ["a9", "a10b2", "a10b10"]),
         (("10", "9", "x"), ["9", "10", "x"]),
+        (("1e-9 M", "1e-3 M", "1e-10 M"), ["1e-10 M", "1e-9 M", "1e-3 M"]),
+        (("1,000 nM", "200 nM", "30 nM"), ["30 nM", "200 nM", "1,000 nM"]),
     ],
 )
 def test_natural_order_reads_the_numbers_in_a_label(
     labels: tuple[str, ...], ordered: list[str]
 ) -> None:
     assert _ordered(set(labels), "natural") == ordered
+
+
+def test_a_comparison_without_variation_is_refused_by_name() -> None:
+    # Tumours that have not grown yet: every volume is 0 on the first two days.
+    rows = [f"{u},{day},{v}" for u in range(4) for day, v in ((0, 0), (3, 0), (7, 5 + u * u))]
+    raw = parse_sources("tests", [("flat.csv", "\n".join(["u,day,v", *rows]).encode())])
+    mapping = {"value": "v", "sample": "u", "experimentalUnit": "u", "x": "day"}
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    assert chart(prepared, test={"method": "repeated_anova"})["analysis"]
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova", "comparisons": "levels_first"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-comparison-variance",
+        {"comparison": "3 − 0"},
+    )
+
+
+def test_the_footnote_names_the_first_level() -> None:
+    result = chart(
+        days(("Day 0", "Day 7", "Day 14")),
+        kind="factor_strip",
+        test={"method": "repeated_anova", "comparisons": "levels_first"},
+        level_order=["Day 7"],
+    )
+    assert "each level with Day 7 within each group" in analysis_method(result["analysis"], "en")
+    assert "各水平与 Day 7 比较（在各组内）" in analysis_method(result["analysis"], "zh")
+
+
+def test_a_view_lists_every_level_though_it_shows_the_first_rows() -> None:
+    view = present(days(tuple(f"Day {k}" for k in range(20)), units=5))
+    assert len(view["observations"]) == 100 and len(view["levels"]) == 20
+    assert view["groups"] == ["A", "B"]
 
 
 def test_too_many_level_comparisons_are_refused_before_they_are_computed() -> None:
@@ -814,7 +849,10 @@ def test_rounding_residue_is_distinct_from_real_variation(
     if rounding_only:
         with pytest.raises(PreparationError) as refused:
             chart(prepared, test=test)
-        assert refused.value.code == "stats-zero-variance"
+        named = test.get("comparisons") == "per_time"  # only the groups at one level agree
+        assert refused.value.code == (
+            "stats-comparison-variance" if named else "stats-zero-variance"
+        )
     else:
         result = chart(prepared, test=test)["analysis"]["result"]
         for row in result.get("effects", [result]):

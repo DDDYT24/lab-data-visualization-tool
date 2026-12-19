@@ -301,6 +301,64 @@ def test_template_preview_rebinds_renamed_groups_and_reports_a_gone_result() -> 
     assert not check["figureReady"] and check["figureRefusal"]["code"] == "bracket-result-gone"
 
 
+def test_template_levels_follow_the_columns_they_were_made_from() -> None:
+    template = WorkflowTemplate.model_validate(
+        {
+            "name": "Days",
+            "figure": {"panelChartIds": ["panel-0"]},
+            "panels": [
+                {
+                    "kind": "scientific",
+                    "expectedUnit": "unspecified",
+                    "sourceColumns": ["g", "Day 0", "Day 7", "Day 14"],
+                    "plan": {
+                        "mapping": {"group": "g", "value": "v", "factorB": "day"},
+                        "steps": [
+                            {
+                                "kind": "wide_to_long",
+                                "fields": ["Day 0", "Day 7", "Day 14"],
+                                "nameField": "day",
+                                "valueField": "v",
+                            }
+                        ],
+                    },
+                    "chart": {
+                        "kind": "factor_strip",
+                        "levelOrder": ["Day 7", "Day 0"],
+                        "test": {
+                            "method": "two_way_anova",
+                            "comparisons": "within_group",
+                            "unit": "observation",
+                        },
+                    },
+                }
+            ],
+        }
+    )
+    template.panels[0].bound_brackets = [
+        bracket(
+            chartId="panel-0",
+            method="two_way_anova",
+            comparisonMethod="within_group",
+            pair=["Day 7", "Day 0"],
+            at="A",
+        )
+    ]
+    source = b"g,Baseline,D7,Day 14\nA,1,3,5\nA,2,5,6\nA,3,4,9\nB,2,4,4\nB,3,3,6\nB,5,6,7\n"
+    raw = parse_sources("project", [("replacement.csv", source)])
+    store = MagicMock(spec=ResearchStore)
+    connection = store.connect.return_value.__enter__.return_value
+    mapping = {"Day 0": "Baseline", "Day 7": "D7"}
+    check = preview_template(store, "project", template, raw, mapping, None)
+    assert check["figureReady"], check
+    payload = json.loads(connection.execute.call_args.args[1][3])
+    result = payload["ready"][0]["result"]
+    assert result["spec"]["levelOrder"] == ["D7", "Baseline"]
+    assert result["factorLevels"] == ["D7", "Baseline", "Day 14"]
+    rebound = WorkflowTemplate.model_validate(payload["template"])
+    assert rebound.panels[0].bound_brackets[0].pair == ["D7", "Baseline"]
+
+
 def test_shared_axis_preserves_bracket_spacing_in_the_frozen_plan() -> None:
     original = chart(r01(), test={"method": "welch_t"})
     wide = chart(prepared_csv("g,v\nControl,0.5\nControl,3\nTreated,1\nTreated,500\n", group="g"))

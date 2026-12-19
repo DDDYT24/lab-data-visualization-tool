@@ -142,9 +142,10 @@ function followUp(analysis: Analysis, names: FactorNames, language: Language) {
     case "levels_all": {
       const fitted = analysis.method === "mixed_model";
       const several = analysis.groups.length > 1;
+      const first = formatLevel(analysis.result.comparisons?.rows[0]?.groups[1], language);
       const adjusted = zh ? `，作 ${adjustment} 校正` : `, with ${adjustment} adjustment`;
-      if (zh) return `；${several ? `在每个${group}水平内` : ""}${fitted ? "基于拟合的模型" : "用每个单位自身的变化量"}${chosen === "levels_first" ? "将各水平与第一个水平比较" : "两两比较各水平"}${adjusted}`;
-      return `; ${chosen === "levels_first" ? "each level was compared with the first" : "every pair of levels was compared"}${several ? ` within each ${group}` : ""} on ${fitted ? "the fitted model" : "each unit's own change"}${adjusted}`;
+      if (zh) return `；${several ? `在每个${group}水平内` : ""}${fitted ? "基于拟合的模型" : "用每个单位自身的变化量"}${chosen === "levels_first" ? `将各水平与${first}比较` : "两两比较各水平"}${adjusted}`;
+      return `; ${chosen === "levels_first" ? `each level was compared with ${first}` : "every pair of levels was compared"}${several ? ` within each ${group}` : ""} on ${fitted ? "the fitted model" : "each unit's own change"}${adjusted}`;
     }
     default: return "";
   }

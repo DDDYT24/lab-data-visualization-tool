@@ -161,15 +161,19 @@ def _empty_cell(label: str | None, level: Level) -> NoReturn:
 
 
 #: A number in a label, with its sign where the minus is one ("Day -3", not "Day-3" or "0-24 h").
-NUMBER = re.compile(r"((?:(?<![^\s(])[-−])?\d+(?:\.\d+)?)")
+#: Thousands may be set off by commas and a power of ten written as "1e-9".
+NUMBER = re.compile(
+    r"((?:(?<![^\s(])[-−])?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:[eE][-+−]?\d+)?)"
+)
 
 
 def _natural(level: Level) -> tuple[list[str | float], str]:
     """Text between numbers as text, the numbers as numbers: "Day 7" before "Day 14"."""
     parts = NUMBER.split(str(level))
-    return [float(part.replace("−", "-")) if i % 2 else part for i, part in enumerate(parts)], str(
-        level
-    )
+    return [
+        float(part.replace("−", "-").replace(",", "")) if i % 2 else part
+        for i, part in enumerate(parts)
+    ], str(level)
 
 
 def _ordered(levels: set[Level], order: LevelOrder | None) -> list[Level]:

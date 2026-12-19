@@ -143,6 +143,10 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const badSeed = !numericX && !takes("pairTimes") && !seed;
   // A test chosen for another kind or design is not sent.
   const chosenTest = test && methodsFor(kind, mapping).includes(test.method) ? test : null;
+  // Only a chart or test that sets factor B out has an order, of the levels the data hold now.
+  const family = chosenTest && methods[chosenTest.method].family;
+  const ordersLevels = !!mapping?.factorB && (layer.roles.includes("factorB") || family === "two_factor" || family === "repeated");
+  const order = levelOrder.filter((level) => levels.includes(level));
   const badNormalise = normalise !== null && !normalise.control.trim();
   const savedSpec = chart?.spec as ScientificChartSpec | undefined;
   const showFit = showFitParameters ?? (savedSpec?.fit && chart ? chart.hasPlan && chart.observations <= densePointThreshold : true);
@@ -239,10 +243,10 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {numericX && <FormControlLabel
             control={<Checkbox checked={points} onChange={(e) => setPoints(e.target.checked)} />}
             label={t("Show observed points", "显示原始观测点")} />}
-          {mapping?.factorB && <Autocomplete multiple filterSelectedOptions options={levels} value={levelOrder}
+          {ordersLevels && <Autocomplete multiple filterSelectedOptions options={levels} value={order}
             getOptionLabel={(level) => level} onChange={(_, next) => setLevelOrder(next)}
-            renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping.factorB}`, `${mapping.factorB} 的顺序`)}
-              placeholder={levelOrder.length ? undefined : t("Natural", "自然顺序")}
+            renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping!.factorB}`, `${mapping!.factorB} 的顺序`)}
+              placeholder={order.length ? undefined : t("Natural", "自然顺序")}
               slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
           {takes("bandwidth") && <>
             <TextField label={t("Bandwidth (blank = Scott)", "带宽（留空使用 Scott）")} type="number" value={bandwidth} error={badBandwidth}
@@ -302,7 +306,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 densityScale: scale, pointRendering,
                 test: muCleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
                 ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
-                ...(mapping?.factorB && { levelOrder: levelOrder.length ? levelOrder : "natural" as const }),
+                ...(mapping?.factorB && { levelOrder: order.length ? order : "natural" as const }),
               });
               initialSelection.current = created.id; setChart(created); onSaved?.(); setHistory(await researchChartApi.list(projectId));
             })}>{busy ? t("Working…", "处理中…") : t("Generate and save chart", "生成并保存图表")}</Button>

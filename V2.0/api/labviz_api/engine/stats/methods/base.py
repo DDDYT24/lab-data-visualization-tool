@@ -43,10 +43,22 @@ def effectively_constant(standard_error: float, mean_scale: float) -> bool:
     return standard_error == 0 or standard_error < 10 * float(np.finfo(float).eps) * mean_scale
 
 
-def require_residual_variance(squares: float, values: np.ndarray) -> None:
+def level_name(level: Level | None) -> str:
+    return format(level, ".8g") if isinstance(level, int | float) else str(level)
+
+
+def require_residual_variance(
+    squares: float, values: np.ndarray, comparison: str | None = None
+) -> None:
     # Allow for rounding introduced by centering and projecting the readings.
     tolerance = ROUNDING_TOLERANCE * float(np.max(np.abs(values)))
     if squares <= values.size * tolerance * tolerance:
+        if comparison is not None:
+            raise PreparationError(
+                "stats-comparison-variance",
+                f"{comparison}: every unit agrees, so this comparison cannot be computed.",
+                comparison=comparison,
+            )
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )

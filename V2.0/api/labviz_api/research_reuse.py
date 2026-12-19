@@ -329,6 +329,17 @@ def group_mapping(plan: PreparationPlan, mapping: dict[str, str]) -> dict[str, s
     return groups
 
 
+def level_mapping(plan: PreparationPlan, mapping: dict[str, str]) -> dict[str, str]:
+    # Levels of factor B that a reshape made from column names follow those columns' new names.
+    return {
+        field: mapping[field]
+        for step in plan.model_dump()["steps"]
+        if step["kind"] == "wide_to_long" and step["nameField"] == plan.mapping.factor_b
+        for field in step["fields"]
+        if field in mapping
+    }
+
+
 def map_plan(plan: PreparationPlan, mapping: dict[str, str]) -> PreparationPlan:
     value = plan.model_dump()
     labels_by_field: dict[str, dict[str, str]] = {}
@@ -472,13 +483,20 @@ def preview_template(
                 if test := chart_data.get("test"):
                     test["groups"] = [renamed(group) for group in test["groups"]]
                     test["control"] = renamed(test["control"])
+                levels = level_mapping(recipe.plan, mapping)
+                if isinstance(order := chart_data.get("levelOrder"), list):
+                    chart_data["levelOrder"] = [levels.get(level, level) for level in order]
                 for note in recipe.bound_brackets:
                     if note.comparison_method in WITHIN_GROUPS or (
                         note.method in METHODS and METHODS[note.method].family == "paired_readings"
                     ):
                         note.at = renamed(note.at)
+                        if note.comparison_method in WITHIN_GROUPS:
+                            note.pair = [levels.get(str(level), level) for level in note.pair]
                     else:
                         note.pair = [renamed(group) for group in note.pair]
+                        if note.comparison_method == "per_time":
+                            note.at = levels.get(str(note.at), note.at)
                 known = {s["group"] for s in chart_data["categoryStyles"]}
                 groups = {o["factorB" if clustered else "group"] for o in prepared["observations"]}
                 for group in sorted(groups - known, key=lambda x: (x is not None, x or "")):

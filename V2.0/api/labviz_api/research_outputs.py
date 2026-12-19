@@ -24,6 +24,7 @@ from .engine.layers import LAYERS
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
 from .engine.stats.methods import METHODS
+from .engine.stats.methods.base import level_name
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
@@ -177,6 +178,14 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     if comparisons := result.get("comparisons"):
         follow_up = comparisons["method"]
         details.append(getattr(FOLLOW_UPS.get(follow_up, Text(follow_up, follow_up)), locale))
+        if follow_up in {"levels_first", "levels_all"}:
+            if follow_up == "levels_first":
+                first = level_name(comparisons["rows"][0]["groups"][1])
+                details[-1] = (
+                    f"each level with {first}" if locale == "en" else f"各水平与 {first} 比较"
+                )
+            if len({group["group"] for group in analysis["groups"]}) > 1:
+                details[-1] += " within each group" if locale == "en" else "（在各组内）"
         if key == "mixed_model":
             details[-1] += " on the fitted model" if locale == "en" else "（基于拟合的模型）"
         if follow_up == "dunnett":

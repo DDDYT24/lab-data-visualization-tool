@@ -774,6 +774,9 @@
     ],
     "source-encoding": [],
     "stats-choose-groups": [],
+    "stats-comparison-variance": [
+      "comparison"
+    ],
     "stats-empty-cell": [
       "group",
       "level"

@@ -17,14 +17,14 @@ let root: Root;
 let container: HTMLDivElement;
 let queryClient: QueryClient;
 
-async function render(locale: "en" | "zh" = "en", fitGroupCount = 2) {
+async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   queryClient = new QueryClient();
   const groups = ["Control", "Drug", "Third"].slice(0, fitGroupCount);
   const props = { projectId: "project", revisionId: "revision", pending: false, mapping: { x: "Dose", experimentalUnit: "Animal" },
-    groups, fitGroupCount };
+    groups, fitGroupCount, ...extra };
   await act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
       <ResearchChartWorkspace {...props} />
@@ -134,6 +134,31 @@ it("can compare EC50 for two 4PL groups and leaves other tests out of the reques
   expect(checkbox("Compare EC50")).toBeUndefined();
   await generate();
   expect(create.mock.lastCall?.[2]?.fit).not.toHaveProperty("compareEc50", true);
+});
+
+it("orders the levels the data hold, for charts and tests that set factor B out", async () => {
+  const create = emptyHistory();
+  const mapping = { group: "arm", experimentalUnit: "mouse", factorB: "day" };
+  const orderField = () => Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of day");
+  const shown = (levels: string[]) => act(async () => root.render(<QueryClientProvider client={queryClient}>
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchChartWorkspace projectId="project" revisionId="revision" pending={false} mapping={mapping} levels={levels} />
+    </NextIntlClientProvider>
+  </QueryClientProvider>));
+  await render("en", 2, { mapping, levels: ["Day 0", "Day 21"] });
+  expect(orderField()).toBeUndefined();
+  await select("Chart family", "Grouped strip");
+  const input = document.getElementById(orderField()!.htmlFor) as HTMLInputElement;
+  await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
+  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === "Day 21")!;
+  await act(async () => option.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.levelOrder).toEqual(["Day 21"]);
+  // Other data: the level chosen before is gone, so the order is natural again.
+  await shown(["Low", "High"]);
+  expect(container.textContent).not.toContain("Day 21");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
 });
 
 it("withholds EC50 comparison for three 4PL groups", async () => {

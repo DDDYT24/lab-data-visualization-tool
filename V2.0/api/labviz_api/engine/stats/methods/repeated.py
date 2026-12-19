@@ -23,7 +23,7 @@ from scipy import stats
 
 from ...text import Text
 from .adjust import level_pairs, t_comparisons
-from .base import Inputs, Level, Method, Outcome, require_residual_variance
+from .base import Inputs, Level, Method, Outcome, level_name, require_residual_variance
 from .factorial import designed
 
 
@@ -101,7 +101,7 @@ def repeated_anova(inputs: Inputs) -> Outcome:
             at = readings[:, k]
             centre = np.array([at[member == j].mean() for j in range(len(groups))])
             squares = float(((at - centre[member]) ** 2).sum())
-            require_residual_variance(squares, at)
+            require_residual_variance(squares, at, level_name(time))
             spread = squares / df_between
             for i, j in combinations(range(len(groups)), 2):
                 error_ij = float(np.sqrt(spread * (1 / sizes[i] + 1 / sizes[j])))
@@ -113,7 +113,11 @@ def repeated_anova(inputs: Inputs) -> Outcome:
                 change = readings[:, k] - readings[:, other]
                 centre = np.array([change[member == i].mean() for i in range(len(groups))])
                 squares = float(((change - centre[member]) ** 2).sum())
-                require_residual_variance(squares, readings[:, [k, other]])
+                require_residual_variance(
+                    squares,
+                    readings[:, [k, other]],
+                    f"{level_name(inputs.times[k])} − {level_name(inputs.times[other])}",
+                )
                 error = float(np.sqrt(squares / df_between / sizes[j]))
                 pairs.append((group, inputs.times[k], inputs.times[other], float(centre[j]), error))
         outcome["comparisons"] = t_comparisons(pairs, df_between, inputs)
