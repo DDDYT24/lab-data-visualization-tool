@@ -43,6 +43,7 @@
     "edit": "Edit on the figure",
     "image": "The figure as edited",
     "parts": "Parts of the figure",
+    "retry": "Retry",
     "drawing": "Drawing the figure",
     "undo": "Undo",
     "failed": "This draft cannot be drawn.",

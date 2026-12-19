@@ -501,11 +501,37 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await expect(part("Annotation 1 of panel A", "面板 A 的标注 1")).toHaveAttribute("aria-pressed", "true");
     const axe = () => new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]);
     const parts = axe().include('[data-testid="figure-canvas"]');
-    // On a phone the titles and axes of the image are closer than 24px. The form below has the same
-    // fields at full size, which is the "equivalent" exception of WCAG 2.5.8.
-    if (width === 390) parts.disableRules(["target-size"]);
-    expect((await parts.analyze()).violations).toEqual([]);
+    const { violations } = await parts.analyze();
+    // On a phone the titles of the image are closer than 24px. The form has their fields at full
+    // size, which is the "equivalent" exception of WCAG 2.5.8; every other part keeps its size.
+    const near = /aria-label="(Figure title|Title of panel A|Label of panel A|组合图标题|面板 A 的标题|面板 A 的标号)"/;
+    expect(violations.filter((found) => width !== 390 || found.id !== "target-size" || found.nodes.some((node) => !near.test(node.html)))).toEqual([]);
+    for (const each of await canvas.getByRole("button").all()) await each.click({ trial: true });
     expect((await axe().include('[data-testid="figure-workspace"]').exclude('[data-testid="figure-canvas"]').analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
   });
 }
+
+test("the draft drawn above a field does not move the field", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { select } = await openFigures(page);
+  const board = page.getByTestId("figure-workspace");
+  await select("Chart for panel A", /Points/);
+  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
+  await page.reload();
+  await page.getByRole("tab", { name: "Figures", exact: true }).click();
+  const title = board.getByRole("textbox", { name: "Figure title", exact: true });
+  const canvas = board.getByTestId("figure-canvas").locator("img");
+  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(canvas).toHaveCount(0);
+  await title.click();
+  const before = (await title.boundingBox())!.y;
+  await title.press("R");
+  await expect(canvas).toBeVisible({ timeout: 60_000 });
+  expect(Math.abs((await title.boundingBox())!.y - before)).toBeLessThan(2);
+  await title.press("Backspace");
+  await expect(canvas).toHaveCount(0);
+  expect(Math.abs((await title.boundingBox())!.y - before)).toBeLessThan(2);
+});

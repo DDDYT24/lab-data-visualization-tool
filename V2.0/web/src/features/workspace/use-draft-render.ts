@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { DrawnFigure } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
@@ -14,18 +14,24 @@ const REST = 200;
 export function useDraftRender(projectId: string, spec: string | null) {
   const [session] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
-  const [drawn, setDrawn] = useState<DrawnFigure | null>(null);
-  const [settled, setSettled] = useState<{ spec: string; error: unknown } | null>(null);
+  const [image, setImage] = useState<{ spec: string; drawn: DrawnFigure } | null>(null);
+  const [failure, setFailure] = useState<{ spec: string; error: unknown } | null>(null);
+  // The image may already show this draft, as after saving it or taking back one that failed.
+  const shown = image?.spec === spec;
+  const failed = !shown && failure?.spec === spec;
   useEffect(() => {
-    if (spec === null) return;
+    if (spec === null || shown || failed) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       researchFigureApi.draft(projectId, session, ++sequence.current, spec, controller.signal).then((result) => {
         if (controller.signal.aborted || result.superseded) return;
-        setDrawn(result); setSettled({ spec, error: null });
-      }, (error: unknown) => { if (!controller.signal.aborted) setSettled({ spec, error }); });
+        setImage({ spec, drawn: result }); setFailure(null);
+      }, (error: unknown) => { if (!controller.signal.aborted) setFailure({ spec, error }); });
     }, REST);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [projectId, session, spec]);
-  return { drawn, drawing: spec !== null && settled?.spec !== spec, error: settled?.spec === spec ? settled.error : null };
+  }, [projectId, session, spec, shown, failed]);
+  const retry = useCallback(() => setFailure(null), []);
+  /** Drops the image: the next draft is of another layout. */
+  const clear = useCallback(() => { setImage(null); setFailure(null); }, []);
+  return { drawn: image?.drawn ?? null, drawing: spec !== null && !shown && !failed, error: failed ? failure.error : null, retry, clear };
 }

@@ -13,13 +13,17 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from test_bound_brackets import bracket
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_figure_board import charts
+from test_research_tests import R09, chart, r01, reference
 
 import labviz_api.research_figure_draft as drafts
+from labviz_api.figure_spec import BracketNote, FigureSpec
 from labviz_api.main import create_app
 from labviz_api.research_figure_render import DRAFT_PIXELS, figure_elements, render_board
+from labviz_api.research_figure_sources import scientific_source
 
 
 @pytest.fixture
@@ -184,6 +188,46 @@ def active(opened: Any) -> Any:
     return opened[0].app.state.figure_drafts.active
 
 
+def test_an_overtaken_draft_gives_its_thread_back_while_others_work(opened: Any) -> None:
+    _, _, ids, draw, config = opened
+    execution = opened[0].app.state.figure_drafts.execution
+    answers: dict[int, Any] = {}
+
+    def ask(sequence: int) -> threading.Thread:
+        body = figure(ids[:1], "A")
+        run = threading.Thread(target=lambda: answers.update({sequence: draw(body, sequence)}))
+        run.start()
+        return run
+
+    with execution:
+        first = ask(1)
+        while not active(opened):
+            assert first.is_alive()
+        second = ask(2)
+        # The long work has not ended, and only the newest draft still waits for it.
+        first.join(10)
+        assert answers[1].json() == {"sequence": 1, "superseded": True}
+        assert second.is_alive()
+    second.join(30)
+    assert answers[2].json()["superseded"] is False
+
+
+def test_a_project_deleted_while_its_charts_are_read_is_not_kept(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, ids, draw, _ = opened
+    held = client.app.state.figure_drafts
+    read = drafts.source
+
+    def deleted(*args: Any) -> Any:
+        held.forget()
+        return read(*args)
+
+    monkeypatch.setattr(drafts, "source", deleted)
+    assert draw(figure(ids[:1], "A")).status_code == 200
+    assert held.kept is None
+
+
 def test_a_draft_is_drawn_while_the_job_queue_is_full(opened: Any) -> None:
     client, _, ids, draw, _ = opened
     slots = client.app.state.figure_jobs.slots
@@ -195,16 +239,27 @@ def test_a_draft_is_drawn_while_the_job_queue_is_full(opened: Any) -> None:
         slots.release()
 
 
-def test_the_kept_charts_are_drawn_again_unchanged_and_freed(opened: Any) -> None:
+def test_the_kept_charts_are_drawn_again_unchanged_and_freed(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, base, ids, draw, _ = opened
+    import labviz_api.research_figure_render as render
+
     body = figure(ids, "ABC", layout=ROW, palette={"categorical": "okabe_ito"})
     body["panels"][0]["annotations"] = NOTES
     once = draw(body, 1).json()
     kept = client.app.state.figure_drafts.kept[1]
     before = json.dumps(kept, sort_keys=True, default=str)
+    # Only what changed is planned again, and a plan used twice is drawn as a new one.
+    monkeypatch.setattr(render, "build_research_plan", lambda *_, **__: pytest.fail("planned"))
     again = draw(body, 2).json()
     assert {**again, "sequence": 1} == once
     assert json.dumps(kept, sort_keys=True, default=str) == before
+    monkeypatch.undo()
+    plain = draw(body | {"palette": {"categorical": "grayscale"}}, 3).json()
+    client.app.state.figure_drafts.forget()
+    fresh = draw(body | {"palette": {"categorical": "grayscale"}}, 4).json()
+    assert {**fresh, "sequence": 3} == plain and plain["image"] != once["image"]
     assert client.post(base + "/figure-boards", json=body).status_code == 200
     assert client.app.state.figure_drafts.kept is None
 
@@ -217,3 +272,55 @@ def test_a_draft_that_cannot_be_drawn_says_why(opened: Any) -> None:
     assert refused.status_code == 422 and refused.json()["code"] == "annotation-outside"
     assert draw(figure(["missing"], "A")).json()["code"] == "figure-chart-unavailable"
     assert draw(figure(ids[:1], "A"), 2).status_code == 200
+
+
+def test_the_first_chart_listed_stands_for_a_panel_whatever_lies_lowest(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, base, ids, draw, _ = opened
+    revision = client.get(base).json()["revisionId"]
+    layers = []
+    for kind, title, index in (("grouped_strip", "Points", 1), ("violin", "Spread", 0)):
+        saved = client.post(
+            base + "/charts",
+            json={"revisionId": revision, "spec": {"kind": kind, "title": title}},
+        )
+        assert saved.status_code == 200, saved.text
+        layers.append({"kind": "chart", "chartId": saved.json()["id"], "style": {"zIndex": index}})
+    body = figure(ids[:1], "A")
+    body["panels"][0]["layers"] = layers
+    used: list[Any] = []
+
+    def seen(sources: Any, spec: Any, **kwargs: Any) -> Any:
+        used.append(([item["title"] for item in sources], len(kwargs["layers"][0])))
+        return render_board(sources, spec, **kwargs)
+
+    monkeypatch.setattr(drafts, "render_board", seen)
+    assert draw(body).status_code == 200
+    board = client.post(base + "/figure-boards", json=body).json()
+    assert used == [(["Points"], 2)]
+    assert [panel["title"] for panel in board["panels"]] == ["Points"]
+
+
+def test_legends_and_brackets_are_parts_also_on_a_shared_axis() -> None:
+    compared = chart(r01(), test={"method": "welch_t"})
+    factors = chart(reference("R09_two_factor", R09), kind="factor_strip")
+    spec = FigureSpec.model_validate(
+        figure(["compared", "factors"], "AB", layout={"rows": 1, "cols": 2}, axisMode="shared_y")
+    )
+    spec.panels[0].annotations = [
+        BracketNote(x=[0, 1], y=2, label="n.s."),
+        bracket(chartId="compared"),
+    ]
+    sources = [scientific_source(compared, "a"), scientific_source(factors, "b")]
+    for source in sources:
+        source["ySignature"] = sources[0]["ySignature"]
+    _, scene = render_board(sources, spec, draft=True)
+    found = {(e["kind"], e["panel"], e["note"]): e["box"] for e in scene["elements"]}
+    assert ("legend", "B", None) in found
+    left, top, width, height = found["panel", "A", None]
+    for note in range(2):
+        x, y, w, h = found["note", "A", note]
+        # The bracket spans both groups inside the panel.
+        assert left <= x and x + w <= left + width and w > width / 4
+        assert top - 0.01 <= y and y + h <= top + height

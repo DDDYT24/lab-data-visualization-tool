@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { figureDraftSchema, type FigurePart } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import en from "@/messages/en.json";
 import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
@@ -33,7 +34,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: query.includes("min-width"), addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   pending.length = 0;
-  vi.spyOn(researchFigureApi, "list").mockResolvedValue({ boards: [board] } as never);
+  vi.spyOn(researchFigureApi, "list").mockResolvedValue({ boards: [board, { ...board, id: "other" }] } as never);
   vi.spyOn(researchFigureApi, "get").mockResolvedValue(board as never);
   vi.spyOn(researchFigureApi, "sources").mockResolvedValue({ charts: [{ id: chartId, revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
   vi.spyOn(researchChartApi, "plan").mockRejectedValue(new Error("no plan"));
@@ -82,13 +83,57 @@ it("shows the newest draft whatever order the answers come in, and keeps the las
   await act(async () => pending[0]!.done(drawn("AAAA", 1)));
   expect(image()).toBe("BBBB");
   await entitle("Three"); await rest();
-  await act(async () => pending[2]!.fail({ code: "", message: "Too many labels." }));
+  await act(async () => pending[2]!.fail(new LabVizApiError("Too many labels.", 422, "")));
   expect(image()).toBe("BBBB");
   const alert = container.querySelector('[data-testid="figure-canvas"] [role="alert"]')!;
   expect(alert.textContent).toContain(`${en.figureCanvas.failedKept} Too many labels.`);
   // Taking the edit back draws the draft before it again.
   await act(async () => alert.querySelector("button")!.click());
   expect(container.querySelector('[data-testid="figure-canvas"] [role="alert"]')).toBeNull();
+  // The image shows that draft already.
+  await rest();
+  expect(pending).toHaveLength(3);
+  expect(container.querySelector('[data-testid="figure-canvas"] [role="progressbar"]')).toBeNull();
+});
+
+it("asks again when the service could not be reached", async () => {
+  await entitle("One"); await rest();
+  await act(async () => pending[0]!.fail(new LabVizApiError("The service could not be reached.", 0, "")));
+  const alert = container.querySelector('[data-testid="figure-canvas"] [role="alert"]')!;
+  expect(alert.textContent).toBe(`The service could not be reached.${en.figureCanvas.retry}`);
+  await act(async () => alert.querySelector("button")!.click());
+  await rest();
+  await act(async () => pending[1]!.done(drawn("AAAA", 2)));
+  expect(image()).toBe("AAAA");
+});
+
+it("drops the image of one layout when another is opened", async () => {
+  await act(async () => button("Edit on the figure")!.click());
+  await rest();
+  await act(async () => pending[0]!.done(drawn("AAAA")));
+  vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, id: "other", spec: { ...board.spec, title: "Other" } } as never);
+  const layouts = Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((item) => document.getElementById(item.getAttribute("aria-labelledby")!.split(" ")[0]!)?.textContent === "Saved layouts")!;
+  await act(async () => layouts.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+  await act(async () => document.querySelector<HTMLElement>('[role="option"][data-value="other"]')!.click());
+  expect(image()).toBeUndefined();
+  await rest();
+  await act(async () => pending[1]!.done(drawn("BBBB", 2)));
+  expect([pending[1]!.spec.title, image()]).toEqual(["Other", "BBBB"]);
+  await act(async () => button(/^Undo: open saved layout/)!.click());
+  expect(image()).toBeUndefined();
+});
+
+it("leaves the focus to whoever goes on by hand", async () => {
+  await act(async () => button("Edit on the figure")!.click());
+  await rest();
+  // A part whose field never comes: the search for it ends at the panel after a second.
+  await act(async () => pending[0]!.done({ ...drawn("AAAA"), elements: [part("note", "A", 5)] }));
+  await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="figure-canvas"] button')).find((item) => item.getAttribute("aria-label") === "Annotation 6 of panel A")!.click());
+  await act(async () => { window.dispatchEvent(new Event("pointerdown")); });
+  const title = container.querySelector<HTMLInputElement>('[data-figure-field="title"] input')!;
+  title.focus();
+  await act(async () => { await new Promise((done) => setTimeout(done, 1500)); });
+  expect(document.activeElement).toBe(title);
 });
 
 it.each([

@@ -105,6 +105,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     },
     apply: (from, step: FigureStep) => ({ draft: step.draft, saved: step.opened ? step.opened.board : from.saved }),
     restore(next) {
+      if (next.saved?.id !== saved?.id) canvasRender.clear();
       setDraft(next.draft); setSaved(next.saved); setDirty(!next.saved || !sameDraft(next.draft, draftFromSpec(next.saved.spec)));
       if (next.saved !== saved && next.saved && figureFilesReady(next.saved)) setReadyPreview(next.saved);
     },
@@ -196,6 +197,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   function accept(board: FigureBoard, label?: EditLabel) {
     if (figureFilesReady(board)) setReadyPreview(board);
     const opened = draftFromSpec(board.spec);
+    if (label?.key === "openLayout") canvasRender.clear();
     if (label) edits.record({ draft: opened, saved: board }, label);
     setSaved(board); setDraft(opened);
     setDirty(false); setError(null);
@@ -245,8 +247,14 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       if (focusField(wantedField) || (++tries > 60 && (focusField("panel") || tries > 120))) setWantedField(null);
       else frame = requestAnimationFrame(look);
     };
+    // Whoever goes on by hand meanwhile keeps the focus.
+    const stop = () => setWantedField(null);
     look();
-    return () => cancelAnimationFrame(frame);
+    for (const kind of ["pointerdown", "keydown"]) window.addEventListener(kind, stop, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const kind of ["pointerdown", "keydown"]) window.removeEventListener(kind, stop, true);
+    };
   }, [wantedField]);
   const problemText: Record<DraftProblem["kind"], string> = {
     "limits-half": t("give both axis limits, or clear both", "请填写两个坐标轴界限，或都清空"),
@@ -403,8 +411,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <AccordionDetails sx={{ p: overview ? 2 : 0 }} id="figure-draft-controls">
           <Stack spacing={2} sx={{ minWidth: 0 }}>
       <EditHistoryButtons history={edits} disabled={blocked} />
-      {showCanvas ? <FigureCanvas {...canvasRender} selected={selectedPart} onSelect={selectPart}
-        onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
+      {showCanvas ? <FigureCanvas drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
+        onRetry={canvasRender.retry} onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
         : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
           onClick={() => setCanvasOpen(true)}>{canvasText("edit")}</Button>}
       {!catalog.charts.length && <Typography>{t(

@@ -4,6 +4,7 @@ import { Alert, Box, Button, ButtonBase, LinearProgress } from "@mui/material";
 import { useTranslations } from "next-intl";
 
 import type { DrawnFigure, FigurePart } from "@/domain/research-figure-board";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { useRefusalText } from "./use-refusal-text";
 
 /** A part thinner than this on the screen is still easy to point at. */
@@ -12,16 +13,19 @@ const percent = (share: number) => `${share * 100}%`;
 export const samePart = (a: FigurePart | null, b: FigurePart) => !!a && a.kind === b.kind && a.panel === b.panel && a.note === b.note;
 
 /** The draft as it will be saved. Its parts are buttons that open the field which sets them. */
-export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onUndo }: {
+export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onRetry, onUndo }: {
   drawn: DrawnFigure | null; drawing: boolean; error: unknown;
-  selected: FigurePart | null; onSelect: (part: FigurePart) => void; onUndo?: () => void;
+  selected: FigurePart | null; onSelect: (part: FigurePart) => void; onRetry: () => void; onUndo?: () => void;
 }) {
   const t = useTranslations("figureCanvas");
   const refusalText = useRefusalText();
+  // The service refuses a draft it cannot draw; anything else may work the next time.
+  const refused = error instanceof LabVizApiError && error.status === 422;
   const area = (part: FigurePart) => part.box[2] * part.box[3];
   return <Box data-testid="figure-canvas">
-    {error !== null && <Alert severity="error" sx={{ mb: 1 }} action={onUndo && <Button color="inherit" onClick={onUndo}>{t("undo")}</Button>}>
-      {t(drawn ? "failedKept" : "failed")} {refusalText(error)}
+    {error !== null && <Alert severity="error" sx={{ mb: 1 }} action={refused ? onUndo && <Button color="inherit" onClick={onUndo}>{t("undo")}</Button>
+      : <Button color="inherit" onClick={onRetry}>{t("retry")}</Button>}>
+      {refused ? `${t(drawn ? "failedKept" : "failed")} ` : ""}{refusalText(error)}
     </Alert>}
     <Box aria-busy={drawing} sx={{ position: "relative", bgcolor: "white", border: "1px solid", borderColor: "divider", overflow: "hidden",
       aspectRatio: drawn ? `${drawn.width} / ${drawn.height}` : undefined, minHeight: drawn ? undefined : 160 }}>

@@ -13,6 +13,7 @@ else:
     np = scientific_module("numpy")
     pd = scientific_module("pandas")
 
+import copy
 import io
 import json
 from time import perf_counter
@@ -483,6 +484,29 @@ def figure_elements(
     return elements
 
 
+#: By result: what its plan was built with, and the plan.
+KnownPlans = dict[str, tuple[str, dict[str, Any]]]
+
+
+def known_plan(
+    known: KnownPlans, science: dict[str, Any], options: dict[str, Any]
+) -> dict[str, Any]:
+    """The result's plan, built only if it or the options changed since the last draft."""
+    result, built_with = science["resultSha256"], repr((science["spec"], options))
+    if result not in known or known[result][0] != built_with:
+        known[result] = (built_with, build_research_plan(science, **options))
+    plan = known[result][1]
+    # Drawing changes titles, axes and styles, never the positions, which are most of a plan.
+    positions = {
+        id(value): value
+        for panel in plan["panels"]
+        for mark in panel["marks"]
+        for value in mark.values()
+        if isinstance(value, list)
+    }
+    return copy.deepcopy(plan, positions)
+
+
 def render_board(
     sources: list[dict[str, Any]],
     board: FigureBoardSpec | FigureSpec,
@@ -492,11 +516,14 @@ def render_board(
     layers: list[list[dict[str, Any]]] | None = None,
     cancellation: CancelToken | None = None,
     draft: bool = False,
+    known_plans: KnownPlans | None = None,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
-    """Draw a board. `sources` stand for the panels (their first layer); `layers` holds every
-    layer's source per panel, bottom first, and defaults to the panel's one chart.
+    """Draw a board. `sources` stand for the panels (`chart_ids`: the first layer listed, not the
+    lowest); `layers` holds every layer's source per panel, bottom first, and defaults to the
+    panel's one chart.
 
-    A `draft` is the same figure as one PNG for the screen, with its size and element boxes."""
+    A `draft` is the same figure as one PNG for the screen, with its size and element boxes.
+    `known_plans` holds the plans of the draft before it, and is brought up to date."""
     from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.collections import PathCollection
@@ -622,16 +649,18 @@ def render_board(
                             },
                         }
                         group_colors = colors
+                    options: dict[str, Any] = {
+                        "group_colors": group_colors,
+                        "resolved_styles": resolved_styles,
+                        "use_grayscale": use_grayscale,
+                        "point_rendering": spec.point_rendering,
+                        "category_counts": spec.category_counts,
+                        "legacy_category_labels": isinstance(board, FigureBoardSpec),
+                    }
                     layer_plans.append(
-                        build_research_plan(
-                            science,
-                            group_colors=group_colors,
-                            resolved_styles=resolved_styles,
-                            use_grayscale=use_grayscale,
-                            point_rendering=spec.point_rendering,
-                            category_counts=spec.category_counts,
-                            legacy_category_labels=isinstance(board, FigureBoardSpec),
-                        )
+                        build_research_plan(science, **options)
+                        if known_plans is None
+                        else known_plan(known_plans, science, options)
                     )
                     if use_grayscale and resolved_styles is not None:
                         line_groups = [group["label"] for group in science["groups"]]
