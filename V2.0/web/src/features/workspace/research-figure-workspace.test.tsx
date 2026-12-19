@@ -10,8 +10,8 @@ import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
 vi.mock("@/components/layout/interface-mode", () => ({ useInterfaceMode: () => ({ mode: "overview" }) }));
-vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn() } }));
-vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn() } }));
+vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn(), artifact: vi.fn(() => "") } }));
+vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn() } }));
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
 vi.mock("./research-figure-panel-editor", () => ({
   ResearchFigurePanelEditor: ({ axes }: { axes: RenderPlan["panels"][number]["axes"] | null }) => <div>{axes?.x.title}</div>,
@@ -57,6 +57,41 @@ it("loads the chart axes when the appearance tab opens and reuses them", async (
     await select("Panel data");
     await select("Panel appearance");
     expect(researchChartApi.plan).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the undo steps of a figure when it is saved", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({
+    matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  const board = { id: "board", createdAt: "", composed: true, panels: [], artifactState: "ready" as const,
+    spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+  vi.mocked(researchFigureApi.get).mockResolvedValue(board);
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+    { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+  vi.mocked(researchFigureApi.save).mockImplementation(async (_, spec) => ({ ...board, id: "next", spec }));
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name);
+  const click = (name: string) => act(async () => button(name)!.click());
+  try {
+    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} />));
+    await click("Hide figure grid");
+    await click("Save new layout revision");
+    expect(button("Save new layout revision")!.disabled).toBe(true);
+    await click("undoStep");
+    expect(button("Hide figure grid")).toBeDefined();
+    expect(button("Save new layout revision")!.disabled).toBe(false);
+    // Forward again, the draft is the saved figure.
+    await click("redoStep");
+    expect(button("Show figure grid")).toBeDefined();
+    expect(button("Save new layout revision")!.disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

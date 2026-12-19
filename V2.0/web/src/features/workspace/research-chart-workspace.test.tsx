@@ -161,6 +161,67 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
 });
 
+const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => el.textContent === name);
+const press = (target: Element, key: string, shiftKey = false) => act(async () => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+});
+
+it("undoes and redoes chart settings by button and keyboard, each step named, and after a save", async () => {
+  emptyHistory();
+  await render();
+  const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
+  expect(buttonNamed("Undo edit")!.disabled).toBe(true);
+  await select("Statistical test", "Pearson correlation");
+  await select("Confidence", "99%");
+  await generate();
+  expect(buttonNamed("Undo: test options")!.disabled).toBe(false);
+  await act(async () => buttonNamed("Undo: test options")!.click());
+  expect(shown()).toContain("95%");
+  // The button clicked is disabled or renamed; the keys act on the page as well as on a control.
+  await press(document.body, "z");
+  expect(shown()).not.toContain("Pearson correlation");
+  expect(buttonNamed("Undo edit")!.disabled).toBe(true);
+  const family = container.querySelector('[role="combobox"]')!;
+  await press(family, "y");
+  await press(family, "Z", true);
+  expect(shown()).toEqual(expect.arrayContaining(["Pearson correlation", "99%"]));
+});
+
+it("takes the text typed into one field as one step and leaves the keys to the field", async () => {
+  emptyHistory();
+  await render();
+  const title = container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
+  const type = (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, text);
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  title.focus();
+  for (const text of ["D", "Do", "Dose"]) await type(text);
+  await press(title, "z");
+  expect(title.value).toBe("Dose");
+  await act(async () => buttonNamed("Undo: title")!.click());
+  expect(title.value).toBe("");
+  await act(async () => buttonNamed("Redo: title")!.click());
+  expect(title.value).toBe("Dose");
+});
+
+it("starts the steps again, and says so, when the research revision changes", async () => {
+  emptyHistory();
+  await render();
+  await select("Statistical test", "Pearson correlation");
+  const show = (revisionId: string) => act(async () => root.render(<QueryClientProvider client={queryClient}>
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchChartWorkspace projectId="project" revisionId={revisionId} pending={false} mapping={{ x: "Dose", experimentalUnit: "Animal" }} />
+    </NextIntlClientProvider>
+  </QueryClientProvider>));
+  await show("next");
+  expect(buttonNamed("Undo edit")!.disabled).toBe(true);
+  expect(container.textContent).toContain(en.editHistory.restarted);
+  expect(Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent)).toContain("Pearson correlation");
+  await select("Statistical test", "Spearman correlation");
+  expect(container.textContent).not.toContain(en.editHistory.restarted);
+});
+
 it("withholds EC50 comparison for three 4PL groups", async () => {
   emptyHistory();
   await render("en", 3);

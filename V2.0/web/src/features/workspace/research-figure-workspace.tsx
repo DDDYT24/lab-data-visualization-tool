@@ -14,10 +14,11 @@ import { ResearchFigureInspector } from "./research-figure-inspector";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 import { ResearchLabelField } from "./research-chart-test";
 import {
-  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, shares, specFromDraft, storedDraft, withChart, withCount,
+  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, storedDraft, withChart, withCount,
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
 import { layerKinds, layers } from "@/domain/capabilities";
+import type { EditLabel } from "@/domain/edit-history";
 import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { FigureBoard, FigureBoardHistory, FigureSources } from "@/domain/research-figure-board";
@@ -25,6 +26,7 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
+import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
 export function ResearchFigureWorkspace({ projectId, active = true, currentRevision, refreshKey, onSaved, onStateChange, onSelectAnalysis }: {
@@ -53,8 +55,6 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [showPanelPreviews, setShowPanelPreviews] = useState(false);
   const [inspectorTab, setInspectorTab] = useState("data");
-  const [undoDrafts, setUndoDrafts] = useState<FigureDraft[]>([]);
-  const [redoDrafts, setRedoDrafts] = useState<FigureDraft[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry" | "cancel">("load");
@@ -72,14 +72,20 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     ? canvas.sizePreset === "custom"
     : !Number.isFinite(value) || value <= 0 || value > 2000;
   const invalidCanvas = editableCanvas && [canvas.width, canvas.height].some(invalidDimension);
+  const edits = useEditHistory({
+    value: draft, active: active && !loading && !busy, diff: (from: FigureDraft, to) => (sameDraft(from, to) ? null : to), apply: (_, to: FigureDraft) => to,
+    restore: (value) => { setDraft(value); setDirty(!saved || !sameDraft(value, draftFromSpec(saved.spec))); },
+  });
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
-    undoDrafts, redoDrafts, dirty, editOpen,
+    history: edits.stack, dirty, editOpen,
   }, stored => {
     setDraft(storedDraft(stored.draft ?? stored)); setCaptureSample(stored.captureSample); setCapturePanel(stored.capturePanel);
     setSelectedPanel(stored.selectedPanel); setInspectorSource(stored.inspectorSource); setPreviewPanel(stored.previewPanel);
     setInspectorOpen(stored.inspectorOpen); setShowPanelPreviews(stored.showPanelPreviews); setInspectorTab(stored.inspectorTab);
-    setUndoDrafts(stored.undoDrafts.map(storedDraft)); setRedoDrafts(stored.redoDrafts.map(storedDraft)); setDirty(stored.dirty); setEditOpen(stored.editOpen);
+    // A draft stored by V2.5 has its undo steps without names; they are not kept.
+    if (stored.history) edits.load(stored.history);
+    setDirty(stored.dirty); setEditOpen(stored.editOpen);
   }, !loading, busy || loading);
   useEffect(() => {
     let active = true;
@@ -146,18 +152,19 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     return () => { disposed = true; clearTimeout(timer); };
   }, [active, projectId, savedIdentifier, artifactState, onSaved]);
   /** Every edit goes through here, so undo restores the whole figure as it was. */
-  function update(next: FigureDraft) { setUndoDrafts((items) => [...items.slice(-49), draft]); setRedoDrafts([]); setDirty(true); setDraft(next); }
+  function update(next: FigureDraft, label = figureEdit(draft, next)) { edits.record(next, label); setDirty(true); setDraft(next); }
   function updatePanel(index: number, panel: PanelDraft) { update({ ...draft, panels: panels.map((item, i) => (i === index ? panel : item)) }); }
-  function restore(value: FigureDraft) { setDraft(value); setSelectedPanel(0); setDirty(true); }
   function duplicate(index: number) {
     const result = duplicatePanel(draft, index);
     if (!result) return;
-    update(result.draft); setSelectedPanel(result.target);
+    update(result.draft, { key: "duplicatePanel", on: PANEL_LABELS[index] }); setSelectedPanel(result.target);
   }
-  function accept(board: FigureBoard) {
+  /** Show a saved layout. Opening one and discarding the draft are edits; saving is not, and keeps the steps before it. */
+  function accept(board: FigureBoard, label?: EditLabel) {
     if (figureFilesReady(board)) setReadyPreview(board);
-    setUndoDrafts([]); setRedoDrafts([]);
-    setSaved(board); setDraft(draftFromSpec(board.spec));
+    const opened = draftFromSpec(board.spec);
+    if (label) edits.record(opened, label);
+    setSaved(board); setDraft(opened);
     setDirty(false); setError(null);
   }
   async function run(action: () => Promise<void>, phase: typeof operation = "load") {
@@ -261,7 +268,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}
   </Stack>;
-  return <Paper variant="outlined" sx={{ p: 2 }} data-testid="figure-workspace">
+  return <Paper variant="outlined" sx={{ p: 2 }} data-testid="figure-workspace" onKeyDown={edits.onKeyDown}>
     <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:1400px)": { gridTemplateColumns: `minmax(0,1fr) ${overview ? "272px" : "240px"}` }, gap: 2, alignItems: "start" }}>
     <Stack spacing={overview ? 1 : 2} sx={{ minWidth: 0 }}>
       <Typography component="h2" variant="h5" ref={figureHeading} tabIndex={-1}>{overview ? t("Saved preview", "已保存预览") : t("Figure layout", "组合图布局")}</Typography>
@@ -336,11 +343,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         </AccordionSummary>
         <AccordionDetails sx={{ p: overview ? 2 : 0 }} id="figure-draft-controls">
           <Stack spacing={2} sx={{ minWidth: 0 }}>
-      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
-        <Button disabled={blocked || !undoDrafts.length} onClick={() => { const value = undoDrafts.at(-1)!; setRedoDrafts((items) => [...items, draft]); setUndoDrafts((items) => items.slice(0,-1)); restore(value); }}>{t("Undo layout edit", "撤销布局编辑")}</Button>
-        <Button disabled={blocked || !redoDrafts.length} onClick={() => { const value = redoDrafts.at(-1)!; setUndoDrafts((items) => [...items, draft]); setRedoDrafts((items) => items.slice(0,-1)); restore(value); }}>{t("Redo layout edit", "重做布局编辑")}</Button>
-
-      </Stack>
+      <EditHistoryButtons history={edits} disabled={blocked} />
       {!catalog.charts.length && <Typography>{t(
         "Generate a scientific chart in Analysis to start a layout.",
         "先在分析任务中生成并保存科学图表，再选择面板。")}</Typography>}
@@ -361,13 +364,13 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </Accordion>
       <TextField select label={t("Saved layouts", "已保存布局")} value={saved?.id ?? ""}
         disabled={blocked || dirty || !history.boards.length}
-        onChange={(e) => void run(async () => accept(await researchFigureApi.get(projectId, e.target.value)))}>
+        onChange={(e) => void run(async () => accept(await researchFigureApi.get(projectId, e.target.value), { key: "openLayout" }))}>
         {!saved && <MenuItem value="">{t("New layout", "新布局")}</MenuItem>}
         {history.boards.map((board) => <MenuItem key={board.id} value={board.id}>
           {figureOf(board.spec).title || t("Untitled layout", "未命名布局")} · {board.id.slice(0, 8)}
         </MenuItem>)}
       </TextField>
-      {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved)}>
+      {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved, { key: "discardDraft" })}>
         {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
       <ResearchLabelField label={t("Figure title", "组合图标题")} value={title} disabled={blocked}
         onChange={(e) => update({ ...draft, title: e.target.value })} />
@@ -464,9 +467,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                 value={panels[index]!.title} disabled={blocked}
                 onChange={(e) => updatePanel(index, { ...panels[index]!, title: e.target.value })} />
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                <Button disabled={blocked || index === 0} onClick={() => update(movePanel(draft, index, -1))}
+                <Button disabled={blocked || index === 0} onClick={() => update(movePanel(draft, index, -1), { key: "movePanel", on: label })}
                   aria-label={t(`Move panel ${label} earlier`, `面板 ${label} 前移`)}>{t("Earlier", "前移")}</Button>
-                <Button disabled={blocked || index === count - 1} onClick={() => update(movePanel(draft, index, 1))}
+                <Button disabled={blocked || index === count - 1} onClick={() => update(movePanel(draft, index, 1), { key: "movePanel", on: label })}
                   aria-label={t(`Move panel ${label} later`, `面板 ${label} 后移`)}>{t("Later", "后移")}</Button>
                 <Button disabled={blocked || !id || (count === MAX_PANELS && selectedIds.every(Boolean))} onClick={() => duplicate(index)}>{t(`Duplicate panel ${label}`, `复制面板 ${label}`)}</Button>
                 <Button disabled={blocked || !id} onClick={() => updatePanel(index, withChart(panels[index]!, "", () => false))}>{t(`Clear panel ${label}`, `清空面板 ${label}`)}</Button>

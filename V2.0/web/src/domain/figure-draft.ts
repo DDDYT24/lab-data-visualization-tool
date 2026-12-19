@@ -1,3 +1,4 @@
+import type { EditLabel } from "./edit-history";
 import type { RenderPlan } from "./render-plan";
 import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec, type FitTablePlace } from "./figure-spec";
 import type { FigureBoardSpec } from "./research-figure-board";
@@ -256,4 +257,25 @@ export function draftProblems(draft: FigureDraft): DraftProblem[] {
 /** The source chart's own limits, when the panel keeps its scale; another scale is framed by the server. */
 export function autoLimits(axis: PlanAxis | undefined, scale: AxisDraft["scale"]): [number, number] | null {
   return axis && axis.scale === scale ? axis.domain : null;
+}
+
+const differ = (a: unknown, b: unknown) => a !== b && JSON.stringify(a) !== JSON.stringify(b);
+export const sameDraft = (a: FigureDraft, b: FigureDraft) => !differ(a, b);
+
+/** The name of an edit of the figure, from what it changed. */
+export function figureEdit(before: FigureDraft, after: FigureDraft): EditLabel {
+  const key = DRAFT_KEYS.find((name) => name !== "panels" && differ(before[name], after[name]));
+  if (key) return { key };
+  const index = after.panels.findIndex((panel, at) => differ(before.panels[at], panel));
+  const was = before.panels[index], panel = after.panels[index];
+  const on = PANEL_LABELS[index];
+  if (!was || !panel) return { key: "panels" };
+  if (was.chartId !== panel.chartId) return { key: "panelChart", on };
+  if (was.title !== panel.title) return { key: "panelTitle", on };
+  if (differ(was.axes, panel.axes)) return { key: "panelAxes", on };
+  if (was.notes.length !== panel.notes.length) return { key: was.notes.length < panel.notes.length ? "addNote" : "removeNote", on };
+  if (differ(was.notes, panel.notes)) return { key: "note", on };
+  // A second layer also lists the panel's own chart.
+  const drawn = panelLayers(was).length, draws = panelLayers(panel).length;
+  return { key: drawn < draws ? "addLayer" : drawn > draws ? "removeLayer" : "moveLayer", on };
 }

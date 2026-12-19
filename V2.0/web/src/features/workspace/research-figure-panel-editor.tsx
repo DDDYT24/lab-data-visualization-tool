@@ -268,7 +268,8 @@ function BracketDialog({ projectId, language, ids, note, chartName, t, onSave, o
     if (comparisons?.method === "per_time") return r.factorB === chosen.at && chosen.pair.includes(r.group);
     return chosen.pair.includes(r.group);
   });
-  return <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="bracket-title">
+  // The figure behind the dialog does not take its keys (undo).
+  return <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="bracket-title" onKeyDown={(event) => event.stopPropagation()}>
     <DialogTitle id="bracket-title">{t("Result-bound bracket", "绑定检验结果的括线")}</DialogTitle>
     <DialogContent dividers><Stack spacing={2}>
       {ids.length > 1 && <TextField select label={t("Chart", "图表")} value={id} onChange={(event) => {

@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
+import { emptyStack, type EditLabel } from "@/domain/edit-history";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
 import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
@@ -27,6 +28,8 @@ vi.mock("@/components/common/render-plan-chart", () => ({
 let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
+let edited: EditLabel | undefined;
+const noHistory = { stack: emptyStack<never>(), restarted: false, undo() {}, redo() {}, onKeyDown() {} };
 let workspaceQueries: QueryClient | undefined;
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
@@ -44,7 +47,7 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} onChange={(changed) => { value = changed; }} />
+      <ResearchTableEntry value={value} onChange={(changed, label) => { value = changed; edited = label; }} history={noHistory} />
     </NextIntlClientProvider>,
   ));
 }
@@ -257,7 +260,7 @@ it("reads a spreadsheet range from the clipboard, quoted cells included", () => 
   expect(pasteInto([["WT"], ["1"]], [["5"], ["6"]], 1, 1)).toEqual([["WT", ""], ["1", "5"], ["", "6"]]);
 });
 
-it("writes a paste from the focused cell, and a block can be undone", async () => {
+it("writes a paste from the focused cell", async () => {
   const before = [["WT", "KO"], ["1", ""], ["", ""]];
   await render(draft(before));
   const event = await paste("5\r\n6\r\n", { row: 1, field: "c1" });
@@ -266,8 +269,7 @@ it("writes a paste from the focused cell, and a block can be undone", async () =
 
   await render(value);
   expect(status()!.textContent).toContain("2 cells pasted");
-  await act(async () => button("Undo").click());
-  expect(value.cells).toBe(before);
+  expect(edited).toEqual({ key: "paste", on: "B2" });
 
   // One value goes into its cell like a typed one.
   await render(draft(before));
@@ -286,7 +288,7 @@ it("writes a paste from the focused cell, and a block can be undone", async () =
   expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
 });
 
-it("replaces an untouched template with a paste, and clearing can be undone", async () => {
+it("replaces an untouched template with a paste, and clears back to it", async () => {
   await render(draft(template));
   await paste("Time\tWT\r\n0 h\t1\r\n");
   expect(value.cells).toEqual([["Time", "WT"], ["0 h", "1"]]);
@@ -301,8 +303,6 @@ it("replaces an untouched template with a paste, and clearing can be undone", as
   expect(value.cells).toEqual(template);
   await render(value);
   expect(status()!.textContent).toContain("Table cleared");
-  await act(async () => button("Undo").click());
-  expect(value.cells).toBe(typed);
 });
 
 it.each([["en", "column names"], ["zh", "列名"]] as const)(
@@ -631,10 +631,45 @@ describe("a Prism file", () => {
     const stage = vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
     await renderWorkspace("en", savedView);
     await open(prismTable("Viability"));
-    await act(async () => button("Undo")!.click());
+    await act(async () => button("Undo: open Prism file")!.click());
     expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain("8.25");
     await act(async () => button("Preview preparation")!.click());
     expect((stage.mock.calls[0]![1] as PreparationPlan).exclusions).toEqual([{ observationId: "by-hand", reason: "Spilled" }]);
+  });
+
+  it("takes grid edits back one by one, and starts again when the applied data change", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead([...savedCells, ["1", "2"]]));
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    vi.spyOn(researchApi, "history").mockResolvedValue({ ...savedView, revisionId: "earlier" });
+    await renderWorkspace("en", { ...savedView, canUndo: true });
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const press = (key: string) => act(async () => {
+      container.querySelector('[role="grid"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await act(async () => button("Add row")!.click());
+    await paste("9.5\n", { row: 2, field: "c0" });
+    expect(grid()).toContain("9.5");
+    expect(button("Undo: paste at A3")).toBeDefined();
+    await press("z");
+    expect(grid()).not.toContain("9.5");
+    await act(async () => button("Undo: add row")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    await press("y"); await press("y");
+    expect(grid()).toContain("9.5");
+    // Discarding asks first and then leaves nothing to take back.
+    await act(async () => button("Discard preparation draft")!.click());
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((item) => item.textContent === "Discard draft")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    expect(container.textContent).not.toContain(en.editHistory.restarted);
+    // A server undo leads to other data, which the steps before do not belong to.
+    await act(async () => button("Add row")!.click());
+    await act(async () => button("Preview preparation")!.click());
+    await act(async () => button("Undo research change")!.click());
+    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    expect(container.textContent).toContain(en.editHistory.restarted);
   });
 
   it("shows the struck values of a saved table and sends them again after an edit", async () => {

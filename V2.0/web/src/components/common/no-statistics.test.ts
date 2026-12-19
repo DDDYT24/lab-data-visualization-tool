@@ -32,6 +32,9 @@ const ALLOWED: Record<string, RegExp[]> = {
   ],
   "domain/research-charts.ts": [/bandwidth: (?:number \| null;|z\.number\(\),)/g],
   "domain/api-contract.ts": [/histograms: z\.array\(/g],
+  "domain/chart-settings.ts": [/bandwidth: (?:string;|"",)/g],
+  // How much room the undo steps take.
+  "domain/edit-history.ts": [/\.reduce\(\(sum, step\) => sum \+ step\.size, 0\)/g, /\bsize \+= older\.size;/g],
   // The order layers are drawn in.
   "domain/figure-draft.ts": [/\.sort\(\(a, b\) => a\.layer\.style\.zIndex - b\.layer\.style\.zIndex/g],
   // Whether the pointer is on a mark, and how long a retry waits.
@@ -39,7 +42,7 @@ const ALLOWED: Record<string, RegExp[]> = {
   "features/workspace/use-workspace-project.ts": [/500 \* 2 \*\* attempt/g],
   // The bandwidth a user types is a setting sent to the API.
   "features/workspace/research-chart-workspace.tsx": [
-    /\[bandwidth, setBandwidth\]/g, /\bsecond, bandwidth, scale\b/g, /value=\{bandwidth\}/g,
+    /\bsecond, bandwidth, scale\b/g, /change\(\{ bandwidth: e\.target\.value \}\)/g, /value=\{bandwidth\}/g,
     /&& bandwidth !== "" && !\(Number\(bandwidth\) > 0\);/g,
     /bandwidth: takes\(""\) && bandwidth !== "" \? Number\(bandwidth\) : null,/g,
   ],

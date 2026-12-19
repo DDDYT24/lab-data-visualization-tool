@@ -148,7 +148,7 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   const results = charts.getByTestId("chart-test-results");
   const compared = results.getByRole("grid").or(results.getByRole("table", { name: "Comparisons", exact: true }));
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 7\) − \(Day 0\)/, /Drug: \(Day 14\) − \(Day 0\)/]);
-  await expect(results.getByTestId("methods-sentence")).toContainText("each level was compared with the first on each unit's own change");
+  await expect(results.getByTestId("methods-sentence")).toContainText("each level was compared with Day 0 on each unit's own change");
   if (shots) await charts.screenshot({ path: `${shots}/levels-natural.png` });
 
   await choose("Order of day", "Day 7");

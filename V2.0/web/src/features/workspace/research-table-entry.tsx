@@ -6,7 +6,9 @@ import { useTranslations } from "next-intl";
 import { useState, type KeyboardEvent } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
+import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
+import { EditHistoryButtons, type EditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
 export type TableDraft = Omit<TableOptions, "replicates"> & {
@@ -81,10 +83,11 @@ export const strikes = (cells: string[][], struck: number[][]) =>
   struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
 
 /** The struck cells that still hold the value struck out in Prism. */
-export const struckCells = ({ cells, struck = [] }: TableDraft) =>
-  struck.filter(({ row, column, text }) => cells[row]?.[column] === text);
+export const struckCells = ({ cells, struck }: TableDraft) =>
+  // A desktop checkpoint gives back null for a field left out.
+  (struck ?? []).filter(({ row, column, text }) => cells[row]?.[column] === text);
 
-type Status = { kind: "pasted" | "cleared"; before: Pick<TableDraft, "cells" | "origin" | "struck">; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
+type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
@@ -96,8 +99,8 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, disabled = false }: {
-  value: TableDraft; onChange: (next: TableDraft) => void; disabled?: boolean;
+export function ResearchTableEntry({ value, onChange, history, disabled = false }: {
+  value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; history: EditHistory; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
   const refusalText = useRefusalText();
@@ -116,8 +119,8 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     })),
   ];
   // Changed cells are no longer those of the Prism table.
-  const set = (next: Partial<TableDraft>) => onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next });
-  const before = { cells, origin: value.origin, struck: value.struck };
+  const set = (next: Partial<TableDraft>, label: EditLabel) =>
+    onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next }, label);
   // The other types of table have no exclusions; the workspace says so.
   const struck = new Set((measurementTable ? struckCells(value) : []).map(({ row, column }) => `${row}:c${column}`));
   const resize = (rowsWanted: number, columnsWanted: number) =>
@@ -140,12 +143,12 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     const numericHeader = (untouched || row === 0) && next[0].every(
       cell => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()),
     );
-    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", before, after: next, count, numericHeader });
-    set({ cells: next });
+    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader });
+    set({ cells: next }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} onKeyDown={history.onKeyDown}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
           sx={(theme) => ({
@@ -160,7 +163,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
             if (!next) return;
             const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
             // An untouched grid follows the type; one with values keeps them.
-            set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) });
+            set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
           }}>
           {tableTypes.map((type) => <ToggleButton key={type} value={type} sx={{ minHeight: 44, px: 2 }}>{t(`type.${type}`)}</ToggleButton>)}
         </ToggleButtonGroup>
@@ -170,7 +173,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         {measurementTable && <>
         <TextField select size="small" label={t("replicates")} value={value.replicates} disabled={disabled} sx={{ minWidth: 260 }}
           required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
-          onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] })}>
+          onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
           {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
             .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
         </TextField>
@@ -212,38 +215,39 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
             const next = cells.map((line, index) => index === row.id
               ? Array.from({ length: width }, (_, column) => String(row[`c${column}`] ?? ""))
               : line);
-            set({ cells: next });
+            const column = Array.from({ length: width }, (_, at) => at).find((at) => (cells[row.id as number]?.[at] ?? "") !== next[row.id as number]![at]);
+            // Leaving a cell's editor without a change is no edit.
+            if (column !== undefined) set({ cells: next }, { key: "cell", on: `${letter(column)}${Number(row.id) + 1}` });
             return row;
           }}
         />
       </Box>
       {shown && (shown.kind === "row-limit"
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
-        : <Alert severity="info" role="status" data-testid="research-table-status"
-          action={<Button color="inherit" size="small" disabled={disabled}
-            onClick={() => { setStatus(null); set(shown.before); }}>{t("undo")}</Button>}>
+        : <Alert severity="info" role="status" data-testid="research-table-status">
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
           {shown.numericHeader && ` ${t("numericHeader")}`}
         </Alert>)}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) })}>{t("addRow")}</Button>
-        {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) })}>{t("addColumn")}</Button>}
+        <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
+        {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) }, { key: "addColumn" })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
           const next = templateTable(value.tableType, t);
-          setStatus({ kind: "cleared", before, after: next, count: 0 });
-          set({ cells: next, struck: undefined });
+          setStatus({ kind: "cleared", after: next, count: 0 });
+          set({ cells: next, struck: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
+        <EditHistoryButtons history={history} disabled={disabled} />
       </Stack>
       {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
         <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" })} />
+          onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />
         {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => set({ xUnit: event.target.value.trim() ? event.target.value : "unspecified" })} />}
+          onChange={(event) => set({ xUnit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "xUnit" })} />}
         <TextField size="small" label={t("batchLabel")} value={value.batchLabel} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 128 } }}
-          onChange={(event) => set({ batchLabel: event.target.value })} />
+          onChange={(event) => set({ batchLabel: event.target.value }, { key: "batchLabel" })} />
       </Box>}
     </Stack>
   );

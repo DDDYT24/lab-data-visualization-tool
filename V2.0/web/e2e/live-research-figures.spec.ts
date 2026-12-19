@@ -75,10 +75,10 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveAttribute("alt", "B: Raw layout");
   await board.getByRole("button", { name: "Clear panel B", exact: true }).click();
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveCount(0);
-  await board.getByRole("button", { name: "Undo layout edit", exact: true }).focus();
+  await board.getByRole("button", { name: "Undo: chart of panel B", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveAttribute("alt", "B: Raw layout");
-  await board.getByRole("button", { name: "Redo layout edit", exact: true }).click();
+  await board.getByRole("button", { name: "Redo: chart of panel B", exact: true }).click();
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveCount(0);
   await select("Chart for panel B", /Distribution layout/);
   await save("Two panels");
@@ -393,8 +393,8 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await layers.getByRole("button", { name: /^Move Spread .* down$/ }).click();
   await expect(layers.getByRole("listitem")).toHaveText([/Points/, /Spread/]);
   // Layer edits are figure edits: undo and redo step through the order and the added layer.
-  const undo = board.getByRole("button", { name: "Undo layout edit", exact: true });
-  const redo = board.getByRole("button", { name: "Redo layout edit", exact: true });
+  const undo = board.getByRole("button", { name: /^Undo/ });
+  const redo = board.getByRole("button", { name: /^Redo/ });
   await undo.click();
   await expect(layers.getByRole("listitem")).toHaveText([/Spread/, /Points/]);
   await undo.click();

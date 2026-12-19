@@ -11,8 +11,9 @@ import {
 } from "@mui/material";
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layerKinds, layers, methods, summaries, summaryKeys } from "@/domain/capabilities";
-import { methodsFor, type TestSpec } from "@/domain/research-analysis";
-import { fitModels, type ChartHistory, type FitModel, type ScientificChart, type ScientificChartSpec } from "@/domain/research-charts";
+import { chartSettingsEdit, newChartSettings, storedChartSettings, type ChartSettings, type Normalise } from "@/domain/chart-settings";
+import { methodsFor } from "@/domain/research-analysis";
+import { type ChartHistory, type ScientificChart, type ScientificChartSpec } from "@/domain/research-charts";
 import { sourceCell } from "@/domain/research-preparation";
 import { densePointThreshold, geometryContract } from "@/domain/chart-render-contract";
 import type { RenderPlan } from "@/domain/render-plan";
@@ -22,6 +23,7 @@ import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { ChartPreflight } from "./chart-preflight";
 import { ChartSourceTable, ChartTestResults, ChartXYResults } from "./research-chart-results";
 import { ChartTestSettings, ChartXYSettings, ResearchLabelField } from "./research-chart-test";
+import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
 /** Interactive when the chart has a plan a browser can hold; otherwise the frozen PNG. */
@@ -58,8 +60,6 @@ function ChartPreview({ alt, chart, onSelect, projectId, selected, spec, showFit
   </Stack>;
 }
 
-type Normalise = { control: string; scale: "fold" | "percent" };
-
 export function ResearchChartWorkspace({ projectId, revisionId, active = true, pending, onSaved, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: {
   mapping?: Record<string, string | null>; groups?: string[]; levels?: string[]; fitGroupCount?: number;
   active?: boolean; projectId: string; revisionId: string | null; pending: boolean; onSaved?: () => void; refreshKey?: number;
@@ -68,25 +68,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const t = (en: string, cn: string) => zh ? cn : en;
   const xyText = useTranslations("researchChart");
   const language = zh ? "zh" : "en";
-  const [pointRendering, setPointRendering] = useState<"auto" | "vector" | "raster">("auto");
-  const [kind, setKind] = useState<ScientificChartSpec["kind"]>(layerKinds[0]);
-  const [title, setTitle] = useState("");
-  const [seed, setSeed] = useState(geometryContract.jitter.defaultSeed);
-  const [summary, setSummary] = useState<ScientificChartSpec["summary"]>("none");
-  const [summaryUnit, setSummaryUnit] = useState<ScientificChartSpec["summaryUnit"]>("experimental_unit");
-  const [first, setFirst] = useState("before");
-  const [second, setSecond] = useState("after");
-  const [bandwidth, setBandwidth] = useState("");
-  const [scale, setScale] = useState<ScientificChartSpec["densityScale"]>("equal_width");
-  const [points, setPoints] = useState(true);
-  const [test, setTest] = useState<TestSpec | null>(null);
-  const [muCleared, setMuCleared] = useState(false);
-  const [fitModel, setFitModel] = useState<FitModel | null>(null);
-  const [compareEc50, setCompareEc50] = useState(false);
-  const [showFitParameters, setShowFitParameters] = useState<boolean | null>(null);
-  const [aucEnabled, setAucEnabled] = useState(false);
-  const [normalise, setNormalise] = useState<Normalise | null>(null);
-  const [levelOrder, setLevelOrder] = useState<string[]>([]);
+  const [settings, setSettings] = useState<ChartSettings>(newChartSettings);
+  const { pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, mu,
+    fitModel, compareEc50, showFitParameters, aucEnabled, normalise, levelOrder } = settings;
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [chart, setChart] = useState<ScientificChart | null>(null);
   const [selection, setSelection] = useState<{ chartId: string; ids: string[] } | null>(null);
@@ -98,19 +82,24 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const initialOffset = useRef(recoveredDraft?.selectedChartOffset ?? 0);
   useEffect(() => { if (chart) initialOffset.current = chart.offset; }, [chart]);
   const initialSelection = useRef(recoveredSelection);
+  const edits = useEditHistory({
+    value: settings, restore: setSettings, active: active && !busy, apply: (_, to: ChartSettings) => to,
+    diff: (from: ChartSettings, to) => (JSON.stringify(from) === JSON.stringify(to) ? null : to),
+  });
+  // The steps name groups, levels and tests of the revision they were made on.
+  const [editedRevision, setEditedRevision] = useState(revisionId);
+  if (editedRevision !== revisionId) { setEditedRevision(revisionId); edits.restart(true); }
+  function change(part: Partial<ChartSettings>) {
+    const next = { ...settings, ...part };
+    edits.record(next, chartSettingsEdit(settings, next)); setSettings(next);
+  }
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
-    pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, normalise,
-    fitModel, compareEc50, showFitParameters, aucEnabled, levelOrder,
+    ...settings, history: edits.stack,
     selectedChartId: chart?.id ?? recoveredSelection ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
   }, draft => {
-    setPointRendering(draft.pointRendering); setKind(layers[draft.kind as string] ? draft.kind : layerKinds[0]); setTitle(draft.title); setSeed(draft.seed);
-    setSummary(draft.summary); setSummaryUnit(draft.summaryUnit); setFirst(draft.first); setSecond(draft.second);
-    setBandwidth(draft.bandwidth); setScale(draft.scale); setPoints(draft.points);
-    // A draft from a version with other tests keeps only the tests this one knows.
-    setTest(draft.test && methods[draft.test.method] ? draft.test : null); setNormalise(draft.normalise ?? null);
-    setFitModel(draft.fitModel && fitModels.includes(draft.fitModel) ? draft.fitModel : null); setCompareEc50(draft.compareEc50 ?? false);
-    setShowFitParameters(draft.showFitParameters ?? null); setAucEnabled(draft.aucEnabled ?? false);
-    setLevelOrder(draft.levelOrder ?? []);
+    setSettings(storedChartSettings(draft));
+    // Drafts stored before V2.6 have no undo steps.
+    if (draft.history) edits.load(draft.history);
   }, !active || !busy, active && busy);
   useEffect(() => {
     if (!active) return;
@@ -205,10 +194,11 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         "Apply your research preparation before creating a chart. Existing charts keep their original revision.",
         "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
       {!!error && <Alert severity="error">{t("Chart unavailable: ", "图表暂不可用：")}{refusalText(error)}</Alert>}
-      <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+      <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} onKeyDown={edits.onKeyDown}>
         <Stack spacing={2}>
+          <EditHistoryButtons history={edits} disabled={busy} />
           <TextField select label={t("Chart family", "图表类型")} value={kind}
-            onChange={(event) => setKind(event.target.value as ScientificChartSpec["kind"])}>
+            onChange={(event) => change({ kind: event.target.value as ScientificChartSpec["kind"] })}>
             {layerKinds.map((key) => <MenuItem key={key} value={key}>{layers[key].title[language]}</MenuItem>)}
           </TextField>
           {takes("pairTimes") && <Alert severity={missingRoles ? "warning" : "info"}>
@@ -222,71 +212,71 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             {t("Map numeric X in Data before generating the chart.", "请先在数据中映射数值型 X，再生成图表。")}
           </Alert>}
           <ResearchLabelField label={t("Chart title", "图表标题")} value={title}
-            onChange={(event) => setTitle(event.target.value)} />
+            onChange={(event) => change({ title: event.target.value })} />
           {takes("pairTimes") ? <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            <TextField label={t("First time label", "第一个时间点")} value={first} onChange={(e) => setFirst(e.target.value)} />
-            <TextField label={t("Second time label", "第二个时间点")} value={second} onChange={(e) => setSecond(e.target.value)} />
+            <TextField label={t("First time label", "第一个时间点")} value={first} onChange={(e) => change({ first: e.target.value })} />
+            <TextField label={t("Second time label", "第二个时间点")} value={second} onChange={(e) => change({ second: e.target.value })} />
           </Stack> : <>
             {!numericX && <TextField label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
-              onChange={(e) => setSeed(e.target.value)} slotProps={{ htmlInput: { maxLength: 128 } }} />}
+              onChange={(e) => change({ seed: e.target.value })} slotProps={{ htmlInput: { maxLength: 128 } }} />}
             <TextField select label={t("Summary mark", "汇总标记")} value={chosenSummary}
-              onChange={(e) => setSummary(e.target.value as ScientificChartSpec["summary"])}>
+              onChange={(e) => change({ summary: e.target.value as ScientificChartSpec["summary"] })}>
               {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{availableSummaries.map((key) =>
                 <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
             </TextField>
             {chosenSummary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit}
-              onChange={(e) => setSummaryUnit(e.target.value as ScientificChartSpec["summaryUnit"])}>
+              onChange={(e) => change({ summaryUnit: e.target.value as ScientificChartSpec["summaryUnit"] })}>
               <MenuItem value="experimental_unit">{t("Independent experimental unit", "独立实验单位")}</MenuItem>
               <MenuItem value="sample">{t("Sample", "样本")}</MenuItem><MenuItem value="observation">{t("Observation", "观测")}</MenuItem>
             </TextField>}
           </>}
           {numericX && <FormControlLabel
-            control={<Checkbox checked={points} onChange={(e) => setPoints(e.target.checked)} />}
+            control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
             label={t("Show observed points", "显示原始观测点")} />}
           {ordersLevels && <Autocomplete multiple filterSelectedOptions options={levels} value={order}
-            getOptionLabel={(level) => level} onChange={(_, next) => setLevelOrder(next)}
+            getOptionLabel={(level) => level} onChange={(_, next) => change({ levelOrder: next })}
             renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping!.factorB}`, `${mapping!.factorB} 的顺序`)}
               placeholder={order.length ? undefined : t("Natural", "自然顺序")}
               slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
           {takes("bandwidth") && <>
             <TextField label={t("Bandwidth (blank = Scott)", "带宽（留空使用 Scott）")} type="number" value={bandwidth} error={badBandwidth}
               helperText={badBandwidth ? t("Greater than zero", "必须大于零") : undefined}
-              onChange={(e) => setBandwidth(e.target.value)} slotProps={{ htmlInput: { min: 0, step: "any" } }} />
+              onChange={(e) => change({ bandwidth: e.target.value })} slotProps={{ htmlInput: { min: 0, step: "any" } }} />
             <TextField select label={t("Density scale", "密度缩放")} value={scale}
-              onChange={(e) => setScale(e.target.value as ScientificChartSpec["densityScale"])}>
+              onChange={(e) => change({ scale: e.target.value as ScientificChartSpec["densityScale"] })}>
               <MenuItem value="equal_width">{t("Equal maximum width", "等最大宽度")}</MenuItem>
               <MenuItem value="common_density">{t("Common density scale", "统一密度比例")}</MenuItem>
             </TextField>
-            <FormControlLabel control={<Checkbox checked={points} onChange={(e) => setPoints(e.target.checked)} />}
+            <FormControlLabel control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
               label={t("Show observed points", "显示原始观测点")} />
             <Alert severity="info">{t(
               `Density describes observations, including technical repeats. It does not increase independent n. At least ${layer.limits.observationsPerGroup} non-constant readings per group are required.`,
               `密度描述观测值（包括技术重复），不增加独立样本数。每组至少需要 ${layer.limits.observationsPerGroup} 个非恒定读数。`)}</Alert>
           </>}
           <FormControlLabel control={<Checkbox checked={normalise !== null}
-            onChange={(e) => setNormalise(e.target.checked ? { control: "", scale: "fold" } : null)} />}
+            onChange={(e) => change({ normalise: e.target.checked ? { control: "", scale: "fold" } : null })} />}
             label={t("Normalise to a control", "按对照归一化")} />
           {normalise && <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
             <Autocomplete freeSolo options={groups} value={normalise.control} sx={{ flex: 1 }}
-              onInputChange={(_, control) => setNormalise({ ...normalise, control })}
+              onInputChange={(_, control) => change({ normalise: { ...normalise, control } })}
               renderInput={(params) => <TextField {...params} label={t("Control group", "对照组")} />} />
             <TextField select label={t("Scale", "表示方式")} value={normalise.scale} sx={{ minWidth: 180 }}
-              onChange={(e) => setNormalise({ ...normalise, scale: e.target.value as Normalise["scale"] })}>
+              onChange={(e) => change({ normalise: { ...normalise, scale: e.target.value as Normalise["scale"] } })}>
               <MenuItem value="fold">{t("Fold change", "倍数")}</MenuItem>
               <MenuItem value="percent">{t("Percent of control", "对照百分比")}</MenuItem>
             </TextField>
           </Stack>}
           {numericX && <ChartXYSettings model={fitModel}
-            onModel={(model) => { setFitModel(model); setCompareEc50(false); }}
+            onModel={(model) => change({ fitModel: model, compareEc50: false })}
             groupCount={groupCount} testSelected={chosenTest !== null} compareEc50={fit?.compareEc50 ?? false}
-            onCompareEc50={setCompareEc50} auc={auc} canEnableAuc={canEnableAuc} onAuc={setAucEnabled} />}
+            onCompareEc50={(next) => change({ compareEc50: next })} auc={auc} canEnableAuc={canEnableAuc} onAuc={(next) => change({ aucEnabled: next })} />}
           {(fit || savedSpec?.fit) && <FormControlLabel label={xyText("showFitParameters")}
-            control={<Checkbox checked={showFit} onChange={(_, checked) => setShowFitParameters(checked)} />} />}
-          <ChartTestSettings kind={kind} mapping={mapping} groups={groups} language={language} value={chosenTest} onChange={setTest}
-            onMuCleared={setMuCleared}
+            control={<Checkbox checked={showFit} onChange={(_, checked) => change({ showFitParameters: checked })} />} />}
+          <ChartTestSettings kind={kind} mapping={mapping} groups={groups} language={language} value={chosenTest} mu={mu}
+            onChange={(next, typed) => change({ test: next, mu: typed })}
             auc={auc} disabled={fit?.compareEc50} />
           <TextField select label={t("Point layer export", "点层导出")} value={pointRendering}
-            onChange={(e) => setPointRendering(e.target.value as typeof pointRendering)}
+            onChange={(e) => change({ pointRendering: e.target.value as typeof pointRendering })}
             helperText={t("Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.", "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。")}>
             <MenuItem value="auto">{t("Auto (large data hybrid)", "自动（大数据混合导出）")}</MenuItem>
             <MenuItem value="vector">{t("Force vector (slower for large data)", "强制全矢量（大数据较慢）")}</MenuItem>
@@ -304,7 +294,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 pairTimes: takes("pairTimes") ? [first, second] : [],
                 bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
                 densityScale: scale, pointRendering,
-                test: muCleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
+                test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
                 ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
                 ...(mapping?.factorB && { levelOrder: order.length ? order : "natural" as const }),
               });

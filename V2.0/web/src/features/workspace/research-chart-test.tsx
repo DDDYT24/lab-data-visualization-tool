@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { Autocomplete, Checkbox, FormControlLabel, InputAdornment, ListSubheader, MenuItem, Stack, TextField, type TextFieldProps } from "@mui/material";
 import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { methods, type Comparisons, type LayerKind, type MethodFamily, type MethodKey } from "@/domain/capabilities";
 import { defaultTest, methodsFor, type TestSpec } from "@/domain/research-analysis";
+import type { MuInput } from "@/domain/chart-settings";
 import { adjustmentName, comparisonName, type Language } from "@/domain/methods-sentence";
 import { fitModels, type FitModel } from "@/domain/research-charts";
 
@@ -33,18 +33,16 @@ function GroupField({ label, groups, value, onChange }: {
 }
 
 /** The test a new chart carries: only the methods its kind and the mapped design allow. */
-export function ChartTestSettings({ kind, mapping, groups, language, value, onChange, onMuCleared, auc = false, disabled = false }: {
+export function ChartTestSettings({ kind, mapping, groups, language, value, mu, onChange, auc = false, disabled = false }: {
   kind: LayerKind; mapping: Record<string, string | null> | undefined; groups: string[];
-  language: Language; value: TestSpec | null; onChange: (value: TestSpec | null) => void;
-  onMuCleared: (cleared: boolean) => void;
+  language: Language; value: TestSpec | null; mu: MuInput; onChange: (value: TestSpec | null, mu: MuInput) => void;
   auc?: boolean; disabled?: boolean;
 }) {
   const t = (en: string, zh: string) => (language === "zh" ? zh : en);
-  const [muText, setMuText] = useState<string | null>(null);
   const available = methodsFor(kind, mapping, auc);
   const method = value ? methods[value.method] : undefined;
   const family = method?.family;
-  const update = (change: Partial<TestSpec>) => value && onChange({ ...value, ...change });
+  const update = (change: Partial<TestSpec>) => value && onChange({ ...value, ...change }, mu);
   const items = available.flatMap((key, index) => {
     const own = methods[key].family;
     const heading = index === 0 || methods[available[index - 1]!].family !== own
@@ -60,9 +58,8 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
     <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
       <TextField select fullWidth disabled={disabled} label={t("Statistical test", "统计检验")} value={value?.method ?? "none"}
         onChange={(event) => {
-          setMuText(null); onMuCleared(false);
           const next = event.target.value === "none" ? null : defaultTest(event.target.value as MethodKey, mapping);
-          onChange(next && auc ? { ...next, unit: "experimental_unit" } : next);
+          onChange(next && auc ? { ...next, unit: "experimental_unit" } : next, { text: null, cleared: false });
         }}>
         <MenuItem value="none">{t("None", "无")}</MenuItem>
         {items}
@@ -78,14 +75,13 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, onCh
         <GroupField label={t("First group", "第一组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 2)} />
         <GroupField label={t("Second group", "第二组")} groups={groups} value={groupsOf(1)} onChange={(group) => setGroup(1, group, 2)} />
       </>}
-      {family === "one_sample" && <TextField label={t("Compared with", "比较值")} type="number" value={muText ?? String(value.mu)} sx={{ minWidth: 140 }}
-        error={muText !== null && !Number.isFinite(Number(muText))}
+      {family === "one_sample" && <TextField label={t("Compared with", "比较值")} type="number" value={mu.text ?? String(value.mu)} sx={{ minWidth: 140 }}
+        error={mu.text !== null && !Number.isFinite(Number(mu.text))}
         onChange={(event) => {
-          // A cleared value leaves the test out of the request while the field stays to type a new one.
-          onMuCleared(event.target.value === "" && !event.target.validity.badInput);
-          // The text is kept while it is typed ("-", "1."); the value follows when it reads as a number.
-          setMuText(event.target.value);
-          if (event.target.value.trim() !== "" && Number.isFinite(Number(event.target.value))) update({ mu: Number(event.target.value) });
+          const text = event.target.value;
+          // The text is kept while it is typed; the value follows when it reads as a number.
+          onChange(text.trim() !== "" && Number.isFinite(Number(text)) ? { ...value, mu: Number(text) } : value,
+            { text, cleared: text === "" && !event.target.validity.badInput });
         }} slotProps={{ htmlInput: { step: "any" } }} />}
       {method.followUps.length > 1 && <TextField select label={t("Comparisons", "多重比较")} value={value.comparisons} sx={{ minWidth: 200 }}
         onChange={(event) => update({ comparisons: event.target.value as Comparisons })}>

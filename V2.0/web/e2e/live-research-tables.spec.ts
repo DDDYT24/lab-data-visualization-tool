@@ -175,3 +175,60 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
   await expect(counts).toContainText("Excluded: 0");
   await expect(research.getByTestId("research-exclusions-dropped")).toBeVisible();
 });
+
+test("edits of the grid, a chart's settings and a figure are taken back where they were made", async ({ page }) => {
+  const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
+  const research = await researchWorkspace(page);
+  await research.getByRole("button", { name: "Table", exact: true }).click();
+  const grid = research.getByTestId("research-table-grid");
+  await paste(grid, "WT\tKO\r\n1\t2\r\n3\t4\r\n");
+  await cell(grid, 2, 1).click();
+  await page.keyboard.type("9");
+  // In the open cell editor the keys are the field's own.
+  await page.keyboard.press("ControlOrMeta+Z");
+  await page.keyboard.type("9");
+  await page.keyboard.press("Enter");
+  await expect(cell(grid, 2, 1)).toHaveText(/9$/);
+  await expect(research.getByRole("button", { name: "Undo: cell B3", exact: true })).toBeEnabled();
+  if (shots) await grid.locator("xpath=..").screenshot({ path: `${shots}/undo-grid.png` });
+  await cell(grid, 1, 0).click();
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(cell(grid, 2, 1)).toHaveText("4");
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(cell(grid, 0, 0)).toHaveText("Group A");
+  await page.keyboard.press("ControlOrMeta+Y");
+  await expect(cell(grid, 2, 1)).toHaveText("4");
+  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
+  await research.getByRole("button", { name: "Apply preview and save revision" }).first().click();
+  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await expect(research.getByText("The data changed, so undo starts again from here.")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  const charts = page.getByTestId("research-charts");
+  const summary = charts.getByRole("combobox", { name: "Summary mark", exact: true });
+  await summary.click();
+  await page.getByRole("option", { name: "Mean ± SD", exact: true }).click();
+  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 4");
+  // Saving keeps the steps; the keys act on the control that has the focus.
+  await summary.focus();
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(summary).toHaveText("None");
+  if (shots) await charts.screenshot({ path: `${shots}/undo-chart.png` });
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(summary).toHaveText("Mean ± SD");
+
+  await page.getByRole("tab", { name: "Figures", exact: true }).click();
+  const board = page.getByTestId("figure-workspace");
+  await board.getByRole("combobox", { name: "Chart for panel A", exact: true }).click();
+  await page.getByRole("option").last().click();
+  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
+  if (shots) await board.screenshot({ path: `${shots}/undo-figure.png` });
+  await board.getByRole("button", { name: "Undo: chart of panel A", exact: true }).click();
+  await expect(board.getByTestId("figure-save-state")).toHaveText("Unsaved layout");
+  // The button clicked is disabled now, so nothing has the focus.
+  await page.keyboard.press("ControlOrMeta+Y");
+  await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
+});
