@@ -8,6 +8,8 @@ from .plan_axes import SYMLOG_THRESHOLD
 from .render_contract import GEOMETRY, GRID_COLOR, LINE_STYLES
 
 NOTE = GEOMETRY["annotation"]
+# Starts the label of each artist a note draws; legends leave out labels with an underscore.
+NOTE_LABEL = "_note:"
 LAYER_STEP: int = GEOMETRY["layers"]["step"]
 
 # A mark with more bars than this is drawn as one collection, and the legend then takes a fixed
@@ -234,12 +236,13 @@ def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:
     """Annotations exactly as the plan states them; labels sit a fixed gap from their anchor.
 
     `lift` puts lines and text above a layered panel's top layer; shaded ranges stay under all.
+    Every artist is labelled with its note's place, which no legend or export shows.
     """
     from matplotlib.patches import Rectangle
 
     color, gap = NOTE["color"], NOTE["labelGap"]
-    line = {"color": color, "linewidth": NOTE["lineWidth"], "zorder": 6 + lift}
-    words = {"color": color, "fontsize": NOTE["fontSize"], "zorder": 7 + lift}
+    line: dict[str, Any] = {"color": color, "linewidth": NOTE["lineWidth"], "zorder": 6 + lift}
+    words: dict[str, Any] = {"color": color, "fontsize": NOTE["fontSize"], "zorder": 7 + lift}
 
     def label(
         text: str, anchor: tuple[float, float], frame: Any, offset: Any, **align: str
@@ -255,8 +258,9 @@ def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:
                 **words,
             )
 
-    for note in notes:
+    for index, note in enumerate(notes):
         kind = note["kind"]
+        line["label"] = words["label"] = f"{NOTE_LABEL}{index}"
         if kind == "text":
             ax.text(
                 note["x"], note["y"], note["text"], ha="center", va="center", clip_on=True, **words
@@ -292,6 +296,7 @@ def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:
                     edgecolor="none",
                     alpha=NOTE["rectOpacity"],
                     zorder=0.5,
+                    label=line["label"],
                 )
             )
             label(note["label"], tuple(note["labelAt"]), "data", (gap, -gap), ha="left", va="top")

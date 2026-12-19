@@ -51,7 +51,7 @@ from .processing import render_chart as legacy_render
 from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
-from .render_plan_draw import draw_notes, layer_lift
+from .render_plan_draw import NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
     FOOTER_PAD_POINTS,
@@ -135,6 +135,8 @@ SMALLEST_FOOTER_POINTS = 6.0
 # A fit table drawn below its panel: each row (8 pt text and its rule) and the gap above it.
 ROW_POINTS = 10.0
 TABLE_PAD_POINTS = 8.0
+# The width of a draft's image, as wide as a saved figure's screen preview.
+DRAFT_PIXELS = 1400
 
 
 def holds_table(ax: Any) -> bool:
@@ -424,6 +426,54 @@ def adjusted(
     return apply_notes(plan, [generated + notes])
 
 
+def figure_elements(
+    figure: Any,
+    axes: list[Any],
+    spec: FigureSpec,
+    plans: list[dict[str, Any] | None],
+    journal_labels: set[Any],
+    renderer: Any,
+) -> list[dict[str, Any]]:
+    """Where each editable part is drawn: `box` is left, top, width and height as fractions of
+    the figure. A note is named by its place in the panel's annotations."""
+    width, height = figure.bbox.width, figure.bbox.height
+    elements: list[dict[str, Any]] = []
+
+    def add(
+        kind: str, artists: list[Any], panel: str | None = None, note: int | None = None
+    ) -> None:
+        boxes = [artist.get_window_extent(renderer) for artist in artists]
+        if not boxes:
+            return
+        x0, x1 = (min(b.x0 for b in boxes) / width, max(b.x1 for b in boxes) / width)
+        y0, y1 = (min(b.y0 for b in boxes) / height, max(b.y1 for b in boxes) / height)
+        x0, x1, y0, y1 = (float(min(1.0, max(0.0, edge))) for edge in (x0, x1, y0, y1))
+        elements.append(
+            {"kind": kind, "panel": panel, "note": note, "box": [x0, 1 - y1, x1 - x0, y1 - y0]}
+        )
+
+    def words(*texts: Any) -> list[Any]:
+        return [text for text in texts if text.get_text()]
+
+    add("title", words(figure._suptitle))
+    for ax, placed, plan in zip(axes, spec.panels, plans, strict=True):
+        add("panel", [ax.patch], placed.label)
+        add("panelTitle", words(ax.title), placed.label)
+        add("panelLabel", [text for text in journal_labels if text.axes is ax], placed.label)
+        add("xAxis", words(ax.xaxis.label), placed.label)
+        add("yAxis", words(ax.yaxis.label), placed.label)
+        if (legend := ax.get_legend()) is not None:
+            add("legend", [legend], placed.label)
+        # Results and counts that a chart draws itself come before the panel's own annotations.
+        drawn = (plan or {"panels": [{}]})["panels"][0].get("notes", [])
+        generated = len(drawn) - len(placed.annotations)
+        for index in range(len(placed.annotations)):
+            name = f"{NOTE_LABEL}{generated + index}"
+            parts = [artist for artist in ax.get_children() if artist.get_label() == name]
+            add("note", parts, placed.label, index)
+    return elements
+
+
 def render_board(
     sources: list[dict[str, Any]],
     board: FigureBoardSpec | FigureSpec,
@@ -432,9 +482,12 @@ def render_board(
     tiff_dpi: int | None = None,
     layers: list[list[dict[str, Any]]] | None = None,
     cancellation: CancelToken | None = None,
+    draft: bool = False,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Draw a board. `sources` stand for the panels (their first layer); `layers` holds every
-    layer's source per panel, bottom first, and defaults to the panel's one chart."""
+    layer's source per panel, bottom first, and defaults to the panel's one chart.
+
+    A `draft` is the same figure as one PNG for the screen, with its size and element boxes."""
     from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.collections import PathCollection
@@ -458,7 +511,8 @@ def render_board(
         canvas = spec.canvas
         if tiff_dpi is not None:
             check_raster_size(*figure_inches(spec), tiff_dpi)
-        figure = Figure(figsize=figure_inches(spec), dpi=canvas.dpi)
+        dpi = min(canvas.dpi, DRAFT_PIXELS / figure_inches(spec)[0]) if draft else canvas.dpi
+        figure = Figure(figsize=figure_inches(spec), dpi=dpi)
         grid = figure.add_gridspec(rows, columns)
         axes = [
             figure.add_subplot(grid[row : row + tall, column : column + wide])
@@ -912,6 +966,24 @@ def render_board(
                 )
             figure.clear()
             return {"tiff": payload}, {}
+        if draft:
+            if cancellation is not None:
+                cancellation.check()
+            image = io.BytesIO()
+            figure.savefig(
+                image, format="png", facecolor=canvas.background, transparent=canvas.transparent
+            )
+            # After drawing, which places wrapped titles and the legend.
+            elements = figure_elements(
+                figure, axes, spec, plans, journal_labels, agg.get_renderer()
+            )
+            width, height = (round(side) for side in (figure.bbox.width, figure.bbox.height))
+            figure.clear()
+            return {"png": image.getvalue()}, {
+                "width": width,
+                "height": height,
+                "elements": elements,
+            }
         artifacts: dict[str, bytes] = {}
         for label, plan in zip(panel_labels, plans, strict=True):
             if plan is not None:

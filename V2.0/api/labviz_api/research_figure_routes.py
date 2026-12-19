@@ -14,7 +14,7 @@ from fastapi import Path as PathParameter
 from fastapi.responses import Response
 from pydantic_core import from_json, to_json
 
-from .cancellation import CancelResponse
+from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
@@ -32,6 +32,7 @@ from .research_figure_board import (
     read_panel_plan,
     save_board,
 )
+from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
 from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_source
@@ -52,8 +53,10 @@ def register_figure_routes(
     execution: Any,
 ) -> None:
     jobs = None
+    drafts = None
     if store is not None:
         install_boards(store)
+        drafts = app.state.figure_drafts = FigureDrafts(store, execution)
 
     # One immutable board per application, at most 200,000 distinct observations.
     # Access and existence checks always precede reuse. No export bytes are retained.
@@ -81,6 +84,8 @@ def register_figure_routes(
 
     def evict_scene() -> None:
         nonlocal cached
+        if drafts is not None:
+            drafts.forget()
         if cached is not None:
             cached = None
             gc.collect()
@@ -108,6 +113,8 @@ def register_figure_routes(
         nonlocal cached, cached_preflight, preflight_generation
         if cached is not None and cached[0] == project_id:
             cached = None
+        if drafts is not None:
+            drafts.forget()
         with preflight_lock:
             preflight_generation += 1
             if cached_preflight is not None and cached_preflight[0][0] == project_id:
@@ -179,6 +186,22 @@ def register_figure_routes(
             slots.release()
             if large:
                 gc.collect()
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-drafts")
+    def draft(
+        project_id: str,
+        body: AnyFigure,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """Draw a figure that is not saved. A newer draft of the same editor ends this one."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        return interaction_response(drafts.render(project_id, session, sequence, body))
 
     @app.post(
         "/api/v1/projects/{project_id}/research/figure-boards/{board_id}/retry", status_code=202
