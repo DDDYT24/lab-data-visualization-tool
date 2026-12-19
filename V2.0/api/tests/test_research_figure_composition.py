@@ -626,3 +626,46 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
 
         assert frozen["rows"][0]["sampleId"] == stable_id(namespace, "sample", "1")
         assert len(frozen["rows"]) == 4
+
+
+def test_a_colour_bar_moves_with_its_panel_when_a_fit_table_is_below(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_research_fits import reference
+
+    from labviz_api.figure_spec import FigureSpec
+    from labviz_api.research_figure_sources import source
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier, _, heat = legacy(client, "heatmap")
+        with sqlite3.connect(settings(tmp_path).database_path) as connection:
+            connection.row_factory = sqlite3.Row
+            heatmap = source(connection, identifier, heat)
+    fit = scientific_source(reference("R14"), "fit")
+    body = {
+        "schemaVersion": 2,
+        "layout": {"cols": 2},
+        "panels": [
+            {"id": f"p{i}", "label": label, "layers": [{"kind": "chart", "chartId": str(i)}]}
+            for i, label in enumerate("AB")
+        ],
+    }
+    original = Figure.savefig
+    boxes: list[list[Any]] = []
+
+    def capture(figure: Any, *args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("format") == "png":
+            # A heatmap's fixed aspect is applied when the figure is drawn.
+            figure.draw_without_rendering()
+            boxes.append([ax.bbox.frozen().bounds for ax in figure.axes if ax.get_gid() is None])
+        return original(figure, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    for place in ("none", "below"):
+        render_board([heatmap, fit], FigureSpec.model_validate({**body, "fitTable": place}))
+    before, after = boxes
+    assert len(before) == len(after) == 3
+    moves = [b[1] - a[1] for a, b in zip(before, after, strict=True)]
+    assert moves[0] > 0 and moves == pytest.approx([moves[0]] * 3)
+    assert [b[3] for b in after] == pytest.approx([a[3] for a in before])

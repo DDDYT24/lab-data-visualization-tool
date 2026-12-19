@@ -740,7 +740,7 @@ def build_research_plan(
                         "scale": "linear",
                         "domain": domain,
                         "ticks": y_ticks,
-                        "title": result["unit"],
+                        "title": result.get("valueField", result["unit"]),
                         "niceRule": AXIS_NICE_RULE,
                         "grid": True,
                     },

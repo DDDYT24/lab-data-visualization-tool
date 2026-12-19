@@ -66,7 +66,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const refusalText = useRefusalText();
   // Only the plan's axes are used by the panel editor.
   const [sourceAxes, setSourceAxes] = useState<Record<string, RenderPlan["panels"][number]["axes"] | null>>({});
-  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, count, panels } = draft;
+  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, fitTable, count, panels } = draft;
   const editableCanvas = isJournalPreset(canvas.sizePreset) || canvas.sizePreset === "custom";
   const invalidDimension = (value: number | null) => value === null
     ? canvas.sizePreset === "custom"
@@ -179,6 +179,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const blocked = loading || busy;
   const selectedIds = panels.slice(0, count).map((panel) => panel.chartId);
   const chartOf = (id: string) => catalog.charts.find((chart) => chart.id === id);
+  const hasFit = panels.slice(0, count).flatMap(panelLayers).some((id) => chartOf(id)?.spec.fit);
   const complete = panels.slice(0, count).every((panel) => panel.chartId && panelLayers(panel).every((id) => chartOf(id)));
   const problems = draftProblems(draft);
   const problemText: Record<DraftProblem["kind"], string> = {
@@ -317,6 +318,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           {previewBoard.id !== saved?.id ? t("Previous saved preview; current generation is not ready", "上一已保存预览；当前生成未就绪") : t("Preview of saved revision", "已保存修订预览")}: {previewBoard.id.slice(0, 12)}
         </Typography>}
         <ResearchFigureInspector key={previewBoard.id} projectId={projectId} boardId={previewBoard.id} active={active}
+          font={figureOf(previewBoard.spec).fontFamily}
           downloadsEnabled={!overview || (state.downloadsReady && previewBoard.id === saved?.id)} />
       </>}
       <Typography variant="caption">{t(
@@ -422,6 +424,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         control={<Switch checked={categoryCounts} onChange={(e) => update({ ...draft, categoryCounts: e.target.checked })} />} />
       <FormControlLabel label={t("Source details under each panel", "每个面板下显示来源信息")} disabled={blocked}
         control={<Switch checked={provenanceOnFigure} onChange={(e) => update({ ...draft, provenanceOnFigure: e.target.checked })} />} />
+      {(fitTable !== "panel" || hasFit) && <TextField select label={figureText("fitTable")} value={fitTable} disabled={blocked}
+        onChange={(e) => update({ ...draft, fitTable: e.target.value as FigureDraft["fitTable"] })}>
+        {(["panel", "below", "none"] as const).map((place) => <MenuItem key={place} value={place}>{figureText(`fitTablePlaces.${place}`)}</MenuItem>)}
+      </TextField>}
         </Stack></AccordionDetails>
       </Accordion>
       {saved?.composed && !dirty && <Button aria-pressed={showPanelPreviews} onClick={() => setShowPanelPreviews(!showPanelPreviews)}>

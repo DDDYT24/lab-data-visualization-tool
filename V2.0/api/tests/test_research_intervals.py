@@ -15,7 +15,7 @@ from labviz_api.figure_spec import FigureBoardSpec
 from labviz_api.plan_axes import apply_axis_controls, mark_values
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan
-from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_charts import ScientificChartSpec, compute_chart, result_fingerprint
 from labviz_api.research_figure_render import check_layers, render_board
 from labviz_api.research_figure_sources import scientific_source
 from labviz_api.research_outputs import method_detail
@@ -203,6 +203,9 @@ def test_existing_summary_fingerprints(
         prepared_csv("v\n1\n2\n4\n"),
         ScientificChartSpec(kind=kind, summary=stat, summary_unit="observation"),
     )
+    # V2.6 adds the column name when no unit was given. Nothing else may differ from the capture.
+    assert result.pop("valueField") == "v"
+    result["resultSha256"] = result_fingerprint(result)
     assert result["resultSha256"] == result_hash
     assert build_research_plan(result)["planHash"] == plan_hash
 

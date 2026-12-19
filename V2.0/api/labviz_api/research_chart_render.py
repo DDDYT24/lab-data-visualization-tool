@@ -32,6 +32,7 @@ LEFT_MARGIN = 0.12
 VECTOR_TEXT: dict[RcKeyType, Any] = {"pdf.fonttype": 42, "svg.fonttype": "none"}
 TABLE_ROW_INCHES = 0.19
 TABLE_GAP_INCHES = 0.28
+SMALLEST_CATEGORY_POINTS = 6.0
 
 _svg_fonts: OrderedDict[tuple[str, str, int, frozenset[str]], bytes] = OrderedDict()
 
@@ -113,24 +114,49 @@ def fit_text_margins(figure: Any, axes: list[Any]) -> None:
         figure.subplots_adjust(left=left, right=right, bottom=bottom, top=top)
 
 
+def whole_words(ticks: list[Any], available: float, renderer: Any) -> None:
+    """Draw category labels at 8 pt, or down to 6 pt where their words would break."""
+    # Chinese text breaks anywhere, so only the other words ask for a smaller size.
+    words = {
+        word
+        for tick in ticks
+        for word in clean_label(tick.get_text()).split()
+        if not _contains_cjk(word)
+    }
+    font = ticks[0].get_fontproperties().copy()
+    size = min(8.0, ticks[0].get_fontsize())
+    while size > SMALLEST_CATEGORY_POINTS:
+        font.set_size(size)
+        if all(
+            renderer.get_text_width_height_descent(word, font, False)[0] <= available
+            for word in words
+        ):
+            break
+        size -= 0.5
+    for tick in ticks:
+        tick.set_fontsize(size)
+
+
 def wrap_categories(ax: Any, renderer: Any) -> None:
     ticks = ax.get_xticklabels()
     if not ticks:
         return
     spacing = ax.bbox.width / max(1, abs(ax.get_xlim()[1] - ax.get_xlim()[0]))
+    available = spacing * 0.87
+    if spacing < renderer.points_to_pixels(100):
+        whole_words(ticks, available, renderer)
     for number, tick in enumerate(ticks, 1):
         name, _, count = clean_label(tick.get_text()).partition("\n")
-        tick.set_text(name + ("\n" + count if count else ""))
-        if spacing < renderer.points_to_pixels(100):
-            tick.set_fontsize(min(8, tick.get_fontsize()))
         font = tick.get_fontproperties()
 
         def width(text: str, font: Any = font) -> float:
             measured, _, _ = renderer.get_text_width_height_descent(text, font, False)
             return float(measured)
 
-        available = spacing * 0.87
+        if count and width(count) > available:
+            count = count.replace(", ", ",\n")
         if not name or width(name) <= available:
+            tick.set_text(name + ("\n" + count if count else ""))
             tick.set_rotation(0)
             continue
         for size in range(len(name) - 1, 0, -1):
@@ -180,12 +206,17 @@ def clear_bracket_title(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> 
         ax._set_title_offset_trans((current + overlap) / renderer.points_to_pixels(1) + 2)
 
 
-def _draw_parameter_tables(axis: Any, tables: list[dict[str, Any]], *, measured: bool) -> None:
+def table_lines(panel: dict[str, Any]) -> int:
+    """Lines a panel's fit tables take: a title and a header each, then their rows."""
+    return sum(len(table["rows"]) + 2 for table in panel.get("parameterTables") or [])
+
+
+def draw_parameter_tables(axis: Any, tables: list[dict[str, Any]], *, measured: bool) -> None:
     axis.set_axis_off()
     index = axis.figure.axes.index(axis)
     if measured:
         axis.set_gid(f"fit-parameter-table-{index}")
-    row_count = sum(len(table["rows"]) + 2 for table in tables)
+    row_count = table_lines({"parameterTables": tables})
     axis.set(xlim=(0, 1), ylim=(0, row_count))
     line = row_count
     for table in tables:
@@ -304,7 +335,7 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
 def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True) -> None:
     risk = panel.get("riskTable")
     if risk is None:
-        _draw_parameter_tables(axis, panel["parameterTables"], measured=measured)
+        draw_parameter_tables(axis, panel["parameterTables"], measured=measured)
         return
 
     x_axis = panel["axes"]["x"]
@@ -363,11 +394,7 @@ def draw_plan(
     with RENDER_LOCK:
         panel = plan["panels"][0]
         risk = panel.get("riskTable")
-        table_rows = (
-            len(risk["rows"]) + 1
-            if risk
-            else sum(len(table["rows"]) + 2 for table in panel.get("parameterTables") or [])
-        )
+        table_rows = len(risk["rows"]) + 1 if risk else table_lines(panel)
         table_height = TABLE_ROW_INCHES * table_rows
         extra_height = table_height + TABLE_GAP_INCHES if table_rows else 0
         if "tiff" in formats:

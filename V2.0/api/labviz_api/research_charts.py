@@ -21,6 +21,7 @@ from .engine.stats.normalise import normalise
 from .engine.stats.units import counted_repeats, summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
+from .research_preparation import UNSPECIFIED_UNIT
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
 from .research_tests import TestSpec, _ordered, _pairs, analysis_inputs, check_kind, run_test
@@ -138,6 +139,11 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         )
     result["sources"] = prepared["sources"]
     result["algorithmVersion"] = "scientific-charts-v1"
+    if result["unit"] == UNSPECIFIED_UNIT and (
+        column := prepared.get("plan", {}).get("mapping", {}).get("value")
+    ):
+        # Names the y axis. Results with a unit, and those saved before, keep their hashes.
+        result["valueField"] = column
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]

@@ -128,6 +128,15 @@ def _cjk_font_info() -> tuple[str, str] | None:
     return None
 
 
+def cjk_font_properties(
+    info: tuple[str, str], generic: str, size: float | str | None = None
+) -> Any:
+    """The CJK file for every glyph, with its family name for the text SVG viewers draw."""
+    from matplotlib.font_manager import FontProperties
+
+    return FontProperties(family=[info[0], generic], fname=info[1], size=size)
+
+
 #: Matplotlib's rcParams are global and `rc_context` restores a snapshot of all of them on exit,
 #: so two threads saving with different settings can undo each other mid-save. Every save that
 #: sets rcParams holds this lock: classic exports here, research charts and figures in
@@ -1890,7 +1899,6 @@ def render_chart(
     _series_colors: dict[str, str] | None = None,
     _plan: dict[str, Any] | None = None,
 ) -> bytes:
-    from matplotlib import font_manager
     from matplotlib.figure import Figure
 
     if cancellation is not None:
@@ -1909,7 +1917,7 @@ def render_chart(
                 "cjk-font-unavailable",
             )
         resolved_font_family = cjk_font[0]
-        resolved_font_properties = font_manager.FontProperties(fname=cjk_font[1])
+        resolved_font_properties = cjk_font_properties(cjk_font, "sans-serif")
     sizes = {
         "single-column": (3.35, 2.6),
         "double-column": (7.1, 4.4),

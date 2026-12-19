@@ -29,9 +29,11 @@ export function zoomedWindow(view: ZoomWindow, step: number): ZoomWindow {
   return { start: middle - half, end: middle + half };
 }
 
-export function RenderPlanChart({ label, onSelect, plan, selected, showParameterTables = true }: {
+export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, showParameterTables = true }: {
   label: string; onSelect: (observationIds: string[]) => void; plan: RenderPlan; selected: readonly string[];
   showParameterTables?: boolean;
+  /** A CSS font list; the chart's own default without it. */
+  fontFamily?: string;
 }) {
   const t = useTranslations("common");
   const zh = useLocale().startsWith("zh");
@@ -41,8 +43,8 @@ export function RenderPlanChart({ label, onSelect, plan, selected, showParameter
   useEffect(() => { select.current = onSelect; }, [onSelect]);
   const zoomed = view.start > 0 || view.end < 100;
   const option = useMemo(
-    () => buildPlanOption({ plan, selected, zoomed, text: planText(zh) }),
-    [plan, selected, zh, zoomed],
+    () => buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh) }),
+    [fontFamily, plan, selected, zh, zoomed],
   );
   // echarts-for-react rebuilds the chart when these handlers change identity.
   const events = useMemo(() => ({

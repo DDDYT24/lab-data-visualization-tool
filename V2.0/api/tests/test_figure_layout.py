@@ -556,7 +556,13 @@ def test_the_count_line_can_be_left_out(saved: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "extra", [{"fontFamily": "Arial"}, {"categoryCounts": False}, {"provenanceOnFigure": True}]
+    "extra",
+    [
+        {"fontFamily": "Arial"},
+        {"categoryCounts": False},
+        {"provenanceOnFigure": True},
+        {"fitTable": "below"},
+    ],
 )
 def test_a_template_is_refused_for_what_v1_cannot_draw(saved: Any, extra: dict[str, Any]) -> None:
     client, base, ids = saved

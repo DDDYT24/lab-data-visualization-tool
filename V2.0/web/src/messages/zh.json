@@ -45,7 +45,13 @@
     "width": "宽度（{unit}）",
     "height": "高度（{unit}）",
     "journalLabels": "期刊标号",
-    "showPanelTitles": "显示面板标题"
+    "showPanelTitles": "显示面板标题",
+    "fitTable": "拟合参数表",
+    "fitTablePlaces": {
+      "panel": "放在面板内",
+      "below": "放在面板下方（图会变高）",
+      "none": "不显示"
+    }
   },
   "app": {
     "cloudPreview": "本地预览",
@@ -902,7 +908,7 @@
     "research-local-only": "研究数据准备目前仅支持本地配置。",
     "reserved-value-field": "系统生成的来源标签不能作为测量值。",
     "reshape-collision": "新字段名不能彼此相同，也不能与已有名称或保留名称冲突。",
-    "reuse-figure-unsupported": "请使用默认的 1、2 或 4 面板网格，每个面板保留一张图表。请恢复默认的坐标轴设置、字体和计数行，并移除显示来源信息的页脚及其他注释。模板支持绑定检验结果的括线。",
+    "reuse-figure-unsupported": "请使用默认的 1、2 或 4 面板网格，每个面板保留一张图表。请恢复默认的坐标轴设置、字体、计数行和拟合参数表位置，并移除显示来源信息的页脚及其他注释。模板支持绑定检验结果的括线。",
     "row-limit": "数据超过 100,000 行。",
     "row-width": "{file} 第 {row} 行的单元格数与表头不一致。",
     "schema-mismatch": "合并的文件必须表头相同且顺序一致。",

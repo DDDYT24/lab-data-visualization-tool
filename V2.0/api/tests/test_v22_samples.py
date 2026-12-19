@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import warnings
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -319,6 +320,10 @@ def test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings(
             assert b"data:font/ttf;base64," in rendered
             assert "中文实验结果" in rendered.decode("utf-8")
             assert b"<text" in rendered
+            # Each Chinese text names the embedded family, not the viewer's default.
+            for node in ET.fromstring(rendered).iter("{http://www.w3.org/2000/svg}text"):
+                if not (node.text or "").isascii():
+                    assert "'Noto Sans SC'" in node.attrib["style"]
         if export_format == "pdf":
             assert b"/FontFile2" in rendered
             assert b"/ToUnicode" in rendered

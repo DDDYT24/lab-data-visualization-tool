@@ -1,5 +1,5 @@
 import type { RenderPlan } from "./render-plan";
-import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec } from "./figure-spec";
+import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec, type FitTablePlace } from "./figure-spec";
 import type { FigureBoardSpec } from "./research-figure-board";
 import geometry from "../../../contracts/chart-render-v2.json";
 
@@ -20,14 +20,14 @@ export type FigureDraft = {
   title: string; axisMode: FigureBoardSpec["axisMode"]; palette: "blue_teal" | "grayscale" | "okabe_ito"; fontSize: number;
   grid: boolean; pointRendering: "auto" | "vector" | "raster"; labelStyle: FigureSpec["layout"]["labelStyle"]; labelTitle: boolean;
   canvas: FigureSpec["canvas"];
-  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
+  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean; fitTable: FitTablePlace;
   count: number; layout: FigureLayout; panels: PanelDraft[];
   /** Settings the editor does not show (an API client may set them); a re-save keeps them. */
   kept: { schemaVersion?: 2; gutter?: number; sequential?: string; diverging?: string };
 };
 const DRAFT_KEYS = [
   "title", "axisMode", "palette", "fontSize", "grid", "pointRendering", "labelStyle", "fontFamily", "categoryCounts",
-  "provenanceOnFigure", "labelTitle", "canvas", "count", "layout", "panels", "kept",
+  "provenanceOnFigure", "fitTable", "labelTitle", "canvas", "count", "layout", "panels", "kept",
 ] as const;
 
 const grid = (rows: number, cols: number): FigureLayout => ({ kind: "grid", rows, cols, mosaic: null });
@@ -61,7 +61,7 @@ const pad = (panels: PanelDraft[]) => [...panels, ...Array.from({ length: MAX_PA
 export function emptyDraft(): FigureDraft {
   return {
     title: "", axisMode: "independent", palette: "blue_teal", fontSize: 10, grid: true, pointRendering: "auto",
-    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
+    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false, fitTable: "panel",
     count: 1, layout: ARRANGEMENTS[1]![0]!, panels: pad([]), kept: {},
   };
 }
@@ -93,7 +93,7 @@ export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
     title: figure.title, axisMode: figure.axisMode, palette, fontSize: figure.fontSize, grid: figure.gridVisible,
     pointRendering: figure.pointRendering, labelStyle: figure.layout.labelStyle, labelTitle: figure.layout.labelTitle ?? true,
     canvas: { ...figure.canvas }, fontFamily: figure.fontFamily,
-    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, count: figure.panels.length,
+    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, fitTable: figure.fitTable ?? "panel", count: figure.panels.length,
     layout: { kind: figure.layout.kind, rows: figure.layout.rows, cols: figure.layout.cols, mosaic },
     panels: pad(figure.panels.map((panel) => {
       // Drawn by zIndex, then by place in the list, as the API orders them.
@@ -114,7 +114,7 @@ export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec 
   const figure = completeFigure({
     schemaVersion: 2, title: draft.title, fontSize: draft.fontSize, gridVisible: draft.grid,
     axisMode: draft.axisMode, pointRendering: draft.pointRendering, fontFamily: draft.fontFamily,
-    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure,
+    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure, fitTable: draft.fitTable,
     canvas: draft.canvas,
     layout: { ...draft.layout, labelStyle: draft.labelStyle, labelTitle: draft.labelTitle, ...(draft.kept.gutter === undefined ? {} : { gutter: draft.kept.gutter }) },
     palette: {

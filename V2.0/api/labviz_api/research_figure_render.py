@@ -40,7 +40,13 @@ from .models import ChartSpec
 from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_notes import apply_notes, comparison, resolve_brackets
-from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, series_rows
+from .processing import (
+    RENDER_LOCK,
+    _cjk_font_info,
+    _contains_cjk,
+    cjk_font_properties,
+    series_rows,
+)
 from .processing import render_chart as legacy_render
 from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
@@ -51,11 +57,15 @@ from .research_chart_render import (
     VECTOR_TEXT,
     cached_pdf_fonts,
     clear_bracket_title,
+    draw_parameter_tables,
     draw_plan,
     embed_cached_svg_font,
+    fit_legend,
+    fit_parameter_table,
     fit_text_margins,
     layout_fit_panel,
     rasterize_points,
+    table_lines,
     wrap_categories,
 )
 from .research_styles import figure_category_styles
@@ -114,14 +124,22 @@ FONT_FAMILIES = {
 MILLIMETRES_PER_INCH = 25.4
 # Room kept below the lowest text, and between rows, once the footer is off.
 TEXT_PAD_POINTS = 8.0
+# A footer moved below wrapped category names.
+SMALLEST_FOOTER_POINTS = 6.0
+FOOTER_PAD_POINTS = 4.0
+# A fit table drawn below its panel: each row (8 pt text and its rule) and the gap above it.
+ROW_POINTS = 10.0
+TABLE_PAD_POINTS = 8.0
 
 
-def reclaim_footer_space(figure: Any, axes: list[Any], rows: int) -> None:
-    """Shrink the bottom margin and row gaps that `BOTTOM` and `GAPS` size for the footer.
+def fit_footer_space(figure: Any, axes: list[Any], rows: int, *, footer: bool) -> None:
+    """Fit the bottom margin and row gaps, which `BOTTOM` and `GAPS` size for the footer.
 
-    Runs after a layout-only draw, so tick labels and titles have their final extents. It only
-    shrinks: where the text already needs more than the footer's room, that room stays.
+    Runs after a layout-only draw, so tick labels and titles have their final extents. Without
+    the footer it only shrinks: where the text already needs more than the footer's room, that
+    room stays. With the footer it only grows.
     """
+    choose = max if footer else min
     renderer = figure.canvas.get_renderer()
     boxes = [(ax.bbox, ax.get_tightbbox(renderer)) for ax in axes]
     below = max(frame.y0 - tight.y0 for frame, tight in boxes)
@@ -129,7 +147,7 @@ def reclaim_footer_space(figure: Any, axes: list[Any], rows: int) -> None:
     pad = TEXT_PAD_POINTS * figure.dpi / 72
     height = figure.bbox.height
     params = figure.subplotpars
-    bottom = min(params.bottom, (below + pad) / height)
+    bottom = choose(params.bottom, (below + pad) / height)
     hspace = params.hspace
     if rows > 1:
         # hspace is the gap as a fraction of the mean axes height: span = rows*h + (rows-1)*gap.
@@ -138,8 +156,130 @@ def reclaim_footer_space(figure: Any, axes: list[Any], rows: int) -> None:
         room = span - gap * (rows - 1)
         # A canvas too small for the text keeps the footer's gaps rather than a negative one.
         if room > 0:
-            hspace = min(hspace, gap * rows / room)
-    figure.subplots_adjust(bottom=bottom, hspace=hspace)
+            hspace = choose(hspace, gap * rows / room)
+    if bottom < params.top:
+        figure.subplots_adjust(bottom=bottom, hspace=hspace)
+
+
+def place_footers(figure: Any, footers: list[tuple[Any, Any]], renderer: Any) -> bool:
+    """Move footers that would cover category names or a neighbour below the names, wrapped.
+
+    Returns whether any moved; where the default place is clear, the layout stays as it was.
+    """
+    from matplotlib.transforms import offset_copy
+
+    points = renderer.points_to_pixels(1)
+    moved = False
+    for ax, footer in footers:
+        starts = [other.bbox.x0 for other, _ in footers if other.bbox.x0 > ax.bbox.x1]
+        room = min([*starts, figure.bbox.x1]) - ax.bbox.x0 - FOOTER_PAD_POINTS * points
+        names = [
+            text.get_window_extent(renderer)
+            for text in (*ax.get_xticklabels(), ax.xaxis.label)
+            if text.get_text()
+        ]
+        box = footer.get_window_extent(renderer)
+        if box.width <= room and not any(box.overlaps(name) for name in names):
+            continue
+        moved = True
+        footer.set_fontsize(SMALLEST_FOOTER_POINTS)
+        font = footer.get_fontproperties()
+        lines: list[str] = []
+        for line in footer.get_text().split("\n"):
+            row = ""
+            for word in line.split(" "):
+                longer = f"{row} {word}" if row else word
+                measured = renderer.get_text_width_height_descent(longer, font, False)[0]
+                if row and measured > room:
+                    lines.append(row)
+                    longer = word
+                row = longer
+            lines.append(row)
+        footer.set_text("\n".join(lines))
+        drop = ax.bbox.y0 - min(name.y0 for name in names) if names else 0
+        footer.set_y(0)
+        footer.set_transform(
+            offset_copy(ax.transAxes, figure, y=-drop / points - FOOTER_PAD_POINTS, units="points")
+        )
+    return moved
+
+
+def panel_rows(spec: FigureSpec) -> list[tuple[int, int]]:
+    """The first and last layout row of each panel."""
+    return [(row, row + tall - 1) for row, _, tall, _ in panel_cells(spec)]
+
+
+def added_heights(spec: FigureSpec, plans: list[dict[str, Any] | None]) -> list[float]:
+    """Inches each layout row gains for fit tables drawn below its panels."""
+    added = [0.0] * spec.layout.rows
+    if spec.fit_table != "below":
+        return added
+    for (_, last), plan in zip(panel_rows(spec), plans, strict=True):
+        rows = table_lines((plan or {"panels": [{}]})["panels"][0])
+        if rows:
+            added[last] = max(added[last], (rows * ROW_POINTS + TABLE_PAD_POINTS) / 72)
+    return added
+
+
+def drawn_inches(spec: FigureSpec, plans: list[dict[str, Any] | None]) -> tuple[float, float]:
+    """The figure's size with the fit tables it places below its panels."""
+    width, height = figure_inches(spec)
+    return width, height + sum(added_heights(spec, plans))
+
+
+def extend_for_tables(
+    figure: Any,
+    spec: FigureSpec,
+    axes: list[Any],
+    plans: list[dict[str, Any] | None],
+    tables: dict[int, Any],
+    canvas: Any,
+) -> None:
+    """Make the figure taller and put each fit table under its panel.
+
+    Runs on the finished layout and moves everything by whole inches, so the panels keep the size
+    and spacing they have without a table.
+    """
+    added = added_heights(spec, plans)
+    width, height = figure.get_size_inches()
+    taller = height + sum(added)
+    renderer = canvas.get_renderer()
+    rows = panel_rows(spec)
+    # Axis and lowest text of each panel, in inches from the old bottom edge.
+    lowest = {i: axes[i].get_tightbbox(renderer).y0 / figure.dpi for i in tables}
+    owners = {ax.get_subplotspec().get_topmost_subplotspec(): i for i, ax in enumerate(axes)}
+    placed = []
+    for ax in figure.axes:
+        if ax in tables.values():
+            continue
+        # Colour bars and second axes move with the panel whose cell they share.
+        first, last = rows[owners[ax.get_subplotspec().get_topmost_subplotspec()]]
+        placed.append((ax, ax.get_position(), sum(added[last:]), sum(added[first:last])))
+    title = figure._suptitle
+    title.set_y(1 - (1 - title.get_position()[1]) * height / taller)
+    figure.set_size_inches(width, taller)
+    for ax, box, up, stretch in placed:
+        ax.set_position(
+            (
+                box.x0,
+                (box.y0 * height + up) / taller,
+                box.width,
+                (box.height * height + stretch) / taller,
+            )
+        )
+    renderer = canvas.get_renderer()
+    for i, table in tables.items():
+        panel = plans[i]
+        assert panel is not None
+        size = table_lines(panel["panels"][0]) * ROW_POINTS / 72
+        top = lowest[i] + sum(added[rows[i][1] :]) - TABLE_PAD_POINTS / 72
+        box = axes[i].get_position()
+        table.set_position((box.x0, (top - size) / taller, box.width, size / taller))
+        fit_parameter_table(table, renderer)
+        cells = [text for text in table.texts if text.get_gid()]
+        for text in table.texts:
+            if not text.get_gid():
+                text.set_fontsize(cells[0].get_fontsize() + 1)
 
 
 def controlled(panel: FigurePanel, dimension: str) -> bool:
@@ -271,7 +411,7 @@ def render_board(
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Draw a board. `sources` stand for the panels (their first layer); `layers` holds every
     layer's source per panel, bottom first, and defaults to the panel's one chart."""
-    from matplotlib import font_manager, rc_context
+    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.collections import PathCollection
     from matplotlib.figure import Figure
@@ -360,6 +500,9 @@ def render_board(
         stacks = layer_ids(spec)
         shared_brackets: dict[int, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
         journal_labels: set[Text] = set()
+        tables: dict[int, Any] = {}
+        without_table: list[Any] = []
+        footers: list[tuple[Any, Any]] = []
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             if cancellation is not None:
                 cancellation.check()
@@ -413,6 +556,16 @@ def render_board(
                 drawn = adjusted(planned, placed, charts)
                 assert drawn is not None
                 plans[i] = drawn
+                if spec.fit_table != "panel" and "parameterTables" in drawn["panels"][0]:
+                    body = dict(drawn["panels"][0])
+                    fitted = body.pop("parameterTables")
+                    drawn = {**drawn, "panels": [body]}
+                    without_table.append(ax)
+                    if spec.fit_table == "none":
+                        plans[i] = drawn
+                    else:
+                        tables[i] = figure.add_axes((0, 0, 1, 0.1))
+                        draw_parameter_tables(tables[i], fitted, measured=True)
                 if charts is not None and spec.axis_mode in {"shared_y", "shared_xy"}:
                     shared_brackets[i] = (charts, planned["panels"][0].get("notes", []))
                     drawn = {**drawn, "panels": [{**drawn["panels"][0], "notes": []}]}
@@ -550,13 +703,18 @@ def render_board(
                 for text in legend.get_texts():
                     text.set_fontsize(spec.font_size)
             if spec.provenance_on_figure:
-                ax.text(
-                    0,
-                    -0.25,
-                    footer,
-                    va="top",
-                    transform=ax.transAxes,
-                    fontsize=min(8, max(6, spec.font_size - 2)),
+                footers.append(
+                    (
+                        ax,
+                        ax.text(
+                            0,
+                            -0.25,
+                            footer,
+                            va="top",
+                            transform=ax.transAxes,
+                            fontsize=min(8, max(6, spec.font_size - 2)),
+                        ),
+                    )
                 )
         if cancellation is not None:
             cancellation.check()
@@ -638,11 +796,7 @@ def render_board(
             ):
                 # The bundled CJK file draws every text, as before the choice existed; the family
                 # name lets SVG text find the glyphs embed_svg_font adds.
-                text.set_fontproperties(
-                    font_manager.FontProperties(
-                        family=[info[0], generic], fname=info[1], size=text.get_fontsize()
-                    )
-                )
+                text.set_fontproperties(cjk_font_properties(info, generic, text.get_fontsize()))
             else:
                 # A chosen font draws what it can; Chinese glyphs fall back to the CJK font.
                 text.set_fontfamily([*chosen, *([info[0]] if info else []), generic])
@@ -653,7 +807,7 @@ def render_board(
         if not isinstance(board, FigureSpec) or any("scientific" not in s for s in sources):
             figure.draw_without_rendering()
         if not spec.provenance_on_figure:
-            reclaim_footer_space(figure, axes, rows)
+            fit_footer_space(figure, axes, rows, footer=False)
         if isinstance(board, FigureSpec) and all("scientific" in source for source in sources):
             renderer = agg.get_renderer()
             for ax, plan in zip(axes, plans, strict=True):
@@ -665,9 +819,15 @@ def render_board(
                     for text in ax.get_xticklabels():
                         prepare_label(text)
                 clear_bracket_title(ax, panel.get("notes", []), renderer)
+            if footers and place_footers(figure, footers, renderer):
+                fit_footer_space(figure, axes, rows, footer=True)
             fit_text_margins(figure, axes)
+            for ax in without_table:
+                fit_legend(ax, renderer)
             for extra in figure.axes:
-                if (extra.get_gid() or "").startswith("fit-parameter-table-"):
+                if extra not in tables.values() and (extra.get_gid() or "").startswith(
+                    "fit-parameter-table-"
+                ):
                     cell = extra.get_subplotspec()
                     assert cell is not None
                     slot = cell.get_topmost_subplotspec()
@@ -678,6 +838,10 @@ def render_board(
                         and grid_cell.get_topmost_subplotspec() == slot
                     )
                     layout_fit_panel(parent, extra, renderer)
+        if tables:
+            extend_for_tables(figure, spec, axes, plans, tables, agg)
+            width, taller = figure.get_size_inches()
+            check_raster_size(width, taller, tiff_dpi or canvas.dpi)
         if tiff_dpi is not None:
             with rc_context(VECTOR_TEXT):
                 payload = encode_tiff(

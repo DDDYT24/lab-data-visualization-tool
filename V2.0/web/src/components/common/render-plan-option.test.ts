@@ -419,6 +419,14 @@ describe("annotations", () => {
   const over = built.find((series) => series.id === "notes-A")!;
   const drawn = (index: number) => over.renderItem({ dataIndex: index, coordSys: frame }, identity).children;
 
+  it("draws every text in the given font, annotations included", () => {
+    const styled = buildPlanOption({ plan: noted, text, fontFamily: "Arial, sans-serif" });
+    expect(styled.textStyle.fontFamily).toBe("Arial, sans-serif");
+    const layer = (styled.series as Series[]).find((series) => series.id === "notes-A")!;
+    const label = layer.renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
+    expect(label.style).toMatchObject({ text: "peak", fontFamily: "Arial, sans-serif" });
+  });
+
   it("adds nothing to a plan without notes", () => {
     const ids = (buildPlanOption({ plan, text }).series as Series[]).map((series) => series.id);
     expect(ids.filter((id: string) => id.startsWith("notes"))).toEqual([]);

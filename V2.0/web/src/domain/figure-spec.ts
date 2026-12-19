@@ -32,10 +32,14 @@ export type FigurePanel = {
 /** Every text of the figure; DejaVu Sans is what figures used before there was a choice. */
 export const FIGURE_FONTS = ["DejaVu Sans", "Arial", "Times New Roman"] as const;
 export type FigureFont = (typeof FIGURE_FONTS)[number];
+/** Where fit parameters are drawn: in the panel, below it on a taller figure, or not at all. */
+export type FitTablePlace = "panel" | "below" | "none";
 export type FigureSpec = {
   schemaVersion: 2; title: string; fontSize: number; gridVisible: boolean;
   axisMode: FigureBoardSpec["axisMode"]; pointRendering: "auto" | "vector" | "raster";
   fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
+  /** Absent means "panel", as in figures saved before the choice existed. */
+  fitTable?: FitTablePlace;
   canvas: {
     sizePreset: "single_column" | "double_column" | "custom" | "journal_89" | "journal_183"; width: number | null; height: number | null;
     unit: "mm" | "in"; dpi: number; background: string; transparent: boolean; grayscale: boolean;
@@ -126,6 +130,7 @@ export function completeFigure(raw: Loose): FigureSpec {
     axisMode: raw.axisMode ?? "independent", pointRendering: raw.pointRendering ?? "auto",
     fontFamily: raw.fontFamily ?? "DejaVu Sans", categoryCounts: raw.categoryCounts ?? true,
     provenanceOnFigure: raw.provenanceOnFigure ?? false,
+    ...(raw.fitTable && raw.fitTable !== "panel" ? { fitTable: raw.fitTable } : {}),
     canvas: { ...DEFAULT_CANVAS, ...(raw.canvas as object) },
     layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...layout, ...(labelTitle === false ? { labelTitle } : {}) },
     palette: { categorical: "blue_teal", sequential: "viridis", diverging: "blue_red", ...(raw.palette as object) },

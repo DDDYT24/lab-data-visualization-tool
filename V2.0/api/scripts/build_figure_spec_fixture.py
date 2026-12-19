@@ -108,6 +108,7 @@ ONLY_V2 = [
     one(fontFamily="Times New Roman"),
     one(categoryCounts=False),
     one(provenanceOnFigure=True),
+    one(fitTable="below"),
     {
         "panels": [
             panel(
@@ -163,6 +164,7 @@ INVALID = [
     one(schemaVersion=1),
     one(script="x"),
     one(fontFamily="Comic Sans MS"),
+    one(fitTable="above"),
 ]
 
 

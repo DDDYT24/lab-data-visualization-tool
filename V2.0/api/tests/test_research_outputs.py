@@ -16,13 +16,16 @@ from openpyxl import Workbook, load_workbook
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
+from test_research_charts import prepared_csv
 from test_research_xy import CSV, MAPPING
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.main import create_app
+from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import (
     PLOT_COLUMNS,
     analysis_method,
+    chart_caption,
     plot_rows,
     sheet_name,
     workbook_bytes,
@@ -335,3 +338,14 @@ def test_box_plot_values_include_boxes_without_outliers() -> None:
     values = dict(zip(PLOT_COLUMNS, row[4:], strict=True))
     for key in ("position", "low", "q1", "median", "q3", "high"):
         assert values[key] == mark[key]
+
+
+def test_caption_leaves_out_a_unit_nobody_named() -> None:
+    chart = {
+        "kind": "grouped_strip",
+        "title": "",
+        "unit": "unspecified",
+        "scientific": compute_chart(prepared_csv("v\n1\n2\n"), ScientificChartSpec()),
+    }
+    assert "unspecified" not in chart_caption(chart, "en") + chart_caption(chart, "zh")
+    assert "Values shown in mV" in chart_caption({**chart, "unit": "mV"}, "en")

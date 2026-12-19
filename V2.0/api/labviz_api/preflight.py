@@ -404,7 +404,8 @@ def text_overlap(
                     text = node.text or ""
                     if _contains_cjk(text) and (font := _cjk_font_info()):
                         available_fonts.add(font[0].lower())
-                    role = "count" if kind == "category" and text.startswith("obs=") else kind
+                    counted = kind == "category" and text.startswith(("obs=", "units="))
+                    role = "count" if counted else kind
                     box = text_box(node, metrics, available_fonts)
                     texts.append((panel, role, text, box, box.get_extents()))
     overlaps: dict[str, PreflightFinding] = {}

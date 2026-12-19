@@ -31,6 +31,7 @@ from .research_contract import ResearchModel
 from .research_dataset import version_sources
 from .research_figure_board import artifact_row, board_tiff, read_board, read_panel_plan
 from .research_figure_sources import source
+from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
@@ -281,7 +282,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         )
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
-        if chart["unit"]:
+        if chart["unit"] and chart["unit"] != UNSPECIFIED_UNIT:
             description += (
                 f". Values shown in {chart['unit']}"
                 if locale == "en"

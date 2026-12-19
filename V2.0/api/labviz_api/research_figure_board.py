@@ -20,7 +20,7 @@ from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, laye
 from .preflight import PreflightReport, inspect_figure
 from .refusals import PreparationError
 from .research_chart_store import read_stored_plan
-from .research_figure_render import figure_inches, render_board
+from .research_figure_render import drawn_inches, render_board
 from .research_figure_sources import source
 from .research_panel_headers import install_headers
 from .research_store import ResearchStore
@@ -420,7 +420,7 @@ def board_preflight(
     png = artifact_row(store, project_id, board_id, "png")["png"]
     pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
     return inspect_figure(
-        native=figure_inches(spec),
+        native=drawn_inches(spec, [plans.get(label) for label in labels]),
         labels=labels,
         plans=plans,
         sources=sources,

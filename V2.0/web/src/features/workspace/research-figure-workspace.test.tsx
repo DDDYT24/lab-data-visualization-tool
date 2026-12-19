@@ -94,3 +94,28 @@ it("opens a cancelled figure with a focused action that becomes Cancel generatio
     vi.unstubAllGlobals();
   }
 });
+
+it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
+  "offers the fit table setting only for a fitted chart (%o)", async (fit, offered) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("matchMedia", vi.fn(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
+    const board = { id: "board", createdAt: "", composed: true, panels: [],
+      spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
+    vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+    vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+      { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "", fit } }] });
+    vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, artifactState: "ready" });
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} />));
+      expect(container.textContent).toContain("Figure font size");
+      expect(container.textContent!.includes("fitTablePlaces.panel")).toBe(offered);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });

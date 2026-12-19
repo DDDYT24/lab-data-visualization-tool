@@ -51,6 +51,10 @@ UNITS = {
 }
 
 
+#: What a mapping says when nobody named the unit.
+UNSPECIFIED_UNIT = "unspecified"
+
+
 class RoleMapping(ResearchModel):
     value: str
     sample: str | None = None
@@ -60,12 +64,12 @@ class RoleMapping(ResearchModel):
     factor_b: str | None = None
     time: str | None = None
     x: str | None = None
-    x_unit: str = "unspecified"
+    x_unit: str = UNSPECIFIED_UNIT
     batch: str | None = None
     technical_repeat: str | None = None
     pair: str | None = None
     unit: str | None = None
-    default_unit: str = "unspecified"
+    default_unit: str = UNSPECIFIED_UNIT
     state: str | None = None
     limit: str | None = None
     reported: str | None = None

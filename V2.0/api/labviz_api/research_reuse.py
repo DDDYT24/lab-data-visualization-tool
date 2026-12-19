@@ -180,8 +180,9 @@ def template_from_board(
             raise PreparationError(
                 "reuse-figure-unsupported",
                 "Use the default one-, two- or four-panel grid with one chart per panel. "
-                "Restore the default axis settings, font choice and count line. Remove the "
-                "provenance footer and other annotations. Templates support result-bound brackets.",
+                "Restore the default axis settings, font choice, count line and fit table. Remove "
+                "the provenance footer and other annotations. "
+                "Templates support result-bound brackets.",
             )
         for i, notes in enumerate(brackets):
             if any(note.chart_id != figure.panel_chart_ids[i] for note in notes):

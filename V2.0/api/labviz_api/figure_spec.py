@@ -256,6 +256,13 @@ class FigureSpec(ResearchModel):
     category_counts: bool = True
     # Input rows, revision and methods under each panel. Off, they reach the output notes only.
     provenance_on_figure: bool = False
+    # Absent at its default, so figures saved before the choice keep their stored form.
+    fit_table: Literal["panel", "below", "none"] = Field(
+        default_factory=lambda: "panel",
+        exclude_if=lambda value: value == "panel",
+        description="Where fit parameters are drawn: inside the panel's space (the default), "
+        "below the panel on a taller figure, or not at all.",
+    )
     canvas: Canvas = Field(default_factory=Canvas)
     layout: Layout = Field(default_factory=Layout)
     palette: Palette = Field(default_factory=Palette)

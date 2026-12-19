@@ -988,6 +988,16 @@
       "title": "Provenanceonfigure",
       "type": "boolean"
     },
+    "fitTable": {
+      "description": "Where fit parameters are drawn: inside the panel's space (the default), below the panel on a taller figure, or not at all.",
+      "enum": [
+        "panel",
+        "below",
+        "none"
+      ],
+      "title": "Fittable",
+      "type": "string"
+    },
     "canvas": {
       "$ref": "#/$defs/Canvas"
     },
