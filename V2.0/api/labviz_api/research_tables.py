@@ -257,6 +257,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
     except PreparationError as error:
         return {"cells": rows, "table": None, "refusal": error.body()}
     body = rows[1:]
+    exclusions = struck_out(request, namespace, headers, body)
     step = TableStep(
         kind="table_to_long",
         table_type=table_type,
@@ -264,6 +265,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         row_field=row_field,
         replicates=request.replicates,
         origin=request.origin,
+        struck_reason=request.struck_reason if exclusions else None,
     )
     mapping = RoleMapping(
         value="value",
@@ -282,7 +284,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
     plan = PreparationPlan(
         mapping=mapping,
         steps=[step],
-        exclusions=struck_out(request, namespace, headers, body),
+        exclusions=exclusions,
         analysis_unit="experimental_unit",
     )
     return {
@@ -333,6 +335,15 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         return None
     columns = [name for name in raw["columns"] if not name.startswith("__labviz_")]
     mapping = plan["mapping"]
+    reason = steps[0].get("struckReason")
+    out = {item["observationId"] for item in plan["exclusions"] if item["reason"] == reason}
+    # Those the user has taken back since are no longer struck out.
+    struck = [
+        [line, column]
+        for line, row in enumerate(raw["rows"], 1)
+        for column, name in enumerate(columns)
+        if out and stable_id(row["id"], name) in out
+    ]
     return {
         "tableType": steps[0]["tableType"],
         "replicates": steps[0]["replicates"],
@@ -340,4 +351,12 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         "xUnit": mapping["xUnit"],
         "batchLabel": raw["rows"][0]["cells"]["__labviz_batch"],
         "cells": [steps[0].get("headers", columns), *source_cells(raw, columns)],
-    } | ({"origin": steps[0]["origin"]} if "origin" in steps[0] else {})
+    } | {
+        name: value
+        for name, value in (
+            ("origin", steps[0].get("origin")),
+            ("struck", struck),
+            ("struckReason", reason if struck else None),
+        )
+        if value
+    }

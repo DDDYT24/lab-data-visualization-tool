@@ -12,6 +12,7 @@ import type { FigureFont } from "@/domain/figure-spec";
 import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useDesktopDraft } from "./desktop-session";
+import { sourceCell } from "@/domain/research-preparation";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
@@ -23,7 +24,7 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
   return <TableBody>{rows.map((row) => <TableRow key={`${row.panel}:${row.id}`} selected={selected}>
     <TableCell>{row.panel}</TableCell><TableCell><Button onClick={() => choose({ row: row.id })}>{row.sampleLabel || row.id.slice(-12)}</Button></TableCell>
     <TableCell sx={{ minWidth: 220, overflowWrap: "anywhere" }}>{row.values ? JSON.stringify(row.values) : `${row.value} ${row.unit}`}</TableCell>
-    <TableCell>{row.lineage.map((r) => `${r.sourceId.slice(0, 8)}:${r.row}:${r.column}`).join("; ")}</TableCell>
+    <TableCell>{row.lineage.map((r) => sourceCell(r, r.sourceId.slice(0, 8))).join("; ")}</TableCell>
   </TableRow>)}</TableBody>;
 });
 

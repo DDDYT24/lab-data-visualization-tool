@@ -1,7 +1,8 @@
 # Prism sample files
 
 The `.pzfx` files are the sample files of the R package `pzfx` 0.3.1 (CRAN). The encoded
-`<Template>` settings, which hold no data, were emptied; nothing else was changed.
+`<Template>` settings, which hold no data, were emptied and
+spaces at line ends removed; nothing else was changed.
 `struck_column.pzfx` and `struck_grouped.pzfx` are written by hand from synthetic values, in the
 same structure; Prism did not make them.
 

@@ -22,7 +22,7 @@ import { useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
-import { ResearchTableEntry, newTableDraft, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { ResearchTableEntry, newTableDraft, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -63,10 +63,11 @@ const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_u
 const isGridStep = (step: Record<string, unknown>) => step.kind === "table_to_long" || step.kind === "chart_table";
 
 /** The table a revision was pasted or typed from; null for one made from files. */
-async function savedTableOf(projectId: string, view: ResearchView) {
+async function savedTableOf(projectId: string, view: ResearchView): Promise<TableDraft | null> {
   const sources = view.data?.sources ?? [];
   if (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE) return null;
-  return (await researchApi.savedTable(projectId, view.revisionId)).table;
+  const { table } = await researchApi.savedTable(projectId, view.revisionId);
+  return table && { ...table, struck: table.struck && strikes(table.cells, table.struck) };
 }
 
 export function ResearchWorkspace({ projectId, active = true, initialTask = "data", onFigureStateChange, onTaskChange }: { projectId: string; active?: boolean; initialTask?: ResearchTask; onFigureStateChange?: (state: FigureWorkspaceState) => void; onTaskChange?: (task: ResearchTask) => void }) {
@@ -110,7 +111,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [tableNotice, setTableNotice] = useState<ResearchTable["notice"]>();
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
   // What was opened from Prism, shown with an undo until the table changes.
-  const [prismOpened, setPrismOpened] = useState<{ before: TableDraft; after: string[][]; notes: PrismTable["notes"] } | null>(null);
+  const [prismOpened, setPrismOpened] = useState<{ undo: () => void; after: string[][]; notes: PrismTable["notes"] } | null>(null);
   // The plan and files of the entry not shown, kept while the user tries the other.
   const [parked, setParked] = useState<{ plan: PreparationPlan; files: File[] } | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -202,22 +203,27 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setFiles(restored.files); edit(restored.plan);
   }
   function openPrism(file: string, opened: PrismTable) {
+    const changed = dirty || preview !== null;
+    const undo = () => {
+      setEntry(entry); setTable(table); setTableKey(tableKey); setParked(parked); setFiles(files); edit(plan); setDirty(changed);
+    };
     if (entry !== "table") chooseEntry("table");
     const tableType = opened.tableType!;
-    setPrismOpened({ before: table, after: opened.cells, notes: opened.notes });
-    // No exclusion of the table before applies to this one.
-    setTableKey(""); setPlan((old) => ({ ...old, exclusions: [] })); setTableProblem(null); setTableNotice(undefined);
+    setPrismOpened({ undo, after: opened.cells, notes: opened.notes });
+    // The steps and exclusions of the table before are not this one's.
+    setTableKey(""); setPlan(tablePlan); setTableProblem(null); setTableNotice(undefined); setExclusionsDropped(0);
     changeTable({
       ...newTableDraft(tt), tableType, cells: opened.cells, batchLabel: opened.name.slice(0, 128),
-      // Each row of a column table is a unit. Elsewhere Prism does not say what its replicates are.
-      replicates: tableType === "column" ? "experimental_units" : "",
-      struck: opened.struck.map(([row, column]) => ({ row, column, text: opened.cells[row][column] })),
+      // Each row of a column table is a unit, unless a data set has several columns (a blank
+      // header). Elsewhere Prism does not say what its replicates are.
+      replicates: tableType === "column" && !opened.cells[0].includes("") ? "experimental_units" : "",
+      struck: strikes(opened.cells, opened.struck), struckReason: tt("prismStruckReason"),
       origin: { file: file.slice(0, 255), table: opened.name.slice(0, 255) },
     });
   }
   function previewPreparation(saveChartTable = false) {
     const replicates = table.replicates;
-    if (entry === "table" && !replicates) return;
+    if (entry === "table" && !replicates && !saveChartTable) return;
     setExclusionsDropped(0);
     setTableNotice(undefined);
     void run(async () => {
@@ -227,9 +233,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         const rowHeader = tt(table.tableType === "xy" ? "templateX"
           : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB");
         const struck = struckCells(table).map(({ row, column }) => [row, column]);
+        // A counts or survival table has no replicates; the choice is sent but not used.
         const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
           unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
-          ...(struck.length ? { struck, struckReason: tt("prismStruckReason") } : {}) }, table.cells);
+          ...(struck.length ? { struck, struckReason: table.struckReason } : {}) }, table.cells);
         setTableProblem(read.refusal);
         setTableNotice(read.notice);
         if (read.cells.length) setTable((old) => ({ ...old, cells: read.cells }));
@@ -456,14 +463,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               </Stack>
               {entry === "table" && prismOpened?.after === table.cells && table.origin && <Alert severity="info" role="status"
                 data-testid="research-prism-status" sx={{ overflowWrap: "anywhere" }}
-                action={<Button color="inherit" size="small" onClick={() => { changeTable(prismOpened.before); setPrismOpened(null); }}>{tt("undo")}</Button>}>
+                action={<Button color="inherit" size="small" onClick={() => { prismOpened.undo(); setPrismOpened(null); }}>{tt("undo")}</Button>}>
                 {[tt("prismOpened", { file: table.origin.file, table: table.origin.table }),
-                  ...(table.struck?.length ? [tt("prismStruck", { count: table.struck.length })] : []),
+                  ...(table.struck?.length && !chartTableEntry ? [tt("prismStruck", { count: table.struck.length })] : []),
                   ...prismOpened.notes.map((note) => tt(`prismNote.${note}`))].join(zh ? "" : " ")}
               </Alert>}
               {entry === "table" ? <>
                 <ResearchTableEntry value={table} onChange={changeTable} disabled={busy} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
+                {chartTableEntry && struckCells(table).length > 0 && <Alert severity="warning" data-testid="research-struck-used">
+                  {tt("prismStruckUsed", { count: struckCells(table).length })}</Alert>}
                 {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy}
                   onCaptured={() => setChartGeneration((value) => value + 1)} />
                   : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />

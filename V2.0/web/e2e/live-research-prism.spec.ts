@@ -55,6 +55,9 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     await research.getByRole("button", { name: t("Apply preview and save revision", "应用预览并保存版本") }).first().click();
     await expect(research.getByText(t("Saved state", "已保存状态"), { exact: true })).toBeVisible();
 
+    // The applied table keeps its struck values struck out.
+    await page.getByRole("tab", { name: t("Data", "数据"), exact: true }).click();
+    await expect(grid.locator(".labviz-struck")).toHaveText(["90", "60", "2"]);
     await page.getByRole("tab", { name: t("Analysis", "分析"), exact: true }).click();
     const charts = page.getByTestId("research-charts");
     await charts.getByRole("button", { name: t("Generate and save chart", "生成并保存图表") }).click();

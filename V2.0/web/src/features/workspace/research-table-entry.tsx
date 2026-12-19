@@ -15,6 +15,7 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
   replicates: TableOptions["replicates"] | "";
   /** Cells struck out in Prism; one whose text has changed is no longer struck out. */
   struck?: { row: number; column: number; text: string }[];
+  struckReason?: string;
   origin?: PrismOrigin;
 };
 type Translate = ReturnType<typeof useTranslations<"researchTable">>;
@@ -76,11 +77,14 @@ export function pasteInto(cells: string[][], block: string[][], row: number, col
     Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
 }
 
+export const strikes = (cells: string[][], struck: number[][]) =>
+  struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
+
 /** The struck cells that still hold the value struck out in Prism. */
 export const struckCells = ({ cells, struck = [] }: TableDraft) =>
   struck.filter(({ row, column, text }) => cells[row]?.[column] === text);
 
-type Status = { kind: "pasted" | "cleared"; before: string[][]; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
+type Status = { kind: "pasted" | "cleared"; before: Pick<TableDraft, "cells" | "origin" | "struck">; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
@@ -113,7 +117,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
   ];
   // Changed cells are no longer those of the Prism table.
   const set = (next: Partial<TableDraft>) => onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next });
-  const struck = new Set(struckCells(value).map(({ row, column }) => `${row}:c${column}`));
+  const before = { cells, origin: value.origin, struck: value.struck };
+  // The other types of table have no exclusions; the workspace says so.
+  const struck = new Set((measurementTable ? struckCells(value) : []).map(({ row, column }) => `${row}:c${column}`));
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
   // Shown until the cells change again.
@@ -134,7 +140,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
     const numericHeader = (untouched || row === 0) && next[0].every(
       cell => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()),
     );
-    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", before: cells, after: next, count, numericHeader });
+    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", before, after: next, count, numericHeader });
     set({ cells: next });
   }
 
@@ -152,9 +158,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
           })}
           onChange={(_, next: TableType | null) => {
             if (!next) return;
-            const asks = next === "grouped" || next === "xy";
-            const replicates = (next === "column" && value.replicates === "repeated_units") || (!asks && !value.replicates)
-              ? "experimental_units" : value.replicates;
+            const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
             // An untouched grid follows the type; one with values keeps them.
             set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) });
           }}>
@@ -217,7 +221,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
         : <Alert severity="info" role="status" data-testid="research-table-status"
           action={<Button color="inherit" size="small" disabled={disabled}
-            onClick={() => { setStatus(null); set({ cells: shown.before }); }}>{t("undo")}</Button>}>
+            onClick={() => { setStatus(null); set(shown.before); }}>{t("undo")}</Button>}>
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
           {shown.numericHeader && ` ${t("numericHeader")}`}
         </Alert>)}
@@ -226,8 +230,8 @@ export function ResearchTableEntry({ value, onChange, disabled = false }: {
         {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
           const next = templateTable(value.tableType, t);
-          setStatus({ kind: "cleared", before: cells, after: next, count: 0 });
-          set({ cells: next });
+          setStatus({ kind: "cleared", before, after: next, count: 0 });
+          set({ cells: next, struck: undefined });
         }}>{t("clear")}</Button>
       </Stack>
       {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>

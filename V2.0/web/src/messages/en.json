@@ -914,7 +914,7 @@
     "prism-format": "LabViz reads .pzfx files. In Prism, save a copy as .pzfx and choose that file.",
     "prism-no-tables": "The file holds no data tables.",
     "prism-summary": "This table holds means with errors. LabViz needs the values behind them: open a table of replicates, or paste them.",
-    "prism-table-type": "Prism {type} tables are not read yet. Column, grouped and XY tables are.",
+    "prism-table-type": "This type of Prism table ({type}) is not read yet. Column, grouped and XY tables are.",
     "prism-unreadable": "This file cannot be read as a Prism .pzfx file.",
     "prism-unsafe": "The file was refused: it is built in a way Prism files are not.",
     "row-limit": "The table exceeds 100,000 rows.",
@@ -1047,6 +1047,7 @@
     "prismShape": "{type} · {rows} rows × {columns} columns",
     "prismOpened": "Opened {table} from {file}.",
     "prismStruck": "{count, plural, one {# value struck out in Prism is excluded} other {# values struck out in Prism are excluded}}.",
+    "prismStruckUsed": "This type of table uses every value, including the {count, plural, one {# value} other {# values}} struck out in Prism.",
     "prismStruckReason": "Excluded in Prism",
     "replicatesChoose": "Choose what the replicates are",
     "prismNote": {

@@ -144,6 +144,11 @@ class TableStep(ResearchModel):
     )
     #: Names the Prism table in each value's lineage. Row 1 of the table is its header row.
     origin: PrismOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The reason of the exclusions that stand for values struck out in Prism. The table is
+    #: given back with those values struck out, so they stay out when it is edited again.
+    struck_reason: Annotated[str, Field(min_length=1, max_length=64)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_layout(self) -> TableStep:
@@ -341,8 +346,9 @@ def require_fields(columns: list[str], fields: list[str]) -> None:
 
 
 def transform(
-    raw: dict[str, Any], steps: list[Step]
+    raw: dict[str, Any], steps: list[Step], filtered: set[str] | None = None
 ) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The rows after every step; ``filtered`` collects the ids of those a filter left out."""
     columns = list(raw["columns"])
     rows = [{**row, "cells": row["cells"].copy()} for row in raw["rows"]]
     history = []
@@ -351,7 +357,10 @@ def transform(
         if isinstance(step, FilterStep):
             require_fields(columns, [step.field])
             allowed = set(step.values)
-            rows = [row for row in rows if (row["cells"][step.field] in allowed) == step.keep]
+            kept = [row for row in rows if (row["cells"][step.field] in allowed) == step.keep]
+            if filtered is not None:
+                filtered |= {row["id"] for row in rows} - {row["id"] for row in kept}
+            rows = kept
         elif isinstance(step, ConvertStep):
             fields = [step.value_field, step.unit_field]
             if step.limit_field:
@@ -588,13 +597,14 @@ def read_table(
 def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     rows: list[dict[str, Any]]
     history: list[dict[str, Any]]
+    filtered: set[str] = set()
     if plan.steps and isinstance(plan.steps[0], ChartTableStep):
         from .research_tables import validate_chart_source
 
         validate_chart_source(raw, plan.steps[0])
         columns, rows, history = raw["columns"], [], []
     else:
-        columns, rows, history = transform(raw, plan.steps)
+        columns, rows, history = transform(raw, plan.steps, filtered)
     mapping = plan.mapping
     mapped = mapping.model_dump(by_alias=False)
     if mapping.value.startswith("__labviz_"):
@@ -743,7 +753,8 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         }
         observations.append(observation)
         states[state] += 1
-    if set(exclusion_map) - {item["id"] for item in observations}:
+    # An exclusion of a value that a filter leaves out waits for the filter to go.
+    if set(exclusion_map) - {item["id"] for item in observations} - filtered:
         fail(
             "unknown-exclusion",
             "An exclusion references an observation outside this prepared revision.",
@@ -854,7 +865,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "samples": len(samples),
         "observations": len(observations),
         "states": dict(states),
-        "excluded": len(exclusion_map),
+        "excluded": sum(item["exclusionReason"] is not None for item in observations),
         "includedObserved": len(valid),
         "unknownIdentity": sum(item["experimentalUnit"] is None for item in observations),
         "analysisUnit": plan.analysis_unit,

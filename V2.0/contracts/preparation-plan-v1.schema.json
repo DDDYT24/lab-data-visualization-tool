@@ -529,6 +529,20 @@
             }
           ],
           "default": null
+        },
+        "struckReason": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Struckreason"
         }
       },
       "required": [

@@ -106,6 +106,7 @@ export const savedTableSchema = z.object({
   table: z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
     batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
+    struck: z.array(z.tuple([z.number(), z.number()])).optional(), struckReason: z.string().optional(),
   }).nullable(),
 });
 export type ResearchTable = z.infer<typeof researchTableSchema>;

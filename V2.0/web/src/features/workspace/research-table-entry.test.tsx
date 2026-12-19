@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
-import { PASTED_TABLE, researchTableSchema, sourceCell, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
+import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -31,7 +31,7 @@ let workspaceQueries: QueryClient | undefined;
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
 
-const draft = (cells: string[][], extra: Partial<TableDraft & TableOptions> = {}): TableDraft & TableOptions => ({
+const draft = (cells: string[][], extra: Partial<Omit<TableDraft, "struck"> & TableOptions> = {}): Omit<TableDraft, "struck"> & TableOptions => ({
   tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
   batchLabel: "Pasted table", cells, ...extra,
 });
@@ -604,6 +604,65 @@ describe("a Prism file", () => {
     expect(items()[1].textContent).toContain("XY · 2 rows × 3 columns");
     await act(async () => items()[1].click());
     expect(struck()).toEqual(["90"]);
+  });
+
+  const savedView: ResearchView = {
+    ...emptyView, revisionId: "saved-revision", data: {
+      schemaVersion: 1, revisionId: "saved-revision", supported: true,
+      sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
+      columns: ["Control", "Treated"],
+      plan: { mapping: { value: "value" }, steps: [], exclusions: [{ observationId: "by-hand", reason: "Spilled" }],
+        analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+      observations: [], samples: [], history: [],
+      displayedObservations: 0, displayedSamples: 0, previewSampled: true,
+      summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
+        states: { observed: 2 }, excluded: 1, includedObserved: 1, unknownIdentity: 0,
+        analysisUnit: "experimental_unit", withheldReasons: [], mean: 7.25, analysisN: 1, pairDeltas: [], pairDirection: [] },
+    },
+  };
+  const savedCells = [["Control", "Treated"], ["7.25", "8.25"]];
+  const tableRead = (cells: string[][]) => ({
+    cells, refusal: null, table: { name: PASTED_TABLE, text: "text", plan: { ...(savedView.data!.plan as PreparationPlan), exclusions: [] } },
+  }) as never;
+
+  it("gives the table before it back on undo, exclusions included", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));
+    const stage = vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    await open(prismTable("Viability"));
+    await act(async () => button("Undo")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain("8.25");
+    await act(async () => button("Preview preparation")!.click());
+    expect((stage.mock.calls[0]![1] as PreparationPlan).exclusions).toEqual([{ observationId: "by-hand", reason: "Spilled" }]);
+  });
+
+  it("shows the struck values of a saved table and sends them again after an edit", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } });
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    expect(struck()).toEqual(["8.25"]);
+    await act(async () => button("Add row")!.click());
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.calls[0]![1]).toMatchObject({ struck: [[1, 1]], struckReason: "Excluded in Prism" });
+  });
+
+  it("keeps asking what replicates are across table types, and says when struck values are used", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Viability", { tableType: "grouped" }));
+    await act(async () => button("Column")!.click());
+    await act(async () => button("Grouped")!.click());
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    await act(async () => button("Counts")!.click());
+    expect(container.querySelector('[data-testid="research-struck-used"]')?.textContent)
+      .toBe("This type of table uses every value, including the 1 value struck out in Prism.");
+    expect(struck()).toEqual([]);
+
+    // A column table with several columns for a data set does not say what they are either.
+    await open(prismTable("Nested", { tableType: "column", cells: [["WT", "", "KO"], ["1", "2", "3"]], struck: [] }));
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
+    expect(button("Preview preparation")!.disabled).toBe(false);
   });
 
   it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {

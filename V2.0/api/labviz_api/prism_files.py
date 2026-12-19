@@ -18,9 +18,12 @@ from .research_tables import HEADER_LENGTH, LINE_BREAK
 
 MAX_DEPTH = 64
 MAX_ELEMENTS = 2_000_000
+#: Of all grids together. Short columns are padded, so a small file can ask for large grids.
+MAX_CELLS = 2_000_000
 CHUNK = 1 << 16
 TABLE_TYPES = {"OneWay": "column", "TwoWay": "grouped", "XY": "xy"}
 COLUMNS = ("RowTitlesColumn", "XColumn", "YColumn")
+REPLICATE = re.compile(r" \(\d+\)$")
 PLAIN_NUMBER = re.compile(r"([+-]?[0-9]*)(?:[.,]([0-9]*))?((?:[eE][+-]?[0-9]+)?)")
 
 
@@ -131,24 +134,32 @@ def number_text(text: str) -> str:
     return f"{whole}.{decimals}{exponent}" if decimals else f"{whole}{exponent}"
 
 
-def headers_of(columns: list[Column]) -> list[str]:
+def headers_of(columns: list[Column], row_title: str = "") -> list[str]:
     """One header per subcolumn: the title, then blanks, which continue a group.
 
     Prism allows equal and empty titles. Left as they are, two data sets of the same name side
-    by side would be read as the replicates of one, so a title that repeats gets its letter.
+    by side would be read as the replicates of one, so a title that repeats gets its letter. So
+    does one the table entry would give a replicate (``WT (2)``), and one that names the rows.
     """
     headers: list[str] = []
-    used: set[str] = set()
+    used = {row_title} if row_title else set()
     for index, column in enumerate(columns):
         title = column.title or f"Data Set-{letter(index)}"
-        if title in used or re.sub(r" \(\d+\)$", "", title) in used:
-            title = f"{title} [{letter(index)}]"
-        used.add(title)
-        headers += [title, *[""] * (max(1, len(column.subcolumns)) - 1)]
+        width = max(1, len(column.subcolumns))
+        while REPLICATE.sub("", title) in used or not used.isdisjoint(
+            replicate_names(title, width)
+        ):
+            title += f" [{letter(index)}]"
+        used.update(replicate_names(title, width))
+        headers += [title, *[""] * (width - 1)]
     return headers
 
 
-def grid_of(table: Table) -> dict[str, Any]:
+def replicate_names(title: str, width: int) -> list[str]:
+    return [title, *(f"{title} ({at})" for at in range(2, width + 1))]
+
+
+def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
     kind = table.attributes.get("TableType", "")
     table_type = TABLE_TYPES.get(kind)
     if table_type is None:
@@ -164,11 +175,16 @@ def grid_of(table: Table) -> dict[str, Any]:
             break
         values.pop()
     fields = [cells for column in values for cells in column.subcolumns or [[]]]
+    width = len(fields) + (table_type != "column")
+    if width > LIMITS["columnsPerFile"]:
+        fail("column-limit", "A table can have at most 128 columns.")
     height = max((at + 1 for s in fields for at, (text, _) in enumerate(s) if text), default=0)
     if not height:
         fail("prism-empty", "The table holds no values.")
     if height > LIMITS["aggregateRows"]:
         fail("row-limit", "The table exceeds 100,000 rows.")
+    if (height + 1) * width > cells_left:
+        fail("prism-unsafe", "The tables of the file hold too many cells.")
     titles = [cells for column in table.of("RowTitlesColumn") for cells in column.subcolumns[:1]]
     x_columns = table.of("XColumn")
     xs = x_columns[0].subcolumns[0] if x_columns and x_columns[0].subcolumns else []
@@ -177,7 +193,8 @@ def grid_of(table: Table) -> dict[str, Any]:
         return cells[row] if row < len(cells) else ("", False)
 
     notes = []
-    header = headers_of(values)
+    x_title = x_columns[0].title if x_columns else ""
+    header = headers_of(values, x_title if table_type == "xy" else "")
     if any(len(title) > HEADER_LENGTH for title in header):
         fail("table-header-length", "Shorten each header to 255 characters or fewer.")
     body = []
@@ -207,11 +224,9 @@ def grid_of(table: Table) -> dict[str, Any]:
             notes.append("xDates")
         if x_columns and len(x_columns[0].subcolumns) > 1:
             notes.append("xError")
-        header = [x_columns[0].title if x_columns else "", *header]
+        header = [x_title, *header]
     elif table_type == "grouped":
         header = ["", *header]
-    if len(header) > LIMITS["columnsPerFile"]:
-        fail("column-limit", "A table can have at most 128 columns.")
     return {"tableType": table_type, "cells": [header, *body], "struck": struck, "notes": notes}
 
 
@@ -219,13 +234,15 @@ def read_prism(filename: str, payload: bytes) -> dict[str, Any]:
     """Every data table of the file: its grid, or the reason it is not read."""
     if len(payload) > LIMITS["singleFileBytes"]:
         fail("single-file-limit", f"{filename}: the file exceeds 50 MiB.", file=filename)
-    if not filename.lower().endswith((".pzfx", ".xml")):
+    if not filename.lower().endswith(".pzfx"):
         fail("prism-format", "Save the file from Prism as .pzfx first.")
     tables = []
+    cells_left = MAX_CELLS
     for index, table in enumerate(parse(payload), 1):
         entry: dict[str, Any] = {"name": table.title or f"Data {index}", "refusal": None}
         try:
-            entry |= grid_of(table)
+            entry |= grid_of(table, cells_left)
+            cells_left -= len(entry["cells"]) * len(entry["cells"][0])
         except PreparationError as error:
             entry |= {"tableType": None, "cells": [], "struck": [], "notes": []}
             entry["refusal"] = error.body()

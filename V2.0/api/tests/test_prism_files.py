@@ -185,6 +185,49 @@ def test_the_number_of_elements_is_bounded(monkeypatch: pytest.MonkeyPatch) -> N
     assert refused.value.code == "prism-unsafe"
 
 
+def test_the_work_a_small_file_asks_for_is_bounded() -> None:
+    long = "<YColumn><Title>A</Title><Subcolumn>" + "<d>1</d>" * 50_000 + "</Subcolumn></YColumn>"
+
+    def padded(subcolumns: int) -> str:
+        wide = "<YColumn><Title>B</Title>" + "<Subcolumn/>" * subcolumns + "</YColumn>"
+        return f'<Table TableType="OneWay"><Title>T</Title>{long}{wide}</Table>'
+
+    (wide,) = read_prism("a.pzfx", xml(padded(50_000)))["tables"]
+    assert wide["refusal"]["code"] == "column-limit"
+    # Two tables of 50,001 × 25 cells: the second exceeds what one file may hold.
+    first, second = read_prism("a.pzfx", xml(padded(24) * 2))["tables"]
+    assert first["refusal"] is None and second["refusal"]["code"] == "prism-unsafe"
+
+
+def test_a_renamed_data_set_takes_no_name_already_used() -> None:
+    (read,) = read_prism("a.pzfx", columns("X", "X [C]", "X"))["tables"]
+    assert read["cells"][0] == ["X", "X [C]", "X [C] [C]"]
+    for attributes, titles in (("TwoWay", ("A (2)", "A")), ("XY", ("Dose", "B"))):
+        body = "".join(
+            f"<YColumn><Title>{title}</Title><Subcolumn><d>1</d></Subcolumn>"
+            "<Subcolumn><d>2</d></Subcolumn></YColumn>"
+            for title in titles
+        )
+        x = "<XColumn><Title>Dose</Title><Subcolumn><d>1</d></Subcolumn></XColumn>"
+        table = f'<Table TableType="{attributes}"><Title>T</Title>{x}{body}</Table>'
+        (read,) = read_prism("a.pzfx", xml(table))["tables"]
+        assert len({item["group"] for item in prepared(read)["observations"]}) == 2
+
+
+def test_a_filter_and_a_struck_value_it_leaves_out_go_together() -> None:
+    table = only_table("struck_grouped.pzfx")
+    read = read_pasted(TableRequest.model_validate(request(table)), "project")
+    plan = read["table"]["plan"]
+    keep = {"kind": "filter", "field": "group", "values": ["WT"], "keep": True}
+    raw = parse_sources("project", [(PASTED_NAME, read["table"]["text"].encode())])
+    data = prepare(raw, PreparationPlan.model_validate(plan | {"steps": [*plan["steps"], keep]}))
+    assert data["summary"]["excluded"] == 1
+    unknown = {"observationId": "0" * 64, "reason": "?"}
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(plan | {"exclusions": [unknown]}))
+    assert refused.value.code == "unknown-exclusion"
+
+
 def test_a_prism_table_is_opened_saved_and_kept_out_of_templates(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
@@ -209,5 +252,22 @@ def test_a_prism_table_is_opened_saved_and_kept_out_of_templates(tmp_path: Path)
         ).json()
         saved = client.get(url + "/table", params={"revision": view["revisionId"]}).json()["table"]
         assert saved["origin"] == {"file": "study.pzfx", "table": "Viability"}
+        # Given back struck out, the values stay out when another cell is edited.
+        assert (saved["struck"], saved["struckReason"]) == (table["struck"], "Excluded in Prism")
+        saved["cells"][1][1] = "99"
+        edited = client.post(
+            url + "/table", json={key: saved[key] for key in ("tableType", "cells", "struck")}
+        ).json()
+        assert len(edited["table"]["plan"]["exclusions"]) == 2
+
+        chart = client.post(
+            url + "/charts", json={"revisionId": view["revisionId"], "spec": {}}
+        ).json()
+        board = client.post(url + "/figure-boards", json={"panelChartIds": [chart["id"]]}).json()
+        made = client.post(url + "/templates", json={"boardId": board["id"], "name": "Recipe"})
+        recipe = client.get(url + f"/templates/{made.json()['id']}")
+        assert recipe.status_code == 200, recipe.text
+        assert "study.pzfx" not in recipe.text and "Excluded in Prism" not in recipe.text
+
         refused = client.post(url + "/prism", files={"file": ("study.prism", b"PK")})
         assert refused.json()["code"] == "prism-format"

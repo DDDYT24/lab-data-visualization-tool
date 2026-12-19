@@ -224,7 +224,7 @@ def template_from_board(
                 # Other data have not come from this Prism file.
                 for step in plan.steps:
                     if isinstance(step, TableStep):
-                        step.origin = None
+                        step.origin = step.struck_reason = None
                 chart = ScientificChartSpec.model_validate(panel["scientific"]["spec"])
                 analysis = panel["scientific"].get("analysis")
                 if (
