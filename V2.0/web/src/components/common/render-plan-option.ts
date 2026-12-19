@@ -21,6 +21,8 @@ const LAYER_STEP = geometryContract.layers.step;
 /** How far a panel's top layer is lifted; notes and the selection go above it. */
 const layerLift = (panel: RenderPlanPanel) => Math.max(0, ...panel.marks.map((mark) => mark.layer ?? 0)) * LAYER_STEP;
 const PIXELS_PER_POINT = 4 / 3;
+// In font sizes; Verdana's, the widest of the chart fonts.
+const WIDEST_DIGIT = 0.64;
 const NOTE_GAP = NOTE.labelGap * PIXELS_PER_POINT;
 
 const SYMBOLS = {
@@ -400,7 +402,13 @@ function countItem(text: string, group: number, top: number, api: RenderApi, fra
   // These rise above the plot, so the series is not clipped; zooming still hides what is out of view.
   const visible = at[0]! >= frame.x && at[0]! <= frame.x + frame.width && at[1]! >= frame.y && at[1]! <= frame.y + frame.height;
   const width = Math.abs(api.coord([group + 1, top])[0]! - at[0]!) * 0.88;
-  return { type: "group", children: visible ? noteLabel(text, at, 0, -NOTE_GAP, "center", "bottom", look, width) : [] };
+  // Broken here, after a slash: the canvas would also break inside a number wider than its group.
+  const room = width / (NOTE.fontSize * PIXELS_PER_POINT * WIDEST_DIGIT);
+  const lines = text.split(" / ").reduce<string[]>((rows, count) => {
+    const line = `${rows.at(-1)} / ${count}`;
+    return rows.length && line.length <= room ? [...rows.slice(0, -1), line] : [...rows.slice(0, -1), ...(rows.length ? [`${rows.at(-1)} /`] : []), count];
+  }, []);
+  return { type: "group", children: visible ? noteLabel(lines.join("\n"), at, 0, -NOTE_GAP, "center", "bottom", look) : [] };
 }
 
 /** A panel's annotations: shaded ranges under the marks, everything else over them. */

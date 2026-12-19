@@ -91,8 +91,10 @@ it("draws the counts of a stack above its bar, within the width of its group", (
   const frame = { x: 0, y: 0, width: 200, height: 300 };
   const api = { coord: ([x, y]: number[]) => [50 + x! * 100, 300 - y! * 10] };
   const label = counts.renderItem({ dataIndex: 1, coordSys: frame }, api).children[0].style;
-  expect(label).toMatchObject({ text: "9 / 11", x: 150, align: "center", verticalAlign: "bottom", overflow: "break", width: 88 });
+  expect(label).toMatchObject({ text: "9 / 11", x: 150, align: "center", verticalAlign: "bottom" });
   expect(label.y).toBeLessThan(100);
+  const narrow = { coord: ([x, y]: number[]) => [50 + x! * 40, 300 - y! * 10] };
+  expect(counts.renderItem({ dataIndex: 1, coordSys: frame }, narrow).children[0].style.text).toBe("9 /\n11");
   // A group scrolled out of view by zooming keeps no label beside the plot.
   expect(counts.renderItem({ dataIndex: 1, coordSys: { ...frame, width: 120 } }, api).children).toEqual([]);
 });

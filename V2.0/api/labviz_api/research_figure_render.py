@@ -869,9 +869,9 @@ def render_board(
                 if plan["source"]["kind"] == "contingency":
                     drop_legend(ax, renderer)
                     below_legend = True
-            if below_legend and not footers:
-                fit_footer_space(figure, axes, rows, footer=True)
-            if footers and place_footers(figure, footers, renderer):
+            if (footers and place_footers(figure, footers, renderer)) or (
+                below_legend and not footers
+            ):
                 fit_footer_space(figure, axes, rows, footer=True)
                 for ax in axes:
                     thin_y_ticks(ax, renderer)

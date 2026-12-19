@@ -261,19 +261,17 @@ def wrap_results(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
         box = text.get_window_extent(renderer)
         if box.width <= available:
             continue
-        font, lines = text.get_fontproperties(), [""]
-        # Chinese text breaks between any two characters, other text between words.
-        for word in re.findall(
-            r"[\u3000-\u9fff\uff00-\uffef] ?|[^\s\u3000-\u9fff\uff00-\uffef]+ ?", text.get_text()
-        ):
-            line = lines[-1] + word
-            if lines[-1] and renderer.get_text_width_height_descent(line, font, False)[0] > (
-                available
-            ):
-                lines[-1] = lines[-1].rstrip()
-                lines.append(word)
-            else:
-                lines[-1] = line
+        font, lines = text.get_fontproperties(), []
+        for row in text.get_text().split("\n"):
+            lines.append("")
+            for word in LINE_UNITS.findall(row):
+                line = lines[-1] + word
+                width = renderer.get_text_width_height_descent(line, font, False)[0]
+                if lines[-1] and width > available:
+                    lines[-1] = lines[-1].rstrip()
+                    lines.append(word)
+                else:
+                    lines[-1] = line
         # Further lines go down from where the single line stood, inside the plot.
         top = ax.transData.inverted().transform((box.x0, box.y1))[1]
         text.set(text="\n".join(lines), verticalalignment="top", y=top)

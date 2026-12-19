@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 import math
 import zipfile
@@ -284,6 +285,33 @@ def test_counts_and_outcome_names_are_drawn_whole(
     else:
         draw_plan(count_chart(request)["plan"])
     assert checked == [len(names)]
+
+
+def test_a_tall_legend_leaves_the_neighbours_axis_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    cells = [["Outcome", "A", "B"], *([f"A longer outcome name {k}", "12", "15"] for k in range(6))]
+    original = Figure.savefig
+    overlapping: list[bool] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not overlapping:
+            self.draw_without_rendering()
+            renderer = self.canvas.get_renderer()
+            shown = [t for t in self.axes[0].get_yticklabels() if t.get_visible() and t.get_text()]
+            # Two labels may touch by their empty ascent, as on every thinned axis.
+            middles = sorted((b.y0 + b.y1) / 2 for b in (t.get_window_extent() for t in shown))
+            line = renderer.points_to_pixels(shown[0].get_fontsize())
+            overlapping.append(
+                len(shown) < 2 or any(b - a < line for a, b in itertools.pairwise(middles))
+            )
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    sources = [
+        measured(groups(["Control", "Drug"])),
+        count_source(CountChartRequest(cells=cells)),
+    ]
+    board(sources, canvas={"sizePreset": "journal_183"})
+    assert overlapping == [False]
 
 
 def test_preflight_reports_counts_that_run_together() -> None:
