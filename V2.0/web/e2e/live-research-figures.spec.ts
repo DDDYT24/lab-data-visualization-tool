@@ -20,7 +20,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(/12 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [

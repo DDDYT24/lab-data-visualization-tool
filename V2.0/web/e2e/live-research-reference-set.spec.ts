@@ -51,7 +51,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
     await expect(research.getByRole("tab", { name: "数据", exact: true })).toBeVisible();
   }
 
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(new RegExp(t("\\d+ source rows", "\\d+ 原始行")))).toBeVisible();
   await research.getByRole("button", { name: t("More metadata, limits and experimental records", "分组、配对、检出限与实验记录") }).click();
   const mapping = [
