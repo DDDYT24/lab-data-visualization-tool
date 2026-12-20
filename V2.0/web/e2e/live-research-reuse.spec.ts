@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { expect, test } from "./fixtures";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
@@ -33,15 +36,22 @@ test("template replacement and frozen research output survive reopen", async ({ 
     await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
   };
   await select("Saved figure for template / output", /Original figure/);
-  await reuse.getByRole("textbox", { name: "Template name", exact: true }).fill("Repeat experiment");
-  await reuse.getByRole("button", { name: "Save workflow template", exact: true }).click();
-  await expect(reuse.getByRole("status")).toHaveText("Template saved locally.");
-  await reuse.getByTestId("replacement-file").setInputFiles({ name: "next-batch.csv", mimeType: "text/csv", buffer: Buffer.from(source.replace(",v,", ",voltage,").replace(",7,", ",17,")) });
-  await select("Map v", "voltage");
-  await reuse.getByRole("button", { name: "Validate replacement", exact: true }).click();
-  await expect(reuse.getByTestId("replacement-preview")).toContainText("A: ready");
-  await reuse.getByRole("button", { name: "Apply validated replacement", exact: true }).click();
-  await expect(reuse.getByRole("status")).toHaveText("Replacement saved as new revisions.");
+  const templates = reuse.getByTestId("template-workspace");
+  await templates.getByRole("textbox", { name: "Template name", exact: true }).fill("Repeat experiment");
+  await templates.getByRole("button", { name: "Save figure as template", exact: true }).click();
+  await expect(templates.getByRole("status")).toHaveText("Template saved.");
+  const compare = templates.getByRole("button", { name: "Compare with new data", exact: true });
+  await expect(compare).toBeDisabled();
+  await templates.getByTestId("replacement-file").setInputFiles({ name: "next-batch.csv", mimeType: "text/csv", buffer: Buffer.from(source.replace(",v,", ",voltage,").replace(",7,", ",17,")) });
+  await select("Column for v", "voltage");
+  await compare.click();
+  const preview = templates.getByTestId("replacement-preview");
+  await expect(preview.getByRole("img", { name: "Before", exact: true })).toBeVisible();
+  await expect(preview.getByRole("img", { name: "New data", exact: true })).toBeVisible();
+  const changes = preview.getByRole("region", { name: "Changes in panel A", exact: true });
+  await expect(changes.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /^n/ }) })).toContainText("n440");
+  await templates.getByRole("button", { name: "Create figure from new data", exact: true }).click();
+  await expect(templates.getByRole("status")).toHaveText("New figure saved. The old one is unchanged.");
   const boards = (await (await page.request.get(base + "/figure-boards")).json()).boards;
   await select("Saved figure for template / output", new RegExp(boards[0].id.slice(0, 8)));
   await reuse.getByRole("button", { name: "Preview included output files", exact: true }).click();
@@ -65,5 +75,79 @@ test("template replacement and frozen research output survive reopen", async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   await reuse.scrollIntoViewIfNeeded();
   await reuse.screenshot({ path: testInfo.outputPath("reuse-mobile.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+});
+
+test("a figure of two tables says what each new file changed", async ({ page }, testInfo) => {
+  const fixture = (name: string) => readFileSync(path.resolve(process.cwd(), "../contracts/fixtures/v25", name), "utf8");
+  const groups = fixture("R01_two_groups_unpaired.csv");
+  const course = fixture("R12_time_course.csv");
+  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
+  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
+  expect((await unlocked).ok()).toBeTruthy();
+  const upload = await (await page.request.post("/api/v1/projects", { multipart: { file: { name: "first.csv", mimeType: "text/csv", buffer: Buffer.from(groups) } } })).json();
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/jobs/${upload.job.id}`)).json()).stage).toBe("ready");
+  const base = `/api/v1/projects/${upload.projectId}/research`;
+  let revision: string | undefined;
+  const chart = async (data: string, mapping: Record<string, string>, spec: Record<string, unknown>) => {
+    const prepared = await page.request.post(base + "/preview", { multipart: { plan: JSON.stringify({ mapping }),
+      ...(revision ? { expectedRevision: revision } : {}), files: { name: "old.csv", mimeType: "text/csv", buffer: Buffer.from(data) } } });
+    expect(prepared.ok(), await prepared.text()).toBeTruthy();
+    const applied = await page.request.post(base + "/apply", { data: { token: (await prepared.json()).token, ...(revision ? { expectedRevision: revision } : {}) } });
+    expect(applied.ok(), await applied.text()).toBeTruthy();
+    revision = (await applied.json()).revisionId;
+    const made = await page.request.post(base + "/charts", { data: { revisionId: revision, spec } });
+    expect(made.ok(), await made.text()).toBeTruthy();
+    return (await made.json()).id as string;
+  };
+  const first = await chart(groups, { sample: "animal", experimentalUnit: "animal", group: "group", value: "value" },
+    { title: "Groups", summary: "mean_sd", test: { method: "welch_t" } });
+  const second = await chart(course, { sample: "animal", experimentalUnit: "animal", group: "group", x: "time_min", value: "glucose" },
+    { title: "Course", kind: "xy", summary: "mean_sem", showPoints: false, test: { method: "repeated_anova" } });
+  const board = await page.request.post(base + "/figure-boards", { data: { title: "Two tables", panelChartIds: [first, second] } });
+  expect(board.ok(), await board.text()).toBeTruthy();
+  const saved = await page.request.post(base + "/templates", { data: { boardId: (await board.json()).id, name: "Two tables" } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/workspace/${upload.projectId}`);
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  await page.getByRole("tab", { name: "Outputs", exact: true }).click();
+  const templates = page.getByTestId("template-workspace");
+  await templates.getByRole("combobox", { name: "Template", exact: true }).click();
+  await page.getByRole("option", { name: /Two tables/ }).click();
+  const compare = templates.getByRole("button", { name: "Compare with new data", exact: true });
+  const file = (panel: string, name: string, data: string) => templates.getByRole("group", { name: `Data for ${panel}`, exact: true })
+    .getByTestId("replacement-file").setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(data) });
+  await file("A", "groups-2.csv", groups.replace("animal,group,value", "mouse,group,value"));
+  await templates.getByRole("combobox", { name: "Column for animal", exact: true }).click();
+  await page.getByRole("option", { name: "mouse", exact: true }).click();
+  await expect(compare).toBeDisabled();
+  // One reading is missing, so the repeated-measures ANOVA becomes the mixed model.
+  await file("B", "course-2.csv", course.split(/\r?\n/).filter((_, line) => line !== 5).join("\n"));
+  await compare.click();
+  const panels = templates.getByTestId("template-panel");
+  await expect(panels).toHaveCount(2);
+  await expect(panels.nth(0).getByRole("alert")).toHaveCount(0);
+  await expect(panels.nth(1).getByRole("alert")).toContainText("The test changed from");
+  await templates.screenshot({ path: testInfo.outputPath("compare-desktop.png") });
+  await templates.getByRole("button", { name: "Create figure from new data", exact: true }).click();
+  await expect(templates.getByRole("status")).toHaveText("New figure saved. The old one is unchanged.");
+  expect((await (await page.request.get(base + "/figure-boards")).json()).boards).toHaveLength(2);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByLabel("Language", { exact: true }).click();
+  await page.getByRole("option", { name: "中文", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await templates.getByRole("combobox", { name: "模板", exact: true }).click();
+  await page.getByRole("option", { name: /Two tables/ }).click();
+  for (const [panel, data] of [["A", groups], ["B", course]] as const) {
+    await templates.getByRole("group", { name: `${panel} 的数据`, exact: true }).getByTestId("replacement-file")
+      .setInputFiles({ name: `${panel}.csv`, mimeType: "text/csv", buffer: Buffer.from(data) });
+  }
+  await templates.getByRole("button", { name: "与新数据比较", exact: true }).click();
+  await expect(panels).toHaveCount(2);
+  await expect(panels.getByRole("alert")).toHaveCount(0);
+  await templates.screenshot({ path: testInfo.outputPath("compare-narrow.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });

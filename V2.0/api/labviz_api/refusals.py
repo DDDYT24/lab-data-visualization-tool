@@ -140,7 +140,6 @@ RefusalCode = Literal[
     "research-local-only",
     "reserved-value-field",
     "reshape-collision",
-    "reuse-figure-unsupported",
     "prism-empty",
     "prism-format",
     "prism-no-tables",

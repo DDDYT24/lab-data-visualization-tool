@@ -14,7 +14,7 @@ from matplotlib.figure import Figure
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
 from test_research_charts import prepared_csv
-from test_research_reuse import preview
+from test_research_reuse import preview, version_one
 from test_research_tables import COLUMN, table
 from test_research_tests import R09, R12, chart, r01, r12_by_reading, reference
 
@@ -34,8 +34,9 @@ from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_figure_render import adjusted, render_board
 from labviz_api.research_figure_sources import scientific_source
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
-from labviz_api.research_reuse import WorkflowTemplate, preview_template, template_from_board
+from labviz_api.research_reuse import NewTable, preview_template, template_from_board
 from labviz_api.research_store import ResearchStore
+from labviz_api.workflow_template import StoredTemplate, WorkflowTemplate, upgrade_template
 
 
 def bracket(**fields: Any) -> BoundBracket:
@@ -249,7 +250,7 @@ def test_template_serializes_recipe_brackets_and_binds_new_chart_ids() -> None:
     }
     plain = WorkflowTemplate.model_validate(value)
     assert "boundBrackets" not in plain.model_dump()["panels"][0]
-    assert isinstance(plain.bind_figure(["new"]), FigureBoardSpec)
+    assert isinstance(upgrade_template(plain).bind_figure(["new"]), FigureBoardSpec)
 
     plain.panels[0].bound_brackets = [bracket(chartId="panel-0")]
     restored = WorkflowTemplate.model_validate_json(plain.model_dump_json())
@@ -257,7 +258,7 @@ def test_template_serializes_recipe_brackets_and_binds_new_chart_ids() -> None:
     chart_spec = restored.panels[0].chart
     assert chart_spec is not None
     assert (chart_spec.kind, chart_spec.summary) == ("box_points", "median_iqr")
-    bound = restored.bind_figure(["new"])
+    bound = upgrade_template(restored).bind_figure(["new"])
     assert isinstance(bound, FigureSpec)
     assert bound.panels[0].annotations == [bracket(chartId="new")]
     assert restored.panels[0].bound_brackets == [bracket(chartId="panel-0")]
@@ -280,24 +281,31 @@ def test_template_preview_rebinds_renamed_groups_and_reports_a_gone_result() -> 
     connection.execute.return_value.fetchone.side_effect = [
         {"spec_json": figure.model_dump_json()},
         {"revision_id": "source", "result_json": json.dumps(original)},
+        {"png": "digest"},
     ]
+    picture = io.BytesIO()
+    Figure(figsize=(2, 1)).savefig(picture, format="png")
+    store.artifacts = MagicMock()
+    store.artifacts.read.return_value = picture.getvalue()
     store.revision.return_value = {"plan_json": plan.model_dump_json()}
     store.raw.return_value = source
     template = template_from_board(store, "project", "figure", "Comparison")
-    assert template.panels[0].bound_brackets[0].chart_id == "panel-0"
+    (note,) = template.figure.panels[0].annotations
+    assert isinstance(note, BoundBracket) and note.chart_id == "chart-0"
 
     raw = parse_sources("project", [("replacement.csv", b"Zulu,Treated\n1,1.2\n2,3\n3,4\n")])
     mapping = {"Control": "Zulu"}
-    check = preview_template(store, "project", template, raw, mapping, None)
+    tables = [NewTable(raw, mapping)]
+    check = preview_template(store, "project", template, tables, None)
     assert check["figureReady"], check
     payload = json.loads(connection.execute.call_args.args[1][3])
-    rebound = WorkflowTemplate.model_validate(payload["template"])
-    assert rebound.panels[0].bound_brackets[0].pair == ["Zulu", "Treated"]
+    rebound = StoredTemplate.model_validate(payload["template"]).figure.panels[0].annotations[0]
+    assert isinstance(rebound, BoundBracket) and rebound.pair == ["Zulu", "Treated"]
     result = payload["ready"][0]["result"]
     assert result["analysis"]["parameters"]["groups"] == ["Zulu", "Treated"]
     assert result["analysis"]["result"]["p"] != original["analysis"]["result"]["p"]
-    template.panels[0].bound_brackets[0].pair = ["Control", "Missing"]
-    check = preview_template(store, "project", template, raw, mapping, None)
+    note.pair = ["Control", "Missing"]
+    check = preview_template(store, "project", template, tables, None)
     assert not check["figureReady"] and check["figureRefusal"]["code"] == "bracket-result-gone"
 
 
@@ -349,14 +357,16 @@ def test_template_levels_follow_the_columns_they_were_made_from() -> None:
     store = MagicMock(spec=ResearchStore)
     connection = store.connect.return_value.__enter__.return_value
     mapping = {"Day 0": "Baseline", "Day 7": "D7"}
-    check = preview_template(store, "project", template, raw, mapping, None)
+    check = preview_template(
+        store, "project", upgrade_template(template), [NewTable(raw, mapping)], None
+    )
     assert check["figureReady"], check
     payload = json.loads(connection.execute.call_args.args[1][3])
     result = payload["ready"][0]["result"]
     assert result["spec"]["levelOrder"] == ["D7", "Baseline"]
     assert result["factorLevels"] == ["D7", "Baseline", "Day 14"]
-    rebound = WorkflowTemplate.model_validate(payload["template"])
-    assert rebound.panels[0].bound_brackets[0].pair == ["D7", "Baseline"]
+    (rebound,) = StoredTemplate.model_validate(payload["template"]).figure.panels[0].annotations
+    assert isinstance(rebound, BoundBracket) and rebound.pair == ["D7", "Baseline"]
 
 
 def test_shared_axis_preserves_bracket_spacing_in_the_frozen_plan() -> None:
@@ -410,7 +420,7 @@ def test_reuse_recomputes_after_column_rename_and_refuses_missing_pair(tmp_path:
             url + "/templates", json={"boardId": board.json()["id"], "name": "Comparison"}
         )
         assert template.status_code == 200, template.text
-        stored = template.json()["spec"]
+        stored = version_one(client.get(url + f"/templates/{template.json()['id']}").json())
         assert stored["panels"][0]["boundBrackets"][0]["chartId"] == "panel-0"
         imported = client.post(url + "/templates/import", json=stored).json()["id"]
         replacement = b"Baseline,Treated\n1,1.2\n2,3\n3,4\n"

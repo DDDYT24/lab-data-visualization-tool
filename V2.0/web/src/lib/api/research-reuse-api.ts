@@ -3,17 +3,28 @@ import { request } from "./labviz-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const json = (value: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
-export const templateSchema = z.looseObject({ name: z.string(), panels: z.array(z.looseObject({ sourceColumns: z.array(z.string()) })) });
-const templateRecord = z.object({ id: z.string(), spec: templateSchema });
+/** A template as the list shows it: the columns of each of its tables and the panels they fill. */
+const templateRecord = z.object({ id: z.string(), name: z.string(), createdAt: z.string(), hasResults: z.boolean(),
+  sources: z.array(z.object({ columns: z.array(z.string()), panels: z.array(z.string()) })) });
 const refusal = z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable();
-const report = z.object({ panel: z.string(), status: z.enum(["ready", "blocked"]), observations: z.number(), unit: z.string(), message: z.string(), refusal, styles: z.unknown() });
-const replacementSchema = z.object({ token: z.string(), expectedRevision: z.string().nullable(), panels: z.array(report), readyCount: z.number(), figureReady: z.boolean(), figureError: z.string().nullable(), figureRefusal: refusal, notice: z.string() });
+const sideSchema = z.object({ value: z.number(), lower: z.number().nullable(), upper: z.number().nullable() });
+const headerSchema = z.object({ method: z.string().nullable(), methodVersion: z.string().nullable(), unit: z.string().nullable(), total: z.number() });
+const differenceSchema = z.object({
+  before: headerSchema, after: headerSchema, methodChanged: z.boolean(), versionChanged: z.boolean(), unitChanged: z.boolean(),
+  rows: z.array(z.object({
+    kind: z.enum(["n", "summary", "statistic", "estimate", "p", "fit"]), name: z.string(), group: z.string().nullable(), other: z.string().nullable(),
+    level: z.union([z.string(), z.number()]).nullable(), before: sideSchema.nullable(), after: sideSchema.nullable(), change: z.number().nullable(),
+  })),
+});
+const report = z.object({ panel: z.string(), status: z.enum(["ready", "blocked"]), observations: z.number(), unit: z.string(), message: z.string(), refusal, difference: differenceSchema.nullable() });
+const replacementSchema = z.object({ token: z.string(), expectedRevision: z.string().nullable(), panels: z.array(report), readyCount: z.number(), figureReady: z.boolean(), figureError: z.string().nullable(), figureRefusal: refusal, imageBefore: z.string().nullable(), imageAfter: z.string().nullable() });
 export const notesSchema = z.object({ legendEn: z.string(), legendZh: z.string(), methodsEn: z.string(), methodsZh: z.string() });
 const manifestSchema = z.looseObject({ boardId: z.string(), originalUploadsIncluded: z.boolean(), identifiersIncluded: z.array(z.string()), panels: z.array(z.looseObject({ label: z.string(), revisionId: z.string(), dataRole: z.string(), sourceCsvRows: z.number() })) });
 const outputPreviewSchema = z.object({ token: z.string(), manifest: manifestSchema, notes: notesSchema, files: z.array(z.object({ name: z.string(), bytes: z.number().nullable(), sha256: z.string().nullable() })) });
 const outputSchema = z.object({ id: z.string(), boardId: z.string(), sha256: z.string(), createdAt: z.string() });
 export type TemplateRecord = z.infer<typeof templateRecord>;
 export type ReplacementPreview = z.infer<typeof replacementSchema>;
+export type ResultDifference = z.infer<typeof differenceSchema>;
 export type OutputPreview = z.infer<typeof outputPreviewSchema>;
 export type OutputNotes = z.infer<typeof notesSchema>;
 export type SavedOutput = z.infer<typeof outputSchema>;
@@ -22,8 +33,9 @@ export const researchReuseApi = {
   create(id: string, boardId: string, name: string) { return request(path(id) + "/templates", templateRecord, json({ boardId, name })); },
   import(id: string, spec: unknown) { return request(path(id) + "/templates/import", templateRecord, json(spec)); },
   templateUrl(id: string, template: string) { return `/api/v1${path(id)}/templates/${encodeURIComponent(template)}`; },
-  preview(id: string, template: string, file: File, mapping: Record<string, string>, revision: string | null) {
-    const body = new FormData(); body.append("file", file); body.append("mapping", JSON.stringify(mapping));
+  /** `tables` gives each of the template's tables one of the files and its column names. */
+  preview(id: string, template: string, files: File[], tables: { file: number; fields: Record<string, string> }[], revision: string | null) {
+    const body = new FormData(); files.forEach((file) => body.append("file", file)); body.append("tables", JSON.stringify(tables));
     if (revision) body.append("expectedRevision", revision);
     return request(path(id) + `/templates/${encodeURIComponent(template)}/preview`, replacementSchema, { method: "POST", body });
   },

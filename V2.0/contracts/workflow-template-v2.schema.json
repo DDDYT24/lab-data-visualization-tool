@@ -1,0 +1,2857 @@
+{
+  "$defs": {
+    "AucSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "default": "zero",
+          "enum": [
+            "zero",
+            "first",
+            "value"
+          ],
+          "title": "Baseline",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "AucSpec",
+      "type": "object"
+    },
+    "AxisControl": {
+      "additionalProperties": false,
+      "properties": {
+        "scale": {
+          "default": "linear",
+          "enum": [
+            "linear",
+            "log10",
+            "symlog"
+          ],
+          "title": "Scale",
+          "type": "string"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Domain"
+        },
+        "ticks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 50,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ticks"
+        }
+      },
+      "title": "AxisControl",
+      "type": "object"
+    },
+    "AxisSpec": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 40,
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "title",
+        "unit"
+      ],
+      "title": "AxisSpec",
+      "type": "object"
+    },
+    "BoundBracket": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "bound_bracket",
+          "default": "bound_bracket",
+          "title": "Kind",
+          "type": "string"
+        },
+        "chartId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Chartid",
+          "type": "string"
+        },
+        "method": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Method",
+          "type": "string"
+        },
+        "comparisonMethod": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonmethod"
+        },
+        "pair": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Pair",
+          "type": "array"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "labelStyle": {
+          "enum": [
+            "decimal",
+            "compact",
+            "p",
+            "stars"
+          ],
+          "title": "Labelstyle",
+          "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far above its automatic height the bracket is drawn, as a share of the y axis length; it stays inside the axes. Absent: at the automatic height.",
+          "title": "Offset"
+        }
+      },
+      "required": [
+        "chartId",
+        "method",
+        "pair",
+        "labelStyle"
+      ],
+      "title": "BoundBracket",
+      "type": "object"
+    },
+    "BracketNote": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "bracket",
+          "default": "bracket",
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "X",
+          "type": "array"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "BracketNote",
+      "type": "object"
+    },
+    "Canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "sizePreset": {
+          "default": "double_column",
+          "enum": [
+            "single_column",
+            "double_column",
+            "custom",
+            "journal_89",
+            "journal_183"
+          ],
+          "title": "Sizepreset",
+          "type": "string"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "unit": {
+          "default": "mm",
+          "enum": [
+            "mm",
+            "in"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "dpi": {
+          "default": 300,
+          "maximum": 1200,
+          "minimum": 72,
+          "title": "Dpi",
+          "type": "integer"
+        },
+        "background": {
+          "default": "#ffffff",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Background",
+          "type": "string"
+        },
+        "transparent": {
+          "default": false,
+          "title": "Transparent",
+          "type": "boolean"
+        },
+        "grayscale": {
+          "default": false,
+          "title": "Grayscale",
+          "type": "boolean"
+        }
+      },
+      "title": "Canvas",
+      "type": "object"
+    },
+    "CategoryStyle": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Group"
+        },
+        "color": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "marker": {
+          "default": "o",
+          "enum": [
+            "o",
+            "s",
+            "^",
+            "D",
+            "v"
+          ],
+          "title": "Marker",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "color"
+      ],
+      "title": "CategoryStyle",
+      "type": "object"
+    },
+    "ChartSpec": {
+      "properties": {
+        "schemaVersion": {
+          "const": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "line",
+            "scatter",
+            "bar",
+            "histogram",
+            "box",
+            "heatmap",
+            "surface3d"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Subtitle",
+          "type": "string"
+        },
+        "xAxis": {
+          "$ref": "#/$defs/AxisSpec"
+        },
+        "yAxis": {
+          "$ref": "#/$defs/AxisSpec"
+        },
+        "series": {
+          "items": {
+            "$ref": "#/$defs/SeriesSpec"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Series",
+          "type": "array"
+        },
+        "groupField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groupfield"
+        },
+        "panelCount": {
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Panelcount",
+          "type": "integer"
+        },
+        "fitting": {
+          "$ref": "#/$defs/FittingSpec"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/UncertaintySpec"
+        },
+        "secondaryYAxis": {
+          "$ref": "#/$defs/SecondaryYAxisSpec"
+        },
+        "export": {
+          "$ref": "#/$defs/ExportSpec"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "type",
+        "title",
+        "xAxis",
+        "yAxis",
+        "series",
+        "panelCount",
+        "export"
+      ],
+      "title": "ChartSpec",
+      "type": "object"
+    },
+    "ChartTableStep": {
+      "additionalProperties": false,
+      "description": "A grid kept for its own chart, without deriving measurement observations.",
+      "properties": {
+        "kind": {
+          "const": "chart_table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "contingency",
+            "survival"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 3,
+          "title": "Headers",
+          "type": "array"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "headers"
+      ],
+      "title": "ChartTableStep",
+      "type": "object"
+    },
+    "ConvertStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "convert_unit",
+          "title": "Kind",
+          "type": "string"
+        },
+        "valueField": {
+          "title": "Valuefield",
+          "type": "string"
+        },
+        "unitField": {
+          "title": "Unitfield",
+          "type": "string"
+        },
+        "toUnit": {
+          "title": "Tounit",
+          "type": "string"
+        },
+        "limitField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limitfield"
+        }
+      },
+      "required": [
+        "kind",
+        "valueField",
+        "unitField",
+        "toUnit"
+      ],
+      "title": "ConvertStep",
+      "type": "object"
+    },
+    "DatasetRef": {
+      "additionalProperties": false,
+      "properties": {
+        "datasetId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Datasetid",
+          "type": "string"
+        },
+        "versionId": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Versionid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "datasetId",
+        "versionId"
+      ],
+      "title": "DatasetRef",
+      "type": "object"
+    },
+    "Encoding": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "y2": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y2"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Weight"
+        },
+        "sampleId": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampleid"
+        }
+      },
+      "title": "Encoding",
+      "type": "object"
+    },
+    "ExclusionDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "observationId": {
+          "title": "Observationid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observationId",
+        "reason"
+      ],
+      "title": "ExclusionDecision",
+      "type": "object"
+    },
+    "ExportSpec": {
+      "properties": {
+        "format": {
+          "enum": [
+            "png",
+            "svg",
+            "pdf"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "dpi": {
+          "enum": [
+            300,
+            600
+          ],
+          "title": "Dpi",
+          "type": "integer"
+        },
+        "sizePreset": {
+          "enum": [
+            "single-column",
+            "double-column",
+            "a4",
+            "custom"
+          ],
+          "title": "Sizepreset",
+          "type": "string"
+        },
+        "grayscalePreview": {
+          "title": "Grayscalepreview",
+          "type": "boolean"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 2000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "unit": {
+          "default": "in",
+          "enum": [
+            "mm",
+            "cm",
+            "in"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "fontFamily": {
+          "default": "Arial",
+          "enum": [
+            "Arial",
+            "Times New Roman"
+          ],
+          "title": "Fontfamily",
+          "type": "string"
+        },
+        "fontSize": {
+          "default": 10,
+          "maximum": 36,
+          "minimum": 6,
+          "title": "Fontsize",
+          "type": "number"
+        },
+        "lineWidth": {
+          "default": 1.5,
+          "maximum": 10,
+          "minimum": 0.25,
+          "title": "Linewidth",
+          "type": "number"
+        },
+        "markerSize": {
+          "default": 4,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Markersize",
+          "type": "number"
+        },
+        "legendPosition": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "none"
+          ],
+          "title": "Legendposition",
+          "type": "string"
+        },
+        "transparentBackground": {
+          "default": false,
+          "title": "Transparentbackground",
+          "type": "boolean"
+        },
+        "gridVisible": {
+          "default": true,
+          "title": "Gridvisible",
+          "type": "boolean"
+        },
+        "backgroundColor": {
+          "default": "#FFFFFF",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Backgroundcolor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "dpi",
+        "sizePreset",
+        "grayscalePreview"
+      ],
+      "title": "ExportSpec",
+      "type": "object"
+    },
+    "FigurePanel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "pattern": "^[A-Za-z]$",
+          "title": "Label",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Title",
+          "type": "string"
+        },
+        "datasetRef": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DatasetRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "axes": {
+          "$ref": "#/$defs/PanelAxes"
+        },
+        "annotations": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "bound_bracket": "#/$defs/BoundBracket",
+                "bracket": "#/$defs/BracketNote",
+                "hline": "#/$defs/LineNote",
+                "rect": "#/$defs/RectNote",
+                "text": "#/$defs/TextNote",
+                "vline": "#/$defs/LineNote"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextNote"
+              },
+              {
+                "$ref": "#/$defs/LineNote"
+              },
+              {
+                "$ref": "#/$defs/RectNote"
+              },
+              {
+                "$ref": "#/$defs/BracketNote"
+              },
+              {
+                "$ref": "#/$defs/BoundBracket"
+              }
+            ]
+          },
+          "maxItems": 20,
+          "title": "Annotations",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/Layer"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Layers",
+          "type": "array"
+        },
+        "legendAt": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 50,
+                "minimum": -50,
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The legend's top left corner as fractions of the axes, from their left and bottom edges; it may lie outside them. Absent: placed automatically.",
+          "title": "Legendat"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "layers"
+      ],
+      "title": "FigurePanel",
+      "type": "object"
+    },
+    "FigureSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": 2,
+          "default": 2,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Title",
+          "type": "string"
+        },
+        "fontSize": {
+          "default": 10,
+          "maximum": 16,
+          "minimum": 8,
+          "title": "Fontsize",
+          "type": "integer"
+        },
+        "gridVisible": {
+          "default": true,
+          "title": "Gridvisible",
+          "type": "boolean"
+        },
+        "axisMode": {
+          "default": "independent",
+          "enum": [
+            "independent",
+            "shared_x",
+            "shared_y",
+            "shared_xy"
+          ],
+          "title": "Axismode",
+          "type": "string"
+        },
+        "pointRendering": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "vector",
+            "raster"
+          ],
+          "title": "Pointrendering",
+          "type": "string"
+        },
+        "fontFamily": {
+          "default": "DejaVu Sans",
+          "enum": [
+            "DejaVu Sans",
+            "Arial",
+            "Times New Roman"
+          ],
+          "title": "Fontfamily",
+          "type": "string"
+        },
+        "categoryCounts": {
+          "default": true,
+          "title": "Categorycounts",
+          "type": "boolean"
+        },
+        "provenanceOnFigure": {
+          "default": false,
+          "title": "Provenanceonfigure",
+          "type": "boolean"
+        },
+        "fitTable": {
+          "description": "Where fit parameters are drawn: inside the panel's space (the default), below the panel on a taller figure, or not at all.",
+          "enum": [
+            "panel",
+            "below",
+            "none"
+          ],
+          "title": "Fittable",
+          "type": "string"
+        },
+        "canvas": {
+          "$ref": "#/$defs/Canvas"
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "palette": {
+          "$ref": "#/$defs/Palette"
+        },
+        "panels": {
+          "items": {
+            "$ref": "#/$defs/FigurePanel"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Panels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "panels"
+      ],
+      "title": "FigureSpec",
+      "type": "object"
+    },
+    "FilterStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "filter",
+          "title": "Kind",
+          "type": "string"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Values",
+          "type": "array"
+        },
+        "keep": {
+          "default": true,
+          "title": "Keep",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "field",
+        "values"
+      ],
+      "title": "FilterStep",
+      "type": "object"
+    },
+    "FittingSpec": {
+      "properties": {
+        "model": {
+          "default": "none",
+          "enum": [
+            "none",
+            "linear",
+            "polynomial",
+            "exponential",
+            "logarithmic",
+            "power"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "polynomialOrder": {
+          "default": 2,
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "title": "Polynomialorder",
+          "type": "integer"
+        },
+        "fitMethod": {
+          "default": "ordinary-least-squares",
+          "enum": [
+            "ordinary-least-squares",
+            "weighted-least-squares",
+            "robust-huber"
+          ],
+          "title": "Fitmethod",
+          "type": "string"
+        },
+        "showEquation": {
+          "default": true,
+          "title": "Showequation",
+          "type": "boolean"
+        },
+        "showRSquared": {
+          "default": true,
+          "title": "Showrsquared",
+          "type": "boolean"
+        },
+        "confidenceBand": {
+          "default": false,
+          "title": "Confidenceband",
+          "type": "boolean"
+        },
+        "confidenceMethod": {
+          "default": "student-t",
+          "enum": [
+            "student-t",
+            "bootstrap"
+          ],
+          "title": "Confidencemethod",
+          "type": "string"
+        },
+        "confidenceLevel": {
+          "default": 95,
+          "enum": [
+            90,
+            95,
+            99
+          ],
+          "title": "Confidencelevel",
+          "type": "integer"
+        },
+        "intervalKind": {
+          "default": "pointwise-mean",
+          "enum": [
+            "pointwise-mean",
+            "prediction",
+            "simultaneous"
+          ],
+          "title": "Intervalkind",
+          "type": "string"
+        }
+      },
+      "title": "FittingSpec",
+      "type": "object"
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "chart",
+            "line",
+            "scatter",
+            "bar",
+            "histogram",
+            "box",
+            "violin",
+            "strip",
+            "paired",
+            "heatmap",
+            "contour",
+            "surface3d",
+            "fit",
+            "errorbar",
+            "band",
+            "reference",
+            "xy"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "chartId": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chartid"
+        },
+        "encoding": {
+          "$ref": "#/$defs/Encoding"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Method"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "style": {
+          "$ref": "#/$defs/Style"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Layer",
+      "type": "object"
+    },
+    "Layout": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "default": "grid",
+          "enum": [
+            "grid",
+            "mosaic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "rows": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "cols": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Cols",
+          "type": "integer"
+        },
+        "mosaic": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 6,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 6,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mosaic"
+        },
+        "gutter": {
+          "default": 0.08,
+          "maximum": 0.5,
+          "minimum": 0,
+          "title": "Gutter",
+          "type": "number"
+        },
+        "labelStyle": {
+          "default": "upper",
+          "enum": [
+            "upper",
+            "lower",
+            "none",
+            "journal"
+          ],
+          "title": "Labelstyle",
+          "type": "string"
+        },
+        "labelTitle": {
+          "description": "Show the title with a journal panel label. Defaults to true.",
+          "title": "Labeltitle",
+          "type": "boolean"
+        },
+        "columnRatios": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The columns' widths relative to each other, left first. Absent: all equal.",
+          "title": "Columnratios"
+        },
+        "rowRatios": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "type": "number"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rows' heights relative to each other, top first. Absent: all equal.",
+          "title": "Rowratios"
+        }
+      },
+      "title": "Layout",
+      "type": "object"
+    },
+    "LineNote": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "hline",
+            "vline"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "title": "LineNote",
+      "type": "object"
+    },
+    "LongStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "long_to_wide",
+          "title": "Kind",
+          "type": "string"
+        },
+        "indexFields": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Indexfields",
+          "type": "array"
+        },
+        "nameField": {
+          "title": "Namefield",
+          "type": "string"
+        },
+        "valueField": {
+          "title": "Valuefield",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "indexFields",
+        "nameField",
+        "valueField"
+      ],
+      "title": "LongStep",
+      "type": "object"
+    },
+    "Method": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxProperties": 32,
+          "propertyNames": {
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Method",
+      "type": "object"
+    },
+    "NonlinearFitSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "enum": [
+            "four_parameter_logistic",
+            "michaelis_menten",
+            "one_phase_decay",
+            "one_phase_growth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "compareEc50": {
+          "default": false,
+          "title": "Compareec50",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "title": "NonlinearFitSpec",
+      "type": "object"
+    },
+    "Normalisation": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "scale": {
+          "default": "fold",
+          "enum": [
+            "fold",
+            "percent"
+          ],
+          "title": "Scale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control"
+      ],
+      "title": "Normalisation",
+      "type": "object"
+    },
+    "Palette": {
+      "additionalProperties": false,
+      "properties": {
+        "categorical": {
+          "default": "blue_teal",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Categorical",
+          "type": "string"
+        },
+        "sequential": {
+          "default": "viridis",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Sequential",
+          "type": "string"
+        },
+        "diverging": {
+          "default": "blue_red",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Diverging",
+          "type": "string"
+        }
+      },
+      "title": "Palette",
+      "type": "object"
+    },
+    "PanelAxes": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/AxisControl"
+        },
+        "y": {
+          "$ref": "#/$defs/AxisControl"
+        }
+      },
+      "title": "PanelAxes",
+      "type": "object"
+    },
+    "PreparationPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": 1,
+          "default": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "mapping": {
+          "$ref": "#/$defs/RoleMapping"
+        },
+        "steps": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "chart_table": "#/$defs/ChartTableStep",
+                "convert_unit": "#/$defs/ConvertStep",
+                "filter": "#/$defs/FilterStep",
+                "long_to_wide": "#/$defs/LongStep",
+                "table_to_long": "#/$defs/TableStep",
+                "wide_to_long": "#/$defs/WideStep"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FilterStep"
+              },
+              {
+                "$ref": "#/$defs/ConvertStep"
+              },
+              {
+                "$ref": "#/$defs/WideStep"
+              },
+              {
+                "$ref": "#/$defs/LongStep"
+              },
+              {
+                "$ref": "#/$defs/TableStep"
+              },
+              {
+                "$ref": "#/$defs/ChartTableStep"
+              }
+            ]
+          },
+          "maxItems": 30,
+          "title": "Steps",
+          "type": "array"
+        },
+        "exclusions": {
+          "items": {
+            "$ref": "#/$defs/ExclusionDecision"
+          },
+          "title": "Exclusions",
+          "type": "array"
+        },
+        "analysisUnit": {
+          "default": "observation",
+          "enum": [
+            "experimental_unit",
+            "sample",
+            "observation"
+          ],
+          "title": "Analysisunit",
+          "type": "string"
+        },
+        "validatePairs": {
+          "default": false,
+          "title": "Validatepairs",
+          "type": "boolean"
+        },
+        "pairTimes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Pairtimes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mapping"
+      ],
+      "title": "PreparationPlan",
+      "type": "object"
+    },
+    "PrismOrigin": {
+      "additionalProperties": false,
+      "description": "The Prism file and data table a table was opened from, while its cells are unchanged.",
+      "properties": {
+        "file": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "File",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "table"
+      ],
+      "title": "PrismOrigin",
+      "type": "object"
+    },
+    "RectNote": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "rect",
+          "default": "rect",
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "X",
+          "type": "array"
+        },
+        "y": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Y",
+          "type": "array"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "RectNote",
+      "type": "object"
+    },
+    "RoleMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "sample": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample"
+        },
+        "experimentalUnit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Experimentalunit"
+        },
+        "parentSample": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parentsample"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
+        "factorB": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Factorb"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "xUnit": {
+          "default": "unspecified",
+          "title": "Xunit",
+          "type": "string"
+        },
+        "batch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch"
+        },
+        "technicalRepeat": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Technicalrepeat"
+        },
+        "pair": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "defaultUnit": {
+          "default": "unspecified",
+          "title": "Defaultunit",
+          "type": "string"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "reported": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reported"
+        },
+        "measurementType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measurementtype"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "recordLink": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recordlink"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "RoleMapping",
+      "type": "object"
+    },
+    "ScientificChartSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": 1,
+          "default": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "pointRendering": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "vector",
+            "raster"
+          ],
+          "title": "Pointrendering",
+          "type": "string"
+        },
+        "kind": {
+          "default": "grouped_strip",
+          "enum": [
+            "grouped_strip",
+            "paired",
+            "violin",
+            "bar_points",
+            "box_points",
+            "factor_strip",
+            "factor_bar",
+            "xy"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Title",
+          "type": "string"
+        },
+        "locale": {
+          "default": "en",
+          "enum": [
+            "en",
+            "zh"
+          ],
+          "title": "Locale",
+          "type": "string"
+        },
+        "jitterSeed": {
+          "default": "labviz-strip-v1",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Jitterseed",
+          "type": "string"
+        },
+        "jitterWidth": {
+          "default": 0.3,
+          "maximum": 0.45,
+          "minimum": 0,
+          "title": "Jitterwidth",
+          "type": "number"
+        },
+        "showPoints": {
+          "default": true,
+          "title": "Showpoints",
+          "type": "boolean"
+        },
+        "summary": {
+          "default": "none",
+          "enum": [
+            "none",
+            "mean",
+            "median",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95",
+            "median_iqr"
+          ],
+          "title": "Summary",
+          "type": "string"
+        },
+        "summaryUnit": {
+          "default": "experimental_unit",
+          "enum": [
+            "observation",
+            "sample",
+            "experimental_unit"
+          ],
+          "title": "Summaryunit",
+          "type": "string"
+        },
+        "pairTimes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Pairtimes",
+          "type": "array"
+        },
+        "bandwidth": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bandwidth"
+        },
+        "densityScale": {
+          "default": "equal_width",
+          "enum": [
+            "equal_width",
+            "common_density"
+          ],
+          "title": "Densityscale",
+          "type": "string"
+        },
+        "categoryStyles": {
+          "items": {
+            "$ref": "#/$defs/CategoryStyle"
+          },
+          "maxItems": 100,
+          "title": "Categorystyles",
+          "type": "array"
+        },
+        "test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "normalise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Normalisation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonlinearFitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AucSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "levelOrder": {
+          "anyOf": [
+            {
+              "const": "natural",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Levelorder"
+        }
+      },
+      "title": "ScientificChartSpec",
+      "type": "object"
+    },
+    "SecondaryYAxisSpec": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "title": "SecondaryYAxisSpec",
+      "type": "object"
+    },
+    "SeriesSpec": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "color": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "lineStyle": {
+          "default": "solid",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "dashdot"
+          ],
+          "title": "Linestyle",
+          "type": "string"
+        },
+        "panel": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Panel",
+          "type": "integer"
+        },
+        "yAxis": {
+          "default": "primary",
+          "enum": [
+            "primary",
+            "secondary"
+          ],
+          "title": "Yaxis",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "label",
+        "color"
+      ],
+      "title": "SeriesSpec",
+      "type": "object"
+    },
+    "Style": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "colorBy": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Colorby"
+        },
+        "marker": {
+          "anyOf": [
+            {
+              "enum": [
+                "o",
+                "s",
+                "^",
+                "D",
+                "v"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Marker"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size"
+        },
+        "lineStyle": {
+          "anyOf": [
+            {
+              "enum": [
+                "solid",
+                "dashed",
+                "dotted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linestyle"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 10,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "opacity": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "zIndex": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Zindex",
+          "type": "integer"
+        }
+      },
+      "title": "Style",
+      "type": "object"
+    },
+    "TableBlock": {
+      "additionalProperties": false,
+      "description": "One group of a table: its label and its columns, replicates in order.",
+      "properties": {
+        "label": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "columns"
+      ],
+      "title": "TableBlock",
+      "type": "object"
+    },
+    "TableStep": {
+      "additionalProperties": false,
+      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row.",
+      "properties": {
+        "kind": {
+          "const": "table_to_long",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tableType": {
+          "enum": [
+            "column",
+            "grouped",
+            "xy"
+          ],
+          "title": "Tabletype",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/TableBlock"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "rowField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rowfield"
+        },
+        "replicates": {
+          "default": "experimental_units",
+          "enum": [
+            "experimental_units",
+            "technical_repeats",
+            "repeated_units"
+          ],
+          "title": "Replicates",
+          "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrismOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "struckReason": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Struckreason"
+        }
+      },
+      "required": [
+        "kind",
+        "tableType",
+        "blocks"
+      ],
+      "title": "TableStep",
+      "type": "object"
+    },
+    "TemplateChart": {
+      "additionalProperties": false,
+      "description": "One chart of the figure, drawn from `sources[source]`.",
+      "properties": {
+        "source": {
+          "minimum": 0,
+          "title": "Source",
+          "type": "integer"
+        },
+        "expectedUnit": {
+          "maxLength": 255,
+          "title": "Expectedunit",
+          "type": "string"
+        },
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScientificChartSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "legacyChart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sampleField": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Samplefield"
+        },
+        "comparedGroups": {
+          "items": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "title": "Comparedgroups",
+          "type": "array"
+        },
+        "legacyColors": {
+          "items": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "maxItems": 240,
+          "title": "Legacycolors",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "expectedUnit"
+      ],
+      "title": "TemplateChart",
+      "type": "object"
+    },
+    "TemplateSource": {
+      "additionalProperties": false,
+      "description": "One table the figure was made from: its columns and how it was prepared.",
+      "properties": {
+        "columns": {
+          "items": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Columns",
+          "type": "array"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreparationPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "columns"
+      ],
+      "title": "TemplateSource",
+      "type": "object"
+    },
+    "TestSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one_sample_t",
+            "wilcoxon_one_sample",
+            "welch_t",
+            "student_t",
+            "mann_whitney",
+            "paired_t",
+            "wilcoxon_paired",
+            "one_way_anova",
+            "welch_anova",
+            "kruskal_wallis",
+            "two_way_anova",
+            "repeated_anova",
+            "mixed_model",
+            "pearson",
+            "spearman",
+            "fisher_exact",
+            "chi_square",
+            "kaplan_meier",
+            "log_rank"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "unit": {
+          "default": "experimental_unit",
+          "enum": [
+            "observation",
+            "sample",
+            "experimental_unit"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "title": "Groups",
+          "type": "array"
+        },
+        "alternative": {
+          "default": "two-sided",
+          "enum": [
+            "two-sided",
+            "less",
+            "greater"
+          ],
+          "title": "Alternative",
+          "type": "string"
+        },
+        "mu": {
+          "default": 0.0,
+          "title": "Mu",
+          "type": "number"
+        },
+        "confidence": {
+          "default": 0.95,
+          "maximum": 0.999,
+          "minimum": 0.5,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "comparisons": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tukey",
+            "dunnett",
+            "games_howell",
+            "dunn",
+            "within_group",
+            "per_time",
+            "levels_first",
+            "levels_all"
+          ],
+          "title": "Comparisons",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "adjustment": {
+          "default": "holm",
+          "enum": [
+            "holm",
+            "sidak",
+            "bonferroni",
+            "bh"
+          ],
+          "title": "Adjustment",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "TestSpec",
+      "type": "object"
+    },
+    "TextNote": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text",
+          "default": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "text": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "text"
+      ],
+      "title": "TextNote",
+      "type": "object"
+    },
+    "UncertaintySpec": {
+      "properties": {
+        "mode": {
+          "default": "none",
+          "enum": [
+            "none",
+            "standard-deviation",
+            "standard-error",
+            "confidence-interval",
+            "column"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "errorField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorfield"
+        },
+        "confidenceLevel": {
+          "default": 95,
+          "enum": [
+            90,
+            95,
+            99
+          ],
+          "title": "Confidencelevel",
+          "type": "integer"
+        }
+      },
+      "title": "UncertaintySpec",
+      "type": "object"
+    },
+    "WideStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "wide_to_long",
+          "title": "Kind",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "nameField": {
+          "title": "Namefield",
+          "type": "string"
+        },
+        "valueField": {
+          "title": "Valuefield",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "fields",
+        "nameField",
+        "valueField"
+      ],
+      "title": "WideStep",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 2,
+      "default": 2,
+      "title": "Schemaversion",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "figure": {
+      "$ref": "#/$defs/FigureSpec"
+    },
+    "charts": {
+      "items": {
+        "$ref": "#/$defs/TemplateChart"
+      },
+      "maxItems": 48,
+      "minItems": 1,
+      "title": "Charts",
+      "type": "array"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/TemplateSource"
+      },
+      "maxItems": 48,
+      "minItems": 1,
+      "title": "Sources",
+      "type": "array"
+    },
+    "fromBoard": {
+      "description": "The figure was a version 1 board and is saved as one. Absent: false.",
+      "title": "Fromboard",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "figure",
+    "charts",
+    "sources"
+  ],
+  "title": "WorkflowTemplateV2",
+  "type": "object"
+}

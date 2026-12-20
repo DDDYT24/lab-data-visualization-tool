@@ -21,7 +21,7 @@ from labviz_api.refusals import PARAMS, RefusalCode
 from labviz_api.render_contract import GEOMETRY
 from labviz_api.render_plan import CONTRACT
 from labviz_api.research_charts import MAX_GROUPS, ScientificChartSpec
-from labviz_api.research_reuse import WorkflowTemplate
+from labviz_api.workflow_template import WorkflowTemplate, WorkflowTemplateV2
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 
@@ -68,6 +68,7 @@ def build() -> dict[str, Any]:
         "capabilities-v1.json": capabilities(),
         "scientific-chart-v1.schema.json": ScientificChartSpec.model_json_schema(),
         "workflow-template-v1.schema.json": WorkflowTemplate.model_json_schema(),
+        "workflow-template-v2.schema.json": WorkflowTemplateV2.model_json_schema(),
     }
 
 

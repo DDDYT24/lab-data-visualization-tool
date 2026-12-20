@@ -164,14 +164,18 @@ function normalised(spec: Spec, byBatch: boolean, language: Language) {
 }
 
 /** One sentence for a paper's methods: the test, its units and n, and what followed it. */
-export function analysisMethodLabel(analysis: Analysis, language: Language) {
-  if (analysis.method === "ec50_per_unit_welch") {
+export function methodLabel(method: string, language: Language) {
+  if (method === "ec50_per_unit_welch") {
     return language === "zh" ? "按实验单位的 log10 EC50 进行 Welch t 检验" : "Welch t-test on per-unit log10 EC50";
   }
-  if (analysis.method === "ec50_extra_sum_of_squares") {
+  if (method === "ec50_extra_sum_of_squares") {
     return language === "zh" ? "EC50 额外平方和 F 检验" : "EC50 extra sum-of-squares F test";
   }
-  return methods[analysis.method]?.label[language] ?? analysis.method;
+  return methods[method]?.label[language] ?? method;
+}
+
+export function analysisMethodLabel(analysis: Analysis, language: Language) {
+  return methodLabel(analysis.method, language);
 }
 
 function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {

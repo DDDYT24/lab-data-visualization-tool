@@ -16,16 +16,18 @@ from .research_contract import ResearchModel
 from .research_outputs import OutputNotes, freeze_output, preview_output
 from .research_preparation import LIMITS, parse_sources
 from .research_reuse import (
-    WorkflowTemplate,
+    NewTable,
     apply_template,
     install_reuse,
     preview_template,
-    read_template,
     save_template,
     template_from_board,
+    template_text,
+    template_view,
 )
 from .research_store import ResearchStore
 from .research_tiff import tiff_resolution
+from .workflow_template import AnyTemplate, parse_template, template_file
 
 
 class TemplateRequest(ResearchModel):
@@ -50,6 +52,16 @@ class FreezeRequest(ResearchModel):
 
 class FieldMapping(ResearchModel):
     fields: dict[str, str] = Field(max_length=128)
+
+
+class TableChoice(FieldMapping):
+    """Which of the uploaded files fills one of the template's tables, and its column names."""
+
+    file: int = Field(ge=0)
+
+
+class TableChoices(ResearchModel):
+    tables: list[TableChoice]
 
 
 def register_reuse_routes(
@@ -94,11 +106,7 @@ def register_reuse_routes(
         with available().connect() as c:
             return {
                 "templates": [
-                    {
-                        "id": r["id"],
-                        "spec": json.loads(r["spec_json"]),
-                        "createdAt": r["created_at"],
-                    }
+                    template_view(r["id"], r["spec_json"], r["created_at"])
                     for r in c.execute(
                         (
                             "SELECT * FROM research_templates WHERE project_id=? ORDER BY "
@@ -120,48 +128,80 @@ def register_reuse_routes(
             )
 
     @router.post("/templates/import")
-    def import_template(project_id: str, body: WorkflowTemplate) -> dict[str, Any]:
+    def import_template(project_id: str, body: AnyTemplate) -> dict[str, Any]:
         return save_template(available(), project_id, body)
 
     @router.get("/templates/{template_id}")
     def read(project_id: str, template_id: str) -> dict[str, Any]:
-        return read_template(available(), project_id, template_id).model_dump()
+        return template_file(template_text(available(), project_id, template_id))
 
-    upload = File(...)
+    uploads = File(..., alias="file")
     mapping_form = Form("{}")
+    tables_form = Form(None)
     revision_form = Form(None, alias="expectedRevision")
 
     @router.post("/templates/{template_id}/preview")
     def preview(
         project_id: str,
         template_id: str,
-        file: UploadFile = upload,
+        files: list[UploadFile] = uploads,
         mapping: str = mapping_form,
+        tables: str | None = tables_form,
         expected_revision: str | None = revision_form,
     ) -> dict[str, Any]:
+        """Draw a template from new data.
+
+        `tables` gives each of the template's tables its file and column names. Without it, one
+        file and one `mapping` fill them all.
+        """
         with work():
+            active = available()
+            spec = parse_template(template_text(active, project_id, template_id))
             try:
-                fields = FieldMapping.model_validate({"fields": json.loads(mapping)}).fields
+                if tables is None:
+                    fields = FieldMapping.model_validate({"fields": json.loads(mapping)}).fields
+                    choices = [
+                        TableChoice(
+                            file=0, fields={k: v for k, v in fields.items() if k in table.columns}
+                        )
+                        for table in spec.sources
+                    ]
+                    unknown = set(fields) - {
+                        name for table in spec.sources for name in table.columns
+                    }
+                else:
+                    choices = TableChoices.model_validate({"tables": json.loads(tables)}).tables
+                    unknown = set()
             except (ValidationError, ValueError) as error:
                 raise PreparationError(
                     "template-mapping", "Use a JSON field-to-field mapping."
                 ) from error
-            raw = parse_sources(
-                project_id,
-                [
-                    (
-                        file.filename or "replacement.csv",
-                        file.file.read(LIMITS["singleFileBytes"] + 1),
-                    )
-                ],
-            )
-            active = available()
+            if (
+                unknown
+                or len(choices) != len(spec.sources)
+                or {choice.file for choice in choices} != set(range(len(files)))
+            ):
+                raise PreparationError(
+                    "template-mapping",
+                    "Map only listed source columns to non-empty replacement names.",
+                )
+            raws = [
+                parse_sources(
+                    project_id,
+                    [
+                        (
+                            file.filename or "replacement.csv",
+                            file.file.read(LIMITS["singleFileBytes"] + 1),
+                        )
+                    ],
+                )
+                for file in files
+            ]
             return preview_template(
                 active,
                 project_id,
-                read_template(active, project_id, template_id),
-                raw,
-                fields,
+                spec,
+                [NewTable(raws[choice.file], choice.fields) for choice in choices],
                 expected_revision,
             )
 

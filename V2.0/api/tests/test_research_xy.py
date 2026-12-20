@@ -209,9 +209,11 @@ def test_xy_template_round_trip_recomputes_overlay_on_remapped_data(tmp_path: Pa
         )
         assert template.status_code == 200, template.text
         template_id = template.json()["id"]
-        recipe = client.get(base + f"/templates/{template_id}").json()["panels"][0]
-        assert recipe["plan"]["mapping"]["x"] == "x"
-        assert recipe["chart"]["test"]["groups"] == ["A"]
+        recipe = client.get(base + f"/templates/{template_id}").json()
+        assert recipe["sources"][0]["plan"]["mapping"]["x"] == "x"
+        recipe = recipe["charts"][0]
+        assert recipe["chart"]["test"]["groups"] == []
+        assert recipe["comparedGroups"] == ["A"]
         assert {name: recipe["chart"][name] for name in ("kind", "summary", "showPoints")} == {
             "kind": "xy",
             "summary": "mean_sd",

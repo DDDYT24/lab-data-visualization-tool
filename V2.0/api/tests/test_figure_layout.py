@@ -306,24 +306,6 @@ def test_duplicating_a_project_copies_a_v2_figure_onto_the_copied_charts(saved: 
     assert png.content.startswith(b"\x89PNG")
 
 
-def test_a_v2_figure_that_v1_can_express_makes_a_template(saved: Any) -> None:
-    client, base, ids = saved
-    body = client.post(base, json=figure(ids, "AB", layout={"rows": 1, "cols": 2})).json()
-    assert body["spec"]["schemaVersion"] == 2
-    project_url = base.rsplit("/", 1)[0]
-    response = client.post(project_url + "/templates", json={"boardId": body["id"], "name": "T"})
-    assert response.status_code == 200, response.text
-
-
-def test_a_template_is_refused_for_a_v2_figure(saved: Any) -> None:
-    client, base, ids = saved
-    body = client.post(base, json=figure(ids, "ABC", layout={"rows": 1, "cols": 3})).json()
-    project_url = base.rsplit("/", 1)[0]
-    response = client.post(project_url + "/templates", json={"boardId": body["id"], "name": "T"})
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "reuse-figure-unsupported"
-
-
 @pytest.mark.parametrize(
     ("extra", "refused"),
     [
@@ -553,25 +535,6 @@ def test_the_count_line_can_be_left_out(saved: Any) -> None:
     counted, plain = ticks(figure(ids, "A")), ticks(figure(ids, "A", categoryCounts=False))
     assert all("\nobs=" in label for label in counted)
     assert plain == [label.split("\n")[0] for label in counted]
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"fontFamily": "Arial"},
-        {"categoryCounts": False},
-        {"provenanceOnFigure": True},
-        {"fitTable": "below"},
-    ],
-)
-def test_a_template_is_refused_for_what_v1_cannot_draw(saved: Any, extra: dict[str, Any]) -> None:
-    client, base, ids = saved
-    body = client.post(base, json=figure(ids, "AB", layout={"cols": 2}, **extra)).json()
-    project_url = base.rsplit("/", 1)[0]
-    response = client.post(project_url + "/templates", json={"boardId": body["id"], "name": "T"})
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "reuse-figure-unsupported"
-    assert "font choice" in response.json()["message"]
 
 
 def drawn_layout(
