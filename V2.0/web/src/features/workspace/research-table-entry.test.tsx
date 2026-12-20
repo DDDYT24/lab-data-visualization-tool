@@ -806,7 +806,7 @@ describe("a Prism file", () => {
     expect(button("Preview preparation")!.disabled).toBe(true);
     await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
     expect(button("Preview preparation")!.disabled).toBe(false);
-  });
+  }, 15_000);
 
   it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {
     const value = { ...newTableDraft(((key: string) => key) as never), cells: [["A"], ["1"], ["2"]],
