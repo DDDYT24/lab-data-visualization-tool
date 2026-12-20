@@ -33,6 +33,10 @@ from .research_contract import ResearchModel
 PartKey = tuple[str, str | None, int | None]
 #: A moved value is rounded, but never by more than this on the page.
 ROUNDING_INCHES = 0.05 / 25.4
+#: An edge is dragged no closer to its neighbour than this share of the average size. A figure may
+#: go lower, which leaves room for margins that change with a column's width; on a journal column
+#: the layout of a panel narrower than this jumps, and no size puts its edge in between.
+REACHED_RATIO = 0.4
 
 
 class FigureMove(ResearchModel):
@@ -195,9 +199,10 @@ def movable_edge(kind: str, index: int, ratios: list[float], at: float, unit: fl
 
     `unit` is the size, as a fraction of the figure, of a ratio of one.
     """
-    total, smallest = sum(ratios), SMALLEST_RATIO * sum(ratios) / len(ratios)
-    before = min(0.0, (smallest - ratios[index]) * unit)
-    after = max(0.0, (ratios[index + 1] - smallest) * unit)
+    total = sum(ratios)
+    smallest, reached = (share * total / len(ratios) for share in (SMALLEST_RATIO, REACHED_RATIO))
+    before = min(0.0, (reached - ratios[index]) * unit)
+    after = max(0.0, (ratios[index + 1] - reached) * unit)
     vertical = kind == "rowEdge"
 
     def change(figure: FigureSpec, dx: float, dy: float) -> tuple[FigureSpec, dict[str, Any]]:
@@ -256,6 +261,7 @@ def movable_parts(
     figure: Any,
     grid: Any,
     axes: list[Any],
+    legends: list[Any],
     spec: FigureSpec,
     plans: list[dict[str, Any] | None],
     automatic: list[dict[int, float]],
@@ -267,11 +273,13 @@ def movable_parts(
     width, height = figure.get_size_inches()
     pixels = figure.bbox.width, figure.bbox.height
     parts: dict[PartKey, Movable] = {}
-    for i, (ax, panel, plan) in enumerate(zip(axes, spec.panels, plans, strict=True)):
+    for i, (ax, legend, panel, plan) in enumerate(
+        zip(axes, legends, spec.panels, plans, strict=True)
+    ):
         box = ax.get_position()
         left, below, right, above = (float(edge) for edge in box.extents)
         frame = left, 1 - above, right - left, above - below
-        if (legend := ax.get_legend()) is not None:
+        if legend is not None:
             drawn = legend.get_window_extent(renderer)
             placed = (
                 float(drawn.x0 / pixels[0]),

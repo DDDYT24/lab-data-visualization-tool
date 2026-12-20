@@ -27,30 +27,38 @@ type Held = { part: FigurePart; by: Distance; state: "held" | "dropped" | "back"
 
 /**
  * The draft as it will be saved. Its parts are buttons that open the field which sets them, and
- * those with a `reach` can be dragged or moved by arrow keys. `onMove` ends with the new image,
- * or without one when the part stays where it was; it is absent while the image is not the draft.
+ * those with a `reach` can be dragged or moved by arrow keys. `onMove` ends once the new image is
+ * shown, or with false when the part stays where it was; it is absent while the image is not the
+ * draft.
  */
 export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove, onRetry, onUndo }: {
   drawn: DrawnFigure | null; drawing: boolean; error: unknown;
-  selected: FigurePart | null; onSelect: (part: FigurePart) => void; onMove?: (part: FigurePart, by: Distance) => Promise<void>;
+  selected: FigurePart | null; onSelect: (part: FigurePart) => void; onMove?: (part: FigurePart, by: Distance) => Promise<boolean>;
   onRetry: () => void; onUndo?: () => void;
 }) {
   const t = useTranslations("figureCanvas");
   const refusalText = useRefusalText();
   const hint = useId();
   const figure = useRef<HTMLDivElement>(null);
-  const press = useRef<{ part: FigurePart; x: number; y: number } | null>(null);
+  const press = useRef<{ part: FigurePart; pointer: number; x: number; y: number } | null>(null);
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dragged = useRef(false);
   const [held, setHeld] = useState<Held | null>(null);
+  // Several events may come before the next render, and the timer comes long after its own.
+  const now = useRef({ held, onMove });
+  useEffect(() => { now.current.onMove = onMove; });
+  const hold = (next: Held | null) => { now.current.held = next; setHeld(next); };
   const [moveError, setMoveError] = useState<unknown>(null);
   // The service refuses a draft it cannot draw; anything else may work the next time.
   const refused = error instanceof LabVizApiError && error.status === 422;
-  // A part that lies on a larger one takes the pointer.
+  // A part that lies on a larger one takes the pointer. An edge lies on the panels and under the
+  // titles and axes in the same gap, which are hard to point at anywhere else.
   const parts = useMemo(() => {
+    const layer = (part: FigurePart) => part.kind === "panel" ? 0 : isEdge(part) ? 1 : 2;
     const area = (part: FigurePart) => part.box[2] * part.box[3];
+    const below = (other: FigurePart, part: FigurePart) => layer(other) < layer(part) || (layer(other) === layer(part) && area(other) > area(part));
     const elements = drawn?.elements ?? [];
-    return elements.map((part) => ({ part, level: elements.filter((other) => area(other) > area(part)).length + 1 }));
+    return elements.map((part) => ({ part, level: elements.filter((other) => below(other, part)).length + 1 }));
   }, [drawn]);
   const busy = held?.state === "dropped";
   const movable = (part: FigurePart) => !!onMove && !busy && part.reach !== null;
@@ -62,38 +70,58 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
     const [left, right, top, bottom] = part.reach!;
     return [within(from[0] + x / width, left, right), within(from[1] + y / height, top, bottom)];
   }
-  function release() { press.current = null; clearTimeout(rest.current); }
-  function cancel(part: FigurePart) { release(); setHeld({ part, by: [0, 0], state: "back" }); }
-  async function drop(part: FigurePart, by: Distance) {
-    release();
-    if (!onMove || (!by[0] && !by[1])) { setHeld(null); return; }
-    setHeld({ part, by, state: "dropped" });
+  function cancel() {
+    press.current = null; clearTimeout(rest.current);
+    const own = now.current.held;
+    if (own?.state === "held") hold({ part: own.part, by: [0, 0], state: "back" });
+  }
+  async function drop() {
+    press.current = null; clearTimeout(rest.current);
+    const { held: own, onMove: move } = now.current;
+    if (own?.state !== "held") return;
+    const { part, by } = own;
+    if (!by[0] && !by[1]) { hold(null); return; }
+    // The figure was changed since: it is being drawn again.
+    if (!move) { cancel(); return; }
+    hold({ part, by, state: "dropped" });
     setMoveError(null);
-    try { await onMove(part, by); setHeld(null); }
-    catch (cause) { setMoveError(cause); setHeld({ part, by: [0, 0], state: "back" }); }
+    const back: Held = { part, by: [0, 0], state: "back" };
+    try { hold(await move(part, by) ? null : back); }
+    catch (cause) { setMoveError(cause); hold(back); }
   }
 
-  function pointerMove(event: PointerEvent<HTMLElement>) {
+  function pointerDown(event: PointerEvent<HTMLElement>, part: FigurePart) {
+    if (press.current) return;
+    dragged.current = false;
+    // What the arrow keys moved is dropped first.
+    if (now.current.held?.state === "held") { void drop(); return; }
+    if (event.button !== 0 || !movable(part)) return;
+    press.current = { part, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+    // From the start, so that the release is seen wherever it happens.
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function pointerMove(event: PointerEvent) {
     const from = press.current;
-    if (!from || busy) return;
+    if (from?.pointer !== event.pointerId) return;
     const x = event.clientX - from.x, y = event.clientY - from.y;
-    if (!dragged.current && Math.hypot(x, y) < DRAG_START) return;
-    if (!dragged.current) { dragged.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); }
-    setHeld({ part: from.part, by: offset(from.part, x, y), state: "held" });
+    if (!dragged.current && Math.max(Math.abs(x), Math.abs(y)) < DRAG_START) return;
+    dragged.current = true;
+    hold({ part: from.part, by: offset(from.part, x, y), state: "held" });
   }
   function keyDown(event: KeyboardEvent, part: FigurePart) {
-    const own = held?.state === "held" && samePart(held.part, part) ? held : null;
-    if (event.key === "Escape" && own) { event.preventDefault(); event.stopPropagation(); cancel(part); return; }
+    const current = now.current.held;
+    const own = current?.state === "held" && samePart(current.part, part) ? current : null;
+    const undoes = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z";
+    if (own && (event.key === "Escape" || undoes)) { event.preventDefault(); event.stopPropagation(); cancel(); return; }
     const direction = ARROWS[event.key];
     if (!direction || !part.reach || event.altKey || event.ctrlKey || event.metaKey) return;
     // Also while the part waits for its image: the page must not scroll away under the keys.
     event.preventDefault();
     if (!movable(part) || press.current) return;
     const pixels = event.shiftKey ? LONG_NUDGE : NUDGE;
-    const by = offset(part, direction[0] * pixels, direction[1] * pixels, own?.by);
-    setHeld({ part, by, state: "held" });
+    hold({ part, by: offset(part, direction[0] * pixels, direction[1] * pixels, own?.by), state: "held" });
     clearTimeout(rest.current);
-    rest.current = setTimeout(() => void drop(part, by), NUDGE_REST);
+    rest.current = setTimeout(() => void drop(), NUDGE_REST);
   }
 
   const at = ({ box: [left, top, width, height] }: FigurePart, by: Distance = [0, 0]): CSSProperties => ({
@@ -131,18 +159,20 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
           return <ButtonBase key={keyOf(part)} disableRipple {...(!edge && { "aria-pressed": samePart(selected, part) })}
             aria-label={t(part.kind, { panel: part.panel ?? "", number: (part.index ?? 0) + 1, next: (part.index ?? 0) + 2 })}
             aria-describedby={part.reach ? hint : undefined} style={at(part, own?.by)}
-            onPointerDown={(event) => {
-              dragged.current = false;
-              if (event.button === 0 && movable(part)) { release(); press.current = { part, x: event.clientX, y: event.clientY }; }
-            }}
+            onPointerDown={(event) => pointerDown(event, part)}
             onPointerMove={pointerMove}
-            onPointerUp={() => { if (press.current && dragged.current && own) void drop(part, own.by); else press.current = null; }}
-            onPointerCancel={() => { if (press.current) cancel(part); }}
+            onPointerUp={(event) => {
+              if (press.current?.pointer !== event.pointerId) return;
+              pointerMove(event);
+              void drop();
+            }}
+            // Taken away, as by a scroll; after a release there is nothing left to cancel.
+            onLostPointerCapture={(event) => { if (press.current?.pointer === event.pointerId) cancel(); }}
             onKeyDown={(event) => keyDown(event, part)}
-            onBlur={() => { if (own?.state === "held" && !press.current) void drop(part, own.by); }}
+            onBlur={() => { if (!press.current) void drop(); }}
             // The click that ends a drag selects nothing.
             onClick={() => { if (!dragged.current && !edge) onSelect(part); dragged.current = false; }}
-            sx={{ position: "absolute", transform: "translate(-50%, -50%)", minWidth: MIN_TARGET, minHeight: MIN_TARGET, borderRadius: 0.5, zIndex: own ? 99 : level,
+            sx={{ position: "absolute", transform: "translate(-50%, -50%)", minWidth: MIN_TARGET, minHeight: MIN_TARGET, borderRadius: 0.5, zIndex: own && own.state !== "back" ? 99 : level,
               outline: "2px solid transparent", outlineOffset: -1,
               transition: `outline-color 120ms, background-color 120ms${own?.state === "back" ? ", left 160ms ease-out, top 160ms ease-out" : ""}`,
               ...(part.reach && { touchAction: sideways && upright ? "none" : sideways ? "pan-y" : "pan-x" }),

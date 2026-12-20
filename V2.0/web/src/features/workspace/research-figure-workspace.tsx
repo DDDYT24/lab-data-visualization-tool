@@ -15,7 +15,7 @@ import { ResearchFigureInspector } from "./research-figure-inspector";
 import { LegendField, ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 import { ResearchLabelField } from "./research-chart-test";
 import {
-  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, storedDraft, withChart, withCount, withMove,
+  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, samePlace, storedDraft, withChart, withCount, withMove,
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
 import { layerKinds, layers } from "@/domain/capabilities";
@@ -97,8 +97,16 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     ? canvas.sizePreset === "custom"
     : !Number.isFinite(value) || value <= 0 || value > 2000;
   const invalidCanvas = editableCanvas && [canvas.width, canvas.height].some(invalidDimension);
+  /** The drop whose image is on its way, and the draft it leads to. */
+  const moving = useRef<{ stop: AbortController; done: Promise<FigureDraft | null> } | null>(null);
+  const stopMoving = () => {
+    const was = moving.current;
+    moving.current = null;
+    was?.stop.abort();
+    return was !== null;
+  };
   const edits = useEditHistory({
-    value: { draft, saved }, active: active && !loading && !busy,
+    value: { draft, saved }, active: active && !loading && !busy, interrupt: stopMoving,
     // Opening a layout also changes which one is the saved one, and only then does a step hold it.
     diff(from: FigureState, to): FigureStep | null {
       const opened = from.saved?.id !== to.saved?.id;
@@ -199,7 +207,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     if (figureFilesReady(board)) setReadyPreview(board);
     const opened = draftFromSpec(board.spec);
     if (label?.key === "openLayout") canvasRender.clear();
-    if (label) edits.record({ draft: opened, saved: board }, label);
+    if (label) { stopMoving(); edits.record({ draft: opened, saved: board }, label); }
     setSaved(board); setDraft(opened);
     setDirty(false); setError(null);
   }
@@ -242,15 +250,24 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   }
   const latest = useRef({ draft, update });
   useEffect(() => { latest.current = { draft, update }; });
-  /** A dropped part: the service finds the value that puts it there, and answers with the image. */
-  async function movePart(part: FigurePart, by: Distance) {
+  /**
+   * A dropped part: the service finds the value that puts it there, and answers with the image.
+   * False when the drop was taken back, or its part was edited meanwhile.
+   */
+  function movePart(part: FigurePart, by: Distance): Promise<boolean> {
     setCanvasOpen(true);
-    const moved = await canvasRender.move(draftSpec!, part, by);
-    // Something else was edited meanwhile, and the drop was taken from an older image.
-    if (!moved || latest.current.draft !== draft) return;
-    const next = withMove(draft, part, moved.change);
-    canvasRender.show(JSON.stringify(specFromDraft(next)), moved);
-    latest.current.update(next);
+    const stop = new AbortController();
+    const done = canvasRender.move(draftSpec!, part, by, stop.signal).then((moved) => {
+      if (moving.current?.stop === stop) moving.current = null;
+      const now = latest.current;
+      if (!moved || !samePlace(draft, now.draft, part)) return null;
+      const next = withMove(now.draft, part, moved.change);
+      if (now.draft === draft) canvasRender.show(JSON.stringify(specFromDraft(next)), moved);
+      now.update(next);
+      return next;
+    }, (error: unknown) => { if (moving.current?.stop === stop) moving.current = null; throw error; });
+    moving.current = { stop, done };
+    return done.then((next) => next !== null);
   }
   const hasLegend = (index: number) => !!panels[index]?.legendAt
     || !!canvasRender.drawn?.elements.some((part) => part.kind === "legend" && part.panel === PANEL_LABELS[index]);
@@ -434,7 +451,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
       </Stack>
       {showCanvas ? <FigureCanvas drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
-        onMove={draftSpec !== null && !canvasRender.drawing && canvasRender.error === null ? movePart : undefined}
+        onMove={draftSpec !== null && !blocked && !canvasRender.drawing && canvasRender.error === null ? movePart : undefined}
         onRetry={canvasRender.retry} onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
         : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
           onClick={() => setCanvasOpen(true)}>{canvasText("edit")}</Button>}
@@ -592,7 +609,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
       <Button variant="contained" disabled={blocked || !complete || invalidCanvas || problems.length > 0 || (!dirty && !!saved && (saved.composed || ["queued", "running", "failed"].includes(saved.artifactState ?? "")))}
         onClick={() => void run(async () => {
-          const board = await researchFigureApi.save(projectId, specFromDraft(draft));
+          // A part dropped just now belongs to what is saved; a drop that fails says so on the figure.
+          const dropped = await moving.current?.done.catch(() => null);
+          const board = await researchFigureApi.save(projectId, specFromDraft(dropped ?? draft));
           accept(board);
           setHistory((previous) => ({ boards: [board, ...previous.boards] }));
           onSaved?.();

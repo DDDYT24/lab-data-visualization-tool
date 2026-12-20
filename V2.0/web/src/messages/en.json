@@ -931,7 +931,7 @@
     "research-local-only": "Research preparation is available in the local profile only.",
     "reserved-value-field": "A generated source label is not a measurement.",
     "reshape-collision": "The new field names must differ from each other and from existing or reserved names.",
-    "reuse-figure-unsupported": "Use the default one-, two- or four-panel grid with one chart per panel. Restore the default axis settings, font choice, count line and fit table. Remove the provenance footer and other annotations. Templates support result-bound brackets.",
+    "reuse-figure-unsupported": "Use the default one-, two- or four-panel grid with one chart per panel. Restore the default axis settings, font choice, count line and fit table. Make the panels equal in size and set legend positions and bracket heights to automatic. Remove the provenance footer and other annotations. Templates support result-bound brackets.",
     "prism-empty": "The table holds no values.",
     "prism-format": "LabViz reads .pzfx files. In Prism, save a copy as .pzfx and choose that file.",
     "prism-no-tables": "The file holds no data tables.",

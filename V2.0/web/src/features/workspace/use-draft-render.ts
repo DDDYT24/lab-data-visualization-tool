@@ -15,12 +15,14 @@ export function useDraftRender(projectId: string, spec: string | null) {
   const [session] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
   const [image, setImage] = useState<{ spec: string; drawn: DrawnFigure } | null>(null);
+  const [moving, setMoving] = useState(false);
   const [failure, setFailure] = useState<{ spec: string; error: unknown } | null>(null);
   // The image may already show this draft, as after saving it or taking back one that failed.
   const shown = image?.spec === spec;
   const failed = !shown && failure?.spec === spec;
   useEffect(() => {
-    if (spec === null || shown || failed) return;
+    // A newer request would end the move, so what was typed meanwhile is drawn after it.
+    if (spec === null || shown || failed || moving) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       researchFigureApi.draft(projectId, session, ++sequence.current, spec, controller.signal).then((result) => {
@@ -29,11 +31,17 @@ export function useDraftRender(projectId: string, spec: string | null) {
       }, (error: unknown) => { if (!controller.signal.aborted) setFailure({ spec, error }); });
     }, REST);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [projectId, session, spec, shown, failed]);
-  /** Draws `from` (the draft shown) with a part moved; null once a newer draft was asked for. */
-  const move = useCallback(async (from: string, part: FigurePart, by: Distance) => {
-    const result = await researchFigureApi.move(projectId, session, ++sequence.current, from, part, by);
-    return result.superseded ? null : result;
+  }, [projectId, session, spec, shown, failed, moving]);
+  /** Draws `from` (the draft shown) with a part moved; null when it was stopped. One at a time. */
+  const move = useCallback(async (from: string, part: FigurePart, by: Distance, stop: AbortSignal) => {
+    setMoving(true);
+    try {
+      const result = await researchFigureApi.move(projectId, session, ++sequence.current, from, part, by, stop);
+      return result.superseded || stop.aborted ? null : result;
+    } catch (error) {
+      if (stop.aborted) return null;
+      throw error;
+    } finally { setMoving(false); }
   }, [projectId, session]);
   /** Shows the image a move answered with, as that of the draft it led to. */
   const show = useCallback((next: string, drawn: DrawnFigure) => { setImage({ spec: next, drawn }); setFailure(null); }, []);

@@ -225,13 +225,14 @@ def test_a_dropped_panel_edge_is_drawn_there(
     view.draw(spec)
     size = figure_inches(spec)
     before = frames(monkeypatch, view, spec)
+    assert set(before) == {"png", "svg", "pdf", "tiff"}
     for part, step, (panel, side), other in (
         (("columnEdge", None, 0), (by, 0.0), (0, 2), (1, 0)),
         (("rowEdge", None, 0), (0.0, by), (0, 3), (2, 1)),
     ):
         moved = apply(spec, part, view.move(spec, part, step)["change"])
         after = frames(monkeypatch, view, moved)
-        assert set(after) >= {"png", "svg", "pdf"} and set(after) == set(before)
+        assert set(after) == set(before)
         wanted = (step[0] or step[1]) * size[side % 2] * 25.4
         for kind, boxes in after.items():
             for at, edge in ((panel, side), other):
@@ -239,6 +240,37 @@ def test_a_dropped_panel_edge_is_drawn_there(
                 assert went == pytest.approx(wanted, abs=LIMIT_MM), (kind, part, at)
     # The figure as it stands says where its parts are, so the next drop starts from there.
     assert view.parts()
+
+
+@pytest.mark.parametrize(
+    ("preset", "rows", "fit_table"),
+    [("journal_89", 1, "panel"), ("journal_183", 2, "none"), ("journal_183", 2, "below")],
+)
+def test_an_edge_is_drawn_where_it_stops(preset: str, rows: int, fit_table: str) -> None:
+    """The margins follow the width of a column, so a small one is the hardest to place."""
+    view = editor()
+    spec = FigureSpec.model_validate(
+        figure(
+            ["compared", "factors"] * rows,
+            "ABCD"[: 2 * rows],
+            layout={"rows": rows, "cols": 2},
+            canvas={"sizePreset": preset, "dpi": 150},
+            fitTable=fit_table,
+        )
+    )
+    size = figure_inches(spec)
+    for kind, axis in (("columnEdge", 0), ("rowEdge", 1))[:rows]:
+        part = (kind, None, 0)
+        view.draw(spec)
+        first = view.parts()[part]
+        for far in (1.0, -1.0):
+            step = clamped(first, [far, far])
+            assert abs(step[axis]) > 0.1
+            view.draw(spec)
+            view.move(spec, part, step)
+            went = view.parts()[part].at[axis] - first.at[axis]
+            off = abs(went - step[axis]) * size[axis] * 25.4
+            assert off <= LIMIT_MM, (part, far, off)
 
 
 def test_what_is_dropped_is_drawn_once_unless_the_layout_changes(
@@ -282,7 +314,7 @@ def test_parts_stop_at_the_edge_of_where_they_can_be_drawn() -> None:
     note = view.parts()["note", "A", 0]
     assert note.reach[3] == pytest.approx(0, abs=1e-3)
     ratios = view.move(spec, ("columnEdge", None, 0), (1.0, 0.0))["change"]["columnRatios"]
-    assert ratios == [1.8, 0.2]
+    assert ratios[1] == pytest.approx(0.4, abs=0.05)
 
 
 def test_a_moved_bracket_leaves_the_others_where_they_are() -> None:
@@ -308,14 +340,37 @@ def test_a_moved_legend_takes_no_room_and_lies_over_the_next_panel() -> None:
     boxes = {(e["kind"], e["panel"]): e["box"] for e in view.draw(spec)["elements"]}
     left, top, width, height = boxes["legend", "B"]
     assert top > boxes["panel", "B"][1] + boxes["panel", "B"][3]
-    hidden = spec.model_copy(deep=True)
-    hidden.panels[1].legend_at = [-20.0, 0.5]
-    with_it, without = (
-        marks("png", view.files(each)["png"], figure_inches(spec)) for each in (spec, hidden)
-    )
-    rows = slice(int(top * len(with_it)), int((top + height) * len(with_it)))
-    columns = slice(int(left * with_it.shape[1]), int((left + width) * with_it.shape[1]))
-    assert (with_it[rows, columns] != without[rows, columns]).any()
+
+    def drawn_there(figure: FigureSpec) -> Any:
+        image = marks("png", view.files(figure)["png"], figure_inches(figure))
+        rows = slice(int(top * len(image)) + 2, int((top + height) * len(image)) - 2)
+        columns = slice(int(left * image.shape[1]) + 2, int((left + width) * image.shape[1]) - 2)
+        return image[rows, columns]
+
+    elsewhere = spec.model_copy(deep=True)
+    elsewhere.panels[1].legend_at = [0.02, 0.98]
+    assert (drawn_there(spec) != drawn_there(elsewhere)).any()
+    # Also when the panel below it has a legend put by hand, whose own panel is drawn later.
+    both = spec.model_copy(deep=True)
+    both.panels[2].legend_at = [0.02, 0.98]
+    assert (drawn_there(both) == drawn_there(spec)).mean() > 0.99
+
+
+def test_a_moved_legend_stays_on_the_page() -> None:
+    """Its place is one on its panel, which another arrangement may put at the other side."""
+    view = editor()
+    spec = drawn_figure("journal")
+    for at in ([40.0, 0.5], [-40.0, 30.0]):
+        spec.panels[1].legend_at = at
+        boxes = {(e["kind"], e["panel"]): e["box"] for e in view.draw(spec)["elements"]}
+        left, top, width, height = boxes["legend", "B"]
+        assert width > 0.05 and height > 0.02
+        assert min(left, top, 1 - left - width, 1 - top - height) > -0.002
+        # One drag takes it from there.
+        step = clamped(view.parts()["legend", "B", None], [0.3 if at[0] < 0 else -0.3, 0.2])
+        view.move(spec, ("legend", "B", None), step)
+        went = view.parts()["legend", "B", None].at[0] - left
+        assert went == pytest.approx(step[0], abs=0.003)
 
 
 def test_a_part_that_is_gone_is_refused() -> None:
@@ -354,7 +409,7 @@ def test_a_move_over_the_api_answers_with_the_image_and_stores_nothing(opened: A
     body["panels"][1]["annotations"] = NOTES
     drawn = draw(body).json()
     reach = {(e["kind"], e["panel"], e["index"]): e["reach"] for e in drawn["elements"]}
-    assert reach["title" if ("title", None, None) in reach else "panel", "A", None] is None
+    assert reach["panel", "A", None] is None
     assert reach["note", "B", 1][:2] == [0, 0] and reach["columnEdge", None, 0][2:] == [0, 0]
     boards = client.get(base + "/figure-boards").json()
     move = {"figure": body, "kind": "note", "panel": "B", "index": 0, "by": [0, 0.05]}

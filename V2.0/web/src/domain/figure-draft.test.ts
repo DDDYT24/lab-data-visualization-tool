@@ -231,6 +231,9 @@ describe("figure draft", () => {
     expect(withChart(two, "new", () => false)).toMatchObject({ chartId: "new", layers: [] });
     expect(withChart(two, "a", () => true)).toMatchObject({ chartId: "a", layers: [] });
     expect(withChart(two, "", () => true)).toMatchObject({ chartId: "", layers: [] });
+    const placed = { ...two, legendAt: [0.5, 0.5] as [number, number] };
+    expect(withChart(placed, two.chartId, () => true).legendAt).toEqual([0.5, 0.5]);
+    expect(withChart(placed, "new", () => true)).not.toHaveProperty("legendAt");
   });
 
   it("gives panels stored before layers existed no layers", () => {

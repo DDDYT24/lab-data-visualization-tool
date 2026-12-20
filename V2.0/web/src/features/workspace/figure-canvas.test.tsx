@@ -165,11 +165,11 @@ it.each([
 const canvasButton = (name: string) => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="figure-canvas"] button')).find((item) => item.getAttribute("aria-label") === name)!;
 /** Where the middle of a part is, in percent of the figure. */
 const place = (target: HTMLElement) => [target.style.left, target.style.top].map((side) => Number(parseFloat(side).toFixed(3)));
-const pointer = (target: HTMLElement, type: string, x: number, y: number) => act(async () => {
-  target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }), { pointerId: 1 }));
+const pointer = (target: HTMLElement, type: string, x: number, y: number, pointerId = 1) => act(async () => {
+  target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }), { pointerId }));
 });
-const key = (target: HTMLElement, name: string, shiftKey = false) => act(async () => {
-  target.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
+const key = (target: HTMLElement, name: string, held: KeyboardEventInit = {}) => act(async () => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key: name, ...held, bubbles: true, cancelable: true }));
 });
 const reach: FigurePart["reach"] = [-0.1, 0.4, -0.1, 0.5];
 const movableParts = [part("legend", "A", null, reach), part("note", "A", 0, reach), part("title", null), part("columnEdge", null, 0, [-0.2, 0.2, 0, 0])];
@@ -227,7 +227,7 @@ it("moves a part by the arrow keys as one drop, and gives it back on Escape", as
   const note = canvasButton("Annotation 1 of panel A");
   await act(async () => note.focus());
   for (let i = 0; i < 3; i++) await key(note, "ArrowRight");
-  await key(note, "ArrowDown", true);
+  await key(note, "ArrowDown", { shiftKey: true });
   expect(moves).toHaveLength(0);
   await act(async () => { await new Promise((done) => setTimeout(done, 480)); });
   expect(moves).toHaveLength(1);
@@ -251,13 +251,87 @@ it("leaves the figure as it was when a drop is refused, overtaken or goes nowher
   await drag(50);
   await act(async () => moves[1]!.done({ sequence: 3, superseded: true }));
   expect([image(), place(edge)[0]]).toEqual(["AAAA", 35]);
-  // Typed while the drop was on its way: the answer belongs to an older draft.
+  // Its panel was edited while the drop was on its way.
   await drag(50);
-  await entitle("New");
+  await act(async () => button("Clear panel A")!.click());
   await act(async () => moves[2]!.done(answer("CCCC", { columnRatios: [1.1, 0.9] })));
-  expect(image()).toBe("AAAA");
-  expect(button("Undo: title")).toBeDefined();
+  expect(button("Undo: panel sizes")).toBeDefined();
   expect(container.querySelector('[data-testid="figure-canvas"] [role="alert"]')).toBeNull();
+});
+
+const dragLegend = async () => {
+  const legend = canvasButton("Legend of panel A");
+  await pointer(legend, "pointerdown", 100, 100); await pointer(legend, "pointermove", 200, 150); await pointer(legend, "pointerup", 200, 150);
+  return legend;
+};
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 480)); });
+
+it("keeps a drop whose image comes after something else was typed, or after Save was pressed", async () => {
+  const save = vi.spyOn(researchFigureApi, "save").mockResolvedValue(board as never);
+  await editing();
+  await dragLegend();
+  await entitle("New");
+  await rest();
+  // Asking for the new draft now would end the move on the server.
+  expect(pending).toHaveLength(1);
+  await act(async () => button("Save new layout revision")!.click());
+  expect(save).not.toHaveBeenCalled();
+  await act(async () => moves[0]!.done(answer("BBBB", { legendAt: [0.25, 0.75] })));
+  expect(save).toHaveBeenCalledOnce();
+  const saved = save.mock.calls[0]![1] as FigureSpec;
+  expect([saved.title, saved.panels[0]!.legendAt]).toEqual(["New", [0.25, 0.75]]);
+});
+
+it("takes back a drop that is still on its way, and draws nothing for it", async () => {
+  await editing();
+  await entitle("New"); await rest();
+  await act(async () => pending[1]!.done({ ...drawn("BBBB"), elements: movableParts }));
+  const legend = await dragLegend();
+  await key(legend, "z", { ctrlKey: true });
+  await act(async () => moves[0]!.done(answer("CCCC", { legendAt: [0.25, 0.75] })));
+  await rest();
+  expect([image(), place(legend)[0], pending.length]).toEqual(["BBBB", 35, 2]);
+  expect(button("Undo: title")).toBeDefined();
+  // The next one is kept, and undone and redone by the keyboard.
+  await dragLegend();
+  await act(async () => moves[1]!.done(answer("DDDD", { legendAt: [0.25, 0.75] })));
+  expect(button("Undo: legend of panel A")).toBeDefined();
+  await key(legend, "z", { ctrlKey: true });
+  expect(button("Redo: legend of panel A")).toBeDefined();
+  await key(legend, "y", { ctrlKey: true });
+  expect(button("Undo: legend of panel A")).toBeDefined();
+});
+
+it("drops what the arrow keys moved before anything else is pressed, and undo before that leaves it", async () => {
+  await editing();
+  const note = canvasButton("Annotation 1 of panel A"), legend = canvasButton("Legend of panel A");
+  await act(async () => note.focus());
+  await key(note, "ArrowRight");
+  await key(note, "z", { ctrlKey: true });
+  await settle();
+  expect([moves.length, place(note)[0]]).toEqual([0, 35]);
+  await key(note, "ArrowRight");
+  await pointer(legend, "pointerdown", 0, 0);
+  expect(moves.map((move) => move.part.kind)).toEqual(["note"]);
+  await act(async () => note.blur());
+  await settle();
+  expect(moves).toHaveLength(1);
+});
+
+it("follows the finger that took the part, until it is lifted or taken away", async () => {
+  await editing();
+  const legend = canvasButton("Legend of panel A");
+  await pointer(legend, "pointerdown", 100, 100);
+  await pointer(legend, "pointermove", 400, 100, 2);
+  expect(place(legend)[0]).toBe(35);
+  await pointer(legend, "pointermove", 200, 100);
+  await pointer(legend, "pointerup", 400, 100, 2);
+  expect([moves.length, place(legend)[0]]).toEqual([0, 45]);
+  await pointer(legend, "lostpointercapture", 200, 100);
+  expect([moves.length, place(legend)[0]]).toEqual([0, 35]);
+  // Nothing is held any more.
+  await pointer(legend, "pointermove", 300, 100);
+  expect(place(legend)[0]).toBe(35);
 });
 
 it("reads what the service answers, and nothing else", () => {

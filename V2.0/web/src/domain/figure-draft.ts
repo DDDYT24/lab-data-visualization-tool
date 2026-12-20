@@ -176,6 +176,8 @@ export function removeLayer(panel: PanelDraft, chartId: string): PanelDraft {
 export function withChart(panel: PanelDraft, chartId: string, keeps: (layer: string) => boolean): PanelDraft {
   const notes = panel.notes.map((note) => note.kind === "bound_bracket" && note.chartId === panel.chartId
     ? { ...note, chartId } : note);
+  // Where the legend of one chart was put says nothing about another's.
+  if (chartId !== panel.chartId) { panel = { ...panel }; delete panel.legendAt; }
   if (!chartId) return { ...panel, chartId, notes, layers: [] };
   const layers = panelLayers(panel).flatMap((id) => (id === panel.chartId ? [chartId] : id !== chartId && keeps(id) ? [id] : []));
   return stacked({ ...panel, chartId, notes }, layers);
@@ -210,6 +212,13 @@ export function withMove(draft: FigureDraft, part: FigurePart, change: FigureCha
   const at = PANEL_LABELS.indexOf(part.panel!);
   return { ...draft, panels: draft.panels.map((panel, index) => index !== at ? panel : "legendAt" in change ? { ...panel, legendAt: change.legendAt }
     : { ...panel, notes: panel.notes.map((note, place) => place === part.index ? change.annotation as FigureAnnotation : note) }) };
+}
+
+/** Whether what a part is drawn by is as it was, though the draft may have changed elsewhere. */
+export function samePlace(before: FigureDraft, after: FigureDraft, part: FigurePart) {
+  if (!sameValue(before.layout, after.layout) || before.panels.length !== after.panels.length) return false;
+  const at = part.panel === null ? -1 : PANEL_LABELS.indexOf(part.panel);
+  return at < 0 || sameValue({ ...before.panels[at], title: "" }, { ...after.panels[at], title: "" });
 }
 
 /** Copies a panel into the first empty slot, growing the figure when every used slot is full. */

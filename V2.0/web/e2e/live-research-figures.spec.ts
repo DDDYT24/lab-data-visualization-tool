@@ -628,6 +628,29 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await expect(image).not.toHaveAttribute("src", src!, { timeout: 60_000 });
     await settled();
     await expect(legend).toBeFocused();
+    // Undone and redone by the keyboard.
+    const raised = (await middle(legend))[1];
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => (await middle(legend))[1] - raised, { timeout: 60_000 }).toBeGreaterThan(5);
+    await page.keyboard.press("Control+y");
+    await expect.poll(async () => Math.abs((await middle(legend))[1] - raised), { timeout: 60_000 }).toBeLessThan(1);
+    await settled();
+
+    // Saved before its image has come: the drop is part of what is saved.
+    await note.scrollIntoViewIfNeeded();
+    const saving = page.waitForRequest((request) => request.method() === "POST" && /figure-boards/.test(request.url()));
+    const was = await middle(note), figure = (await image.boundingBox())!;
+    await page.mouse.move(was[0] + figure.x, was[1] + figure.y);
+    await page.mouse.down();
+    await page.mouse.move(was[0] + figure.x - 15, was[1] + figure.y, { steps: 4 });
+    await page.mouse.up();
+    await board.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
+    const saved = (await saving).postDataJSON() as { panels: { annotations: { x: number }[] }[] };
+    await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
+    await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
+    await settled();
+    expect((await middle(note))[0] - was[0]).toBeCloseTo(-15, 0);
+    expect(saved.panels[0]!.annotations[0]!.x).not.toBe(1);
 
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).include('[data-testid="figure-workspace"]').analyze();
     // On a phone the parts of two columns are closer than 24px. Their places are those of the figure,

@@ -353,15 +353,25 @@ def fit_parameter_table(axis: Any, renderer: Any) -> None:
         text.set_ha("left")
 
 
-def place_legend(ax: Any, at: list[float]) -> None:
+def place_legend(ax: Any, at: list[float], renderer: Any) -> None:
     """Draw the legend where it was put: its top left corner, in fractions of the axes.
 
     A legend put by hand is out of the layout from the start, so that no panel makes room for it.
+    It stays on the page when its panel is now elsewhere, and lies over every panel.
     """
     legend = ax.get_legend()
     legend.borderaxespad = 0
     legend.set_loc("upper left")
     legend.set_bbox_to_anchor(tuple(at), transform=ax.transAxes)
+    box, page = legend.get_window_extent(renderer), ax.figure.bbox
+    right = max(page.x0 - box.x0, min(0.0, page.x1 - box.x1))
+    up = min(page.y1 - box.y1, max(0.0, page.y0 - box.y0))
+    if right or up:
+        kept = at[0] + right / ax.bbox.width, at[1] + up / ax.bbox.height
+        legend.set_bbox_to_anchor(kept, transform=ax.transAxes)
+    figure = ax.figure
+    legend.remove()
+    figure.add_artist(legend)
 
 
 def fit_legend(ax: Any, renderer: Any) -> None:

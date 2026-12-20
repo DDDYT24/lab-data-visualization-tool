@@ -27,6 +27,12 @@ DROP_DRAWS = 3
 Spec = FigureBoardSpec | FigureSpec
 
 
+def part_of(parts: dict[PartKey, Movable], key: PartKey) -> Movable:
+    if (part := parts.get(key)) is None:
+        raise PreparationError("figure-part-gone", "This part is no longer on the figure.")
+    return part
+
+
 class FigureDrafts:
     """Draws one editor's draft at a time, without a board, a job or a place in the job queue."""
 
@@ -102,16 +108,14 @@ class FigureDrafts:
         else:
             _, parts = self._drawn(project_id, move.figure, token)
         figure = as_figure(move.figure)
-        part = parts.get(move.part)
-        if part is None:
-            raise PreparationError("figure-part-gone", "This part is no longer on the figure.")
+        part = part_of(parts, move.part)
         size = figure_inches(figure)
         step = clamped(part, move.by)
         target = part.at[0] + step[0], part.at[1] + step[1]
         for _ in range(DROP_DRAWS):
             figure, change = part.change(figure, *step)
             view, parts = self._drawn(project_id, figure, token)
-            before, part = part, parts.get(move.part, part)
+            before, part = part, part_of(parts, move.part)
             left = target[0] - part.at[0], target[1] - part.at[1]
             if all(
                 abs(rest) * inches <= DROP_TOLERANCE_INCHES

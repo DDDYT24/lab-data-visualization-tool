@@ -440,6 +440,7 @@ def adjusted(
 def figure_elements(
     figure: Any,
     axes: list[Any],
+    legends: list[Any],
     spec: FigureSpec,
     plans: list[dict[str, Any] | None],
     journal_labels: set[Any],
@@ -476,13 +477,13 @@ def figure_elements(
         return [text for text in texts if text.get_text()]
 
     add("title", words(figure._suptitle))
-    for ax, placed, plan in zip(axes, spec.panels, plans, strict=True):
+    for ax, placed, plan, legend in zip(axes, spec.panels, plans, legends, strict=True):
         add("panel", [ax.patch], placed.label)
         add("panelTitle", words(ax.title), placed.label)
         add("panelLabel", [text for text in journal_labels if text.axes is ax], placed.label)
         add("xAxis", [ax.xaxis], placed.label)
         add("yAxis", [ax.yaxis], placed.label)
-        if (legend := ax.get_legend()) is not None:
+        if legend is not None:
             add("legend", [legend], placed.label)
         # Results and counts that a chart draws itself come before the panel's own annotations.
         drawn = (plan or {"panels": [{}]})["panels"][0].get("notes", [])
@@ -1021,16 +1022,10 @@ def render_board(
             extend_for_tables(figure, spec, axes, plans, tables, agg)
             width, taller = figure.get_size_inches()
             check_raster_size(width, taller, tiff_dpi or canvas.dpi)
-        for ax, placed in zip(axes, spec.panels, strict=True):
-            if placed.legend_at is None or ax.get_legend() is None:
-                continue
-            place_legend(ax, placed.legend_at)
-            # It may lie over the next panel, which would otherwise be drawn on top of it.
-            own = cast(Any, ax).get_subplotspec().get_topmost_subplotspec()
-            for other in figure.axes:
-                cell = other.get_subplotspec()
-                if cell is not None and cell.get_topmost_subplotspec() == own:
-                    other.set_zorder(other.get_zorder() + 1)
+        legends = [ax.get_legend() for ax in axes]
+        for ax, placed, legend in zip(axes, spec.panels, legends, strict=True):
+            if placed.legend_at is not None and legend is not None:
+                place_legend(ax, placed.legend_at, agg.get_renderer())
         if tiff_dpi is not None:
             with rc_context(VECTOR_TEXT):
                 payload = encode_tiff(
@@ -1047,9 +1042,17 @@ def render_board(
             )
             # After drawing, which places wrapped titles and the legend.
             renderer = agg.get_renderer()
-            elements = figure_elements(figure, axes, spec, plans, journal_labels, renderer)
+            elements = figure_elements(figure, axes, legends, spec, plans, journal_labels, renderer)
             parts = movable_parts(
-                figure, grid, axes, spec, plans, automatic, figure_inches(spec), renderer
+                figure,
+                grid,
+                axes,
+                legends,
+                spec,
+                plans,
+                automatic,
+                figure_inches(spec),
+                renderer,
             )
             boxes = {(e["kind"], e["panel"], e["index"]): e["box"] for e in elements}
             elements += [
