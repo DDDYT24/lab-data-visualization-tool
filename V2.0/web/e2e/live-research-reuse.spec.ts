@@ -48,7 +48,7 @@ test("template replacement and frozen research output survive reopen", async ({ 
   const preview = templates.getByTestId("replacement-preview");
   await expect(preview.getByRole("img", { name: "Before", exact: true })).toBeVisible();
   await expect(preview.getByRole("img", { name: "New data", exact: true })).toBeVisible();
-  const changes = preview.getByRole("region", { name: "Changes in panel A", exact: true });
+  const changes = preview.getByRole("region", { name: "Changes: Panel A", exact: true });
   await expect(changes.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /^n/ }) })).toContainText("n440");
   await templates.getByRole("button", { name: "Create figure from new data", exact: true }).click();
   await expect(templates.getByRole("status")).toHaveText("New figure saved. The old one is unchanged.");
@@ -78,7 +78,7 @@ test("template replacement and frozen research output survive reopen", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
-test("a figure of two tables says what each new file changed", async ({ page }, testInfo) => {
+test("a figure of two tables says what each new file changed", async ({ page, expectConsoleError }, testInfo) => {
   const fixture = (name: string) => readFileSync(path.resolve(process.cwd(), "../contracts/fixtures/v25", name), "utf8");
   const groups = fixture("R01_two_groups_unpaired.csv");
   const course = fixture("R12_time_course.csv");
@@ -149,5 +149,18 @@ test("a figure of two tables says what each new file changed", async ({ page }, 
   await expect(panels).toHaveCount(2);
   await expect(panels.getByRole("alert")).toHaveCount(0);
   await templates.screenshot({ path: testInfo.outputPath("compare-narrow.png") });
+
+  // A template file of version 2.5 is filled from one file, and other files are refused in words.
+  const recipe = (name: string, data: string) => templates.getByTestId("template-import").setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(data) });
+  expectConsoleError(/422/);
+  await recipe("other.json", "{}");
+  await expect(templates.getByRole("alert")).toHaveText("此文件不是本版本能读取的模板。");
+  await recipe("v25.json", readFileSync(path.resolve(process.cwd(), "../api/tests/fixtures/template_v25.json"), "utf8"));
+  await expect(templates.getByTestId("replacement-file")).toHaveCount(1);
+  await templates.getByRole("group", { name: "A, B 的数据", exact: true }).getByTestId("replacement-file")
+    .setInputFiles({ name: "new.csv", mimeType: "text/csv", buffer: Buffer.from(groups) });
+  await templates.getByRole("button", { name: "与新数据比较", exact: true }).click();
+  await expect(panels).toHaveCount(2);
+  await expect(templates.getByRole("button", { name: "用新数据生成组合图", exact: true })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });

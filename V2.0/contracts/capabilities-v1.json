@@ -857,6 +857,8 @@
     "template-field": [
       "field"
     ],
+    "template-file": [],
+    "template-file-size": [],
     "template-mapping": [],
     "template-not-found": [],
     "template-unit": [

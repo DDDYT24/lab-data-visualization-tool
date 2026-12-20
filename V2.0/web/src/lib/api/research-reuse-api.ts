@@ -4,19 +4,19 @@ import { request } from "./labviz-api";
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const json = (value: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 /** A template as the list shows it: the columns of each of its tables and the panels they fill. */
-const templateRecord = z.object({ id: z.string(), name: z.string(), createdAt: z.string(), hasResults: z.boolean(),
+const templateRecord = z.object({ id: z.string(), name: z.string(), createdAt: z.string(), hasResults: z.boolean(), oneFile: z.boolean(),
   sources: z.array(z.object({ columns: z.array(z.string()), panels: z.array(z.string()) })) });
 const refusal = z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable();
 const sideSchema = z.object({ value: z.number(), lower: z.number().nullable(), upper: z.number().nullable() });
-const headerSchema = z.object({ method: z.string().nullable(), methodVersion: z.string().nullable(), unit: z.string().nullable(), total: z.number() });
+const headerSchema = z.object({ method: z.string().nullable(), methodVersion: z.string().nullable(), unit: z.string().nullable() });
 const differenceSchema = z.object({
-  before: headerSchema, after: headerSchema, methodChanged: z.boolean(), versionChanged: z.boolean(), unitChanged: z.boolean(),
+  before: headerSchema, after: headerSchema, methodChanged: z.boolean(), versionChanged: z.boolean(), unitChanged: z.boolean(), total: z.number(),
   rows: z.array(z.object({
     kind: z.enum(["n", "summary", "statistic", "estimate", "p", "fit"]), name: z.string(), group: z.string().nullable(), other: z.string().nullable(),
     level: z.union([z.string(), z.number()]).nullable(), before: sideSchema.nullable(), after: sideSchema.nullable(), change: z.number().nullable(),
   })),
 });
-const report = z.object({ panel: z.string(), status: z.enum(["ready", "blocked"]), observations: z.number(), unit: z.string(), message: z.string(), refusal, difference: differenceSchema.nullable() });
+const report = z.object({ panel: z.string(), title: z.string(), status: z.enum(["ready", "blocked"]), observations: z.number(), message: z.string(), refusal, difference: differenceSchema.nullable() });
 const replacementSchema = z.object({ token: z.string(), expectedRevision: z.string().nullable(), panels: z.array(report), readyCount: z.number(), figureReady: z.boolean(), figureError: z.string().nullable(), figureRefusal: refusal, imageBefore: z.string().nullable(), imageAfter: z.string().nullable() });
 export const notesSchema = z.object({ legendEn: z.string(), legendZh: z.string(), methodsEn: z.string(), methodsZh: z.string() });
 const manifestSchema = z.looseObject({ boardId: z.string(), originalUploadsIncluded: z.boolean(), identifiersIncluded: z.array(z.string()), panels: z.array(z.looseObject({ label: z.string(), revisionId: z.string(), dataRole: z.string(), sourceCsvRows: z.number() })) });
@@ -31,7 +31,8 @@ export type SavedOutput = z.infer<typeof outputSchema>;
 export const researchReuseApi = {
   templates(id: string) { return request(path(id) + "/templates", z.object({ templates: z.array(templateRecord) })); },
   create(id: string, boardId: string, name: string) { return request(path(id) + "/templates", templateRecord, json({ boardId, name })); },
-  import(id: string, spec: unknown) { return request(path(id) + "/templates/import", templateRecord, json(spec)); },
+  /** The server reads the file: its size and its recipe are checked there. */
+  import(id: string, file: File) { return request(path(id) + "/templates/import", templateRecord, { method: "POST", headers: { "Content-Type": "application/json" }, body: file }); },
   templateUrl(id: string, template: string) { return `/api/v1${path(id)}/templates/${encodeURIComponent(template)}`; },
   /** `tables` gives each of the template's tables one of the files and its column names. */
   preview(id: string, template: string, files: File[], tables: { file: number; fields: Record<string, string> }[], revision: string | null) {

@@ -107,7 +107,7 @@ class WorkflowTemplate(ResearchModel):
 class TemplateSource(ResearchModel):
     """One table the figure was made from: its columns and how it was prepared."""
 
-    columns: list[Annotated[str, Field(max_length=255)]] = Field(max_length=128)
+    columns: list[str] = Field(max_length=128)
     #: Absent for classic panels, which read the table as it is.
     plan: PreparationPlan | None = None
 
@@ -122,13 +122,14 @@ class TemplateChart(ResearchModel):
     """One chart of the figure, drawn from `sources[source]`."""
 
     source: int = Field(ge=0)
-    expected_unit: str = Field(max_length=255)
+    expected_unit: str
     chart: ScientificChartSpec | None = None
     legacy_chart: ChartSpec | None = None
-    sample_field: str | None = Field(default=None, max_length=255)
+    sample_field: str | None = None
     #: The groups the test compared, where the chart leaves them to the data. They are named to the
-    #: test only when new data has other groups, so its direction and choice stay.
-    compared_groups: list[Annotated[str, Field(max_length=255)] | None] = Field(
+    #: test only when new data have them among others or under new names, so its direction and
+    #: choice stay.
+    compared_groups: list[str | None] = Field(
         default_factory=list, max_length=2, exclude_if=lambda groups: not groups
     )
     legacy_colors: LegacyColors = Field(default_factory=list)

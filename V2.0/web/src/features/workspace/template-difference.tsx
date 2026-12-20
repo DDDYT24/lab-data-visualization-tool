@@ -1,6 +1,7 @@
 "use client";
 
-import { Alert, Box, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Box, Button, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { summaries, type SummaryKey } from "@/domain/capabilities";
@@ -8,12 +9,16 @@ import { estimateName, formatLevel, formatNumber, formatPValue, methodLabel } fr
 import type { ResultDifference } from "@/lib/api/research-reuse-api";
 
 type Row = ResultDifference["rows"][number];
+const firstRows = 200;
 type Side = NonNullable<Row["before"]>;
 
 /** What new data changed in a chart's result. The API gives every number, the change included. */
-export function TemplateDifference({ panel, difference }: { panel: string; difference: ResultDifference }) {
+export function TemplateDifference({ name: heading, difference, compared }: {
+  name: string; difference: ResultDifference; /** The template holds the old results. */ compared: boolean;
+}) {
   const t = useTranslations("researchTemplates");
   const language = useLocale().startsWith("zh") ? "zh" : "en";
+  const [all, setAll] = useState(false);
   const { before, after, rows } = difference;
   const method = (side: ResultDifference["before"]) => side.method ? methodLabel(side.method, language) : t("noTest");
   const unit = (side: ResultDifference["before"]) => t(side.unit === "experimental_unit" || side.unit === "sample" ? side.unit : "observation");
@@ -29,7 +34,8 @@ export function TemplateDifference({ panel, difference }: { panel: string; diffe
     const effect = row.kind !== "statistic" && row.kind !== "p" ? null
       : row.name === "group" || row.name === "factorB" || row.name === "repeated" || row.name === "interaction" ? t(row.name) : null;
     const statistic = row.kind === "statistic" && effect ? "F" : name;
-    const pair = row.other === null ? row.group : `${row.group} − ${row.other}`;
+    const pair = row.other !== null ? `${formatLevel(row.group, language)} − ${formatLevel(row.other, language)}`
+      : row.group === null && row.name === "comparison" ? formatLevel(null, language) : row.group;
     const of = [effect, pair, row.level === null ? null : formatLevel(row.level, language)].filter((part) => part !== null);
     const head = row.name === "comparison" ? (row.kind === "p" ? t("adjustedP") : t("difference")) : statistic;
     return [head, ...of].join(" · ");
@@ -45,25 +51,25 @@ export function TemplateDifference({ panel, difference }: { panel: string; diffe
   }
 
   const change = (value: number | null) => value === null ? "—" : `${value > 0 ? "+" : ""}${formatNumber(value)}`;
-  const total = Math.max(before.total, after.total);
   return <>
     {difference.methodChanged && <Alert severity="warning">{t("methodChanged", { before: method(before), after: method(after) })}</Alert>}
     {difference.versionChanged && <Alert severity="warning">{t("versionChanged", { method: method(after) })}</Alert>}
     {difference.unitChanged && <Alert severity="warning">{t("unitChanged", { before: unit(before), after: unit(after) })}</Alert>}
-    <TableContainer tabIndex={0} role="region" aria-label={t("changes", { panel })} sx={{ maxHeight: 360 }}>
+    <TableContainer tabIndex={0} role="region" aria-label={t("changes", { panel: heading })} sx={{ maxHeight: 360 }}>
       <Table size="small" stickyHeader sx={{ tableLayout: "fixed", fontVariantNumeric: "tabular-nums", "& th, & td": { px: { xs: 0.75, sm: 2 }, overflowWrap: "anywhere" } }}>
         <TableHead><TableRow>
-          <TableCell sx={{ width: "34%" }}>{t("quantity")}</TableCell><TableCell align="right">{t("before")}</TableCell>
-          <TableCell align="right">{t("after")}</TableCell><TableCell align="right" sx={{ width: "18%" }}>{t("change")}</TableCell>
+          <TableCell sx={{ width: "34%" }}>{t("quantity")}</TableCell>{compared && <TableCell align="right">{t("before")}</TableCell>}
+          <TableCell align="right">{t("after")}</TableCell>{compared && <TableCell align="right" sx={{ width: "18%" }}>{t("change")}</TableCell>}
         </TableRow></TableHead>
-        <TableBody>{rows.map((row, index) => <TableRow key={index} hover>
+        <TableBody>{(all ? rows : rows.slice(0, firstRows)).map((row, index) => <TableRow key={index} hover>
           <TableCell component="th" scope="row">{quantity(row)}</TableCell>
-          <TableCell align="right">{shown(row, row.before)}</TableCell>
+          {compared && <TableCell align="right">{shown(row, row.before)}</TableCell>}
           <TableCell align="right">{shown(row, row.after)}</TableCell>
-          <TableCell align="right">{change(row.change)}</TableCell>
+          {compared && <TableCell align="right">{change(row.change)}</TableCell>}
         </TableRow>)}</TableBody>
       </Table>
     </TableContainer>
-    {total > rows.length && <Typography variant="body2" color="text.secondary">{t("truncated", { shown: rows.length, total })}</Typography>}
+    {!all && rows.length > firstRows && <Box><Button onClick={() => setAll(true)}>{t("showAll", { count: rows.length })}</Button></Box>}
+    {difference.total > rows.length && <Typography variant="body2" color="text.secondary">{t("truncated", { shown: rows.length, total: difference.total })}</Typography>}
   </>;
 }

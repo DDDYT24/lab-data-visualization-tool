@@ -10,9 +10,9 @@ import zh from "@/messages/zh.json";
 import { TemplateDifference } from "./template-difference";
 
 const at = (value: number, lower: number | null = null, upper: number | null = null) => ({ value, lower, upper });
-const header = { method: "repeated_anova", methodVersion: "1", unit: "experimental_unit", total: 5 };
+const header = { method: "repeated_anova", methodVersion: "1", unit: "experimental_unit" };
 const difference: ResultDifference = {
-  before: header, after: { ...header, method: "mixed_model" }, methodChanged: true, versionChanged: false, unitChanged: false,
+  before: header, after: { ...header, method: "mixed_model" }, methodChanged: true, versionChanged: false, unitChanged: false, total: 5,
   rows: [
     { kind: "n", name: "n", group: "Control", other: null, level: null, before: at(8), after: at(7), change: -1 },
     { kind: "statistic", name: "repeated", group: null, other: null, level: null, before: at(12.5), after: at(11), change: null },
@@ -27,7 +27,7 @@ async function rows(value: ResultDifference, locale: "en" | "zh" = "en") {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   await act(async () => root.render(<NextIntlClientProvider locale={locale} messages={locale === "zh" ? zh : en} timeZone="UTC">
-    <TemplateDifference panel="A" difference={value} /></NextIntlClientProvider>));
+    <TemplateDifference compared name="Panel A" difference={value} /></NextIntlClientProvider>));
   const result = { alerts: [...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent),
     cells: [...container.querySelectorAll("tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent)), text: container.textContent };
   await act(async () => root.unmount());
@@ -45,12 +45,12 @@ it("shows the API's numbers and leaves out a change it did not give", async () =
   expect(cells[2]).toEqual(["Adjusted P · Control − Diet · 30", "0.040", "< 0.0001", "—"]);
   expect(cells[3]!.slice(1)).toEqual(["—", "5 (4 to 6)", "—"]);
   expect(cells[4]).toEqual(["EC50 · Control", "1", "1.25 (1 to ∞)", "+0.25"]);
-  expect(text).not.toContain("results are listed");
+  expect(text).not.toContain("too long");
 });
 
 it("names a changed unit and a shortened list in Chinese", async () => {
-  const { alerts, text } = await rows({ ...difference, methodChanged: false, unitChanged: true,
-    after: { ...header, unit: "observation", total: 900 } }, "zh");
+  const { alerts, text } = await rows({ ...difference, methodChanged: false, unitChanged: true, total: 900,
+    after: { ...header, unit: "observation" } }, "zh");
   expect(alerts).toEqual(["n 原来按实验单位计数，现在按观测值计数，因此不计算两者的差。"]);
-  expect(text).toContain("仅列出 900 项结果中的前 5 项。");
+  expect(text).toContain("内容过长，列出 900 项中的 5 项。");
 });

@@ -121,7 +121,15 @@ def template_view(identifier: str, text: str, created: str) -> dict[str, Any]:
             for index, table in enumerate(spec.sources)
         ],
         "hasResults": spec.snapshot is not None,
+        # A version 1 template is filled from one file, as it always was.
+        "oneFile": spec.styles_every_group,
     }
+
+
+def title_of(recipe: TemplateChart) -> str:
+    chart = recipe.chart or recipe.legacy_chart
+    assert chart is not None
+    return chart.title
 
 
 def panels_of(
@@ -470,7 +478,10 @@ def renamed_chart(
         test["control"] = renames.group(test["control"])
         compared = [renames.group(group) for group in recipe.compared_groups]
         found = {o["group"] for o in prepared["observations"] if o["exclusionReason"] is None}
-        if compared and (compared != recipe.compared_groups or set(compared) != found):
+        # Data whose groups have other names are compared as a new chart of them would be.
+        if set(compared) <= found and (
+            compared != recipe.compared_groups or set(compared) != found
+        ):
             test["groups"] = compared
     if isinstance(order := chart.get("levelOrder"), list):
         chart["levelOrder"] = [renames.level(level) for level in order]
@@ -531,6 +542,7 @@ def preview_template(
         table = tables[recipe.source]
         report: dict[str, Any] = {
             "panel": ", ".join(panels_of(spec, chart=i)),
+            "title": title_of(recipe),
             "unit": recipe.expected_unit,
             "difference": None,
         }
@@ -568,16 +580,19 @@ def preview_template(
                         found=result["unit"],
                     )
                 for note in brackets:
-                    # Missing readings turn a repeated-measures ANOVA into the mixed model.
-                    if chart.test is not None and note.method == chart.test.method:
+                    # Missing readings turn a repeated-measures ANOVA into the mixed model, and
+                    # complete ones turn it back.
+                    if chart.test is not None and (
+                        note.method == chart.test.method
+                        or (note.method, chart.test.method) == ("mixed_model", "repeated_anova")
+                    ):
                         note.method = result["analysis"]["method"]
                 kind, count = "scientific", len(result["points"])
                 styles = result["spec"]["categoryStyles"]
                 before = spec.snapshot.charts[i] if spec.snapshot else None
-                if before is not None:
-                    report["difference"] = difference(
-                        before, result_facts(result), renames.group, renames.level
-                    )
+                report["difference"] = difference(
+                    before, result_facts(result), renames.group, renames.level
+                )
             else:
                 result = legacy_replacement(recipe, table.raw, table.mapping)
                 kind, count = "legacy", len(result["rows"])
@@ -650,11 +665,6 @@ def preview_template(
         "figureRefusal": figure_refusal,
         "imageBefore": (spec.snapshot.image or None) if spec.snapshot else None,
         "imageAfter": image or None,
-        "source": [source for raw in files for source in raw["sources"]],
-        "notice": (
-            "No old row exclusions are copied. Legacy units use declared axes. "
-            "Unknown categories receive explicit styles shown above."
-        ),
     }
 
 

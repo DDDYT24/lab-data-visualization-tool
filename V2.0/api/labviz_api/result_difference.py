@@ -14,31 +14,31 @@ from pydantic import Field
 
 from .research_contract import ResearchModel
 
-#: A result with more rows than this keeps the first ones; the view says how many there were.
-MAX_FACTS = 400
+#: A longer result keeps the first facts. The test and the fits come first and always fit, so only
+#: the means along a long x axis are left out; the view says how many rows there were.
+MAX_FACTS = 3000
 
 Number = Annotated[float, Field(allow_inf_nan=False)]
-Name = Annotated[str, Field(max_length=300)]
 
 
 class Fact(ResearchModel):
     """One number: `name` says which, `group`, `level` and `other` what it belongs to."""
 
     kind: Literal["n", "summary", "statistic", "estimate", "p", "fit"]
-    name: Name
-    group: Name | None = None
-    other: Name | None = None
-    level: Name | float | None = None
+    name: str
+    group: str | None = None
+    other: str | None = None
+    level: str | float | None = None
     value: Number
     lower: Number | None = None
     upper: Number | None = None
 
 
 class ResultFacts(ResearchModel):
-    method: Name | None = None
-    method_version: Name | None = None
+    method: str | None = None
+    method_version: str | None = None
     #: What n counts: observations, samples or experimental units.
-    unit: Name | None = None
+    unit: str | None = None
     facts: list[Fact] = Field(default_factory=list, max_length=MAX_FACTS)
     total: int = Field(default=0, ge=0)
 
@@ -118,6 +118,18 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
             Fact(kind="n", name="n", group=group["label"], value=group["observations"])
             for group in result["groups"]
         ]
+    for curve in (result.get("fits") or {}).get("curves", []):
+        facts += [
+            Fact(
+                kind="fit",
+                name=parameter["name"],
+                group=curve["group"],
+                value=parameter["estimate"],
+                lower=parameter["lower"],
+                upper=parameter["upper"],
+            )
+            for parameter in curve["parameters"]
+        ]
     summary = result["spec"]["summary"]
     for group in result["groups"]:
         for cell in group.get("cells", [group]):
@@ -144,18 +156,6 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
                 facts.append(
                     Fact(name=summary, value=point["summary"], lower=lower, upper=upper, **at)
                 )
-    for curve in (result.get("fits") or {}).get("curves", []):
-        facts += [
-            Fact(
-                kind="fit",
-                name=parameter["name"],
-                group=curve["group"],
-                value=parameter["estimate"],
-                lower=parameter["lower"],
-                upper=parameter["upper"],
-            )
-            for parameter in curve["parameters"]
-        ]
     return ResultFacts(
         method=analysis["method"] if analysis else None,
         method_version=analysis["methodVersion"] if analysis else None,
@@ -166,7 +166,7 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
 
 
 def difference(
-    before: ResultFacts,
+    before: ResultFacts | None,
     after: ResultFacts,
     group_name: Callable[[Any], Any] = lambda name: name,
     level_name: Callable[[Any], Any] = lambda name: name,
@@ -174,8 +174,11 @@ def difference(
     """The two results row by row. The names say what the new data calls an old group or level.
 
     A row's `change` is the new value minus the old, and absent where the two are not the same
-    quantity: another method, another version of it, or another analysis unit.
+    quantity: another method, another version of it, or another analysis unit. Without an old
+    result the rows hold the new one alone.
     """
+    if before is None:
+        before = after.model_copy(update={"facts": [], "total": 0})
     same_method = before.method == after.method
     same_version = before.method_version == after.method_version
     same_unit = before.unit == after.unit
@@ -192,12 +195,22 @@ def difference(
             level = group_name(level) if level_name(level) == level else level_name(level)
         return fact.kind, fact.name, group, other, level
 
-    old = {key(fact, old=True): fact for fact in before.facts}
     new = {key(fact, old=False): fact for fact in after.facts}
+    old = {}
+    for fact in before.facts:
+        row = kind, name, group, other, level = key(fact, old=True)
+        turned = kind, name, other, group, level
+        if other is not None and row not in new and turned in new:
+            # Sides follow the order of their names, which a new name can change.
+            row, fact = turned, _turned(fact)
+        old[row] = fact
+    cut = before.total > len(before.facts) or after.total > len(after.facts)
     rows = []
     for row in dict.fromkeys([*new, *old]):
         kind, name, group, other, level = row
         was, now = old.get(row), new.get(row)
+        if cut and old and kind == "summary" and (was is None or now is None):
+            continue  # The other side may be among the facts left out.
         comparable = same_test if kind in OF_THE_TEST else same_unit or kind != "n"
         rows.append(
             {
@@ -218,7 +231,18 @@ def difference(
         "versionChanged": same_method and not same_version,
         "unitChanged": not same_unit,
         "rows": rows,
+        "total": max(before.total, after.total) if cut else len(rows),
     }
+
+
+def _turned(fact: Fact) -> Fact:
+    """The same comparison with its sides exchanged: a difference changes its sign."""
+    turned = fact.model_copy(update={"group": fact.other, "other": fact.group})
+    if fact.kind == "estimate":
+        turned.value = -fact.value
+        turned.lower = None if fact.upper is None else -fact.upper
+        turned.upper = None if fact.lower is None else -fact.lower
+    return turned
 
 
 def _change(before: Fact, after: Fact) -> float:
@@ -237,5 +261,4 @@ def _header(facts: ResultFacts) -> dict[str, Any]:
         "method": facts.method,
         "methodVersion": facts.method_version,
         "unit": facts.unit,
-        "total": facts.total,
     }

@@ -195,6 +195,8 @@ RefusalCode = Literal[
     "table-unread-column",
     "template-blocked",
     "template-field",
+    "template-file",
+    "template-file-size",
     "template-count-table",
     "template-mapping",
     "template-not-found",

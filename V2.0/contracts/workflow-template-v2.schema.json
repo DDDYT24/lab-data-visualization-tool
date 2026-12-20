@@ -2461,7 +2461,6 @@
           "type": "integer"
         },
         "expectedUnit": {
-          "maxLength": 255,
           "title": "Expectedunit",
           "type": "string"
         },
@@ -2490,7 +2489,6 @@
         "sampleField": {
           "anyOf": [
             {
-              "maxLength": 255,
               "type": "string"
             },
             {
@@ -2504,7 +2502,6 @@
           "items": {
             "anyOf": [
               {
-                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -2551,7 +2548,6 @@
       "properties": {
         "columns": {
           "items": {
-            "maxLength": 255,
             "type": "string"
           },
           "maxItems": 128,

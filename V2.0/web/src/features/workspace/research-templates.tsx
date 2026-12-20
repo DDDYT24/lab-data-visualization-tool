@@ -15,7 +15,6 @@ import { useRefusalText } from "./use-refusal-text";
 type NewTable = { file: File; columns: string[]; fields: Record<string, string> };
 type Source = TemplateRecord["sources"][number];
 
-const maxTemplateBytes = 1_000_000;
 const columnOf = (table: NewTable, field: string) => table.fields[field] ?? (table.columns.includes(field) ? field : "");
 
 export function ResearchTemplates({ projectId, board, revision, pending, onApplied }: {
@@ -52,13 +51,20 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
     setTemplates((items) => [saved, ...items]); select(saved.id);
   }
   function setTable(index: number, table: NewTable) {
-    setTables((current) => Array.from({ length: sources.length }, (_, i) => i === index ? table : current[i] ?? null));
+    setTables((current) => Array.from({ length: inputs.length }, (_, i) => i === index ? table : current[i] ?? null));
     setCheck(null);
   }
   const selected = templates.find((item) => item.id === template);
   const sources = selected?.sources ?? [];
-  const chosen = sources.map((_, index) => tables[index] ?? null).filter((table) => table !== null);
+  // What the user fills: each table, or all of them at once from one file.
+  const inputs = selected?.oneFile ? [{ columns: [...new Set(sources.flatMap((source) => source.columns))],
+    panels: sources.flatMap((source) => source.panels) }] : sources;
+  const chosen = inputs.map((_, index) => tables[index] ?? null).filter((table) => table !== null);
   const blocked = busy || pending;
+  // Charts layered in one panel are told apart by their titles.
+  const heading = (panel: ReplacementPreview["panels"][number]) =>
+    check!.panels.filter((other) => other.panel === panel.panel).length > 1 && panel.title
+      ? t("panelChart", { panel: panel.panel, title: panel.title }) : t("panel", { panel: panel.panel });
 
   return <Stack spacing={2} data-testid="template-workspace" aria-busy={busy}>
     <Stack direction="row" sx={{ alignItems: "center" }}>
@@ -79,40 +85,37 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       </TextField>
       <Button component="label" sx={{ flexShrink: 0 }} disabled={busy}>{t("import")}<input hidden type="file" accept=".json" data-testid="template-import" disabled={busy} onChange={(event) => {
         const upload = event.target.files?.[0]; event.target.value = ""; if (!upload) return;
-        void run(async () => {
-          if (upload.size > maxTemplateBytes) throw new Error(t("tooLarge"));
-          let recipe: unknown;
-          try { recipe = JSON.parse(await upload.text()); } catch { throw new Error(t("notATemplate")); }
-          add(await api.import(projectId, recipe));
-        });
+        void run(async () => add(await api.import(projectId, upload)));
       }} /></Button>
       {selected && <Button component="a" sx={{ flexShrink: 0 }} href={api.templateUrl(projectId, selected.id)} download="workflow-template.json">{t("download")}</Button>}
     </Stack>
     {selected && <>
       {pending && <Alert severity="info">{t("pending")}</Alert>}
-      {sources.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
+      {inputs.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
         onFile={(file) => void run(async () => setTable(index, { file, columns: (await researchApi.inspect(projectId, [file])).columns, fields: {} }))}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
-      <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < sources.length} onClick={() => void run(async () => {
+      <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < inputs.length} onClick={() => void run(async () => {
         setCheck(null);
-        setCheck(await api.preview(projectId, template, chosen.map((table) => table.file), sources.map((source, index) => ({
-          file: index,
-          fields: Object.fromEntries(source.columns.map((field) => [field, columnOf(tables[index]!, field)]).filter(([, column]) => column)),
-        })), revision));
+        setCheck(await api.preview(projectId, template, chosen.map((table) => table.file), sources.map((source, index) => {
+          const file = selected.oneFile ? 0 : index;
+          return { file, fields: Object.fromEntries(source.columns.map((field) => [field, columnOf(chosen[file]!, field)]).filter(([, column]) => column)) };
+        }), revision));
       })}>{t("compare")}</Button></Box>
     </>}
     {check && <Stack spacing={2} data-testid="replacement-preview">
+      {!selected?.hasResults && <Alert severity="info">{t("noResults")}</Alert>}
       {check.imageAfter && <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: check.imageBefore ? "1fr 1fr" : "1fr" } }}>
         {check.imageBefore && <Picture label={t("before")} image={check.imageBefore} />}
         <Picture label={t("after")} image={check.imageAfter} />
       </Box>}
-      {check.panels.map((panel) => <Stack key={panel.panel} spacing={1} data-testid="template-panel">
-        <Typography component="h4" variant="subtitle1">{t("panel", { panel: panel.panel })}</Typography>
+      {check.panels.map((panel, index) => <Stack key={index} spacing={1} data-testid="template-panel">
+        <Typography component="h4" variant="subtitle1">{heading(panel)}</Typography>
         {panel.status === "blocked" ? <Alert severity="warning">{refusalText({ ...panel.refusal, message: panel.message })}</Alert>
-          : panel.difference ? <TemplateDifference panel={panel.panel} difference={panel.difference} />
+          : panel.difference ? <TemplateDifference name={heading(panel)} compared={!!selected?.hasResults} difference={panel.difference} />
           : <Typography variant="body2">{t("observations", { count: panel.observations })}</Typography>}
       </Stack>)}
       {check.figureError && <Alert severity="warning">{refusalText({ ...check.figureRefusal, message: check.figureError })}</Alert>}
+      {check.expectedRevision !== revision && <Alert severity="info">{t("stale")}</Alert>}
       {check.readyCount > 0 && <Box><Button variant="contained" disabled={blocked || check.expectedRevision !== revision} onClick={() => void run(async () => {
         await api.apply(projectId, check.token, check.expectedRevision);
         setCheck(null); await onApplied(); setMessage("applied");

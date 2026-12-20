@@ -7,9 +7,9 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, UploadFile
+from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from .refusals import PreparationError
 from .research_contract import ResearchModel
@@ -28,6 +28,10 @@ from .research_reuse import (
 from .research_store import ResearchStore
 from .research_tiff import tiff_resolution
 from .workflow_template import AnyTemplate, parse_template, template_file
+
+#: The largest template file read; a recipe without data is far smaller.
+MAX_TEMPLATE_FILE = 1_000_000
+TEMPLATE_FILE: TypeAdapter[Any] = TypeAdapter(AnyTemplate)
 
 
 class TemplateRequest(ResearchModel):
@@ -127,9 +131,25 @@ def register_reuse_routes(
                 template_from_board(active, project_id, body.board_id, body.name),
             )
 
+    async def template_bytes(request: Request) -> bytes:
+        data = b""
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_TEMPLATE_FILE:
+                raise PreparationError("template-file-size", "The template is larger than 1 MB.")
+        return data
+
+    template_body = Depends(template_bytes)
+
     @router.post("/templates/import")
-    def import_template(project_id: str, body: AnyTemplate) -> dict[str, Any]:
-        return save_template(available(), project_id, body)
+    def import_template(project_id: str, body: bytes = template_body) -> dict[str, Any]:
+        try:
+            spec = TEMPLATE_FILE.validate_json(body)
+        except (ValidationError, ValueError) as error:
+            raise PreparationError(
+                "template-file", "This file is not a template this version can read."
+            ) from error
+        return save_template(available(), project_id, spec)
 
     @router.get("/templates/{template_id}")
     def read(project_id: str, template_id: str) -> dict[str, Any]:
@@ -185,18 +205,15 @@ def register_reuse_routes(
                     "template-mapping",
                     "Map only listed source columns to non-empty replacement names.",
                 )
-            raws = [
-                parse_sources(
-                    project_id,
-                    [
-                        (
-                            file.filename or "replacement.csv",
-                            file.file.read(LIMITS["singleFileBytes"] + 1),
-                        )
-                    ],
-                )
-                for file in files
-            ]
+            payloads: list[tuple[str, bytes]] = []
+            for file in files:
+                data = file.file.read(LIMITS["singleFileBytes"] + 1)
+                payloads.append((file.filename or "replacement.csv", data))
+                if sum(len(data) for _, data in payloads) > LIMITS["aggregateBytes"]:
+                    raise PreparationError(
+                        "aggregate-byte-limit", "The combined input exceeds 100 MiB."
+                    )
+            raws = [parse_sources(project_id, [payload]) for payload in payloads]
             return preview_template(
                 active,
                 project_id,

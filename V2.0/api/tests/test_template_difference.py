@@ -20,6 +20,7 @@ from test_research_chart_api import applied
 from test_research_tests import R12, r12_by_reading
 
 from labviz_api.main import create_app
+from labviz_api.research_preparation import LIMITS
 from labviz_api.workflow_template import MAX_IMAGE, small_image
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
@@ -130,11 +131,11 @@ class Lab:
         return self.post("/templates", {"boardId": board, "name": "Again"})
 
     @property
-    def head(self) -> str:
-        return str(self.client.get(self.base).json()["revisionId"])
+    def head(self) -> str | None:
+        return cast(str | None, self.client.get(self.base).json()["revisionId"])
 
     def preview(self, template: str, files: list[bytes], tables: Any = None) -> Any:
-        data = {"expectedRevision": self.head}
+        data = {"expectedRevision": head} if (head := self.head) else {}
         if tables is not None:
             data["tables"] = json.dumps(tables)
         return self.client.post(
@@ -231,7 +232,7 @@ def test_the_composed_figure_is_drawn_again_with_one_file_per_table(lab: Lab) ->
     tables = [{"file": 3 - i, "fields": {}} for i in range(4)]
     check = checked(lab.preview(template["id"], new[::-1], tables))
     made = lab.apply(check)
-    assert lab.head == made["revisionId"] != before
+    assert before != lab.head == made["revisionId"]
     by_hand = [lab.chart(name, data) for name, data in zip(names, new, strict=True)]
     assert lab.content(made["boardId"]) == lab.content(lab.board(by_hand, **look))
     for report, was, now in zip(check["panels"], old, by_hand, strict=True):
@@ -401,7 +402,10 @@ def test_the_snapshot_stays_in_its_project(lab: Lab) -> None:
     imported = lab.post("/templates/import", recipe)
     assert not imported["hasResults"]
     check = checked(lab.preview(imported["id"], [second_batch("R01")]))
-    assert check["panels"][0]["difference"] is None and check["imageBefore"] is None
+    difference = check["panels"][0]["difference"]
+    assert check["imageBefore"] is None and not difference["methodChanged"]
+    assert rows_of(difference, "p")
+    assert all(row["before"] is row["change"] is None for row in difference["rows"])
     forged = {**recipe, "snapshot": {"charts": [None], "image": ""}}
     assert lab.client.post(lab.base + "/templates/import", json=forged).status_code == 422
 
@@ -447,3 +451,153 @@ def test_a_large_picture_is_made_small_enough() -> None:
     stream = io.BytesIO()
     Image.fromarray(noise).save(stream, format="PNG")
     assert len(small_image(stream.getvalue())) <= MAX_IMAGE
+
+
+def renamed_groups(name: str, names: dict[str, str]) -> bytes:
+    text = second_batch(name).decode()
+    for old, new in names.items():
+        text = text.replace(f",{old},", f",{new},")
+    return text.encode()
+
+
+@pytest.mark.parametrize(
+    "names", [{"Treated": "Drug"}, {"Control": "Vehicle", "Treated": "Drug"}], ids=["one", "both"]
+)
+def test_a_batch_with_other_group_names_is_compared_as_a_new_chart_is(
+    lab: Lab, names: dict[str, str]
+) -> None:
+    template = lab.template(lab.board([lab.chart("R01", source("R01"))]))
+    new = renamed_groups("R01", names)
+    made = lab.apply(checked(lab.preview(template["id"], [new])))["boardId"]
+    assert lab.content(made) == lab.content(lab.board([lab.chart("R01", new)]))
+
+
+def test_a_renamed_column_that_sorts_elsewhere_keeps_its_comparisons(lab: Lab) -> None:
+    names = ["Alpha", "Beta", "Gamma"]
+    rows = [",".join(names)] + [f"{i},{i % 3 + 2},{i + 4}" for i in range(1, 7)]
+    plan = {
+        "mapping": {
+            "value": "value",
+            "group": "group",
+            "sample": "sample",
+            "experimentalUnit": "unit",
+        },
+        "steps": [
+            {
+                "kind": "table_to_long",
+                "tableType": "column",
+                "blocks": [{"label": name, "columns": [name]} for name in names],
+            }
+        ],
+    }
+    test = {"method": "one_way_anova", "comparisons": "tukey"}
+    data = "\n".join(rows).encode()
+    chart = {
+        "revisionId": applied(lab.client, lab.project, data, plan),
+        "spec": {"test": test},
+    }
+    template = lab.template(lab.board([lab.post("/charts", chart)]))
+    fields = {"Alpha": "Zeta"}
+    new = data.replace(b"Alpha", b"Zeta")
+    check = checked(lab.preview(template["id"], [new], [{"file": 0, "fields": fields}]))
+    difference = check["panels"][0]["difference"]
+    rows_now = rows_of(difference, "estimate", "comparison")
+    assert len(rows_now) == 3
+    for row in [*rows_now, *rows_of(difference, "p", "comparison")]:
+        assert row["change"] == pytest.approx(0, abs=1e-9), row
+    for row in rows_now:
+        for bound in ("lower", "upper"):
+            assert row["before"][bound] == pytest.approx(row["after"][bound])
+
+
+def test_complete_data_turn_the_mixed_model_back_into_the_anova(lab: Lab) -> None:
+    complete = r12_by_reading()
+    lines = complete.splitlines(keepends=True)
+    plan = {"mapping": {**R12, "sample": "reading", "factorB": "time_min"}}
+    test = {"method": "repeated_anova", "comparisons": "per_time"}
+    old = lab.post(
+        "/charts",
+        {
+            "revisionId": applied(lab.client, lab.project, b"".join(lines[:5] + lines[6:]), plan),
+            "spec": {"kind": "factor_strip", "test": test},
+        },
+    )
+    assert old["analysis"]["method"] == "mixed_model"
+    row = old["analysis"]["result"]["comparisons"]["rows"][0]
+    spec = figure([old["id"]], "A")
+    spec["panels"][0]["annotations"] = [
+        {
+            "kind": "bound_bracket",
+            "chartId": old["id"],
+            "method": "mixed_model",
+            "comparisonMethod": "per_time",
+            "pair": row["groups"],
+            "at": row["at"],
+            "labelStyle": "stars",
+        }
+    ]
+    template = lab.template(lab.post("/figure-boards", spec)["id"])
+    made = lab.apply(checked(lab.preview(template["id"], [complete])))["boardId"]
+    saved = lab.client.get(f"{lab.base}/figure-boards/{made}").json()
+    assert saved["spec"]["panels"][0]["annotations"][0]["method"] == "repeated_anova"
+
+
+def test_a_long_curve_keeps_its_test_and_fits(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("labviz_api.result_difference.MAX_FACTS", 20)
+    template = lab.template(lab.board([lab.chart("R13", source("R13"), summary="mean_sd")]))
+    (report,) = checked(lab.preview(template["id"], [second_batch("R13")]))["panels"]
+    difference = report["difference"]
+    assert [row["name"] for row in rows_of(difference, "fit")].count("EC50") == 2
+    assert rows_of(difference, "p")
+    assert difference["total"] > len(difference["rows"])
+    # A mean left out on one side is not shown as absent from the data.
+    assert all(row["before"] and row["after"] for row in rows_of(difference, "summary"))
+
+
+def test_a_template_of_version_2_5_applies_from_one_file(lab: Lab) -> None:
+    recipe = json.loads((Path(__file__).parent / "fixtures/template_v25.json").read_text("utf-8"))
+    assert recipe["schemaVersion"] == 1
+    imported = lab.post("/templates/import", recipe)
+    assert imported["oneFile"] and [t["panels"] for t in imported["sources"]] == [["A"], ["B"]]
+    new = renamed_groups("R01", {"Treated": "Drug"})
+    tables = [{"file": 0, "fields": {}}] * 2
+    made = lab.apply(checked(lab.preview(imported["id"], [new], tables)))
+    saved = lab.client.get(f"{lab.base}/figure-boards/{made['boardId']}").json()["spec"]
+    assert (saved["schemaVersion"], saved["title"]) == (1, "Two views")
+    for key in made["chartIds"]:
+        styles = lab.client.get(f"{lab.base}/charts/{key}").json()["spec"]["categoryStyles"]
+        assert {"Control", "Drug"} <= {style["group"] for style in styles}
+
+
+def test_files_that_are_no_template_are_refused_by_code(lab: Lab) -> None:
+    def code(content: bytes) -> str:
+        url = lab.base + "/templates/import"
+        response = lab.client.post(url, content=content)
+        assert response.status_code == 422
+        return str(response.json()["code"])
+
+    for content in (b"{}", b"[]", b"not json", b"", b'{"schemaVersion": 9}', b"\xff"):
+        assert code(content) == "template-file", content
+    assert code(b'"' + b"x" * 1_000_000 + b'"') == "template-file-size"
+
+
+def test_long_names_are_kept(lab: Lab) -> None:
+    long = "n" * 300
+    data = renamed_groups("R01", {"Treated": long}).replace(b"animal", long.encode(), 1)
+    plan = {"mapping": {"sample": long, "experimentalUnit": long, "group": "group"}}
+    plan["mapping"]["value"] = "value"
+    revision = applied(lab.client, lab.project, data, plan)
+    chart = lab.post("/charts", {"revisionId": revision, "spec": DESIGNS["R01"][2]})
+    template = lab.template(lab.board([chart]))
+    assert long in template["sources"][0]["columns"]
+    assert lab.client.get(lab.base + "/templates").json()["templates"] == [template]
+
+
+def test_the_files_of_one_figure_have_a_limit_together(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = lab.template(lab.board([lab.chart(name, source(name)) for name in ("R01", "R05")]))
+    monkeypatch.setitem(LIMITS, "aggregateBytes", len(source("R01")) + 10)
+    tables = [{"file": 0, "fields": {}}, {"file": 1, "fields": {}}]
+    response = lab.preview(template["id"], [source("R01"), source("R05")], tables)
+    assert response.json()["code"] == "aggregate-byte-limit"
