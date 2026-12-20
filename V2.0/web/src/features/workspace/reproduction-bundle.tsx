@@ -27,7 +27,7 @@ export function ReproductionBundle({ projectId, board, disabled, onSaved }: {
   }
 
   return <>
-    <Button variant="outlined" disabled={disabled || !board} onClick={() => { setError(null); setOpen(true); }}>{t("save")}</Button>
+    <Button variant="outlined" sx={{ alignSelf: "flex-start" }} disabled={disabled || !board} onClick={() => { setError(null); setOpen(true); }}>{t("save")}</Button>
     {/* Says what was saved for the chosen figure, not for one chosen before. */}
     <Typography role="status" hidden={saved?.board !== board}>{saved?.board === board && t("saved")}</Typography>
     {saved?.board === board && saved.left.length > 0 && <Alert severity="info">{t("classic", { panels: saved.left.join(", ") })}</Alert>}

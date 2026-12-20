@@ -6,17 +6,20 @@ import io
 import json
 import struct
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from test_count_figures import CELLS
 from test_figure_layout import figure
+from test_research_api import settings, unlock
 from test_research_chart_api import applied
 from test_template_difference import DESIGNS, Lab, lab, plan_of, source
 
 from labviz_api import reproduction_bundle
+from labviz_api.main import create_app
 from labviz_api.reproduce import Comparison, main, reproduce
 from labviz_api.reproduction_bundle import BundleError, read_bundle
 
@@ -54,7 +57,11 @@ def test_a_design_computed_again_gives_the_stored_numbers(
 ) -> None:
     board = lab.board([lab.chart(name, source(name))], title="Figure")
     path = saved_bundle(lab, board, tmp_path)
-    assert [item.name for item in same(path)] == [f"result of {name}", "drawing of panel A"]
+    kind = DESIGNS[name][2].get("kind", "grouped_strip")
+    assert [item.name for item in same(path)] == [
+        f"result of panel A: {name} ({kind})",
+        "drawing of panel A",
+    ]
     assert main([str(path)]) == 0
     assert capsys.readouterr().out.endswith("The results are the same.\n")
 
@@ -126,7 +133,7 @@ def test_a_classic_panel_is_named_and_not_run(
     assert len(same(path)) == 1
     assert main([str(path)]) == 0
     shown = capsys.readouterr().out
-    assert "a classic panel" in shown and "not run    drawings" in shown
+    assert "(classic): saved without" in shown and "not run    drawings" in shown
 
 
 def test_a_copied_project_gives_a_bundle_of_the_same_figure(lab: Lab, tmp_path: Path) -> None:
@@ -153,11 +160,20 @@ def test_the_list_tells_the_kinds_apart_and_data_must_be_reviewed(lab: Lab) -> N
     assert [item["kind"] for item in listed] == ["research", "reproduction"]
 
 
-@pytest.fixture
-def entries(lab: Lab, tmp_path: Path) -> Iterator[dict[str, bytes]]:
-    path = saved_bundle(lab, lab.board([lab.chart("R01", source("R01"))]), tmp_path)
+@pytest.fixture(scope="module")
+def one_design(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
+    folder = tmp_path_factory.mktemp("bundle")
+    with TestClient(create_app(settings(folder))) as client:
+        unlock(client)
+        lab = Lab(client)
+        path = saved_bundle(lab, lab.board([lab.chart("R01", source("R01"))]), folder)
     with zipfile.ZipFile(path) as archive:
-        yield {name: archive.read(name) for name in archive.namelist()}
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+@pytest.fixture
+def entries(one_design: dict[str, bytes]) -> dict[str, bytes]:
+    return dict(one_design)
 
 
 def written(path: Path, entries: dict[str, bytes], **options: Any) -> Path:
@@ -301,3 +317,12 @@ def test_other_compressions_and_repeated_names_are_refused(
     path.write_bytes(stream.getvalue())
     with pytest.raises(BundleError, match="two entries"):
         read_bundle(path)
+
+
+@pytest.mark.parametrize("name", ["r20", "violin"])
+def test_a_bundle_made_on_another_computer_gives_the_same(name: str) -> None:
+    """Made on Windows from the v25 designs with LabViz 2.5.0's numbers; never made again here."""
+    path = Path(__file__).parent / f"fixtures/reproduction_{name}.zip"
+    for comparison in reproduce(read_bundle(path)):
+        assert comparison.differences == []
+        assert comparison.largest < 1e-12

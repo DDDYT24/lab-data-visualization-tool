@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import logging
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -18,10 +19,11 @@ from typing import Any
 from pydantic_core import from_json, to_json
 
 from . import __version__
-from .figure_spec import chart_ids, layer_ids
+from .figure_spec import as_figure, chart_ids, layer_ids
 from .refusals import PreparationError
 from .reproduction_bundle import (
     Bundle,
+    BundleChart,
     BundleError,
     drawing_name,
     package_versions,
@@ -111,6 +113,17 @@ def as_stored(value: Any) -> Any:
     return from_json(to_json(value))
 
 
+def named(bundle: Bundle, chart: BundleChart) -> str:
+    """A chart by the panels it is in, since several may have one title."""
+    figure = as_figure(bundle.manifest.figure)
+    panels = [
+        panel.label
+        for panel, stack in zip(figure.panels, layer_ids(figure), strict=True)
+        if chart.id in stack
+    ]
+    return f"panel {', '.join(panels)}: {chart.title} ({chart.recipe})"
+
+
 def reproduce(bundle: Bundle) -> list[Comparison]:
     """Compute each chart's result from its rows, then draw each panel from those results."""
     manifest = bundle.manifest
@@ -120,7 +133,7 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
     for index, chart in enumerate(manifest.charts):
         if chart.kind == "classic":
             continue
-        comparison = Comparison(f"result of {chart.title}")
+        comparison = Comparison(f"result of {named(bundle, chart)}")
         comparisons.append(comparison)
         try:
             if chart.counts is not None:
@@ -171,7 +184,7 @@ def report(bundle: Bundle, comparisons: list[Comparison]) -> Iterator[str]:
         yield from comparison.lines()
     for chart in manifest.charts:
         if chart.kind == "classic":
-            yield f"not run    {chart.title}: a classic panel, saved without the steps before it"
+            yield f"not run    {named(bundle, chart)}: saved without the steps before it"
     if not manifest.drawings:
         yield "not run    drawings: the bundle has none to compare with"
     same = not any(comparison.differences for comparison in comparisons)
@@ -189,6 +202,8 @@ def main(arguments: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             # A title may hold characters the terminal cannot show.
             stream.reconfigure(errors="backslashreplace")
+    # A missing bold weight of a font changes no number.
+    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
     try:
         bundle = read_bundle(path)
         comparisons = reproduce(bundle)

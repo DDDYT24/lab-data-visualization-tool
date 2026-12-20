@@ -62,7 +62,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
     }} />
     <Typography component="h3" variant="h6">{t("Freeze research output", "冻结研究输出")}</Typography>
     <TiffDpiField disabled={busy} value={dpi} onChange={value => { setDpi(value); setOutputCheck(null); setReviewed(false); }} />
-    <Button disabled={busy || !board || !validTiffDpi(dpi)} onClick={() => void run(async () => {
+    <Button variant="outlined" sx={{ alignSelf: "flex-start" }} disabled={busy || !board || !validTiffDpi(dpi)} onClick={() => void run(async () => {
       setOutputCheck(null); setReviewed(false); const result = await api.previewOutput(projectId, board, Number(dpi)); setOutputCheck(result); setNotes(previous => previous ?? result.notes);
     })}>{t("Preview included output files", "预览输出内容")}</Button>
     {outputCheck && notes && <Stack spacing={2} data-testid="output-preview">

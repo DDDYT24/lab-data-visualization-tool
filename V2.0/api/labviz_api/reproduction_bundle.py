@@ -137,6 +137,11 @@ class BundleChart(ResearchModel):
     spec: ScientificChartSpec | None = None
     counts: CountChartRequest | None = None
 
+    @property
+    def recipe(self) -> str:
+        """The chart type, or which other kind of panel it is."""
+        return self.spec.kind if self.spec else self.kind
+
     @model_validator(mode="after")
     def check_recipe(self) -> BundleChart:
         given = (self.revision is not None, self.spec is not None, self.counts is not None)
