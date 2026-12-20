@@ -23,7 +23,7 @@ import labviz_api.research_figure_draft as drafts
 from labviz_api.figure_spec import BracketNote, FigureSpec
 from labviz_api.main import create_app
 from labviz_api.research_figure_render import DRAFT_PIXELS, figure_elements, render_board
-from labviz_api.research_figure_sources import scientific_source
+from labviz_api.research_figure_sources import scientific_source, source
 
 
 @pytest.fixture
@@ -220,11 +220,10 @@ def test_a_project_deleted_while_its_charts_are_read_is_not_kept(
 ) -> None:
     client, _, ids, draw, _ = opened
     held = client.app.state.figure_drafts
-    read = drafts.source
 
     def deleted(*args: Any) -> Any:
         held.forget()
-        return read(*args)
+        return source(*args)
 
     monkeypatch.setattr(drafts, "source", deleted)
     assert draw(figure(ids[:1], "A")).status_code == 200
@@ -316,8 +315,8 @@ def test_legends_and_brackets_are_parts_also_on_a_shared_axis() -> None:
         bracket(chartId="compared"),
     ]
     sources = [scientific_source(compared, "a"), scientific_source(factors, "b")]
-    for source in sources:
-        source["ySignature"] = sources[0]["ySignature"]
+    for layer in sources:
+        layer["ySignature"] = sources[0]["ySignature"]
     _, scene = render_board(sources, spec, draft=True)
     found = {(e["kind"], e["panel"], e["index"]): e["box"] for e in scene["elements"]}
     assert ("legend", "B", None) in found
