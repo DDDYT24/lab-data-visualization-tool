@@ -37,14 +37,13 @@ from .processing import ProcessingError
 from .refusals import PreparationError
 from .render_plan import build_research_plan, plan_bytes
 from .research_chart_render import COLORS, draw_plan
-from .research_charts import ScientificChartSpec, compute_chart
+from .research_charts import ScientificChartSpec, compute_chart, saved_chart_spec
 from .research_dataset import encode_raw
 from .research_figure_board import artifact_row, insert_artifacts
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
 from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
-from .research_styles import category_style
 from .result_difference import difference, result_facts
 from .workflow_template import (
     StoredTemplate,
@@ -155,15 +154,7 @@ def raise_count_table() -> NoReturn:
 
 def scientific_recipe(panel: dict[str, Any], table: int) -> TemplateChart:
     science = panel["scientific"]
-    styles = science.get("categoryStyleOverrides")
-    if styles is None:
-        # Results saved before chosen styles were told from the rest.
-        styles = [
-            style
-            for style in science["spec"]["categoryStyles"]
-            if style != category_style(style["group"])
-        ]
-    chart = ScientificChartSpec.model_validate({**science["spec"], "categoryStyles": styles})
+    chart = saved_chart_spec(science)
     analysis, compared = science.get("analysis"), []
     if (
         analysis

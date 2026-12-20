@@ -817,6 +817,8 @@
     "axis-log-bars": "Bars start at zero, so they keep a linear axis.",
     "axis-log-nonpositive": "A log axis needs values and limits above zero.",
     "axis-ticks-outside": "Every tick must lie inside the axis.",
+    "bundle-classic": "Every panel of this figure is a classic one, saved without the steps that made it, so there is nothing to compute again.",
+    "bundle-size": "The figure's data are too large for a reproduction bundle.",
     "chart-ambiguous-repeat": "Filter to one time and measurement, or declare unique technical repeats.",
     "chart-axis-range": "These values are too extreme to plot.",
     "chart-cjk-font": "A Chinese font is required for Chinese labels.",
@@ -1236,6 +1238,16 @@
       "prism": "open Prism file",
       "tidy": "tidy table"
     }
+  },
+  "reproductionBundle": {
+    "save": "Save reproduction bundle",
+    "title": "Save with complete data?",
+    "data": "The bundle holds every row and column of the data tables behind this figure, including columns the figure does not use and rows you excluded. Anyone you give it to can read them and compute the figure again.",
+    "cancel": "Cancel",
+    "confirm": "Save with data",
+    "saved": "Reproduction bundle saved.",
+    "classic": "These panels can only be shown, not computed again: {panels}",
+    "download": "Download reproduction bundle"
   },
   "researchTemplates": {
     "title": "Templates",

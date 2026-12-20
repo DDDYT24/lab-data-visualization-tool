@@ -29,6 +29,8 @@ RefusalCode = Literal[
     "axis-log-bars",
     "axis-log-nonpositive",
     "axis-ticks-outside",
+    "bundle-classic",
+    "bundle-size",
     "chart-ambiguous-repeat",
     "chart-axis-range",
     "chart-cjk-font",

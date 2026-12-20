@@ -618,6 +618,8 @@
     "bracket-nonfinite-p": [],
     "bracket-result-gone": [],
     "bracket-unplaceable": [],
+    "bundle-classic": [],
+    "bundle-size": [],
     "chart-ambiguous-repeat": [],
     "chart-axis-range": [],
     "chart-bar-summary": [],

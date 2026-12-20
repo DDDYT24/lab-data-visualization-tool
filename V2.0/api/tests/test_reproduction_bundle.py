@@ -1,0 +1,303 @@
+"""A figure's reproduction bundle: the same when computed again; hostile ones refused."""
+
+from __future__ import annotations
+
+import io
+import json
+import struct
+import zipfile
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_count_figures import CELLS
+from test_figure_layout import figure
+from test_research_chart_api import applied
+from test_template_difference import DESIGNS, Lab, lab, plan_of, source
+
+from labviz_api import reproduction_bundle
+from labviz_api.reproduce import Comparison, main, reproduce
+from labviz_api.reproduction_bundle import BundleError, read_bundle
+
+__all__ = ["lab"]
+
+#: The R20 figure's designs and the fitted one, as in plan acceptance 3.
+NAMES = ["R01", "R05", "R12", "R13", "R09"]
+
+
+def saved_bundle(lab: Lab, board: str, path: Path, base: str | None = None) -> Path:
+    base = base or lab.base
+    made = lab.client.post(
+        f"{base}/outputs/bundle", json={"boardId": board, "reviewedIncludedData": True}
+    )
+    assert made.status_code == 200, made.text
+    response = lab.client.get(f"{base}/outputs/{made.json()['id']}/download")
+    assert "reproduction-" in response.headers["content-disposition"]
+    file = path / "bundle.zip"
+    file.write_bytes(response.content)
+    return file
+
+
+def same(path: Path) -> list[Comparison]:
+    comparisons = reproduce(read_bundle(path))
+    assert comparisons
+    for comparison in comparisons:
+        assert (comparison.differences, comparison.rounded, comparison.added) == ([], {}, [])
+        assert comparison.numbers
+    return comparisons
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_design_computed_again_gives_the_stored_numbers(
+    lab: Lab, name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    board = lab.board([lab.chart(name, source(name))], title="Figure")
+    path = saved_bundle(lab, board, tmp_path)
+    assert [item.name for item in same(path)] == [f"result of {name}", "drawing of panel A"]
+    assert main([str(path)]) == 0
+    assert capsys.readouterr().out.endswith("The results are the same.\n")
+
+
+def test_a_composed_figure_keeps_each_table_once(lab: Lab, tmp_path: Path) -> None:
+    first = lab.chart("R01", source("R01"))
+    violin = lab.post(
+        "/charts", {"revisionId": first["revisionId"], "spec": {"kind": "violin", "title": "形状"}}
+    )
+    charts = [first, *(lab.chart(name, source(name)) for name in ("R05", "R12"))]
+    board = lab.board(
+        [*charts, violin],
+        layout={"rows": 2, "cols": 2, "labelStyle": "journal"},
+        canvas={"sizePreset": "journal_183"},
+        palette={"categorical": "okabe_ito"},
+        title="图 Batch",
+    )
+    path = saved_bundle(lab, board, tmp_path)
+    bundle = read_bundle(path)
+    assert (bundle.manifest.tables, len(bundle.manifest.revisions)) == (3, 3)
+    assert len(same(path)) == 8
+
+
+def test_layers_and_notes_are_computed_again(lab: Lab, tmp_path: Path) -> None:
+    revision = applied(lab.client, lab.project, source("R05"), plan_of("R05"))
+    boxes, dots = (
+        lab.post("/charts", {"revisionId": revision, "spec": {**DESIGNS["R05"][2], "kind": kind}})
+        for kind in ("box_points", "grouped_strip")
+    )
+    body = figure([boxes["id"]], "A", layout={"rows": 1, "cols": 1})
+    body["panels"][0]["layers"].append({"kind": "chart", "chartId": dots["id"]})
+    pair = boxes["analysis"]["result"]["comparisons"]["rows"][0]["groups"]
+    body["panels"][0]["annotations"] = [
+        {"kind": "hline", "value": 1.2, "label": "Limit"},
+        {
+            "kind": "bound_bracket",
+            "chartId": boxes["id"],
+            "method": "one_way_anova",
+            "comparisonMethod": "dunnett",
+            "pair": pair,
+            "labelStyle": "stars",
+        },
+    ]
+    board = lab.post("/figure-boards", body)["id"]
+    assert len(same(saved_bundle(lab, board, tmp_path))) == 3
+
+
+def test_a_count_chart_is_computed_from_its_cells(lab: Lab, tmp_path: Path) -> None:
+    captured = lab.post("/figure-sources/counts", {"cells": CELLS})
+    board = lab.post("/figure-boards", figure([captured["id"]], "A"))["id"]
+    assert len(same(saved_bundle(lab, board, tmp_path))) == 2
+
+
+def test_a_classic_panel_is_named_and_not_run(
+    lab: Lab, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    classic = lab.post("/figure-sources", {"panel": 1})["id"]
+    alone = lab.post("/figure-boards", figure([classic], "A"))["id"]
+    request = {"boardId": alone, "reviewedIncludedData": True}
+    refused = lab.client.post(lab.base + "/outputs/bundle", json=request)
+    assert refused.json()["code"] == "bundle-classic"
+    chart = lab.chart("R01", source("R01"))
+    board = lab.post(
+        "/figure-boards", figure([chart["id"], classic], "AB", layout={"rows": 1, "cols": 2})
+    )["id"]
+    made = lab.post("/outputs/bundle", {**request, "boardId": board})
+    assert len(made["notReproducible"]) == 1
+    path = saved_bundle(lab, board, tmp_path)
+    assert len(same(path)) == 1
+    assert main([str(path)]) == 0
+    shown = capsys.readouterr().out
+    assert "a classic panel" in shown and "not run    drawings" in shown
+
+
+def test_a_copied_project_gives_a_bundle_of_the_same_figure(lab: Lab, tmp_path: Path) -> None:
+    board = lab.board([lab.chart("R05", source("R05"))])
+    copy = lab.client.post(f"/api/v1/projects/{lab.project}/duplicate").json()["projectId"]
+    base = f"/api/v1/projects/{copy}/research"
+    (copied,) = lab.client.get(base + "/figure-boards").json()["boards"]
+    assert copied["id"] != board
+    same(saved_bundle(lab, copied["id"], tmp_path, base))
+
+
+def test_the_list_tells_the_kinds_apart_and_data_must_be_reviewed(lab: Lab) -> None:
+    board = lab.board([lab.chart("R01", source("R01"))])
+    unread = {"boardId": board, "reviewedIncludedData": False}
+    refused = lab.client.post(lab.base + "/outputs/bundle", json=unread)
+    assert refused.json()["code"] == "output-review"
+    lab.post("/outputs/bundle", {**unread, "reviewedIncludedData": True})
+    draft = lab.post("/outputs/preview", {"boardId": board})
+    lab.post(
+        "/outputs",
+        {"token": draft["token"], "notes": draft["notes"], "reviewedIncludedData": True},
+    )
+    listed = lab.client.get(lab.base + "/outputs").json()["outputs"]
+    assert [item["kind"] for item in listed] == ["research", "reproduction"]
+
+
+@pytest.fixture
+def entries(lab: Lab, tmp_path: Path) -> Iterator[dict[str, bytes]]:
+    path = saved_bundle(lab, lab.board([lab.chart("R01", source("R01"))]), tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        yield {name: archive.read(name) for name in archive.namelist()}
+
+
+def written(path: Path, entries: dict[str, bytes], **options: Any) -> Path:
+    with zipfile.ZipFile(path / "other.zip", "w", **options) as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return path / "other.zip"
+
+
+def changed(content: bytes, change: Callable[[Any], None]) -> bytes:
+    value = json.loads(content)
+    change(value)
+    return json.dumps(value).encode()
+
+
+def test_a_changed_number_is_found_and_a_last_digit_is_only_reported(
+    entries: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def scale(factor: float) -> dict[str, bytes]:
+        def change(result: Any) -> None:
+            result["analysis"]["result"]["p"] *= factor
+
+        return {**entries, "results/1.json": changed(entries["results/1.json"], change)}
+
+    assert main([str(written(tmp_path, scale(1.001)))]) == 1
+    assert "analysis.result.p: " in capsys.readouterr().out
+    assert main([str(written(tmp_path, scale(1 + 1e-15)))]) == 0
+    assert "only the last digits of 1 of " in capsys.readouterr().out
+
+
+def test_changed_data_give_another_result(entries: dict[str, bytes], tmp_path: Path) -> None:
+    def change(table: Any) -> None:
+        table["cells"][0][table["columns"].index("value")] = "99"
+
+    entries["tables/1.json"] = changed(entries["tables/1.json"], change)
+    assert main([str(written(tmp_path, entries))]) == 1
+
+
+Change = Callable[[dict[str, bytes]], None]
+
+
+def put(name: str, content: bytes) -> Change:
+    return lambda entries: entries.update({name: content})
+
+
+def edit(name: str, change: Callable[[Any], None]) -> Change:
+    return lambda entries: entries.update({name: changed(entries[name], change)})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        put("../outside.txt", b"x"),
+        put("C:/outside.txt", b"x"),
+        put("tables/2.json", b"{}"),
+        put("bundle.json", b"[]"),
+        put("bundle.json", b"[" * 100_000),
+        put("tables/1.json", b"{}"),
+        put("results/1.json", b'{"p": NaN}'),
+        lambda entries: entries.pop("bundle.json"),
+        lambda entries: entries.pop("results/1.json"),
+        edit("bundle.json", lambda m: m.update(schemaVersion=2)),
+        edit("bundle.json", lambda m: m.update(command="run")),
+        edit("bundle.json", lambda m: m.update(tables=10**12)),
+        edit("bundle.json", lambda m: m["charts"][0].update(revision=1)),
+        edit("bundle.json", lambda m: m["charts"][0].update(kind="classic")),
+        edit("bundle.json", lambda m: m["charts"][0].update(id="other")),
+        edit("bundle.json", lambda m: m["charts"][0]["spec"].update(jitterWidth=99)),
+        edit("bundle.json", lambda m: m["drawings"].append("../A")),
+        edit("bundle.json", lambda m: m["revisions"][0]["plan"].update(script="x")),
+        edit("tables/1.json", lambda t: t["cells"][0].pop()),
+        edit("tables/1.json", lambda t: t["ids"].pop()),
+        edit("tables/1.json", lambda t: t["sourceIds"].__setitem__(0, "unknown")),
+        edit("tables/1.json", lambda t: t["columns"].__setitem__(0, t["columns"][1])),
+    ],
+)
+def test_a_bundle_that_does_not_fit_together_is_refused(
+    entries: dict[str, bytes],
+    change: Change,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    change(entries)
+    path = written(tmp_path, entries)
+    before = {item: item.stat().st_mtime_ns for item in tmp_path.rglob("*")}
+    assert main([str(path)]) == 2
+    assert capsys.readouterr().err.startswith("Not read: ")
+    assert {item: item.stat().st_mtime_ns for item in tmp_path.rglob("*")} == before
+
+
+def test_sizes_are_measured_not_believed(
+    entries: dict[str, bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = sum(map(len, entries.values()))
+    path = written(tmp_path, entries, compression=zipfile.ZIP_DEFLATED)
+    monkeypatch.setattr(reproduction_bundle, "MAX_CONTENT", content)
+    read_bundle(path)
+    monkeypatch.setattr(reproduction_bundle, "MAX_CONTENT", content - 1)
+    with pytest.raises(BundleError, match="content is too large"):
+        read_bundle(path)
+    monkeypatch.setattr(reproduction_bundle, "MAX_FILE", path.stat().st_size - 1)
+    with pytest.raises(BundleError, match="larger than a bundle"):
+        read_bundle(path)
+
+
+def test_a_size_that_lies_is_refused(entries: dict[str, bytes], tmp_path: Path) -> None:
+    path = written(tmp_path, entries, compression=zipfile.ZIP_DEFLATED)
+    data = bytearray(path.read_bytes())
+    start = data.rindex(b"PK\x01\x02")
+    data[start + 24 : start + 28] = struct.pack("<I", 5)
+    path.write_bytes(data)
+    assert main([str(path)]) == 2
+
+
+def test_a_long_file_list_or_another_format_is_refused_before_it_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many = written(tmp_path, {f"{i}.json": b"" for i in range(300)}).read_bytes()
+
+    def opened(*args: Any) -> None:
+        raise AssertionError("The file list must not be read.")
+
+    monkeypatch.setattr(zipfile, "ZipFile", opened)
+    for content in (many, many + b"tail", b"", b"not a zip at all, only some text"):
+        path = tmp_path / "file.zip"
+        path.write_bytes(content)
+        with pytest.raises(BundleError):
+            read_bundle(path)
+
+
+def test_other_compressions_and_repeated_names_are_refused(
+    entries: dict[str, bytes], tmp_path: Path
+) -> None:
+    with pytest.raises(BundleError, match="compression"):
+        read_bundle(written(tmp_path, entries, compression=zipfile.ZIP_LZMA))
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive, pytest.warns(UserWarning):
+        for content in (b"1", b"2"):
+            archive.writestr("bundle.json", content)
+    path = tmp_path / "twice.zip"
+    path.write_bytes(stream.getvalue())
+    with pytest.raises(BundleError, match="two entries"):
+        read_bundle(path)

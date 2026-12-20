@@ -3,11 +3,12 @@
 import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "./tiff-download";
 
 import { useEffect, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import type { FigureBoardHistory, FigureBoardSpec } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useDesktopDraft } from "./desktop-session";
+import { ReproductionBundle } from "./reproduction-bundle";
 import { ResearchTemplates } from "./research-templates";
 import { useRefusalText } from "./use-refusal-text";
 import { researchReuseApi as api, type OutputPreview, type OutputNotes, type SavedOutput } from "@/lib/api/research-reuse-api";
@@ -26,6 +27,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const bundleText = useTranslations("reproductionBundle");
   const refusalText = useRefusalText();
   const [message, setMessage] = useState("");
   useDesktopDraft(`reuse:${projectId}`, projectId, { research: revision }, {
@@ -75,7 +77,8 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
         setMessage(t("Output frozen locally. Later edits will not overwrite it.", "输出已冻结到本地，后续编辑不会覆盖此版本。"));
       })}>{t("Save frozen output", "保存冻结输出")}</Button>
     </Stack>}
+    <ReproductionBundle projectId={projectId} board={board} disabled={busy} onSaved={(saved) => setOutputs((items) => [saved, ...items])} />
     <Typography component="h3" variant="h6">{t("Saved output versions", "已保存输出版本")}</Typography>
-    {outputs.map((o) => <Box key={o.id} sx={{ overflowWrap: "anywhere" }}><Button component="a" href={api.download(projectId, o.id)} download>{t("Download research ZIP", "下载研究 ZIP")} · {o.id.slice(0, 8)}</Button><Typography variant="caption" sx={{ display: "block" }}>{o.createdAt} · SHA-256: {o.sha256}</Typography></Box>)}
+    {outputs.map((o) => <Box key={o.id} sx={{ overflowWrap: "anywhere" }}><Button component="a" href={api.download(projectId, o.id)} download>{o.kind === "reproduction" ? bundleText("download") : t("Download research ZIP", "下载研究 ZIP")} · {o.id.slice(0, 8)}</Button><Typography variant="caption" sx={{ display: "block" }}>{o.createdAt} · SHA-256: {o.sha256}</Typography></Box>)}
   </Stack></Paper>;
 }

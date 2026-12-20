@@ -116,6 +116,27 @@ def reject(code: RefusalCode, message: str) -> None:
     raise PreparationError(code, message)
 
 
+def distinct_colors(result: dict[str, Any]) -> bool:
+    """Whether the chart's labels take different colours while there are any left."""
+    return "factorLevels" in result or result["spec"].get("fit") is not None
+
+
+def filled_styles(
+    labels: list[Any], chosen: dict[Any, dict[str, Any]], distinct: bool
+) -> list[dict[str, Any]]:
+    """Every label's style: the chosen one, or its own."""
+    styles = [chosen.get(label) or category_style(label) for label in labels]
+    if distinct:
+        used = {chosen[label]["color"].lower() for label in labels if label in chosen}
+        for style in styles:
+            if style["group"] in chosen:
+                continue
+            if style["color"] in used:
+                style["color"] = next((c for c in COLORS if c not in used), style["color"])
+            used.add(style["color"])
+    return styles
+
+
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
@@ -201,17 +222,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     styles = {item.group: item.model_dump() for item in spec.category_styles}
     if styles:
         result["categoryStyleOverrides"] = list(styles.values())
-    result["spec"]["categoryStyles"] = [
-        styles.get(label, category_style(label)) for label in labels
-    ]
-    if "factorLevels" in result or spec.fit is not None:
-        used = {styles[label]["color"].lower() for label in labels if label in styles}
-        for style in result["spec"]["categoryStyles"]:
-            if style["group"] in styles:
-                continue
-            if style["color"] in used:
-                style["color"] = next((c for c in COLORS if c not in used), style["color"])
-            used.add(style["color"])
+    result["spec"]["categoryStyles"] = filled_styles(labels, styles, distinct_colors(result))
     if spec.test is not None:
         result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
@@ -286,6 +297,21 @@ def result_fingerprint(result: dict[str, Any]) -> str:
         if key != "resultSha256"
     }
     return hashlib.sha256(to_json(payload, ensure_ascii=False, round_trip=True)).hexdigest()
+
+
+def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
+    """The choices a saved result was computed from, without the styles that were filled in."""
+    styles = result.get("categoryStyleOverrides")
+    if styles is None:
+        filled = result["spec"]["categoryStyles"]
+        own = filled_styles([style["group"] for style in filled], {}, distinct_colors(result))
+        # Results saved before chosen styles were told from the rest may hold chosen ones.
+        styles = (
+            []
+            if filled == own
+            else [style for style in filled if style != category_style(style["group"])]
+        )
+    return ScientificChartSpec.model_validate({**result["spec"], "categoryStyles": styles})
 
 
 def compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:

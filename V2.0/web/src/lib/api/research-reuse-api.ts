@@ -21,7 +21,7 @@ const replacementSchema = z.object({ token: z.string(), expectedRevision: z.stri
 export const notesSchema = z.object({ legendEn: z.string(), legendZh: z.string(), methodsEn: z.string(), methodsZh: z.string() });
 const manifestSchema = z.looseObject({ boardId: z.string(), originalUploadsIncluded: z.boolean(), identifiersIncluded: z.array(z.string()), panels: z.array(z.looseObject({ label: z.string(), revisionId: z.string(), dataRole: z.string(), sourceCsvRows: z.number() })) });
 const outputPreviewSchema = z.object({ token: z.string(), manifest: manifestSchema, notes: notesSchema, files: z.array(z.object({ name: z.string(), bytes: z.number().nullable(), sha256: z.string().nullable() })) });
-const outputSchema = z.object({ id: z.string(), boardId: z.string(), sha256: z.string(), createdAt: z.string() });
+const outputSchema = z.object({ id: z.string(), kind: z.enum(["research", "reproduction"]), boardId: z.string(), sha256: z.string(), createdAt: z.string() });
 export type TemplateRecord = z.infer<typeof templateRecord>;
 export type ReplacementPreview = z.infer<typeof replacementSchema>;
 export type ResultDifference = z.infer<typeof differenceSchema>;
@@ -43,6 +43,8 @@ export const researchReuseApi = {
   apply(id: string, token: string, expectedRevision: string | null) { return request(path(id) + "/template-apply", z.object({ boardId: z.string().nullable(), revisionId: z.string().nullable(), chartIds: z.array(z.string()) }), json({ token, expectedRevision })); },
   previewOutput(id: string, boardId: string, dpi = 600) { return request(path(id) + `/outputs/preview?dpi=${dpi}`, outputPreviewSchema, json({ boardId })); },
   freeze(id: string, token: string, notes: OutputNotes) { return request(path(id) + "/outputs", outputSchema, json({ token, notes, reviewedIncludedData: true })); },
+  /** The caller has shown that the bundle holds the complete data tables. */
+  saveBundle(id: string, boardId: string) { return request(path(id) + "/outputs/bundle", outputSchema.extend({ notReproducible: z.array(z.string()) }), json({ boardId, reviewedIncludedData: true })); },
   outputs(id: string) { return request(path(id) + "/outputs", z.object({ outputs: z.array(outputSchema) })); },
   download(id: string, output: string) { return `/api/v1${path(id)}/outputs/${encodeURIComponent(output)}/download`; },
 };

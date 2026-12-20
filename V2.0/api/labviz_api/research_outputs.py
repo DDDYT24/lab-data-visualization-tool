@@ -28,6 +28,7 @@ from .engine.stats.methods.base import level_name
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
+from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
 from .research_count_chart import COUNTS_ORDER
 from .research_dataset import version_sources
@@ -37,6 +38,9 @@ from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+
+#: `manifest_json` names the kind of an output; those saved before bundles existed have none.
+RESEARCH_OUTPUT, REPRODUCTION = "research", "reproduction"
 
 
 class OutputNotes(ResearchModel):
@@ -821,6 +825,7 @@ def materialize(
     ).encode()
     manifest = {
         "schemaVersion": 1,
+        "kind": RESEARCH_OUTPUT,
         "role": "research-output-not-project-backup",
         "projectId": project_id,
         "boardId": board_id,
@@ -840,6 +845,35 @@ def materialize(
         "csvFormulaTextEscaped": True,
     }
     return manifest, notes, files
+
+
+def save_bundle(store: ResearchStore, project_id: str, board_id: str) -> dict[str, Any]:
+    """Save a figure's reproduction bundle beside the project's other outputs."""
+    bundle, payload = build_bundle(store, project_id, board_id)
+    identifier, timestamp = uuid4().hex, now()
+    with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute(
+            "INSERT INTO research_outputs "
+            "(id,project_id,board_id,manifest_json,notes_json,sha256,created_at) "
+            "VALUES (?,?,?,?,'{}',?,?)",
+            (
+                identifier,
+                project_id,
+                board_id,
+                json.dumps({"kind": REPRODUCTION, "boardId": board_id}),
+                remember(c, store.artifacts, payload, media_type=MEDIA_TYPES["zip"]),
+                timestamp,
+            ),
+        )
+    return {
+        "id": identifier,
+        "kind": REPRODUCTION,
+        "boardId": board_id,
+        "sha256": sha(payload),
+        "createdAt": timestamp,
+        "notReproducible": [chart.title for chart in bundle.charts if chart.kind == "classic"],
+    }
 
 
 def preview_output(
@@ -941,6 +975,7 @@ def freeze_output(
         c.execute("DELETE FROM research_output_drafts WHERE project_id=?", (project_id,))
     return {
         "id": identifier,
+        "kind": RESEARCH_OUTPUT,
         "boardId": draft["board_id"],
         "sha256": sha(payload),
         "createdAt": timestamp,

@@ -1,0 +1,205 @@
+"""Compute the figure in a reproduction bundle again and say where the results differ.
+
+    python -m labviz_api.reproduce <bundle.zip>
+
+Exit code 0: the same results. 1: something differs or could not be computed. 2: not a bundle.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic_core import from_json, to_json
+
+from . import __version__
+from .figure_spec import chart_ids, layer_ids
+from .refusals import PreparationError
+from .reproduction_bundle import (
+    Bundle,
+    BundleError,
+    drawing_name,
+    package_versions,
+    read_bundle,
+    result_name,
+)
+from .research_charts import compute_chart
+from .research_count_chart import count_source
+from .research_figure_render import render_board
+from .research_figure_sources import scientific_source
+from .research_preparation import prepare
+
+#: Processors round the last digits differently. A larger relative difference is a difference.
+ROUNDING = 1e-9
+#: These digests cover numbers compared one by one here; one last digit changes them.
+DIGESTS = frozenset({"resultSha256", "planHash"})
+SHOWN = 10
+
+
+@dataclass
+class Comparison:
+    """Stored against computed values, by where they are."""
+
+    name: str
+    numbers: int = 0
+    differences: list[str] = field(default_factory=list)
+    #: Numbers that differ by rounding only, counted by the field they are in.
+    rounded: dict[str, int] = field(default_factory=dict)
+    largest: float = 0.0
+    #: Fields this version states and the one that stored the result did not.
+    added: list[str] = field(default_factory=list)
+
+    def check(self, stored: Any, computed: Any, at: str = "") -> None:
+        if isinstance(stored, dict) and isinstance(computed, dict):
+            for key in [*stored, *(key for key in computed if key not in stored)]:
+                here = f"{at}.{key}" if at else str(key)
+                if key in DIGESTS:
+                    continue
+                if key not in computed:
+                    self.differences.append(f"{here}: stored, but not computed")
+                elif key not in stored:
+                    self.added.append(here)
+                else:
+                    self.check(stored[key], computed[key], here)
+        elif isinstance(stored, list) and isinstance(computed, list):
+            if len(stored) != len(computed):
+                self.differences.append(f"{at}: {len(stored)} items stored, {len(computed)} now")
+                return
+            for index, (was, now) in enumerate(zip(stored, computed, strict=True)):
+                self.check(was, now, f"{at}[{index}]")
+        elif is_number(stored) and is_number(computed):
+            self.numbers += 1
+            if stored == computed:
+                return
+            relative = abs(stored - computed) / max(abs(stored), abs(computed))
+            if relative <= ROUNDING:
+                place = at.split("[")[0]
+                self.rounded[place] = self.rounded.get(place, 0) + 1
+                self.largest = max(self.largest, relative)
+            else:
+                self.differences.append(f"{at}: {stored!r} stored, {computed!r} now")
+        elif type(stored) is not type(computed) or stored != computed:
+            self.differences.append(f"{at}: {stored!r:.120} stored, {computed!r:.120} now")
+
+    def lines(self) -> Iterator[str]:
+        yield f"{'DIFFERENT' if self.differences else 'same':11}{self.name}"
+        for text in self.differences[:SHOWN]:
+            yield f"           {text}"
+        if len(self.differences) > SHOWN:
+            yield f"           and {len(self.differences) - SHOWN} more"
+        if self.rounded:
+            yield (
+                f"           only the last digits of {sum(self.rounded.values())} of "
+                f"{self.numbers} numbers differ, by at most {self.largest:.0e} of their size: "
+                f"{', '.join(self.rounded)}"
+            )
+        if self.added:
+            yield f"           not stored by an earlier version: {', '.join(self.added[:SHOWN])}"
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def as_stored(value: Any) -> Any:
+    """What saving and reading a value gives, so both sides have the same types."""
+    return from_json(to_json(value))
+
+
+def reproduce(bundle: Bundle) -> list[Comparison]:
+    """Compute each chart's result from its rows, then draw each panel from those results."""
+    manifest = bundle.manifest
+    comparisons: list[Comparison] = []
+    prepared: dict[int, dict[str, Any]] = {}
+    loaded: dict[str, dict[str, Any]] = {}
+    for index, chart in enumerate(manifest.charts):
+        if chart.kind == "classic":
+            continue
+        comparison = Comparison(f"result of {chart.title}")
+        comparisons.append(comparison)
+        try:
+            if chart.counts is not None:
+                loaded[chart.id] = count_source(chart.counts)
+                computed = as_stored(loaded[chart.id]["countChart"])
+            else:
+                assert chart.spec is not None and chart.revision is not None
+                revision = manifest.revisions[chart.revision]
+                if chart.revision not in prepared:
+                    raw = bundle.table(revision.table)
+                    prepared[chart.revision] = as_stored(prepare(raw, revision.plan))
+                computed = as_stored(compute_chart(prepared[chart.revision], chart.spec))
+                loaded[chart.id] = scientific_source(computed, revision.id)
+        except PreparationError as error:
+            comparison.differences.append(f"could not be computed: {error}")
+        else:
+            comparison.check(bundle.stored(result_name(index)), computed)
+    if manifest.drawings and len(loaded) == len(manifest.charts):
+        comparisons += drawings(bundle, loaded)
+    return comparisons
+
+
+def drawings(bundle: Bundle, loaded: dict[str, dict[str, Any]]) -> Iterator[Comparison]:
+    figure = bundle.manifest.figure
+    try:
+        artifacts, _ = render_board(
+            [loaded[key] for key in chart_ids(figure)],
+            figure,
+            layers=[[loaded[key] for key in stack] for stack in layer_ids(figure)],
+        )
+    except PreparationError as error:
+        yield Comparison("drawing", differences=[f"could not be drawn: {error}"])
+        return
+    for index, label in enumerate(bundle.manifest.drawings):
+        comparison = Comparison(f"drawing of panel {label}")
+        comparison.check(bundle.stored(drawing_name(index)), from_json(artifacts["plan:" + label]))
+        yield comparison
+
+
+def report(bundle: Bundle, comparisons: list[Comparison]) -> Iterator[str]:
+    manifest = bundle.manifest
+    yield f"LabViz {__version__}; the bundle was made by LabViz {manifest.labviz_version}"
+    here = package_versions()
+    for name, pinned in manifest.packages.items():
+        if here.get(name) != pinned:
+            yield f"note       {name} is {here.get(name)} here and was {pinned}"
+    for comparison in comparisons:
+        yield from comparison.lines()
+    for chart in manifest.charts:
+        if chart.kind == "classic":
+            yield f"not run    {chart.title}: a classic panel, saved without the steps before it"
+    if not manifest.drawings:
+        yield "not run    drawings: the bundle has none to compare with"
+    same = not any(comparison.differences for comparison in comparisons)
+    yield "The results are the same." if same else "The results differ."
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m labviz_api.reproduce",
+        description="Compute the figure in a LabViz reproduction bundle again.",
+    )
+    parser.add_argument("bundle", type=Path)
+    path = parser.parse_args(arguments).bundle
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            # A title may hold characters the terminal cannot show.
+            stream.reconfigure(errors="backslashreplace")
+    try:
+        bundle = read_bundle(path)
+        comparisons = reproduce(bundle)
+    except (BundleError, OSError) as error:
+        print(f"Not read: {error}", file=sys.stderr)
+        return 2
+    for line in report(bundle, comparisons):
+        # Titles come from the file; a control character could rewrite what the terminal shows.
+        print("".join(letter if letter.isprintable() else "\ufffd" for letter in line))
+    return 1 if any(comparison.differences for comparison in comparisons) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

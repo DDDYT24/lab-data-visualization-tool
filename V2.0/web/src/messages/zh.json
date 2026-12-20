@@ -817,6 +817,8 @@
     "axis-log-bars": "柱形从零开始，只能使用线性坐标轴。",
     "axis-log-nonpositive": "对数轴的数值和界限都必须大于零。",
     "axis-ticks-outside": "所有刻度都必须位于坐标轴范围内。",
+    "bundle-classic": "这张图的面板都是经典图表，保存时没有记录制作步骤，因此无法重新计算。",
+    "bundle-size": "这张图的数据太大，无法生成复现包。",
     "chart-ambiguous-repeat": "请筛选到单一时间点和测量类型，或声明互不相同的技术重复。",
     "chart-axis-range": "这些数值过大或过小，无法绘制。",
     "chart-cjk-font": "中文标签需要可用的中文字体。",
@@ -1236,6 +1238,16 @@
       "prism": "打开 Prism 文件",
       "tidy": "整理表格"
     }
+  },
+  "reproductionBundle": {
+    "save": "保存复现包",
+    "title": "连同完整数据一起保存？",
+    "data": "复现包包含这张图所用数据表的全部行和列，包括图中没有用到的列和你已排除的行。拿到它的人都能读取这些数据，并重新计算这张图。",
+    "cancel": "取消",
+    "confirm": "连同数据保存",
+    "saved": "复现包已保存。",
+    "classic": "以下面板只能显示，无法重新计算：{panels}",
+    "download": "下载复现包"
   },
   "researchTemplates": {
     "title": "模板",

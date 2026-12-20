@@ -65,6 +65,15 @@ test("template replacement and frozen research output survive reopen", async ({ 
   const href = await link.getAttribute("href");
   const original = await (await page.request.get(href!)).body();
   expect(original.subarray(0, 2).toString()).toBe("PK");
+  await reuse.getByRole("button", { name: "Save reproduction bundle", exact: true }).click();
+  const notice = page.getByRole("dialog");
+  await expect(notice).toContainText("every row and column");
+  await page.screenshot({ path: testInfo.outputPath("reproduction-notice.png") });
+  await notice.getByRole("button", { name: "Save with data", exact: true }).click();
+  const bundle = reuse.getByRole("link", { name: /Download reproduction bundle/ });
+  await expect(bundle).toBeVisible();
+  const held = await page.request.get((await bundle.getAttribute("href"))!);
+  expect(held.headers()["content-disposition"]).toContain("reproduction-");
   await reuse.screenshot({ path: testInfo.outputPath("reuse-desktop.png") });
   await page.reload();
   await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();

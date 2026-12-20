@@ -13,7 +13,13 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from .refusals import PreparationError
 from .research_contract import ResearchModel
-from .research_outputs import OutputNotes, freeze_output, preview_output
+from .research_outputs import (
+    RESEARCH_OUTPUT,
+    OutputNotes,
+    freeze_output,
+    preview_output,
+    save_bundle,
+)
 from .research_preparation import LIMITS, parse_sources
 from .research_reuse import (
     NewTable,
@@ -51,6 +57,10 @@ class OutputRequest(ResearchModel):
 class FreezeRequest(ResearchModel):
     token: str = Field(min_length=1, max_length=128)
     notes: OutputNotes
+    reviewed_included_data: bool
+
+
+class BundleRequest(OutputRequest):
     reviewed_included_data: bool
 
 
@@ -239,6 +249,13 @@ def register_reuse_routes(
         with work():
             return freeze_output(available(), project_id, body.token, body.notes)
 
+    @router.post("/outputs/bundle")
+    def bundle(project_id: str, body: BundleRequest) -> dict[str, Any]:
+        if not body.reviewed_included_data:
+            raise PreparationError("output-review", "Review included data and identifiers first.")
+        with work():
+            return save_bundle(available(), project_id, body.board_id)
+
     @router.get("/outputs")
     def outputs(project_id: str) -> dict[str, Any]:
         with available().connect() as c:
@@ -246,12 +263,14 @@ def register_reuse_routes(
                 "outputs": [
                     {
                         "id": r["id"],
+                        "kind": r["kind"] or RESEARCH_OUTPUT,
                         "boardId": r["board_id"],
                         "sha256": r["sha256"],
                         "createdAt": r["created_at"],
                     }
                     for r in c.execute(
-                        "SELECT id,board_id,sha256,created_at FROM research_outputs "
+                        "SELECT id,board_id,sha256,created_at,"
+                        "json_extract(manifest_json,'$.kind') AS kind FROM research_outputs "
                         "WHERE project_id=? ORDER BY created_at DESC",
                         (project_id,),
                     )
@@ -263,7 +282,8 @@ def register_reuse_routes(
         active = available()
         with active.connect() as c:
             row = c.execute(
-                "SELECT id,sha256 FROM research_outputs WHERE project_id=? AND id=?",
+                "SELECT id,sha256,json_extract(manifest_json,'$.kind') AS kind "
+                "FROM research_outputs WHERE project_id=? AND id=?",
                 (project_id, output_id),
             ).fetchone()
         if row is None:
@@ -276,7 +296,9 @@ def register_reuse_routes(
             headers={
                 "Cache-Control": "private, no-store",
                 "X-Content-SHA256": row["sha256"],
-                "Content-Disposition": f'attachment; filename="research-{row["id"]}.zip"',
+                "Content-Disposition": (
+                    f'attachment; filename="{row["kind"] or RESEARCH_OUTPUT}-{row["id"]}.zip"'
+                ),
             },
         )
 
