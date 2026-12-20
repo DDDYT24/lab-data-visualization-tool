@@ -112,7 +112,7 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
       {refused ? `${t(drawn ? "failedKept" : "failed")} ` : ""}{refusalText(error)}
     </Alert>}
     {moveError !== null && <Alert severity="error" sx={{ mb: 1 }} onClose={() => setMoveError(null)}>{refusalText(moveError)}</Alert>}
-    <Box ref={figure} aria-busy={drawing || busy} sx={{ position: "relative", bgcolor: "white", border: "1px solid", borderColor: "divider", overflow: "hidden",
+    <Box ref={figure} data-hold-place aria-busy={drawing || busy} sx={{ position: "relative", bgcolor: "white", border: "1px solid", borderColor: "divider", overflow: "hidden",
       aspectRatio: drawn ? `${drawn.width} / ${drawn.height}` : undefined, minHeight: drawn ? undefined : 160 }}>
       {(drawing || busy) && <LinearProgress aria-label={t("drawing")} sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, zIndex: 100 }} />}
       {drawn && <Box component="img" src={`data:image/png;base64,${drawn.image}`} alt={t("image")} draggable={false}
@@ -128,7 +128,7 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
           const edge = isEdge(part), across = part.kind === "columnEdge";
           const [left, right, top, bottom] = part.reach ?? [0, 0, 0, 0];
           const sideways = left !== right, upright = top !== bottom;
-          return <ButtonBase key={keyOf(part)} disableRipple={edge} {...(!edge && { "aria-pressed": samePart(selected, part) })}
+          return <ButtonBase key={keyOf(part)} disableRipple {...(!edge && { "aria-pressed": samePart(selected, part) })}
             aria-label={t(part.kind, { panel: part.panel ?? "", number: (part.index ?? 0) + 1, next: (part.index ?? 0) + 2 })}
             aria-describedby={part.reach ? hint : undefined} style={at(part, own?.by)}
             onPointerDown={(event) => {

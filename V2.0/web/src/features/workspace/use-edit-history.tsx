@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Button, Stack, Typography } from "@mui/material";
+import { Box, Button, Stack, Typography } from "@mui/material";
 import RedoRoundedIcon from "@mui/icons-material/RedoRounded";
 import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import { useTranslations } from "next-intl";
@@ -89,9 +89,13 @@ export function EditHistoryButtons({ history, disabled }: { history: EditHistory
     const label = history.can[direction] ? history.stack[direction].at(-1)!.label : undefined;
     return label ? t(`${direction}Step`, { step: t(`step.${label.key}` as "undo", { on: label.on ?? "" }) }) : t(direction);
   };
-  return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
-    <Button startIcon={<UndoRoundedIcon />} disabled={disabled || !history.can.undo} onClick={history.undo}>{name("undo")}</Button>
-    <Button startIcon={<RedoRoundedIcon />} disabled={disabled || !history.can.redo} onClick={history.redo}>{name("redo")}</Button>
+  // One line however long the names are: what lies below must not move with each step.
+  const button = (direction: "undo" | "redo") => <Button startIcon={direction === "undo" ? <UndoRoundedIcon /> : <RedoRoundedIcon />} title={name(direction)}
+    disabled={disabled || !history.can[direction]} onClick={history[direction]} sx={{ minWidth: 0 }}>
+    <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name(direction)}</Box>
+  </Button>;
+  return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center", minWidth: 0 }}>
+    <Stack direction="row" useFlexGap sx={{ gap: 1, minWidth: 0 }}>{button("undo")}{button("redo")}</Stack>
     {history.restarted && <Typography variant="caption" role="status">{t("restarted")}</Typography>}
   </Stack>;
 }

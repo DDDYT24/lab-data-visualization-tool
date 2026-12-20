@@ -289,13 +289,13 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await board.screenshot({ path: testInfo.outputPath("figure-mobile-zh.png") });
 });
 
-/** A project with an applied research revision, a raw-points chart and a violin, open on the Figures tab. */
-async function openFigures(page: Page) {
+/** A project with an applied research revision, a raw-points chart and a violin, open on the Figures tab; with `dose`, also a chart of two factors, which has a legend. */
+async function openFigures(page: Page, dose = false) {
   const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
   await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
   expect((await unlocked).ok()).toBeTruthy();
-  const rows = ["sample,group,value,unit"];
-  for (let s = 1; s <= 8; s++) rows.push(`s${s},${s % 2 ? "Control" : "Treated"},${s * 3},mV`);
+  const rows = ["sample,group,value,unit,dose"];
+  for (let s = 1; s <= 8; s++) rows.push(`s${s},${s % 2 ? "Control" : "Treated"},${s * 3},mV,${s <= 4 ? "Low" : "High"}`);
   const source = rows.join("\n") + "\n";
   const upload = await page.request.post("/api/v1/projects", { multipart: { file: { name: "figure.csv", mimeType: "text/csv", buffer: Buffer.from(source) } } });
   expect(upload.ok()).toBeTruthy();
@@ -303,7 +303,7 @@ async function openFigures(page: Page) {
   await expect.poll(async () => (await (await page.request.get(`/api/v1/jobs/${uploaded.job.id}`)).json()).stage).toBe("ready");
   const base = `/api/v1/projects/${uploaded.projectId}/research`;
   const prepared = await page.request.post(base + "/preview", { multipart: {
-    plan: JSON.stringify({ mapping: { value: "value", sample: "sample", experimentalUnit: "sample", group: "group", unit: "unit" }, analysisUnit: "experimental_unit" }),
+    plan: JSON.stringify({ mapping: { value: "value", sample: "sample", experimentalUnit: "sample", group: "group", unit: "unit", ...(dose && { factorB: "dose" }) }, analysisUnit: "experimental_unit" }),
     files: { name: "figure.csv", mimeType: "text/csv", buffer: Buffer.from(source) },
   } });
   expect(prepared.ok(), await prepared.text()).toBeTruthy();
@@ -311,7 +311,7 @@ async function openFigures(page: Page) {
   expect(applied.ok()).toBeTruthy();
   const revisionId = (await applied.json()).revisionId;
   const charts: Record<string, string> = {};
-  for (const [kind, title] of [["grouped_strip", "Points"], ["violin", "Spread"]]) {
+  for (const [kind, title] of [["grouped_strip", "Points"], ["violin", "Spread"], ...(dose ? [["factor_strip", "Doses"]] : [])]) {
     const created = await page.request.post(base + "/charts", { data: { revisionId, spec: { kind, title } } });
     expect(created.ok()).toBeTruthy();
     charts[title!] = (await created.json()).id;
@@ -509,6 +509,136 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     for (const each of await canvas.getByRole("button").all()) await each.click({ trial: true });
     expect((await axe().include('[data-testid="figure-workspace"]').exclude('[data-testid="figure-canvas"]').analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+  });
+}
+
+for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
+  test(`parts are dragged and nudged on the figure at ${width}px, ${locale}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    page.setDefaultTimeout(20_000);
+    const t = (en: string, zh: string) => locale === "zh" ? zh : en;
+    const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
+    const shot = async (step: string) => { if (shots) await page.screenshot({ path: `${shots}/drag-${width}-${step}.png` }); };
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { select } = await openFigures(page, true);
+    const board = page.getByTestId("figure-workspace");
+    const canvas = board.getByTestId("figure-canvas");
+    await select("Chart for panel A", /Points/);
+    await select("Panel count", "2");
+    await select("Chart for panel B", /Doses/);
+    const image = canvas.locator("img");
+    const settled = async () => {
+      await expect(canvas.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 });
+      await expect(canvas.getByRole("progressbar")).toHaveCount(0, { timeout: 60_000 });
+    };
+    await expect(canvas.getByRole("button", { name: "Legend of panel B", exact: true })).toBeVisible({ timeout: 60_000 });
+    await board.getByRole("button", { name: "Inspect panel A", exact: true }).click();
+    await select("Inspector section", "Appearance");
+    await page.getByRole("button", { name: "Add annotation to panel A", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Text", exact: true }).click();
+    await expect(canvas.getByRole("button", { name: "Annotation 1 of panel A", exact: true })).toBeVisible({ timeout: 60_000 });
+    await settled();
+    await page.setViewportSize({ width, height: 1000 });
+    if (locale === "zh") {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.getByLabel("Language", { exact: true }).click();
+      await page.getByRole("option", { name: "中文", exact: true }).click();
+    }
+    const part = (en: string, zh: string) => canvas.getByRole("button", { name: t(en, zh), exact: true });
+    const note = part("Annotation 1 of panel A", "面板 A 的标注 1"), legend = part("Legend of panel B", "面板 B 的图例");
+    const edge = part("Edge between columns 1 and 2", "第 1 与第 2 列的分界");
+    await expect(note).toBeVisible();
+    /** Where the middle of a part is on the figure. */
+    const middle = async (target: typeof note) => {
+      const box = (await target.boundingBox())!, figure = (await image.boundingBox())!;
+      return [box.x + box.width / 2 - figure.x, box.y + box.height / 2 - figure.y] as const;
+    };
+    /** Drags a part and reads how far from the drop the new image has it. */
+    const drag = async (target: typeof note, x: number, y: number, during?: () => Promise<void>) => {
+      await target.scrollIntoViewIfNeeded();
+      const figure = (await image.boundingBox())!, before = await image.getAttribute("src");
+      const from = await middle(target).then(([left, top]) => [left + figure.x, top + figure.y] as const);
+      await page.mouse.move(from[0], from[1]);
+      await page.mouse.down();
+      await page.mouse.move(from[0] + x / 2, from[1] + y / 2, { steps: 4 });
+      await page.mouse.move(from[0] + x, from[1] + y, { steps: 4 });
+      const held = await middle(target);
+      await during?.();
+      const dropped = Date.now();
+      await page.mouse.up();
+      await expect(image).not.toHaveAttribute("src", before!, { timeout: 60_000 });
+      const took = Date.now() - dropped;
+      await settled();
+      const now = await middle(target), after = (await image.boundingBox())!;
+      expect(Math.hypot(now[0] - held[0], now[1] - held[1]), "distance from the drop").toBeLessThan(1);
+      expect(Math.hypot(after.x - figure.x, after.y - figure.y), "the figure stays in place on the screen").toBeLessThan(2);
+      return took;
+    };
+    await canvas.scrollIntoViewIfNeeded();
+    await shot("start");
+    const scale = (await image.boundingBox())!.width / 900;
+    const times = [await drag(legend, -60 * scale, 40 * scale, () => shot("legend-held"))];
+    await shot("legend");
+    times.push(await drag(note, 30 * scale, 25 * scale, () => shot("note-held")));
+    times.push(await drag(edge, 50 * scale, 0, () => shot("edge-held")));
+    await shot("edge");
+    console.log(`drop to image at ${width}px: ${times.join(", ")} ms`);
+
+    // A click still opens the field.
+    const back = page.getByRole("button", { name: t("Return to figure", "返回组合图"), exact: true });
+    await legend.click();
+    const field = page.getByRole("combobox", { name: t("Legend position", "图例位置"), exact: true });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveText(t("Placed by hand", "手动放置"));
+    if (width === 390) { await back.click(); await expect(back).toHaveCount(0); }
+
+    // Ten drops in a row are ten steps, also after a save.
+    const start = await middle(note);
+    for (let i = 0; i < 10; i++) {
+      await drag(note, (i % 2 ? -9 : 12) * Math.max(scale, 0.5), (i % 3 ? 5 : -8) * Math.max(scale, 0.5));
+      if (i === 4) {
+        await board.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
+        await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
+        // The check of the saved figure, above, is the last thing that makes the page longer.
+        await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
+        const open = board.getByRole("button", { name: t("Edit on the figure", "在图上编辑"), exact: true });
+        if (await open.isVisible()) await open.click();
+        await expect(note).toBeVisible({ timeout: 60_000 });
+        await settled();
+      }
+    }
+    const last = await middle(note);
+    expect(Math.hypot(last[0] - start[0], last[1] - start[1])).toBeGreaterThan(4);
+    const undo = board.getByRole("button", { name: new RegExp(t("^Undo: annotation of panel A", "^撤销：面板 A 的标注")) });
+    for (let i = 0; i < 10; i++) await undo.click();
+    await expect(board.getByRole("button", { name: new RegExp(t("^Undo: panel sizes", "^撤销：面板大小")) })).toBeEnabled();
+    await settled();
+    await expect.poll(async () => { const now = await middle(note); return Math.hypot(now[0] - start[0], now[1] - start[1]); }, { timeout: 60_000 }).toBeLessThan(1);
+
+    // The arrow keys, and Escape.
+    await legend.focus();
+    const held = await middle(legend);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowLeft");
+    const nudged = await middle(legend);
+    expect(held[0] - nudged[0]).toBeGreaterThan(5);
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => Math.abs((await middle(legend))[0] - held[0])).toBeLessThan(1);
+    const src = await image.getAttribute("src");
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect(image).not.toHaveAttribute("src", src!, { timeout: 60_000 });
+    await settled();
+    await expect(legend).toBeFocused();
+
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).include('[data-testid="figure-workspace"]').analyze();
+    // On a phone the parts of two columns are closer than 24px. Their places are those of the figure,
+    // which WCAG 2.5.8 allows; they are told from the form's controls by those places.
+    const placed = /style="left: [^"]*%; top: /;
+    expect(axe.violations.filter((found) => width !== 390 || found.id !== "target-size" || found.nodes.some((node) => !placed.test(node.html)))).toEqual([]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(legend).toHaveCSS("transition-property", "none");
+    await shot("end");
+    await board.getByRole("button", { name: t("Make panels equal in size", "各面板等大"), exact: true }).click();
+    await expect(board.getByRole("button", { name: t("Make panels equal in size", "各面板等大"), exact: true })).toHaveCount(0);
   });
 }
 
