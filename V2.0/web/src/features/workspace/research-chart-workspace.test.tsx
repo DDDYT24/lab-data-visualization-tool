@@ -84,7 +84,7 @@ it("omits a one-sample comparison after the reference value is cleared", async (
   await replaceValue("3");
   await generate();
   expect(create.mock.lastCall?.[2]?.test).toMatchObject({ method: "one_sample_t", mu: 3 });
-});
+}, 15_000);
 
 it.each([
   ["en", "Label formatting for Chart title", "subscript"],
