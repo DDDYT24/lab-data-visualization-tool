@@ -1967,8 +1967,6 @@ def create_app(
         build: Callable[[], None],
     ) -> ProjectSession:
         """Create a project without an imported file and fill it. A failure leaves no project."""
-        if resolved_settings.local_access_key and user is None:
-            raise ApiProblem(401, "authentication-required", "Open LabViz from its launcher.")
         guest_token = _guest_token(guest_cookie)
         _set_guest_cookie(response, guest_token, resolved_settings)
         document = request if isinstance(request, str) else request.model_dump_json()

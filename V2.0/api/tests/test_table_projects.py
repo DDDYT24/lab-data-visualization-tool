@@ -1,0 +1,475 @@
+"""A project without an imported file: a table, an empty table or an example (V2.7 M2)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from test_research_api import project, settings, unlock
+from test_v23_recovery_rehearsal import app_at
+from test_v23_recovery_rehearsal import unlock as unlock_profile
+
+from labviz_api import main
+from labviz_api.main import create_app
+from labviz_api.source_data import backup_data, restore_copy
+from labviz_api.table_projects import EXAMPLES_PATH
+
+API = "/api/v1"
+COLUMN = {"tableType": "column", "unit": "mV", "cells": [["A", "B"], ["1", "4"], ["2", "5"]]}
+TABLES: dict[str, dict[str, Any]] = {
+    "column": COLUMN,
+    "xy": {"tableType": "xy", "cells": [["Dose", "A", ""], ["1", "4", "5"], ["2", "6", "7"]]},
+    "grouped": {
+        "tableType": "grouped",
+        "cells": [
+            ["Type", "A", "", "B", ""],
+            ["WT", "1", "2", "3", "4"],
+            ["KO", "2", "3", "4", "6"],
+        ],
+    },
+    "contingency": {
+        "tableType": "contingency",
+        "cells": [["", "A", "B"], ["Yes", "2", "3"], ["No", "4", "1"]],
+    },
+    "survival": {
+        "tableType": "survival",
+        "cells": [["Group", "Time", "Event"], ["A", "2", "1"], ["B", "3", "0"], ["B", "4", "1"]],
+    },
+}
+NOTES = {"legendEn": "L", "legendZh": "图", "methodsEn": "M", "methodsZh": "法"}
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        yield client
+
+
+def table_project(client: TestClient, table: dict[str, Any] | None = COLUMN, **body: Any) -> str:
+    created = client.post(f"{API}/projects/table", json={"table": table, **body})
+    assert created.status_code == 201, created.text
+    session = created.json()
+    assert session["source"]["kind"] == "table" and session["storageMode"] == "saved-local"
+    assert session["job"]["stage"] == "ready"
+    return str(session["projectId"])
+
+
+def walk(
+    client: TestClient, identifier: str, quick: dict[str, Any]
+) -> dict[tuple[str, str], tuple[int, str | None]]:
+    """Ask every route of a project once, in the order a person could, and note the answers."""
+    root = f"{API}/projects/{identifier}"
+    answers: dict[tuple[str, str], tuple[int, str | None]] = {}
+    editor = {"session": "editor-0001"}
+    names = {
+        "chart_id": "none",
+        "board_id": "none",
+        "template_id": "none",
+        "output_id": "none",
+        "snapshot_id": "none",
+        "token": "none",
+        "operation_id": "operation-0001",
+        "revision_number": "1",
+        "format": "svg",
+        "panel": "A",
+    }
+
+    def ask(method: str, path: str, **request: Any) -> Any:
+        response = client.request(method, root + path.format(**names), **request)
+        document = response.json() if "json" in response.headers.get("content-type", "") else None
+        code = document.get("code") if response.status_code >= 400 and document else None
+        answers[method, path] = (response.status_code, code)
+        return document if response.status_code < 400 else None
+
+    ask("GET", "")
+    session = ask("GET", "/workspace")["session"]
+    ask("POST", "/save")
+    ask(
+        "PATCH",
+        "/description",
+        json={"description": "d", "expectedRevisionId": session["currentRevisionId"]},
+    )
+    ask("POST", "/duplicate")
+    ask("POST", "/revisions/{revision_number}/restore")
+    # The quick plot and what belongs to it.
+    ask("GET", "/preview")
+    ask("GET", "/quality")
+    ask("PUT", "/quality-rules", json={"ranges": []})
+    ask("PATCH", "/cleaning-decisions", json={"decisions": []})
+    ask("PUT", "/chart", json={"chart": quick})
+    ask("POST", "/chart-analysis", json={"chart": quick})
+    ask("POST", "/exports", json={"chart": quick, "format": "png"})
+    ask("POST", "/exports/tiff", json={"chart": quick})
+    ask("POST", "/exports/operations/{operation_id}/cancel")
+    ask("GET", "/exports/cleaned-data.csv")
+    ask("GET", "/figures")
+    ask("GET", "/figures/{snapshot_id}/preview")
+    ask("GET", "/figures/{snapshot_id}/download")
+    ask("DELETE", "/figures/{snapshot_id}")
+    ask("POST", "/shares", json={"downloadsEnabled": True})
+    ask("PATCH", "/shares/{token}", json={"downloadsEnabled": True})
+    ask("DELETE", "/shares/{token}")
+    # Tables.
+    revision = ask("GET", "/research")["revisionId"]
+    of_revision = {"revision": revision} if revision else {}
+    ask("GET", "/research/page", params=of_revision)
+    ask("GET", "/research/table", params=of_revision)
+    source = ask("POST", "/research/table", json=COLUMN)["table"]
+    files = {"files": (source["name"], source["text"], "text/tab-separated-values")}
+    ask("POST", "/research/inspect", files=files)
+    ask("POST", "/research/prism", files={"file": ("a.pzfx", b"no prism file")})
+    ask("POST", "/research/workbook", files={"file": ("a.xlsx", b"no workbook")})
+    counts = {"cells": TABLES["contingency"]["cells"]}
+    ask("POST", "/research/table/chart", json=counts)
+    ask("POST", "/research/table/chart/preflight", json=counts)
+    form = {"plan": json.dumps(source["plan"])} | (
+        {"expectedRevision": revision} if revision else {}
+    )
+    staged = ask("POST", "/research/preview", data=form, files=files)
+    ask("POST", "/research/apply", json={"token": staged["token"], "expectedRevision": revision})
+    current = ask("GET", "/research")["revisionId"]
+    ask("POST", "/research/history", json={"direction": "undo", "expectedRevision": current})
+    current = ask("GET", "/research")["revisionId"]
+    # Charts and figures.
+    chart = ask("POST", "/research/charts", json={"revisionId": current, "spec": {}})
+    names["chart_id"] = chart["id"]
+    ask("GET", "/research/charts")
+    for path in ("", "/plan", "/preflight", "/artifact/{format}"):
+        ask("GET", "/research/charts/{chart_id}" + path)
+    ask("POST", "/research/figure-sources")
+    ask("POST", "/research/figure-sources/counts", json=counts)
+    ask("GET", "/research/figure-sources")
+    board = {"panelChartIds": [chart["id"]]}
+    ask("POST", "/research/figure-drafts", params={**editor, "sequence": 1}, json=board)
+    move = {"figure": board, "kind": "legend", "panel": "A", "by": [0.1, 0.1]}
+    ask("POST", "/research/figure-moves", params={**editor, "sequence": 2}, json=move)
+    names["board_id"] = ask("POST", "/research/figure-boards", json=board)["id"]
+    ask("GET", "/research/figure-boards")
+    for path in ("", "/plans/{panel}", "/preflight", "/interaction", "/artifact/{format}"):
+        ask("GET", "/research/figure-boards/{board_id}" + path)
+    ask("POST", "/research/figure-boards/{board_id}/retry")
+    ask("POST", "/research/figure-boards/{board_id}/cancel")
+    # Templates and outputs.
+    of_board = {"boardId": names["board_id"]}
+    names["template_id"] = ask("POST", "/research/templates", json={**of_board, "name": "T"})["id"]
+    ask("GET", "/research/templates")
+    recipe = ask("GET", "/research/templates/{template_id}")
+    ask("POST", "/research/templates/import", json=recipe)
+    replacement = {"file": (source["name"], source["text"], "text/tab-separated-values")}
+    drawn = ask(
+        "POST",
+        "/research/templates/{template_id}/preview",
+        data={"expectedRevision": current},
+        files=replacement,
+    )
+    ask(
+        "POST",
+        "/research/template-apply",
+        json={"token": drawn["token"], "expectedRevision": current},
+    )
+    checked = ask("POST", "/research/outputs/preview", json=of_board)
+    reviewed = {"reviewedIncludedData": True}
+    frozen = {"token": checked["token"], "notes": NOTES, **reviewed}
+    names["output_id"] = ask("POST", "/research/outputs", json=frozen)["id"]
+    ask("GET", "/research/outputs")
+    ask("GET", "/research/outputs/{output_id}/download")
+    ask("POST", "/research/outputs/bundle", json={**of_board, **reviewed})
+    ask("DELETE", "")
+    ask("POST", "/restore")
+    return answers
+
+
+# What reads the imported file, and so has nothing to answer with.
+NEEDS_FILE = {
+    ("GET", "/preview"),
+    ("GET", "/quality"),
+    ("PUT", "/quality-rules"),
+    ("PATCH", "/cleaning-decisions"),
+    ("PUT", "/chart"),
+    ("POST", "/chart-analysis"),
+    ("POST", "/exports"),
+    ("POST", "/exports/tiff"),
+    ("GET", "/exports/cleaned-data.csv"),
+    ("POST", "/shares"),
+    ("POST", "/research/figure-sources"),
+}
+# What asks for the applied table, which a new import and an empty project do not have.
+NEEDS_TABLE = {("GET", "/research/page"), ("GET", "/research/table"), ("POST", "/research/history")}
+
+
+def test_every_project_route_answers_or_refuses_without_a_file(client: TestClient) -> None:
+    imported = project(client)
+    quick = client.get(f"{API}/projects/{imported}/workspace").json()["chart"]
+    with_file = walk(client, imported, quick)
+    with_table = walk(client, table_project(client), quick)
+    empty = walk(client, table_project(client, None), quick)
+
+    root = f"{API}/projects/{{project_id}}"
+    served = {
+        (method.upper(), path.removeprefix(root))
+        for path, methods in client.get("/openapi.json").json()["paths"].items()
+        if path.startswith(root)
+        for method in methods
+    }
+    assert set(with_file) == set(with_table) == set(empty) == served
+
+    refused = (409, "project-without-file")
+    for route, answer in with_file.items():
+        if route in NEEDS_FILE:
+            assert answer == (200, None), route
+            assert with_table[route] == empty[route] == refused, route
+        elif route in NEEDS_TABLE:
+            assert with_table[route] == (200, None), route
+            assert empty[route] == answer and answer[0] in (409, 422), route
+        else:
+            assert with_table[route] == empty[route] == answer, route
+            assert answer[0] < 500, route
+
+
+@pytest.mark.parametrize("kind", TABLES)
+def test_a_pasted_table_becomes_the_first_revision(client: TestClient, kind: str) -> None:
+    identifier = table_project(client, TABLES[kind], title=" Mine ", batchLabel="Plate 1")
+    base = f"{API}/projects/{identifier}/research"
+    view = client.get(base).json()
+    assert view["supported"] and view["canUndo"] is False
+    table = client.get(base + "/table", params={"revision": view["revisionId"]}).json()["table"]
+    # The reader names an unnamed column; the values are the pasted ones.
+    assert table["cells"][1:] == TABLES[kind]["cells"][1:] and table["tableType"] == kind
+    assert table["batchLabel"] == "Plate 1"
+    [listed] = client.get(f"{API}/projects").json()["projects"]
+    assert (listed["title"], listed["sourceKind"], listed["chartType"]) == ("Mine", "table", None)
+    assert listed["storageMode"] == "saved-local" and listed["thumbnailUrl"] is None
+
+
+def test_an_empty_table_is_a_project_that_can_be_filled(client: TestClient) -> None:
+    identifier = table_project(client, None, locale="zh")
+    root = f"{API}/projects/{identifier}"
+    workspace = client.get(root + "/workspace").json()
+    assert (workspace["preview"], workspace["quality"], workspace["chart"]) == (None, None, None)
+    assert workspace["session"]["source"]["name"] == "在 LabViz 中录入的表格"
+    assert client.get(f"{API}/projects").json()["projects"][0]["title"] == "未命名表格"
+    assert client.get(root + "/research").json()["revisionId"] is None
+    assert apply_table(client, root + "/research", COLUMN, None)
+
+
+def apply_table(client: TestClient, base: str, table: dict[str, Any], revision: str | None) -> str:
+    """Save a table the way the grid does: read, preview, apply."""
+    read = client.post(base + "/table", json=table).json()
+    source = read.get("source") or read["table"]
+    preview = client.post(
+        base + "/preview",
+        data={"plan": json.dumps(source["plan"])}
+        | ({"expectedRevision": revision} if revision else {}),
+        files={"files": (source["name"], source["text"], "text/tab-separated-values")},
+    )
+    assert preview.status_code == 200, preview.text
+    saved = client.post(
+        base + "/apply", json={"token": preview.json()["token"], "expectedRevision": revision}
+    )
+    assert saved.status_code == 200, saved.text
+    return str(saved.json()["revisionId"])
+
+
+def test_a_server_without_a_local_profile_keeps_the_project_with_its_guest(tmp_path: Path) -> None:
+    app = create_app(replace(settings(tmp_path), local_access_key=None))
+    with TestClient(app) as guest:
+        created = guest.post(f"{API}/projects/table", json={"table": COLUMN}).json()
+        assert created["storageMode"] == "temporary-cloud" and created["job"]["stage"] == "ready"
+        url = f"{API}/projects/{created['projectId']}/research"
+        assert guest.get(url).json()["revisionId"]
+        guest.cookies.clear()
+        assert guest.get(url).status_code == 403
+
+
+def test_what_cannot_start_a_project_creates_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unreadable = client.post(
+        f"{API}/projects/table",
+        json={"table": {"tableType": "column", "cells": [["A"], ["not a number"]]}},
+    )
+    assert unreadable.status_code == 422 and unreadable.json()["code"] == "table-invalid-number"
+    assert client.post(f"{API}/projects/table", json={"cells": []}).status_code == 422
+    unknown = client.post(f"{API}/examples/survival/projects", json={})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "example-not-found")
+
+    def fail(*args: Any) -> None:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(main, "build_example", fail)
+    with pytest.raises(RuntimeError, match="disk"):
+        client.post(f"{API}/examples/groups/projects", json={})
+    assert client.get(f"{API}/projects").json()["projects"] == []
+
+
+def test_a_repeated_request_returns_the_same_project(client: TestClient) -> None:
+    for url, body, other in (
+        (f"{API}/projects/table", {"table": COLUMN}, {"table": COLUMN, "title": "Other"}),
+        (f"{API}/examples/groups/projects", {"locale": "en"}, {"locale": "zh"}),
+    ):
+        key = {"Idempotency-Key": f"start-{len(url)}"}
+        first, again = (client.post(url, json=body, headers=key) for _ in range(2))
+        assert first.status_code == again.status_code == 201
+        assert first.json()["projectId"] == again.json()["projectId"]
+        assert client.post(url, json=other, headers=key).status_code == 409
+    assert len(client.get(f"{API}/projects").json()["projects"]) == 2
+
+
+def test_a_locked_profile_starts_no_project(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        assert client.post(f"{API}/projects/table", json={}).status_code == 403
+        assert client.post(f"{API}/examples/groups/projects", json={}).status_code == 403
+        unlock(client)
+        assert client.get(f"{API}/projects").json()["projects"] == []
+
+
+def test_copy_delete_history_backup_and_restore(tmp_path: Path) -> None:
+    original, backup, restored = (tmp_path / name for name in ("original", "backup", "restored"))
+    with TestClient(app_at(original)) as client:
+        unlock_profile(client)
+        first = table_project(client)
+        base = f"{API}/projects/{first}/research"
+        start = client.get(base).json()["revisionId"]
+        chart = client.post(base + "/charts", json={"revisionId": start, "spec": {}}).json()
+        changed = {**COLUMN, "cells": [["A", "B"], ["1", "4"], ["2", "9"]]}
+        latest = apply_table(client, base, changed, start)
+        undo = {"direction": "undo", "expectedRevision": latest}
+        assert client.post(base + "/history", json=undo).status_code == 200
+        assert client.get(base).json()["revisionId"] == start
+        redo = {"direction": "redo", "expectedRevision": start}
+        assert client.post(base + "/history", json=redo).status_code == 200
+        assert client.get(base).json()["revisionId"] == latest
+
+        copy = client.post(f"{API}/projects/{first}/duplicate").json()
+        assert copy["source"]["kind"] == "table"
+        assert client.delete(f"{API}/projects/{first}").status_code == 204
+        assert client.get(f"{API}/projects/{first}").status_code == 404
+        [listed] = client.get(f"{API}/projects").json()["projects"]
+        assert listed["id"] == copy["projectId"]
+        base = f"{API}/projects/{copy['projectId']}/research"
+        view = client.get(base).json()
+        table = client.get(base + "/table", params={"revision": view["revisionId"]}).json()
+        assert table["table"]["cells"] == changed["cells"]
+        [copied] = client.get(base + "/charts").json()["charts"]
+        assert copied["id"] != chart["id"]
+        artifact = f"{base}/charts/{copied['id']}/artifact/svg"
+        drawn = client.get(artifact).content
+        empty = table_project(client, None)
+    # A V2.5 server lists the modes it knows; this one it leaves alone.
+    with sqlite3.connect(original / "labviz.db") as connection:
+        modes = {row[0] for row in connection.execute("SELECT storage_mode FROM projects")}
+    assert modes == {"saved-table"}
+
+    backup_data(original, backup)
+    restore_copy(backup, restored)
+    with TestClient(app_at(restored)) as client:
+        assert client.get(base).status_code == 403
+        unlock_profile(client)
+        assert client.get(base).json()["revisionId"] == view["revisionId"]
+        assert client.get(artifact).content == drawn
+        assert client.get(f"{API}/projects/{empty}/workspace").json()["preview"] is None
+        assert len(client.get(f"{API}/projects").json()["projects"]) == 2
+
+
+def test_the_examples_are_named_and_synthetic(client: TestClient) -> None:
+    examples = client.get(f"{API}/examples").json()["examples"]
+    assert [item["slug"] for item in examples] == [
+        "groups",
+        "dose-response",
+        "time-course",
+        "counts",
+        "six-panels",
+    ]
+    for item in examples:
+        assert item["synthetic"] is True
+        assert "synthetic" in item["title"]["en"] and "合成" in item["title"]["zh"]
+
+
+@pytest.mark.parametrize("locale", ["en", "zh"])
+@pytest.mark.parametrize(
+    ("slug", "charts", "panels"),
+    [
+        ("groups", 1, 0),
+        ("dose-response", 1, 0),
+        ("time-course", 1, 0),
+        ("counts", 0, 1),
+        ("six-panels", 5, 6),
+    ],
+)
+def test_an_example_is_computed_exported_and_edited(
+    client: TestClient, slug: str, charts: int, panels: int, locale: str
+) -> None:
+    created = client.post(f"{API}/examples/{slug}/projects", json={"locale": locale})
+    assert created.status_code == 201, created.text
+    session = created.json()
+    assert session["source"]["kind"] == "example"
+    assert ("ynthetic" if locale == "en" else "合成") in session["source"]["name"]
+    base = f"{API}/projects/{session['projectId']}/research"
+
+    listed = client.get(base + "/charts").json()["charts"]
+    saved = [client.get(f"{base}/charts/{item['id']}").json() for item in listed]
+    assert len(saved) == charts
+    for chart in saved:
+        assert chart["spec"]["palette"] == "distinct_12"
+        assert chart["spec"]["groupOrder"] == "table"
+        exported(client, f"{base}/charts/{chart['id']}")
+    boards = client.get(base + "/figure-boards").json()["boards"]
+    assert len(boards) == (1 if panels else 0)
+    for board in boards:
+        assert len(board["spec"]["panels"]) == panels
+        exported(client, f"{base}/figure-boards/{board['id']}")
+
+    # Change the first number of the table, then draw again.
+    revision = client.get(base).json()["revisionId"]
+    table = client.get(base + "/table", params={"revision": revision}).json()["table"]
+    cells = [list(row) for row in table["cells"]]
+    cells[1][1] = str(float(cells[1][1]) + 1).removesuffix(".0")
+    request = {
+        key: table[key]
+        for key in ("tableType", "replicates", "unit", "xUnit")
+        if table.get(key) is not None
+    }
+    edited = apply_table(client, base, {**request, "cells": cells}, revision)
+    assert edited != revision
+    if saved:
+        # The chart of the applied table, drawn from its changed numbers.
+        [chart] = [item for item in saved if item["revisionId"] == revision]
+        again = client.post(base + "/charts", json={"revisionId": edited, "spec": chart["spec"]})
+        assert again.status_code == 200, again.text
+        assert again.json()["resultSha256"] != chart["resultSha256"]
+        names = [[group["label"] for group in item["groups"]] for item in (chart, again.json())]
+        assert names[0] == names[1]
+    for board in boards:
+        renamed = {**board["spec"], "title": "Edited"}
+        assert client.post(base + "/figure-boards", json=renamed).status_code == 200
+
+
+def exported(client: TestClient, url: str) -> None:
+    for form, magic in (("svg", b"<?xml"), ("png", b"\x89PNG"), ("pdf", b"%PDF"), ("tiff", b"II")):
+        answer = client.get(f"{url}/artifact/{form}")
+        assert answer.status_code == 200 and answer.content.startswith(magic), form
+
+
+def test_an_example_chart_is_the_chart_a_person_gets(client: TestClient) -> None:
+    """Built by the same functions, so it follows today's defaults and keeps none of its own."""
+    created = client.post(f"{API}/examples/groups/projects", json={}).json()
+    base = f"{API}/projects/{created['projectId']}/research"
+    named = json.loads(EXAMPLES_PATH.read_text(encoding="utf-8"))["charts"]["cytokine"]["spec"]
+    named = {
+        **named,
+        "title": named["title"]["en"],
+        "test": {**named["test"], "control": named["test"]["control"]["en"]},
+    }
+    assert not {"summary", "palette", "groupOrder", "summaryUnit"} & named.keys()
+    revision = client.get(base).json()["revisionId"]
+    asked = client.post(base + "/charts", json={"revisionId": revision, "spec": named}).json()
+    listed = client.get(base + "/charts").json()["charts"]
+    [example] = [item["id"] for item in listed if item["id"] != asked["id"]]
+    assert client.get(f"{base}/charts/{example}").json()["resultSha256"] == asked["resultSha256"]
