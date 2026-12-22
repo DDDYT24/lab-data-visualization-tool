@@ -29,7 +29,7 @@ export function ExampleCards({ drawn, disabled, error, onOpen }: {
     </Stack>
     {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
     <Box sx={{
-      display: "grid", gap: { xs: 1.5, sm: 2 }, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(3, minmax(0, 1fr))", lg: "repeat(5, minmax(0, 1fr))" },
+      display: "grid", alignItems: "start", gap: { xs: 1.5, sm: 2 }, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(3, minmax(0, 1fr))", lg: "repeat(5, minmax(0, 1fr))" },
       "& > :last-child": { gridColumn: { xs: "span 2", sm: "auto" } },
       ...(!disabled && { "@media (hover: hover)": { "&:hover > :not(:hover)": { opacity: 0.55 } } }),
     }}>

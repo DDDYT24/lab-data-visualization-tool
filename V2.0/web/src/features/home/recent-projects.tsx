@@ -2,6 +2,7 @@
 
 import TableRowsOutlinedIcon from "@mui/icons-material/TableRowsOutlined";
 import { Alert, Box, Button, ButtonBase, Skeleton, Stack, Typography } from "@mui/material";
+import type { Theme } from "@mui/material/styles";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
@@ -46,14 +47,14 @@ function useMoment() {
 
 /** A drawing the server stored, on its own white paper in both themes. */
 export function Drawing({ src, whole, height }: { src: string; whole: boolean; height: number | Record<string, number> }) {
-  return <Box component="img" src={src} alt="" loading="lazy" decoding="async" sx={(theme) => ({
+  return <Box component="img" src={src} alt="" loading="lazy" decoding="async" sx={{
     // A single chart carries its table and notes below: the card shows the plot, at the top.
     display: "block", width: "100%", height, objectFit: whole ? "contain" : "cover", objectPosition: whole ? "center" : "top",
-    ...(theme.palette.mode === "dark" && { filter: "brightness(.92)" }),
-  })} />;
+  }} />;
 }
 
-export const paper = { bgcolor: "#fff", border: 1, borderColor: "divider", borderRadius: "8px", overflow: "hidden" };
+// The paper is dimmed with its drawing, so that nothing flashes in the dark while the drawing loads.
+export const paper = { bgcolor: "#fff", border: 1, borderColor: "divider", borderRadius: "8px", overflow: "hidden", filter: (theme: Theme) => theme.palette.mode === "dark" ? "brightness(.92)" : "none" };
 
 export function RecentProjects({ recent, loading, failed, retry }: ReturnType<typeof useRecentProjects>) {
   const t = useTranslations("frontDoor");
@@ -81,7 +82,7 @@ function RecentProject({ project, when }: { project: ProjectSummary; when: strin
   }}>
     {project.thumbnailUrl
       ? <Box sx={paper}><Drawing src={project.thumbnailUrl} whole={project.view !== "analysis"} height={84} /></Box>
-      : <Box aria-hidden="true" sx={{ ...paper, bgcolor: "action.hover", height: 86, display: "grid", placeItems: "center", color: "text.secondary" }}><TableRowsOutlinedIcon /></Box>}
+      : <Box aria-hidden="true" sx={{ ...paper, bgcolor: "action.hover", filter: "none", height: 86, display: "grid", placeItems: "center", color: "text.secondary" }}><TableRowsOutlinedIcon /></Box>}
     <Box sx={{ minWidth: 0 }}>
       <Typography component="span" sx={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: 14, fontWeight: 600 }}>{project.title}</Typography>
       <Typography component="time" dateTime={project.updatedAt} sx={{ color: "text.secondary", display: "block", fontSize: 13, mt: 0.25 }}>{when}</Typography>
