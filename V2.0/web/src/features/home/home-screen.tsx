@@ -14,7 +14,7 @@ import { WEB_FILE_LIMIT_BYTES } from "@/features/import-data/file-policy";
 import { forgetDesktopDraft, useDesktopDraft } from "@/features/workspace/desktop-session";
 import { handOver, keepStartCells, useStartCells } from "@/features/workspace/handoff";
 import { researchHref } from "@/features/workspace/research-navigation";
-import { clipboardCells, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/features/workspace/research-table-entry";
+import { clipboardCells, MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/features/workspace/research-table-entry";
 import { useRefusalText } from "@/features/workspace/use-refusal-text";
 import { RESEARCH_FILES } from "@/features/workspace/use-workbooks";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
@@ -29,6 +29,8 @@ const TABLE_FILES = /\.(csv|tsv|txt|xlsx|xlsm|xls)$/i;
 const PRISM_FILES = /\.(pzfx|pzf|prism)$/i;
 const CHOSEN = `${RESEARCH_FILES},.pzfx,.json`;
 const MOST_FILES = 5;
+/** A project's title is shorter than the longest name Windows gives a file. */
+const LONGEST_TITLE = 200;
 const DRAFT = "home:table";
 
 /** The home screen: every way of having data leads to the same workspace. */
@@ -101,7 +103,7 @@ export function HomeScreen() {
     }
     void start(async () => {
       const { projectId } = await labvizApi.createTableProject({
-        locale, table: null, title: first.name.replace(/\.[^.]+$/, "") || first.name, fileName: first.name,
+        locale, table: null, title: [...(first.name.replace(/\.[^.]+$/, "") || first.name)].slice(0, LONGEST_TITLE).join(""), fileName: first.name,
       });
       handOver(projectId, { files });
       open(projectId, "data");
@@ -109,6 +111,7 @@ export function HomeScreen() {
   }
 
   function openTable(given: string[][]) {
+    if (given.length > MAX_ROWS + 1) return setError({ of: "table", text: refusalText({ code: "row-limit", params: {}, message: "" }) });
     // The project has the cells now: they are not offered here again.
     const used = () => {
       setLeaving(cells);

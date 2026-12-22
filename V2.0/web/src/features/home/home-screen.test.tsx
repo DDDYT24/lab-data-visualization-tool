@@ -162,3 +162,20 @@ it("hands a refused paste over whole, until it is saved or discarded", async () 
   expect(handedOver("p2")).toMatchObject({ table: { cells: [["1", "2"], ["3", "4"]] }, pasted: true });
   expect(asks()).toBe(true);
 });
+
+it("opens a file with the longest name Windows allows", async () => {
+  await start();
+  const chooser = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(chooser, "files", { value: [new File(["g,v\nA,1\n"], `${"n".repeat(251)}.csv`)] });
+  await act(async () => { chooser.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(api.createTableProject.mock.lastCall![0]).toMatchObject({ title: "n".repeat(200), fileName: `${"n".repeat(251)}.csv` });
+});
+
+it("refuses a paste over the row limit in its own words, before sending it", async () => {
+  await start();
+  await paste(`A\n${"1\n".repeat(100_001)}`);
+  expect(document.querySelector('[role="alert"]')!.textContent).toContain("The table exceeds 100,000 rows.");
+  expect(api.createTableProject).not.toHaveBeenCalled();
+  await paste(`A\n${"1\n".repeat(100_000)}`);
+  expect(api.createTableProject).toHaveBeenCalledTimes(1);
+});
