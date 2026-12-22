@@ -107,6 +107,7 @@ def figure_category_styles(
             # Saved results before overrides were tracked still carry their effective styles.
             if overrides is None:
                 overrides = [style for style in styles if style != category_style(style["group"])]
+            name = None if use_palette or grayscale else result["spec"].get("palette")
             for style in overrides:
                 explicit.setdefault(style["group"], style)
             for style in styles:
@@ -117,10 +118,20 @@ def figure_category_styles(
                         palette[len(preferred) % len(palette)] if use_palette else style["color"]
                     )
                     preferred[label] = {**style, "color": color}
-                    if (name := result["spec"].get("palette")) and not (use_palette or grayscale):
-                        distinct[label] = name
+                if name and label not in distinct:
+                    # A new chart's colours are told apart; those of 2.6 may be one colour.
+                    preferred[label] = style
+                    distinct[label] = name
         for label in labels:
             neighbors[label].update(labels - {label})
+
+    # Where a label of a new chart takes its colour, the labels beside it have to differ too.
+    spreading = list(distinct)
+    while spreading:
+        label = spreading.pop()
+        for other in neighbors[label] - distinct.keys():
+            distinct[other] = distinct[label]
+            spreading.append(other)
 
     selected = dict(explicit)
     for label, style in preferred.items():
@@ -133,7 +144,7 @@ def figure_category_styles(
         }
         color, marker = style["color"].lower(), style["marker"]
         if label in distinct:
-            # A label of a new chart differs by its colour, not only by its marker.
+            # Told apart by the colour, not only by the marker.
             colors = {used for used, _ in taken}
             if color in colors:
                 color = free_color(distinct[label], 0, colors)
