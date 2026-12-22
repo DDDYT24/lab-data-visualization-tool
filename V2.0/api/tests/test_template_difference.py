@@ -21,6 +21,7 @@ from test_research_tests import R12, r12_by_reading
 
 from labviz_api.main import create_app
 from labviz_api.research_preparation import LIMITS
+from labviz_api.research_styles import category_style
 from labviz_api.workflow_template import MAX_IMAGE, small_image
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
@@ -601,3 +602,53 @@ def test_the_files_of_one_figure_have_a_limit_together(
     tables = [{"file": 0, "fields": {}}, {"file": 1, "fields": {}}]
     response = lab.preview(template["id"], [source("R01"), source("R05")], tables)
     assert response.json()["code"] == "aggregate-byte-limit"
+
+
+def test_moved_parts_keep_their_places_on_new_data(lab: Lab) -> None:
+    def arranged(charts: list[dict[str, Any]]) -> str:
+        pair = charts[0]["analysis"]["result"]["comparisons"]["rows"][0]["groups"]
+        layout = {"rows": 1, "cols": 2, "columnRatios": [1, 1.6]}
+        body = figure([chart["id"] for chart in charts], "AB", layout=layout)
+        body["panels"][0]["annotations"] = [
+            {"kind": "text", "x": 0.4, "y": 1.7, "text": "Moved"},
+            {
+                "kind": "bound_bracket",
+                "chartId": charts[0]["id"],
+                "method": "one_way_anova",
+                "comparisonMethod": "dunnett",
+                "pair": pair,
+                "labelStyle": "stars",
+                "offset": 0.05,
+            },
+        ]
+        body["panels"][1]["legendAt"] = [0.62, 0.35]
+        return str(lab.post("/figure-boards", body)["id"])
+
+    names = ["R05", "R12"]
+    saved = arranged([lab.chart(name, source(name)) for name in names])
+    template = lab.template(saved)
+    # The file carries the places too, for another project or computer.
+    file = lab.client.get(f"{lab.base}/templates/{template['id']}").json()
+    copy = lab.post("/templates/import", file)
+    new = [second_batch(name) for name in names]
+    tables = [{"file": 0, "fields": {}}, {"file": 1, "fields": {}}]
+    made = [
+        lab.content(lab.apply(checked(lab.preview(item["id"], new, tables)))["boardId"])
+        for item in (template, copy)
+    ]
+    by_hand = lab.content(arranged([lab.chart(n, d) for n, d in zip(names, new, strict=True)]))
+    assert made == [by_hand, by_hand]
+    spec, old = by_hand["spec"], lab.content(saved)["spec"]
+    assert spec == old
+    assert spec["layout"]["columnRatios"] == [1, 1.6]
+    assert spec["panels"][1]["legendAt"] == [0.62, 0.35]
+    assert [note.get("offset") for note in spec["panels"][0]["annotations"]] == [None, 0.05]
+
+
+def test_colours_nobody_chose_are_not_saved_as_choices(lab: Lab) -> None:
+    """Two groups of one default colour are told apart anew in each table, as in a new chart."""
+    chart = lab.chart("R13", source("R13"))
+    filled = chart["spec"]["categoryStyles"]
+    assert any(style != category_style(style["group"]) for style in filled)
+    file = lab.client.get(f"{lab.base}/templates/{lab.template(lab.board([chart]))['id']}").json()
+    assert file["charts"][0]["chart"]["categoryStyles"] == []
