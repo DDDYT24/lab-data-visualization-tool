@@ -374,7 +374,7 @@ def text_overlap(
     from matplotlib import font_manager
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk
+    from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk
 
     texts = []
     with RENDER_LOCK:
@@ -456,7 +456,7 @@ def text_geometry(
     from matplotlib import font_manager
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK
+    from .render_fonts import RENDER_LOCK
 
     width, height = (side * 72 for side in native)
     outside: dict[str | None, list[str]] = defaultdict(list)

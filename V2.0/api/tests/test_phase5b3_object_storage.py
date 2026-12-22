@@ -24,6 +24,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeou
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select, text
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.db.models import (
     DatasetVersion,
@@ -38,12 +39,7 @@ from labviz_api.main import create_app
 from labviz_api.models import ChartSpec
 from labviz_api.persistence.exceptions import ObjectConfirmationPending
 from labviz_api.persistence.postgres import PostgresProjectStore
-from labviz_api.processing import (
-    build_preview,
-    build_quality_report,
-    default_chart_spec,
-    render_chart,
-)
+from labviz_api.processing import build_preview, build_quality_report, default_chart_spec
 from labviz_api.storage import (
     InvalidStorageCursor,
     ObjectInfo,

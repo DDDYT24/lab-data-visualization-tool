@@ -46,6 +46,7 @@ from .cancellation import (
     ExportOperations,
     OperationInUse,
 )
+from .classic_chart_render import render_chart
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
@@ -105,7 +106,6 @@ from .processing import (
     classic_plan,
     default_chart_spec,
     load_dataframe,
-    render_chart,
     sample_csv_bytes,
     validate_upload,
 )

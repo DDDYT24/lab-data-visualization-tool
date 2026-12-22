@@ -9,8 +9,9 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+from labviz_api.classic_chart_render import render_chart  # noqa: E402
 from labviz_api.models import ChartSpec  # noqa: E402
-from labviz_api.processing import default_chart_spec, load_dataframe, render_chart  # noqa: E402
+from labviz_api.processing import default_chart_spec, load_dataframe  # noqa: E402
 from labviz_api.sample_catalog import sample_payload  # noqa: E402
 
 

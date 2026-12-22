@@ -20,6 +20,7 @@ from time import perf_counter
 from typing import Any, cast
 
 from .cancellation import CancelToken
+from .classic_chart_render import render_chart as legacy_render
 from .engine.layers import LAYERS
 from .engine.stats import summary_label
 from .figure_spec import (
@@ -42,16 +43,10 @@ from .plan_axes import apply_axis_controls
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_notes import apply_notes, check_note, comparison, resolve_brackets
 from .plan_ticks import PLAIN_CONTROL, axis_position, axis_value
-from .processing import (
-    RENDER_LOCK,
-    _cjk_font_info,
-    _contains_cjk,
-    cjk_font_properties,
-    series_rows,
-)
-from .processing import render_chart as legacy_render
+from .processing import series_rows
 from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
+from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, cjk_font_properties
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
 from .render_plan_draw import NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (

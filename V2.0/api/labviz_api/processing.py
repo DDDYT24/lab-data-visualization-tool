@@ -1,4 +1,4 @@
-"""Tabular parsing, quality inspection, sampling, and figure rendering."""
+"""Tabular parsing, quality inspection, sampling, and chart analysis."""
 
 from __future__ import annotations
 
@@ -7,33 +7,26 @@ from typing import TYPE_CHECKING
 from labviz_api.scientific_imports import scientific_module
 
 if TYPE_CHECKING:
-    import matplotlib
     import numpy as np
     import pandas as pd
 else:
-    matplotlib = scientific_module("matplotlib")
     np = scientific_module("numpy")
     pd = scientific_module("pandas")
 
-import base64
 import csv
 import io
 import json
 import math
-import os
 import re
-import threading
 import zlib
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime
-from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 from zipfile import BadZipFile, ZipFile
 
-from .cancellation import CancelToken
 from .cleaning_recipe import EXCLUDING_ACTIONS, FrozenRows
 from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
 from .engine.fit.classic import _advanced_analysis_disclosures, _fit_analysis
@@ -42,12 +35,6 @@ from .engine.fit.numeric import _numeric
 from .models import ChartSpec, JsonScalar
 from .plan_classic import SERIES_KINDS, build_classic_plan, envelope_positions
 from .render_contract import GEOMETRY
-from .render_plan_draw import dense_bars, draw_panel
-
-if os.environ.get("LABVIZ_DESKTOP_MODE") == "1":
-    os.environ["MPLBACKEND"] = "Agg"
-else:
-    matplotlib.use("Agg")
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".txt", ".json", ".xlsx"}
 MAX_PREVIEW_ROWS = 200
@@ -58,148 +45,6 @@ MAX_XLSX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
 MAX_GRID_CANDIDATE_COLUMNS = 12
 MIN_GRID_COVERAGE = 0.8
 UNIT_PATTERN = re.compile(r"^\s*(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$")
-CJK_FONT_ENV = "LABVIZ_CJK_FONT_PATH"
-CJK_FONT_NAMES = (
-    "NotoSansSC-Regular.ttf",
-    # Windows can install this one. Matplotlib draws its default weight, Thin.
-    "NotoSansSC-VF.ttf",
-    "NotoSansCJKsc-Regular.otf",
-    "NotoSansCJK-Regular.ttc",
-    "msyh.ttc",
-    "simsun.ttc",
-    "Deng.ttf",
-    "PingFang.ttc",
-)
-
-
-def _cjk_font_candidates() -> list[Path]:
-    candidates: list[Path] = []
-    configured = os.environ.get(CJK_FONT_ENV, "").strip()
-    if configured:
-        candidates.append(Path(configured).expanduser())
-
-    asset_root = Path(__file__).resolve().parents[2] / "assets" / "fonts"
-    candidates.extend(asset_root / name for name in CJK_FONT_NAMES)
-
-    windir = os.environ.get("WINDIR", "")
-    if windir:
-        candidates.extend(Path(windir) / "Fonts" / name for name in CJK_FONT_NAMES)
-
-    candidates.extend(
-        Path(path) / name
-        for path in (
-            "/usr/share/fonts/opentype/noto",
-            "/usr/share/fonts/truetype/noto",
-            "/usr/local/share/fonts",
-            "/System/Library/Fonts",
-            "/Library/Fonts",
-        )
-        for name in CJK_FONT_NAMES
-    )
-    return candidates
-
-
-@lru_cache(maxsize=1)
-def _cjk_font_info() -> tuple[str, str] | None:
-    """Return a registered CJK family and its source path, if one is available."""
-    from matplotlib import font_manager
-
-    seen: set[Path] = set()
-    for candidate in _cjk_font_candidates():
-        resolved = candidate.resolve() if candidate.exists() else candidate
-        if resolved in seen or not resolved.is_file():
-            continue
-        seen.add(resolved)
-        try:
-            font_manager.fontManager.addfont(str(resolved))
-            family = font_manager.FontProperties(fname=str(resolved)).get_name()
-        except (OSError, RuntimeError, ValueError):
-            continue
-        if family:
-            # Text that names the family must be drawn from this file. An installed copy of the
-            # same family (Windows can add its own Noto Sans SC, another revision with other
-            # metrics) would otherwise win the lookup, and exports would depend on the machine.
-            # addfont above cleared matplotlib's lookup cache, so no stale match remains.
-            manager = font_manager.fontManager
-            manager.ttflist = [
-                font
-                for font in manager.ttflist
-                if font.name != family or Path(font.fname).resolve() == resolved
-            ]
-            return family, str(resolved)
-    return None
-
-
-def cjk_font_properties(
-    info: tuple[str, str], generic: str, size: float | str | None = None
-) -> Any:
-    """The CJK file for every glyph, with its family name for the text SVG viewers draw."""
-    from matplotlib.font_manager import FontProperties
-
-    return FontProperties(family=[info[0], generic], fname=info[1], size=size)
-
-
-#: Matplotlib's rcParams are global and `rc_context` restores a snapshot of all of them on exit,
-#: so two threads saving with different settings can undo each other mid-save. Every save that
-#: sets rcParams holds this lock: classic exports here, research charts and figures in
-#: research_chart_render.
-RENDER_LOCK = threading.RLock()
-
-
-def embed_svg_font(svg: bytes, figure: Any, font_path: str, family: str) -> bytes:
-    """Embed the glyphs a figure's text uses, so SVG text renders without the OS font."""
-    from fontTools import subset
-
-    font = subset.load_font(font_path, subset.Options())
-    subsetter = subset.Subsetter()
-    subsetter.populate(
-        text="".join(item.get_text() for item in figure.findobj(matplotlib.text.Text))
-    )
-    subsetter.subset(font)
-    font_buffer = io.BytesIO()
-    font.save(font_buffer)
-    font.close()
-    encoded = base64.b64encode(font_buffer.getvalue()).decode("ascii")
-    css = (
-        f"<style>@font-face{{font-family:'{family}';"
-        f"src:url(data:font/ttf;base64,{encoded}) format('truetype');}}</style>"
-    )
-    return svg.replace(b"<defs>", b"<defs>" + css.encode("utf-8"), 1)
-
-
-def _contains_cjk(value: object) -> bool:
-    text = str(value)
-    return any(
-        0x2E80 <= ord(character) <= 0x2FFF
-        or 0x3040 <= ord(character) <= 0x30FF
-        or 0x31A0 <= ord(character) <= 0x31FF
-        or 0x3400 <= ord(character) <= 0x4DBF
-        or 0x4E00 <= ord(character) <= 0x9FFF
-        or 0xAC00 <= ord(character) <= 0xD7AF
-        for character in text
-    )
-
-
-def _chart_needs_cjk_font(frame: pd.DataFrame, chart: ChartSpec) -> bool:
-    visible_text = [
-        chart.title,
-        chart.subtitle,
-        chart.x_axis.title,
-        chart.x_axis.unit,
-        chart.y_axis.title,
-        chart.y_axis.unit,
-        *(item.label for item in chart.series),
-    ]
-    if any(_contains_cjk(value) for value in visible_text):
-        return True
-    for column in frame.columns:
-        if _contains_cjk(column):
-            return True
-        if not pd.api.types.is_numeric_dtype(frame[column]) and any(
-            _contains_cjk(value) for value in frame[column].dropna()
-        ):
-            return True
-    return False
 
 
 class GridShape(TypedDict):
@@ -1858,276 +1703,6 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
         "surfacePoints": surface_points,
         "surfaceDiagnostics": surface_diagnostics,
     }
-
-
-def _analysis_export_note(analyses: list[dict[str, Any]]) -> str:
-    notes: list[str] = []
-    for analysis in analyses:
-        fit = analysis.get("fit")
-        if not fit:
-            continue
-        diagnostic = analysis.get("residualDiagnostic") or {}
-        confidence = fit.get("confidenceMethod", "none")
-        interval_kind = fit.get("intervalKind", "none")
-        if interval_kind == "pointwise-mean":
-            interval = f"pointwise {confidence} mean interval"
-        elif interval_kind == "prediction":
-            interval = f"{confidence} prediction interval"
-        elif interval_kind == "simultaneous":
-            interval = f"{confidence} simultaneous mean band"
-        else:
-            interval = "no confidence band"
-        rmse = diagnostic.get("rmse")
-        residual_note = f", residual RMSE={float(rmse):.4g}" if rmse is not None else ""
-        notes.append(
-            f"{analysis['label']}: n={fit['sampleSize']}, excluded={fit['excludedCount']}; "
-            f"{fit['fitMethod']}, {interval}{residual_note}. "
-            "Assumptions: selected model form and representative complete observations. "
-            "Deferred: multiplicity correction across series or groups."
-        )
-    return "\n".join(notes)
-
-
-def render_chart(
-    frame: pd.DataFrame,
-    chart: ChartSpec,
-    *,
-    provenance: dict[str, Any] | None = None,
-    tiff_dpi: int | None = None,
-    cancellation: CancelToken | None = None,
-    _target_figure: Any = None,
-    _target_axes: Any = None,
-    _frozen_analysis: dict[str, Any] | None = None,
-    _series_colors: dict[str, str] | None = None,
-    _plan: dict[str, Any] | None = None,
-) -> bytes:
-    from matplotlib.figure import Figure
-
-    if cancellation is not None:
-        cancellation.check()
-    if frame.empty:
-        raise ProcessingError("There are no rows available to export.", "empty-chart-data")
-    export = chart.export_settings
-    resolved_font_family: str = export.font_family
-    resolved_font_properties: Any | None = None
-    if _chart_needs_cjk_font(frame, chart):
-        cjk_font = _cjk_font_info()
-        if cjk_font is None:
-            raise ProcessingError(
-                "Chinese labels require a CJK-capable font. Install Noto Sans SC or set "
-                f"{CJK_FONT_ENV} to an OFL-compatible font file.",
-                "cjk-font-unavailable",
-            )
-        resolved_font_family = cjk_font[0]
-        resolved_font_properties = cjk_font_properties(cjk_font, "sans-serif")
-    sizes = {
-        "single-column": (3.35, 2.6),
-        "double-column": (7.1, 4.4),
-        "a4": (8.27, 11.69),
-        "custom": (6.0, 4.0),
-    }
-    figure_size = sizes[export.size_preset]
-    if export.size_preset == "custom":
-        assert export.width is not None and export.height is not None
-        unit_scale = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}[export.unit]
-        figure_size = (export.width * unit_scale, export.height * unit_scale)
-    if tiff_dpi is not None:
-        from .research_tiff import check_raster_size
-
-        check_raster_size(*figure_size, tiff_dpi)
-    if figure_size[0] * figure_size[1] * (tiff_dpi or export.dpi) ** 2 > 50_000_000:
-        raise ProcessingError(
-            "The requested dimensions and DPI would use too much memory. Choose a smaller size.",
-            "figure-too-large",
-        )
-
-    figure = _target_figure or Figure(figsize=figure_size, dpi=export.dpi)
-    column_count = 1 if chart.panel_count == 1 else 2
-    row_count = math.ceil(chart.panel_count / column_count)
-    axes = _target_axes or [
-        figure.add_subplot(
-            row_count,
-            column_count,
-            index + 1,
-            projection="3d" if chart.type == "surface3d" else None,
-        )
-        for index in range(chart.panel_count)
-    ]
-    derived = _frozen_analysis or analyze_chart(frame, chart)
-    if cancellation is not None:
-        cancellation.check()
-    analyses = derived["series"]
-    preview = derived["preview"]
-    if chart.type == "surface3d":
-        invalid_diagnostics = [
-            diagnostic
-            for diagnostic in preview["surfaceDiagnostics"]
-            if diagnostic["status"] != "valid"
-        ]
-        if invalid_diagnostics:
-            raise _surface_diagnostic_error(invalid_diagnostics[0])
-    plan = _plan or classic_plan(frame, chart, derived, series_colors=_series_colors)
-    if plan is None:
-        raise ProcessingError(
-            "The selected 3D points do not span a surface.", "invalid-chart-fields"
-        )
-
-    for panel_index, axis in enumerate(axes, start=1):
-        if cancellation is not None:
-            cancellation.check()
-        panel_series = [
-            (series_index, item)
-            for series_index, item in enumerate(chart.series)
-            if item.panel == panel_index
-        ]
-        if not panel_series:
-            axis.set_axis_off()
-            continue
-        secondary_axis: Any | None = None
-        if (
-            chart.secondary_y_axis.enabled
-            and chart.type in {"line", "scatter", "bar"}
-            and any(item.y_axis == "secondary" for _, item in panel_series)
-        ):
-            secondary_axis = axis.twinx()
-
-        draw_panel(
-            axis,
-            next(p for p in plan["panels"] if p["id"] == str(panel_index)),
-            secondary=secondary_axis,
-            dense=plan["rendering"]["rasterizePoints"],
-        )
-
-        if chart.panel_count == 1:
-            axis.set_title(f"{chart.title}\n{chart.subtitle}" if chart.subtitle else chart.title)
-        else:
-            axis.set_title(f"Panel {panel_index}")
-        _configure_legend(axis, export.legend_position)
-        if secondary_axis is not None:
-            _configure_legend(secondary_axis, export.legend_position)
-
-    if cancellation is not None:
-        cancellation.check()
-    if _target_axes is not None:
-        return b""
-
-    if chart.panel_count > 1:
-        figure.suptitle(
-            f"{chart.title}\n{chart.subtitle}" if chart.subtitle else chart.title,
-            fontsize=export.font_size + 2,
-        )
-    footer_parts: list[str] = []
-    if provenance:
-        acquisition = [f"Experiment: {provenance['title']}", f"run: {provenance['runLabel']}"]
-        if provenance.get("replicateId"):
-            acquisition.append(f"replicate: {provenance['replicateId']}")
-        if provenance.get("batchId"):
-            acquisition.append(f"batch: {provenance['batchId']}")
-        acquisition.extend(
-            [
-                f"experiment ID: {provenance['experimentId']}",
-                f"run ID: {provenance['experimentRunId']}",
-            ]
-        )
-        footer_parts.append("; ".join(acquisition) + ".")
-    analysis_note = _analysis_export_note(analyses)
-    if analysis_note:
-        footer_parts.append(analysis_note)
-    footer_note = "\n".join(footer_parts)
-    if footer_note:
-        figure.text(
-            0.01,
-            0.01,
-            footer_note,
-            color="#4B5563",
-            fontsize=max(6, export.font_size - 2),
-            ha="left",
-            va="bottom",
-            wrap=True,
-        )
-    for text in figure.findobj(match=lambda item: hasattr(item, "set_fontfamily")):
-        styled_text = cast(Any, text)
-        if tiff_dpi is not None and isinstance(styled_text, matplotlib.text.Text):
-            from .label_markup import prepare_label
-
-            prepare_label(styled_text)
-        if resolved_font_properties is not None:
-            styled_text.set_fontproperties(resolved_font_properties)
-        else:
-            styled_text.set_fontfamily(resolved_font_family)
-        if hasattr(styled_text, "get_fontsize") and styled_text.get_fontsize() == 10:
-            styled_text.set_fontsize(export.font_size)
-    if chart.type == "surface3d":
-        # A 3D axis places fixed tick labels only when it is drawn; unplaced, they make
-        # tight_layout give up with a warning.
-        figure.draw_without_rendering()
-    figure.tight_layout(rect=(0, 0.1, 1, 1) if footer_note else None)
-    if tiff_dpi is not None:
-        from .research_tiff import encode_tiff
-
-        with RENDER_LOCK:
-            if cancellation is not None:
-                cancellation.check()
-            payload = encode_tiff(
-                figure,
-                tiff_dpi,
-                background=export.background_color,
-                transparent=export.transparent_background,
-            )
-        if cancellation is not None:
-            cancellation.check()
-        return payload
-    output = io.BytesIO()
-    save_kwargs: dict[str, Any] = {
-        "format": export.format,
-        "dpi": export.dpi,
-        "bbox_inches": "tight",
-        "facecolor": "none" if export.transparent_background else export.background_color,
-        "transparent": export.transparent_background,
-    }
-    with RENDER_LOCK:
-        if cancellation is not None:
-            cancellation.check()
-        if export.format == "svg":
-            with matplotlib.rc_context({"svg.fonttype": "none"}):
-                figure.savefig(output, **save_kwargs)
-            if resolved_font_properties is not None:
-                if cancellation is not None:
-                    cancellation.check()
-                output = io.BytesIO(
-                    embed_svg_font(
-                        output.getvalue(),
-                        figure,
-                        str(resolved_font_properties.get_file()),
-                        resolved_font_family,
-                    )
-                )
-        elif export.format == "pdf":
-            with matplotlib.rc_context({"pdf.fonttype": 42}):
-                figure.savefig(output, **save_kwargs)
-        else:
-            figure.savefig(output, **save_kwargs)
-    if cancellation is not None:
-        cancellation.check()
-    return output.getvalue()
-
-
-def _configure_legend(axis: Any, position: str) -> None:
-    handles, labels = axis.get_legend_handles_labels()
-    if not handles or position == "none":
-        return
-    locations = {
-        "auto": "best",
-        "top": "upper center",
-        "bottom": "lower center",
-        "left": "center left",
-        "right": "center right",
-    }
-    location = locations[position]
-    if location == "best" and dense_bars(axis):
-        # The search for the best place tests every bar; see BAR_PATCH_LIMIT.
-        location = "upper right"
-    axis.legend(handles, labels, loc=location)
 
 
 def sample_csv_bytes() -> bytes:

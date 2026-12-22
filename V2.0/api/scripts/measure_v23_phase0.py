@@ -14,10 +14,11 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.main import create_app
 from labviz_api.models import ChartSpec
-from labviz_api.processing import analyze_chart, build_preview, load_dataframe, render_chart
+from labviz_api.processing import analyze_chart, build_preview, load_dataframe
 from scripts.measure_v22_performance import (
     _csv_payload,
     _line_chart,
@@ -134,6 +135,7 @@ def main() -> None:
     sources = [
         Path(__file__),
         V2 / "api/labviz_api/processing.py",
+        V2 / "api/labviz_api/classic_chart_render.py",
         V2 / "api/labviz_api/models.py",
         V2 / "api/scripts/measure_v22_performance.py",
         V2 / "contracts/v23-workflow-v1.json",

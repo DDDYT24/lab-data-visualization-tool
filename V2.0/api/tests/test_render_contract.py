@@ -10,9 +10,10 @@ import pytest
 from matplotlib.figure import Figure
 
 from labviz_api import plan_ticks, render_plan, research_strip
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.engine.layers import violin
 from labviz_api.models import ChartSpec
-from labviz_api.processing import MAX_ANALYSIS_POINTS, analyze_chart, render_chart
+from labviz_api.processing import MAX_ANALYSIS_POINTS, analyze_chart
 from labviz_api.render_contract import (
     CHART_RENDER_CONTRACT_VERSION,
     CONFIDENCE_BAND_OPACITY,
