@@ -1023,7 +1023,7 @@
     "workbook-formula": "Cell {cell} is a formula without a saved value. Open the workbook in Excel, save it and choose it again.",
     "workbook-header": "The row chosen for the column names is empty. The next row with values is row {row}.",
     "workbook-unreadable": "This file cannot be read as an Excel workbook. It may be damaged or protected by a password.",
-    "workbook-unsafe": "This workbook is too large to open safely."
+    "workbook-unsafe": "This workbook cannot be opened safely. It is too large, or it holds content that Excel never writes."
   },
   "serviceErrors": {
     "api-error": "The LabViz API could not complete this request.",

@@ -6,12 +6,14 @@ a space, so line numbers are Excel's row numbers wherever a refusal or an origin
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from itertools import chain
 from typing import IO, Any
 from zipfile import BadZipFile
 
@@ -30,9 +32,14 @@ TOP_COLUMNS = 8
 TOP_TEXT = 60
 #: Merged ranges and runs of hidden rows a notice names; the others are counted.
 NAMED = 5
-#: Rows and merged ranges of one sheet, to bound the scan for them.
+#: Rows and merged ranges of one sheet, and comments, to bound the scan for the first two.
 MAX_MARKS = 2_000_000
 CHUNK = 1 << 20
+#: The first bytes of UTF-16 with a byte order mark, and of a "<" without one.
+UTF_16 = {b"\xff\xfe": "utf-16", b"\xfe\xff": "utf-16", b"<\0": "utf-16-le", b"\0<": "utf-16-be"}
+#: Comments, texts and instructions, in which a "<" is no markup.
+NO_MARKUP = re.compile(rb"<!--|<!\[CDATA\[|<\?")
+NO_MARKUP_ENDS = {b"<!--": b"-->", b"<![CDATA[": b"]]>", b"<?": b"?>"}
 ROOT_TAG = re.compile(rb"<([\w.-]+:)?worksheet[\s>]")
 ATTRIBUTE = re.compile(rb"""\s(r|hidden|ref)\s*=\s*["']([^"'<]*)["']""")
 MERGED_RANGE = re.compile(r"([A-Z]{1,3})([0-9]{1,7}):([A-Z]{1,3})([0-9]{1,7})")
@@ -161,23 +168,66 @@ def top_rows(sheet: Any) -> list[dict[str, Any]]:
     return top
 
 
+def markup(source: IO[bytes]) -> Iterator[bytes]:
+    """A sheet's XML in chunks that end between tags, without the parts that are no markup.
+
+    UTF-16 becomes UTF-8. Other encodings are taken to have the tags in ASCII, as UTF-8 has.
+    """
+    start = source.read(CHUNK)
+    codec = next((codec for mark, codec in UTF_16.items() if start.startswith(mark)), None)
+    decoder = codecs.getincrementaldecoder(codec)("replace") if codec else None
+    tail = b""
+    closing = b""
+    skipped = 0
+    for read in chain([start], iter(lambda: source.read(CHUNK), b"")):
+        chunk = tail + (decoder.decode(read).encode() if decoder else read)
+        tail = b""
+        kept = []
+        at = 0
+        # Nearly every chunk has neither, and a single byte is found far faster than the pattern.
+        unusual = b"!" in chunk or b"?" in chunk
+        while closing or unusual:
+            if closing:
+                end = chunk.find(closing, at)
+                if end < 0:
+                    break
+                at, closing = end + len(closing), b""
+            elif opened := NO_MARKUP.search(chunk, at):
+                kept.append(chunk[at : opened.start()])
+                at, closing = opened.end(), NO_MARKUP_ENDS[opened[0]]
+                skipped += 1
+                if skipped > MAX_MARKS:
+                    fail("workbook-unsafe", "The sheet holds too many comments.")
+            else:
+                break
+        rest = chunk[at:]
+        if closing:
+            # The mark that closes it may be cut in two.
+            tail = rest[1 - len(closing) :]
+        else:
+            # So may a tag; no tag looked for is long.
+            opening = rest.rfind(b"<")
+            if opening > rest.rfind(b">"):
+                rest, tail = rest[:opening], rest[opening:]
+                if len(tail) > CHUNK:
+                    tail = b""
+            kept.append(rest)
+        yield b"".join(kept)
+
+
 def marks_of(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
     """The name and attributes of every row and merged range of a sheet's XML, as written.
 
     The tags are found in the bytes: nothing is expanded or built, and the cells between them,
-    nearly all of the file, are passed over. A "<" is always markup in XML, so a text cannot pass
-    for a tag.
+    nearly all of the file, are passed over.
     """
-    tail = b""
     marking_tags: list[tuple[bytes, re.Pattern[bytes]]] = []
-    while chunk := source.read(CHUNK):
-        chunk = tail + chunk
-        if b"<!DOCTYPE" in chunk:
-            fail("workbook-unsafe", "The workbook declares a document type; Excel writes none.")
+    for chunk in markup(source):
         if not marking_tags:
+            if (root := ROOT_TAG.search(chunk)) is None:
+                continue
             # Excel writes the tags bare; other programs may give them all a prefix.
-            root = ROOT_TAG.search(chunk)
-            prefix = re.escape(root[1] or b"") if root else b""
+            prefix = re.escape(root[1] or b"")
             # One pattern each: a search for a fixed text is several times faster.
             marking_tags = [
                 (name, re.compile(b"<" + prefix + name + rb"([\s/][^<>]*)?>"))
@@ -186,11 +236,9 @@ def marks_of(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
         for name, tag in marking_tags:
             for attributes in tag.findall(chunk):
                 yield name, dict(ATTRIBUTE.findall(attributes))
-        # A tag cut in two is read with the next chunk; no tag looked for is long.
-        opened = chunk.rfind(b"<")
-        tail = chunk[opened:] if opened > chunk.rfind(b">") else b""
-        if len(tail) > CHUNK:
-            tail = b""
+    if not marking_tags:
+        # Nothing was looked at, so nothing can be said of merged cells and hidden rows.
+        raise ValueError("The sheet has no worksheet tag in an encoding that is read here.")
 
 
 def sheet_marks(source: IO[bytes], read: Sheet) -> dict[str, Any]:

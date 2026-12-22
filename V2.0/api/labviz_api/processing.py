@@ -20,11 +20,12 @@ import math
 import re
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from itertools import combinations
 from pathlib import Path
-from typing import Any, Literal, TypedDict, cast
+from typing import IO, Any, Literal, TypedDict, cast
+from xml.parsers import expat
 from zipfile import BadZipFile, ZipFile
 
 from .cleaning_recipe import EXCLUDING_ACTIONS, FrozenRows
@@ -42,6 +43,8 @@ MAX_PREVIEW_ROWS = 200
 MAX_PREVIEW_CELLS = 15_000
 MAX_FINDING_ROW_IDS = 100
 MAX_XLSX_ENTRIES = 5_000
+#: What is read at once of a workbook's part until its first tag.
+XML_HEAD = 8_192
 MAX_XLSX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
 MAX_GRID_CANDIDATE_COLUMNS = 12
 MIN_GRID_COVERAGE = 0.8
@@ -76,7 +79,40 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
     return suffix
 
 
+class _Declared(Exception):
+    """Whether an XML part declares a document type, as soon as it is known."""
+
+
+def _declares_document_type(part: IO[bytes]) -> bool:
+    """Whether a part has a DOCTYPE, the only place to declare entities that expand.
+
+    It stands before the first tag. The parser is the one openpyxl reads the part with, so what
+    this one does not understand, in whatever encoding, stops that one at the same place.
+    """
+
+    def said(declared: bool) -> Callable[..., None]:
+        def handler(*_: Any) -> None:
+            raise _Declared(declared)
+
+        return handler
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = said(True)
+    parser.StartElementHandler = said(False)
+    try:
+        while chunk := part.read(XML_HEAD):
+            parser.Parse(chunk, False)
+        # A long comment can still be waiting for its end.
+        parser.Parse(b"", True)
+    except _Declared as found:
+        return bool(found.args[0])
+    except (expat.ExpatError, LookupError, ValueError):
+        pass
+    return False
+
+
 def validate_xlsx_archive(payload: bytes) -> None:
+    """Refuse a workbook that would take too much to read, before any part of it is parsed."""
     try:
         with ZipFile(io.BytesIO(payload)) as archive:
             members = archive.infolist()
@@ -89,6 +125,18 @@ def validate_xlsx_archive(payload: bytes) -> None:
                 raise ProcessingError(
                     "The expanded workbook is too large to process safely.", "unsafe-workbook"
                 )
+            for member in members:
+                try:
+                    with archive.open(member) as part:
+                        declared = _declares_document_type(part)
+                except (BadZipFile, RuntimeError, OSError, EOFError, zlib.error):
+                    # Damaged or protected: reading the workbook says so, if it needs this part.
+                    continue
+                if declared:
+                    raise ProcessingError(
+                        "The workbook declares a document type; Excel writes none.",
+                        "unsafe-workbook",
+                    )
     except BadZipFile as exc:
         raise ProcessingError(
             "The workbook is unreadable or password protected.", "unreadable-workbook"
