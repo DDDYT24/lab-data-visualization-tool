@@ -1094,7 +1094,8 @@
     "prismShape": "{type} · {rows} rows × {columns} columns",
     "prismOpened": "Opened {table} from {file}.",
     "prismStruck": "{count, plural, one {# value struck out in Prism is excluded} other {# values struck out in Prism are excluded}}.",
-    "prismStruckUsed": "This type of table uses every value, including the {count, plural, one {# value} other {# values}} struck out in Prism.",
+    "prismStruckCounts": "{count, plural, one {# count struck out in Prism is} other {# counts struck out in Prism are}} not used.",
+    "prismStruckSubjects": "{count, plural, one {# subject struck out in Prism is} other {# subjects struck out in Prism are}} left out.",
     "prismStruckReason": "Excluded in Prism",
     "replicatesChoose": "Choose what the replicates are",
     "prismNote": {

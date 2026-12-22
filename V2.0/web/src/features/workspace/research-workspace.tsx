@@ -120,6 +120,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const tt = useTranslations("researchTable");
   const [entry, setEntry] = useState<"files" | "table">("files");
   const [table, setTable] = useState<TableDraft>(() => newTableDraft(tt));
+  // One list for one table, so a chart knows whether it was drawn without these values.
+  const struck = useMemo(() => {
+    const cells = struckCells(table).map(({ row, column }) => [row, column]);
+    return cells.length ? cells : undefined;
+  }, [table]);
   // The cells of the table the plan's exclusions name (the applied or the last previewed one).
   const [tableKey, setTableKey] = useState("");
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
@@ -302,11 +307,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // A blank row header is named in the user's language.
         const rowHeader = tt(table.tableType === "xy" ? "templateX"
           : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB");
-        const struck = struckCells(table).map(({ row, column }) => [row, column]);
         // A counts or survival table has no replicates; the choice is sent but not used.
         const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
           unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
-          ...(struck.length ? { struck, struckReason: table.struckReason } : {}) }, table.cells);
+          ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }) }, table.cells);
         setTableProblem(read.refusal);
         setTableNotice(read.notice);
         if (read.cells.length) {
@@ -555,11 +559,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 <ResearchTableEntry value={table} history={tableEdits} disabled={busy}
                   onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
-                {chartTableEntry && struckCells(table).length > 0 && <Alert severity="warning" data-testid="research-struck-used">
-                  {tt("prismStruckUsed", { count: struckCells(table).length })}</Alert>}
-                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy}
+                {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
+                  {survivalEntry ? tt("prismStruckSubjects", { count: new Set(struck.map(([row]) => row)).size })
+                    : tt("prismStruckCounts", { count: struck.length })}</Alert>}
+                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
                   onCaptured={() => setChartGeneration((value) => value + 1)} />
-                  : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />
+                  : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />
                   : null}
                 {chartTableEntry && <Button variant="contained" sx={{ alignSelf: "flex-start" }}
                   disabled={busy || !dirty || !tableHasValues(table.cells)}

@@ -17,7 +17,7 @@ import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
-import { clipboardCells, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { clipboardCells, countsLeft, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
 
@@ -790,15 +790,25 @@ describe("a Prism file", () => {
     expect(read.mock.calls[0]![1]).toMatchObject({ struck: [[1, 1]], struckReason: "Excluded in Prism" });
   });
 
-  it("keeps asking what replicates are across table types, and says when struck values are used", async () => {
+  it("keeps asking what replicates are across table types, and a counts or survival table leaves struck values out", async () => {
     await renderWorkspace("en");
     await open(prismTable("Viability", { tableType: "grouped" }));
     await act(async () => button("Column")!.click());
     await act(async () => button("Grouped")!.click());
     expect(button("Preview preparation")!.disabled).toBe(true);
     await act(async () => button("Counts")!.click());
-    expect(container.querySelector('[data-testid="research-struck-used"]')?.textContent)
-      .toBe("This type of table uses every value, including the 1 value struck out in Prism.");
+    const leftOut = () => container.querySelector('[data-testid="research-struck-left-out"]')?.textContent;
+    expect(leftOut()).toBe("1 count struck out in Prism is not used.");
+    // What is said is what is asked for: the chart is computed without that cell.
+    const counted = vi.spyOn(researchApi, "countChart").mockRejectedValue({ message: "End of test request" });
+    await act(async () => button("Preview chart")!.click());
+    expect(counted.mock.lastCall![1]).toMatchObject({ cells: prismTable("").cells, struck: [[1, 2]] });
+    await act(async () => button("Survival")!.click());
+    expect(leftOut()).toBe("1 subject struck out in Prism is left out.");
+    const followed = vi.spyOn(researchApi, "survivalChart").mockRejectedValue({ message: "End of test request" });
+    await act(async () => button("Preview chart")!.click());
+    expect(followed.mock.lastCall![1]).toMatchObject({ cells: prismTable("").cells, struck: [[1, 2]] });
+    await act(async () => button("Counts")!.click());
     // Which value it is can be seen in the grid.
     expect(struck()).toEqual(["90"]);
 
@@ -807,6 +817,23 @@ describe("a Prism file", () => {
     expect(button("Preview preparation")!.disabled).toBe(true);
     await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
     expect(button("Preview preparation")!.disabled).toBe(false);
+  }, 15_000);
+
+  it("counts a subject once, and offers Fisher's test for what is left of a struck count table", async () => {
+    await renderWorkspace("en");
+    const survival = [["time", "event", "group"], ["1", "1", "A"], ["2", "0", "B"], ["3", "1", "B"]];
+    await open(prismTable("Mice", { tableType: "survival", cells: survival, struck: [[1, 0], [1, 1], [3, 1]], notes: [] }));
+    expect(container.querySelector('[data-testid="research-struck-left-out"]')?.textContent).toBe("2 subjects struck out in Prism are left out.");
+    const counts = [["", "A", "B", "C"], ["Yes", "1", "2", "3"], ["No", "4", "5", "6"]];
+    const method = () => container.textContent!.includes(en.researchTable.countMethod);
+    await open(prismTable("Wells", { tableType: "contingency", cells: counts, struck: [], notes: [] }));
+    expect(method()).toBe(false);
+    await open(prismTable("Wells", { tableType: "contingency", cells: counts, struck: [[1, 2], [2, 2]], notes: [] }));
+    expect(method()).toBe(true);
+    expect(countsLeft(counts, [[1, 2], [2, 2]])).toEqual([["", "A", "C"], ["Yes", "1", "3"], ["No", "4", "6"]]);
+    expect(countsLeft(counts, [[2, 1], [2, 2], [2, 3]])).toEqual(counts.slice(0, 2));
+    // One count alone takes nothing with it: the API refuses that table.
+    expect(countsLeft(counts, [[1, 2]])).toEqual(counts);
   }, 15_000);
 
   it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {

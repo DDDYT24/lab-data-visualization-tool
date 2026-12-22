@@ -1094,7 +1094,8 @@
     "prismShape": "{type} · {rows} 行 × {columns} 列",
     "prismOpened": "已从 {file} 打开 {table}。",
     "prismStruck": "在 Prism 中剔除的 {count} 个值已排除。",
-    "prismStruckUsed": "这种表格使用全部数值，包括在 Prism 中剔除的 {count} 个。",
+    "prismStruckCounts": "在 Prism 中剔除的 {count} 个计数不参与计算。",
+    "prismStruckSubjects": "在 Prism 中剔除的 {count} 个受试对象不参与计算。",
     "prismStruckReason": "在 Prism 中已剔除",
     "replicatesChoose": "请选择重复列的含义",
     "prismNote": {

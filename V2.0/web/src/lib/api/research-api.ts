@@ -24,7 +24,7 @@ const countChartSchema = z.object({
 export const countChartStyles = ["stacked", "percent_stacked"] as const;
 export type CountChartStyle = (typeof countChartStyles)[number];
 export type CountChartInput = {
-  cells: string[][]; style: CountChartStyle; locale: "en" | "zh"; method?: "chi_square" | "fisher_exact";
+  cells: string[][]; style: CountChartStyle; locale: "en" | "zh"; method?: "chi_square" | "fisher_exact"; struck?: number[][];
 };
 export type CountChart = z.infer<typeof countChartSchema>;
 const survivalChartSchema = z.object({
@@ -39,7 +39,7 @@ const survivalChartSchema = z.object({
   logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number() }).nullable(),
   logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
 });
-export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh" };
+export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh"; struck?: number[][] };
 export type SurvivalChart = z.infer<typeof survivalChartSchema>;
 const chartRequest = (input: CountChartInput | (SurvivalChartInput & { tableType: "survival" })) => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),

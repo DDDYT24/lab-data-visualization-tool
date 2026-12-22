@@ -11,14 +11,15 @@ import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { countsLeft } from "./research-table-entry";
 import { useRefusalText } from "./use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];
 const ignoreSelection = () => {};
 
-export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
-  projectId: string; cells: string[][]; disabled: boolean; onCaptured?: () => void;
+export function ResearchCountChart({ projectId, cells, struck, disabled, onCaptured }: {
+  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean; onCaptured?: () => void;
 }) {
   const t = useTranslations("researchTable");
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
@@ -30,18 +31,19 @@ export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
   const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
   // Like the API's count grid, ignore spare rows and columns after the last populated cell.
-  const twoByTwo = cells.findLastIndex((row) => row.some((cell) => cell.trim())) === 2
-    && cells.some((row) => row[2]?.trim())
-    && !cells.some((row) => row.slice(3).some((cell) => cell.trim()));
+  const left = countsLeft(cells, struck);
+  const twoByTwo = left.findLastIndex((row) => row.some((cell) => cell.trim())) === 2
+    && left.some((row) => row[2]?.trim())
+    && !left.some((row) => row.slice(3).some((cell) => cell.trim()));
   const method = twoByTwo && useFisher ? "fisher_exact" : undefined;
   const current = (input: CountChartInput) =>
-    input.cells === cells && input.style === style && input.locale === locale && input.method === method;
+    input.cells === cells && input.struck === struck && input.style === style && input.locale === locale && input.method === method;
   const shown = preview && current(preview.input) ? preview : undefined;
   const analysis = shown?.chart.analysis;
   const locked = disabled || pending !== null;
 
   async function createPreview() {
-    const input: CountChartInput = { cells, style, locale, ...(method && { method }) };
+    const input: CountChartInput = { cells, style, locale, ...(method && { method }), ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
     setPreview(undefined);

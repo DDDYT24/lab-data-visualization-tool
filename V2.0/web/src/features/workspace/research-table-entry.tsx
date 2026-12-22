@@ -87,6 +87,18 @@ export const struckCells = ({ cells, struck }: TableDraft) =>
   // A desktop checkpoint gives back null for a field left out.
   (struck ?? []).filter(({ row, column, text }) => cells[row]?.[column] === text);
 
+/**
+ * The cells without the groups and outcomes that have no count left once the struck ones are
+ * gone, which the API leaves out as well.
+ */
+export function countsLeft(cells: string[][], struck: number[][] | undefined): string[][] {
+  if (!struck) return cells;
+  const out = new Set(struck.map(([row, column]) => `${row}:${column}`));
+  const holds = (row: number, column: number) => Boolean(row && column && cells[row][column]?.trim() && !out.has(`${row}:${column}`));
+  const columns = cells[0].map((_, column) => column).filter((column) => !column || cells.some((_, row) => holds(row, column)));
+  return cells.filter((line, row) => !row || line.some((_, column) => holds(row, column))).map((line) => columns.map((column) => line[column]));
+}
+
 type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
@@ -121,7 +133,6 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false 
   // Changed cells are no longer those of the Prism table.
   const set = (next: Partial<TableDraft>, label: EditLabel) =>
     onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next }, label);
-  // Survival and count tables use these values all the same; the workspace says so.
   const struck = new Set(struckCells(value).map(({ row, column }) => `${row}:c${column}`));
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
