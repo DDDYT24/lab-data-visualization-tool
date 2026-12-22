@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -107,11 +108,12 @@ def build_example(
     locale: Locale,
     evict_scene: Callable[[], None],
     progress: Callable[[float], None],
+    execution: AbstractContextManager[Any],
 ) -> FigureSpec | None:
     """Fill a new project: the example's tables, one revision each, and its charts.
 
     Tells `progress` the percentage of its charts that are drawn, and returns the example's
-    figure, which the figure queue draws like a saved one.
+    figure, which the figure queue draws like a saved one. Holds `execution` for each chart anew.
     """
     document = _worded(_examples(), locale)
     example = document["examples"][slug]
@@ -119,23 +121,27 @@ def build_example(
     revision = head = table_name = None
     for drawn, name in enumerate(example["charts"]):
         progress(100 * drawn / len(example["charts"]))
-        chart = document["charts"][name]
-        cells = document["tables"][chart["table"]]["cells"]
-        if chart["table"] != table_name:
-            table_name = chart["table"]
-            request = TableRequest.model_validate(document["tables"][table_name])
-            source = table_source(read_pasted(request, project_id))
-            revision = save_table(store, project_id, source, getattr(EXAMPLE_SOURCE, locale), head)
-            # A counts table is kept beside the measurements and does not become the current data.
-            current = store.current(project_id, prepared_only=True)
-            head = current["id"] if current else None
-        assert revision is not None
-        if "counts" in chart:
-            counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])
-            saved[name] = save_source(store, project_id, count_source(counts.new()))
-        else:
-            spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
-            saved[name] = save_new_chart(store, project_id, revision, spec, evict_scene)[0]["id"]
+        with execution:
+            chart = document["charts"][name]
+            cells = document["tables"][chart["table"]]["cells"]
+            if chart["table"] != table_name:
+                table_name = chart["table"]
+                request = TableRequest.model_validate(document["tables"][table_name])
+                source = table_source(read_pasted(request, project_id))
+                revision = save_table(
+                    store, project_id, source, getattr(EXAMPLE_SOURCE, locale), head
+                )
+                # A counts table is kept beside the measurements and does not become current.
+                current = store.current(project_id, prepared_only=True)
+                head = current["id"] if current else None
+            assert revision is not None
+            if "counts" in chart:
+                counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])
+                saved[name] = save_source(store, project_id, count_source(counts.new()))
+            else:
+                spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
+                view, *_ = save_new_chart(store, project_id, revision, spec, evict_scene)
+                saved[name] = view["id"]
     figure = example.get("figure")
     if figure is None:
         return None

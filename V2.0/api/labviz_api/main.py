@@ -2131,7 +2131,9 @@ def create_app(
         project_id = uuid4().hex
 
         def build(progress: Callable[[float], None]) -> None:
-            with tiff_work(research.slots, research.execution):
+            # One of the two places for the whole example, but the lock for one chart at a time:
+            # a table pasted in another window is saved between two of them.
+            with tiff_work(research.slots, nullcontext()):
                 figure = build_example(
                     store,
                     project_id,
@@ -2139,6 +2141,7 @@ def create_app(
                     body.locale,
                     app.state.evict_research_scene,
                     progress,
+                    research.execution,
                 )
             if figure is not None:
                 app.state.figure_jobs.save(project_id, figure)

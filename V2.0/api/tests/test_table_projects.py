@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -20,6 +21,7 @@ from test_v23_recovery_rehearsal import unlock as unlock_profile
 
 from labviz_api import main, research_new_chart, table_projects
 from labviz_api.main import create_app
+from labviz_api.persistence.sqlite import SqliteProjectStore
 from labviz_api.source_data import backup_data, restore_copy
 from labviz_api.table_projects import EXAMPLES_PATH
 
@@ -743,3 +745,37 @@ def test_a_project_is_listed_only_once_it_is_ready(client: TestClient, start: st
         ).fetchone()
     # It stays temporary, and so goes by itself.
     assert row[0] == "temporary-cloud" and row[1]
+
+
+def test_a_paste_waits_for_one_chart_of_an_example_not_for_all(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawing = threading.Lock()
+    save = research_new_chart.save_new_chart
+    pasted: list[Any] = []
+    paste = threading.Thread(target=lambda: pasted.append(table_project(client)))
+    finished_early: list[bool] = []
+
+    def watched(*args: Any) -> Any:
+        assert drawing.acquire(blocking=False), "two drawings at a time"
+        try:
+            if paste.ident is None:
+                paste.start()
+            return save(*args)
+        finally:
+            drawing.release()
+
+    update = SqliteProjectStore.update_job
+
+    def between(self: SqliteProjectStore, job_id: str, **state: Any) -> None:
+        # Called before each chart: by then the paste of the first one's time can be done.
+        if state.get("stage") == "profiling" and paste.ident is not None and not finished_early:
+            paste.join(20)
+            finished_early.append(not paste.is_alive())
+        update(self, job_id, **state)
+
+    monkeypatch.setattr(table_projects, "save_new_chart", watched)
+    monkeypatch.setattr(SqliteProjectStore, "update_job", between)
+    client.post(f"{API}/examples/six-panels/projects", json={})
+    paste.join()
+    assert finished_early == [True] and pasted
