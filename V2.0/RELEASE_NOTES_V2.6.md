@@ -53,7 +53,7 @@ $v = "$root\versions\$($id.Substring(0, 24))"
 
 When it worked, it prints one line that contains `"activated": true` and `"explicitRollback": true`. Any other result means V2.5.0 did not become active; keep the output when you report it. Work saved in V2.6 is kept beside the restored data in a folder whose name starts with `data.retained-`.
 
-Use this command rather than installing V2.5.0 over V2.6.0. V2.5.0 does not know the new settings, so it may fail to list figures that use them.
+Use this command rather than installing V2.5.0 over V2.6.0. V2.5.0 does not know the new settings: one figure that uses them, such as changed panel widths, can keep it from listing any figure of that project. The figures are not changed, and V2.6.0 opens them again.
 
 ## Install
 
