@@ -874,6 +874,13 @@
     "unknown-exclusion": [],
     "unknown-measurement-state": [],
     "unsupported-research-format": [],
-    "unsupported-unit": []
+    "unsupported-unit": [],
+    "workbook-empty": [],
+    "workbook-format": [],
+    "workbook-formula": [
+      "cell"
+    ],
+    "workbook-unreadable": [],
+    "workbook-unsafe": []
   }
 }

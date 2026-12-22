@@ -10,6 +10,7 @@ import { researchReuseApi as api, type ReplacementPreview, type TemplateRecord }
 import { useDesktopDraft } from "./desktop-session";
 import { TemplateDifference } from "./template-difference";
 import { useRefusalText } from "./use-refusal-text";
+import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
 
 /** The new file for one of the template's tables, and what it calls the old columns. */
 type NewTable = { file: File; columns: string[]; fields: Record<string, string> };
@@ -22,6 +23,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
 }) {
   const t = useTranslations("researchTemplates");
   const refusalText = useRefusalText();
+  const workbooks = useWorkbooks(projectId);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
   const [template, setTemplate] = useState("");
   const [name, setName] = useState("");
@@ -92,7 +94,10 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
     {selected && <>
       {pending && <Alert severity="info">{t("pending")}</Alert>}
       {inputs.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
-        onFile={(file) => void run(async () => setTable(index, { file, columns: (await researchApi.inspect(projectId, [file])).columns, fields: {} }))}
+        onFile={(chosen) => void run(async () => {
+          const file = (await workbooks.asTables([chosen]))?.[0];
+          if (file) setTable(index, { file, columns: (await researchApi.inspect(projectId, [file])).columns, fields: {} });
+        })}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
       <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < inputs.length} onClick={() => void run(async () => {
         setCheck(null);
@@ -121,6 +126,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
         setCheck(null); await onApplied(); setMessage("applied");
       })}>{check.figureReady ? t("apply") : t("applyReady", { ready: check.readyCount, total: check.panels.length })}</Button></Box>}
     </Stack>}
+    {workbooks.picker}
     {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
     <Typography role="status" variant="body2" color="text.secondary">{busy ? t("working") : message ? t(message) : ""}</Typography>
   </Stack>;
@@ -150,7 +156,7 @@ function TableChoice({ source, table, disabled, onFile, onFields }: {
       <Box sx={{ flexGrow: 1 }} />
       {matched.length > 0 && <Button aria-expanded={open} onClick={() => setOpen(!open)}>{t("matched", { count: matched.length })}</Button>}
       <Button component="label" variant={table ? "text" : "outlined"} disabled={disabled}>{table ? t("replaceFile") : t("chooseFile")}
-        <input hidden type="file" accept=".csv,.tsv" data-testid="replacement-file" disabled={disabled} onChange={(event) => {
+        <input hidden type="file" accept={RESEARCH_FILES} data-testid="replacement-file" disabled={disabled} onChange={(event) => {
           const file = event.target.files?.[0]; event.target.value = ""; if (file) onFile(file);
         }} /></Button>
     </Stack>

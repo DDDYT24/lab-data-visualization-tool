@@ -2,7 +2,7 @@ import { z } from "zod";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
   preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
-  researchViewSchema, savedTableSchema, type PreparationPlan, type PrismOrigin, type TableOptions,
+  researchViewSchema, savedTableSchema, workbookSchema, type PreparationPlan, type PrismOrigin, type TableOptions,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
 import { preflightReportSchema } from "./research-figure-api";
@@ -71,6 +71,12 @@ export const researchApi = {
     const body = new FormData();
     body.append("file", file);
     return request(path(id) + "/prism", prismFileSchema, { method: "POST", body });
+  },
+  workbook(id: string, file: File, sheet?: string) {
+    const body = new FormData();
+    body.append("file", file);
+    if (sheet !== undefined) body.append("sheet", sheet);
+    return request(path(id) + "/workbook", workbookSchema, { method: "POST", body });
   },
   savedTable(id: string, revision: string) {
     return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);

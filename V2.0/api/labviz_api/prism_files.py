@@ -21,7 +21,13 @@ MAX_ELEMENTS = 2_000_000
 #: Of all grids together. Short columns are padded, so a small file can ask for large grids.
 MAX_CELLS = 2_000_000
 CHUNK = 1 << 16
-TABLE_TYPES = {"OneWay": "column", "TwoWay": "grouped", "XY": "xy"}
+TABLE_TYPES = {
+    "OneWay": "column",
+    "TwoWay": "grouped",
+    "XY": "xy",
+    "Contingency": "contingency",
+    "Survival": "survival",
+}
 COLUMNS = ("RowTitlesColumn", "XColumn", "YColumn")
 REPLICATE = re.compile(r" \(\d+\)$")
 PLAIN_NUMBER = re.compile(r"([+-]?[0-9]*)(?:[.,]([0-9]*))?((?:[eE][+-]?[0-9]+)?)")
@@ -159,6 +165,33 @@ def replicate_names(title: str, width: int) -> list[str]:
     return [title, *(f"{title} ({at})" for at in range(2, width + 1))]
 
 
+def turned(grid: dict[str, Any]) -> dict[str, Any]:
+    """Prism counts groups in rows and outcomes in columns; the counts grid has them turned."""
+    grid["cells"] = [list(row) for row in zip(*grid["cells"], strict=True)]
+    grid["struck"] = sorted([column, row] for row, column in grid["struck"])
+    return grid
+
+
+def subjects(grid: dict[str, Any], cells_left: int) -> dict[str, Any]:
+    """Prism marks a subject's event in its group's column; the survival grid has a row for each."""
+    header, *body = grid["cells"]
+    struck = {(row, column) for row, column in grid["struck"]}
+    rows = [["time", "event", "group"]]
+    marks = []
+    for column, group in enumerate(header[1:], 1):
+        for at, cells in enumerate(body, 1):
+            if not cells[column]:
+                continue
+            rows.append([cells[0], cells[column], group])
+            if (at, column) in struck:
+                marks.append([len(rows) - 1, 1])
+    if len(rows) - 1 > LIMITS["aggregateRows"]:
+        fail("row-limit", "The table exceeds 100,000 rows.")
+    if len(rows) * 3 > cells_left:
+        fail("prism-unsafe", "The tables of the file hold too many cells.")
+    return grid | {"cells": rows, "struck": marks}
+
+
 def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
     kind = table.attributes.get("TableType", "")
     table_type = TABLE_TYPES.get(kind)
@@ -194,7 +227,9 @@ def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
 
     notes = []
     x_title = x_columns[0].title if x_columns else ""
-    header = headers_of(values, x_title if table_type == "xy" else "")
+    with_x = table_type in ("xy", "survival")
+    with_rows = table_type in ("grouped", "contingency")
+    header = headers_of(values, x_title if with_x else "")
     if any(len(title) > HEADER_LENGTH for title in header):
         fail("table-header-length", "Shorten each header to 255 characters or fewer.")
     body = []
@@ -202,10 +237,10 @@ def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
     for row in range(height):
         cells = [at(cells, row) for cells in fields]
         lead: list[tuple[str, bool]] = []
-        if table_type == "xy":
+        if with_x:
             text, out = at(xs, row)
             lead = [(number_text(text), out)]
-        elif table_type == "grouped":
+        elif with_rows:
             title = LINE_BREAK.sub(" ", at(titles[0], row)[0]) if titles else ""
             # Prism names a row without a title by its number.
             lead = [(title or (f"Row {row + 1}" if any(text for text, _ in cells) else ""), False)]
@@ -217,17 +252,20 @@ def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
             for column, (text, out) in enumerate(cells)
             if text and (out or whole_row)
         ]
-    if table_type != "grouped" and any(text for cells in titles for text, _ in cells):
+    if not with_rows and any(text for cells in titles for text, _ in cells):
         notes.append("rowTitles")
-    if table_type == "xy":
+    if with_x:
         if table.attributes.get("XFormat") == "date":
             notes.append("xDates")
         if x_columns and len(x_columns[0].subcolumns) > 1:
             notes.append("xError")
         header = [x_title, *header]
-    elif table_type == "grouped":
+    elif with_rows:
         header = ["", *header]
-    return {"tableType": table_type, "cells": [header, *body], "struck": struck, "notes": notes}
+    grid = {"tableType": table_type, "cells": [header, *body], "struck": struck, "notes": notes}
+    if table_type == "contingency":
+        return turned(grid)
+    return subjects(grid, cells_left) if table_type == "survival" else grid
 
 
 def read_prism(filename: str, payload: bytes) -> dict[str, Any]:

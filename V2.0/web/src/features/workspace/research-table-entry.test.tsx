@@ -720,7 +720,7 @@ describe("a Prism file", () => {
       desktop("first", null);
       vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
       await renderWorkspace("en");
-      const source = container.querySelector<HTMLInputElement>('input[accept=".csv,.tsv"]')!;
+      const source = container.querySelector<HTMLInputElement>('input[accept^=".csv,.tsv"]')!;
       Object.defineProperty(source, "files", { configurable: true, value: [new File(["value\n1\n"], "study.csv")] });
       await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
       await open(prismTable("Viability"));

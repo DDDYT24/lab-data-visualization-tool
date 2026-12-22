@@ -211,6 +211,11 @@ RefusalCode = Literal[
     "unknown-measurement-state",
     "unsupported-research-format",
     "unsupported-unit",
+    "workbook-empty",
+    "workbook-format",
+    "workbook-formula",
+    "workbook-unreadable",
+    "workbook-unsafe",
 ]
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
@@ -248,6 +253,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "prism-table-type": ("type",),
     "template-field": ("field",),
     "template-unit": ("expected", "found"),
+    "workbook-formula": ("cell",),
 }
 
 DEFAULT_STATUS = 422

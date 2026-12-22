@@ -22,6 +22,7 @@ import { useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
+import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { MAX_EDITS, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import { patchTable, tableDigest, tablePatch, type TablePatch } from "@/domain/table-patch";
@@ -110,6 +111,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [preview, setPreview] = useState<ResearchPreview | null>(null);
   const [plan, setPlan] = useState<PreparationPlan>(emptyPlan);
   const [files, setFiles] = useState<File[]>([]);
+  const workbooks = useWorkbooks(projectId);
   const [columns, setColumns] = useState<string[]>([]);
   const [sourceRows, setSourceRows] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
@@ -219,10 +221,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }
   function inspectSources(chosen: File[]) {
     if (!chosen.length) return;
-    setPreview(null); setDirty(true);
     void run(async () => {
-      const inspected = await researchApi.inspect(projectId, chosen);
-      setFiles(chosen); setColumns(inspected.columns); setSourceRows(inspected.rows);
+      const tables = await workbooks.asTables(chosen);
+      if (!tables) return;
+      setPreview(null); setDirty(true);
+      const inspected = await researchApi.inspect(projectId, tables);
+      setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
     });
   }
 
@@ -577,14 +581,14 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 </Dialog>
               </> : <>
               <Typography variant="body2">{text(
-                "Choose 1–5 UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
-                "选择 1–5 个表头一致的 UTF-8 CSV/TSV 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
-              {overview && importedFile && /\.(csv|tsv)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
+                "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
+                "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
+              {overview && importedFile && /\.(csv|tsv|xlsx)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
                 {text("Use the file just imported", "使用刚导入的文件")}: {importedFile.name}
               </Button>}
               <Button component="label" variant="outlined">
                 {text("Choose research files", "选择研究数据文件")}
-                <input hidden multiple type="file" accept=".csv,.tsv"
+                <input hidden multiple type="file" accept={RESEARCH_FILES}
                   aria-label={text("Research source files", "研究数据文件")}
                   onChange={(event) => {
                     const chosen = Array.from(event.target.files ?? []);
@@ -593,6 +597,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                     inspectSources(chosen);
                   }} />
               </Button>
+              {workbooks.picker}
               <Typography variant="body2">
                 {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
                   : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}

@@ -939,7 +939,7 @@
     "prism-format": "LabViz 读取 .pzfx 文件。请在 Prism 中另存为 .pzfx，再选择该文件。",
     "prism-no-tables": "文件里没有数据表。",
     "prism-summary": "这个表只有均值和误差。LabViz 需要原始数值：请打开重复值形式的表，或直接粘贴数值。",
-    "prism-table-type": "暂不读取这种 Prism 表（{type}）。可读取列表、分组表和 XY 表。",
+    "prism-table-type": "暂不读取这种 Prism 表（{type}）。可读取列表、分组表、XY 表、计数表和生存表。",
     "prism-unreadable": "无法按 Prism .pzfx 文件读取。",
     "prism-unsafe": "已拒绝该文件：它的结构不是 Prism 文件的结构。",
     "row-limit": "数据超过 100,000 行。",
@@ -1001,8 +1001,13 @@
     "unit-without-sample": "请先声明样本，再声明其独立单位。",
     "unknown-exclusion": "有排除项指向了不属于此版本的观测。",
     "unknown-measurement-state": "请使用文档中列出的八种测量状态之一。",
-    "unsupported-research-format": "研究数据只支持 CSV 或 TSV 文件。",
-    "unsupported-unit": "请选择列表中的目标单位。"
+    "unsupported-research-format": "研究数据支持 Excel (.xlsx)、CSV 或 TSV 文件。",
+    "unsupported-unit": "请选择列表中的目标单位。",
+    "workbook-empty": "工作簿的可见工作表中没有数值。",
+    "workbook-format": "请先在 Excel 中另存为 .xlsx。",
+    "workbook-formula": "单元格 {cell} 是公式，但没有保存计算结果。请在 Excel 中打开并保存后重新选择。",
+    "workbook-unreadable": "无法按 Excel 工作簿读取。文件可能已损坏或有密码保护。",
+    "workbook-unsafe": "工作簿过大，无法安全打开。"
   },
   "serviceErrors": {
     "api-error": "LabViz 处理服务未能完成这个请求。",
@@ -1074,6 +1079,7 @@
   "researchTable": {
     "prismOpen": "打开 Prism 文件",
     "prismTables": "文件中的数据表",
+    "workbookSheets": "有数据的工作表",
     "prismShape": "{type} · {rows} 行 × {columns} 列",
     "prismOpened": "已从 {file} 打开 {table}。",
     "prismStruck": "在 Prism 中剔除的 {count} 个值已排除。",

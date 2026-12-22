@@ -28,6 +28,7 @@ from .research_store import ResearchStore, current_view, present
 from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+from .workbook_files import read_workbook
 
 
 class ApplyResearch(ResearchModel):
@@ -55,7 +56,7 @@ def register_research_routes(
     user_dep = Depends(user_dependency)
     repository_dep = Depends(repository_dependency)
     upload_dep = File(default=None)
-    prism_dep = File()
+    file_dep = File()
     slots = threading.BoundedSemaphore(2)
     execution = threading.Lock()
 
@@ -261,7 +262,7 @@ def register_research_routes(
     @app.post("/api/v1/projects/{project_id}/research/prism")
     def read_prism_file(
         project_id: str,
-        file: UploadFile = prism_dep,
+        file: UploadFile = file_dep,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -276,6 +277,27 @@ def register_research_routes(
                 return read_prism(
                     file.filename or "data.pzfx", file.file.read(LIMITS["singleFileBytes"] + 1)
                 )
+        finally:
+            slots.release()
+
+    @app.post("/api/v1/projects/{project_id}/research/workbook")
+    def read_workbook_file(
+        project_id: str,
+        file: UploadFile = file_dep,
+        sheet: str | None = Form(default=None, max_length=255),
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """A sheet of an Excel workbook as TSV text, to use as a source file; nothing is stored."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                payload = file.file.read(LIMITS["singleFileBytes"] + 1)
+                return read_workbook(file.filename or "data.xlsx", payload, sheet)
         finally:
             slots.release()
 

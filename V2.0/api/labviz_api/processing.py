@@ -230,7 +230,7 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
     return suffix
 
 
-def _validate_xlsx_archive(payload: bytes) -> None:
+def validate_xlsx_archive(payload: bytes) -> None:
     try:
         with ZipFile(io.BytesIO(payload)) as archive:
             members = archive.infolist()
@@ -323,7 +323,7 @@ def load_dataframe(
             parsed = json.loads(payload.decode("utf-8-sig"))
             frame = pd.DataFrame(parsed)
         else:
-            _validate_xlsx_archive(payload)
+            validate_xlsx_archive(payload)
             workbook = pd.ExcelFile(source, engine="openpyxl")
             if not workbook.sheet_names:
                 raise ProcessingError("The workbook has no worksheets.", "empty-workbook")

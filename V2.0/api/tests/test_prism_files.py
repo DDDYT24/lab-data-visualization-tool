@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import pytest
 from fastapi.testclient import TestClient
@@ -138,14 +139,59 @@ def test_data_sets_of_one_name_are_not_merged_into_replicates() -> None:
     [
         ("column_sd.pzfx", "prism-summary"),
         ("x_error_y_sdn.pzfx", "prism-summary"),
-        ("contingency.pzfx", "prism-table-type"),
-        ("survival.pzfx", "prism-table-type"),
         ("empty.pzfx", "prism-empty"),
     ],
 )
 def test_tables_that_are_not_read_say_why(name: str, code: str) -> None:
     table = only_table(name)
     assert table["refusal"]["code"] == code and table["cells"] == []
+
+
+def test_a_contingency_table_keeps_groups_and_outcomes_apart() -> None:
+    table = only_table("contingency.pzfx")
+    assert table["tableType"] == "contingency"
+    # Rows are Prism's groups, "a" with 10 of outcome A and 30 of B.
+    assert table["cells"] == [["", "a", "b"], ["A", "10", "20"], ["B", "30", "40"]]
+    struck = """<Table TableType="Contingency"><Title>T</Title>
+      <YColumn><Title>Yes</Title><Subcolumn><d>1</d><d Excluded="1">2</d></Subcolumn></YColumn>
+      <YColumn><Title>No</Title><Subcolumn><d>3</d><d>4</d></Subcolumn></YColumn></Table>"""
+    (table,) = read_prism("a.pzfx", xml(struck))["tables"]
+    assert table["cells"] == [["", "Row 1", "Row 2"], ["Yes", "1", "2"], ["No", "3", "4"]]
+    assert table["struck"] == [[1, 2]]
+
+
+def test_a_survival_table_has_a_row_for_each_subject() -> None:
+    table = only_table("survival.pzfx")
+    root = ElementTree.parse(FIXTURES / "prism" / "survival.pzfx").getroot()
+    space = root.tag.removesuffix("GraphPadPrismFile")
+    found = root.find(f"{space}Table")
+    assert found is not None
+    times = [d.text for d in found.findall(f"{space}XColumn/{space}Subcolumn/{space}d")]
+    expected = [
+        (float(str(time)), int(str(event)), column.findtext(f"{space}Title"))
+        for column in found.findall(f"{space}YColumn")
+        for time, event in zip(
+            times, [d.text for d in column.findall(f"{space}Subcolumn/{space}d")], strict=False
+        )
+        if event
+    ]
+    header, *rows = table["cells"]
+    assert header == ["time", "event", "group"]
+    assert [(float(t), int(e), g) for t, e, g in rows] == expected
+    assert len({group for _, _, group in rows}) == 3 and table["notes"] == ["rowTitles"]
+    read = read_pasted(TableRequest.model_validate(request(table)), "project")
+    assert read["refusal"] is None
+
+
+def test_a_struck_subject_stays_marked() -> None:
+    body = """<Table TableType="Survival"><Title>T</Title>
+      <XColumn><Subcolumn><d>5</d><d Excluded="1">6</d><d>7</d></Subcolumn></XColumn>
+      <YColumn><Title>A</Title><Subcolumn><d>1</d><d>0</d><d/></Subcolumn></YColumn>
+      <YColumn><Title>B</Title><Subcolumn><d/><d/><d Excluded="1">1</d></Subcolumn></YColumn>
+      </Table>"""
+    (table,) = read_prism("a.pzfx", xml(body))["tables"]
+    assert table["cells"][1:] == [["5", "1", "A"], ["6", "0", "A"], ["7", "1", "B"]]
+    assert table["struck"] == [[2, 1], [3, 1]]
 
 
 def test_what_the_grid_cannot_show_is_named() -> None:

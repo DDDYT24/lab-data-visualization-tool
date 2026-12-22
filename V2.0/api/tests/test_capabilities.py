@@ -211,8 +211,8 @@ OTHER_MEANINGS = {
     "web/src/domain/figure-spec.ts": 3,
     "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
     "api/labviz_api/research_tables.py": 4,
-    "api/labviz_api/prism_files.py": 4,  # the XY table of Prism
-    "web/src/domain/research-preparation.ts": 2,
+    "api/labviz_api/prism_files.py": 2,  # the XY table of Prism
+    "web/src/domain/research-preparation.ts": 1,
     "web/src/features/workspace/research-table-entry.tsx": 2,
     "web/src/features/workspace/research-workspace.tsx": 1,
     "api/labviz_api/research_contract.py": 2,  # the prospective research-v1 contract

@@ -97,10 +97,14 @@ export const researchTableSchema = z.object({
 export const prismFileSchema = z.object({
   file: z.string(),
   tables: z.array(z.object({
-    name: z.string(), tableType: z.enum(["column", "grouped", "xy"]).nullable(), cells: z.array(z.array(z.string())),
+    name: z.string(), tableType: z.enum(tableTypes).nullable(), cells: z.array(z.array(z.string())),
     struck: z.array(z.tuple([z.number(), z.number()])), notes: z.array(z.enum(["rowTitles", "xDates", "xError"])),
     refusal: researchTableSchema.shape.refusal,
   })),
+});
+/** One sheet of an Excel workbook as TSV text; no sheet when the user has to choose. */
+export const workbookSchema = z.object({
+  file: z.string(), sheets: z.array(z.string()), sheet: z.string().nullable(), text: z.string(),
 });
 export type PrismFile = z.infer<typeof prismFileSchema>;
 export type PrismTable = PrismFile["tables"][number];

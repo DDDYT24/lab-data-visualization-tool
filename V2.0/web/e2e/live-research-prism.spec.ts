@@ -77,3 +77,29 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
   });
 }
+
+test("Prism survival and contingency tables open as their charts", async ({ page }) => {
+  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
+  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
+  expect((await unlocked).ok()).toBeTruthy();
+  await page.locator('input[type="file"]').setInputFiles({ name: "start.csv", mimeType: "text/csv", buffer: Buffer.from("x,y\n1,2\n") });
+  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
+  await page.getByRole("button", { name: "Research workspace", exact: true }).press("Enter");
+  const research = page.getByTestId("research-workspace");
+  const open = research.locator('input[accept^=".pzfx"]');
+  const drawn = research.getByTestId("render-plan-chart").locator("canvas").first();
+  await expect(research.getByRole("button", { name: "Open Prism file", exact: true })).toBeEnabled();
+
+  await open.setInputFiles(await prism("survival.pzfx"));
+  await expect(research.getByTestId("research-prism-status")).toContainText("Three groups");
+  await research.getByRole("button", { name: "Preview chart", exact: true }).click();
+  await expect(drawn).toBeVisible();
+  await expect(research.getByRole("table", { name: "Median survival" }).getByRole("row")).toHaveCount(4);
+  if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/survival.png`, fullPage: true }); }
+
+  await open.setInputFiles(await prism("contingency.pzfx"));
+  await expect(research.getByTestId("research-prism-status")).toContainText("Data 1");
+  await research.getByRole("button", { name: "Preview chart", exact: true }).click();
+  await expect(drawn).toBeVisible();
+  if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/contingency.png`, fullPage: true }); }
+});

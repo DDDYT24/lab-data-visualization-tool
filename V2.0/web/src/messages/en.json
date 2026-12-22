@@ -939,7 +939,7 @@
     "prism-format": "LabViz reads .pzfx files. In Prism, save a copy as .pzfx and choose that file.",
     "prism-no-tables": "The file holds no data tables.",
     "prism-summary": "This table holds means with errors. LabViz needs the values behind them: open a table of replicates, or paste them.",
-    "prism-table-type": "This type of Prism table ({type}) is not read yet. Column, grouped and XY tables are.",
+    "prism-table-type": "This type of Prism table ({type}) is not read yet. Column, grouped, XY, contingency and survival tables are.",
     "prism-unreadable": "This file cannot be read as a Prism .pzfx file.",
     "prism-unsafe": "The file was refused: it is built in a way Prism files are not.",
     "row-limit": "The table exceeds 100,000 rows.",
@@ -1001,8 +1001,13 @@
     "unit-without-sample": "Declare the sample before its independent unit.",
     "unknown-exclusion": "An exclusion refers to an observation outside this revision.",
     "unknown-measurement-state": "Choose one of the eight documented measurement states.",
-    "unsupported-research-format": "Research data are read from CSV or TSV files.",
-    "unsupported-unit": "Choose a listed target unit."
+    "unsupported-research-format": "Research data are read from Excel (.xlsx), CSV or TSV files.",
+    "unsupported-unit": "Choose a listed target unit.",
+    "workbook-empty": "No visible sheet of this workbook holds values.",
+    "workbook-format": "Save the workbook from Excel as .xlsx first.",
+    "workbook-formula": "Cell {cell} is a formula without a saved value. Open the workbook in Excel, save it and choose it again.",
+    "workbook-unreadable": "This file cannot be read as an Excel workbook. It may be damaged or protected by a password.",
+    "workbook-unsafe": "This workbook is too large to open safely."
   },
   "serviceErrors": {
     "api-error": "The LabViz API could not complete this request.",
@@ -1074,6 +1079,7 @@
   "researchTable": {
     "prismOpen": "Open Prism file",
     "prismTables": "Data tables in this file",
+    "workbookSheets": "Sheets with values",
     "prismShape": "{type} · {rows} rows × {columns} columns",
     "prismOpened": "Opened {table} from {file}.",
     "prismStruck": "{count, plural, one {# value struck out in Prism is excluded} other {# values struck out in Prism are excluded}}.",
