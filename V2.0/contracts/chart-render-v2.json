@@ -13,6 +13,7 @@
   },
   "jitter": {
     "rule": "sha256-uniform-v1",
+    "positionRule": "golden-ratio-by-position-v1",
     "defaultSeed": "labviz-strip-v1",
     "defaultWidth": 0.3,
     "maxWidth": 0.45
