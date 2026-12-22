@@ -18,7 +18,12 @@ from test_research_chart_api import applied
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
-from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
+from labviz_api.research_charts import (
+    ScientificChartSpec,
+    compute_chart,
+    new_chart_spec,
+    saved_chart_spec,
+)
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_store import ResearchStore, current_view, present
 
@@ -263,6 +268,34 @@ def test_a_control_the_data_do_not_have_is_refused() -> None:
     test = {"method": "one_way_anova", "comparisons": "dunnett", "control": "Saline"}
     with pytest.raises(PreparationError, match="Saline"):
         new_chart(data, test=test)
+
+
+NO_ORDER = {"kind": "bar_points", "test": {"method": "one_way_anova"}, "groupOrder": None}
+
+
+@pytest.mark.parametrize("order", [["Vehicle", "Drug 1"], [*GROUPS, "Saline"], ["Saline"]])
+def test_an_order_of_comparison_that_leaves_out_a_group_is_refused(order: list[str]) -> None:
+    data = prepared(tumour(), TUMOUR)
+    with pytest.raises(PreparationError) as refused:
+        new_chart(data, **NO_ORDER, comparisonOrder=order)
+    assert refused.value.code == "chart-comparison-order"
+    assert refused.value.params == {"groups": "Drug 1, Drug 10, Vehicle"}
+    # A stored spec that says so can still be read.
+    stored = ScientificChartSpec.model_validate({**NO_ORDER, "comparisonOrder": order})
+    assert stored.comparison_order == order
+
+
+def test_an_order_of_comparison_never_shortens_a_test() -> None:
+    data = prepared(tumour(), TUMOUR)
+    whole = new_chart(data, **NO_ORDER)["analysis"]["result"]
+    assert whole["df"] == [2, 21]
+    named = new_chart(data, **NO_ORDER, comparisonOrder=GROUPS[::-1])
+    assert named["analysis"]["result"]["df"] == [2, 21]
+    # With an order to draw them in, the groups left out follow as the table has them.
+    part = new_chart(data, **{**NO_ORDER, "groupOrder": "table"}, comparisonOrder=["Drug 10"])
+    assert part["spec"]["comparisonOrder"] == ["Drug 10", "Vehicle", "Drug 1"]
+    assert part["analysis"]["result"]["df"] == [2, 21]
+    assert compute_chart(data, saved_chart_spec(part))["resultSha256"] == part["resultSha256"]
 
 
 def test_a_created_chart_and_the_list_of_groups_follow_the_table(tmp_path: Path) -> None:

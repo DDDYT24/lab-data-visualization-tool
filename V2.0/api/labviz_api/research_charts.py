@@ -284,9 +284,17 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     result = build_strip(
         prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width), order
     )
+    drawn = {group["label"] for group in result["groups"]}
     if order is not None:
-        drawn = {group["label"] for group in result["groups"]}
         spec = with_direction(spec, [label for label in table if label in drawn])
+    elif spec.comparison_order and set(spec.comparison_order) != drawn:
+        # Without an order to draw them in, a test compares the groups named here and no others.
+        names = ", ".join(sorted(label or "–" for label in drawn))
+        raise PreparationError(
+            "chart-comparison-order",
+            f"The order of comparison has to name every group of the chart and no other: {names}.",
+            groups=names,
+        )
     # A spec without a test or a normalisation dumps as it did before they existed, so its hash
     # stays.
     unset = {name for name in ("test", "normalise", "fit", "auc") if getattr(spec, name) is None}

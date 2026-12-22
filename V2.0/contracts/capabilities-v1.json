@@ -638,6 +638,9 @@
     "chart-axis-range": [],
     "chart-bar-summary": [],
     "chart-cjk-font": [],
+    "chart-comparison-order": [
+      "groups"
+    ],
     "chart-conditions-groups": [
       "groups"
     ],

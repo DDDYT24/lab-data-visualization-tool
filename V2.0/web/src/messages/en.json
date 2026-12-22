@@ -837,6 +837,7 @@
     "chart-density-small": "A violin needs at least three observations in each group.",
     "chart-interval-small": "An interval needs at least two values per group or factor combination after applying the summary unit.",
     "chart-bar-summary": "Choose a summary for the height of each bar.",
+    "chart-comparison-order": "The order of comparison has to name every group of the chart and no other: {groups}.",
     "chart-conditions-groups": "The + / − table was not filled in for {groups}. Fill it in for every group.",
     "chart-conditions-undeclared": "Some rows have no group, so the + / − table cannot describe them. Leave them out or give them a group.",
     "chart-missing-factor": "Map factor B for every included observation.",
