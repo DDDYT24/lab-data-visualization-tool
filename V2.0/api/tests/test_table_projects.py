@@ -64,10 +64,23 @@ def table_project(client: TestClient, table: dict[str, Any] | None = COLUMN, **b
     return str(session["projectId"])
 
 
+def saved_time(client: TestClient, identifier: str) -> str | None:
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        row = connection.execute("SELECT updated_at FROM projects WHERE id = ?", (identifier,))
+        found = row.fetchone()
+    return str(found[0]) if found else None
+
+
 def walk(
-    client: TestClient, identifier: str, quick: dict[str, Any]
+    client: TestClient,
+    identifier: str,
+    quick: dict[str, Any],
+    changing: set[tuple[str, str]] | None = None,
 ) -> dict[tuple[str, str], tuple[int, str | None]]:
-    """Ask every route of a project once, in the order a person could, and note the answers."""
+    """Ask every route of a project once, in the order a person could, and note the answers.
+
+    The routes that move the time of the project are added to `changing`.
+    """
     root = f"{API}/projects/{identifier}"
     answers: dict[tuple[str, str], tuple[int, str | None]] = {}
     editor = {"session": "editor-0001"}
@@ -85,7 +98,10 @@ def walk(
     }
 
     def ask(method: str, path: str, **request: Any) -> Any:
+        before = saved_time(client, identifier) if changing is not None else None
         response = client.request(method, root + path.format(**names), **request)
+        if changing is not None and saved_time(client, identifier) != before:
+            changing.add((method, path))
         document = response.json() if "json" in response.headers.get("content-type", "") else None
         code = document.get("code") if response.status_code >= 400 and document else None
         answers[method, path] = (response.status_code, code)
@@ -239,6 +255,92 @@ def test_every_project_route_answers_or_refuses_without_a_file(client: TestClien
         else:
             assert with_table[route] == empty[route] == answer, route
             assert answer[0] < 500, route
+
+
+# What saves something in the project. No other route may move it to the front of the list.
+CHANGES = {
+    ("POST", "/save"),
+    ("PATCH", "/description"),
+    ("POST", "/research/apply"),
+    ("POST", "/research/history"),
+    ("POST", "/research/charts"),
+    ("POST", "/research/figure-sources/counts"),
+    ("POST", "/research/figure-boards"),
+    ("POST", "/research/templates"),
+    ("POST", "/research/templates/import"),
+    ("POST", "/research/template-apply"),
+    ("POST", "/research/outputs"),
+    ("POST", "/research/outputs/bundle"),
+    ("DELETE", ""),
+}
+CHANGES_OF_A_FILE = {
+    ("PUT", "/quality-rules"),
+    ("PATCH", "/cleaning-decisions"),
+    ("PUT", "/chart"),
+    ("POST", "/exports"),
+    ("POST", "/shares"),
+    ("POST", "/research/figure-sources"),
+}
+
+
+def test_only_what_saves_moves_the_time_of_a_project(client: TestClient) -> None:
+    imported = project(client)
+    quick = client.get(f"{API}/projects/{imported}/workspace").json()["chart"]
+    with_file: set[tuple[str, str]] = set()
+    walk(client, imported, quick, with_file)
+    with_table: set[tuple[str, str]] = set()
+    walk(client, table_project(client), quick, with_table)
+    # An import has no research table yet, so there is no step to take back.
+    assert with_file == (CHANGES | CHANGES_OF_A_FILE) - {("POST", "/research/history")}
+    assert with_table == CHANGES | {("PATCH", "/title")}
+
+
+def test_looking_at_the_projects_keeps_their_order_and_times(client: TestClient) -> None:
+    def listed() -> list[tuple[str, str]]:
+        projects = client.get(f"{API}/projects").json()["projects"]
+        for item in projects:
+            if item["thumbnailUrl"]:
+                url = API + item["thumbnailUrl"].partition(API)[2]
+                assert client.get(url).status_code == 200
+            # The quick plot and the research workspace of the same project.
+            for part in ("", "/workspace", "/research", "/research/charts", "/figures"):
+                assert client.get(f"{API}/projects/{item['id']}{part}").status_code == 200
+        return [(item["id"], item["updatedAt"]) for item in projects]
+
+    identifiers = [table_project(client, title=str(number)) for number in range(3)]
+    chart = ""
+    for identifier in identifiers:
+        base = f"{API}/projects/{identifier}/research"
+        revision = client.get(base).json()["revisionId"]
+        saved = client.post(base + "/charts", json={"revisionId": revision, "spec": {}})
+        chart = saved.json()["id"]
+    board = client.post(base + "/figure-boards", json={"panelChartIds": [chart]}).json()["id"]
+    drawn(client, f"{base}/figure-boards/{board}")
+    imported = project(client)
+    first = listed()
+    assert [identifier for identifier, _ in first] == [imported, *reversed(identifiers)]
+    assert listed() == listed() == first
+
+    base = f"{API}/projects/{identifiers[0]}/research"
+    revision = client.get(base).json()["revisionId"]
+    client.post(base + "/charts", json={"revisionId": revision, "spec": {}})
+    assert [identifier for identifier, _ in listed()][:2] == [identifiers[0], imported]
+
+
+def test_reading_still_prolongs_a_temporary_project(tmp_path: Path) -> None:
+    app = create_app(replace(settings(tmp_path), local_access_key=None))
+
+    def times() -> tuple[str, str]:
+        with sqlite3.connect(tmp_path / "test.db") as connection:
+            row = connection.execute("SELECT expires_at, updated_at FROM projects").fetchone()
+        return str(row[0]), str(row[1])
+
+    with TestClient(app) as guest:
+        created = guest.post(f"{API}/projects/table", json={"table": COLUMN}).json()
+        expires, updated = times()
+        assert guest.get(f"{API}/projects/{created['projectId']}/research").status_code == 200
+        later, unchanged = times()
+        assert later > expires and unchanged == updated
 
 
 @pytest.mark.parametrize("kind", TABLES)

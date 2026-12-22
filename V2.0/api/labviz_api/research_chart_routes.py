@@ -101,6 +101,7 @@ def register_chart_routes(
                     body.spec,
                     app.state.evict_research_scene,
                 )
+                repository.mark_changed(project_id)
                 return view
         finally:
             slots.release()

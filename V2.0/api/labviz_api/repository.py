@@ -759,6 +759,18 @@ class ProjectRepository:
             # version, so they go with both, as they do when the report is rebuilt.
             connection.execute("DELETE FROM decisions WHERE project_id = ?", (project_id,))
 
+    def _prolong(self, connection: sqlite3.Connection, project_id: str) -> None:
+        """Keep a temporary project that is in use. Reading is no change, so its time stays."""
+        connection.execute(
+            "UPDATE projects SET expires_at = ? WHERE id = ? AND storage_mode = 'temporary-cloud'",
+            (expires_in(self.project_ttl_seconds), project_id),
+        )
+
+    def mark_changed(self, project_id: str) -> None:
+        """Move the project to the front of the list: something was saved in it."""
+        with self._connect() as connection:
+            self._touch(connection, project_id)
+
     def _touch(self, connection: sqlite3.Connection, project_id: str) -> None:
         connection.execute(
             """
@@ -774,13 +786,14 @@ class ProjectRepository:
         )
 
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None:
+        """The project's row. With ``touch`` a temporary project lives on for its full time."""
         self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
-            if row and touch:
-                self._touch(connection, project_id)
+            if row and touch and row["storage_mode"] == "temporary-cloud":
+                self._prolong(connection, project_id)
                 row = connection.execute(
                     "SELECT * FROM projects WHERE id = ?", (project_id,)
                 ).fetchone()
@@ -1763,6 +1776,8 @@ class ProjectRepository:
                 "DELETE FROM figure_snapshots WHERE project_id = ? AND id = ?",
                 (project_id, snapshot_id),
             )
+            if cursor.rowcount:
+                self._touch(connection, project_id)
         return cursor.rowcount == 1
 
     def get_export(self, export_id: str) -> dict[str, Any] | None:

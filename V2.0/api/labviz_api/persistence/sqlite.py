@@ -159,6 +159,9 @@ class SqliteProjectStore:
             )
         return project
 
+    def mark_changed(self, project_id: str) -> None:
+        self.repository.mark_changed(project_id)
+
     def save_chart(self, project_id: str, chart: dict[str, Any]) -> str:
         return self.repository.save_chart(project_id, chart)
 

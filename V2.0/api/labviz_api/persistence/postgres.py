@@ -1291,9 +1291,9 @@ class PostgresProjectStore:
                 if project is None:
                     return None
                 if touch:
+                    # Reading keeps the project alive but is no change, so its time stays.
                     now = _now()
                     project.last_activity_at = now
-                    project.updated_at = now
                     if project.storage_mode == "temporary-cloud":
                         project.expires_at = now + timedelta(seconds=self.project_ttl_seconds)
                         if project.guest_session is not None:
