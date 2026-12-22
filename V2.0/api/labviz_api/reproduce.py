@@ -163,6 +163,10 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
                     raw = bundle.table(revision.table)
                     prepared[chart.revision] = as_stored(prepare(raw, revision.plan))
                 computed = as_stored(compute_chart(prepared[chart.revision], chart.spec))
+                # LabViz 2.5 did not store the column that names the y axis, and drew "unspecified".
+                saved = bundle.stored(result_name(index))
+                if isinstance(saved, dict) and "valueField" not in saved:
+                    computed.pop("valueField", None)
                 loaded[chart.id] = scientific_source(computed, revision.id)
         except PreparationError as error:
             comparison.differences.append(f"could not be computed: {error}")

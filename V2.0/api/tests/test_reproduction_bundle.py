@@ -233,6 +233,18 @@ def test_a_value_that_is_not_stored_is_never_called_the_same(
     assert "The results are the same." not in capsys.readouterr().out
 
 
+def test_a_figure_saved_by_2_5_without_a_unit_gives_the_same(
+    entries: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def older(drawing: Any) -> None:
+        drawing["panels"][0]["axes"]["y"]["title"] = "unspecified"
+
+    entries["results/1.json"] = changed(entries["results/1.json"], lambda r: r.pop("valueField"))
+    entries["drawings/1.json"] = changed(entries["drawings/1.json"], older)
+    assert main([str(written(tmp_path, entries))]) == 0
+    assert "INCOMPLETE" not in capsys.readouterr().out
+
+
 def test_another_digest_is_named_and_a_huge_number_differs(
     entries: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
