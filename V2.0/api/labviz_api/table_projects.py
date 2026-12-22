@@ -124,7 +124,7 @@ def build_example(
         assert revision is not None
         if "counts" in chart:
             counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])
-            saved[name] = save_source(store, project_id, count_source(counts))
+            saved[name] = save_source(store, project_id, count_source(counts.new()))
         else:
             spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
             saved[name] = save_new_chart(store, project_id, revision, spec, evict_scene)[0]["id"]

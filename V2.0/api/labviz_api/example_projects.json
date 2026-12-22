@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic example projects: made-up numbers, not measurements. Titles and labels are given in both languages; a chart names its kind, summary and test, and everything else is the default of a new chart.",
+  "about": "Synthetic example projects: made-up numbers, not measurements. Titles and labels are given in both languages; what a chart does not name is the default of a new chart.",
   "tables": {
     "cytokine": {
       "tableType": "column",
@@ -105,10 +105,10 @@
         ],
         [
           "WT",
-          "28.7",
+          "22.7",
           "21.8",
           "17.1",
-          "23.8",
+          "21.8",
           "18.0",
           "22.4",
           "38.3",
@@ -173,7 +173,6 @@
       "spec": {
         "kind": "grouped_strip",
         "title": {"en": "IL-6 after treatment", "zh": "给药后的 IL-6"},
-        "summary": "mean_sd",
         "test": {
           "method": "one_way_anova",
           "comparisons": "dunnett",
@@ -186,7 +185,6 @@
       "spec": {
         "kind": "xy",
         "title": {"en": "Inhibition by dose", "zh": "抑制率与剂量"},
-        "summary": "mean_sd",
         "fit": {"model": "four_parameter_logistic"}
       }
     },
@@ -205,7 +203,7 @@
       "spec": {
         "kind": "factor_bar",
         "title": {"en": "Reporter expression", "zh": "报告基因表达"},
-        "summary": "mean_sd",
+        "levelOrder": ["WT", "KO"],
         "test": {"method": "two_way_anova", "comparisons": "within_group"}
       }
     },
@@ -214,7 +212,6 @@
       "spec": {
         "kind": "violin",
         "title": {"en": "Fasting glucose", "zh": "空腹血糖"},
-        "summary": "median_iqr",
         "test": {"method": "welch_t"}
       }
     }
@@ -259,7 +256,7 @@
         },
         "spec": {
           "canvas": {"sizePreset": "custom", "width": 183, "height": 120, "unit": "mm"},
-          "layout": {"rows": 2, "cols": 3, "labelStyle": "journal"},
+          "layout": {"rows": 2, "cols": 3},
           "fontSize": 8,
           "fitTable": "none",
           "categoryCounts": false
