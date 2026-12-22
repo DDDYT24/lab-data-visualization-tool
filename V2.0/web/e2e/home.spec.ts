@@ -102,6 +102,28 @@ test("only the quick plot reads JSON, and a dropped JSON file opens there", asyn
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
 });
 
+for (const motion of ["reduce", "no-preference"] as const) {
+  test(`what answers the pointer ${motion === "reduce" ? "stands still under reduced motion" : "moves"}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await installMockApi(page, { authenticated: true });
+    await page.goto("/");
+    await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(5);
+    const parts = [page.getByTestId("home-dropzone").getByRole("button"), page.getByTestId("recent-project"), page.getByTestId("examples").getByRole("button")];
+    for (const part of (await Promise.all(parts.map((found) => found.all()))).flat()) {
+      const moved = motion === "reduce" ? expect(part) : expect(part).not;
+      await part.hover();
+      await moved.toHaveCSS("transform", "none");
+      await page.mouse.down();
+      await expect.poll(() => part.evaluate((element) => element.matches(":active"))).toBe(true);
+      await moved.toHaveCSS("transform", "none");
+      // Released elsewhere, nothing is opened.
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await expect(part).toHaveCSS("transform", "none");
+    }
+  });
+}
+
 for (const scheme of ["light", "dark"] as const) {
   test(`the home screen fits and is accessible in ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
