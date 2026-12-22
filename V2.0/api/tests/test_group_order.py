@@ -7,6 +7,9 @@ import io
 import itertools
 import json
 import random
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -310,6 +313,54 @@ def test_a_created_chart_and_the_list_of_groups_follow_the_table(tmp_path: Path)
         assert drawn(created) == GROUPS
         view = client.get(base).json()
         assert view["data"]["groups"] == GROUPS
+
+
+def listed_and_drawn(client: TestClient, base: str) -> tuple[list[str], list[str]]:
+    view = client.get(base).json()
+    body = {"revisionId": view["revisionId"], "spec": {}}
+    return view["data"]["groups"], drawn(client.post(f"{base}/charts", json=body).json())
+
+
+def test_the_list_of_groups_is_in_the_order_of_the_chart(tmp_path: Path) -> None:
+    """The rows of the first group name no sample."""
+    rows = "g,s,v\nB,,1\nB,,2\nB,,3\nA,a1,5\nA,a2,6\nA,a3,7"
+    mapping = {"value": "v", "group": "g", "sample": "s"}
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        applied(client, identifier, rows.encode(), {"mapping": mapping})
+        base = f"/api/v1/projects/{identifier}/research"
+        assert listed_and_drawn(client, base) == (["B", "A"], ["B", "A"])
+        with stored_views(tmp_path) as connection:
+            connection.execute("DELETE FROM research_public_views")
+        assert listed_and_drawn(client, base) == (["B", "A"], ["B", "A"])
+
+
+@contextmanager
+def stored_views(root: Path) -> Iterator[sqlite3.Connection]:
+    (path,) = [p for p in root.rglob("*") if p.suffix in {".db", ".sqlite3", ".sqlite"}]
+    with ResearchStore(path).connect() as connection:
+        yield connection
+
+
+@pytest.mark.parametrize("rows", [8, 60])
+def test_the_list_of_a_project_of_2_6_is_in_the_order_of_the_chart(
+    tmp_path: Path, rows: int
+) -> None:
+    """2.6 stored it sorted. With 60 rows a group the last one is not among those a view shows."""
+    lines = [f"{g}{i},{g},{i}" for g in GROUPS for i in range(rows)]
+    data = "\n".join(["mouse,treatment,volume", *lines]).encode()
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        applied(client, identifier, data, {"mapping": TUMOUR})
+        with stored_views(tmp_path) as connection:
+            connection.execute(
+                "UPDATE research_public_views SET data_json=json_set(data_json,'$.groups',json(?))",
+                (json.dumps(sorted(GROUPS)),),
+            )
+        base = f"/api/v1/projects/{identifier}/research"
+        assert listed_and_drawn(client, base) == (GROUPS, GROUPS)
 
 
 def test_the_list_of_groups_is_the_same_without_the_stored_view(tmp_path: Path) -> None:
