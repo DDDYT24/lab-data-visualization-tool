@@ -70,12 +70,6 @@ from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, 
 from labviz_api.repository import iso_at
 from labviz_api.share_tokens import ShareTokenCodec
 from labviz_api.storage import ObjectStorage, StagedObject
-from labviz_api.workers.references import (
-    collect_project_object_ids,
-    finalize_purged_project_objects,
-    lock_staging_key,
-    staging_key_deletion_claimed,
-)
 
 from .contracts import ProjectRepository
 from .exceptions import (
@@ -86,6 +80,12 @@ from .exceptions import (
     PersistenceNotFound,
     PersistenceUnavailable,
     ProjectRevisionConflict,
+)
+from .references import (
+    collect_project_object_ids,
+    finalize_purged_project_objects,
+    lock_staging_key,
+    staging_key_deletion_claimed,
 )
 
 QUALITY_PROFILER_NAME = "labviz-quality"

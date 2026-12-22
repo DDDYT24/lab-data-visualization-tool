@@ -8,10 +8,10 @@ from typing import cast
 
 from sqlalchemy import func, select
 
+from labviz_api.persistence.references import has_object_references
 from labviz_api.storage import ObjectStorage
 
 from .leases import LeaseStore, RetryPolicy, WorkItemLease
-from .references import has_object_references
 from .safety import MaintenanceSafety
 
 

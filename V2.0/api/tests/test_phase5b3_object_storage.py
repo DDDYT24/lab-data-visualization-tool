@@ -39,6 +39,7 @@ from labviz_api.main import create_app
 from labviz_api.models import ChartSpec
 from labviz_api.persistence.exceptions import ObjectConfirmationPending
 from labviz_api.persistence.postgres import PostgresProjectStore
+from labviz_api.persistence.references import lock_staging_key
 from labviz_api.processing import build_preview, build_quality_report, default_chart_spec
 from labviz_api.storage import (
     InvalidStorageCursor,
@@ -53,7 +54,6 @@ from labviz_api.storage.s3 import S3ObjectStorage
 from labviz_api.workers.garbage_collection import StoredObjectGarbageCollector
 from labviz_api.workers.leases import ORPHAN_STAGING_INVENTORY, LeaseStore, RetryPolicy
 from labviz_api.workers.orphan_staging import OrphanStagingHandler
-from labviz_api.workers.references import lock_staging_key
 from labviz_api.workers.safety import MaintenanceSafety, PermanentWorkerFailure
 
 API_ROOT = Path(__file__).resolve().parents[1]
