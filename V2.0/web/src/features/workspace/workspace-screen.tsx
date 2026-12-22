@@ -166,7 +166,7 @@ export function WorkspaceScreen({
         kind="error"
         onAction={retry}
         secondaryAction={
-          <Button component={Link} href="/" variant="text">
+          <Button component={Link} href="/?workspace=quick" variant="text">
             {t("chooseAnotherFile")}
           </Button>
         }
