@@ -1054,6 +1054,11 @@ class ProjectRepository:
                 connection.execute("DELETE FROM exports WHERE project_id = ?", (project_id,))
         return now
 
+    def rename_project(self, project_id: str, title: str) -> None:
+        with self._connect() as connection:
+            self._touch(connection, project_id)
+            connection.execute("UPDATE projects SET title = ? WHERE id = ?", (title, project_id))
+
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
         self.cleanup_expired(collect_orphans=False)
         if owner_user_id is None:

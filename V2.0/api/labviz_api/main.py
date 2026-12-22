@@ -77,6 +77,7 @@ from .models import (
     ProjectWorkspace,
     QualityReport,
     QualityRulesRequest,
+    RenameProjectRequest,
     RequestEmailCode,
     RequestEmailCodeResponse,
     SampleCatalogResponse,
@@ -231,6 +232,7 @@ def _project_session(repository: ProjectReader, project: dict[str, Any]) -> Proj
         storage_mode = "saved-cloud"
     return ProjectSession(
         project_id=project["id"],
+        title=project["title"],
         storage_mode=storage_mode,
         storage_contract_version=(LOCAL_STORAGE_CONTRACT_VERSION if local_profile else None),
         description=project.get("description", ""),
@@ -1057,6 +1059,25 @@ def create_app(
             expected_revision_id=body.expected_revision_id.hex,
         )
         return ProjectDescriptionResponse.model_validate(updated)
+
+    @app.patch(f"{API_PREFIX}/projects/{{project_id}}/title", response_model=ProjectSession)
+    def rename_project(
+        project_id: str,
+        body: RenameProjectRequest,
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession:
+        """Name a project without a file. An imported one takes the title of its quick plot."""
+        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        if not _without_file(project):
+            raise PreparationError(
+                "project-title-of-chart", "This project is named by the title of its quick plot."
+            )
+        # Only the local store holds projects without a file.
+        assert isinstance(repository, SqliteProjectStore)
+        repository.repository.rename_project(project_id, body.title)
+        return _project_session(repository, _require_project(repository, project_id))
 
     @app.post(
         f"{API_PREFIX}/projects/{{project_id}}/duplicate",

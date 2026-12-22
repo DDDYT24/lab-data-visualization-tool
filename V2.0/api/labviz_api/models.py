@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 
 API_VERSION: Literal["v1"] = "v1"
@@ -123,6 +131,7 @@ class ExperimentContext(ExperimentInput):
 
 class ProjectSession(VersionedModel):
     project_id: str
+    title: str
     storage_mode: Literal[
         "temporary-cloud",
         "saved-cloud",
@@ -345,6 +354,10 @@ class SavedChartResponse(VersionedModel):
     project_id: str
     chart: ChartSpec
     updated_at: str
+
+
+class RenameProjectRequest(ContractModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class UpdateProjectDescriptionRequest(ContractModel):

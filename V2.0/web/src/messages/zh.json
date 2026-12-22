@@ -955,6 +955,7 @@
     "prism-table-type": "暂不读取这种 Prism 表（{type}）。可读取列表、分组表、XY 表、计数表和生存表。",
     "prism-unreadable": "无法按 Prism .pzfx 文件读取。",
     "prism-unsafe": "已拒绝该文件：它的结构不是 Prism 文件的结构。",
+    "project-title-of-chart": "这个项目以快速出图的标题命名，请在那里修改标题。",
     "project-without-file": "这个项目从表格开始，没有导入文件，因此没有快速出图。数据在研究工作台里。",
     "row-limit": "数据超过 100,000 行。",
     "row-width": "{file} 第 {row} 行的单元格数与表头不一致。",
