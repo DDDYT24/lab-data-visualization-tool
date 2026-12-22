@@ -1,9 +1,11 @@
-import { chartDetailsSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type NewChartSpec } from "@/domain/research-charts";
+import { cancelResponseSchema } from "@/domain/api-contract";
+import { chartDetailsSchema, chartDraftSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type ChartDraftInput, type NewChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
 import { preflightReportSchema } from "./research-figure-api";
 
 const path = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/charts`;
+const draftPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/chart-drafts`;
 export const researchChartApi = {
   list(projectId: string) { return request(path(projectId), chartHistorySchema); },
   get(projectId: string, id: string, offset = 0) {
@@ -27,6 +29,19 @@ export const researchChartApi = {
     return request(path(projectId), scientificChartSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revisionId, spec }),
     });
+  },
+  /**
+   * The chart as saving it now would give it, storing nothing. `plan` answers before a slow
+   * comparison; while its answer is `pending`, ask for the `results` with the same sequence number.
+   */
+  draft(projectId: string, session: string, sequence: number, part: "plan" | "results", input: ChartDraftInput, signal?: AbortSignal) {
+    return request(`${draftPath(projectId)}?session=${session}&sequence=${sequence}&part=${part}`, chartDraftSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal,
+    });
+  },
+  /** Ends the drafts of an editor up to this one on the server; aborting a request does not. */
+  cancelDraft(projectId: string, session: string, sequence: number) {
+    return request(`${draftPath(projectId)}/cancel?session=${session}&sequence=${sequence}`, cancelResponseSchema, { method: "POST" });
   },
   tiff(projectId: string, id: string, dpi: number) {
     return requestBlob(path(projectId) + `/${encodeURIComponent(id)}/artifact/tiff?download=true&dpi=${dpi}`);
