@@ -5,14 +5,17 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Cookie, FastAPI, Query
 from fastapi.responses import Response
+from pydantic_core import to_json
 
+from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .preflight import PreflightReport, inspect_chart
 from .refusals import PreparationError
 from .render_plan import build_research_plan
+from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
     chart_row,
@@ -44,8 +47,10 @@ def register_chart_routes(
     slots: Any,
     execution: Any,
 ) -> None:
+    drafts = None
     if store is not None:
         install_charts(store)
+        drafts = app.state.chart_drafts = ChartDrafts(store, execution)
 
     @app.get("/api/v1/projects/{project_id}/research/charts")
     def list_charts(
@@ -107,6 +112,48 @@ def register_chart_routes(
             slots.release()
             if large:
                 gc.collect()
+
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts")
+    def draft_chart(
+        project_id: str,
+        body: ChartDraftRequest,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        part: Literal["plan", "results"] = "results",
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """What saving this table and this chart would give; nothing is stored.
+
+        `plan` leaves out a comparison that takes longer than the drawing and says so with
+        `pending`; the same request with `results` and the same sequence then gives all of it. A
+        newer draft of the same editor ends this one.
+        """
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        view, timings = drafts.answer(project_id, session, sequence, body, compare=part != "plan")
+        return Response(
+            to_json(view),
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store", "Server-Timing": timings},
+        )
+
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts/cancel")
+    def cancel_draft(
+        project_id: str,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> CancelResponse:
+        """End an editor's drafts up to this one, as when it closes or a test takes too long."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        return {"status": drafts.cancel(project_id, session, sequence)}
 
     @app.get("/api/v1/projects/{project_id}/research/charts/{chart_id}")
     def read_chart(

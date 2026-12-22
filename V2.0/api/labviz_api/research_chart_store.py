@@ -189,6 +189,30 @@ def chart_observations(result: dict[str, Any]) -> list[dict[str, Any]]:
     return [*(p["observation"] for p in result["points"]), *result["excluded"]]
 
 
+def result_view(result: dict[str, Any]) -> dict[str, Any]:
+    """What a chart's result says beside its source rows; a chart that is not saved has it too."""
+    return {
+        "spec": result["spec"],
+        "resultSha256": result["resultSha256"],
+        "groups": result["groups"],
+        "sources": result["sources"],
+        "observations": len(result["points"]),
+        "excluded": len(result["excluded"]),
+        # The chart's test (P13); charts saved without one, V2.4's included, have none.
+        "analysis": result.get("analysis"),
+        # What each value was divided by, when the chart normalises to a control.
+        "normalisation": result.get("normalisation"),
+        "densityMethods": [
+            {
+                k: v
+                for k, v in d.items()
+                if k not in {"grid", "density", "halfWidths", "observationIds"}
+            }
+            for d in result["densities"]
+        ],
+    }
+
+
 def chart_view(
     row: dict[str, Any], offset: int = 0, *, result: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -199,28 +223,11 @@ def chart_view(
         "id": row["id"],
         "revisionId": row["revision_id"],
         "createdAt": row["created_at"],
-        "spec": result["spec"],
-        "resultSha256": result["resultSha256"],
-        "groups": result["groups"],
-        "sources": result["sources"],
-        "observations": len(result["points"]),
-        "excluded": len(result["excluded"]),
+        **result_view(result),
         "totalRows": len(observations),
         "offset": offset,
         "rows": observations[offset : offset + CHART_PAGE_ROWS],
         "pairCount": len(result["pairs"]),
         "pairs": result["pairs"][offset : offset + CHART_PAGE_ROWS],
-        # The chart's test (P13); charts saved without one, V2.4's included, have none.
-        "analysis": result.get("analysis"),
-        # What each value was divided by, when the chart normalises to a control.
-        "normalisation": result.get("normalisation"),
         "hasPlan": row.get("plan_sha256") is not None,
-        "densityMethods": [
-            {
-                k: v
-                for k, v in d.items()
-                if k not in {"grid", "density", "halfWidths", "observationIds"}
-            }
-            for d in result["densities"]
-        ],
     }

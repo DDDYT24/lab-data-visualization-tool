@@ -1,0 +1,576 @@
+"""A chart that is not saved: equal to the saved one, newest wins, and nothing is stored."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import sqlite3
+import threading
+from collections import defaultdict
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from test_figure_draft import tmp_files
+from test_research_api import project, settings, unlock
+
+import labviz_api.research_chart_draft as drafts
+from labviz_api.cancellation import MAX_SESSIONS, Cancelled, CancelToken, LatestDrafts, stopped_by
+from labviz_api.engine.layers import LAYERS
+from labviz_api.engine.stats.methods import METHODS, groups
+from labviz_api.engine.stats.methods.base import Inputs
+from labviz_api.main import create_app
+from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+
+FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
+
+
+def read(name: str) -> list[dict[str, str]]:
+    (path,) = FIXTURES.glob(f"{name}_*.csv")
+    with path.open(encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def column(name: str, group: str, value: str = "value", repeat: str | None = None) -> Any:
+    """A reference file as the grid holds it: a column per group, or one per technical repeat."""
+    found: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for row in read(name):
+        found[row[group]][row[repeat] if repeat else ""].append(row[value])
+    columns = [
+        [label if at == 0 else "", *values]
+        for label, blocks in found.items()
+        for at, values in enumerate(blocks.values())
+    ]
+    height = max(map(len, columns))
+    cells = [[c[i] if i < len(c) else "" for c in columns] for i in range(height)]
+    options = {"replicates": "technical_repeats"} if repeat else {}
+    return {"tableType": "column", "cells": cells, **options}
+
+
+def rows(kind: str, name: str, at: str, value: str, group: str | None = None, **more: Any) -> Any:
+    """A grouped or XY table: a row per level of `at`, the readings of a group side by side."""
+    found: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    labels: list[str] = []
+    for row in read(name):
+        label = row[group] if group else "All"
+        labels += [label] if label not in labels else []
+        found[row[at]][label].append(row[value])
+    width = {label: max(len(line[label]) for line in found.values()) for label in labels}
+    header = [at, *(n for label in labels for n in [label, *[""] * (width[label] - 1)])]
+    body = [
+        [level, *(v for n in labels for v in line[n] + [""] * (width[n] - len(line[n])))]
+        for level, line in found.items()
+    ]
+    return {"tableType": kind, "cells": [header, *body], **more}
+
+
+def test_of(method: str, comparisons: str = "none", **more: Any) -> dict[str, Any]:
+    return {"test": {"method": method, "comparisons": comparisons, **more}}
+
+
+test_of.__test__ = False  # type: ignore[attr-defined]
+
+GLUCOSE = rows("xy", "R12", "time_min", "glucose", "group", replicates="repeated_units")
+#: The same animals, one of them not read once.
+GAPPED = {**GLUCOSE, "cells": [[*r] for r in GLUCOSE["cells"]]}
+GAPPED["cells"][2][3] = ""
+DOSES = rows("xy", "R13", "concentration_uM", "viability_pct", "compound")
+CURVE = {"model": "four_parameter_logistic"}
+
+TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
+    "R01": (
+        column("R01", "group"),
+        [
+            {},
+            {"kind": "bar_points", **test_of("welch_t")},
+            {"kind": "box_points", **test_of("student_t")},
+            {"kind": "violin", **test_of("mann_whitney")},
+            test_of("one_sample_t", groups=["Control"], mu=1),
+            test_of("wilcoxon_one_sample", groups=["Control"], mu=1),
+            {"normalise": {"control": "Control", "scale": "percent"}, **test_of("welch_t")},
+        ],
+    ),
+    "R06": (
+        column("R06", "treatment"),
+        [
+            {"kind": "bar_points", **test_of("one_way_anova", "tukey")},
+            test_of("one_way_anova", "dunnett"),
+            test_of("welch_anova", "games_howell"),
+            test_of("kruskal_wallis", "dunn"),
+        ],
+    ),
+    "R09": (
+        rows("grouped", "R09", "treatment", "value", "genotype"),
+        [
+            {"kind": "factor_strip", **test_of("two_way_anova", "within_group")},
+            {"kind": "factor_bar", **test_of("two_way_anova")},
+        ],
+    ),
+    "R10": (column("R10", "group", repeat="technical_repeat"), [test_of("welch_t")]),
+    "R12": (
+        GLUCOSE,
+        [
+            {"kind": "xy", **test_of("repeated_anova", "per_time")},
+            {"kind": "xy", "auc": {}, **test_of("one_way_anova", "tukey")},
+            {"kind": "xy", "auc": {"baseline": "first"}},
+        ],
+    ),
+    "R12 with a gap": (GAPPED, [{"kind": "xy", **test_of("mixed_model", "levels_first")}]),
+    "R13": (DOSES, [{"kind": "xy", "fit": CURVE}]),
+    "R13 by unit": (
+        {**DOSES, "replicates": "repeated_units"},
+        [{"kind": "xy", "fit": {**CURVE, "compareEc50": True}}],
+    ),
+    "R14": (
+        rows("xy", "R14", "substrate_uM", "rate"),
+        [{"kind": "xy", "fit": {"model": "michaelis_menten"}}],
+    ),
+    "R15": (
+        rows("xy", "R15", "time_h", "abundance"),
+        [{"kind": "xy", "fit": {"model": "one_phase_decay"}}],
+    ),
+    "R18": (
+        rows("xy", "R18", "predictor", "response"),
+        [
+            {"kind": "xy", **test_of("spearman")},
+            {"kind": "xy", "summary": "none", "showPoints": False, **test_of("pearson")},
+        ],
+    ),
+}
+PAIRED = {
+    "R03": ("slice", ["Before", "After"], "paired_t"),
+    "R04": ("mouse", ["Cue absent", "Cue present"], "wilcoxon_paired"),
+}
+
+
+class Workbench:
+    """One project, used as the browser uses it."""
+
+    def __init__(self, client: TestClient, config: Any) -> None:
+        self.client, self.config = client, config
+        self.url = f"/api/v1/projects/{project(client)}/research"
+        self.sequence = 0
+
+    def ask(self, session: str = "one", sequence: int | None = None, **body: Any) -> Any:
+        part = body.pop("part", "results")
+        if sequence is None:
+            self.sequence += 1
+            sequence = self.sequence
+        query = {"session": session, "sequence": sequence, "part": part}
+        return self.client.post(f"{self.url}/chart-drafts", params=query, json={"spec": {}, **body})
+
+    def draft(self, **body: Any) -> dict[str, Any]:
+        response = self.ask(**body)
+        assert response.status_code == 200, response.text
+        view = dict(response.json())
+        assert view.pop("superseded") is False
+        del view["sequence"]
+        return view
+
+    def send(self, method: str, path: str, **request: Any) -> Any:
+        response = self.client.request(method, self.url + path, **request)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def save(self, table: dict[str, Any]) -> str:
+        """What `runPreview` and applying do with a table: plan, steps, unit and batch."""
+        table = dict(table)
+        steps = table.pop("steps", [])
+        unit = table.pop("analysisUnit", "experimental_unit")
+        batch = table.pop("batchLabel", None)
+        source = self.send("POST", "/table", json=table)["table"]
+        plan = source["plan"]
+        plan |= {"steps": [*plan["steps"], *steps], "analysisUnit": unit}
+        return self.apply(source["name"], source["text"].encode(), plan, batch)
+
+    def apply(self, name: str, text: bytes, plan: dict[str, Any], batch: str | None = None) -> str:
+        head = self.send("GET", "")["revisionId"]
+        form = {"plan": json.dumps(plan), "expectedRevision": head, "batchLabel": batch}
+        preview = self.send(
+            "POST",
+            "/preview",
+            data={key: value for key, value in form.items() if value is not None},
+            files={"files": (name, text)},
+        )
+        body = {"token": preview["token"], "expectedRevision": head}
+        return str(self.send("POST", "/apply", json=body)["revisionId"])
+
+    def stored(self) -> tuple[str, list[str]]:
+        """Every row of the database, as a digest, and every file of the object store."""
+        with sqlite3.connect(self.config.database_path) as connection:
+            dump = "\n".join(connection.iterdump())
+        files = sorted(str(path) for path in tmp_files(self.config))
+        return hashlib.sha256(dump.encode()).hexdigest(), files
+
+    def chart(self, revision: str, spec: dict[str, Any]) -> Any:
+        """A saved chart: its view, its plan and its whole result."""
+        view = self.send("POST", "/charts", json={"revisionId": revision, "spec": spec})
+        plan = self.send("GET", f"/charts/{view['id']}/plan")
+        return view, plan, self.send("GET", f"/charts/{view['id']}/artifact/json")["result"]
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Workbench]:
+    config = settings(tmp_path_factory.mktemp("drafts"))
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        yield Workbench(client, config)
+
+
+@pytest.fixture
+def bench(tmp_path: Path) -> Iterator[Workbench]:
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        yield Workbench(client, config)
+
+
+def equals_saved(draft: dict[str, Any], saved: Any) -> None:
+    view, plan, result = saved
+    assert draft["plan"] == plan and draft["pending"] is False
+    chart = dict(draft["chart"])
+    for name in ("fits", "auc"):
+        assert chart.pop(name, None) == result.get(name)
+    # The hash binds the whole result, every point included.
+    assert chart["resultSha256"] == result["resultSha256"]
+    assert chart == {name: view[name] for name in chart}
+
+
+def test_the_cases_have_every_layer_and_every_test_of_a_chart() -> None:
+    specs = [spec for _, items in TABLES.values() for spec in items]
+    kinds = {spec.get("kind", "grouped_strip") for spec in specs} | {"paired"}
+    methods = {spec["test"]["method"] for spec in specs if "test" in spec}
+    methods |= {method for _, _, method in PAIRED.values()}
+    assert kinds == set(LAYERS)
+    # Counts and survival tables have an endpoint that draws them unsaved already.
+    beside = {"contingency", "survival"}
+    assert methods == {key for key, method in METHODS.items() if method.family not in beside}
+
+
+@pytest.mark.parametrize("name", TABLES)
+def test_a_draft_equals_the_chart_saved_afterwards(shared: Workbench, name: str) -> None:
+    table, specs = TABLES[name]
+    table = {**table, "unit": "mV", "batchLabel": "Plate 1"}
+    before = shared.stored()
+    first = [shared.draft(table=table, spec=spec) for spec in specs]
+    early = [shared.draft(table=table, spec=spec, part="plan") for spec in specs]
+    assert shared.stored() == before
+
+    revision = shared.save(table)
+    before = shared.stored()
+    second = [shared.draft(revisionId=revision, spec=spec) for spec in specs]
+    assert shared.stored() == before
+    for spec, typed, applied, quick in zip(specs, first, second, early, strict=True):
+        saved = shared.chart(revision, spec)
+        equals_saved(typed, saved)
+        assert applied == typed
+        # Every point names the cell its value is typed in.
+        for point in saved[2]["points"]:
+            source, row, at = typed["cells"][point["observation"]["id"]]
+            assert source == 0 and table["cells"][row][at] == point["observation"]["reportedText"]
+        assert len(typed["cells"]) == len(saved[2]["points"])
+        drawn_by_its_test = spec.get("test", {}).get("method") == "pearson"
+        compares = "test" in spec or spec.get("fit", {}).get("compareEc50", False)
+        assert quick["pending"] is (compares and not drawn_by_its_test)
+        if not quick["pending"]:
+            assert quick == typed
+            continue
+        # The figure is there before the comparison: only what states the comparison is not.
+        assert quick["chart"]["analysis"] is None and typed["chart"]["analysis"]
+        assert quick["plan"]["panels"] == typed["plan"]["panels"]
+        assert quick["plan"]["planHash"] != typed["plan"]["planHash"]
+
+
+@pytest.mark.parametrize("name", PAIRED)
+def test_a_draft_of_a_revision_of_files_equals_the_saved_chart(
+    shared: Workbench, name: str
+) -> None:
+    unit, times, method = PAIRED[name]
+    (path,) = FIXTURES.glob(f"{name}_*.csv")
+    mapping = {"value": "value", "sample": unit, "pair": unit, "time": "condition"}
+    revision = shared.apply(
+        path.name, path.read_bytes(), {"mapping": {**mapping, "experimentalUnit": unit}}
+    )
+    spec = {"kind": "paired", "pairTimes": times, **test_of(method)}
+    before = shared.stored()
+    draft = shared.draft(revisionId=revision, spec=spec)
+    assert shared.draft(revisionId=revision, spec=spec, part="plan")["pending"] is True
+    assert shared.stored() == before
+    saved = shared.chart(revision, spec)
+    equals_saved(draft, saved)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for point in saved[2]["points"]:
+        source, row, at = draft["cells"][point["observation"]["id"]]
+        assert (source, draft["columns"][at]) == (0, "value")
+        assert float(lines[row].split(",")[-1]) == point["observation"]["value"]
+
+
+CELLS = [
+    ["Control", "", "Drug", "Late"],
+    ["1", "2", "3", "7"],
+    ["4", "5", "60", "8"],
+    ["7", "8", "9", "9"],
+    ["10", "11", "12", "11"],
+]
+SPILLED = {"row": 2, "column": 2, "reason": "spilled"}
+TABLE = {"tableType": "column", "cells": CELLS}
+ANOVA = test_of("welch_anova", "games_howell")
+
+
+def edited(row: int, at: int, value: str) -> dict[str, Any]:
+    cells = [[*line] for line in CELLS]
+    cells[row][at] = value
+    return {**TABLE, "cells": cells}
+
+
+def test_a_draft_takes_the_steps_the_unit_and_the_batch_of_the_save(bench: Workbench) -> None:
+    table = {
+        **TABLE,
+        "steps": [{"kind": "filter", "field": "group", "values": ["Late"], "keep": False}],
+        "analysisUnit": "sample",
+        "batchLabel": " Plate 2 ",
+        "excluded": [SPILLED],
+    }
+    draft = bench.draft(table=table, spec=test_of("welch_t"))
+    equals_saved(draft, bench.chart(bench.save(table), test_of("welch_t")))
+    assert [group["label"] for group in draft["chart"]["groups"]] == ["Control", "Drug"]
+    other = bench.draft(table={**table, "batchLabel": "Plate 3"}, spec=test_of("welch_t"))
+    assert other["chart"]["resultSha256"] != draft["chart"]["resultSha256"]
+
+
+def points(draft: dict[str, Any]) -> dict[tuple[int, int], tuple[float, float]]:
+    """Every drawn point by its cell."""
+    return {
+        (draft["cells"][item][1], draft["cells"][item][2]): (x, y)
+        for mark in draft["plan"]["panels"][0]["marks"]
+        if mark["kind"] == "points"
+        for item, x, y in zip(mark["sourceRefs"], mark["x"], mark["y"], strict=True)
+    }
+
+
+def test_one_edited_value_moves_one_point(bench: Workbench) -> None:
+    before, after = (points(bench.draft(table=table)) for table in (TABLE, edited(3, 1, "8.5")))
+    assert before.keys() == after.keys() and len(before) == 16
+    assert {at for at in before if before[at] != after[at]} == {(3, 1)}
+    assert after[3, 1] == (before[3, 1][0], 8.5)
+
+
+def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
+    for table, row in (
+        (TABLE, 2),
+        (edited(1, 0, "1.5"), 2),
+        ({**TABLE, "cells": [CELLS[0], ["0", "0", "0", "0"], *CELLS[1:]]}, 3),
+    ):
+        draft = bench.draft(table={**table, "excluded": [{**SPILLED, "row": row}]})
+        assert draft["chart"]["excluded"] == 1 and "exclusionNotice" not in draft
+        assert (row, 2) not in points(draft)
+        assert len(points(draft)) == 4 * (len(table["cells"]) - 1) - 1
+    struck = bench.draft(table={**TABLE, "struck": [[2, 2]]})
+    assert struck["chart"]["excluded"] == 1 and (2, 2) not in points(struck)
+    lost = bench.draft(table={**TABLE, "excluded": [SPILLED, {**SPILLED, "row": 9}]})
+    assert lost["exclusionNotice"] == {"code": "exclusions-unplaced", "cells": [[9, 2]]}
+
+
+def test_the_spec_of_a_saved_chart_gets_no_default_of_today(bench: Workbench) -> None:
+    text = b"g,v\nB,1\nB,2\nA,3\nA,5\n"
+    plan = {"mapping": {"value": "v", "group": "g"}}
+    revision = bench.apply("old.csv", text, plan)
+    identifier = bench.url.split("/")[-2]
+    prepared = prepare(
+        parse_sources(identifier, [("old.csv", text)]), PreparationPlan.model_validate(plan)
+    )
+    old = compute_chart(prepared, ScientificChartSpec())
+    stored = bench.draft(revisionId=revision, stored=True)["chart"]
+    assert stored["resultSha256"] == old["resultSha256"]
+    assert "groupOrder" not in stored["spec"]
+    assert bench.draft(revisionId=revision)["chart"]["spec"]["groupOrder"] == "table"
+
+
+def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Workbench) -> None:
+    revision = bench.save(TABLE)
+    whole = bench.draft(revisionId=revision)
+    with sqlite3.connect(bench.config.database_path) as connection:
+        connection.execute("DELETE FROM research_prepared")
+    before = bench.stored()
+    assert bench.draft(revisionId=revision) == whole
+    assert bench.stored() == before
+
+
+def test_refusals_are_those_of_the_save(bench: Workbench) -> None:
+    typo = edited(2, 2, "6o")
+    refused = bench.ask(table=typo)
+    assert refused.status_code == 422 and refused.json()["code"] == "table-invalid-number"
+    assert refused.json()["params"] == {"row": 3, "column": "Drug"}
+    blank = {**TABLE, "cells": [["", "A"], ["1", "2"]]}
+    read_only = bench.send("POST", "/table", json=blank)["refusal"]
+    assert bench.ask(table=blank).json() == read_only
+    wide = {**TABLE, "cells": [["x"] * 129, ["1"] * 129]}
+    assert bench.ask(table=wide).json()["code"] == "column-limit"
+
+    # The drawing does not wait for a test that cannot be made.
+    spec = test_of("welch_t", groups=["Control", "Nobody"])
+    revision = bench.save(TABLE)
+    assert bench.draft(table=TABLE, spec=spec, part="plan")["pending"] is True
+    refused = bench.ask(table=TABLE, spec=spec)
+    saved = bench.client.post(bench.url + "/charts", json={"revisionId": revision, "spec": spec})
+    assert refused.json()["code"] == "stats-unknown-group"
+    assert (refused.status_code, refused.json()) == (saved.status_code, saved.json())
+    bench.save(edited(1, 1, "2.5"))
+    assert bench.ask(revisionId=revision).json()["code"] == "research-conflict"
+    assert not bench.client.app.state.chart_drafts.active  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"table": TABLE, "revisionId": "r"},
+        {"table": {**TABLE, "tableType": "contingency"}},
+        {"table": {**TABLE, "exclusions": [{"observationId": "x", "reason": "y"}]}},
+        {"table": {**TABLE, "steps": [{"kind": "table_to_long"}]}},
+        {"table": TABLE, "session": "a b"},
+        {"table": TABLE, "sequence": -1},
+    ],
+)
+def test_a_request_that_names_no_chart_is_not_read(bench: Workbench, body: Any) -> None:
+    assert bench.ask(**body).status_code == 422
+
+
+class Held:
+    """The first computation waits until it is let go; the others run at once."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.finished: list[str] = []
+
+        def compute(prepared: Any, spec: Any, **options: Any) -> Any:
+            if not self.entered.is_set():
+                self.entered.set()
+                assert self.release.wait(30)
+            result = compute_chart(prepared, spec, **options)
+            self.finished.append(spec.title)
+            return result
+
+        monkeypatch.setattr(drafts, "compute_chart", compute)
+
+
+def in_background(bench: Workbench, answers: dict[int, Any], sequence: int, **body: Any) -> Any:
+    def run() -> None:
+        spec = {**ANOVA, "title": str(sequence)}
+        answers[sequence] = bench.ask(sequence=sequence, table=TABLE, spec=spec, **body)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+def test_a_newer_draft_ends_the_one_before_it(
+    bench: Workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
+    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    first = in_background(bench, answers, 1)
+    assert held.entered.wait(30)
+    third = in_background(bench, answers, 3)
+    while [value[0] for value in turns.active.values()] != [3]:
+        assert third.is_alive()
+    # One overtaken on its way does not end the newer one.
+    assert bench.ask(sequence=2, table=TABLE).json() == {"sequence": 2, "superseded": True}
+    held.release.set()
+    first.join(60)
+    third.join(60)
+    assert answers[1].json() == {"sequence": 1, "superseded": True}
+    assert answers[3].json()["superseded"] is False and held.finished == ["3"]
+    # Nor is an older one answered after the newer one, but the newest can ask for its results.
+    assert bench.ask(sequence=2, table=TABLE).json()["superseded"] is True
+    assert bench.ask(sequence=3, table=TABLE).json()["superseded"] is False
+    assert not turns.active and not turns.execution.locked()
+
+
+def test_a_cancelled_draft_stops_and_is_not_answered(
+    bench: Workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
+    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    running = in_background(bench, answers, 4)
+    assert held.entered.wait(30)
+
+    def cancel(sequence: int) -> str:
+        query = {"session": "one", "sequence": sequence}
+        return str(bench.send("POST", "/chart-drafts/cancel", params=query)["status"])
+
+    assert cancel(3) == "cancelled" and not running.join(0.2) and running.is_alive()
+    assert cancel(4) == "cancelling"
+    held.release.set()
+    running.join(60)
+    assert answers[4].json() == {"sequence": 4, "superseded": True} and held.finished == []
+    assert not turns.active and not turns.execution.locked()
+    # The same one arriving late is over too; the editor's next is not, nor another editor's.
+    assert bench.ask(sequence=4, table=TABLE).json()["superseded"] is True
+    assert bench.ask(sequence=5, table=TABLE).json()["superseded"] is False
+    assert bench.ask(session="two", sequence=1, table=TABLE).json()["superseded"] is False
+
+
+def test_a_draft_does_not_need_a_place_in_the_job_queue(bench: Workbench) -> None:
+    slots = bench.client.app.state.figure_jobs.slots  # type: ignore[attr-defined]
+    assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+    try:
+        assert bench.ask(table=TABLE).status_code == 200
+    finally:
+        slots.release()
+        slots.release()
+
+
+def test_an_overtaken_draft_is_not_told_why_it_was_refused() -> None:
+    turns = LatestDrafts(threading.Lock())
+    with pytest.raises(Cancelled), turns.turn("p", "one", 1):
+        assert turns.cancel("p", "one", 1) == "cancelling"
+        raise ValueError("refused")
+    assert not turns.active and not turns.execution.locked()
+    for number in range(2 * MAX_SESSIONS):
+        with turns.turn("p", str(number), 0):
+            pass
+    assert len(turns._first) == MAX_SESSIONS
+
+
+@pytest.mark.parametrize("comparisons", ["tukey", "games_howell"])
+def test_a_comparison_of_many_groups_stops_between_two_pairs(
+    comparisons: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token, tails = CancelToken(), []
+    whole = groups.stats.studentized_range.sf
+
+    def tail(*args: Any) -> Any:
+        tails.append(args)
+        if len(tails) == 2:
+            token.cancel()
+        return whole(*args)
+
+    monkeypatch.setattr(groups.stats.studentized_range, "sf", tail)
+    samples = tuple([float(i + j % 3) for j in range(5)] for i in range(8))
+    method = "one_way_anova" if comparisons == "tukey" else "welch_anova"
+    inputs = Inputs([], samples=samples, labels=tuple("ABCDEFGH"), comparisons=comparisons)  # type: ignore[arg-type]
+    with pytest.raises(Cancelled), stopped_by(token):
+        METHODS[method].compute(inputs)
+    assert len(tails) == 2
+
+
+@pytest.mark.parametrize("equal", [True, False])
+@pytest.mark.parametrize("sizes", [(8, 8, 8), (5, 9, 12, 3)])
+def test_the_pairs_are_those_of_scipy_to_the_last_digit(equal: bool, sizes: Any) -> None:
+    samples = tuple(
+        [1.7 * i + ((7 * j + 3 * i) % 11) / (3 + i) for j in range(size)]
+        for i, size in enumerate(sizes)
+    )
+    labels = tuple("ABCD"[: len(sizes)])
+    whole = groups.stats.tukey_hsd(*samples, equal_var=equal)
+    interval = whole.confidence_interval(0.95)
+    for row in groups._tukey(Inputs([], samples=samples, labels=labels), equal):
+        i, j = (labels.index(str(label)) for label in row["groups"])
+        assert (row["estimate"], row["p"]) == (whole.statistic[i, j], whole.pvalue[i, j])
+        if equal:
+            assert (row["lower"], row["upper"]) == (interval.low[i, j], interval.high[i, j])

@@ -100,6 +100,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "auth",
         "reproduce",
         "reproduction_bundle",
+        "research_chart_draft",
         "research_figure_board",
         "research_figure_draft",
         "research_figure_jobs",
