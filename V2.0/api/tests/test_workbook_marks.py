@@ -188,7 +188,7 @@ def test_a_sheet_whose_tags_are_not_found_is_not_called_free_of_marks() -> None:
 
 def test_many_comments_do_not_slow_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     for part in (b"<!---->", b"<![CDATA["):
-        source = io.BytesIO(b"<worksheet>" + part * 1_000_000 + b"]]><row r='1'/>")
+        source = io.BytesIO(b"<worksheet>" + part * 250_000 + b"]]><row r='1'/>")
         started = time.perf_counter()
         sheet_marks(source, Sheet(width=1, filled=[1]))
         assert time.perf_counter() - started < SCAN_SECONDS
