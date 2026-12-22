@@ -865,7 +865,7 @@ def default_chart_spec(
         "title": (
             f"{y_label} distribution"
             if chart_type in {"histogram", "box"}
-            else f"{y_label} over {x_label}"
+            else f"{y_label} vs {x_label}"
         ),
         "xAxis": {"field": x_field, "title": x_label, "unit": x_unit or ""},
         "yAxis": {"field": y_field, "title": y_label, "unit": y_unit or ""},
