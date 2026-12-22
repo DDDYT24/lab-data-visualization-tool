@@ -6,6 +6,7 @@ import io
 import time
 import zipfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -74,6 +75,16 @@ def test_hidden_rows_are_named_and_read() -> None:
     assert marks(payload)[1] == {"runs": [[2, 4], [7, 7]], "count": 4, "more": False}
     text = read_workbook("run.xlsx", payload)["text"]
     assert text == read_workbook("run.xlsx", book(("Data", rows)))["text"]
+
+
+def test_a_table_below_a_title_with_merged_and_hidden_rows() -> None:
+    """The sheet the live specs choose in the browser."""
+    payload = (Path(__file__).parent / "fixtures/workbooks/title_merged_hidden.xlsx").read_bytes()
+    assert read_workbook("run.xlsx", payload, header_row=None)["headerRow"] is None
+    assert marks(payload, 4) == (
+        {"ranges": ["A5:A8", "A9:A12"], "count": 2},
+        {"runs": [[7, 7], [10, 11]], "count": 3, "more": False},
+    )
 
 
 def test_only_what_touches_the_table_is_named() -> None:

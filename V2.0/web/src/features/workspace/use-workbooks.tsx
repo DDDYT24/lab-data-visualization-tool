@@ -92,7 +92,9 @@ export function useWorkbooks(projectId: string) {
           aria-label={t("workbookRowOption", { row, names: cells.filter(Boolean).join(", ") })}
           sx={{ display: "grid", gridTemplateColumns: `32px repeat(${width}, minmax(80px, 1fr))`, columnGap: 2, minHeight: 44 }}>
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{row}</Typography>
-          {cells.map((cell, column) => <Typography key={column} variant="body2" noWrap>{cell}</Typography>)}
+          {cells.map((cell, column) => <Typography key={column} variant="body2" noWrap
+            // The last cell of a row, such as a title, runs on over the empty ones, as in Excel.
+            sx={{ gridColumn: column === cells.length - 1 ? `${column + 2} / -1` : undefined }}>{cell}</Typography>)}
         </ListItemButton>)}
       </List>}
     </DialogContent>
