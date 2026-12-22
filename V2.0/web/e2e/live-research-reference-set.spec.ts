@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { openFiles, unlock } from "./support/live";
 
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
@@ -35,23 +36,16 @@ async function select(page: Page, section: Locator, label: string, value: string
 }
 
 async function openReference(page: Page, reference: Reference, zh: boolean, t: Translate, declareUnits = reference.id === "R12") {
-  const unlocked = page.waitForResponse((response) => response.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${encodeURIComponent(accessKey!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
 
   const source = resolve("../contracts/fixtures/v25", `${reference.id}_${reference.csv}.csv`);
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  const research = await openFiles(page, source);
   if (zh) {
     await page.getByLabel("Language", { exact: true }).click();
     await page.getByRole("option", { name: "中文", exact: true }).click();
     await expect(research.getByRole("tab", { name: "数据", exact: true })).toBeVisible();
   }
 
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(new RegExp(t("\\d+ source rows", "\\d+ 原始行")))).toBeVisible();
   await research.getByRole("button", { name: t("More metadata, limits and experimental records", "分组、配对、检出限与实验记录") }).click();
   const mapping = [

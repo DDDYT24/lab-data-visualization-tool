@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { densePointThreshold } from "../src/domain/chart-render-contract";
 import { sampleBrowserMemory } from "./phase5-memory";
 import { expect, test } from "./fixtures";
+import { QUICK_PLOT } from "./support/live";
 
 // The live launcher opts in with a local marker. The restart harness keeps its env opt-in.
 const localOutputDir = resolve("../outputs/v23-phase5");
@@ -139,7 +140,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       const unlocked = await page.request.post("/api/v1/local/session", { headers: { "X-LabViz-Local-Key": process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY! } });
       expect(unlocked.ok()).toBeTruthy();
       sampler.stage("navigate-to-import");
-      await page.goto("/");
+      await page.goto(QUICK_PLOT);
       let start = performance.now();
       sampler.stage("import-and-data-grid");
       await page.locator('input[type="file"]').setInputFiles(bufferInput
@@ -478,7 +479,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       writeFileSync(resolve(outputDir, `browser-performance-${mixed ? "mixed-" : ""}${rows}${reportSuffix}-progress.json`), JSON.stringify({ rows, runs, memory }, null, 2) + "\n");
       console.log(JSON.stringify({ rows, repeat: repeat + 1, timings }));
       sampler.stage("navigate-away-and-delete");
-      await page.goto("/");
+      await page.goto(QUICK_PLOT);
       await page.request.delete(`/api/v1/projects/${projectId}`);
       } finally {
         memory.push(await sampler.stop());

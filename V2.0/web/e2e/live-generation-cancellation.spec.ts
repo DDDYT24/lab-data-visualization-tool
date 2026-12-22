@@ -1,13 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires an isolated local API.");
 
 async function openProject(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const unlocked = page.waitForResponse((response) => response.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBe(true);
+  await unlock(page, QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({
     name: "cancellation.csv", mimeType: "text/csv",
     buffer: Buffer.from("time,response\n0,1\n1,2\n2,4\n3,6\n4,8\n"),

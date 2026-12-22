@@ -1,15 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
 test("figure layouts preserve saved panels and recover drafts", async ({ page, expectConsoleError }, testInfo) => {
   // Five widths, two languages and accessibility scans: about a minute here, more on a busy computer.
   test.setTimeout(180_000);
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  // A figure that also takes a chart of the quick plot: the file is imported there first.
+  await unlock(page, QUICK_PLOT);
   const rows = ["sample,value,unit,time,pair,group"];
   for (let s = 1; s <= 6; s++) {
     rows.push(`s${s},${s},mV,before,p${s},A`, `s${s},${s + 2},mV,after,p${s},A`);
@@ -19,8 +19,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  await research.getByRole("button", { name: `Use the file just imported: ${source.name}`, exact: true }).click();
   await expect(research.getByText(/12 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -291,9 +290,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
 
 /** A project with an applied research revision, a raw-points chart and a violin, open on the Figures tab; with `dose`, also a chart of two factors, which has a legend. */
 async function openFigures(page: Page, dose = false) {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const rows = ["sample,group,value,unit,dose"];
   for (let s = 1; s <= 8; s++) rows.push(`s${s},${s % 2 ? "Control" : "Treated"},${s * 3},mV,${s <= 4 ? "Low" : "High"}`);
   const source = rows.join("\n") + "\n";

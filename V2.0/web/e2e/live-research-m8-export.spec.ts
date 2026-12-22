@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { APIResponse, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -128,9 +129,7 @@ for (const locale of ["en", "zh"] as const) {
       const t = (en: string, zh: string) => locale === "zh" ? zh : en;
       await page.setViewportSize({ width, height: 900 });
       await observeLabels(page);
-      const unlocked = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/local/session"));
-      await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-      expect((await unlocked).ok()).toBeTruthy();
+      await unlock(page);
 
       const manifest = JSON.parse(await readFile(join(references, "manifest.json"), "utf8")) as {
         entries: Array<{ id: string; file: string; panels?: Array<keyof typeof r20> }>;

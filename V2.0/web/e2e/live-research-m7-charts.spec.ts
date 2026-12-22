@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
+import { openEmptyTable, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -30,16 +31,8 @@ async function evidenceDirectory(name: string) {
 }
 
 async function openTable(page: Page, type: "Counts" | "Survival", zh: boolean) {
-  const unlocked = page.waitForResponse((response) => response.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "start.csv", mimeType: "text/csv", buffer: Buffer.from("x,y\n1,2\n"),
-  });
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await unlock(page);
+  const research = await openEmptyTable(page);
   if (zh) {
     await page.getByLabel("Language").click();
     await page.getByRole("option", { name: "中文", exact: true }).click();

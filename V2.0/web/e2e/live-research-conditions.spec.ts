@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
+import { openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -12,16 +13,9 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
   test(`a + / − table stands under the axis at ${width}px, ${locale}`, async ({ page }) => {
     const t = (en: string, zh: string) => locale === "zh" ? zh : en;
     await page.setViewportSize({ width, height: 900 });
-    const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-    await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-    expect((await unlocked).ok()).toBeTruthy();
+    await unlock(page);
     const source = { name: "blot.csv", mimeType: "text/csv", buffer: Buffer.from(["sample,group,value", ...rows].join("\n") + "\n") };
-    await page.locator('input[type="file"]').setInputFiles(source);
-    await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-    await page.getByRole("button", { name: "Research workspace", exact: true }).press("Enter");
-    const research = page.getByTestId("research-workspace");
-    await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-    await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+    const research = await openFiles(page, source);
     await expect(research.getByText(/16 source rows/)).toBeVisible();
     await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
     for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],

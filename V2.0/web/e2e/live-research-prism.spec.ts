@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
+import { openEmptyTable, openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -16,21 +17,17 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     const shot = async (step: string) => { if (shots) await page.screenshot({ path: `${shots}/${width}-${scheme}-${step}.png`, fullPage: true }); };
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
-    const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-    await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-    expect((await unlocked).ok()).toBeTruthy();
-    await page.locator('input[type="file"]').setInputFiles({ name: "start.csv", mimeType: "text/csv", buffer: Buffer.from("x,y\n1,2\n") });
-    await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-    await page.getByRole("button", { name: "Research workspace", exact: true }).press("Enter");
+    await unlock(page);
+    const research = await openEmptyTable(page);
     if (locale === "zh") {
       await page.getByLabel("Language", { exact: true }).click();
       await page.getByRole("option", { name: "中文", exact: true }).click();
     }
-    const research = page.getByTestId("research-workspace");
     const open = research.locator('input[accept^=".pzfx"]');
     const grid = research.getByTestId("research-table-grid");
     const preview = research.getByRole("button", { name: t("Preview preparation", "预览数据准备"), exact: true });
     await expect(research.getByRole("button", { name: t("Open Prism file", "打开 Prism 文件"), exact: true })).toBeEnabled();
+    await research.getByRole("button", { name: t("Files", "文件"), exact: true }).click();
 
     // A table of means says what is needed instead.
     await open.setInputFiles(await prism("column_sd.pzfx"));
@@ -79,18 +76,11 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
 }
 
 test("Prism survival and contingency tables open as their charts", async ({ page }) => {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
-  await page.locator('input[type="file"]').setInputFiles({ name: "start.csv", mimeType: "text/csv", buffer: Buffer.from("x,y\n1,2\n") });
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).press("Enter");
-  const research = page.getByTestId("research-workspace");
+  await unlock(page);
+  // Opened from the home screen, the file is read without being asked for again.
+  const research = await openFiles(page, await prism("survival.pzfx"));
   const open = research.locator('input[accept^=".pzfx"]');
   const drawn = research.getByTestId("render-plan-chart").locator("canvas").first();
-  await expect(research.getByRole("button", { name: "Open Prism file", exact: true })).toBeEnabled();
-
-  await open.setInputFiles(await prism("survival.pzfx"));
   await expect(research.getByTestId("research-prism-status")).toContainText("Three groups");
   await research.getByRole("button", { name: "Preview chart", exact: true }).click();
   await expect(drawn).toBeVisible();

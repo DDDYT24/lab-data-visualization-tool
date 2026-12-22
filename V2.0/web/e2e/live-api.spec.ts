@@ -3,6 +3,7 @@ import path from "node:path";
 import manifest from "../../api/samples/v22/manifest.json";
 
 import { createCsvNearSize } from "./support/mock-api";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(
   process.env.LABVIZ_E2E_LIVE !== "1",
@@ -12,12 +13,7 @@ test.skip(
 test.beforeEach(async ({ page }) => {
   const localKey = process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY;
   if (!localKey) return;
-  const unlocked = page.waitForResponse((response) =>
-    response.url().endsWith("/api/v1/local/session") &&
-    response.request().method() === "POST",
-  );
-  await page.goto(`/#labviz-access=${encodeURIComponent(localKey)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
 });
 
 test("processes and exports a generated 1.87 MB CSV through the live FastAPI service", async ({
@@ -26,7 +22,7 @@ test("processes and exports a generated 1.87 MB CSV through the live FastAPI ser
   test.setTimeout(240_000);
   const csv = createCsvNearSize();
 
-  await page.goto("/");
+  await page.goto(QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({
     buffer: csv,
     mimeType: "text/csv",
@@ -76,7 +72,7 @@ test("processes the configured real workbook through the live FastAPI service", 
   );
   test.setTimeout(240_000);
 
-  await page.goto("/");
+  await page.goto(QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles(workbookPath!);
 
   await expect(page).toHaveURL(/\/workspace\/(?:new|[a-z0-9]+)$/);
