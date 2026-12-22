@@ -32,6 +32,9 @@ const enabled = () => typeof window !== "undefined" && !!window.labvizDesktopTra
 export function desktopDraftBase(key: string) { return pending.get(key)?.base; }
 export function desktopDraftValue(key: string) { return pending.get(key)?.value; }
 
+/** Its content was used, so no later screen may bring it back. */
+export function forgetDesktopDraft(key: string) { records.delete(key); pending.delete(key); }
+
 /** Called only after the user-confirmed server deletion succeeds. */
 export function forgetDesktopProject(projectId: string) {
   for (const key of new Set([...records.keys(), ...pending.keys()])) {

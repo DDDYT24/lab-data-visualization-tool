@@ -24,7 +24,7 @@ type Translate = ReturnType<typeof useTranslations<"researchTable">>;
 
 const PAGE = 100;
 /** Rows the API reads below the header (its `LIMITS["aggregateRows"]`). */
-const MAX_ROWS = 100_000;
+export const MAX_ROWS = 100_000;
 const letter = (index: number): string =>
   (index >= 26 ? letter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
 

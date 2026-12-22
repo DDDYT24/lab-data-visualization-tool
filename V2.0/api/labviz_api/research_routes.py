@@ -465,6 +465,7 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         active_store.apply(project_id, body.token, body.expected_revision)
+        repository.mark_changed(project_id)
         return current_view(active_store, project_id)
 
     @app.post("/api/v1/projects/{project_id}/research/history")
@@ -478,6 +479,7 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         active_store.move(project_id, body.expected_revision, body.direction)
+        repository.mark_changed(project_id)
         return current_view(active_store, project_id)
 
     register_chart_routes(

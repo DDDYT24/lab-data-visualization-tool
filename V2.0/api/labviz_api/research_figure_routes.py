@@ -158,6 +158,7 @@ def register_figure_routes(
             assert jobs is not None
             started = perf_counter()
             view = jobs.save(project_id, body)
+            repository.mark_changed(project_id)
             response.status_code = 202
             response.headers["Server-Timing"] = (
                 f"durableLayout;dur={(perf_counter() - started) * 1000:.2f}"
@@ -178,6 +179,7 @@ def register_figure_routes(
                     timings,
                     batch_sources=True,
                 )
+                repository.mark_changed(project_id)
                 large = sum(panel["observations"] for panel in view["panels"]) > 20_000
                 response.headers["Server-Timing"] = ", ".join(
                     f"{key};dur={value:.2f}" for key, value in timings.items()
@@ -233,7 +235,9 @@ def register_figure_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         assert jobs is not None
-        return jobs.retry(project_id, board_id)
+        view = jobs.retry(project_id, board_id)
+        repository.mark_changed(project_id)
+        return view
 
     @app.post("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/cancel")
     def cancel(
@@ -345,6 +349,7 @@ def register_figure_routes(
                         "figure-capture-failed", str(error), detail=str(error)
                     ) from error
                 identifier = save_source(active, project_id, result)
+                repository.mark_changed(project_id)
                 large = len(result["rows"]) > 20_000
                 del result
                 if large:
@@ -376,7 +381,11 @@ def register_figure_routes(
                         (project_id, frozen["resultSha256"]),
                     ).fetchone()
                 # The same chart again is the source a figure can already choose.
-                return {"id": same["id"] if same else save_source(active, project_id, frozen)}
+                if same:
+                    return {"id": same["id"]}
+                identifier = save_source(active, project_id, frozen)
+                repository.mark_changed(project_id)
+                return {"id": identifier}
         finally:
             slots.release()
 

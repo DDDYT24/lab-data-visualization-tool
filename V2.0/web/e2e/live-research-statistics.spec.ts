@@ -79,15 +79,13 @@ test("repeated measures with readings missing give the mixed model and say so", 
   const text = (await readFile("../contracts/fixtures/v25/R12_time_course.csv", "utf8")).split(/\r?\n/).filter((line) => !gone.test(line)).join("\n");
   const file = { name: "time-course.csv", mimeType: "text/csv", buffer: Buffer.from(text) };
   const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
-  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
-  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
-  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const { projectId } = await json(await page.request.post("/api/v1/projects/table", { data: { table: null } }));
+  const base = `/api/v1/projects/${projectId}/research`;
   const mapping = { value: "glucose", group: "group", sample: "animal", experimentalUnit: "animal", x: "time_min" };
   const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
-  await page.goto(`/workspace/${upload.projectId}`);
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  await page.goto(`/workspace/${projectId}`);
   await page.getByRole("tab", { name: "Analysis", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
@@ -114,15 +112,13 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   const rows = [1, 2, 3, 4, 5].flatMap((mouse) => days.map((day, k) => `M${mouse},M${mouse} ${day},Drug,${day},${10 * k + mouse + (mouse * k) % 3}`));
   const file = { name: "days.csv", mimeType: "text/csv", buffer: Buffer.from(["mouse,reading,group,day,size", ...rows].join("\n")) };
   const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
-  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
-  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
-  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const { projectId } = await json(await page.request.post("/api/v1/projects/table", { data: { table: null } }));
+  const base = `/api/v1/projects/${projectId}/research`;
   const mapping = { value: "size", group: "group", sample: "reading", experimentalUnit: "mouse", factorB: "day" };
   const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
-  await page.goto(`/workspace/${upload.projectId}`);
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
+  await page.goto(`/workspace/${projectId}`);
   await page.getByRole("tab", { name: "Analysis", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   const generate = charts.getByRole("button", { name: "Generate and save chart" });

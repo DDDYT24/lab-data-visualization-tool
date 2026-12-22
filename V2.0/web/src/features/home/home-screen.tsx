@@ -11,9 +11,10 @@ import type { ExampleProject } from "@/domain/api-contract";
 import { refusals } from "@/domain/capabilities";
 import type { ResearchTable } from "@/domain/research-preparation";
 import { WEB_FILE_LIMIT_BYTES } from "@/features/import-data/file-policy";
-import { handOver } from "@/features/workspace/handoff";
+import { forgetDesktopDraft, useDesktopDraft } from "@/features/workspace/desktop-session";
+import { handOver, keepStartCells, useStartCells } from "@/features/workspace/handoff";
 import { researchHref } from "@/features/workspace/research-navigation";
-import { clipboardCells, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/features/workspace/research-table-entry";
+import { clipboardCells, MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/features/workspace/research-table-entry";
 import { useRefusalText } from "@/features/workspace/use-refusal-text";
 import { RESEARCH_FILES } from "@/features/workspace/use-workbooks";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
@@ -28,6 +29,9 @@ const TABLE_FILES = /\.(csv|tsv|txt|xlsx|xlsm|xls)$/i;
 const PRISM_FILES = /\.(pzfx|pzf|prism)$/i;
 const CHOSEN = `${RESEARCH_FILES},.pzfx,.json`;
 const MOST_FILES = 5;
+/** A project's title is shorter than the longest name Windows gives a file. */
+const LONGEST_TITLE = 200;
+const DRAFT = "home:table";
 
 /** The home screen: every way of having data leads to the same workspace. */
 export function HomeScreen() {
@@ -41,7 +45,10 @@ export function HomeScreen() {
   const projects = useRecentProjects();
   const chooser = useRef<HTMLInputElement>(null);
   const gone = useRef<AbortController>(null);
-  const [cells, setCells] = useState(emptyStart);
+  const kept = useStartCells((state) => state.cells);
+  // The cells a project is opened with stay on screen until it is.
+  const [leaving, setLeaving] = useState<string[][] | null>(null);
+  const cells = leaving ?? kept ?? emptyStart();
   const [dragging, setDragging] = useState(false);
   const [opening, setOpening] = useState(false);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
@@ -50,11 +57,13 @@ export function HomeScreen() {
   const typed = cells.some((row) => row.some((cell) => cell.trim()));
   const alone = !projects.loading && !projects.failed && !projects.recent.length;
 
+  useDesktopDraft(DRAFT, null, {}, { cells: kept }, (draft) => keepStartCells(draft.cells), true, busy);
+
   useEffect(() => {
-    const leaving = new AbortController();
-    gone.current = leaving;
+    const unmounted = new AbortController();
+    gone.current = unmounted;
     if (window.matchMedia("(pointer: fine)").matches) document.querySelector<HTMLInputElement>('[data-cell="0-0"]')?.focus({ preventScroll: true });
-    return () => leaving.abort();
+    return () => unmounted.abort();
   }, []);
 
   function open(projectId: string, task: "data" | "analysis" | "figures") {
@@ -94,7 +103,7 @@ export function HomeScreen() {
     }
     void start(async () => {
       const { projectId } = await labvizApi.createTableProject({
-        locale, table: null, title: first.name.replace(/\.[^.]+$/, "") || first.name, fileName: first.name,
+        locale, table: null, title: [...(first.name.replace(/\.[^.]+$/, "") || first.name)].slice(0, LONGEST_TITLE).join(""), fileName: first.name,
       });
       handOver(projectId, { files });
       open(projectId, "data");
@@ -102,13 +111,24 @@ export function HomeScreen() {
   }
 
   function openTable(given: string[][]) {
+    if (given.length > MAX_ROWS + 1) return setError({ of: "table", text: refusalText({ code: "row-limit", params: {}, message: "" }) });
+    // The project has the cells now: they are not offered here again.
+    const used = () => {
+      setLeaving(cells);
+      // Unless the person left, came back and typed something else meanwhile.
+      if (useStartCells.getState().cells !== kept) return;
+      keepStartCells(null);
+      forgetDesktopDraft(DRAFT);
+    };
     void start(async () => {
+      const draft = newTableDraft(tt);
       let refusal: ResearchTable["refusal"] = null;
       // Names and values are saved at once; anything else goes along as typed, to be put right there.
       if (tableHasValues(given) && !numericFirstRow(given)) {
-        const { tableType, replicates, unit, xUnit, batchLabel } = newTableDraft(tt);
+        const { tableType, replicates, unit, xUnit, batchLabel } = draft;
         try {
           const { projectId } = await labvizApi.createTableProject({ locale, table: { tableType, replicates, unit, xUnit, cells: given, rowHeader: tt("templateFactorB") }, batchLabel });
+          used();
           return open(projectId, "data");
         } catch (cause) {
           if (!(cause instanceof LabVizApiError && cause.status === 422 && cause.code in refusals)) throw cause;
@@ -116,7 +136,8 @@ export function HomeScreen() {
         }
       }
       const { projectId } = await labvizApi.createTableProject({ locale, table: null });
-      if (given.length) handOver(projectId, { cells: given, refusal });
+      if (given.length) handOver(projectId, { table: { ...draft, cells: given }, refusal, pasted: true });
+      used();
       open(projectId, "data");
     });
   }
@@ -206,7 +227,7 @@ export function HomeScreen() {
         position: "relative", overflow: "hidden", border: 1, borderColor: dragging ? "text.primary" : "divider", borderRadius: "14px",
         transition: moves, transform: dragging ? "scale(1.012)" : "none", ...still,
       }}>
-        <StartTable cells={cells} onChange={setCells} disabled={busy} />
+        <StartTable cells={cells} onChange={keepStartCells} disabled={busy} />
         {opening && <LinearProgress aria-label={t("opening")} sx={{ position: "absolute", inset: "0 0 auto", height: 3 }} />}
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.25, p: 1.5 }}>
           <Button variant="outlined" disabled={busy} sx={typed ? plain : strong} onClick={() => chooser.current?.click()}>{t("openFile")}</Button>

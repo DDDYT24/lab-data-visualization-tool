@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -20,6 +21,7 @@ from test_v23_recovery_rehearsal import unlock as unlock_profile
 
 from labviz_api import main, research_new_chart, table_projects
 from labviz_api.main import create_app
+from labviz_api.persistence.sqlite import SqliteProjectStore
 from labviz_api.source_data import backup_data, restore_copy
 from labviz_api.table_projects import EXAMPLES_PATH
 
@@ -64,10 +66,23 @@ def table_project(client: TestClient, table: dict[str, Any] | None = COLUMN, **b
     return str(session["projectId"])
 
 
+def saved_time(client: TestClient, identifier: str) -> str | None:
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        row = connection.execute("SELECT updated_at FROM projects WHERE id = ?", (identifier,))
+        found = row.fetchone()
+    return str(found[0]) if found else None
+
+
 def walk(
-    client: TestClient, identifier: str, quick: dict[str, Any]
+    client: TestClient,
+    identifier: str,
+    quick: dict[str, Any],
+    changing: set[tuple[str, str]] | None = None,
 ) -> dict[tuple[str, str], tuple[int, str | None]]:
-    """Ask every route of a project once, in the order a person could, and note the answers."""
+    """Ask every route of a project once, in the order a person could, and note the answers.
+
+    The routes that move the time of the project are added to `changing`.
+    """
     root = f"{API}/projects/{identifier}"
     answers: dict[tuple[str, str], tuple[int, str | None]] = {}
     editor = {"session": "editor-0001"}
@@ -85,7 +100,10 @@ def walk(
     }
 
     def ask(method: str, path: str, **request: Any) -> Any:
+        before = saved_time(client, identifier) if changing is not None else None
         response = client.request(method, root + path.format(**names), **request)
+        if changing is not None and saved_time(client, identifier) != before:
+            changing.add((method, path))
         document = response.json() if "json" in response.headers.get("content-type", "") else None
         code = document.get("code") if response.status_code >= 400 and document else None
         answers[method, path] = (response.status_code, code)
@@ -241,6 +259,92 @@ def test_every_project_route_answers_or_refuses_without_a_file(client: TestClien
             assert answer[0] < 500, route
 
 
+# What saves something in the project. No other route may move it to the front of the list.
+CHANGES = {
+    ("POST", "/save"),
+    ("PATCH", "/description"),
+    ("POST", "/research/apply"),
+    ("POST", "/research/history"),
+    ("POST", "/research/charts"),
+    ("POST", "/research/figure-sources/counts"),
+    ("POST", "/research/figure-boards"),
+    ("POST", "/research/templates"),
+    ("POST", "/research/templates/import"),
+    ("POST", "/research/template-apply"),
+    ("POST", "/research/outputs"),
+    ("POST", "/research/outputs/bundle"),
+    ("DELETE", ""),
+}
+CHANGES_OF_A_FILE = {
+    ("PUT", "/quality-rules"),
+    ("PATCH", "/cleaning-decisions"),
+    ("PUT", "/chart"),
+    ("POST", "/exports"),
+    ("POST", "/shares"),
+    ("POST", "/research/figure-sources"),
+}
+
+
+def test_only_what_saves_moves_the_time_of_a_project(client: TestClient) -> None:
+    imported = project(client)
+    quick = client.get(f"{API}/projects/{imported}/workspace").json()["chart"]
+    with_file: set[tuple[str, str]] = set()
+    walk(client, imported, quick, with_file)
+    with_table: set[tuple[str, str]] = set()
+    walk(client, table_project(client), quick, with_table)
+    # An import has no research table yet, so there is no step to take back.
+    assert with_file == (CHANGES | CHANGES_OF_A_FILE) - {("POST", "/research/history")}
+    assert with_table == CHANGES | {("PATCH", "/title")}
+
+
+def test_looking_at_the_projects_keeps_their_order_and_times(client: TestClient) -> None:
+    def listed() -> list[tuple[str, str]]:
+        projects = client.get(f"{API}/projects").json()["projects"]
+        for item in projects:
+            if item["thumbnailUrl"]:
+                url = API + item["thumbnailUrl"].partition(API)[2]
+                assert client.get(url).status_code == 200
+            # The quick plot and the research workspace of the same project.
+            for part in ("", "/workspace", "/research", "/research/charts", "/figures"):
+                assert client.get(f"{API}/projects/{item['id']}{part}").status_code == 200
+        return [(item["id"], item["updatedAt"]) for item in projects]
+
+    identifiers = [table_project(client, title=str(number)) for number in range(3)]
+    chart = ""
+    for identifier in identifiers:
+        base = f"{API}/projects/{identifier}/research"
+        revision = client.get(base).json()["revisionId"]
+        saved = client.post(base + "/charts", json={"revisionId": revision, "spec": {}})
+        chart = saved.json()["id"]
+    board = client.post(base + "/figure-boards", json={"panelChartIds": [chart]}).json()["id"]
+    drawn(client, f"{base}/figure-boards/{board}")
+    imported = project(client)
+    first = listed()
+    assert [identifier for identifier, _ in first] == [imported, *reversed(identifiers)]
+    assert listed() == listed() == first
+
+    base = f"{API}/projects/{identifiers[0]}/research"
+    revision = client.get(base).json()["revisionId"]
+    client.post(base + "/charts", json={"revisionId": revision, "spec": {}})
+    assert [identifier for identifier, _ in listed()][:2] == [identifiers[0], imported]
+
+
+def test_reading_still_prolongs_a_temporary_project(tmp_path: Path) -> None:
+    app = create_app(replace(settings(tmp_path), local_access_key=None))
+
+    def times() -> tuple[str, str]:
+        with sqlite3.connect(tmp_path / "test.db") as connection:
+            row = connection.execute("SELECT expires_at, updated_at FROM projects").fetchone()
+        return str(row[0]), str(row[1])
+
+    with TestClient(app) as guest:
+        created = guest.post(f"{API}/projects/table", json={"table": COLUMN}).json()
+        expires, updated = times()
+        assert guest.get(f"{API}/projects/{created['projectId']}/research").status_code == 200
+        later, unchanged = times()
+        assert later > expires and unchanged == updated
+
+
 @pytest.mark.parametrize("kind", TABLES)
 def test_a_pasted_table_becomes_the_first_revision(client: TestClient, kind: str) -> None:
     identifier = table_project(client, TABLES[kind], title=" Mine ", batchLabel="Plate 1")
@@ -318,7 +422,7 @@ def test_what_cannot_start_a_project_creates_nothing(
     monkeypatch.setattr(main, "build_example", fail)
     begun = client.post(f"{API}/examples/groups/projects", json={}).json()
     job = client.get(f"{API}/jobs/{begun['job']['id']}").json()
-    assert (job["stage"], job["errorCode"]) == ("failed", "processing-failed")
+    assert (job["stage"], job["errorCode"]) == ("failed", "project-failed")
     assert client.get(f"{API}/projects").json()["projects"] == []
 
 
@@ -578,3 +682,133 @@ def test_an_example_chart_is_the_chart_a_person_gets(client: TestClient) -> None
     listed = client.get(base + "/charts").json()["charts"]
     [example] = [item["id"] for item in listed if item["id"] != asked["id"]]
     assert client.get(f"{base}/charts/{example}").json()["resultSha256"] == asked["resultSha256"]
+
+
+def test_a_copy_keeps_the_order_of_the_drawings(client: TestClient) -> None:
+    identifier = table_project(client)
+    base = f"{API}/projects/{identifier}/research"
+    revision = client.get(base).json()["revisionId"]
+    names = ["first", "second", "third"]
+    for name in names:
+        spec = {"revisionId": revision, "spec": {"title": name}}
+        chart = client.post(base + "/charts", json=spec).json()["id"]
+    boards = [
+        client.post(base + "/figure-boards", json={"panelChartIds": [chart], "title": name})
+        for name in names
+    ]
+    for board in boards:
+        drawn(client, f"{base}/figure-boards/{board.json()['id']}")
+
+    def order(project_id: str) -> list[Any]:
+        root = f"{API}/projects/{project_id}/research"
+        charts = client.get(root + "/charts").json()["charts"]
+        figures = client.get(root + "/figure-boards").json()["boards"]
+        [listed] = [
+            item
+            for item in client.get(f"{API}/projects").json()["projects"]
+            if item["id"] == project_id
+        ]
+        # The picture on the home screen is the last drawing, and the project opens there.
+        picture = listed["thumbnailUrl"].split("/artifact/")[0].rsplit("/", 1)[1]
+        assert picture == figures[0]["id"]
+        return [
+            [item["spec"]["title"] for item in charts],
+            [item["spec"]["title"] for item in figures],
+            listed["view"],
+        ]
+
+    # A copy gets new ids, by which equal times would be ordered: by luck once, not in five copies.
+    copies = [
+        client.post(f"{API}/projects/{identifier}/duplicate").json()["projectId"] for _ in range(5)
+    ]
+    assert order(identifier) == [names[::-1], names[::-1], "figures"]
+    assert [order(copy) for copy in copies] == [order(identifier)] * 5
+
+
+@pytest.mark.parametrize("start", ["example", "import"])
+def test_a_project_is_listed_only_once_it_is_ready(client: TestClient, start: str) -> None:
+    """A stop between "saved" and "ready" left a project in the list that could not be opened."""
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            "CREATE TRIGGER stop BEFORE UPDATE ON jobs WHEN NEW.stage = 'ready' "
+            "BEGIN SELECT RAISE(ABORT, 'stopped here'); END"
+        )
+    if start == "import":
+        identifier = project(client)
+    else:
+        created = client.post(f"{API}/examples/groups/projects", json={})
+        identifier = created.json()["projectId"]
+    assert client.get(f"{API}/projects").json()["projects"] == []
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        row = connection.execute(
+            "SELECT storage_mode, expires_at FROM projects WHERE id = ?", (identifier,)
+        ).fetchone()
+    # It stays temporary, and so goes by itself.
+    assert row[0] == "temporary-cloud" and row[1]
+
+
+def test_a_paste_waits_for_one_chart_of_an_example_not_for_all(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawing = threading.Lock()
+    save = research_new_chart.save_new_chart
+    pasted: list[Any] = []
+    paste = threading.Thread(target=lambda: pasted.append(table_project(client)))
+    finished_early: list[bool] = []
+
+    def watched(*args: Any) -> Any:
+        assert drawing.acquire(blocking=False), "two drawings at a time"
+        try:
+            if paste.ident is None:
+                paste.start()
+            return save(*args)
+        finally:
+            drawing.release()
+
+    update = SqliteProjectStore.update_job
+
+    def between(self: SqliteProjectStore, job_id: str, **state: Any) -> None:
+        # Called before each chart: by then the paste of the first one's time can be done.
+        if state.get("stage") == "profiling" and paste.ident is not None and not finished_early:
+            paste.join(20)
+            finished_early.append(not paste.is_alive())
+        update(self, job_id, **state)
+
+    monkeypatch.setattr(table_projects, "save_new_chart", watched)
+    monkeypatch.setattr(SqliteProjectStore, "update_job", between)
+    client.post(f"{API}/examples/six-panels/projects", json={})
+    paste.join()
+    assert finished_early == [True] and pasted
+
+
+def test_what_stopped_an_example_does_not_speak_of_a_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: Any) -> None:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(main, "build_example", fail)
+    failed = client.post(f"{API}/examples/groups/projects", json={}).json()["job"]["id"]
+    assert client.get(f"{API}/jobs/{failed}").json()["errorCode"] == "project-failed"
+
+    # Both were being filled when the program stopped, long ago.
+    example = client.post(f"{API}/examples/groups/projects", json={}).json()["job"]["id"]
+    upload = client.get(f"{API}/projects/{project(client)}").json()["job"]["id"]
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            "UPDATE jobs SET stage = 'profiling', updated_at = '2020-01-01T00:00:00.000000Z' "
+            "WHERE id IN (?, ?)",
+            (example, upload),
+        )
+    store = client.app.state.project_store  # type: ignore[attr-defined]
+    assert store.recover_stale_jobs() == 2
+    states = [client.get(f"{API}/jobs/{identifier}").json() for identifier in (example, upload)]
+    assert [state["errorCode"] for state in states] == [
+        "project-interrupted",
+        "processing-interrupted",
+    ]
+    assert "file" not in states[0]["message"] and "Upload the file again." in states[1]["message"]
+    for language in ("en", "zh"):
+        path = Path(__file__).parents[2] / "web" / "src" / "messages" / f"{language}.json"
+        texts = json.loads(path.read_text(encoding="utf-8"))["serviceErrors"]
+        assert {"project-failed", "project-interrupted"} <= texts.keys()

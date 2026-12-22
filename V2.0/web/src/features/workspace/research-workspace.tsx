@@ -13,14 +13,14 @@ import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit,
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
-import { takeHandoff } from "./handoff";
+import { forgetHandoff, handedOver, updateHandoff } from "./handoff";
 import { ResearchProjectList } from "./research-project-list";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
 import { OverviewProjectContents } from "./overview-project-contents";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { startOf, useWorkspaceStore } from "./workspace-store";
-import { useDesktopDraft } from "./desktop-session";
+import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
 import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
@@ -171,7 +171,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   });
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
-    entry, table, tableKey, beside, keptExclusions, parked, dirty, kind,
+    // A preview is not restored, so what it showed needs one again and is not saved.
+    entry, table, tableKey, beside, keptExclusions, parked, dirty: dirty || preview !== null, kind,
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
     history: stackSize(tableEdits.stack) > MAX_HISTORY ? null : tableEdits.stack,
     field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
@@ -216,6 +217,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }
   function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
+    updateHandoff(projectId, { files: chosen });
     void run(async () => {
       const tables = await workbooks.asTables(chosen, otherRow);
       if (!tables) return;
@@ -239,18 +241,21 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       const saved = await savedTableOf(projectId, result);
       if (!active) return;
       if (saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
-      const given = takeHandoff(projectId);
+      // A desktop draft that was worked in already holds what was handed over.
+      const draft = desktopDraftValue(`research:${projectId}`) as { dirty?: boolean } | undefined;
+      const given = draft?.dirty ? undefined : handedOver(projectId);
+      const kept = given && "table" in given ? given : null;
       // A project that began without a file opens on its table.
       const empty = !result.data && (start !== "file" || given !== undefined) && !(given && "files" in given);
-      if (empty) { setEntry("table"); setPlan(tablePlan); }
+      if (empty || kept) { setEntry("table"); setPlan(tablePlan); }
       setLastApplied({ entry: saved || empty ? "table" : "files", table: saved, plan: (result.data?.plan as PreparationPlan | undefined) ?? (empty ? tablePlan : emptyPlan) });
       if (given && "files" in given) {
         if (given.files.length === 1 && PRISM_FILE.test(given.files[0].name)) setOfferedPrism(given.files[0]);
         else offered = given.files;
       }
-      else if (given) {
-        setTable({ ...newTableDraft(tt), cells: given.cells });
-        setPasted(given.cells); setTableProblem(given.refusal); setDirty(true);
+      else if (kept) {
+        setTable(kept.table); setTableKey(""); setTableProblem(kept.refusal); setDirty(true);
+        if (kept.pasted) setPasted(kept.table.cells);
       }
     }).catch((cause: unknown) => {
       if (active) setError(cause);
@@ -276,6 +281,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   function changeTable(next: TableDraft) {
     setCancelled(false);
     setTable(next); setPreview(null); setDirty(true);
+    updateHandoff(projectId, { table: next, refusal: null, pasted: false });
   }
   /** The exclusions kept for a table, when it is not the one the plan's exclusions name. */
   const keptFor = (key: string, from = tableKey) => key === from ? undefined : keptExclusions.find((item) => item.tableKey === key)?.exclusions;
@@ -408,6 +414,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     const saved = await savedTableOf(projectId, next, nextBeside);
     // The steps lead back to tables and plans of the revision before.
     tableEdits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
+    forgetHandoff(projectId);
     setView(next); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
     setFiles([]); setDirty(false); setSelected("");
@@ -646,7 +653,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
                 {tt("workbookOtherRow")}
               </Button>}
-              <Typography variant="body2">
+              <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                 {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
                   : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}

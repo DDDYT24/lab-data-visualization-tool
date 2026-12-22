@@ -119,7 +119,6 @@
     "continue": "继续"
   },
   "home": {
-    "eyebrow": "无需编程，制作论文级图表",
     "dropTitle": "拖放 CSV 或 Excel 文件到这里",
     "dropBody": "也支持 TSV、TXT 和 JSON · 单个文件最大 50 MB",
     "browse": "选择文件",
@@ -158,14 +157,6 @@
     "privacyTitle": "原始文件只会临时保留",
     "privacyBody": "原始文件不会作为项目资产长期保存；项目预览和质量结果来自这台电脑上的 LabViz API。",
     "workflowTitle": "从原始数据到科研图表，只需四步",
-    "stepImport": "确认数据",
-    "stepImportBody": "分析前检查工作表、表头、字段和单位。",
-    "stepInspect": "决定如何清洗",
-    "stepInspectBody": "查看可疑原因，并由你决定如何处理。",
-    "stepChart": "创建科研图表",
-    "stepChartBody": "选择图表类型、坐标轴、拟合、不确定性和子图布局。",
-    "stepExport": "导出论文图",
-    "stepExportBody": "按照科研尺寸和 DPI 准备 PNG、SVG 或 PDF。",
     "invalidType": "请选择 Excel、CSV、TSV、TXT 或 JSON 文件。",
     "tooLarge": "网站支持最大 50 MB 的文件，请拆分文件或使用较小的数据导出。",
     "readError": "无法读取所选文件，原始文件没有被修改。"
@@ -1066,6 +1057,8 @@
     "processing-interrupted": "处理被中断，请重新上传文件。",
     "processing-not-ready": "上传的文件仍在处理中。",
     "project-access-denied": "当前用户不能打开这个项目。",
+    "project-failed": "LabViz 未能建立这个项目，请重试。",
+    "project-interrupted": "LabViz 在项目完成前停止了，请重新打开示例。",
     "project-must-be-saved": "请先保存项目，再编辑说明。",
     "project-not-found": "这个项目不存在或已过期。",
     "project-revision-conflict": "项目说明已在另一个会话中修改。",

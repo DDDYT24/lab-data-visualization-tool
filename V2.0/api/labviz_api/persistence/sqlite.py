@@ -159,6 +159,9 @@ class SqliteProjectStore:
             )
         return project
 
+    def mark_changed(self, project_id: str) -> None:
+        self.repository.mark_changed(project_id)
+
     def save_chart(self, project_id: str, chart: dict[str, Any]) -> str:
         return self.repository.save_chart(project_id, chart)
 
@@ -289,8 +292,10 @@ class SqliteProjectStore:
         del guest_token_digest
         return self.repository.save_project(project_id, owner_user_id)
 
-    def save_local_project(self, project_id: str, owner_user_id: str) -> str:
-        return self.repository.save_local_project(project_id, owner_user_id)
+    def save_local_project(
+        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+    ) -> str:
+        return self.repository.save_local_project(project_id, owner_user_id, ready=ready)
 
     def update_project_description(
         self,

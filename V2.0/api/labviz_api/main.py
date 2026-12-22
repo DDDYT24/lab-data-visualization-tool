@@ -482,16 +482,13 @@ def _process_project(
             chart=chart,
         )
         prefetch()
+        message = "Your data is ready to inspect."
         if save_local:
             if not isinstance(repository, SqliteProjectStore):
                 raise RuntimeError("Local projects require SQLite persistence.")
-            repository.save_local_project(project_id, LOCAL_USER_ID)
-        repository.update_job(
-            job_id,
-            stage="ready",
-            progress=100,
-            message="Your data is ready to inspect.",
-        )
+            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+        else:
+            repository.update_job(job_id, stage="ready", progress=100, message=message)
     except ProcessingError as exc:
         repository.update_job(
             job_id,
@@ -2026,12 +2023,12 @@ def create_app(
 
         def fill() -> None:
             build(progress)
+            job_id, message = creation.job_id, "Your table is ready."
             if resolved_settings.local_access_key:
                 assert isinstance(repository, SqliteProjectStore)
-                repository.save_local_project(project_id, LOCAL_USER_ID)
-            repository.update_job(
-                creation.job_id, stage="ready", progress=100, message="Your table is ready."
-            )
+                repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+            else:
+                repository.update_job(job_id, stage="ready", progress=100, message=message)
 
         def fill_later() -> None:
             # What is not finished stays temporary: no list shows it, and it expires.
@@ -2041,7 +2038,8 @@ def create_app(
                 failed(error.code, str(error))
             except Exception:
                 LOGGER.exception("Project %s could not be filled", project_id)
-                failed("processing-failed", "LabViz could not make this project.")
+                code = "project-failed"
+                failed(code, "LabViz could not make this project.")
 
         def failed(code: str, message: str) -> None:
             repository.update_job(
@@ -2134,7 +2132,9 @@ def create_app(
         project_id = uuid4().hex
 
         def build(progress: Callable[[float], None]) -> None:
-            with tiff_work(research.slots, research.execution):
+            # One of the two places for the whole example, but the lock for one chart at a time:
+            # a table pasted in another window is saved between two of them.
+            with tiff_work(research.slots, nullcontext()):
                 figure = build_example(
                     store,
                     project_id,
@@ -2142,6 +2142,7 @@ def create_app(
                     body.locale,
                     app.state.evict_research_scene,
                     progress,
+                    research.execution,
                 )
             if figure is not None:
                 app.state.figure_jobs.save(project_id, figure)
