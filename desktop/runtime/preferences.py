@@ -113,6 +113,14 @@ def write_clipboard_text(text: str) -> bool:
     return WindowsClipboard().write(encoded)
 
 
+def windows_language() -> str:
+    """The language of the interface before the user has chosen one: that of Windows itself."""
+    if os.name != "nt":
+        return "en"
+    language = ctypes.WinDLL("kernel32").GetUserDefaultUILanguage()
+    return "zh" if language & 0x3FF == 0x04 else "en"  # LANG_CHINESE, in any region
+
+
 def checked(value: dict, profile_id: str) -> dict:
     if not isinstance(value, dict) or set(value) != {"format", "profileId", "locale", "storage"}:
         raise ValueError("Unknown desktop preference fields")
@@ -153,7 +161,7 @@ class Preferences:
         self.warning = None
         self.session = None
         self.maintenance = None
-        self.value = {"format": "labviz-desktop-preferences-v1", "profileId": profile_id, "locale": "en", "storage": {}}
+        self.value = {"format": "labviz-desktop-preferences-v1", "profileId": profile_id, "locale": windows_language(), "storage": {}}
         if path.is_symlink() or path.is_junction():
             raise ValueError("Linked preference files are not supported")
         if path.exists():

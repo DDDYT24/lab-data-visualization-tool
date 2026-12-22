@@ -31,6 +31,7 @@ import { HoldPlace } from "./hold-place";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useDraftRender } from "./use-draft-render";
 import { useRefusalText } from "./use-refusal-text";
+import { useWorkspaceStore } from "./workspace-store";
 
 /** The field that sets a part of the figure, by its `data-figure-field`. */
 function fieldOf(part: FigurePart): string {
@@ -57,6 +58,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const canvasText = useTranslations("figureCanvas");
   const generation = useTranslations("generation");
   const overview = useInterfaceMode().mode === "overview";
+  // Only a project with a file has one.
+  const quickPlot = useWorkspaceStore((state) => state.sourceKind) === "file";
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
   const language = zh ? "zh" : "en";
@@ -460,7 +463,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       {!catalog.charts.length && <Typography>{t(
         "Generate a scientific chart in Analysis to start a layout.",
         "先在分析任务中生成并保存科学图表，再选择面板。")}</Typography>}
-      <Accordion>
+      {quickPlot && <Accordion>
         <AccordionSummary>{t("Capture from Quick plot (optional)", "从快速出图捕获（可选）")}</AccordionSummary>
         <AccordionDetails><Stack spacing={2}>
       <TextField select label={t("Main workspace panel to capture", "捕获主工作台面板")} value={capturePanel} onChange={(e) => setCapturePanel(Number(e.target.value))} disabled={blocked}>
@@ -474,7 +477,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       }, "capture")}>{t("Capture saved main-workspace chart", "捕获主工作台已保存图表")}</Button>
       <Typography variant="caption">{t("Save the chart in the main workspace first. Capture supports line, scatter, box and correlation; its original panel assignments and 3D charts stay unchanged.", "请先在主工作台保存图表。可捕获折线、散点、箱线和相关图；原面板分配及独立 3D 图保持不变。")}</Typography>
         </Stack></AccordionDetails>
-      </Accordion>
+      </Accordion>}
       <TextField select label={t("Saved layouts", "已保存布局")} value={saved?.id ?? ""}
         disabled={blocked || dirty || !history.boards.length}
         onChange={(e) => void run(async () => accept(await researchFigureApi.get(projectId, e.target.value), { key: "openLayout" }))}>

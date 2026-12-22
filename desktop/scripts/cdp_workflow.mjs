@@ -82,9 +82,18 @@ try {
     else if (await classicSwitch.isVisible()) await classicSwitch.click();
     const fixtures = path.join(root, 'outputs/desktop-d01/d0/fixtures');
     let projectId;
-    for (const file of mode === 'large' ? ['desktop-100k.csv'] : ['desktop-small.tsv', 'desktop-small.xlsx', path.join('中文 路径', '科研数据.csv')]) {
+    // The home screen opens a file in the research workspace.
+    for (const file of mode === 'large' ? [] : ['desktop-small.tsv', 'desktop-small.xlsx']) {
       phase('import');
       await page.goto(origin + '/');
+      const started = Date.now();
+      await page.getByTestId('home-dropzone').locator('input[type="file"]').setInputFiles(path.join(fixtures, file));
+      await expect(page.getByTestId('research-workspace').getByText(/· 12 source rows/)).toBeVisible({ timeout: 120000 });
+      check('real-file-opened-from-home', { file, rows: 12, durationMs: Date.now() - started });
+    }
+    for (const file of [mode === 'large' ? 'desktop-100k.csv' : path.join('中文 路径', '科研数据.csv')]) {
+      phase('import');
+      await page.goto(origin + '/?workspace=quick');
       const started = Date.now();
       await page.locator('input[type="file"]').setInputFiles(path.join(fixtures, file));
       await expect(page.getByRole('heading', { name: 'Confirm your data', exact: true })).toBeVisible({ timeout: 120000 });
@@ -229,7 +238,7 @@ try {
       await page.goto(origin + '/history');
       expect((await api(await get('/api/v1/projects'))).projects.length).toBeGreaterThanOrEqual(3);
       check('local-history');
-      await page.goto(origin + '/');
+      await page.goto(origin + '/?workspace=quick');
       await page.getByRole('button', { name: 'View examples', exact: true }).click();
       await page.locator('[data-example-slug="surface-3d"]').getByRole('button', { name: 'Open this example', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Confirm your data', exact: true })).toBeVisible();

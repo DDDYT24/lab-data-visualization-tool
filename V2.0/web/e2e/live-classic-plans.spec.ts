@@ -2,15 +2,14 @@ import path from "node:path";
 
 import { expect, test } from "./fixtures";
 import { gridColor } from "../src/domain/chart-render-contract";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
 const SAMPLE = path.resolve(__dirname, "../../api/samples/v22/05_distribution.json");
 
 async function openChartStep(page: import("@playwright/test").Page) {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session") && r.request().method() === "POST");
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles(SAMPLE);
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "Review data quality" }).click();
@@ -107,9 +106,7 @@ test("line and scatter previews are drawn from plans, restyle, and carry a fit",
       if (body.plan) plans.push({ type: response.request().postDataJSON().chart.type, marks: body.plan.panels[0].marks });
     }
   });
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session") && r.request().method() === "POST");
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({
     name: "live-line-scatter.csv", mimeType: "text/csv",
     buffer: Buffer.from("time,response\n0,1.1\n1,2.8\n2,5.2\n3,6.9\n4,9.1\n5,10.8\n6,13.2\n7,15.1\n"),
@@ -160,13 +157,11 @@ test("heatmap and surface previews are drawn from mesh plans", async ({ page }) 
       meshes.push({ type: response.request().postDataJSON().chart.type, mark, matrix: body.preview.heatmaps[0]?.matrix });
     }
   });
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session") && r.request().method() === "POST");
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   await page.waitForLoadState("networkidle");
   // The example cards open each sample with the chart and fields it was made for.
   const open = async (slug: string, type: string) => {
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto(QUICK_PLOT, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "View examples" }).click();
     await page.locator(`[data-example-slug="${slug}"]`).getByRole("button", { name: "Open this example" }).click();
     await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible({ timeout: 60_000 });

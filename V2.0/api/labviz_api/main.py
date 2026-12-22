@@ -74,9 +74,11 @@ from .models import (
     ProjectList,
     ProjectSession,
     ProjectSummary,
+    ProjectView,
     ProjectWorkspace,
     QualityReport,
     QualityRulesRequest,
+    RenameProjectRequest,
     RequestEmailCode,
     RequestEmailCodeResponse,
     SampleCatalogResponse,
@@ -113,6 +115,7 @@ from .processing import (
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
 from .repository import TABLE_MODE, ProjectRepository
+from .research_figure_board import newest_drawings
 from .research_routes import register_research_routes
 from .research_tables import read_pasted
 from .research_tiff import tiff_resolution, tiff_work
@@ -142,6 +145,8 @@ LOCAL_COOKIE = f"labviz_local_session{COOKIE_SUFFIX}"
 LOCAL_USER_ID = "local-profile"
 LOCAL_STORAGE_CONTRACT_VERSION: Final[Literal["local-storage-v1"]] = "local-storage-v1"
 API_PREFIX = "/api/v1"
+#: Wide enough for a card at twice the screen's density.
+THUMBNAIL_WIDTH = 480
 
 
 class ApiProblem(Exception):
@@ -231,6 +236,7 @@ def _project_session(repository: ProjectReader, project: dict[str, Any]) -> Proj
         storage_mode = "saved-cloud"
     return ProjectSession(
         project_id=project["id"],
+        title=project["title"],
         storage_mode=storage_mode,
         storage_contract_version=(LOCAL_STORAGE_CONTRACT_VERSION if local_profile else None),
         description=project.get("description", ""),
@@ -1058,6 +1064,25 @@ def create_app(
         )
         return ProjectDescriptionResponse.model_validate(updated)
 
+    @app.patch(f"{API_PREFIX}/projects/{{project_id}}/title", response_model=ProjectSession)
+    def rename_project(
+        project_id: str,
+        body: RenameProjectRequest,
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession:
+        """Name a project without a file. An imported one takes the title of its quick plot."""
+        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        if not _without_file(project):
+            raise PreparationError(
+                "project-title-of-chart", "This project is named by the title of its quick plot."
+            )
+        # Only the local store holds projects without a file.
+        assert isinstance(repository, SqliteProjectStore)
+        repository.repository.rename_project(project_id, body.title)
+        return _project_session(repository, _require_project(repository, project_id))
+
     @app.post(
         f"{API_PREFIX}/projects/{{project_id}}/duplicate",
         response_model=ProjectSession,
@@ -1298,8 +1323,26 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectList:
         projects = []
-        for row in repository.list_projects(user["id"] if user else None):
+        rows = repository.list_projects(user["id"] if user else None)
+        local = bool(getattr(repository, "local_profile", False))
+        drawings = newest_drawings(research.available()) if local and rows else {}
+        root = f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}/projects"
+        for row in rows:
             source = SourceFile.model_validate_json(row["source_json"])
+            home = f"{root}/{quote(row['id'], safe='')}"
+            view: ProjectView | None = None if source.kind == "file" else "data"
+            thumbnail = None
+            drawing = drawings.get(row["id"])
+            if drawing and drawing["created_at"] > (row.get("thumbnail_created_at") or ""):
+                view = "analysis" if drawing["view"] == "analysis" else "figures"
+                place = "charts" if view == "analysis" else "figure-boards"
+                thumbnail = (
+                    f"{home}/research/{place}/{drawing['id']}/artifact/png"
+                    f"?preview=true&previewWidth={THUMBNAIL_WIDTH}"
+                )
+            elif local and row.get("thumbnail_snapshot_id"):
+                snapshot = quote(row["thumbnail_snapshot_id"], safe="")
+                thumbnail = f"{home}/figures/{snapshot}/preview?thumbnail=true"
             projects.append(
                 ProjectSummary(
                     id=row["id"],
@@ -1311,23 +1354,16 @@ def create_app(
                         if source.kind == "file"
                         else None
                     ),
+                    view=view,
                     updated_at=row["updated_at"],
                     storage_mode=(
                         "saved-local"
-                        if getattr(repository, "local_profile", False)
-                        and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
+                        if local and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
                         else "saved-cloud"
                         if row["storage_mode"] == TABLE_MODE
                         else row["storage_mode"]
                     ),
-                    thumbnail_url=(
-                        f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}"
-                        f"/projects/{quote(row['id'], safe='')}/figures/"
-                        f"{quote(row['thumbnail_snapshot_id'], safe='')}/preview?thumbnail=true"
-                        if getattr(repository, "local_profile", False)
-                        and row.get("thumbnail_snapshot_id")
-                        else None
-                    ),
+                    thumbnail_url=thumbnail,
                     figure_snapshot_count=int(row.get("figure_snapshot_count") or 0),
                     figure_storage_bytes=int(row.get("figure_storage_bytes") or 0),
                     experiment=(
@@ -1339,11 +1375,7 @@ def create_app(
             )
         return ProjectList(
             projects=projects,
-            storage_contract_version=(
-                LOCAL_STORAGE_CONTRACT_VERSION
-                if getattr(repository, "local_profile", False)
-                else None
-            ),
+            storage_contract_version=LOCAL_STORAGE_CONTRACT_VERSION if local else None,
         )
 
     def require_local_gallery(
@@ -1964,9 +1996,13 @@ def create_app(
         title: str,
         source: SourceFile,
         request: BaseModel | str,
-        build: Callable[[], None],
+        build: Callable[[Callable[[float], None]], None],
+        background_tasks: BackgroundTasks | None = None,
     ) -> ProjectSession:
-        """Create a project without an imported file and fill it. A failure leaves no project."""
+        """Create a project without an imported file and fill it. A failure leaves no project.
+
+        With `background_tasks` it is filled after the answer, and its job tells how far it is.
+        """
         guest_token = _guest_token(guest_cookie)
         _set_guest_cookie(response, guest_token, resolved_settings)
         document = request if isinstance(request, str) else request.model_dump_json()
@@ -1982,15 +2018,43 @@ def create_app(
             idempotency_key=idempotency_key,
             request_sha256=digest,
         )
-        if not creation.replayed:
+
+        def progress(percent: float) -> None:
+            repository.update_job(
+                creation.job_id, stage="profiling", progress=percent, message="Drawing the charts."
+            )
+
+        def fill() -> None:
+            build(progress)
+            if resolved_settings.local_access_key:
+                assert isinstance(repository, SqliteProjectStore)
+                repository.save_local_project(project_id, LOCAL_USER_ID)
+            repository.update_job(
+                creation.job_id, stage="ready", progress=100, message="Your table is ready."
+            )
+
+        def fill_later() -> None:
+            # What is not finished stays temporary: no list shows it, and it expires.
             try:
-                build()
-                if resolved_settings.local_access_key:
-                    assert isinstance(repository, SqliteProjectStore)
-                    repository.save_local_project(project_id, LOCAL_USER_ID)
-                repository.update_job(
-                    creation.job_id, stage="ready", progress=100, message="Your table is ready."
-                )
+                fill()
+            except PreparationError as error:
+                failed(error.code, str(error))
+            except Exception:
+                LOGGER.exception("Project %s could not be filled", project_id)
+                failed("processing-failed", "LabViz could not make this project.")
+
+        def failed(code: str, message: str) -> None:
+            repository.update_job(
+                creation.job_id, stage="failed", progress=100, message=message, error_code=code
+            )
+
+        if creation.replayed:
+            pass
+        elif background_tasks is not None:
+            background_tasks.add_task(fill_later)
+        else:
+            try:
+                fill()
             except Exception:
                 repository.delete_project(
                     project_id,
@@ -2021,7 +2085,7 @@ def create_app(
         if read and read["refusal"]:
             return JSONResponse(status_code=422, content=read["refusal"])
 
-        def build() -> None:
+        def build(_progress: Callable[[float], None]) -> None:
             if read:
                 with tiff_work(research.slots, research.execution):
                     batch = (body.batch_label or "").strip() or None
@@ -2036,7 +2100,7 @@ def create_app(
             project_id=project_id,
             title=body.title.strip() or getattr(UNTITLED, body.locale),
             source=SourceFile(
-                name=getattr(TABLE_SOURCE, body.locale),
+                name=body.file_name or getattr(TABLE_SOURCE, body.locale),
                 kind="table",
                 size=0,
                 media_type="text/tab-separated-values",
@@ -2057,20 +2121,30 @@ def create_app(
     def create_example_project(
         slug: str,
         body: NewExampleProject,
+        background_tasks: BackgroundTasks,
         response: Response,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         user: dict[str, str] | None = Depends(optional_user),
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectSession:
-        """A project with an example's tables, charts and figure, ready to edit."""
+        """A project with an example's tables, charts and figure. Its job tells when it is ready."""
         store = research.available()
         title = example_title(slug, body.locale)
         project_id = uuid4().hex
 
-        def build() -> None:
+        def build(progress: Callable[[float], None]) -> None:
             with tiff_work(research.slots, research.execution):
-                build_example(store, project_id, slug, body.locale, app.state.evict_research_scene)
+                figure = build_example(
+                    store,
+                    project_id,
+                    slug,
+                    body.locale,
+                    app.state.evict_research_scene,
+                    progress,
+                )
+            if figure is not None:
+                app.state.figure_jobs.save(project_id, figure)
 
         return start_project(
             repository,
@@ -2088,6 +2162,7 @@ def create_app(
             ),
             request=f"{slug}:{body.locale}",
             build=build,
+            background_tasks=background_tasks,
         )
 
     return app

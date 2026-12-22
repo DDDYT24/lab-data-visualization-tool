@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -11,11 +13,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from test_research_api import project, settings, unlock
 from test_v23_recovery_rehearsal import app_at
 from test_v23_recovery_rehearsal import unlock as unlock_profile
 
-from labviz_api import main
+from labviz_api import main, research_new_chart, table_projects
 from labviz_api.main import create_app
 from labviz_api.source_data import backup_data, restore_copy
 from labviz_api.table_projects import EXAMPLES_PATH
@@ -96,6 +99,7 @@ def walk(
         "/description",
         json={"description": "d", "expectedRevisionId": session["currentRevisionId"]},
     )
+    ask("PATCH", "/title", json={"title": "Renamed"})
     ask("POST", "/duplicate")
     ask("POST", "/revisions/{revision_number}/restore")
     # The quick plot and what belongs to it.
@@ -225,6 +229,10 @@ def test_every_project_route_answers_or_refuses_without_a_file(client: TestClien
         if route in NEEDS_FILE:
             assert answer == (200, None), route
             assert with_table[route] == empty[route] == refused, route
+        elif route == ("PATCH", "/title"):
+            # The other way round: an imported file's project is named by its quick plot.
+            assert answer == (409, "project-title-of-chart")
+            assert with_table[route] == empty[route] == (200, None)
         elif route in NEEDS_TABLE:
             assert with_table[route] == (200, None), route
             assert empty[route] == answer and answer[0] in (409, 422), route
@@ -303,10 +311,93 @@ def test_what_cannot_start_a_project_creates_nothing(
     def fail(*args: Any) -> None:
         raise RuntimeError("disk")
 
-    monkeypatch.setattr(main, "build_example", fail)
+    monkeypatch.setattr(main, "save_table", fail)
     with pytest.raises(RuntimeError, match="disk"):
-        client.post(f"{API}/examples/groups/projects", json={})
+        client.post(f"{API}/projects/table", json={"table": COLUMN})
+    # An example is filled after the answer, so its job tells what happened.
+    monkeypatch.setattr(main, "build_example", fail)
+    begun = client.post(f"{API}/examples/groups/projects", json={}).json()
+    job = client.get(f"{API}/jobs/{begun['job']['id']}").json()
+    assert (job["stage"], job["errorCode"]) == ("failed", "processing-failed")
     assert client.get(f"{API}/projects").json()["projects"] == []
+
+
+def test_an_example_tells_how_many_of_its_charts_are_drawn(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[float] = []
+    save = research_new_chart.save_new_chart
+
+    def watched(*args: Any) -> Any:
+        [job] = [item for item in jobs() if item["stage"] == "profiling"]
+        seen.append(job["progress"])
+        return save(*args)
+
+    def jobs() -> list[dict[str, Any]]:
+        with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+            rows = connection.execute("SELECT stage, progress FROM jobs").fetchall()
+        return [{"stage": stage, "progress": progress} for stage, progress in rows]
+
+    monkeypatch.setattr(table_projects, "save_new_chart", watched)
+    client.post(f"{API}/examples/six-panels/projects", json={})
+    # The third of the six is a count chart, which is not one of these.
+    assert [round(item) for item in seen] == [0, 17, 50, 67, 83]
+
+
+def test_the_list_shows_the_last_drawing_and_where_it_is(client: TestClient) -> None:
+    def summary(identifier: str) -> dict[str, Any]:
+        projects = client.get(f"{API}/projects").json()["projects"]
+        return next(item for item in projects if item["id"] == identifier)
+
+    def thumbnail(identifier: str) -> str:
+        url = str(summary(identifier)["thumbnailUrl"]).partition(API)[2]
+        answer = client.get(API + url)
+        assert answer.status_code == 200, answer.text
+        with Image.open(io.BytesIO(answer.content)) as image:
+            assert image.format == "PNG" and image.width <= 480
+        return url
+
+    identifier = table_project(client)
+    assert (summary(identifier)["view"], summary(identifier)["thumbnailUrl"]) == ("data", None)
+    base = f"{API}/projects/{identifier}/research"
+    revision = client.get(base).json()["revisionId"]
+    chart = client.post(base + "/charts", json={"revisionId": revision, "spec": {}}).json()["id"]
+    assert summary(identifier)["view"] == "analysis"
+    assert chart in thumbnail(identifier)
+    board = client.post(base + "/figure-boards", json={"panelChartIds": [chart]}).json()["id"]
+    drawn(client, f"{base}/figure-boards/{board}")
+    assert summary(identifier)["view"] == "figures"
+    assert board in thumbnail(identifier)
+
+    # A project with an imported file opens on its quick plot until it has a research drawing.
+    imported = project(client)
+    assert (summary(imported)["view"], summary(imported)["thumbnailUrl"]) == (None, None)
+
+
+def test_a_project_without_a_file_is_renamed(client: TestClient) -> None:
+    identifier = table_project(client, title="First")
+    root = f"{API}/projects/{identifier}"
+    assert client.get(root).json()["title"] == "First"
+    renamed = client.patch(root + "/title", json={"title": "  Plate 7 "})
+    assert renamed.status_code == 200 and renamed.json()["title"] == "Plate 7"
+    assert client.get(root + "/workspace").json()["session"]["title"] == "Plate 7"
+    assert client.get(f"{API}/projects").json()["projects"][0]["title"] == "Plate 7"
+    for title in ("", "   ", "x" * 201):
+        assert client.patch(root + "/title", json={"title": title}).status_code == 422
+    client.cookies.clear()
+    assert client.patch(root + "/title", json={"title": "Taken"}).status_code == 403
+
+
+def test_a_text_file_is_read_by_what_separates_its_columns(client: TestClient) -> None:
+    identifier = table_project(client, None, title="plate", fileName="plate.txt")
+    root = f"{API}/projects/{identifier}"
+    assert client.get(root).json()["source"]["name"] == "plate.txt"
+    for text in ("\r\nDose\tA, low\n1\t2\n", "Dose,A\n1,2\n", "Dose\n1\n"):
+        read = client.post(root + "/research/inspect", files={"files": ("plate.txt", text)}).json()
+        header = text.strip().splitlines()[0]
+        columns = [name for name in read["columns"] if not name.startswith("__labviz")]
+        assert columns == header.split("\t" if "\t" in header else ",")
+        assert read["rows"] == 1
 
 
 def test_a_repeated_request_returns_the_same_project(client: TestClient) -> None:
@@ -408,7 +499,10 @@ def test_an_example_is_computed_exported_and_edited(
 ) -> None:
     created = client.post(f"{API}/examples/{slug}/projects", json={"locale": locale})
     assert created.status_code == 201, created.text
-    session = created.json()
+    # The answer comes before the charts are drawn; the job tells when they are.
+    assert created.json()["job"]["stage"] == "queued"
+    session = client.get(f"{API}/projects/{created.json()['projectId']}").json()
+    assert session["job"]["stage"] == "ready"
     assert session["source"]["kind"] == "example"
     assert ("ynthetic" if locale == "en" else "合成") in session["source"]["name"]
     base = f"{API}/projects/{session['projectId']}/research"
@@ -424,6 +518,7 @@ def test_an_example_is_computed_exported_and_edited(
     assert len(boards) == (1 if panels else 0)
     for board in boards:
         assert len(board["spec"]["panels"]) == panels
+        drawn(client, f"{base}/figure-boards/{board['id']}")
         exported(client, f"{base}/figure-boards/{board['id']}")
 
     # Change the first number of the table, then draw again.
@@ -449,6 +544,16 @@ def test_an_example_is_computed_exported_and_edited(
     for board in boards:
         renamed = {**board["spec"], "title": "Edited"}
         assert client.post(base + "/figure-boards", json=renamed).status_code == 200
+
+
+def drawn(client: TestClient, url: str) -> None:
+    """Wait for the figure queue."""
+    for _ in range(600):
+        state = client.get(url).json()["artifactState"]
+        if state not in {"queued", "running"}:
+            break
+        time.sleep(0.05)
+    assert state == "ready"
 
 
 def exported(client: TestClient, url: str) -> None:

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -13,18 +14,11 @@ const values = {
 
 test("a chart carries a test: picker, stored results, methods sentence and copy", async ({ page }, testInfo) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const rows = ["animal,group,value"];
   for (const [group, list] of Object.entries(values)) list.forEach((value, i) => rows.push(`${group[0]}${i + 1},${group},${value}`));
   const source = { name: "two-groups.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(/16 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -79,9 +73,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
 
 test("repeated measures with readings missing give the mixed model and say so", async ({ page }) => {
   const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   // R12 without the last readings of three animals on the diet.
   const gone = /^g2-1,Diet,(90|120),|^g2-2,Diet,120,|^g2-3,Diet,(60|90|120),/;
   const text = (await readFile("../contracts/fixtures/v25/R12_time_course.csv", "utf8")).split(/\r?\n/).filter((line) => !gone.test(line)).join("\n");
@@ -117,9 +109,7 @@ test("repeated measures with readings missing give the mixed model and say so", 
 
 test("levels are compared in natural or chosen order and bound to a figure's axis", async ({ page }) => {
   const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const days = ["Day 0", "Day 7", "Day 14"];
   const rows = [1, 2, 3, 4, 5].flatMap((mouse) => days.map((day, k) => `M${mouse},M${mouse} ${day},Drug,${day},${10 * k + mouse + (mouse * k) % 3}`));
   const file = { name: "days.csv", mimeType: "text/csv", buffer: Buffer.from(["mouse,reading,group,day,size", ...rows].join("\n")) };

@@ -411,7 +411,12 @@ class SqliteProjectStore:
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
         projects = self.repository.list_projects(owner_user_id)
         for project in projects:
-            project["experiment"] = self.repository.get_experiment_context(project["id"])
+            # Each lookup opens the database, and few projects name an experiment.
+            project["experiment"] = (
+                self.repository.get_experiment_context(project["id"])
+                if project["experiment_run_id"]
+                else None
+            )
         return projects
 
     def list_deleted_projects(self, owner_user_id: str) -> list[dict[str, Any]]:

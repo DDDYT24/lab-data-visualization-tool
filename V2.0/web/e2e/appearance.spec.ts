@@ -145,7 +145,7 @@ test("keeps dark surfaces and primary actions readable", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-labviz-theme", "dark");
 
-  const actionButton = page.getByRole("button", { name: "Choose a file" });
+  const actionButton = page.getByRole("button", { name: "Open file" });
   const readColors = () => actionButton.evaluate((action) => {
     const actionStyle = getComputedStyle(action);
     return {

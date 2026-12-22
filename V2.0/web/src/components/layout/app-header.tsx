@@ -50,6 +50,7 @@ export function AppHeader({ landing = false }: { landing?: boolean }) {
   const overview = interfaceMode === "overview";
   const onWorkspace = pathname.startsWith("/workspace/");
   const inResearch = searchParams.get("workspace") === "research";
+  const quickHome = pathname === "/" && searchParams.get("workspace") === "quick";
   const theme = useTheme();
   const queryClient = useQueryClient();
   const [signInOpen, setSignInOpen] = useState(false);
@@ -147,10 +148,11 @@ export function AppHeader({ landing = false }: { landing?: boolean }) {
                 }}
               >
                 {overview ? [
-                  { href: "/", label: zh ? "首页" : "Home", active: pathname === "/" },
+                  { href: "/", label: zh ? "首页" : "Home", active: pathname === "/" && !quickHome },
                   { href: "/history", label: zh ? "项目" : "Projects", active: pathname === "/history" },
-                  { href: "/?workspace=quick#import", label: zh ? "快速出图" : "Quick plot", active: onWorkspace && !inResearch, research: false },
-                  { href: "/?workspace=research#import", label: zh ? "研究工作台" : "Research workspace", active: onWorkspace && inResearch, research: true },
+                  { href: "/?workspace=quick#import", label: zh ? "快速出图" : "Quick plot", active: onWorkspace ? !inResearch : quickHome, research: false },
+                  // Away from a project the home screen itself leads there.
+                  ...(onWorkspace ? [{ href: "", label: zh ? "研究工作台" : "Research workspace", active: inResearch, research: true }] : []),
                   { href: "/help", label: zh ? "帮助" : "Help", active: pathname === "/help" },
                 ].map((item) => {
                   const sx = { borderRadius: 0, color: item.active ? "primary.main" : "text.secondary", fontWeight: 650, minWidth: "auto", px: 1.5, minHeight: 70, borderBottom: "2px solid", borderColor: item.active ? "primary.main" : "transparent" };
@@ -272,8 +274,8 @@ export function AppHeader({ landing = false }: { landing?: boolean }) {
         open={Boolean(menuAnchor)}
       >
         {overview && <MenuItem component={Link} href="/" prefetch={false} onClick={() => setMenuAnchor(null)}>{zh ? "首页" : "Home"}</MenuItem>}
-        {overview && [false, true].map((research) => <MenuItem key={String(research)}
-          component={onWorkspace ? "li" : Link} href={onWorkspace ? undefined : `/?workspace=${research ? "research" : "quick"}#import`}
+        {overview && (onWorkspace ? [false, true] : [false]).map((research) => <MenuItem key={String(research)}
+          component={onWorkspace ? "li" : Link} href={onWorkspace ? undefined : "/?workspace=quick#import"}
           onClick={() => { if (onWorkspace) requestWorkspaceMode(research); setMenuAnchor(null); }}>
           {research ? (zh ? "研究工作台" : "Research workspace") : (zh ? "快速出图" : "Quick plot")}
         </MenuItem>)}

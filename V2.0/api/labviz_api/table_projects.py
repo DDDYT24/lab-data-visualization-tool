@@ -23,7 +23,6 @@ from .refusals import PreparationError
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_source
-from .research_figure_board import save_board
 from .research_figure_sources import save_source
 from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
@@ -44,6 +43,8 @@ class NewTableProject(ResearchModel):
     locale: Locale = "en"
     #: None starts with an empty table.
     table: TableRequest | None = None
+    #: The file that the new project opens, named where the project list shows an imported one.
+    file_name: str | None = Field(default=None, max_length=255)
     batch_label: Annotated[str, Field(max_length=128)] | None = None
 
 
@@ -105,13 +106,19 @@ def build_example(
     slug: str,
     locale: Locale,
     evict_scene: Callable[[], None],
-) -> None:
-    """Fill a new project: the example's tables, one revision each, then its charts and figure."""
+    progress: Callable[[float], None],
+) -> FigureSpec | None:
+    """Fill a new project: the example's tables, one revision each, and its charts.
+
+    Tells `progress` the percentage of its charts that are drawn, and returns the example's
+    figure, which the figure queue draws like a saved one.
+    """
     document = _worded(_examples(), locale)
     example = document["examples"][slug]
     saved: dict[str, str] = {}
     revision = head = table_name = None
-    for name in example["charts"]:
+    for drawn, name in enumerate(example["charts"]):
+        progress(100 * drawn / len(example["charts"]))
         chart = document["charts"][name]
         cells = document["tables"][chart["table"]]["cells"]
         if chart["table"] != table_name:
@@ -129,17 +136,16 @@ def build_example(
         else:
             spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
             saved[name] = save_new_chart(store, project_id, revision, spec, evict_scene)[0]["id"]
-    if figure := example.get("figure"):
-        evict_scene()
-        panels = [
-            {
-                "id": label,
-                "label": label,
-                "title": title,
-                "layers": [{"kind": "chart", "chartId": saved[name]}],
-            }
-            for label, (name, title) in zip("ABCDEF", figure["panels"].items(), strict=False)
-        ]
-        save_board(
-            store, project_id, FigureSpec.model_validate({**figure["spec"], "panels": panels})
-        )
+    figure = example.get("figure")
+    if figure is None:
+        return None
+    panels = [
+        {
+            "id": label,
+            "label": label,
+            "title": title,
+            "layers": [{"kind": "chart", "chartId": saved[name]}],
+        }
+        for label, (name, title) in zip("ABCDEF", figure["panels"].items(), strict=False)
+    ]
+    return FigureSpec.model_validate({**figure["spec"], "panels": panels})

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import { expect, test } from "./fixtures";
 import type { ChartAnalysis } from "../src/domain/api-contract";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -16,9 +17,7 @@ for (const filename of ["04_group_comparison.txt", "05_distribution.json"]) {
     const values: number[] = filename.endsWith("json")
       ? JSON.parse(raw).map((row: { measurement: number }) => row.measurement)
       : raw.trim().split(/\r?\n/).slice(1).map((row) => Number(row.split("\t")[1]));
-    const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session") && r.request().method() === "POST");
-    await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-    expect((await unlocked).ok()).toBeTruthy();
+    await unlock(page, QUICK_PLOT);
     await page.locator('input[type="file"]').setInputFiles(source);
     await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: "Review data quality" }).click();

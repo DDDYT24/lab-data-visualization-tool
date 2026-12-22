@@ -1054,6 +1054,11 @@ class ProjectRepository:
                 connection.execute("DELETE FROM exports WHERE project_id = ?", (project_id,))
         return now
 
+    def rename_project(self, project_id: str, title: str) -> None:
+        with self._connect() as connection:
+            self._touch(connection, project_id)
+            connection.execute("UPDATE projects SET title = ? WHERE id = ?", (title, project_id))
+
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
         self.cleanup_expired(collect_orphans=False)
         if owner_user_id is None:
@@ -1066,6 +1071,9 @@ class ProjectRepository:
                      WHERE project_id = projects.id AND format = 'png'
                        AND thumbnail_sha256 IS NOT NULL
                      ORDER BY created_at DESC LIMIT 1) AS thumbnail_snapshot_id,
+                    (SELECT MAX(created_at) FROM figure_snapshots
+                     WHERE project_id = projects.id AND format = 'png'
+                       AND thumbnail_sha256 IS NOT NULL) AS thumbnail_created_at,
                     (SELECT COUNT(*) FROM figure_snapshots
                      WHERE project_id = projects.id) AS figure_snapshot_count,
                     (SELECT COALESCE(SUM(byte_size), 0) FROM figure_snapshots

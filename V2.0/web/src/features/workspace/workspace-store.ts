@@ -43,6 +43,8 @@ export type WorkspaceLoadStatus =
 
 type WorkspaceState = {
   selectedFile: SelectedFile | null;
+  title: string | null;
+  sourceKind: ProjectSession["source"]["kind"];
   projectId: string | null;
   storageMode: ProjectSession["storageMode"] | null;
   description: string;
@@ -86,6 +88,8 @@ type WorkspaceState = {
 
 const initialState = {
   selectedFile: null,
+  title: null,
+  sourceKind: "file" as const,
   projectId: null,
   storageMode: null,
   description: "",
@@ -109,6 +113,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   selectFile: (selectedFile) =>
     set({
       selectedFile,
+      title: null,
+      sourceKind: "file",
       projectId: null,
       storageMode: null,
       description: "",
@@ -129,6 +135,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   openProject: (projectId) =>
     set({
       projectId,
+      title: null,
+      sourceKind: "file",
       storageMode: null,
       description: "",
       currentRevisionId: null,
@@ -149,6 +157,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       const failed = session.job?.stage === "failed";
       return {
         projectId: session.projectId,
+        title: session.title ?? null,
+        sourceKind: session.source.kind,
         storageMode: session.storageMode,
         description: session.description,
         currentRevisionId: session.currentRevisionId,
@@ -176,6 +186,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   hydrateWorkspace: (workspace) =>
     set({
       projectId: workspace.session.projectId,
+      title: workspace.session.title ?? null,
+      sourceKind: workspace.session.source.kind,
       storageMode: workspace.session.storageMode,
       description: workspace.session.description,
       currentRevisionId: workspace.session.currentRevisionId,
@@ -422,3 +434,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   prepareExport: () => set({ exportReady: true }),
   reset: () => set(initialState),
 }));
+
+/** What the open project started from, as soon as its session is known. */
+export function startOf(projectId: string): Promise<WorkspaceState["sourceKind"]> {
+  const known = (state: WorkspaceState) =>
+    state.projectId === projectId && (state.title !== null || state.loadStatus === "ready" || state.loadStatus === "error");
+  return new Promise((resolve) => {
+    const now = useWorkspaceStore.getState();
+    if (known(now)) return resolve(now.sourceKind);
+    const stop = useWorkspaceStore.subscribe((state) => {
+      if (known(state)) { stop(); resolve(state.sourceKind); }
+    });
+  });
+}

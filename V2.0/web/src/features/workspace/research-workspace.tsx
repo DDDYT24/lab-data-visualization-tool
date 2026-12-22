@@ -13,12 +13,13 @@ import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit,
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
+import { takeHandoff } from "./handoff";
 import { ResearchProjectList } from "./research-project-list";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
 import { OverviewProjectContents } from "./overview-project-contents";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
-import { useWorkspaceStore } from "./workspace-store";
+import { startOf, useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
 import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
@@ -60,6 +61,7 @@ const states: Record<string, [string, string]> = {
   below_quantification: ["Below quantification", "低于定量限"],
   out_of_range: ["Out of range", "超量程"], saturated: ["Saturated", "饱和"],
 };
+const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 const splitLines = (value: string) => value.split("\n").map((part) => part.trim()).filter(Boolean);
 // The type matters too: in a grouped or XY table the first column holds no observations.
 const cellsKey = (tableType: string, cells: string[][]) => tableDigest(JSON.stringify([tableType, cells]));
@@ -132,6 +134,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [tableKey, setTableKey] = useState("");
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
   const [tableNotice, setTableNotice] = useState<ResearchTable["notice"]>();
+  // What the home screen was given: a Prism file still to be read, or the cells pasted there.
+  const [offeredPrism, setOfferedPrism] = useState<File>();
+  const [pasted, setPasted] = useState<string[][]>();
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
   const [keptExclusions, setKeptExclusions] = useState<KeptExclusions>([]);
   // What the draft holds when nothing in it waits to be applied.
@@ -202,34 +207,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     }
   }, !busy, busy || previewRunning);
 
-
-  useEffect(() => {
-    let active = true;
-    researchApi.get(projectId).then(async (result) => {
-      if (!active) return;
-      setView(result);
-      if (result.data) {
-        setPlan(result.data.plan as PreparationPlan);
-        setColumns(result.data.columns);
-      }
-      // A revision made from a table opens that table again, to be edited and applied.
-      const saved = await savedTableOf(projectId, result);
-      if (!active) return;
-      if (saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
-      setLastApplied({ entry: saved ? "table" : "files", table: saved, plan: (result.data?.plan as PreparationPlan | undefined) ?? emptyPlan });
-    }).catch((cause: unknown) => {
-      if (active) setError(cause);
-    }).finally(() => { if (active) setBusy(false); });
-    return () => { active = false; previewAbort.current?.abort(); };
-  }, [projectId]);
-
-  useEffect(() => { onTaskChange?.(task); }, [task, onTaskChange]);
-  useEffect(() => { if (figureState) onFigureStateChange?.(figureState); }, [figureState, onFigureStateChange]);
-
-  function selectTask(value: ResearchTask) {
-    setOpenedTasks((old) => new Set(old).add(value));
-    setTask(value);
-    rememberResearchNavigation(true, value);
+  async function run(action: () => Promise<void>, phase: "loading" | "computing" | "saving" = "loading") {
+    setOperation(phase);
+    setBusy(true); setError(null);
+    try { await action(); }
+    catch (cause) { setError(cause); }
+    finally { setBusy(false); }
   }
   function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
@@ -240,6 +223,54 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       const inspected = await researchApi.inspect(projectId, tables);
       setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
     });
+  }
+
+  useEffect(() => {
+    let active = true;
+    let offered: File[] = [];
+    Promise.all([researchApi.get(projectId), startOf(projectId)]).then(async ([result, start]) => {
+      if (!active) return;
+      setView(result);
+      if (result.data) {
+        setPlan(result.data.plan as PreparationPlan);
+        setColumns(result.data.columns);
+      }
+      // A revision made from a table opens that table again, to be edited and applied.
+      const saved = await savedTableOf(projectId, result);
+      if (!active) return;
+      if (saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
+      const given = takeHandoff(projectId);
+      // A project that began without a file opens on its table.
+      const empty = !result.data && (start !== "file" || given !== undefined) && !(given && "files" in given);
+      if (empty) { setEntry("table"); setPlan(tablePlan); }
+      setLastApplied({ entry: saved || empty ? "table" : "files", table: saved, plan: (result.data?.plan as PreparationPlan | undefined) ?? (empty ? tablePlan : emptyPlan) });
+      if (given && "files" in given) {
+        if (given.files.length === 1 && PRISM_FILE.test(given.files[0].name)) setOfferedPrism(given.files[0]);
+        else offered = given.files;
+      }
+      else if (given) {
+        setTable({ ...newTableDraft(tt), cells: given.cells });
+        setPasted(given.cells); setTableProblem(given.refusal); setDirty(true);
+      }
+    }).catch((cause: unknown) => {
+      if (active) setError(cause);
+    }).finally(() => {
+      if (!active) return;
+      setBusy(false);
+      inspectSources(offered);
+    });
+    return () => { active = false; previewAbort.current?.abort(); };
+    // Asked once for a project: the language of the grid's words does not change that.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  useEffect(() => { onTaskChange?.(task); }, [task, onTaskChange]);
+  useEffect(() => { if (figureState) onFigureStateChange?.(figureState); }, [figureState, onFigureStateChange]);
+
+  function selectTask(value: ResearchTask) {
+    setOpenedTasks((old) => new Set(old).add(value));
+    setTask(value);
+    rememberResearchNavigation(true, value);
   }
 
   function changeTable(next: TableDraft) {
@@ -366,13 +397,6 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }
   const sourceName = (name: string) => name === PASTED_TABLE ? tt("pastedTable") : name;
 
-  async function run(action: () => Promise<void>, phase: "loading" | "computing" | "saving" = "loading") {
-    setOperation(phase);
-    setBusy(true); setError(null);
-    try { await action(); }
-    catch (cause) { setError(cause); }
-    finally { setBusy(false); }
-  }
   function edit(next: PreparationPlan) {
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
@@ -564,7 +588,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 <ToggleButton value="files" sx={{ minHeight: 44, px: 2 }}>{tt("files")}</ToggleButton>
                 <ToggleButton value="table" sx={{ minHeight: 44, px: 2 }}>{tt("table")}</ToggleButton>
               </ToggleButtonGroup>
-              <ResearchPrismImport disabled={busy} onOpen={openPrism} read={async (file) => {
+              <ResearchPrismImport disabled={busy} offered={offeredPrism} onOpen={openPrism} read={async (file) => {
                 let found = null;
                 await run(async () => { found = await researchApi.prism(projectId, file); });
                 return found;
@@ -585,7 +609,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               </ToggleButtonGroup>}
               {entry === "files" && (tableEdits.can.undo || tableEdits.can.redo) && <EditHistoryButtons history={tableEdits} disabled={busy} />}
               {entry === "table" ? <>
-                <ResearchTableEntry value={table} history={tableEdits} disabled={busy}
+                <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} history={tableEdits} disabled={busy}
                   onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
                 {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
@@ -602,9 +626,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 </Button>}
               </> : <>
               <Typography variant="body2">{text(
-                "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
-                "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
-              {overview && importedFile && /\.(csv|tsv|xlsx|xlsm)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
+                "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV/TXT files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
+                "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV/TXT 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
+              {importedFile && /\.(csv|tsv|txt|xlsx|xlsm)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
                 {text("Use the file just imported", "使用刚导入的文件")}: {importedFile.name}
               </Button>}
               <Button component="label" variant="outlined">

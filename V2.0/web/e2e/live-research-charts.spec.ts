@@ -4,6 +4,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { buildPlanOption, planText } from "../src/components/common/render-plan-option";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
+import { openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -70,20 +71,13 @@ async function checkAccessibility(page: Page, scope: string) {
 }
 
 async function openXY(page: Page, csv: string, rowCount: number) {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const source = {
     name: "xy.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(csv),
   };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(new RegExp(`${rowCount} source rows`))).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
@@ -155,17 +149,10 @@ test("a saved nonlinear XY plan draws its curve, legend and parameter table", as
 test("new chart families and keyboard selection of a result-bound bracket", async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const source = { name: "comparison.csv", mimeType: "text/csv",
     buffer: await readFile("../contracts/fixtures/v25/R09_two_factor.csv") };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(/\d+ source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "animal"],
@@ -236,20 +223,13 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
 });
 
 test("three scientific charts persist and export the same saved data", async ({ expectConsoleError, page }, testInfo) => {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const rows = ["sample,value,unit,time,pair,group"];
   for (let s = 1; s <= 6; s++) {
     rows.push(`s${s},${s},mV,before,p${s},A`, `s${s},${s + 2},mV,after,p${s},A`);
   }
   const source = { name: "paired-chart.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(/12 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -293,7 +273,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
     await charts.screenshot({ path: testInfo.outputPath(`chart-${index}.png`) });
   }
   await page.reload();
-  await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Research workspace", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Analysis", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Violin saved", exact: true })).toBeVisible();
   await charts.getByRole("combobox", { name: "Saved charts", exact: true }).click();

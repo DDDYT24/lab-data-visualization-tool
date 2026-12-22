@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { gridColor } from "../src/domain/chart-render-contract";
 import { expect, test } from "./fixtures";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires packaged local API and launcher bootstrap.");
 
@@ -16,9 +17,7 @@ test("real API scientific controls persist into the downloaded figure", async ({
     // A request the page cancelled meanwhile can no longer be answered.
     await route.fulfill({ response }).catch(() => undefined);
   });
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/local/session") && r.request().method() === "POST");
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({
     name: "live-controls.csv", mimeType: "text/csv",
     buffer: Buffer.from("time,response\n0,1.1\n1,2.8\n2,5.2\n3,6.9\n4,9.1\n5,10.8\n6,13.2\n7,15.1\n"),
@@ -84,9 +83,7 @@ test("real API scientific controls persist into the downloaded figure", async ({
 
 test("real API import failure explains the error and permits recovery", async ({ page }) => {
   test.setTimeout(120_000);
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/local/session") && r.request().method() === "POST");
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   const failedJob = page.waitForResponse(async (r) => {
     if (!/\/jobs\/[a-z0-9]+$/.test(r.url()) || !r.ok()) return false;
     return (await r.json()).stage === "failed";

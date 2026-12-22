@@ -43,7 +43,8 @@ function ensureLocalSession(): Promise<void> {
   const prefix = "#labviz-access=";
   if (window.location.hash.startsWith(prefix)) {
     const key = decodeURIComponent(window.location.hash.slice(prefix.length));
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    // The router keeps its own state here: without it the way back to this page shows nothing.
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     localBootstrap = fetch(`${API_BASE}/local/session`, {
       method: "POST",
       credentials: "include",
@@ -203,6 +204,8 @@ export const labvizApi = {
       locale: "en" | "zh";
       table: (TableInput & { cells: string[][] }) | null;
       batchLabel?: string;
+      /** The file the new project opens. */
+      fileName?: string;
     },
     idempotencyKey?: string,
     signal?: AbortSignal,
@@ -329,6 +332,15 @@ export const labvizApi = {
       projectSessionSchema,
       { method: "POST", signal },
     );
+  },
+
+  /** Only a project without a file has a name of its own. */
+  renameProject(projectId: string, title: string): Promise<ProjectSession> {
+    return request(`/projects/${encodeURIComponent(projectId)}/title`, projectSessionSchema, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+      headers: { "Content-Type": "application/json" },
+    });
   },
 
   updateProjectDescription(

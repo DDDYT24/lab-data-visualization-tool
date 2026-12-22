@@ -99,6 +99,10 @@ export function countsLeft(cells: string[][], struck: number[][] | undefined): s
   return cells.filter((line, row) => !row || line.some((_, column) => holds(row, column))).map((line) => columns.map((column) => line[column]));
 }
 
+/** Whether a pasted table seems to have no row of names. */
+export const numericFirstRow = (cells: string[][]) => cells[0].every(
+  (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
+
 type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
@@ -111,13 +115,16 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, history, disabled = false }: {
+export function ResearchTableEntry({ value, onChange, history, disabled = false, pasted }: {
+  /** Cells pasted on the home screen: told as if they had been pasted here. */
+  pasted?: string[][];
   value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; history: EditHistory; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
   const refusalText = useRefusalText();
   const [page, setPage] = useState({ page: 0, pageSize: PAGE });
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<Status | null>(() => pasted
+    ? { kind: "pasted", after: pasted, count: pasted.flat().length, numericHeader: numericFirstRow(pasted) } : null);
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
@@ -151,9 +158,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false 
     if (next.length > MAX_ROWS + 1) { setStatus({ kind: "row-limit", after: cells }); return; }
     const count = block.flat().length;
     // One value is written like a typed one.
-    const numericHeader = (untouched || row === 0) && next[0].every(
-      cell => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()),
-    );
+    const numericHeader = (untouched || row === 0) && numericFirstRow(next);
     if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader });
     set({ cells: next }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
   }

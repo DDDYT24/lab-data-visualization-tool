@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "./fixtures";
+import { unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
 test("template replacement and frozen research output survive reopen", async ({ page }, testInfo) => {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const source = "s,repeat,v,unit\na,1,1,mV\na,2,3,mV\nb,1,5,mV\nb,2,7,mV\n";
   const upload = await page.request.post("/api/v1/projects", { multipart: { file: { name: "original.csv", mimeType: "text/csv", buffer: Buffer.from(source) } } });
   expect(upload.ok()).toBeTruthy();
@@ -91,9 +90,7 @@ test("a figure of two tables says what each new file changed", async ({ page, ex
   const fixture = (name: string) => readFileSync(path.resolve(process.cwd(), "../contracts/fixtures/v25", name), "utf8");
   const groups = fixture("R01_two_groups_unpaired.csv");
   const course = fixture("R12_time_course.csv");
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const upload = await (await page.request.post("/api/v1/projects", { multipart: { file: { name: "first.csv", mimeType: "text/csv", buffer: Buffer.from(groups) } } })).json();
   await expect.poll(async () => (await (await page.request.get(`/api/v1/jobs/${upload.job.id}`)).json()).stage).toBe("ready");
   const base = `/api/v1/projects/${upload.projectId}/research`;

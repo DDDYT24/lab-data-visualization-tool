@@ -16,14 +16,14 @@ test("About renders editable Markdown, real synthetic LabViz exports and feedbac
     "href", "mailto:liyutao982@gmail.com",
   );
   await page.getByRole("link", { name: "Open the bundled examples" }).first().click();
-  await expect(page).toHaveURL(/\?examples=1/);
+  await expect(page).toHaveURL(/\?workspace=quick&examples=1/);
   await expect(page.getByRole("dialog", { name: "Choose an example dataset" })).toBeVisible();
 });
 
-test("New analysis from history focuses the real file chooser", async ({ page }) => {
+test("New analysis from history is ready for a paste", async ({ page }) => {
   await installMockApi(page, { history: "saved" });
   await page.goto("/history");
   await page.getByRole("link", { name: "New analysis" }).last().click();
   await expect(page).toHaveURL(/\/#import$/);
-  await expect(page.getByRole("button", { name: "Choose a file" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Name of column 1" })).toBeFocused();
 });

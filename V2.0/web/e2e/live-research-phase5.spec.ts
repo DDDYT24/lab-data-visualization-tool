@@ -1,19 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { figureMarkAt } from "../src/domain/figure-point-hit";
 import { expect, test } from "./fixtures";
+import { openFiles, QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 test("cancelled preview and failed apply preserve the preparation draft", async ({ page, expectConsoleError }) => {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const source = { name: "phase5.csv", mimeType: "text/csv", buffer: Buffer.from("v\n1\n2\n3\n") };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(/3 source rows/)).toBeVisible();
   const value = research.getByRole("combobox", { name: "Measurement value", exact: true });
   await value.fill("v"); await value.press("Tab");
@@ -76,7 +70,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
 test("quick plot table state and source data commands survive workspace switching", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.request.post("/api/v1/local/session", { headers: { "X-LabViz-Local-Key": process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY! } });
-  await page.goto("/");
+  await page.goto(QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({ name: "retained.csv", mimeType: "text/csv", buffer: Buffer.from("v\n" + Array.from({ length: 50 }, (_, i) => i + 1).join("\n") + "\n") });
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
   const grid = page.getByRole("grid");

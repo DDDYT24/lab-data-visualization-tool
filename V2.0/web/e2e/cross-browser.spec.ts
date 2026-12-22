@@ -5,11 +5,11 @@ import { installMockApi } from "./support/mock-api";
 test("opens the local-first example workflow in each supported desktop engine", async ({ page }) => {
   const observations = await installMockApi(page);
 
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Make experiment data clear and insightful.",
+      name: "Quick plot",
     }),
   ).toBeVisible();
 

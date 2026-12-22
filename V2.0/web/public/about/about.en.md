@@ -18,7 +18,7 @@ This figure was exported by LabViz from the bundled synthetic time-series exampl
 
 ![Synthetic time-series chart exported by LabViz. Time in minutes is plotted against measured response in millivolts.](/about/response-2d.svg)
 
-[Open the bundled examples](/?examples=1) and choose “Time-series response” to inspect the source table and reproduce the workflow.
+[Open the bundled examples](/?workspace=quick&examples=1) and choose “Time-series response” to inspect the source table and reproduce the workflow.
 
 ## Example: a 3D surface
 
@@ -26,7 +26,7 @@ This figure was exported by LabViz from the bundled synthetic regular-grid X/Y/Z
 
 ![Synthetic gridded surface exported by LabViz. X and Y are spatial coordinates in millimetres and Z is the measured response in millivolts.](/about/surface-3d.svg)
 
-[Open the bundled examples](/?examples=1) and choose “Regular X/Y/Z surface” to inspect the grid and surface diagnostics.
+[Open the bundled examples](/?workspace=quick&examples=1) and choose “Regular X/Y/Z surface” to inspect the grid and surface diagnostics.
 
 ## Local storage and privacy
 
