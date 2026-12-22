@@ -14,6 +14,23 @@
   "readiness": ["loopback-url", "candidate-id", "profile-id", "owned-launcher-pid", "existing-api-instance-identity-check"],
   "adapter": {"metadata": "window.labvizDesktop", "apiBase": "current-origin/api/v1", "nativeAuthority": "no-application-invoke-commands", "externalSchemes": ["http", "https", "mailto"], "internalNewWindow": "navigate-existing-window"},
   "preferences": {"storage": "profileRoot/preferences.json", "write": "atomic-replace-and-fsync", "transport": "loopback-exact-origin-with-random-token", "allowedKeys": ["labviz:user-preferences:v1", "labviz:v23:interface-mode:v1"], "locales": ["en", "zh"], "draftsIncluded": false},
+  "workbookLinks": {
+    "since": "optional: absent from the runtime manifest, the session and the transport before V2.7",
+    "manifestField": "workbookLinksSha256",
+    "sessionField": "workbookDialog",
+    "transportField": "labvizDesktopTransport.workbookLinks.canChoose",
+    "storage": "profileRoot/session/workbook-links.json",
+    "path": "held by the profile only; no request accepts one and no response, log or refusal carries one",
+    "dialog": {"controllerToHost": "choose-workbook: requestId, extensions", "hostToController": "workbook-chosen: requestId, path or null"},
+    "transport": "loopback-exact-origin-with-random-token",
+    "routes": ["GET /workbook-links?projectId=", "GET /workbook-links/{id}/content", "POST /workbook-links/choose", "POST /workbook-links/locate", "POST /workbook-links/take", "POST /workbook-links/unlink"],
+    "states": ["checking", "linked", "changed", "not-found", "unreadable", "unlinked"],
+    "contentHashHeader": "X-LabViz-SHA256",
+    "extensions": ["xlsx", "xlsm", "csv", "tsv", "txt"],
+    "maximumFileBytes": 52428800,
+    "maximumLinks": 100,
+    "refusals": ["workbook-dialog-open", "workbook-dialog-unavailable", "workbook-incomplete", "workbook-link-limit", "workbook-link-not-saved", "workbook-link-unknown", "workbook-links-damaged", "workbook-locked", "workbook-not-found", "workbook-project-unknown", "workbook-request", "workbook-too-large", "workbook-type", "workbook-unreadable"]
+  },
   "automaticSuspension": false,
   "unsavedDraftRecovery": false,
   "hostPrivateCommitBudgetMiB": 32
