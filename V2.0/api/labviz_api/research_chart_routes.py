@@ -5,12 +5,10 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable
-from time import perf_counter
 from typing import Any, Literal
 
 from fastapi import Cookie, FastAPI, Query
 from fastapi.responses import Response
-from pydantic_core import from_json
 
 from .preflight import PreflightReport, inspect_chart
 from .refusals import PreparationError
@@ -18,14 +16,13 @@ from .render_plan import build_research_plan
 from .research_chart_render import draw_plan
 from .research_chart_store import (
     chart_row,
-    chart_view,
     install_charts,
     read_chart_page,
     read_chart_plan,
-    save_chart,
 )
-from .research_charts import ScientificChartSpec, compute_chart, new_chart_spec
+from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
+from .research_new_chart import save_new_chart
 from .research_preview import preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
@@ -97,48 +94,12 @@ def register_chart_routes(
         large = False
         try:
             with execution:
-                started = perf_counter()
-                app.state.evict_research_scene()
-                current = active.current(project_id, prepared_only=True)
-                if current is None or current["id"] != body.revision_id:
-                    raise PreparationError(
-                        "research-conflict", "Reload the applied research revision."
-                    )
-                # Batch one bounded compute/render/save under the execution lock.
-                # Release the large acyclic snapshot before collecting the
-                # renderer's cycles, instead of repeatedly scanning live data.
-                cyclic_enabled = gc.isenabled()
-                if cyclic_enabled:
-                    gc.disable()
-                try:
-                    prepared = from_json(
-                        current["prepared_json"], cache_strings="all", allow_inf_nan=False
-                    )
-                    del current
-                    result = compute_chart(prepared, new_chart_spec(prepared, body.spec))
-                    del prepared
-                    large = len(result["points"]) > 20_000
-                    computed = perf_counter()
-                    plan = build_research_plan(result)
-                    artifacts = draw_plan(plan)
-                    rendered = perf_counter()
-                    identifier = save_chart(
-                        active, project_id, body.revision_id, result, artifacts, plan
-                    )
-                    stored = perf_counter()
-                    view = chart_view(
-                        chart_row(active, project_id, identifier, header_only=True), result=result
-                    )
-                    # The response owns only its bounded first page. Release the full
-                    # snapshot and exports before collecting Matplotlib's cycles.
-                    del result, plan, artifacts
-                finally:
-                    if cyclic_enabled:
-                        gc.enable()
-                response.headers["Server-Timing"] = (
-                    f"compute;dur={(computed - started) * 1000:.2f}, "
-                    f"render;dur={(rendered - computed) * 1000:.2f}, "
-                    f"persist;dur={(stored - rendered) * 1000:.2f}"
+                view, response.headers["Server-Timing"], large = save_new_chart(
+                    active,
+                    project_id,
+                    body.revision_id,
+                    body.spec,
+                    app.state.evict_research_scene,
                 )
                 return view
         finally:

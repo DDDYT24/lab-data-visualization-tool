@@ -103,9 +103,11 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_figure_draft",
         "research_figure_jobs",
         "research_figure_sources",
+        "research_new_chart",
         "research_outputs",
         "research_reuse",
         "runtime_health",
+        "table_projects",
         "workers",
     ),
     # HTTP routes and the programs that are started.

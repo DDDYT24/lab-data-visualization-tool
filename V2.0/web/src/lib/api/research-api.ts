@@ -2,7 +2,7 @@ import { z } from "zod";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
   preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
-  researchViewSchema, savedTableSchema, workbookSchema, type PreparationPlan, type PrismOrigin, type TableOptions,
+  researchViewSchema, savedTableSchema, workbookSchema, type PreparationPlan, type TableInput,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
 import { preflightReportSchema } from "./research-figure-api";
@@ -59,9 +59,7 @@ export const researchApi = {
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** Canonical headers and the plan for the cells of the table grid. */
-  table(id: string, options: TableOptions & {
-    rowHeader: string; struck?: number[][]; struckReason?: string; origin?: PrismOrigin;
-  }, cells: string[][]) {
+  table(id: string, options: TableInput, cells: string[][]) {
     return request(path(id) + "/table", researchTableSchema, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...options, cells }),

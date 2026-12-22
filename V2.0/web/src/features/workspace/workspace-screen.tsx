@@ -52,7 +52,7 @@ export function WorkspaceScreen({
   const overview = useInterfaceMode().mode === "overview";
   const [figureState, setFigureState] = useState<FigureWorkspaceState | null>(null);
   const [researchTask, setResearchTask] = useState(initialResearchTask);
-  const [researchMode, setResearchMode] = useState(initialResearchMode);
+  const [researchChosen, setResearchMode] = useState(initialResearchMode);
   const [researchOpened, setResearchOpened] = useState(initialResearchMode);
   const [quickPlotOpened, setQuickPlotOpened] = useState(!initialResearchMode);
   const projectId = useWorkspaceStore((state) => state.projectId);
@@ -62,6 +62,9 @@ export function WorkspaceScreen({
   const goToStep = useWorkspaceStore((state) => state.goToStep);
   const { job, loadError, loadStatus, preview, quality, reimport, retry, uploading } =
     useWorkspaceProject(initialProjectId);
+  // A project that began with a table has nothing to quick plot, only the research workspace.
+  const withoutFile = loadStatus === "ready" && !preview;
+  const researchMode = researchChosen || withoutFile;
   const loadingCopy = getWorkspaceLoadingCopy(uploading, job);
   const desktopStore = useWorkspaceStore();
   useDesktopDraft(`workspace:${projectId ?? "new"}`, projectId, { project: desktopStore.currentRevisionId }, {
@@ -235,7 +238,7 @@ export function WorkspaceScreen({
             </Typography>
           </Box>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1, maxWidth: "100%" }}>
-            {loadStatus === "ready" && projectId && <Button variant="outlined"
+            {loadStatus === "ready" && projectId && !withoutFile && <Button variant="outlined"
               onClick={() => switchWorkspace(!researchMode)}>
               {researchMode ? (locale.startsWith("zh") ? "返回快速出图" : "Back to quick plot")
                 : (locale.startsWith("zh") ? "研究工作台" : "Research workspace")}
@@ -289,9 +292,9 @@ export function WorkspaceScreen({
               p: { xs: 2, md: overview ? 2 : 3 },
             }}
           >
-            {quickPlotOpened && <Box hidden={researchMode}>{workspaceContent}</Box>}
+            {quickPlotOpened && !withoutFile && <Box hidden={researchMode}>{workspaceContent}</Box>}
             {/* Research routes answer 409 until the upload job ends; mount after it. */}
-            {researchOpened && projectId && (!job || ["ready", "failed"].includes(job.stage)) && <Box hidden={!researchMode}>
+            {(researchOpened || withoutFile) && projectId && (!job || ["ready", "failed"].includes(job.stage)) && <Box hidden={!researchMode}>
               <ResearchWorkspace onFigureStateChange={setFigureState} onTaskChange={setResearchTask} active={researchMode} initialTask={initialResearchTask} key={projectId} projectId={projectId} />
             </Box>}
           </Box>

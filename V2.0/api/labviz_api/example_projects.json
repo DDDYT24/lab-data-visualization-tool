@@ -1,0 +1,267 @@
+{
+  "about": "Synthetic example projects: made-up numbers, not measurements. Titles and labels are given in both languages; what a chart does not name is the default of a new chart.",
+  "tables": {
+    "cytokine": {
+      "tableType": "column",
+      "unit": "pg/mL",
+      "cells": [
+        [{"en": "Vehicle", "zh": "溶剂对照"}, "1 mg/kg", "10 mg/kg"],
+        ["138.1", "90.4", "61.2"],
+        ["130.4", "77.8", "64.1"],
+        ["133.4", "90.0", "63.1"],
+        ["100.7", "79.0", "45.8"],
+        ["131.9", "69.4", "57.3"],
+        ["115.3", "94.8", "58.8"],
+        ["115.0", "103.0", "66.2"],
+        ["135.9", "64.6", "45.6"]
+      ]
+    },
+    "inhibition": {
+      "tableType": "xy",
+      "unit": "%",
+      "xUnit": "nM",
+      "cells": [
+        [
+          {"en": "Concentration", "zh": "浓度"},
+          {"en": "Compound A", "zh": "化合物 A"},
+          "",
+          "",
+          {"en": "Compound B", "zh": "化合物 B"},
+          "",
+          ""
+        ],
+        ["0.1", "6.5", "8.6", "2.9", "5.3", "3.6", "5.5"],
+        ["0.3", "9.8", "3.7", "8.5", "4.8", "1.5", "3.8"],
+        ["1", "18.3", "25.1", "20.8", "6.8", "1.5", "3.1"],
+        ["3", "44.6", "38.1", "43.4", "11.9", "8.4", "5.1"],
+        ["10", "74.9", "67.4", "72.2", "14.0", "20.9", "17.6"],
+        ["30", "89.0", "87.1", "83.0", "26.7", "35.2", "30.3"],
+        ["100", "96.8", "94.9", "97.9", "60.0", "54.9", "59.5"],
+        ["300", "101.3", "103.9", "95.6", "77.4", "75.9", "83.3"],
+        ["1000", "102.6", "102.0", "99.8", "99.3", "92.6", "91.3"]
+      ]
+    },
+    "growth": {
+      "tableType": "xy",
+      "replicates": "repeated_units",
+      "unit": "mm³",
+      "xUnit": {"en": "days", "zh": "天"},
+      "cells": [
+        [
+          {"en": "Time", "zh": "时间"},
+          {"en": "Vehicle", "zh": "溶剂对照"},
+          "",
+          "",
+          "",
+          "",
+          "",
+          {"en": "Treated", "zh": "给药"},
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        ["0", "82", "90", "94", "83", "107", "97", "107", "101", "96", "88", "99", "102"],
+        ["3", "120", "126", "112", "115", "158", "134", "119", "113", "128", "108", "101", "128"],
+        ["6", "161", "197", "163", "147", "209", "203", "148", "137", "136", "115", "125", "130"],
+        ["9", "211", "239", "239", "194", "295", "246", "157", "142", "174", "152", "155", "159"],
+        ["12", "303", "345", "320", "251", "401", "354", "189", "181", "190", "159", "179", "184"],
+        ["15", "426", "482", "432", "367", "504", "507", "225", "218", "223", "204", "203", "205"],
+        ["18", "550", "570", "599", "490", "738", "636", "271", "269", "284", "238", "226", "243"]
+      ]
+    },
+    "response": {
+      "tableType": "contingency",
+      "cells": [
+        [
+          {"en": "Outcome", "zh": "结果"},
+          {"en": "Vehicle", "zh": "溶剂对照"},
+          {"en": "Treated", "zh": "给药"}
+        ],
+        [{"en": "Complete", "zh": "完全缓解"}, "4", "15"],
+        [{"en": "Partial", "zh": "部分缓解"}, "9", "14"],
+        [{"en": "None", "zh": "无缓解"}, "27", "11"]
+      ]
+    },
+    "expression": {
+      "tableType": "grouped",
+      "unit": {"en": "a.u.", "zh": "任意单位"},
+      "cells": [
+        [
+          {"en": "Genotype", "zh": "基因型"},
+          {"en": "Vehicle", "zh": "溶剂对照"},
+          "",
+          "",
+          "",
+          "",
+          "",
+          {"en": "Agonist", "zh": "激动剂"},
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        [
+          "WT",
+          "22.7",
+          "21.8",
+          "17.1",
+          "21.8",
+          "18.0",
+          "22.4",
+          "38.3",
+          "45.8",
+          "37.6",
+          "44.3",
+          "34.2",
+          "45.2"
+        ],
+        [
+          "KO",
+          "16.7",
+          "21.0",
+          "23.4",
+          "18.7",
+          "19.8",
+          "24.0",
+          "24.6",
+          "24.5",
+          "28.7",
+          "25.9",
+          "23.9",
+          "25.4"
+        ]
+      ]
+    },
+    "glucose": {
+      "tableType": "column",
+      "unit": "mmol/L",
+      "cells": [
+        [{"en": "Vehicle", "zh": "溶剂对照"}, {"en": "Treated", "zh": "给药"}],
+        ["6.7", "6.8"],
+        ["8.5", "7.5"],
+        ["8.2", "5.5"],
+        ["7.3", "5.0"],
+        ["10.2", "5.7"],
+        ["9.4", "7.3"],
+        ["8.0", "8.2"],
+        ["9.4", "8.0"],
+        ["6.2", "6.2"],
+        ["9.0", "6.6"],
+        ["8.7", "7.0"],
+        ["10.9", "5.9"],
+        ["10.0", "6.6"],
+        ["9.2", "6.4"],
+        ["8.2", "7.6"],
+        ["8.0", "6.2"],
+        ["8.9", "8.3"],
+        ["8.3", "7.4"],
+        ["7.8", "6.8"],
+        ["9.9", "5.1"],
+        ["8.0", "6.8"],
+        ["6.6", "6.7"],
+        ["8.9", "7.9"],
+        ["7.9", "7.0"]
+      ]
+    }
+  },
+  "charts": {
+    "cytokine": {
+      "table": "cytokine",
+      "spec": {
+        "kind": "grouped_strip",
+        "title": {"en": "IL-6 after treatment", "zh": "给药后的 IL-6"},
+        "test": {
+          "method": "one_way_anova",
+          "comparisons": "dunnett",
+          "control": {"en": "Vehicle", "zh": "溶剂对照"}
+        }
+      }
+    },
+    "inhibition": {
+      "table": "inhibition",
+      "spec": {
+        "kind": "xy",
+        "title": {"en": "Inhibition by dose", "zh": "抑制率与剂量"},
+        "fit": {"model": "four_parameter_logistic"}
+      }
+    },
+    "growth": {
+      "table": "growth",
+      "spec": {
+        "kind": "xy",
+        "title": {"en": "Tumour volume", "zh": "肿瘤体积"},
+        "summary": "mean_sd",
+        "test": {"method": "repeated_anova", "comparisons": "per_time"}
+      }
+    },
+    "response": {"table": "response", "counts": {"style": "percent_stacked"}},
+    "expression": {
+      "table": "expression",
+      "spec": {
+        "kind": "factor_bar",
+        "title": {"en": "Reporter expression", "zh": "报告基因表达"},
+        "levelOrder": ["WT", "KO"],
+        "test": {"method": "two_way_anova", "comparisons": "within_group"}
+      }
+    },
+    "glucose": {
+      "table": "glucose",
+      "spec": {
+        "kind": "violin",
+        "title": {"en": "Fasting glucose", "zh": "空腹血糖"},
+        "test": {"method": "welch_t"}
+      }
+    }
+  },
+  "examples": {
+    "groups": {
+      "title": {"en": "Three groups and a control test (synthetic example)", "zh": "三组比较与对照检验（合成示例）"},
+      "view": "analysis",
+      "charts": ["cytokine"]
+    },
+    "dose-response": {
+      "title": {"en": "Dose-response with EC50 (synthetic example)", "zh": "剂量反应与 EC50（合成示例）"},
+      "view": "analysis",
+      "charts": ["inhibition"]
+    },
+    "time-course": {
+      "title": {"en": "Time course of two groups (synthetic example)", "zh": "两组时间过程（合成示例）"},
+      "view": "analysis",
+      "charts": ["growth"]
+    },
+    "counts": {
+      "title": {"en": "Response counts (synthetic example)", "zh": "缓解情况计数（合成示例）"},
+      "view": "figures",
+      "charts": ["response"],
+      "figure": {
+        "panels": {"response": {"en": "Response", "zh": "缓解情况"}},
+        "spec": {"canvas": {"sizePreset": "journal_89"}}
+      }
+    },
+    "six-panels": {
+      "title": {"en": "Six panels for a journal page (synthetic example)", "zh": "期刊版面的六联图（合成示例）"},
+      "view": "figures",
+      "charts": ["inhibition", "growth", "response", "expression", "glucose", "cytokine"],
+      "figure": {
+        "panels": {
+          "cytokine": {"en": "IL-6 after treatment", "zh": "给药后的 IL-6"},
+          "glucose": {"en": "Fasting glucose", "zh": "空腹血糖"},
+          "inhibition": {"en": "Inhibition by dose", "zh": "抑制率与剂量"},
+          "growth": {"en": "Tumour volume", "zh": "肿瘤体积"},
+          "expression": {"en": "Reporter expression", "zh": "报告基因表达"},
+          "response": {"en": "Response", "zh": "缓解情况"}
+        },
+        "spec": {
+          "canvas": {"sizePreset": "custom", "width": 183, "height": 120, "unit": "mm"},
+          "layout": {"rows": 2, "cols": 3},
+          "fontSize": 8,
+          "fitTable": "none",
+          "categoryCounts": false
+        }
+      }
+    }
+  }
+}

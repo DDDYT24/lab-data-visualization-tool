@@ -39,6 +39,7 @@ from labviz_api import (  # noqa: E402
     research_figure_jobs,
     research_figure_render,
     research_figure_routes,
+    research_new_chart,
     research_raster,
 )
 from labviz_api.engine.layers import LAYERS  # noqa: E402
@@ -237,7 +238,7 @@ class RequestTrace:
 
 
 def install_probes(stack: ExitStack, trace: RequestTrace, prepared_hash: str) -> None:
-    chart, board = research_chart_routes, research_figure_render
+    chart, board = research_new_chart, research_figure_render
     for module in (chart, board):
         trace.probe(
             stack,

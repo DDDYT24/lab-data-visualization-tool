@@ -367,7 +367,7 @@ def test_hybrid_retains_full_geometry_vector_axes_and_300dpi_image() -> None:
 def test_computation_batch_restores_gc_state_on_success_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, fail: bool
 ) -> None:
-    from labviz_api import research_chart_routes
+    from labviz_api import research_new_chart
     from labviz_api.refusals import PreparationError
 
     original_compute = compute_chart
@@ -388,8 +388,8 @@ def test_computation_batch_restores_gc_state_on_success_and_failure(
         unlock(client)
         identifier = project(client)
         revision = applied(client, identifier)
-        monkeypatch.setattr(research_chart_routes, "compute_chart", checked)
-        monkeypatch.setattr(research_chart_routes, "draw_plan", checked_render)
+        monkeypatch.setattr(research_new_chart, "compute_chart", checked)
+        monkeypatch.setattr(research_new_chart, "draw_plan", checked_render)
         previous = gc.isenabled()
         (gc.enable if enabled else gc.disable)()
         try:

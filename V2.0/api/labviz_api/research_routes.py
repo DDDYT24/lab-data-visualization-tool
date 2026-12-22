@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Coroutine
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -32,6 +32,14 @@ from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .workbook_files import read_workbook
+
+
+class ResearchWork(NamedTuple):
+    """What work outside these routes shares with them: the store and the turn to run in."""
+
+    available: Callable[[], ResearchStore]
+    slots: threading.BoundedSemaphore
+    execution: threading.Lock
 
 
 class ApplyResearch(ResearchModel):
@@ -74,7 +82,7 @@ def register_research_routes(
     user_dependency: Callable[..., Any],
     require_access: Callable[..., Any],
     guest_cookie: str,
-) -> None:
+) -> ResearchWork:
     # This first local feature uses additive SQLite sidecars; PostgreSQL routes stay unchanged.
     store = (
         ResearchStore(settings.database_path) if settings.persistence_backend == "sqlite" else None
@@ -498,3 +506,5 @@ def register_research_routes(
         slots,
         execution,
     )
+
+    return ResearchWork(available, slots, execution)

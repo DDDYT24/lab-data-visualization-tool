@@ -82,6 +82,10 @@ export const PASTED_TABLE = "pasted-table.tsv";
 /** The Prism file and data table a table came from, while its cells are as they were opened. */
 const originSchema = z.object({ file: z.string(), table: z.string() });
 export type PrismOrigin = z.infer<typeof originSchema>;
+/** What the API reads beside the cells of a table. */
+export type TableInput = TableOptions & {
+  rowHeader: string; struck?: number[][]; struckReason?: string; origin?: PrismOrigin;
+};
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
 export const sourceCell = (cell: { row: number; column: string; sheet?: string | null }, source: string) =>

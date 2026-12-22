@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ProjectSession, DataPreview, QualityReport } from "@/domain/api-contract";
+import type { ProjectSession, ProjectWorkspace, DataPreview, QualityReport } from "@/domain/api-contract";
 
 import { useWorkspaceStore } from "./workspace-store";
 
@@ -33,6 +33,21 @@ describe("workspace store", () => {
     useWorkspaceStore.getState().markProjectSaved(session);
     expect(useWorkspaceStore.getState().currentRevisionId).toBe("updated-revision");
     expect(useWorkspaceStore.getState().description).toBe("Saved description");
+  });
+
+  it("opens a project without a file: ready, with nothing to quick plot", () => {
+    useWorkspaceStore.getState().openProject("p1");
+    const session = {
+      projectId: "p1", storageMode: "saved-local", description: "", currentRevisionId: "r1", job: null,
+      source: { kind: "table", name: "Table entered in LabViz", size: 0, mediaType: "text/tab-separated-values",
+        sheetName: null, availableSheets: [], headerRow: null },
+    } as unknown as ProjectSession;
+    useWorkspaceStore.getState().hydrateWorkspace(
+      { session, preview: null, quality: null, chart: null, decisions: [], shares: [] } as unknown as ProjectWorkspace,
+    );
+    const state = useWorkspaceStore.getState();
+    expect([state.loadStatus, state.preview, state.quality]).toEqual(["ready", null, null]);
+    expect(state.chartSpec.series.length).toBeGreaterThan(0);
   });
 
   it("starts a new file at the import step", () => {

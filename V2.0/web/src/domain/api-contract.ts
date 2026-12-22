@@ -68,7 +68,11 @@ const downloadLocationSchema = z.union([
   z.string().startsWith("/api/v1/"),
 ]);
 
+/** How a project began. Only one with a file has a preview, a quality report and a quick plot. */
+const sourceKindSchema = z.enum(["file", "table", "example"]).default("file");
+
 export const sourceFileSchema = z.object({
+  kind: sourceKindSchema,
   name: z.string().min(1),
   size: z.number().int().nonnegative(),
   mediaType: z.string(),
@@ -223,7 +227,8 @@ export const projectSummarySchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   sourceName: z.string().min(1),
-  chartType: chartSpecSchema.shape.type,
+  sourceKind: sourceKindSchema,
+  chartType: chartSpecSchema.shape.type.nullable(),
   updatedAt: z.string().datetime(),
   storageMode: z.enum(["saved-cloud", "local", "saved-local"]),
   thumbnailUrl: z.string().url().nullable(),
@@ -236,6 +241,17 @@ export const projectListSchema = z.object({
   apiVersion: apiVersionSchema,
   storageContractVersion: z.literal("local-storage-v1").nullable().optional(),
   projects: z.array(projectSummarySchema),
+});
+
+export const exampleProjectListSchema = z.object({
+  apiVersion: apiVersionSchema,
+  examples: z.array(z.object({
+    slug: z.string().min(1),
+    title: z.object({ en: z.string().min(1), zh: z.string().min(1) }),
+    synthetic: z.literal(true),
+    /** Where its result is: a chart under Analysis, or a figure under Figures. */
+    view: z.enum(["analysis", "figures"]),
+  })),
 });
 
 export const figureSnapshotSchema = z.object({
@@ -323,10 +339,10 @@ export const shareSummarySchema = shareLinkSchema.omit({ apiVersion: true });
 export const projectWorkspaceSchema = z.object({
   apiVersion: apiVersionSchema,
   session: projectSessionSchema,
-  preview: dataPreviewSchema,
-  quality: qualityReportSchema,
+  preview: dataPreviewSchema.nullable(),
+  quality: qualityReportSchema.nullable(),
   decisions: z.array(cleaningDecisionSchema),
-  chart: chartSpecSchema,
+  chart: chartSpecSchema.nullable(),
   shares: z.array(shareSummarySchema),
 });
 
@@ -508,6 +524,7 @@ export type AuthState = z.infer<typeof authStateSchema>;
 export type ChartAnalysis = z.infer<typeof chartAnalysisSchema>;
 export type DataPreview = z.infer<typeof dataPreviewSchema>;
 export type SampleCatalog = z.infer<typeof sampleCatalogSchema>;
+export type ExampleProject = z.infer<typeof exampleProjectListSchema>["examples"][number];
 export type SampleExample = z.infer<typeof sampleExampleSchema>;
 export type ExperimentContext = z.infer<typeof experimentContextSchema>;
 export type PreviewColumn = z.infer<typeof previewColumnSchema>;

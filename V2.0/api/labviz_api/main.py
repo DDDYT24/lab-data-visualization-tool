@@ -10,7 +10,7 @@ import os
 import secrets
 import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, cast
@@ -33,7 +33,7 @@ from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from . import __version__
 from .analysis_memo import AnalysisMemo
@@ -62,6 +62,7 @@ from .models import (
     CleaningDecisionsResponse,
     CreateShareRequest,
     DataPreview,
+    ExampleProjectList,
     ExperimentContext,
     ExperimentInput,
     ExportJob,
@@ -111,12 +112,25 @@ from .processing import (
 )
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
-from .repository import ProjectRepository
+from .repository import TABLE_MODE, ProjectRepository
 from .research_routes import register_research_routes
-from .research_tiff import tiff_resolution
+from .research_tables import read_pasted
+from .research_tiff import tiff_resolution, tiff_work
 from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
 from .scientific_imports import prefetch
 from .source_data_routes import register_source_data_routes
+from .table_projects import (
+    EXAMPLE_SOURCE,
+    TABLE_SOURCE,
+    UNTITLED,
+    NewExampleProject,
+    NewTableProject,
+    build_example,
+    example_title,
+    list_examples,
+    save_table,
+    table_source,
+)
 
 LOGGER = logging.getLogger(__name__)
 # Cookies are shared across ports on the same host. Source development must
@@ -209,9 +223,12 @@ def _project_session(repository: ProjectReader, project: dict[str, Any]) -> Proj
         if storage_mode == "temporary-cloud":
             storage_mode = "temporary-local"
         elif storage_mode == "local" or (
-            storage_mode == "saved-cloud" and project.get("owner_user_id") == LOCAL_USER_ID
+            storage_mode in {"saved-cloud", TABLE_MODE}
+            and project.get("owner_user_id") == LOCAL_USER_ID
         ):
             storage_mode = "saved-local"
+    if storage_mode == TABLE_MODE:
+        storage_mode = "saved-cloud"
     return ProjectSession(
         project_id=project["id"],
         storage_mode=storage_mode,
@@ -265,6 +282,10 @@ def _require_project(repository: ProjectReader, project_id: str) -> dict[str, An
     return project
 
 
+def _without_file(project: dict[str, Any]) -> bool:
+    return SourceFile.model_validate_json(project["source_json"]).kind != "file"
+
+
 def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[str, Any]:
     project = _require_project(repository, project_id)
     job = repository.get_job_for_project(project_id)
@@ -275,7 +296,10 @@ def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[s
             job["message"],
         )
     ready = project.get("ready")
-    if ready is None:
+    if _without_file(project):
+        # Nothing is imported: the project is ready once the table it was created with is saved.
+        ready = job is not None and job["stage"] == "ready"
+    elif ready is None:
         ready = bool(
             project["preview_json"]
             and project["quality_json"]
@@ -303,7 +327,7 @@ def _require_project_access(
         if user is None or user["id"] != project["owner_user_id"]:
             raise ApiProblem(403, "project-access-denied", "This local project is unavailable.")
         return project
-    if project["storage_mode"] != "saved-cloud":
+    if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
         stored_digest = project.get("guest_token_digest")
         if (
             not guest_token
@@ -320,6 +344,19 @@ def _require_project_access(
         raise ApiProblem(401, "authentication-required", "Sign in to open this saved project.")
     if project["owner_user_id"] != user["id"]:
         raise ApiProblem(403, "project-access-denied", "This project belongs to another user.")
+    return project
+
+
+def _require_imported_project(
+    repository: ProjectReader,
+    project_id: str,
+    user: dict[str, str] | None,
+    guest_token: str | None,
+) -> dict[str, Any]:
+    """The project, for what reads its imported file: the quick plot and all that belongs to it."""
+    project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+    if _without_file(project):
+        raise PreparationError("project-without-file", "This project has no imported file.")
     return project
 
 
@@ -1007,7 +1044,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectDescriptionResponse:
         project = _require_project_access(repository, project_id, user, None, ready=True)
-        if project["storage_mode"] != "saved-cloud":
+        if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
             raise ApiProblem(
                 409,
                 "project-must-be-saved",
@@ -1116,10 +1153,10 @@ def create_app(
         ]
         return ProjectWorkspace(
             session=_project_session(repository, project),
-            preview=DataPreview.model_validate(workspace["preview"]),
-            quality=QualityReport.model_validate(workspace["quality"]),
+            preview=workspace["preview"],
+            quality=workspace["quality"],
             decisions=[CleaningDecision.model_validate(item) for item in workspace["decisions"]],
-            chart=ChartSpec.model_validate(workspace["chart"]),
+            chart=workspace["chart"],
             shares=shares,
         )
 
@@ -1130,7 +1167,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> DataPreview:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return DataPreview.model_validate_json(project["preview_json"])
 
     @app.get(f"{API_PREFIX}/projects/{{project_id}}/quality", response_model=QualityReport)
@@ -1140,7 +1177,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return QualityReport.model_validate_json(project["quality_json"])
 
     @app.put(
@@ -1154,7 +1191,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         frame = repository.load_quality_dataframe(project_id)
         ranges = {rule.field: (rule.minimum, rule.maximum) for rule in body.ranges}
         if len(ranges) != len(body.ranges):
@@ -1185,7 +1222,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> CleaningDecisionsResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         quality = QualityReport.model_validate_json(project["quality_json"])
         finding_ids = {item.id for item in quality.findings}
         unknown = [item.finding_id for item in body.decisions if item.finding_id not in finding_ids]
@@ -1217,7 +1254,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> SavedChartResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         preview = DataPreview.model_validate_json(project["preview_json"])
         available_fields = {item.field for item in preview.columns}
         selected_fields = {body.chart.x_axis.field, body.chart.y_axis.field}
@@ -1262,19 +1299,25 @@ def create_app(
     ) -> ProjectList:
         projects = []
         for row in repository.list_projects(user["id"] if user else None):
-            chart = ChartSpec.model_validate_json(row["chart_json"])
             source = SourceFile.model_validate_json(row["source_json"])
             projects.append(
                 ProjectSummary(
                     id=row["id"],
                     title=row["title"],
                     source_name=source.name,
-                    chart_type=chart.type,
+                    source_kind=source.kind,
+                    chart_type=(
+                        ChartSpec.model_validate_json(row["chart_json"]).type
+                        if source.kind == "file"
+                        else None
+                    ),
                     updated_at=row["updated_at"],
                     storage_mode=(
                         "saved-local"
                         if getattr(repository, "local_profile", False)
-                        and row["storage_mode"] in {"saved-cloud", "local"}
+                        and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
+                        else "saved-cloud"
+                        if row["storage_mode"] == TABLE_MODE
                         else row["storage_mode"]
                     ),
                     thumbnail_url=(
@@ -1580,7 +1623,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
         current_settings: Settings = Depends(get_settings),
     ) -> ShareLink:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         if project["storage_mode"] != "saved-cloud":
             repository.save_project(
                 project_id,
@@ -1743,7 +1786,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         resolution = tiff_resolution(dpi)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
@@ -1778,7 +1821,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> ExportJob:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
                 repository, project_id, body.chart, project.get("experiment"), token
@@ -1823,7 +1866,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> ChartAnalysis:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         prefetch()
         try:
             frame = repository.load_chart_dataframe(project_id)
@@ -1863,7 +1906,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         cleaned = repository.load_cleaned_dataframe(project_id)
         payload = cleaned.to_csv(index=False).encode("utf-8-sig")
         title = str(project["title"])
@@ -1901,7 +1944,7 @@ def create_app(
 
     register_source_data_routes(app, resolved_settings, optional_user, LOCAL_USER_ID)
 
-    register_research_routes(
+    research = register_research_routes(
         app,
         resolved_settings,
         get_project_store,
@@ -1909,6 +1952,143 @@ def create_app(
         _require_project_access,
         GUEST_COOKIE,
     )
+
+    def start_project(
+        repository: ProjectStore,
+        response: Response,
+        user: dict[str, str] | None,
+        guest_cookie: str | None,
+        idempotency_key: str | None,
+        *,
+        project_id: str,
+        title: str,
+        source: SourceFile,
+        request: BaseModel | str,
+        build: Callable[[], None],
+    ) -> ProjectSession:
+        """Create a project without an imported file and fill it. A failure leaves no project."""
+        guest_token = _guest_token(guest_cookie)
+        _set_guest_cookie(response, guest_token, resolved_settings)
+        document = request if isinstance(request, str) else request.model_dump_json()
+        digest = hashlib.sha256(document.encode()).hexdigest()
+        creation = repository.create_project(
+            project_id=project_id,
+            job_id=uuid4().hex,
+            title=title,
+            source=_model_json(source),
+            source_sha256=digest,
+            guest_token_digest=_guest_digest(guest_token),
+            owner_user_id=user["id"] if user else None,
+            idempotency_key=idempotency_key,
+            request_sha256=digest,
+        )
+        if not creation.replayed:
+            try:
+                build()
+                if resolved_settings.local_access_key:
+                    assert isinstance(repository, SqliteProjectStore)
+                    repository.save_local_project(project_id, LOCAL_USER_ID)
+                repository.update_job(
+                    creation.job_id, stage="ready", progress=100, message="Your table is ready."
+                )
+            except Exception:
+                repository.delete_project(
+                    project_id,
+                    owner_user_id=user["id"] if user else "",
+                    guest_token_digest=_guest_digest(guest_token),
+                )
+                raise
+        return _project_session(repository, _require_project(repository, creation.project_id))
+
+    @app.post(
+        f"{API_PREFIX}/projects/table",
+        response_model=ProjectSession,
+        status_code=201,
+        responses={422: {"description": "The table cannot be read; nothing is created."}},
+    )
+    def create_table_project(
+        body: NewTableProject,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        user: dict[str, str] | None = Depends(optional_user),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession | JSONResponse:
+        """A project that holds the given table, or an empty one to type into."""
+        store = research.available()
+        project_id = uuid4().hex
+        read = read_pasted(body.table, project_id) if body.table else None
+        if read and read["refusal"]:
+            return JSONResponse(status_code=422, content=read["refusal"])
+
+        def build() -> None:
+            if read:
+                with tiff_work(research.slots, research.execution):
+                    batch = (body.batch_label or "").strip() or None
+                    save_table(store, project_id, table_source(read), batch)
+
+        return start_project(
+            repository,
+            response,
+            user,
+            guest_cookie,
+            idempotency_key,
+            project_id=project_id,
+            title=body.title.strip() or getattr(UNTITLED, body.locale),
+            source=SourceFile(
+                name=getattr(TABLE_SOURCE, body.locale),
+                kind="table",
+                size=0,
+                media_type="text/tab-separated-values",
+            ),
+            request=body,
+            build=build,
+        )
+
+    @app.get(f"{API_PREFIX}/examples", response_model=ExampleProjectList)
+    def list_example_projects() -> ExampleProjectList:
+        return ExampleProjectList(examples=list_examples())
+
+    @app.post(
+        f"{API_PREFIX}/examples/{{slug}}/projects",
+        response_model=ProjectSession,
+        status_code=201,
+    )
+    def create_example_project(
+        slug: str,
+        body: NewExampleProject,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        user: dict[str, str] | None = Depends(optional_user),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession:
+        """A project with an example's tables, charts and figure, ready to edit."""
+        store = research.available()
+        title = example_title(slug, body.locale)
+        project_id = uuid4().hex
+
+        def build() -> None:
+            with tiff_work(research.slots, research.execution):
+                build_example(store, project_id, slug, body.locale, app.state.evict_research_scene)
+
+        return start_project(
+            repository,
+            response,
+            user,
+            guest_cookie,
+            idempotency_key,
+            project_id=project_id,
+            title=title,
+            source=SourceFile(
+                name=getattr(EXAMPLE_SOURCE, body.locale),
+                kind="example",
+                size=0,
+                media_type="text/tab-separated-values",
+            ),
+            request=f"{slug}:{body.locale}",
+            build=build,
+        )
 
     return app
 

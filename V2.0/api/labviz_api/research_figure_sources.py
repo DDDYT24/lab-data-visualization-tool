@@ -44,6 +44,8 @@ def legacy_snapshot(
     sample_namespace: str | None = None,
 ) -> dict[str, Any]:
     before = repository.get_workspace(project_id)
+    if before["chart"] is None:
+        raise PreparationError("project-without-file", "This project has no imported file.")
     chart = ChartSpec.model_validate(before["chart"])
     if chart.type not in {"line", "scatter", "box", "heatmap"}:
         raise PreparationError(

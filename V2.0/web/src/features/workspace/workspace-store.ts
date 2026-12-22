@@ -197,7 +197,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       },
       preview: workspace.preview,
       quality: workspace.quality,
-      chartSpec: repairSingleValueChart(workspace.chart, workspace.preview.columns),
+      // A project without a file has no quick plot; its charts are in the research workspace.
+      chartSpec: workspace.chart && workspace.preview
+        ? repairSingleValueChart(workspace.chart, workspace.preview.columns)
+        : defaultChartSpec,
       issueActions: Object.fromEntries(
         workspace.decisions.map((decision) => [
           decision.findingId,
