@@ -13,6 +13,10 @@ export type PreparationPlan = {
   validatePairs: boolean;
   pairTimes: string[];
 };
+/** The unit the API stores when nobody named one. */
+export const unspecifiedUnit = "unspecified";
+/** A unit as it is shown: nothing when nobody named one. */
+export const shownUnit = (unit: string | null | undefined) => (unit && unit !== unspecifiedUnit ? unit : "");
 const source = z.object({ id: z.string(), name: z.string(), sha256: z.string(), bytes: z.number() });
 const summary = z.object({
   independentUnits: z.number().nullable(), knownIndependentUnits: z.number(),
@@ -102,10 +106,19 @@ export const prismFileSchema = z.object({
     refusal: researchTableSchema.shape.refusal,
   })),
 });
-/** One sheet of an Excel workbook as TSV text; no sheet when the user has to choose. */
+/**
+ * One sheet of an Excel workbook as TSV text; no sheet, or no row of the column names, when the
+ * user has to choose. `top` holds the first rows with values to choose that row from.
+ */
 export const workbookSchema = z.object({
   file: z.string(), sheets: z.array(z.string()), sheet: z.string().nullable(), text: z.string(),
+  headerRow: z.number().nullable().optional(),
+  top: z.array(z.object({ row: z.number(), cells: z.array(z.string()) })).optional(),
+  // The first few merged ranges and runs of hidden rows inside the table, and how many there are.
+  merged: z.object({ ranges: z.array(z.string()), count: z.number() }).optional(),
+  hidden: z.object({ runs: z.array(z.tuple([z.number(), z.number()])), count: z.number(), more: z.boolean() }).optional(),
 });
+export type Workbook = z.infer<typeof workbookSchema>;
 export type PrismFile = z.infer<typeof prismFileSchema>;
 export type PrismTable = PrismFile["tables"][number];
 export const savedTableSchema = z.object({

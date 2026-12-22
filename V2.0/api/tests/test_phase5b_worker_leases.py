@@ -17,6 +17,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.db.models import (
     GuestSession,
     Project,
@@ -28,7 +29,7 @@ from labviz_api.db.session import Database
 from labviz_api.models import ChartSpec
 from labviz_api.persistence.exceptions import ObjectConfirmationPending
 from labviz_api.persistence.postgres import PostgresProjectStore
-from labviz_api.processing import build_preview, build_quality_report, render_chart
+from labviz_api.processing import build_preview, build_quality_report
 from labviz_api.storage import LocalObjectStorage, ObjectInfo, StagedObject
 from labviz_api.workers import leases as leases_module
 from labviz_api.workers.leases import (

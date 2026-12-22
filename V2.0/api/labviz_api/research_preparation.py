@@ -164,6 +164,11 @@ class TableStep(ResearchModel):
 
 
 ChartTableType = Literal["contingency", "survival"]
+#: Cells struck out in Prism, as [row, column] of a table whose row 0 is its header.
+StruckCells = Annotated[
+    list[Annotated[list[int], Field(min_length=2, max_length=2)]],
+    Field(max_length=LIMITS["aggregateRows"]),
+]
 
 
 class ChartTableStep(ResearchModel):
@@ -177,6 +182,8 @@ class ChartTableStep(ResearchModel):
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
     )
+    #: The table is kept with these values and given back with them struck out.
+    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 Step = Annotated[
@@ -250,7 +257,10 @@ def parse_sources(
             strict=True,
         )
         try:
-            columns = next(reader)
+            # A workbook's rows above its column names come as blank lines, which keep Excel's
+            # row numbers.
+            while not (columns := next(reader)):
+                pass
             if (
                 not columns
                 or any(not field.strip() for field in columns)
@@ -886,3 +896,15 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "history": history,
         "plan": plan.model_dump(mode="json", by_alias=True),
     }
+
+
+def table_groups(plan: dict[str, Any], found: list[str | None]) -> list[str | None]:
+    """The groups in the order of the table: its columns, or as `found` in its rows."""
+    # A blank first cell must not put a group's column after the next one's.
+    blocks = [
+        block["label"]
+        for step in plan.get("steps", [])
+        if step["kind"] == "table_to_long"
+        for block in step["blocks"]
+    ]
+    return [*(label for label in blocks if label in found), *(g for g in found if g not in blocks)]

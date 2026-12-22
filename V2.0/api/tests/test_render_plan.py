@@ -15,14 +15,9 @@ from pydantic import ValidationError
 from test_research_charts import prepared_csv
 
 from labviz_api.label_markup import parse_label, prepare_label
+from labviz_api.plan_ticks import nice_axis
 from labviz_api.refusals import PreparationError
-from labviz_api.render_plan import (
-    RenderPlan,
-    build_research_plan,
-    grayscale,
-    merge_layers,
-    nice_axis,
-)
+from labviz_api.render_plan import RenderPlan, build_research_plan, grayscale, merge_layers
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare

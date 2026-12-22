@@ -20,12 +20,12 @@ from .engine.text import Text
 from .figure_spec import FigureSpec
 from .models import ExampleProject
 from .refusals import PreparationError
-from .research_chart_routes import new_chart
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import save_board
 from .research_figure_sources import save_source
+from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_store import ResearchStore
 from .research_tables import TableRequest, read_pasted
@@ -127,7 +127,7 @@ def build_example(
             saved[name] = save_source(store, project_id, count_source(counts))
         else:
             spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
-            saved[name] = new_chart(store, project_id, revision, spec, evict_scene)[0]["id"]
+            saved[name] = save_new_chart(store, project_id, revision, spec, evict_scene)[0]["id"]
     if figure := example.get("figure"):
         evict_scene()
         panels = [

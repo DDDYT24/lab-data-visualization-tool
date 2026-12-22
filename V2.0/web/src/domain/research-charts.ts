@@ -22,9 +22,18 @@ export type ScientificChartSpec = {
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
   levelOrder?: "natural" | string[];
+  /** The groups on the axis and in the legend; charts saved before 2.7 have none and follow the labels. */
+  groupOrder?: "table" | string[];
+  /** The colours by the order drawn; charts saved before 2.7 have none and colour by name. */
+  palette?: "distinct_12";
+  /** The groups as they are compared: a difference is the earlier minus the later. The server fills it. */
+  comparisonOrder?: (string | null)[];
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
 };
+/** What a new chart is asked for: the server fills the summary and its unit when they are left out. */
+export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit">
+  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">>;
 
 // The paged chart response omits these fields. Read them from the frozen JSON
 // artifact only when the user opens the results.

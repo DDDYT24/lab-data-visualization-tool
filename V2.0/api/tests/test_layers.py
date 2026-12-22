@@ -1,0 +1,319 @@
+"""The layers of `labviz_api`: a module imports its own layer or a lower one, and never in a circle.
+
+A new module fails here until it stands in `LAYERS`. An import inside a function counts like any
+other; one under `TYPE_CHECKING` does not. That importing a module also runs the `__init__` of
+its package is left out.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parents[1] / "labviz_api"
+
+# Lowest layer first. A folder stands for all its modules; a longer name wins over its folder.
+LAYERS: dict[str, tuple[str, ...]] = {
+    # Settings, refusals and small tools that know nothing of charts or projects.
+    "base": (
+        "cancellation",
+        "config",
+        "installed_profile",
+        "persistence_types",
+        "rate_limits",
+        "refusals",
+        "scientific_imports",
+        "share_tokens",
+    ),
+    # What a request, a project file and both renderers agree on.
+    "contracts": (
+        "cleaning_recipe",
+        "models",
+        "project_spec",
+        "render_contract",
+        "research_styles",
+        "sample_catalog",
+    ),
+    # Statistics, fits and the registry of chart kinds.
+    "engine": ("engine",),
+    # From a table to a finished plan. The research contract and FigureSpec stand here because
+    # they take their allowed values from the registries of the engine.
+    "compute": (
+        "analysis_memo",
+        "figure_spec",
+        "plan_axes",
+        "plan_classic",
+        "plan_notes",
+        "plan_ticks",
+        "prism_files",
+        "processing",
+        "render_plan",
+        "research_charts",
+        "research_contract",
+        "research_count_chart",
+        "research_figure_moves",
+        "research_preparation",
+        "research_strip",
+        "research_survival_chart",
+        "research_tables",
+        "research_tests",
+        "result_difference",
+        "workbook_files",
+        "workflow_template",
+    ),
+    # From a plan to a file, and what is measured on the drawing.
+    "render": (
+        "classic_chart_render",
+        "label_markup",
+        "preflight",
+        "render_fonts",
+        "render_plan_draw",
+        "research_chart_render",
+        "research_figure_render",
+        "research_preview",
+        "research_raster",
+        "research_svg_backend",
+        "research_tiff",
+    ),
+    # Databases, stored objects and their file formats.
+    "storage": (
+        "artifacts",
+        "db",
+        "local_migrations",
+        "local_schema",
+        "parquet",
+        "persistence",
+        "repository",
+        "research_chart_store",
+        "research_dataset",
+        "research_panel_headers",
+        "research_rows",
+        "research_store",
+        "source_data",
+        "storage",
+    ),
+    # Work that joins calculation, drawing and storage.
+    "services": (
+        "auth",
+        "reproduce",
+        "reproduction_bundle",
+        "research_figure_board",
+        "research_figure_draft",
+        "research_figure_jobs",
+        "research_figure_sources",
+        "research_new_chart",
+        "research_outputs",
+        "research_reuse",
+        "runtime_health",
+        "table_projects",
+        "workers",
+    ),
+    # HTTP routes and the programs that are started.
+    "entry": (
+        "client_identity",
+        "desktop_lifecycle",
+        "installed_lifecycle",
+        "installed_server",
+        "main",
+        "research_chart_routes",
+        "research_figure_routes",
+        "research_reuse_routes",
+        "research_routes",
+        "source_data_routes",
+        "workers.cli",
+    ),
+}
+INNER_LAYERS = ("base", "contracts", "engine", "compute")
+FRAMEWORKS = {
+    "boto3",
+    "botocore",
+    "fastapi",
+    "matplotlib",
+    "psycopg",
+    "sqlalchemy",
+    "starlette",
+}
+# Functions that import the module their first argument names.
+LOADERS = {"desktop_module", "import_module", "scientific_module"}
+
+INSTALLS_TABLES = "local_schema creates every table; this installer stands beside its service"
+RUNS_MAINTENANCE = "cleanup_expired and object recovery run the worker handlers in the store"
+# Imports that still break the rule, each with its reason. Remove a line with its import; add none.
+REMAINING: dict[tuple[str, str], str] = {
+    ("local_schema", "research_figure_board"): INSTALLS_TABLES,
+    ("local_schema", "research_reuse"): INSTALLS_TABLES,
+    ("persistence.postgres", "workers.garbage_collection"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.leases"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.lifecycle"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.metadata_cleanup"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.reconciliation"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.runner"): RUNS_MAINTENANCE,
+    ("persistence.postgres", "workers.safety"): RUNS_MAINTENANCE,
+    ("research_preparation", "research_tables"): (
+        "prepare checks a chart table with the table rules, which build on preparation"
+    ),
+}
+
+
+def package_modules(package: Path) -> dict[str, Path]:
+    """Every module by its name inside the package; the package itself has none and is left out."""
+    named = {}
+    for path in package.rglob("*.py"):
+        parts = path.relative_to(package).with_suffix("").parts
+        name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+        if name:
+            named[name] = path
+    return named
+
+
+def imported_names(path: Path, package: Path) -> Iterator[str]:
+    """The full name of everything a file imports when it runs, inside functions too."""
+
+    def visit(node: ast.AST) -> Iterator[str]:
+        if isinstance(node, ast.If) and ast.unparse(node.test).endswith("TYPE_CHECKING"):
+            for otherwise in node.orelse:
+                yield from visit(otherwise)
+            return
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = [node.module] if node.module else []
+            if node.level:
+                folder = path.parents[node.level - 1].relative_to(package.parent)
+                base = [*folder.parts, *base]
+            yield from (".".join([*base, alias.name]) for alias in node.names)
+        elif isinstance(node, ast.Call) and node.args:
+            called = ast.unparse(node.func).rpartition(".")[2]
+            named = node.args[0]
+            if called in LOADERS and isinstance(named, ast.Constant):
+                yield str(named.value)
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child)
+
+    return visit(ast.parse(path.read_text(encoding="utf-8")))
+
+
+def import_graph(package: Path) -> dict[str, set[str]]:
+    """The modules of the package each module imports."""
+    modules = package_modules(package)
+    graph: dict[str, set[str]] = {}
+    for name, path in modules.items():
+        graph[name] = set()
+        for full in imported_names(path, package):
+            if not full.startswith(package.name + "."):
+                continue
+            target = full.removeprefix(package.name + ".")
+            while target and target not in modules:
+                target = target.rpartition(".")[0]
+            if target and target != name:
+                graph[name].add(target)
+    return graph
+
+
+def layer_of(module: str) -> str | None:
+    """The layer that names the module, or else the nearest folder above it."""
+    name = module
+    while name:
+        for layer, members in LAYERS.items():
+            if name in members:
+                return layer
+        name = name.rpartition(".")[0]
+    return None
+
+
+def upward_imports(graph: dict[str, set[str]]) -> set[tuple[str, str]]:
+    order = {layer: rank for rank, layer in enumerate(LAYERS)}
+    return {
+        (module, target)
+        for module, targets in graph.items()
+        for target in targets
+        if order[layer_of(module) or "base"] < order[layer_of(target) or "base"]
+    }
+
+
+def import_cycle(graph: dict[str, set[str]]) -> list[str]:
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as error:
+        # graphlib names a cycle from the imported module to its importer.
+        return list(reversed(error.args[1]))
+    return []
+
+
+def test_every_module_stands_in_one_layer() -> None:
+    modules = package_modules(PACKAGE)
+    listed = [name for members in LAYERS.values() for name in members]
+    assert len(listed) == len(set(listed)), "A module is listed in two layers."
+    assert set(listed) <= set(modules), "LAYERS names a module that does not exist."
+    missing = sorted(name for name in modules if layer_of(name) is None)
+    assert not missing, f"Add {missing} to the right layer in LAYERS, tests/test_layers.py."
+
+
+def test_a_module_imports_only_its_own_layer_or_a_lower_one() -> None:
+    upward = upward_imports(import_graph(PACKAGE)) - set(REMAINING)
+    found = [
+        f"{module} ({layer_of(module)}) imports {target} ({layer_of(target)})"
+        for module, target in sorted(upward)
+    ]
+    assert not found, "Move the shared part down instead:\n" + "\n".join(found)
+
+
+def test_no_module_imports_itself_through_others() -> None:
+    graph = import_graph(PACKAGE)
+    for module, target in REMAINING:
+        graph[module].discard(target)
+    cycle = import_cycle(graph)
+    assert not cycle, "Import cycle: " + " -> ".join(cycle)
+
+
+def test_the_remaining_imports_are_still_there_and_still_break_the_rule() -> None:
+    graph = import_graph(PACKAGE)
+    upward = upward_imports(graph)
+    for module, target in REMAINING:
+        edge = f"{module} -> {target}"
+        assert target in graph.get(module, set()), f"{edge} is gone: remove it from REMAINING."
+        excused = set(REMAINING) - {(module, target)}
+        others = {
+            name: {other for other in targets if (name, other) not in excused}
+            for name, targets in graph.items()
+        }
+        assert (module, target) in upward or import_cycle(others), (
+            f"{edge} breaks no rule any more: remove it from REMAINING."
+        )
+
+
+def test_the_inner_layers_know_no_framework() -> None:
+    found = {
+        name: sorted(used)
+        for name, path in package_modules(PACKAGE).items()
+        if layer_of(name) in INNER_LAYERS
+        and (used := {n.partition(".")[0] for n in imported_names(path, PACKAGE)} & FRAMEWORKS)
+    }
+    assert not found, f"Web, database and drawing libraries belong in outer layers: {found}"
+
+
+def test_the_reader_finds_every_import_that_runs(tmp_path: Path) -> None:
+    package = tmp_path / "sample"
+    (package / "inner").mkdir(parents=True)
+    for name in ("__init__", "typed", "loaded", "lazy", "inner/__init__", "inner/deep"):
+        (package / f"{name}.py").write_text("", encoding="utf-8")
+    (package / "inner" / "user.py").write_text(
+        "from typing import TYPE_CHECKING\n"
+        "from . import deep\n"
+        "if TYPE_CHECKING:\n"
+        "    from ..typed import Name\n"
+        "else:\n"
+        "    Name = scientific_module('matplotlib')\n"
+        "    import sample.loaded\n"
+        "def later():\n"
+        "    from ..lazy import thing\n",
+        encoding="utf-8",
+    )
+    graph = import_graph(package)
+    assert graph["inner.user"] == {"inner.deep", "loaded", "lazy"}
+    assert "matplotlib" in set(imported_names(package / "inner" / "user.py", package))
+    assert not import_cycle(graph)
+    graph["lazy"] = {"inner.user"}
+    assert set(import_cycle(graph)) == {"inner.user", "lazy"}

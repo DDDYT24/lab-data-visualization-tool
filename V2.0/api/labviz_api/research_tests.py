@@ -2,7 +2,9 @@
 
 The test reads the values the chart's summary reads (`summary_values`): one per unit, the mean of
 declared technical repeats. Two groups compare the first named minus the second; paired readings
-compare the second time minus the first, as the paired chart draws them. Two factors are the
+compare the second time minus the first, as the paired chart draws them. Several groups enter
+their test in the chart's `comparison_order` whatever order it draws them in, so another order
+changes no estimate, sign or p; only the lists of the results follow it. Two factors are the
 chart's groups by factor B. Repeated measures follow each unit of a group over the levels of the
 repeated factor: factor B when the revision maps it, otherwise x. A unit is known within its group,
 as the summary knows it. Association reads each unit's x against its value. Shapiro-Wilk and
@@ -61,6 +63,11 @@ MAX_LEVEL_COMPARISONS = 1000
 #: The order of text levels of factor B: natural, or the levels named in their order (the others
 #: follow in natural order).
 LevelOrder = Literal["natural"] | Annotated[list[str], Field(max_length=100)]
+#: The order of the groups: as the table has them, or the groups named in their order (the others
+#: follow as in the table).
+GroupOrder = Literal["table"] | Annotated[list[str], Field(max_length=100)]
+#: The tests whose groups are compared with each other, so their order gives differences a sign.
+BETWEEN_GROUPS = {"two_groups", "groups", "two_factor", "repeated"}
 
 
 def check_kind(test: TestSpec, kind: str) -> None:
@@ -200,6 +207,32 @@ def _ordered(levels: set[Level], order: LevelOrder | None) -> list[Level]:
     return sorted(levels, key=_natural if order == "natural" else str)
 
 
+def with_comparison(test: TestSpec, order: list[str | None]) -> TestSpec:
+    """The test naming what it left to the data: its two groups, or its control."""
+    if METHODS[test.method].family == "two_groups" and not test.groups and len(order) == 2:
+        return test.model_copy(update={"groups": order})
+    if test.comparisons == "dunnett" and test.control is None:
+        return test.model_copy(update={"control": next((g for g in order if g is not None), None)})
+    return test
+
+
+def _listed(
+    numbers: dict[str, Any], by_group: list[list[dict[str, Any]]], drawn: list[str | None]
+) -> None:
+    """List groups and comparisons as the chart draws the groups; no number changes."""
+    place = {label: i for i, label in enumerate(drawn)}
+    for entries in by_group:
+        entries.sort(key=lambda entry: place[entry["group"]])
+    if not (comparisons := numbers.get("comparisons")):
+        return
+    rows = comparisons["rows"]
+    if comparisons["method"] in WITHIN_GROUPS:
+        rows.sort(key=lambda row: place[row["at"]])
+        return
+    levels = {level: i for i, level in enumerate(dict.fromkeys(row.get("at") for row in rows))}
+    rows.sort(key=lambda row: (levels[row.get("at")], sorted(place[g] for g in row["groups"])))
+
+
 def _levels(items: list[dict[str, Any]], field: str, order: LevelOrder | None) -> list[Level]:
     found = {item.get(field) for item in items}
     if None in found or len(found) < 2:
@@ -332,6 +365,9 @@ def run_test(
 
     repeats: dict[str, int] | None = None
     auc_gaps: list[InternalTimeGap] = []
+    #: The order in which the groups enter the test, where the spec holds one, and that drawn.
+    compared: list[str | None] | None = None
+    drawn: list[str | None] = []
     # Which observation fields are the factors, for a design of more than one.
     design: dict[str, Any] | None = None
     # The samples the assumption checks read, their names, and whether they are independent.
@@ -356,7 +392,9 @@ def run_test(
         checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
         independent = False
     else:
-        labels = [group["label"] for group in result["groups"]]
+        drawn = [group["label"] for group in result["groups"]]
+        compared = result["spec"].get("comparisonOrder")
+        labels = compared or drawn
         if method.family in {"groups", "two_factor", "repeated"}:
             # These compare every group of the chart; a filter makes a subset.
             if test.groups:
@@ -484,6 +522,10 @@ def run_test(
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )
+    assumptions = checks(checked_samples, names, independent) if checked_samples else None
+    if compared and method.family in {"groups", "two_factor", "repeated"}:
+        normality = assumptions["normality"] if assumptions else []
+        _listed(numbers, [group_counts, normality], drawn)
     return {
         "method": method.key,
         "methodVersion": method.version,
@@ -497,7 +539,7 @@ def run_test(
         **analysis_inputs(result, items, group_counts),
         "repeats": repeats,
         "result": numbers,
-        "assumptions": checks(checked_samples, names, independent) if checked_samples else None,
+        "assumptions": assumptions,
         **({"inputTransform": "signed-trapezoidal-auc"} if areas is not None else {}),
         **({"aucMissingInternalTimes": auc_gaps} if auc_gaps else {}),
     }

@@ -15,7 +15,8 @@ from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
 from .figure_spec import BoundBracket, FigurePanel
-from .plan_axes import axis_position, axis_value, controlled_axis, mark_values
+from .plan_axes import mark_values
+from .plan_ticks import axis_position, axis_value, controlled_axis
 from .refusals import PreparationError
 from .render_contract import GEOMETRY
 from .render_plan import plan_hash

@@ -44,6 +44,30 @@ library is present.
 - Python 3.12 runtime and development lock files are hash-pinned; range files remain the reviewed
   dependency inputs.
 
+## API Layers
+
+A module of `labviz_api` imports its own layer or a lower one, never a higher one, and no module
+imports itself through others. Imports inside functions count; those under `TYPE_CHECKING` do not.
+
+| Layer, lowest first | Holds |
+| --- | --- |
+| base | settings, refusals, cancellation and other tools that know nothing of charts or projects |
+| contracts | request models, project files, the render contract, colours |
+| engine | statistics, fits and the registry of chart kinds |
+| compute | preparation, tables, analysis, FigureSpec, RenderPlan and its axes and notes |
+| render | Matplotlib drawing, fonts, TIFF and SVG output, preflight of the drawn figure |
+| storage | databases, stored objects, Parquet, local schema and migrations |
+| services | figures, reuse, outputs and reproduction, sign-in, maintenance workers |
+| entry | HTTP routes, the application and the programs that are started |
+
+- The first four layers import no web, database or drawing library, so a number never depends on
+  how it is served, stored or drawn.
+- The map is data in `api/tests/test_layers.py`, and the test enforces it: a new module is added
+  there. The few imports that still break the rule are listed there with their reason. That list
+  only gets shorter: the test also fails when a listed import is gone.
+- What two layers share moves down into the lower one. Folders do not follow the layers, because
+  packaging and desktop scripts name the present paths.
+
 ## Architecture Boundaries
 
 - SQLite is the default local/reference repository and a candidate for the deferred desktop

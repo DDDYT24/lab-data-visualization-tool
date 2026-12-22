@@ -222,7 +222,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   // Saving keeps the steps; the keys act on the control that has the focus.
   await summary.focus();
   await page.keyboard.press("ControlOrMeta+Z");
-  await expect(summary).toHaveText("None");
+  await expect(summary).toHaveText("Automatic");
   if (shots) await charts.screenshot({ path: `${shots}/undo-chart.png` });
   await page.keyboard.press("ControlOrMeta+Shift+Z");
   await expect(summary).toHaveText("Mean ± SD");

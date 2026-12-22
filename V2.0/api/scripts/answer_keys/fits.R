@@ -54,6 +54,15 @@ f_stat <- (restricted - rss) / (rss / df)
 add(list(case = "R13 shared vs separate EC50", statistic = f_stat, p = pf(f_stat, 1, df, lower.tail = FALSE),
   df = list(1, df), sharedRSS = restricted, separateRSS = rss, sharedAIC = aic(restricted, nrow(d), 7),
   separateAIC = aic(rss, nrow(d), 8)))
+# One curve per replicate, then Welch's t-test on log10 of the EC50s: the ratio of their geometric means.
+units <- unique(d[c("replicate", "compound")])
+units$ec50 <- vapply(units$replicate, function(unit) unname(coef(drm(viability_pct ~ concentration_uM,
+  data = d[d$replicate == unit, ], fct = ll4, control = dose_control))[4]), 0)
+welch <- t.test(log10(ec50) ~ compound, data = units)
+add(list(case = "R13 per-unit EC50 ratio", statistic = num(welch$statistic), df = num(welch$parameter),
+  p = welch$p.value, ratio = unname(10^(welch$estimate[1] - welch$estimate[2])), lower = 10^welch$conf.int[1],
+  upper = 10^welch$conf.int[2], units = lapply(seq_len(nrow(units)), function(i) list(
+    group = as.character(units$compound[i]), unit = units$replicate[i], ec50 = units$ec50[i]))))
 
 control <- nls.control(tol = 1e-8, maxiter = 500)
 d <- reference("R14_enzyme_kinetics")

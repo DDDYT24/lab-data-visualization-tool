@@ -1,4 +1,4 @@
-import { chartDetailsSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type ScientificChartSpec } from "@/domain/research-charts";
+import { chartDetailsSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type NewChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
 import { preflightReportSchema } from "./research-figure-api";
@@ -22,7 +22,7 @@ export const researchChartApi = {
   preflight(projectId: string, id: string, signal?: AbortSignal) {
     return request(path(projectId) + `/${encodeURIComponent(id)}/preflight`, preflightReportSchema, { signal });
   },
-  create(projectId: string, revisionId: string, spec: ScientificChartSpec) {
+  create(projectId: string, revisionId: string, spec: NewChartSpec) {
     scientificChartSpecSchema.parse(spec);
     return request(path(projectId), scientificChartSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revisionId, spec }),

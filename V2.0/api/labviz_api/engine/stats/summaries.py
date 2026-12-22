@@ -21,6 +21,10 @@ class Summary:
     quartiles: bool = False
 
 
+#: With fewer values an SD describes one or no difference between two of them.
+SD_MINIMUM = 3
+
+
 def sem(values: list[float]) -> float:
     return stdev(values) / sqrt(len(values))
 

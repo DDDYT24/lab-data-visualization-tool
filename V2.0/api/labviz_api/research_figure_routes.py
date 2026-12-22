@@ -368,7 +368,7 @@ def register_figure_routes(
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
             with execution:
-                frozen = count_source(body)
+                frozen = count_source(body.new())
                 with active.connect() as connection:
                     same = connection.execute(
                         "SELECT id FROM research_figure_sources WHERE project_id=? "

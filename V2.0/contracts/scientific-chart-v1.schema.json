@@ -507,6 +507,75 @@
       "default": null,
       "title": "Levelorder"
     },
+    "groupOrder": {
+      "anyOf": [
+        {
+          "const": "table",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Grouporder"
+    },
+    "comparisonOrder": {
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Comparisonorder"
+    },
+    "palette": {
+      "anyOf": [
+        {
+          "const": "distinct_12",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Palette"
+    },
+    "valueTitle": {
+      "anyOf": [
+        {
+          "maxLength": 160,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Valuetitle"
+    },
     "conditions": {
       "anyOf": [
         {

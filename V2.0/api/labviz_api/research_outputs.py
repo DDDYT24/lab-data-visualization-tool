@@ -22,7 +22,14 @@ from pydantic import Field
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
 from .engine.stats import SUMMARIES, summary_label
-from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
+from .engine.stats.fit_comparison import (
+    INTERVALS_METHOD,
+    METHOD_LABELS,
+    UNIT_METHOD,
+    not_compared,
+    pooling_notice,
+    ratio_text,
+)
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import level_name
 from .engine.text import Text
@@ -93,6 +100,11 @@ def chart_method(science: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def named_unit(unit: str | None) -> str | None:
+    """A unit as an output shows it: nothing when nobody named one."""
+    return None if unit == UNSPECIFIED_UNIT else unit
+
+
 def method_detail(chart: dict[str, Any], locale: str) -> str:
     return (
         f"summary={summary_label(chart['summary'], locale)}; summaryUnit={chart['summaryUnit']}; "
@@ -140,6 +152,14 @@ def group_sizes(groups: list[dict[str, Any]], locale: str) -> str:
 
 def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     key, params, result = analysis["method"], analysis["parameters"], analysis["result"]
+    if key == INTERVALS_METHOD:
+        fitted = (
+            "We fitted one 4PL curve to each group."
+            if locale == "en"
+            else "对每组拟合一条 4PL 曲线。"
+        )
+        text = (" " if locale == "en" else "").join([fitted, *not_compared(analysis, locale)])
+        return text.removesuffix(".").removesuffix("。")
     method = METHODS.get(key)
     title = method.label if method else METHOD_LABELS.get(key, Text(key, key))
     details = []
@@ -318,7 +338,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         )
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
-        if chart["unit"] and chart["unit"] != UNSPECIFIED_UNIT:
+        if named_unit(chart["unit"]):
             description += (
                 f". Values shown in {chart['unit']}"
                 if locale == "en"
@@ -532,6 +552,8 @@ def materialize(
                     {
                         "panel": label,
                         **row,
+                        "unit": named_unit(row["unit"]),
+                        "reportedUnit": named_unit(row["reportedUnit"]),
                         "derivedValue": row["value"],
                         "sourceReferences": row["lineage"],
                     }
@@ -750,7 +772,7 @@ def materialize(
                     "observations": count,
                     "excluded": excluded,
                     "independentUnits": independent,
-                    "unit": panel["unit"],
+                    "unit": named_unit(panel["unit"]),
                     "dataRole": reported_role,
                     "method": method,
                     "dataset": dataset,

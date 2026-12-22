@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 
 from labviz_api.db.models import Project, StoredObject, StoredObjectWriteIntent, WorkerLease
 from labviz_api.db.session import Database
-
-from .references import object_is_referenced
+from labviz_api.persistence.references import object_is_referenced
 
 PENDING_RECONCILIATION = "pending-reconciliation"
 PROJECT_LIFECYCLE = "project-lifecycle"

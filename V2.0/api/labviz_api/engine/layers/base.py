@@ -67,6 +67,8 @@ class Layer:
     # Geometry rules of chart-render-v2 that the plan names.
     geometry: tuple[str, ...] = ("jitter",)
     limits: Mapping[str, int] = field(default_factory=dict)
+    # The summary of a new chart that names none, where the data hold enough values for it.
+    default_summary: str = "none"
     # Further rules of the spec; raises PreparationError.
     check: Callable[[ScientificChartSpec], None] = nothing
     # Adds the kind's own numbers to the shared result.

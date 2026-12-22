@@ -15,13 +15,13 @@ import { InfoTip } from "@/components/common/info-tip";
 import { copyText } from "@/features/help/copy-text";
 import { methods } from "@/domain/capabilities";
 import {
-  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence,
+  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,
   termName,
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
 import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
-import { sourceCell } from "@/domain/research-preparation";
+import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -116,7 +116,7 @@ export function ChartSourceTable({ rows, sources, selected = [], t }: {
           <TableBody>{rows.map((row) => <TableRow key={row.id} selected={selected.includes(row.id)}>
             <TableCell>{row.sampleLabel ?? "?"} / {row.experimentalUnit ?? "?"}</TableCell>
             <TableCell>{row.group ?? "?"} / {row.time ?? "—"}</TableCell>
-            <TableCell>{row.value ?? "—"} {row.unit}<br />{row.reportedText} {row.reportedUnit}</TableCell>
+            <TableCell>{row.value ?? "—"} {shownUnit(row.unit)}<br />{row.reportedText} {shownUnit(row.reportedUnit)}</TableCell>
             <TableCell>{row.state} / {row.exclusionReason ?? "—"}</TableCell>
             <TableCell>{row.lineage.map((cell, i) => <Box key={i}>
               {sourceCell(cell, sources.find((source) => source.id === cell.sourceId)?.name ?? "")}
@@ -166,7 +166,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   spec: { pairTimes: string[]; normalise?: { control: string; scale: "fold" | "percent" } | null };
 }) {
   const t = (en: string, zh: string) => (language === "zh" ? zh : en);
-  const ec50 = analysis.method === "ec50_per_unit_welch" || analysis.method === "ec50_extra_sum_of_squares";
+  const ec50 = analysis.method.startsWith("ec50_");
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const sentenceRef = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Comparison | null>(null);
@@ -250,7 +250,20 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
     {result.missing?.dropOut && <Alert severity="warning" role="status" data-testid="chart-test-drop-out">{t(
       `${result.missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
       `${result.missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
-    <TableContainer>
+    {analysis.ec50NotCompared && <Alert severity="info" role="status">{notComparedText(analysis.ec50NotCompared, language)}</Alert>}
+    {result.curveEc50s ? <TableContainer>
+      <Table size="small" aria-label={t("EC50 of each curve", "各曲线的 EC50")} sx={{ "& td": { whiteSpace: "nowrap" } }}>
+        <TableHead><TableRow>
+          {[t("Group", "分组"), "EC50", `${formatNumber(result.curveEc50s[0]!.level * 100)}% ${t("CI", "置信区间")}`, "n"].map((name) => <TableCell key={name}>{name}</TableCell>)}
+        </TableRow></TableHead>
+        <TableBody>{result.curveEc50s.map((curve, index) => <TableRow key={index}>
+          <TableCell>{formatLevel(curve.group, language)}</TableCell>
+          <TableCell>{formatNumber(curve.ec50)}</TableCell>
+          <TableCell>[{formatNumber(curve.lower)}, {formatNumber(curve.upper)}]</TableCell>
+          <TableCell>{analysis.groups[index]!.n}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+    </TableContainer> : <TableContainer>
       <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>
           {[single ? t("Test", "检验") : t("Effect", "效应"), t("Statistic", "统计量"), "df", "P",
@@ -273,8 +286,8 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
           </TableRow>)}
         </TableBody>
       </Table>
-    </TableContainer>
-    {!single && <Typography variant="body2" color="text.secondary">n: {sizes}</Typography>}
+    </TableContainer>}
+    {!single && !result.curveEc50s && <Typography variant="body2" color="text.secondary">n: {sizes}</Typography>}
     {comparisons && <>
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
         {comparisonName(comparisons.method, language)}

@@ -20,8 +20,8 @@ const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];
 const ignoreSelection = () => {};
 
-export function ResearchSurvivalChart({ projectId, cells, disabled }: {
-  projectId: string; cells: string[][]; disabled: boolean;
+export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
+  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean;
 }) {
   const t = useTranslations("researchTable");
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
@@ -32,12 +32,12 @@ export function ResearchSurvivalChart({ projectId, cells, disabled }: {
   const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
   const [problem, setProblem] = useState<{ input: SurvivalChartInput; error: unknown }>();
   const current = (input: SurvivalChartInput) =>
-    input.cells === cells && input.confidenceBand === confidenceBand && input.locale === locale;
+    input.cells === cells && input.struck === struck && input.confidenceBand === confidenceBand && input.locale === locale;
   const shown = preview && current(preview.input) ? preview : undefined;
   const locked = disabled || pending !== null;
 
   async function createPreview() {
-    const input = { cells, confidenceBand, locale } as const;
+    const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
     setPreview(undefined);

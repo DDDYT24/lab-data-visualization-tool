@@ -97,16 +97,17 @@ export const chartSpecSchema = z.object({
 export type ChartSpec = z.infer<typeof chartSpecSchema>;
 
 export function updateDefaultChartTitle(chart: ChartSpec, x: string, y: string) {
-  const previous = `${chart.yAxis.title} over ${chart.xAxis.title}`;
+  // Before 2.7 the default title said "over", whatever X was.
+  const previous = ["vs", "over"].map((word) => `${chart.yAxis.title} ${word} ${chart.xAxis.title}`.toLowerCase());
   if (!["line", "scatter", "bar", "heatmap", "surface3d"].includes(chart.type) ||
-      (chart.title && chart.title.toLowerCase() !== previous.toLowerCase())) return chart.title;
-  return `${y} over ${x}`;
+      (chart.title && !previous.includes(chart.title.toLowerCase()))) return chart.title;
+  return `${y} vs ${x}`;
 }
 
 export const defaultChartSpec: ChartSpec = {
   schemaVersion: 1,
   type: "line",
-  title: "Response over time",
+  title: "Response vs Time",
   subtitle: "",
   xAxis: {
     field: "time",

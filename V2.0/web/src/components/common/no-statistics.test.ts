@@ -25,7 +25,7 @@ const sources = ["components/common", "features/workspace", "domain"].flatMap((f
 const ALLOWED: Record<string, RegExp[]> = {
   // How many y axes the panels before this one have.
   "components/common/render-plan-option.ts": [/\.reduce\(\(sum, item\) => sum \+ \(item\.axes\.y2 \? 2 : 1\), 0\)/g],
-  // Where a value sits along a log axis: the same rule as plan_axes.axis_position.
+  // Where a value sits along a log axis: the same rule as plan_ticks.axis_position.
   "domain/render-plan.ts": [
     /Math\.log10\((?:value|1 \+ )/g, /10 \*\* (?:position|Math\.abs\(position\))/g,
     /bandwidth: number;/g, /(?:density|histogram|quantile): string \| null;/g,

@@ -32,17 +32,22 @@ const effect = z.object({
 
 const checked = z.object({ statistic: z.number(), p: z.number() });
 
+/** Why two EC50s cannot be compared by experimental unit. */
+const ec50Reason = z.discriminatedUnion("reason", [
+  z.object({ reason: z.enum(["units-not-declared", "too-few-units"]) }),
+  z.object({
+    reason: z.enum(["incomplete-unit-curve", "unit-fit-failed"]),
+    group: z.string().nullable(),
+    experimentalUnit: z.string(),
+  }),
+]);
+
 export const analysisSchema = z.object({
   method: z.string(),
   methodVersion: z.string(),
-  ec50Fallback: z.discriminatedUnion("reason", [
-    z.object({ reason: z.enum(["units-not-declared", "too-few-units"]) }),
-    z.object({
-      reason: z.enum(["incomplete-unit-curve", "unit-fit-failed"]),
-      group: z.string().nullable(),
-      experimentalUnit: z.string(),
-    }),
-  ]).optional(),
+  // Until 2.6 curves that could not be compared by unit were tested on their pooled readings.
+  ec50Fallback: ec50Reason.optional(),
+  ec50NotCompared: ec50Reason.optional(),
   inputTransform: z.literal("signed-trapezoidal-auc").optional(),
   aucMissingInternalTimes: z.array(z.object({
     group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
@@ -68,6 +73,9 @@ export const analysisSchema = z.object({
   result: z.object({
     unitEc50s: z.array(z.object({
       group: z.string().nullable(), experimentalUnit: z.string(), ec50: z.number().positive(),
+    })).optional(),
+    curveEc50s: z.array(z.object({
+      group: z.string().nullable(), ec50: z.number().positive(), lower: z.number(), upper: z.number(), level: z.number(),
     })).optional(),
     statistic: statistic.nullable(),
     df: z.union([z.number(), z.array(z.number()), z.null()]),

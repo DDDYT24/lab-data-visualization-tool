@@ -13,6 +13,7 @@ from functools import lru_cache
 from itertools import combinations
 from typing import Any, Literal, cast
 
+from .engine.stats.summaries import SD_MINIMUM
 from .plan_axes import mark_values
 from .research_chart_render import COUNT_LABEL
 from .research_contract import ResearchModel
@@ -28,7 +29,7 @@ THRESHOLDS = {
     # Advisory CIE76 distance: flag only close pairs after simulating red-green deficiency.
     "color_delta_e": 10.0,
     # At n=2, sample SD describes just one pairwise difference. Flag unstable summaries.
-    "sd_n": 3,
+    "sd_n": SD_MINIMUM,
     # PLOS Genetics recommends the full distribution at n <= 9 independent observations.
     # Use the summary's declared unit and its frozen n.
     # https://journals.plos.org/plosgenetics/s/submission-guidelines
@@ -374,7 +375,7 @@ def text_overlap(
     from matplotlib import font_manager
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk
+    from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk
 
     texts = []
     with RENDER_LOCK:
@@ -456,7 +457,7 @@ def text_geometry(
     from matplotlib import font_manager
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK
+    from .render_fonts import RENDER_LOCK
 
     width, height = (side * 72 for side in native)
     outside: dict[str | None, list[str]] = defaultdict(list)

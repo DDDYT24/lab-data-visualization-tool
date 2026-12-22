@@ -39,6 +39,7 @@ def capabilities() -> dict[str, Any]:
                 "roles": list(layer.roles),
                 "xAxis": layer.x_axis,
                 "limits": dict(layer.limits),
+                "defaultSummary": layer.default_summary,
             }
             for kind, layer in LAYERS.items()
         },

@@ -99,6 +99,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
           if (file) setTable(index, { file, columns: (await researchApi.inspect(projectId, [file])).columns, fields: {} });
         })}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
+      {workbooks.notices(chosen.map((table) => table.file))}
       <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < inputs.length} onClick={() => void run(async () => {
         setCheck(null);
         setCheck(await api.preview(projectId, template, chosen.map((table) => table.file), sources.map((source, index) => {

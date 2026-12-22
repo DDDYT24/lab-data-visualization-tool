@@ -1,4 +1,4 @@
-"""Compare dose-response midpoints by experimental unit or by pooled curves."""
+"""Compare dose-response midpoints by experimental unit, or say why they are not compared."""
 
 from __future__ import annotations
 
@@ -6,24 +6,27 @@ import math
 from collections import defaultdict
 from typing import Any
 
-from scipy.stats import f
-
 from ...refusals import PreparationError
-from ..fit.nonlinear import LOGISTIC, Fit, fit_model, gaussian_aic, shared_ec50_rss
+from ..fit.nonlinear import LOGISTIC, fit_model
 from ..text import Text
-from .methods.base import Inputs, outcome
+from .methods.base import Inputs
 from .methods.location import welch_t
 from .units import fit_values
 
 UNIT_METHOD = "ec50_per_unit_welch"
+# Until 2.6 curves that could not be compared by unit were tested on their pooled readings. Those
+# results are still shown as they were saved; no new one is made.
 POOLED_METHOD = "ec50_extra_sum_of_squares"
+INTERVALS_METHOD = "ec50_intervals"
 METHOD_LABELS = {
     UNIT_METHOD: Text(
         "Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验"
     ),
     POOLED_METHOD: Text("EC50 extra sum-of-squares F test", "EC50 额外平方和 F 检验"),
+    INTERVALS_METHOD: Text("EC50 of each curve, not compared", "各曲线的 EC50，未作比较"),
 }
-FALLBACK_TEXT = {
+#: Why the curves cannot be compared by experimental unit.
+REASON_TEXT = {
     "units-not-declared": Text(
         "some or all observations lack experimental unit IDs",
         "部分或全部观测未声明实验单位",
@@ -40,14 +43,51 @@ FALLBACK_TEXT = {
         "实验单位 {experimentalUnit} 的 4PL 拟合失败",
     ),
 }
+NEEDED = (
+    Text(
+        "A comparison needs an experimental unit on every value and at least two units per group.",
+        "比较需要每个值都声明实验单位，且每组至少两个单位。",
+    ),
+    Text(
+        "Each unit needs five doses and a curve that fits.",
+        "每个单位需要五个剂量，并能拟合出曲线。",
+    ),
+)
+ONE_FIT = Text(
+    "Each interval describes one fit, not the agreement between experiments.",
+    "每个区间只描述一次拟合，不代表实验之间的一致程度。",
+)
+
+
+def reason_text(reason: dict[str, Any], locale: str) -> str:
+    text = getattr(REASON_TEXT[reason["reason"]], locale).format(**reason)
+    return f"{text} ({reason['group']})" if reason.get("group") is not None else text
+
+
+def not_compared(analysis: dict[str, Any], locale: str) -> list[str]:
+    """Why there is no comparison, each curve's EC50, how to read it, and what is needed."""
+    reason = reason_text(analysis["ec50NotCompared"], locale)
+    zh = locale == "zh"
+    unnamed = "未命名组" if zh else "Unlabelled group"
+    curves = [
+        f"{unnamed if row['group'] is None else row['group']}: EC50 = {row['ec50']:.4g} "
+        f"({row['level'] * 100:g}% "
+        + ("置信区间" if zh else "CI")
+        + f" [{row['lower']:.4g}, {row['upper']:.4g}])"
+        for row in analysis["result"]["curveEc50s"]
+    ]
+    return [
+        f"未比较 EC50：{reason}。" if zh else f"The EC50s were not compared: {reason}.",
+        ("；" if zh else "; ").join(curves) + ("。" if zh else "."),
+        getattr(ONE_FIT, locale),
+        *(getattr(line, locale) for line in NEEDED),
+    ]
 
 
 def pooling_notice(analysis: dict[str, Any], locale: str) -> str:
     parts = []
     if fallback := analysis.get("ec50Fallback"):
-        reason = getattr(FALLBACK_TEXT[fallback["reason"]], locale).format(**fallback)
-        if fallback.get("group") is not None:
-            reason += f" ({fallback['group']})"
+        reason = reason_text(fallback, locale)
         parts.append(
             f"使用合并曲线检验，原因是{reason}。"
             if locale == "zh"
@@ -119,39 +159,3 @@ def compare_ec50_by_unit(
             )
     estimate["name"] = "ec50_ratio"
     return {**result, "unitEc50s": unit_ec50s}, None
-
-
-def compare_ec50(
-    curves: list[tuple[list[float], list[float], Fit]], confidence: float
-) -> dict[str, Any]:
-    restricted = shared_ec50_rss(curves)
-    first, second = (fit for _, _, fit in curves)
-    rss = first.rss + second.rss
-    n, df = first.n + second.n, first.df + second.df
-    # Both models use all of the same y observations and one common residual variance.
-    if rss <= 0 or not math.isfinite(restricted) or restricted < rss * (1 - 1e-8):
-        raise PreparationError(
-            "fit-comparison-undefined", "The nested fit comparison is undefined."
-        )
-    restricted = max(restricted, rss)
-    statistic = (restricted - rss) / (rss / df)
-    first_ec50, second_ec50 = first.parameter("EC50"), second.parameter("EC50")
-    numbers = outcome(
-        statistic=("F", statistic),
-        p=float(f.sf(statistic, 1, df)),
-        estimate=("ec50_difference", first_ec50 - second_ec50),
-        interval=(None, None),
-        level=confidence,
-    )
-    return {
-        **numbers,
-        "df": [1, df],
-        "models": {
-            "sharedEC50": {
-                "rss": restricted,
-                "aic": gaussian_aic(restricted, n, 7),
-                "parameters": 7,
-            },
-            "separateEC50": {"rss": rss, "aic": gaussian_aic(rss, n, 8), "parameters": 8},
-        },
-    }

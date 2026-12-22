@@ -11,5 +11,6 @@ LAYER = Layer(
     title=Text("Grouped raw points", "分组原始点图"),
     short=Text("Raw points", "原始点图"),
     options=("summary", "conditions"),
+    default_summary="mean_sd",
     plan=grouped,
 )

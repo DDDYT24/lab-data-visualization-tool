@@ -17,7 +17,7 @@ export function repairSingleValueChart(
   return {
     ...chart,
     type: "histogram",
-    title: chart.title === "Response over time" ? numeric[0].label : chart.title,
+    title: ["Response vs Time", "Response over time"].includes(chart.title) ? numeric[0].label : chart.title,
     groupField: null,
     fitting: {
       ...chart.fitting,

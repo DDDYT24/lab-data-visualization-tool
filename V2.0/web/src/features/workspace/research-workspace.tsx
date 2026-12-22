@@ -9,7 +9,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fittedGroupCount, PASTED_TABLE, sourceCell, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
@@ -120,6 +120,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const tt = useTranslations("researchTable");
   const [entry, setEntry] = useState<"files" | "table">("files");
   const [table, setTable] = useState<TableDraft>(() => newTableDraft(tt));
+  // One list for one table, so a chart knows whether it was drawn without these values.
+  const struck = useMemo(() => {
+    const cells = struckCells(table).map(({ row, column }) => [row, column]);
+    return cells.length ? cells : undefined;
+  }, [table]);
   // The cells of the table the plan's exclusions name (the applied or the last previewed one).
   const [tableKey, setTableKey] = useState("");
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
@@ -219,10 +224,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setTask(value);
     rememberResearchNavigation(true, value);
   }
-  function inspectSources(chosen: File[]) {
+  function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
     void run(async () => {
-      const tables = await workbooks.asTables(chosen);
+      const tables = await workbooks.asTables(chosen, otherRow);
       if (!tables) return;
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
@@ -302,11 +307,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // A blank row header is named in the user's language.
         const rowHeader = tt(table.tableType === "xy" ? "templateX"
           : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB");
-        const struck = struckCells(table).map(({ row, column }) => [row, column]);
         // A counts or survival table has no replicates; the choice is sent but not used.
         const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
           unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
-          ...(struck.length ? { struck, struckReason: table.struckReason } : {}) }, table.cells);
+          ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }) }, table.cells);
         setTableProblem(read.refusal);
         setTableNotice(read.notice);
         if (read.cells.length) {
@@ -386,8 +390,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const data = preview?.data ?? view?.data;
   // The applied revision's groups, offered where a chart's test or normalisation names one.
   const chartGroups = useMemo(() => view?.data?.groups ?? [...new Set([...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
-    .map((item) => item.group).filter((group): group is string => group !== null))]
-    .sort((a, b) => a.localeCompare(b)), [view]);
+    .map((item) => item.group).filter((group): group is string => group !== null))], [view]);
   const chartLevels = useMemo(() => [...new Set(view?.data?.levels ?? [...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
     .map((item) => item.factorB).filter((level): level is string => !!level))]
     .sort(new Intl.Collator(undefined, { numeric: true }).compare), [view]);
@@ -555,11 +558,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 <ResearchTableEntry value={table} history={tableEdits} disabled={busy}
                   onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
-                {chartTableEntry && struckCells(table).length > 0 && <Alert severity="warning" data-testid="research-struck-used">
-                  {tt("prismStruckUsed", { count: struckCells(table).length })}</Alert>}
-                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy}
+                {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
+                  {survivalEntry ? tt("prismStruckSubjects", { count: new Set(struck.map(([row]) => row)).size })
+                    : tt("prismStruckCounts", { count: struck.length })}</Alert>}
+                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
                   onCaptured={() => setChartGeneration((value) => value + 1)} />
-                  : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} disabled={busy} />
+                  : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />
                   : null}
                 {chartTableEntry && <Button variant="contained" sx={{ alignSelf: "flex-start" }}
                   disabled={busy || !dirty || !tableHasValues(table.cells)}
@@ -598,11 +602,15 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                   }} />
               </Button>
               {workbooks.picker}
+              {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
+                {tt("workbookOtherRow")}
+              </Button>}
               <Typography variant="body2">
                 {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
                   : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
               </Typography>
+              {workbooks.notices(files)}
               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
                 {roles.slice(0, 6).map(roleInput)}
               </Box>
@@ -613,10 +621,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                     {roles.slice(6).map(roleInput)}
                     {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
                     <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
-                      value={plan.mapping.defaultUnit ?? "unspecified"}
-                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value } })} />
-                    <TextField label={tt("roleXUnit")} value={plan.mapping.xUnit ?? "unspecified"}
-                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, xUnit: event.target.value } })} />
+                      value={shownUnit(plan.mapping.defaultUnit)}
+                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value.trim() ? event.target.value : unspecifiedUnit } })} />
+                    <TextField label={tt("roleXUnit")} value={shownUnit(plan.mapping.xUnit)}
+                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, xUnit: event.target.value.trim() ? event.target.value : unspecifiedUnit } })} />
                   </Box>
                 </AccordionDetails>
               </Accordion>
@@ -772,8 +780,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               <TableCell>{observation.batch ?? "—"} / {observation.time ?? "—"} / {observation.technicalRepeat ?? "—"}
                 {factorBMapped && <><br />{tt("factorB")}: {observation.factorB ?? "—"}</>}
                 {xMapped && <><br />X: {observation.xValue ?? "—"}</>}</TableCell>
-              <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {rawValues ? observation.reportedUnit : observation.unit}<br />
-                {text("Reported", "原始报告")}: {observation.reportedText || "—"} {observation.reportedUnit}<br />
+              <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {shownUnit(rawValues ? observation.reportedUnit : observation.unit)}<br />
+                {text("Reported", "原始报告")}: {observation.reportedText || "—"} {shownUnit(observation.reportedUnit)}<br />
                 {states[observation.state]?.[zh ? 1 : 0] ?? observation.state}
                 {observation.limit !== null && ` (limit ${observation.limit})`}
               </TableCell>
