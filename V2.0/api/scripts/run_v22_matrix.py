@@ -21,6 +21,7 @@ from typing import Any
 import pandas as pd
 from matplotlib.figure import Figure
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartSpec
 from labviz_api.processing import (
     ProcessingError,
@@ -30,7 +31,6 @@ from labviz_api.processing import (
     build_quality_report,
     classic_plan,
     load_dataframe,
-    render_chart,
     validate_upload,
 )
 from labviz_api.render_plan import RenderPlan

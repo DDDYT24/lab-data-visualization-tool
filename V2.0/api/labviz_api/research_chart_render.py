@@ -14,8 +14,8 @@ from threading import get_ident
 from typing import TYPE_CHECKING, Any
 
 from .label_markup import clean_label, prepare_label
-from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
 from .refusals import PreparationError
+from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
 from .render_plan import build_research_plan
 from .render_plan import rasterize_points as rasterize_points
 from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .plan_axes import SYMLOG_THRESHOLD
+from .plan_ticks import SYMLOG_THRESHOLD
 from .render_contract import GEOMETRY, GRID_COLOR, LINE_STYLES
 
 NOTE = GEOMETRY["annotation"]
@@ -307,7 +307,7 @@ def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:
 
 
 def set_scale(ax: Any, name: str, scale: str) -> None:
-    """Place values along a log or symlog axis exactly as plan_axes.axis_position does."""
+    """Place values along a log or symlog axis exactly as plan_ticks.axis_position does."""
     if scale not in ("log10", "symlog"):
         return
     import numpy as np

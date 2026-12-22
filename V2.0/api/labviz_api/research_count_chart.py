@@ -9,8 +9,9 @@ from pydantic import Field
 
 from .engine.stats.methods import METHODS, Inputs
 from .engine.text import Text
+from .plan_ticks import AXIS_NICE_RULE, axis_ticks
 from .refusals import PreparationError
-from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, plan_hash
+from .render_plan import CONTRACT, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
 from .research_preparation import StruckCells

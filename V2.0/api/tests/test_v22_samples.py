@@ -13,17 +13,17 @@ from fastapi.testclient import TestClient
 from fontTools.ttLib import TTFont
 
 from labviz_api.auth import AuthService, MemoryEmailSender
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.main import create_app
 from labviz_api.models import ChartSpec, SampleExample
 from labviz_api.processing import (
     ProcessingError,
-    _cjk_font_info,
     analyze_chart,
     build_quality_report,
     load_dataframe,
-    render_chart,
 )
+from labviz_api.render_fonts import _cjk_font_info
 from labviz_api.repository import ProjectRepository
 
 SAMPLES_ROOT = Path(__file__).resolve().parents[1] / "samples" / "v22"
@@ -284,7 +284,7 @@ def test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings(
 ) -> None:
     bundled_font = SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-Regular.ttf"
     assert bundled_font.is_file()
-    monkeypatch.setattr("labviz_api.processing._cjk_font_candidates", lambda: [bundled_font])
+    monkeypatch.setattr("labviz_api.render_fonts._cjk_font_candidates", lambda: [bundled_font])
     _cjk_font_info.cache_clear()
     info = _cjk_font_info()
     assert info is not None
@@ -349,7 +349,7 @@ def test_cjk_family_name_finds_the_chosen_file_not_an_installed_copy(
     monkeypatch.setattr(manager, "ttflist", list(manager.ttflist))
     # Registered first, as the system font list is: it wins a tie unless it is dropped.
     manager.addfont(str(installed_copy))
-    monkeypatch.setattr("labviz_api.processing._cjk_font_candidates", lambda: [bundled_font])
+    monkeypatch.setattr("labviz_api.render_fonts._cjk_font_candidates", lambda: [bundled_font])
     _cjk_font_info.cache_clear()
     try:
         info = _cjk_font_info()

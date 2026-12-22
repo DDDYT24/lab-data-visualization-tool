@@ -20,6 +20,7 @@ from typing import Any
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartSpec
 from labviz_api.processing import (
     ProcessingError,
@@ -28,7 +29,6 @@ from labviz_api.processing import (
     build_preview,
     build_quality_report,
     load_dataframe,
-    render_chart,
     validate_upload,
 )
 

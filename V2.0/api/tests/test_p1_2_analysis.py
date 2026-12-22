@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pandas as pd
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartSpec
-from labviz_api.processing import analyze_chart, render_chart
+from labviz_api.processing import analyze_chart
 
 
 def _chart(**overrides: object) -> ChartSpec:

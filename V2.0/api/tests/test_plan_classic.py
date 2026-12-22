@@ -9,15 +9,10 @@ import pytest
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartSpec
 from labviz_api.plan_classic import build_classic_plan
-from labviz_api.processing import (
-    ProcessingError,
-    analyze_chart,
-    classic_plan,
-    default_chart_spec,
-    render_chart,
-)
+from labviz_api.processing import ProcessingError, analyze_chart, classic_plan, default_chart_spec
 from labviz_api.render_plan import RenderPlan
 
 

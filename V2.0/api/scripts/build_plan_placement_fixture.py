@@ -16,8 +16,9 @@ from typing import Any
 import pandas as pd
 
 from labviz_api.models import ChartSpec
-from labviz_api.plan_axes import apply_axis_controls, axis_position
+from labviz_api.plan_axes import apply_axis_controls
 from labviz_api.plan_notes import apply_notes
+from labviz_api.plan_ticks import axis_position
 from labviz_api.processing import analyze_chart, classic_plan
 
 DESTINATION = (

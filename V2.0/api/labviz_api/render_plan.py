@@ -10,8 +10,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
-import sys
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, model_validator
@@ -27,25 +25,13 @@ from .engine.stats.fit_comparison import (
     pooling_notice,
     ratio_text,
 )
+from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain, controlled_axis, nice_axis
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
 from .research_styles import COLORS
 
 CONTRACT = "render-plan-v1"
-AXIS_NICE_RULE = GEOMETRY["axis"]["rule"]
-# Matplotlib's default data margin, kept so new plans frame data as rc.2 charts did.
-AXIS_MARGIN = GEOMETRY["axis"]["margin"]
-AXIS_MAX_TICKS = GEOMETRY["axis"]["maxTicks"]
-# The axes of a 3D chart are drawn short and at an angle, so they hold fewer labels.
-AXIS_MAX_TICKS_3D = GEOMETRY["axis"]["maxTicks3d"]
-AXIS_STEP_MULTIPLES = GEOMETRY["axis"]["stepMultiples"]
-# Below this span, relative to the values, ticks cannot be told apart: treat them as one value.
-AXIS_MIN_RELATIVE_SPAN = GEOMETRY["axis"]["minRelativeSpan"]
-# Labels stay in plain digits for these powers of ten, where Matplotlib also leaves them plain.
-AXIS_PLAIN_EXPONENTS = range(
-    GEOMETRY["axis"]["plainExponents"][0], GEOMETRY["axis"]["plainExponents"][1] + 1
-)
 DENSE_POINT_THRESHOLD = GEOMETRY["points"]["denseThreshold"]
 # Layers of one panel: how many, and how far each higher one is lifted in draw depth.
 LAYERS_MAX = GEOMETRY["layers"]["max"]
@@ -80,7 +66,7 @@ class Tick(ResearchModel):
 
 
 class Axis(ResearchModel):
-    # A log10 or symlog axis places values with plan_axes.axis_position; marks stay in data units.
+    # A log10 or symlog axis places values with plan_ticks.axis_position; marks stay in data units.
     scale: Literal["linear", "category", "log10", "symlog"]
     domain: tuple[float, float]
     ticks: list[Tick]
@@ -421,61 +407,6 @@ def rasterize_points(mode: str, count: int) -> bool:
     return mode == "raster" or (mode == "auto" and count > DENSE_POINT_THRESHOLD)
 
 
-def tick_labels(values: list[float], step: float) -> list[str]:
-    """Labels that stand alone; very large or small values carry their own exponent."""
-    top = math.floor(math.log10(max(abs(value) for value in values)))
-    if top in AXIS_PLAIN_EXPONENTS:
-        digits = max(0, -math.floor(math.log10(step)))
-        labels = [f"{value:.{digits}f}" for value in values]
-    else:
-        digits = max(0, top - math.floor(math.log10(step)))
-        parts = [f"{value:.{digits}e}".split("e") for value in values]
-        labels = [
-            f"{mantissa}e{int(power)}" if value else "0"
-            for value, (mantissa, power) in zip(values, parts, strict=True)
-        ]
-    # U+2212 is the minus sign Matplotlib prints, rather than a hyphen.
-    return [label.replace("-", "\u2212") for label in labels]
-
-
-def nice_axis(low: float, high: float) -> tuple[tuple[float, float], list[dict[str, Any]]]:
-    """Frame the data as Matplotlib does; tick at the smallest 1/2/5 x 10^k step that fits."""
-    if high - low <= max(abs(low), abs(high)) * AXIS_MIN_RELATIVE_SPAN:
-        low -= abs(low) * AXIS_MARGIN or AXIS_MARGIN
-        high += abs(high) * AXIS_MARGIN or AXIS_MARGIN
-    margin = (high - low) * AXIS_MARGIN
-    low, high = low - margin, high + margin
-    if not sys.float_info.min <= high - low < math.inf:
-        raise PreparationError("chart-axis-range", "These values are too extreme to plot.")
-    return (low, high), axis_ticks(low, high)
-
-
-def bar_domain(low: float, high: float) -> tuple[float, float]:
-    """Bars grow from zero, so the axis starts there and only the far end gets a margin."""
-    (start, end), _ = nice_axis(low, high)
-    if low < high:
-        start = 0.0 if low == 0 else start
-        end = 0.0 if high == 0 else end
-    return start, end
-
-
-def axis_ticks(low: float, high: float, limit: int = AXIS_MAX_TICKS) -> list[dict[str, Any]]:
-    """Tick a finished domain; a shared axis uses this after panels merge their domains."""
-    magnitude = 10.0 ** math.floor(math.log10((high - low) / limit))
-    # A 10x step always fits: the span is under `limit` of them.
-    for multiple in AXIS_STEP_MULTIPLES:
-        step = multiple * magnitude
-        start = math.ceil(low / step - 1e-9)
-        end = math.floor(high / step + 1e-9)
-        if end - start + 1 <= limit:
-            break
-    digits = max(0, -math.floor(math.log10(step)))
-    # Integer multiples avoid accumulated floating error; rounding removes representation noise.
-    values = [round(i * step, digits) + 0.0 for i in range(start, end + 1)]
-    labels = tick_labels(values, step)
-    return [{"value": value, "label": label} for value, label in zip(values, labels, strict=True)]
-
-
 def grayscale(color: str) -> str:
     """Rec. 709 luminance, matching matplotlib's to_rgb/to_hex rounding."""
     rgb = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -498,8 +429,6 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     if axis["scale"] == "linear":
         axis["ticks"] = axis_ticks(low, high)
     elif axis["scale"] == "log10":
-        from .plan_axes import controlled_axis
-
         axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
 
@@ -634,8 +563,6 @@ def build_research_plan(
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
     elif drawn.x_axis["scale"] == "log10":
-        from .plan_axes import controlled_axis
-
         try:
             drawn.x_axis = controlled_axis(
                 drawn.x_axis, {"scale": "log10"}, list(drawn.x_axis["domain"])

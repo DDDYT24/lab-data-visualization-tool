@@ -14,7 +14,7 @@ from test_research_charts import prepared_csv
 from test_research_fits import reference
 
 from labviz_api.figure_spec import FigureSpec
-from labviz_api.plan_axes import controlled_axis
+from labviz_api.plan_ticks import controlled_axis
 from labviz_api.preflight import inspect_figure
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_chart_render import draw_plan

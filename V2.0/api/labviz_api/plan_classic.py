@@ -22,6 +22,14 @@ import math
 from typing import Any, Literal
 
 from .models import ChartSpec
+from .plan_ticks import (
+    AXIS_MAX_TICKS,
+    AXIS_MAX_TICKS_3D,
+    AXIS_NICE_RULE,
+    axis_ticks,
+    bar_domain,
+    nice_axis,
+)
 from .render_contract import (
     CONFIDENCE_BAND_OPACITY,
     CORRELATION_PALETTE,
@@ -32,18 +40,7 @@ from .render_contract import (
     SURFACE_PALETTE,
     chart_series_color,
 )
-from .render_plan import (
-    AXIS_MAX_TICKS,
-    AXIS_MAX_TICKS_3D,
-    AXIS_NICE_RULE,
-    CONTRACT,
-    axis_ticks,
-    bar_domain,
-    grayscale,
-    nice_axis,
-    plan_hash,
-    rasterize_points,
-)
+from .render_plan import CONTRACT, grayscale, plan_hash, rasterize_points
 
 # Matplotlib's boxplot colours, kept so classic exports look as they did.
 BOX_LINE_COLOR = "#000000"

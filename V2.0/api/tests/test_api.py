@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from labviz_api.auth import AuthService, MemoryEmailSender
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.main import create_app
 from labviz_api.models import ChartSpec
@@ -27,7 +28,6 @@ from labviz_api.processing import (
     analyze_chart,
     build_preview,
     build_quality_report,
-    render_chart,
 )
 from labviz_api.rate_limits import AuthRateLimitUnavailable
 from labviz_api.repository import ProjectRepository
