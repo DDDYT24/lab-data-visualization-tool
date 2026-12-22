@@ -20,6 +20,7 @@ import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, countsLeft, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
+import { useWorkspaceStore } from "./workspace-store";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
   RenderPlanChart: ({ label }: { label: string }) => <div data-testid="count-chart-preview">{label}</div>,
@@ -63,6 +64,8 @@ async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
   workspaceQueries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(labvizApi, "listProjects").mockResolvedValue({ apiVersion: "v1", projects: [] });
   vi.spyOn(researchApi, "get").mockResolvedValue(view);
+  // The screen around the workspace has opened the project, one with a file.
+  useWorkspaceStore.setState({ projectId: "empty-project", loadStatus: "ready" });
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <QueryClientProvider client={workspaceQueries!}>
