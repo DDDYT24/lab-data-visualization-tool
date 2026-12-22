@@ -1,3 +1,9 @@
+# V2.6 web dependency follow-up — 2026-12-21
+
+parse5: 8.0.1 → 8.1.1, with entities 8.0.0 → 9.0.0, which it requires
+([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84), high). It is in the
+development tree only and is not shipped. No exception was added to the gate.
+
 # V2.6 web dependency follow-up — 2026-12-19
 
 Two advisories published after V2.5.0 stopped the audit gate on the V2.6 branch.
