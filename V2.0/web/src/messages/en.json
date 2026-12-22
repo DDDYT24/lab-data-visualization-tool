@@ -871,6 +871,7 @@
     "contingency-noninteger": "Enter a whole number in every count cell.",
     "contingency-outcomes": "Each outcome must have a unique label.",
     "contingency-shape": "Use a rectangular table with at least two groups and two outcomes.",
+    "contingency-struck": "The count of {outcome} in {group} is struck out in Prism. The test needs every count: enter it, or remove that whole group or outcome.",
     "contingency-zero-margin": "Every group and every outcome needs a positive total.",
     "duplicate-field": "A field is selected more than once.",
     "duplicate-or-missing-pair": "Each pair needs one reading at each time point.",

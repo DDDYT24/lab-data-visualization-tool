@@ -13,6 +13,7 @@ from .refusals import PreparationError
 from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, bar_domain, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
+from .research_preparation import StruckCells
 from .research_styles import COLORS
 from .research_tables import GridCells, TableRequest, grid, survival_table
 
@@ -20,6 +21,7 @@ from .research_tables import GridCells, TableRequest, grid, survival_table
 class SurvivalChartRequest(ResearchModel):
     table_type: Literal["survival"]
     cells: GridCells
+    struck: StruckCells = Field(default_factory=list)
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
     confidence_band: bool = True
     locale: Literal["en", "zh"] = "en"
@@ -41,8 +43,8 @@ def _step_vertices(
 
 
 def survival_chart(request: SurvivalChartRequest) -> dict[str, Any]:
-    table = survival_table(grid(TableRequest(table_type="survival", cells=request.cells)))["table"]
-    rows = table["rows"]
+    cells = grid(TableRequest(table_type="survival", cells=request.cells))
+    rows = survival_table(cells, request.struck)["table"]["rows"]
     if len({group for _, _, group in rows}) > MAX_GROUPS:
         raise PreparationError("chart-many-groups", f"Filter to at most {MAX_GROUPS} groups.")
     inputs = Inputs([], survival=rows, confidence=request.confidence)

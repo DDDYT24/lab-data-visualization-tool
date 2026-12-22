@@ -5,12 +5,15 @@ from __future__ import annotations
 from itertools import accumulate
 from typing import Any, Literal, cast
 
+from pydantic import Field
+
 from .engine.stats.methods import METHODS, Inputs
 from .engine.text import Text
 from .refusals import PreparationError
 from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
+from .research_preparation import StruckCells
 from .research_styles import COLORS
 from .research_tables import GridCells, TableRequest, count_table, grid
 
@@ -22,13 +25,15 @@ class CountChartRequest(ResearchModel):
     style: Literal["stacked", "percent_stacked"] = "stacked"
     locale: Literal["en", "zh"] = "en"
     method: Literal["chi_square", "fisher_exact"] = "chi_square"
+    #: Absent when empty, so a chart without struck counts is stored as before.
+    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 def counted(request: CountChartRequest) -> dict[str, Any]:
     """The grid's groups, outcomes and counts by group."""
     grid_request = TableRequest(table_type="contingency", cells=request.cells)
     header = "结果" if request.locale == "zh" else "Outcome"
-    return cast(dict[str, Any], count_table(grid(grid_request), header)["table"])
+    return cast(dict[str, Any], count_table(grid(grid_request), header, request.struck)["table"])
 
 
 def count_chart(request: CountChartRequest) -> dict[str, Any]:

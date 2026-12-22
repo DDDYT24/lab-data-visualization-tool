@@ -678,6 +678,10 @@
     "contingency-noninteger": [],
     "contingency-outcomes": [],
     "contingency-shape": [],
+    "contingency-struck": [
+      "group",
+      "outcome"
+    ],
     "contingency-zero-margin": [],
     "duplicate-field": [],
     "duplicate-or-missing-pair": [],
