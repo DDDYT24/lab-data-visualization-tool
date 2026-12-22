@@ -2038,7 +2038,8 @@ def create_app(
                 failed(error.code, str(error))
             except Exception:
                 LOGGER.exception("Project %s could not be filled", project_id)
-                failed("project-failed", "LabViz could not make this project.")
+                code = "project-failed"
+                failed(code, "LabViz could not make this project.")
 
         def failed(code: str, message: str) -> None:
             repository.update_job(

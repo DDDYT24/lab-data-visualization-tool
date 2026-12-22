@@ -597,31 +597,34 @@ class ProjectRepository:
     def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int:
         cutoff = iso_at(utc_now() - timedelta(seconds=stale_after_seconds))
         with self._connect() as connection:
+            # A project without a file has none to upload again.
+            without_file = connection.execute(
+                """
+                UPDATE jobs
+                SET stage = 'failed', progress = 100,
+                    message = 'LabViz stopped before this project was ready. Open it again.',
+                    error_code = 'project-interrupted', updated_at = ?
+                WHERE stage IN ('queued', 'uploading', 'parsing', 'profiling')
+                  AND updated_at < ?
+                  AND project_id IN (
+                      SELECT id FROM projects
+                      WHERE json_extract(source_json, '$.kind') IN ('table', 'example')
+                  )
+                """,
+                (iso_now(), cutoff),
+            )
             cursor = connection.execute(
                 """
                 UPDATE jobs
-                SET stage = 'failed', progress = 100, updated_at = ?,
-                    (message, error_code) = (
-                        SELECT
-                            CASE WHEN of_file
-                                THEN 'Processing was interrupted. Upload the file again.'
-                                ELSE 'LabViz stopped before this project was ready. Open it again.'
-                            END,
-                            CASE WHEN of_file
-                                THEN 'processing-interrupted' ELSE 'project-interrupted'
-                            END
-                        FROM (
-                            SELECT COALESCE(json_extract(source_json, '$.kind'), 'file') = 'file'
-                                AS of_file
-                            FROM projects WHERE projects.id = jobs.project_id
-                        )
-                    )
+                SET stage = 'failed', progress = 100,
+                    message = 'Processing was interrupted. Upload the file again.',
+                    error_code = 'processing-interrupted', updated_at = ?
                 WHERE stage IN ('queued', 'uploading', 'parsing', 'profiling')
                   AND updated_at < ?
                 """,
                 (iso_now(), cutoff),
             )
-        return cursor.rowcount
+        return without_file.rowcount + cursor.rowcount
 
     def ping(self) -> bool:
         try:
