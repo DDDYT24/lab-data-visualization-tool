@@ -2,7 +2,7 @@
 import stage_d34 as stage
 
 stage.OUT = stage.ROOT/'outputs/desktop-d06/bundle'
-stage.EXTRA_RUNTIME = ('maintenance.py','installation.py')
+stage.EXTRA_RUNTIME = ('maintenance.py','installation.py','workbook_links.py')
 stage.BUILD_SCOPE = 'Private D6 candidate; native desktop acceptance and release remain open'
 
 if __name__ == '__main__':

@@ -131,7 +131,8 @@ for path in paths:
     binding = {'format': 'labviz-desktop-runtime-v1', 'payload': 'app', 'controller': 'runtime/controller.py', 'candidateId': candidate,
                'controllerSha256': runtime['controller.py'], 'preferencesSha256': runtime['preferences.py'], 'processJobSha256': runtime['process_job.py'], 'sessionSha256': runtime['session.py'], 'serviceRunnerSha256':runtime['service_runner.py']}
     if EXTRA_RUNTIME:
-        binding.update(maintenanceSha256=runtime['maintenance.py'], installationSha256=runtime['installation.py'])
+        binding.update(maintenanceSha256=runtime['maintenance.py'], installationSha256=runtime['installation.py'],
+                       workbookLinksSha256=runtime['workbook_links.py'])
     (OUT/'desktop-runtime.json').write_text(json.dumps(binding, indent=2))
     receipt = {'format': 'labviz-desktop-build-v1', 'candidateId': candidate, 'hostSha256': sha(OUT/'LabViz.exe'), 'runtimeSha256': runtime, 'payloadFiles': len(files), 'automaticSuspension': True}
     api_after = provenance.source(ROOT, 'api')
