@@ -16,7 +16,9 @@ export const QUICK_PLOT = "/?workspace=quick";
 /** Gives the home screen data files; the research workspace opens with them. */
 export async function openFiles(page: Page, files: Chosen) {
   await page.getByTestId("home-dropzone").locator('input[type="file"]').setInputFiles(files);
-  return page.getByTestId("research-workspace");
+  const research = page.getByTestId("research-workspace");
+  await expect(research).toBeVisible();
+  return research;
 }
 
 /** Starts an empty table on the home screen; the research workspace opens on it. */
