@@ -161,7 +161,7 @@ def top_rows(sheet: Any) -> list[dict[str, Any]]:
     return top
 
 
-def marking_tags(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
+def marks_of(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
     """The name and attributes of every row and merged range of a sheet's XML, as written.
 
     The tags are found in the bytes: nothing is expanded or built, and the cells between them,
@@ -169,18 +169,23 @@ def marking_tags(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]
     for a tag.
     """
     tail = b""
-    marking_tag = None
+    marking_tags: list[tuple[bytes, re.Pattern[bytes]]] = []
     while chunk := source.read(CHUNK):
         chunk = tail + chunk
         if b"<!DOCTYPE" in chunk:
             fail("workbook-unsafe", "The workbook declares a document type; Excel writes none.")
-        if marking_tag is None:
+        if not marking_tags:
             # Excel writes the tags bare; other programs may give them all a prefix.
             root = ROOT_TAG.search(chunk)
             prefix = re.escape(root[1] or b"") if root else b""
-            marking_tag = re.compile(rb"<" + prefix + rb"(row|mergeCell)(?=[\s/>])([^<>]*)>")
-        for name, attributes in marking_tag.findall(chunk):
-            yield name, dict(ATTRIBUTE.findall(attributes))
+            # One pattern each: a search for a fixed text is several times faster.
+            marking_tags = [
+                (name, re.compile(b"<" + prefix + name + rb"([\s/][^<>]*)?>"))
+                for name in (b"row", b"mergeCell")
+            ]
+        for name, tag in marking_tags:
+            for attributes in tag.findall(chunk):
+                yield name, dict(ATTRIBUTE.findall(attributes))
         # A tag cut in two is read with the next chunk; no tag looked for is long.
         opened = chunk.rfind(b"<")
         tail = chunk[opened:] if opened > chunk.rfind(b">") else b""
@@ -199,7 +204,7 @@ def sheet_marks(source: IO[bytes], read: Sheet) -> dict[str, Any]:
     merged: list[tuple[int, int, str]] = []
     merged_count = 0
     hidden: set[int] = set()
-    for count, (name, attributes) in enumerate(marking_tags(source)):
+    for count, (name, attributes) in enumerate(marks_of(source)):
         if count > MAX_MARKS:
             fail("workbook-unsafe", "The sheet holds too many rows or merged ranges.")
         if name == b"row":

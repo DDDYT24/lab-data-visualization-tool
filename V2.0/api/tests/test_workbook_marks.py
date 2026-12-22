@@ -16,7 +16,7 @@ from labviz_api import workbook_files
 from labviz_api.refusals import PreparationError
 from labviz_api.workbook_files import Sheet, read_workbook, sheet_marks
 
-#: For the scan alone, on a loaded computer; measured at 1.2 to 1.5 s.
+#: For the scan alone, on a loaded computer; measured at 1.0 s, and 3.5 s for 128 columns.
 SCAN_SECONDS = 5
 NOTHING = {"ranges": [], "count": 0}, {"runs": [], "count": 0, "more": False}
 
