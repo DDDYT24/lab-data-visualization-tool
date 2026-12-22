@@ -28,8 +28,10 @@ export const newChartSettings = (): ChartSettings => ({
 export function storedChartSettings(stored: Partial<ChartSettings>): ChartSettings {
   const fresh = newChartSettings();
   const known = Object.fromEntries(Object.keys(fresh).map((key) => [key, stored[key as keyof ChartSettings] ?? fresh[key as keyof ChartSettings]])) as ChartSettings;
+  // Until 2.6 a new chart began with these two, chosen or not, and had no order of the groups.
+  const begun = !stored.groupOrder && known.summary === "none" && known.summaryUnit === "experimental_unit";
   return {
-    ...known, kind: layers[known.kind as string] ? known.kind : fresh.kind,
+    ...known, ...(begun && { summary: null, summaryUnit: null }), kind: layers[known.kind as string] ? known.kind : fresh.kind,
     test: known.test && methods[known.test.method] ? known.test : null,
     fitModel: known.fitModel && fitModels.includes(known.fitModel) ? known.fitModel : null,
   };

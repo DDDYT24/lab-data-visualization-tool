@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import React, { act } from "react";
+import React, { act, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { newChartSettings } from "@/domain/chart-settings";
 import { scientificChartSpecSchema } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
+import { DesktopSession } from "./desktop-session";
 import { ResearchChartWorkspace } from "./research-chart-workspace";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,22 +19,22 @@ let root: Root;
 let container: HTMLDivElement;
 let queryClient: QueryClient;
 
-async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}) {
+async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   queryClient = new QueryClient();
-  await show(locale, fitGroupCount, extra);
+  await show(locale, fitGroupCount, extra, Wrapper);
 }
 
 /** Draws the workspace again, with what it holds, for other data. */
-async function show(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}) {
+async function show(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}, Wrapper: typeof Fragment | typeof DesktopSession = Fragment) {
   const groups = ["Control", "Drug", "Third"].slice(0, fitGroupCount);
   const props = { projectId: "project", revisionId: "revision", pending: false, mapping: { x: "Dose", experimentalUnit: "Animal" },
     groups, fitGroupCount, ...extra };
   await act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchChartWorkspace {...props} />
+      <Wrapper><ResearchChartWorkspace {...props} /></Wrapper>
     </NextIntlClientProvider>
   </QueryClientProvider>));
 }
@@ -184,6 +186,32 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
   await select("Chart family", "XY");
   await generate();
   expect(create.mock.lastCall?.[2]?.summary).toBe("none");
+});
+
+it("draws a new chart from a desktop draft of 2.6 with this version's defaults, also after undo", async () => {
+  const create = emptyHistory();
+  const older = { ...newChartSettings(), groupOrder: undefined, kind: "bar_points", summary: "none", summaryUnit: "experimental_unit" };
+  const undo = [{ label: { key: "title" }, patch: { ...older, title: "" }, size: 1 }];
+  const value = { ...older, title: "Mine", history: { undo, redo: [] }, selectedChartId: null, selectedChartOffset: 0 };
+  const initial = {
+    format: "labviz-desktop-checkpoint-v1", profileId: "one", route: "/", checkpointId: "one",
+    entries: { "chart:project": { version: 1, projectId: "project", base: { research: "revision" }, value } },
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  Object.assign(window, { labvizDesktop: { profileId: "one" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+  try {
+    await render("en", 2, {}, DesktopSession);
+    await vi.waitFor(() => expect(buttonNamed("Generate and save chart")?.disabled).toBe(false));
+    const sent = async () => { await generate(); return create.mock.lastCall?.[2]; };
+    expect(await sent()).toMatchObject({ kind: "bar_points", title: "Mine", groupOrder: "table" });
+    expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
+    expect(create.mock.lastCall?.[2]).not.toHaveProperty("summaryUnit");
+    await act(async () => Array.from(container.querySelectorAll("button")).find((el) => el.textContent?.startsWith("Undo"))!.click());
+    expect(await sent()).toMatchObject({ kind: "bar_points", title: "", groupOrder: "table" });
+    expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
+  } finally {
+    Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+  }
 });
 
 it("draws the groups as the table has them until an order is chosen", async () => {
