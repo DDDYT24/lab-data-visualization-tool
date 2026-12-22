@@ -24,8 +24,8 @@ from .figure_spec import (
     TextNote,
     panel_cells,
 )
-from .plan_axes import axis_position, axis_value
 from .plan_notes import BRACKET_DROP, bracket_share
+from .plan_ticks import axis_position, axis_value
 from .research_contract import ResearchModel
 
 #: A part of a figure: its kind, its panel's label, and its place among the panel's annotations

@@ -9,14 +9,13 @@ import pandas as pd
 import pytest
 
 from labviz_api.models import ChartSpec
-from labviz_api.plan_axes import (
+from labviz_api.plan_axes import apply_axis_controls, mark_values
+from labviz_api.plan_ticks import (
     SYMLOG_THRESHOLD,
-    apply_axis_controls,
     axis_position,
     axis_value,
     controlled_axis,
     decade_ticks,
-    mark_values,
     scale_label,
 )
 from labviz_api.processing import analyze_chart, classic_plan

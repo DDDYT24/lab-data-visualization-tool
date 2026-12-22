@@ -38,9 +38,10 @@ from .figure_spec import (
 )
 from .label_markup import prepare_label
 from .models import ChartSpec
-from .plan_axes import PLAIN_CONTROL, apply_axis_controls, axis_position, axis_value
+from .plan_axes import apply_axis_controls
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_notes import apply_notes, check_note, comparison, resolve_brackets
+from .plan_ticks import PLAIN_CONTROL, axis_position, axis_value
 from .processing import (
     RENDER_LOCK,
     _cjk_font_info,

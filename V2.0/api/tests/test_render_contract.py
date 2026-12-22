@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
-from labviz_api import render_plan, research_strip
+from labviz_api import plan_ticks, render_plan, research_strip
 from labviz_api.engine.layers import violin
 from labviz_api.models import ChartSpec
 from labviz_api.processing import MAX_ANALYSIS_POINTS, analyze_chart, render_chart
@@ -38,9 +38,9 @@ def test_python_geometry_reads_the_shared_file() -> None:
     contract = json.loads(GEOMETRY_PATH.read_text(encoding="utf-8"))
     assert contract == GEOMETRY
     assert contract["contractVersion"] == "chart-render-v2"
-    assert contract["axis"]["rule"] == render_plan.AXIS_NICE_RULE
-    assert contract["axis"]["maxTicks"] == render_plan.AXIS_MAX_TICKS
-    assert contract["axis"]["maxTicks3d"] == render_plan.AXIS_MAX_TICKS_3D
+    assert contract["axis"]["rule"] == plan_ticks.AXIS_NICE_RULE
+    assert contract["axis"]["maxTicks"] == plan_ticks.AXIS_MAX_TICKS
+    assert contract["axis"]["maxTicks3d"] == plan_ticks.AXIS_MAX_TICKS_3D
     assert contract["points"]["denseThreshold"] == render_plan.DENSE_POINT_THRESHOLD
     assert contract["density"] == violin.DENSITY
     assert research_strip.StripSpec().jitter_seed == contract["jitter"]["defaultSeed"]

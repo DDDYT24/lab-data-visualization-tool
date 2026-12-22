@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 from test_plan_axes import plan
 
-from labviz_api.plan_axes import apply_axis_controls, axis_position
+from labviz_api.plan_axes import apply_axis_controls
 from labviz_api.plan_notes import BRACKET_DROP, apply_notes
+from labviz_api.plan_ticks import axis_position
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, plan_hash
 
