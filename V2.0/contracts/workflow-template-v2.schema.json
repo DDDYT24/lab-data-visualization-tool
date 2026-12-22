@@ -2299,6 +2299,19 @@
           "default": null,
           "title": "Valuetitle"
         },
+        "errorLabel": {
+          "anyOf": [
+            {
+              "const": "below_axis",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorlabel"
+        },
         "conditions": {
           "anyOf": [
             {

@@ -137,7 +137,7 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
                         "marks": marks,
                         "legend": [],
                         "axes": {
-                            "x": {"scale": xscale},
+                            "x": {"scale": xscale, "title": ""},
                             "y": {"scale": "log10" if code == "log-nonpositive" else "linear"},
                         },
                     }
@@ -239,8 +239,9 @@ def test_resolution_when_enlarged_includes_on_demand_tiff(seed: dict[str, Any]) 
     assert observed == ["png", "tiff"]
 
 
+@pytest.mark.parametrize("named", [True, False])
 @pytest.mark.parametrize("kind", ["xy", "grouped_strip"])
-def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -> None:
+def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str, named: bool) -> None:
     client, base, _ = saved
     project_id = base.split("/")[4]
     rows = b"s,repeat,v,unit,x\na,1,2,mV,1\nb,1,4,mV,1\n"
@@ -259,6 +260,8 @@ def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -
             "spec": {
                 "kind": kind,
                 "summary": "mean_sd",
+                # As in the charts saved before figures named the kind of error bar.
+                **({} if named else {"errorLabel": None}),
                 **({"showPoints": False} if kind == "xy" else {}),
             },
         },
@@ -269,13 +272,14 @@ def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -
     response = client.get(f"{base}/{board.json()['id']}/preflight")
     assert response.status_code == 200, response.text
     findings = response.json()["findings"]
-    assert [item["code"] for item in findings] == ["errorbar-type-undisclosed", "sd-small-n"]
+    undisclosed = [] if named else ["errorbar-type-undisclosed"]
+    assert [item["code"] for item in findings] == [*undisclosed, "sd-small-n"]
     x = 1 if kind == "xy" else 0
-    assert [(group["x"], group["n"]) for group in findings[1]["measured"]["groups"]] == [(x, 2)]
+    assert [(group["x"], group["n"]) for group in findings[-1]["measured"]["groups"]] == [(x, 2)]
     chart_url = f"{base.replace('figure-boards', 'charts')}/{chart.json()['id']}"
     single = client.get(chart_url + "/preflight")
     assert single.status_code == 200, single.text
-    assert single.json()["findings"] == findings[1:]
+    assert single.json()["findings"] == findings[-1:]
 
 
 def test_saved_single_chart_is_clean_and_read_only(

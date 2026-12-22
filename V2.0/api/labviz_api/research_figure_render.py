@@ -22,7 +22,7 @@ from typing import Any, cast
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
 from .engine.layers import LAYERS
-from .engine.stats import summary_label
+from .engine.stats import error_label, summary_label
 from .figure_spec import (
     DEFAULT_FONT,
     JOURNAL_WIDTH_MM,
@@ -434,6 +434,21 @@ def adjusted(
     return apply_notes(plan, [generated + notes], own=own)
 
 
+def name_errors(plan: dict[str, Any], specs: list[dict[str, Any]]) -> bool:
+    """Name the error bars of the charts that ask for it, in the last line under the x axis.
+
+    The rows and the page make room for what stands there; beside the axis they do not."""
+    names = [
+        error_label(spec["summary"], spec["locale"])
+        for spec in specs
+        if spec.get("errorLabel") == "below_axis"
+    ]
+    lines = list(dict.fromkeys(name for name in names if name))
+    axis = plan["panels"][0]["axes"]["x"]
+    axis["title"] = "\n".join([line for line in (axis["title"], *lines) if line])
+    return bool(lines)
+
+
 def figure_elements(
     figure: Any,
     axes: list[Any],
@@ -637,6 +652,7 @@ def render_board(
         tables: dict[int, Any] = {}
         without_table: list[Any] = []
         footers: list[tuple[Any, Any]] = []
+        named_errors = False
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             if cancellation is not None:
                 cancellation.check()
@@ -691,6 +707,9 @@ def render_board(
                 planned = merge_layers(layer_plans)
                 drawn = adjusted(planned, placed, charts, automatic[i], own)
                 assert drawn is not None
+                charted = [layer["scientific"]["spec"] for layer in layered[i]]
+                named = name_errors(drawn, charted)
+                named_errors = named_errors or named
                 plans[i] = drawn
                 if spec.fit_table != "panel" and "parameterTables" in drawn["panels"][0]:
                     body = dict(drawn["panels"][0])
@@ -711,6 +730,8 @@ def render_board(
                     target_axis=ax,
                     styled_legend=resolved_styles is not None,
                 )
+                if named:
+                    ax.set_xlabel(drawn["panels"][0]["axes"]["x"]["title"], labelpad=1)
             elif "countChart" in panel:
                 counted = panel["countChart"]["plan"]
                 body = dict(counted["panels"][0])
@@ -987,7 +1008,7 @@ def render_board(
                     drop_legend(ax, renderer)
                     below_legend = True
             if (footers and place_footers(figure, footers, renderer)) or (
-                below_legend and not footers
+                (below_legend or named_errors) and not footers
             ):
                 fit_footer_space(figure, axes, rows, footer=True)
                 for ax in axes:

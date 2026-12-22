@@ -131,6 +131,11 @@ class ScientificChartSpec(ResearchModel):
     value_title: str | None = Field(
         default=None, max_length=160, exclude_if=lambda value: value is None
     )
+    #: Where a composed figure, which leaves the footer out, names the kind of error bar; figures
+    #: of charts without it do not name it.
+    error_label: Literal["below_axis"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -227,6 +232,7 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         "palette": NEW_PALETTE,
         "summary_unit": unit,
         "summary": default_summary(observations, spec.kind, unit),
+        "error_label": "below_axis",
     }
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])

@@ -507,16 +507,23 @@ function conditionNames(panel: RenderPlanPanel, { color, fontFamily }: NoteStyle
 const cellMesh = (panel: RenderPlanPanel) =>
   panel.marks.find((mark): mark is MeshMark => mark.kind === "mesh" && mark.shape === "cells");
 
+const X_TITLE_GAP = 48;
+const conditionLines = (panel: RenderPlanPanel) =>
+  panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
+/** From the x axis to its title: below the names of the ticks, or below all their conditions. */
+const xTitleGap = (panel: RenderPlanPanel) => Math.max(X_TITLE_GAP, conditionLines(panel) * CONDITION_LINE + 16);
 const yAxisRoom = (panel: RenderPlanPanel) => Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length)) * LABEL_PIXELS + 36;
 
 function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
   // Chinese characters are as wide as the 12 px text is high.
   const names = (panel.conditions ?? []).map((row) => labelText(row.label))
     .map((name) => 16 + name.length * 7 + (name.match(/[\u2e80-\uffff]/g) ?? []).length * 5);
-  const lines = panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
+  const { title } = panel.axes.x;
+  const below = Math.max(72, conditionLines(panel) * CONDITION_LINE + 24);
   // Room for the colour scale beside a heatmap.
   if (count === 1) return {
-    left: Math.max(yAxisRoom(panel), ...names), right: cellMesh(panel) ? 96 : 24, top: 74, bottom: Math.max(72, lines * CONDITION_LINE + 24),
+    left: Math.max(yAxisRoom(panel), ...names), right: cellMesh(panel) ? 96 : 24, top: 74,
+    bottom: title ? Math.max(below, xTitleGap(panel) + title.split("\n").length * CONDITION_LINE + 8) : below,
   };
   const rows = Math.ceil(count / 2);
   return {
@@ -629,7 +636,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
     xAxis: panels.map((item, index) => ({
-      ...axisOption(conditionAxis(item), zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
+      ...axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
         item.conditions ? CONDITION_LINE : undefined),
       // Group names already label the bars. Keep the space below them for the legend, as in exports.
       ...(countChart ? { name: "" } : {}),

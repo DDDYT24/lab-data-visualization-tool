@@ -125,7 +125,7 @@ it("writes conditions under the axis in place of the names, each name level with
   const panel = plan.panels[0]!;
   const conditions = [{ label: "Drug", cells: ["−", "+"] as ("+" | "−")[] }, { label: "脂多糖抑制剂混合物", cells: ["+", "+"] as ("+" | "−")[] }];
   const option = (changes: object) => buildPlanOption({ plan: { ...plan, panels: [{ ...panel, ...changes }] }, text }) as unknown as {
-    grid: { left: number; bottom: number }[]; xAxis: { axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
+    grid: { left: number; bottom: number }[]; xAxis: { name: string; nameGap: number; axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
     yAxis: { nameGap: number }[];
     series: { id?: string; renderItem: (at: object) => { style: { text: string; x: number; y: number; align: string } } }[];
   };
@@ -143,6 +143,11 @@ it("writes conditions under the axis in place of the names, each name level with
   expect(drawn.grid[0]!.left).toBeGreaterThan(9 * 12);
   expect(drawn.yAxis[0]!.nameGap).toBe(plain.yAxis[0]!.nameGap);
   expect(plain.series.some((series) => series.id?.startsWith("conditions"))).toBe(false);
+  // A title goes below the conditions and the counts, and the plot leaves room for each of its lines.
+  const titled = option({ conditions: [...conditions, ...conditions], axes: { ...panel.axes, x: { ...counted, title: "Dose\nMean ± SD" } } });
+  expect(titled.xAxis[0]!.name).toBe("Dose\nMean ± SD");
+  expect(titled.xAxis[0]!.nameGap).toBeGreaterThan(6 * titled.xAxis[0]!.axisLabel.lineHeight!);
+  expect(titled.grid[0]!.bottom).toBeGreaterThanOrEqual(titled.xAxis[0]!.nameGap + 2 * 12);
   // The reading under the pointer still names the group.
   expect(planTooltip({ ...plan, panels: [{ ...panel, conditions }] }, 2, 0, text)).toBe(planTooltip(plan, 2, 0, text));
 });
