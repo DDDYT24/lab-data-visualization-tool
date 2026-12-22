@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterator
-from contextlib import contextmanager
-from threading import Lock
 from typing import Any, cast
 
-from .cancellation import Cancelled, CancelToken
+from .cancellation import Cancelled, CancelToken, LatestDrafts
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids
 from .refusals import PreparationError
 from .research_figure_moves import FigureMove, Movable, PartKey, clamped
@@ -18,8 +15,6 @@ from .research_store import ResearchStore
 
 # As many observations as the saved figure's selection keeps in memory.
 MAX_KEPT_OBSERVATIONS = 200_000
-# Seconds between looks at whether a waiting draft was overtaken.
-WAIT = 0.1
 # A part that is drawn further than this from where it was dropped is placed again: moving it may
 # change the layout, as when a panel no longer keeps room for its legend.
 DROP_TOLERANCE_INCHES = 0.2 / 25.4
@@ -33,13 +28,12 @@ def part_of(parts: dict[PartKey, Movable], key: PartKey) -> Movable:
     return part
 
 
-class FigureDrafts:
+class FigureDrafts(LatestDrafts):
     """Draws one editor's draft at a time, without a board, a job or a place in the job queue."""
 
     def __init__(self, store: ResearchStore, execution: Any) -> None:
-        self.store, self.execution = store, execution
-        self.lock = Lock()
-        self.active: dict[tuple[str, str], tuple[int, CancelToken]] = {}
+        super().__init__(execution)
+        self.store = store
         # The charts of the last draft with their plans: results never change, and the next
         # draft is of the same charts.
         self.kept: tuple[str, dict[str, dict[str, Any]], KnownPlans] | None = None
@@ -54,29 +48,15 @@ class FigureDrafts:
 
         After a move, the draft is drawn with the part where it was dropped, and `change` holds
         the field that puts it there."""
-        superseded = {"sequence": sequence, "superseded": True}
-        key = (project_id, session)
-        mine = (sequence, CancelToken())
-        with self.lock:
-            current = self.active.get(key)
-            if current is not None:
-                if current[0] > sequence:
-                    return superseded
-                current[1].cancel()
-            self.active[key] = mine
         try:
-            with self._turn(mine[1]):
+            with self.turn(project_id, session, sequence) as token:
                 view = (
-                    self._moved(project_id, draft, mine[1])
+                    self._moved(project_id, draft, token)
                     if isinstance(draft, FigureMove)
-                    else self._drawn(project_id, draft, mine[1])[0]
+                    else self._drawn(project_id, draft, token)[0]
                 )
         except Cancelled:
-            return superseded
-        finally:
-            with self.lock:
-                if self.active.get(key) is mine:
-                    del self.active[key]
+            return {"sequence": sequence, "superseded": True}
         return {"sequence": sequence, "superseded": False, **view}
 
     def _drawn(
@@ -135,18 +115,6 @@ class FigureDrafts:
                 ),
             )
         return {**view, "change": change}
-
-    @contextmanager
-    def _turn(self, token: CancelToken) -> Iterator[None]:
-        """Wait for the research work before this draft, but give the thread back once overtaken:
-        someone who keeps editing during a long export would otherwise take every one."""
-        while not self.execution.acquire(timeout=WAIT):
-            token.check()
-        try:
-            token.check()
-            yield
-        finally:
-            self.execution.release()
 
     def _sources(
         self, project_id: str, identifiers: list[str]

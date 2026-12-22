@@ -6,6 +6,7 @@ import math
 from statistics import stdev
 from typing import TYPE_CHECKING
 
+from ...cancellation import checkpoint
 from ...refusals import PreparationError
 from ...render_contract import GEOMETRY
 from ...scientific_imports import scientific_module
@@ -27,6 +28,7 @@ MIN_OBSERVATIONS = 3
 
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     for group in result["groups"]:
+        checkpoint()
         items = groups[group["label"]]
         values = [float(item["value"]) for item in items]
         if len(values) < MIN_OBSERVATIONS:

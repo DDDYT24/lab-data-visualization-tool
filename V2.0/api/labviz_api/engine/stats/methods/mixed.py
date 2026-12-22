@@ -23,6 +23,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import linalg, optimize, stats
 
+from ....cancellation import checkpoint
 from ....refusals import PreparationError
 from ...text import Text
 from .adjust import level_pairs, t_comparisons
@@ -111,6 +112,7 @@ def fit(readings: Array, member: NDArray[np.int64], groups: int) -> Fit:
 
     def solve(ratio: float) -> tuple[list[Array], list[Array], list[Array], float]:
         """Generalised least squares for the ratio of the variance of units to the residual one."""
+        checkpoint()
         share = [ratio / (1 + n * ratio) for n in size]
         information = weighted(1.0, [-part for part in share])
         means, rests, squares = [], [], 0.0
