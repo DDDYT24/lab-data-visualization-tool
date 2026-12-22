@@ -161,6 +161,7 @@ class Preferences:
         self.warning = None
         self.session = None
         self.maintenance = None
+        self.workbook_links = None
         self.value = {"format": "labviz-desktop-preferences-v1", "profileId": profile_id, "locale": windows_language(), "storage": {}}
         if path.is_symlink() or path.is_junction():
             raise ValueError("Linked preference files are not supported")
@@ -195,9 +196,18 @@ class Preferences:
                 self.wfile.write(body)
 
             def do_OPTIONS(self) -> None:
-                self.respond(200 if (self.path in ("/preferences", "/clipboard/write") or self.path.startswith(('/session/', '/maintenance/'))) and self.headers_for_origin() else 403, {})
+                self.respond(200 if (self.path in ("/preferences", "/clipboard/write") or self.path.startswith(('/session/', '/maintenance/', '/workbook-links'))) and self.headers_for_origin() else 403, {})
+
+            def linked_workbooks(self) -> bool:
+                if not (service.workbook_links and self.path.startswith('/workbook-links') and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token)):
+                    return False
+                self.session_timeout()
+                service.workbook_links.handle(self)
+                return True
 
             def do_GET(self) -> None:
+                if self.linked_workbooks():
+                    return
                 if service.maintenance and self.path.startswith('/maintenance/') and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
                     self.session_timeout()
                     service.maintenance.handle(self)
@@ -251,6 +261,8 @@ class Preferences:
                         self.respond(200 if copied else 409, {'copied': copied, 'verified': copied})
                     except (ValueError, TypeError, OSError):
                         self.respond(400, {'copied': False, 'verified': False})
+                    return
+                if self.linked_workbooks():
                     return
                 if service.maintenance and self.path.startswith('/maintenance/') and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
                     self.session_timeout()

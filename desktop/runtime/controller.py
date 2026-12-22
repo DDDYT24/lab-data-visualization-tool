@@ -24,10 +24,12 @@ from preferences import Preferences
 from process_job import OwnedJob
 from session import Session
 from maintenance import DATA_EPOCH, Maintenance
+from workbook_links import Dialog, WorkbookLinks
 
 APP_ID = "55B46BB7-101E-46DC-951A-3DE7E402EDD0"
 DESKTOP_ID = "org.labviz.desktop.preview"
 AUDIT_PATH = None
+STATUS_LOCK = threading.Lock()  # The page's requests for a dialog are emitted from their own threads.
 
 
 class DataBlob(ctypes.Structure):
@@ -70,7 +72,8 @@ def emit(kind: str, **values) -> None:
             stream.write(
                 json.dumps({"event": kind, "utcSeconds": time.time(), **values}) + "\n"
             )
-    print(json.dumps({"type": kind, **values}), flush=True)
+    with STATUS_LOCK:
+        print(json.dumps({"type": kind, **values}), flush=True)
 
 
 def local_key(path: Path) -> str:
@@ -367,11 +370,18 @@ def main() -> None:
     for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONPYCACHEPREFIX", "NODE_PATH"):
         environment.pop(name, None)
     requests: queue.Queue[str] = queue.Queue()
+    # A window from before the workbook link stops at a message it does not know, so only one
+    # that says it can show the dialog is asked for it.
+    dialog = Dialog(emit) if config.get("workbookDialog") is True else None
 
     def input_reader() -> None:
         for line in sys.stdin:
             try:
                 value = json.loads(line)
+                if value["action"] == "workbook-chosen":
+                    if dialog:
+                        dialog.answer(value)
+                    continue
                 requests.put(str(value["action"]))
             except (ValueError, KeyError, TypeError):
                 requests.put(line.strip())
@@ -391,7 +401,7 @@ def main() -> None:
             if cycle > 1
             else "Starting local services",
         )
-        ready, preferences, failure, job = None, None, None, None
+        ready, preferences, failure, job, links = None, None, None, None, None
         suspended = False
         with (logs / "services.log").open("ab") as log:
             child = subprocess.Popen(
@@ -456,11 +466,15 @@ def main() -> None:
                     api.bases,
                     api.figures,
                 )
+                # In the session folder, which every version backs up, restores and rolls back whole.
+                links = WorkbookLinks(owner / "session/workbook-links.json", api.bases, dialog)
                 preferences.session = session
                 preferences.maintenance = maintenance
+                preferences.workbook_links = links
                 descriptor = {
                     **preferences.descriptor(),
                     "session": session.descriptor(),
+                    "workbookLinks": {"canChoose": dialog is not None},
                 }
                 route = session.initial["route"] if session.initial else "/"
                 if session.initial:
@@ -703,6 +717,8 @@ def main() -> None:
                 failure = str(error)
                 emit("failed", message=failure)
             finally:
+                if links:
+                    links.close()
                 if preferences:
                     preferences.close()
                 outcome = stop_services(child, ready, profile, job, logs, failure)

@@ -176,6 +176,22 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual((self.profile.data/'labviz.db').read_bytes(),before)
 
 
+    def test_workbook_links_go_with_a_backup_a_restored_copy_and_a_rollback(self):
+        from workbook_links import FORMAT, WorkbookLinks
+        name='session/workbook-links.json'
+        links={'format':FORMAT,'links':[{'id':'a'*32,'projectId':'project','path':str(self.root/'Growth.xlsx'),'taken':None}]}
+        m.atomic(self.owner/name,m.encoded(links));directory=self.make_backup()
+        manifest=m.verify(directory,self.payload)
+        self.assertEqual([key for key in manifest['files'] if 'workbook-links' in key],['desktop/'+name])
+        marked=[path.relative_to(directory).as_posix() for path in m.files(directory) if b'Growth.xlsx' in path.read_bytes()]
+        self.assertEqual(marked,['desktop/'+name])
+        target=Path(m.restore(directory,self.owner,self.payload)['restoredProfileRoot'])
+        copy=WorkbookLinks(target/name,lambda projects:{project:{} for project in projects})
+        self.assertEqual(list(copy.records),['a'*32]);copy.close()
+        m.atomic(self.owner/name,m.encoded({**links,'links':[]}))
+        retained=install.restore_desktop(self.owner,directory/'desktop')
+        self.assertEqual(m.read(self.owner/name),links);self.assertEqual(m.read(retained/name)['links'],[])
+
     def test_exit_fences_new_maintenance_and_cancel_reopens_it(self):
         jobs=m.Maintenance(self.owner,self.owner,self.payload)
         self.assertEqual(jobs.check_exit(lambda busy:'exit-waiting' if busy else 'exit-ready'),'exit-ready')
