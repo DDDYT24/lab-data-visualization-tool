@@ -72,10 +72,11 @@ export const researchApi = {
     body.append("file", file);
     return request(path(id) + "/prism", prismFileSchema, { method: "POST", body });
   },
-  workbook(id: string, file: File, sheet?: string) {
+  workbook(id: string, file: File, sheet?: string, headerRow?: number) {
     const body = new FormData();
     body.append("file", file);
     if (sheet !== undefined) body.append("sheet", sheet);
+    if (headerRow !== undefined) body.append("headerRow", String(headerRow));
     return request(path(id) + "/workbook", workbookSchema, { method: "POST", body });
   },
   savedTable(id: string, revision: string) {

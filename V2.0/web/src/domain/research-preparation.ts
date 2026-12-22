@@ -102,10 +102,19 @@ export const prismFileSchema = z.object({
     refusal: researchTableSchema.shape.refusal,
   })),
 });
-/** One sheet of an Excel workbook as TSV text; no sheet when the user has to choose. */
+/**
+ * One sheet of an Excel workbook as TSV text; no sheet, or no row of the column names, when the
+ * user has to choose. `top` holds the first rows with values to choose that row from.
+ */
 export const workbookSchema = z.object({
   file: z.string(), sheets: z.array(z.string()), sheet: z.string().nullable(), text: z.string(),
+  headerRow: z.number().nullable().optional(),
+  top: z.array(z.object({ row: z.number(), cells: z.array(z.string()) })).optional(),
+  // The first few merged ranges and runs of hidden rows inside the table, and how many there are.
+  merged: z.object({ ranges: z.array(z.string()), count: z.number() }).optional(),
+  hidden: z.object({ runs: z.array(z.tuple([z.number(), z.number()])), count: z.number(), more: z.boolean() }).optional(),
 });
+export type Workbook = z.infer<typeof workbookSchema>;
 export type PrismFile = z.infer<typeof prismFileSchema>;
 export type PrismTable = PrismFile["tables"][number];
 export const savedTableSchema = z.object({

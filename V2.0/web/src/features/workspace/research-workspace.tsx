@@ -219,10 +219,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setTask(value);
     rememberResearchNavigation(true, value);
   }
-  function inspectSources(chosen: File[]) {
+  function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
     void run(async () => {
-      const tables = await workbooks.asTables(chosen);
+      const tables = await workbooks.asTables(chosen, otherRow);
       if (!tables) return;
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
@@ -598,11 +598,15 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                   }} />
               </Button>
               {workbooks.picker}
+              {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
+                {tt("workbookOtherRow")}
+              </Button>}
               <Typography variant="body2">
                 {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
                   : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
               </Typography>
+              {workbooks.notices(files)}
               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
                 {roles.slice(0, 6).map(roleInput)}
               </Box>
