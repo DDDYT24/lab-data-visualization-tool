@@ -51,6 +51,25 @@ class Normalisation(ResearchModel):
     scale: Literal["fold", "percent"] = "fold"
 
 
+class Condition(ResearchModel):
+    label: str = Field(min_length=1, max_length=80)
+    #: The groups that had it.
+    groups: list[str | None] = Field(default_factory=list, max_length=MAX_GROUPS)
+
+
+class ConditionTable(ResearchModel):
+    """The plus and minus table under a category axis, for the groups it was filled in for."""
+
+    groups: list[str | None] = Field(min_length=1, max_length=MAX_GROUPS)
+    rows: list[Condition] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def check_groups(self) -> ConditionTable:
+        if any(not set(row.groups) <= set(self.groups) for row in self.rows):
+            raise ValueError("A condition names only groups of its table.")
+        return self
+
+
 class NonlinearFitSpec(ResearchModel):
     model: Model
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
@@ -91,6 +110,9 @@ class ScientificChartSpec(ResearchModel):
     auc: AucSpec | None = None
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What each group was given, drawn under the axis in place of the group names; charts without
+    #: it keep their hashes.
+    conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -190,6 +212,14 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     layer = LAYERS[spec.kind]
     if layer.limits.get("minimumSummaries") and spec.summary == "none":
         reject("chart-bar-summary", "Choose a summary for the height of each bar.")
+    # A "−" under a group nobody was asked about would state something nobody said.
+    if spec.conditions and (unknown := groups.keys() - set(spec.conditions.groups)):
+        names = ", ".join(sorted(label or "—" for label in unknown))
+        raise PreparationError(
+            "chart-conditions-groups",
+            f"The + / − table was not filled in for {names}. Fill it in for every group.",
+            groups=names,
+        )
     if layer.x_axis == "groupFactorB":
         levels = {item.get("factorB") for item in observations}
         if None in levels:

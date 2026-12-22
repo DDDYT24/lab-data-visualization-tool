@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 from copy import deepcopy
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 from matplotlib.figure import Figure
+from pydantic import ValidationError
 from test_research_charts import prepared_csv
 
 from labviz_api.label_markup import parse_label, prepare_label
@@ -409,3 +411,66 @@ def test_grayscale_matches_matplotlib() -> None:
     for color in ("#1768ac", "#b66d13", "#ffffff", "#000000"):
         gray = sum(c * w for c, w in zip(to_rgb(color), (0.2126, 0.7152, 0.0722), strict=True))
         assert grayscale(color) == to_hex((gray, gray, gray))
+
+
+CONDITIONS = {
+    "groups": ["A", "B", "gone"],
+    "rows": [{"label": "*IL-6*", "groups": ["B", "gone"]}, {"label": "血清", "groups": ["A", "B"]}],
+}
+
+
+def test_conditions_stand_under_the_axis_in_place_of_the_names() -> None:
+    plan = build_research_plan(grouped({"summary": "mean", "conditions": CONDITIONS}))
+    panel = plan["panels"][0]
+    assert panel["conditions"] == [
+        {"label": "*IL-6*", "cells": ["−", "+"]},
+        {"label": "血清", "cells": ["+", "+"]},
+    ]
+    # The names stay in the plan, for the readings under the pointer.
+    assert [tick["label"].split("\n")[0] for tick in panel["axes"]["x"]["ticks"]] == ["A", "B"]
+    RenderPlan.model_validate_json(json.dumps(plan))
+    panel["conditions"][0]["cells"].pop()
+    with pytest.raises(ValidationError, match="one cell per x tick"):
+        RenderPlan.model_validate_json(json.dumps(plan))
+
+
+def test_conditions_say_nothing_about_a_group_nobody_filled_in() -> None:
+    table = {"groups": ["A"], "rows": [{"label": "Drug", "groups": ["A"]}]}
+    with pytest.raises(PreparationError) as refused:
+        grouped({"conditions": table})
+    assert (refused.value.code, refused.value.params) == (
+        "chart-conditions-groups",
+        {"groups": "B"},
+    )
+    with pytest.raises(ValidationError, match="only groups of its table"):
+        ScientificChartSpec.model_validate(
+            {"conditions": {**table, "rows": [{"label": "Drug", "groups": ["B"]}]}}
+        )
+
+
+def test_condition_names_are_level_with_their_cells() -> None:
+    names = ("药物", "Drug", "血清", "LPS", "敲除")
+    rows = [{"label": name, "groups": ["A"]} for name in names]
+    svg = draw_plan(
+        build_research_plan(
+            grouped({"conditions": {"groups": ["A", "B"], "rows": rows}}), category_counts=False
+        ),
+        formats=("svg",),
+    )["svg"]
+    places: dict[str, list[float]] = {}
+    for text in ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}text"):
+        place = re.search(r"translate\([-\d.]+ ([-\d.]+)\)", text.get("transform", ""))
+        height = float(place[1]) if place else float(text.get("y", "nan"))
+        places.setdefault("".join(text.itertext()), []).append(height)
+    cells = sorted(places["+"])
+    assert len(cells) == 5 and "A" not in places and "B" not in places
+    assert [places[name][0] for name in names] == pytest.approx(cells, abs=1.5)
+
+
+def test_a_chart_without_conditions_states_none_and_some_kinds_take_none() -> None:
+    result = grouped()
+    assert "conditions" not in result["spec"]
+    assert "conditions" not in build_research_plan(result)["panels"][0]
+    for spec in ({"kind": "xy"}, {"kind": "paired", "pairTimes": ["a", "b"]}):
+        with pytest.raises(ValidationError, match="conditions does not apply"):
+            ScientificChartSpec.model_validate({**spec, "conditions": CONDITIONS})

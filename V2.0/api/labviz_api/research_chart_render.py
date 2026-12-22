@@ -36,6 +36,7 @@ TABLE_GAP_INCHES = 0.28
 SMALLEST_CATEGORY_POINTS = 6.0
 # The counts over each bar; the number after it is the axes', then the group's.
 COUNT_LABEL = "count-label-"
+CONDITION_NAMES = "condition-names"
 # Chinese characters one by one, other text word by word.
 LINE_UNITS = re.compile(r"[\u3000-\u9fff\uff00-\uffef] ?|[^\s\u3000-\u9fff\uff00-\uffef]+ ?")
 # Between the axis text and a footer moved below it.
@@ -144,6 +145,36 @@ def whole_words(ticks: list[Any], available: float, renderer: Any) -> None:
         tick.set_fontsize(size)
 
 
+def category_labels(panel: dict[str, Any]) -> list[str]:
+    """What stands under each x tick: its label, or its conditions and then the label's counts."""
+    labels = [clean_label(tick["label"]) for tick in panel["axes"]["x"]["ticks"]]
+    if not (rows := panel.get("conditions")):
+        return labels
+    return [
+        "\n".join([*(row["cells"][index] for row in rows), *label.split("\n")[1:]])
+        for index, label in enumerate(labels)
+    ]
+
+
+def draw_condition_names(ax: Any, rows: list[dict[str, Any]]) -> None:
+    """The conditions' names left of the axis, each level with its cells under the ticks."""
+    tick = ax.xaxis.get_major_ticks()[0]
+    for index, row in enumerate(rows):
+        ax.annotate(
+            # The empty lines take the height of the cells above; a taller script adds nothing up.
+            "\n" * index + clean_label(row["label"]),
+            (0, 0),
+            xycoords="axes fraction",
+            xytext=(-2 * NOTE["labelGap"], -tick.get_tick_padding() - tick.get_pad()),
+            textcoords="offset points",
+            ha="right",
+            va="top",
+            fontsize=tick.label1.get_fontsize(),
+            annotation_clip=False,
+            gid=CONDITION_NAMES,
+        )
+
+
 def wrap_categories(ax: Any, renderer: Any) -> None:
     ticks = ax.get_xticklabels()
     if not ticks:
@@ -160,7 +191,7 @@ def wrap_categories(ax: Any, renderer: Any) -> None:
             measured, _, _ = renderer.get_text_width_height_descent(text, font, False)
             return float(measured)
 
-        if count and width(count) > available:
+        if count and max(width(line) for line in count.split("\n")) > available:
             count = count.replace(", ", ",\n")
         if not name or width(name) <= available:
             tick.set_text(name + ("\n" + count if count else ""))
@@ -191,6 +222,9 @@ def wrap_categories(ax: Any, renderer: Any) -> None:
     ax.set_xticklabels(
         [tick.get_text() for tick in ticks], rotation=0, fontsize=ticks[0].get_fontsize()
     )
+    for text in ax.texts:
+        if text.get_gid() == CONDITION_NAMES:
+            text.set_fontsize(ticks[0].get_fontsize())
 
 
 def fit_counts(ax: Any, panel: dict[str, Any], renderer: Any) -> None:
@@ -613,9 +647,11 @@ def draw_plan(
         set_scale(ax, "y", y_axis["scale"])
         ax.set_xticks(
             [tick["value"] for tick in x_axis["ticks"]],
-            [clean_label(tick["label"]) for tick in x_axis["ticks"]],
+            category_labels(panel),
             rotation=30 if len(x_axis["ticks"]) > 4 else 0,
         )
+        if conditions := panel.get("conditions"):
+            draw_condition_names(ax, conditions)
         ax.set_xlim(*x_axis["domain"])
         if panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
@@ -738,7 +774,7 @@ def draw_plan(
         if counted:
             fit_counts(ax, panel, renderer)
         clear_bracket_title(ax, panel.get("notes", []), renderer)
-        if counted and drop_legend(ax, renderer):
+        if (counted and drop_legend(ax, renderer)) or panel.get("conditions"):
             # The line under the chart keeps its place; the plot makes the room.
             lowest = figure.texts[-1].get_window_extent(renderer).y1
             short = lowest + renderer.points_to_pixels(4) - axis_text_bottom(ax, renderer)

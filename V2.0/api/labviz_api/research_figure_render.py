@@ -55,6 +55,7 @@ from .render_plan import build_research_plan, merge_axis, merge_layers, plan_byt
 from .render_plan_draw import NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
+    CONDITION_NAMES,
     FOOTER_PAD_POINTS,
     VECTOR_TEXT,
     cached_pdf_fonts,
@@ -481,7 +482,8 @@ def figure_elements(
         add("panel", [ax.patch], placed.label)
         add("panelTitle", words(ax.title), placed.label)
         add("panelLabel", [text for text in journal_labels if text.axes is ax], placed.label)
-        add("xAxis", [ax.xaxis], placed.label)
+        names = [text for text in ax.texts if text.get_gid() == CONDITION_NAMES]
+        add("xAxis", [ax.xaxis, *names], placed.label)
         add("yAxis", [ax.yaxis], placed.label)
         if legend is not None:
             add("legend", [legend], placed.label)

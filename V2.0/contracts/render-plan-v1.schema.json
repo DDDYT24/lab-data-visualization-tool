@@ -306,6 +306,33 @@
       "title": "BracketNote",
       "type": "object"
     },
+    "ConditionRow": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "cells": {
+          "items": {
+            "enum": [
+              "+",
+              "\u2212"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Cells",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "cells"
+      ],
+      "title": "ConditionRow",
+      "type": "object"
+    },
     "Decimation": {
       "additionalProperties": false,
       "properties": {
@@ -712,6 +739,20 @@
               "type": "null"
             }
           ]
+        },
+        "conditions": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ConditionRow"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Conditions"
         }
       },
       "required": [

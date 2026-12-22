@@ -50,6 +50,8 @@ export type RenderPlanPanel = {
   // Absent on a panel without annotations.
   notes?: RenderPlanNote[];
   parameterTables?: { title: string; columns: [string, string, string, string]; rows: [string, string, string, string][] }[] | null;
+  /** Drawn under the category axis in place of the names, a cell under each tick. */
+  conditions?: { label: string; cells: ("+" | "−")[] }[] | null;
   riskTable?: { title: string; rows: { group: string; color: string; counts: number[] }[] } | null;
 };
 // The Python RenderPlan model owns this contract; the frontend only draws what it states.

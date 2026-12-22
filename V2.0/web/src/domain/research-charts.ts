@@ -8,6 +8,7 @@ export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters
 export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
 export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum as FitModel[];
 
+export type Condition = { label: string; groups: string[] };
 export type ScientificChartSpec = {
   schemaVersion: 1; kind: LayerKind; title: string; locale: "en" | "zh";
   jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | SummaryKey;
@@ -20,6 +21,8 @@ export type ScientificChartSpec = {
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
   levelOrder?: "natural" | string[];
+  /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
+  conditions?: { groups: string[]; rows: Condition[] };
 };
 
 // The paged chart response omits these fields. Read them from the frozen JSON

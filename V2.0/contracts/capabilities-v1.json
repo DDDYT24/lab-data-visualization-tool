@@ -18,7 +18,8 @@
         "zh": "原始点图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -56,7 +57,8 @@
       "options": [
         "summary",
         "bandwidth",
-        "showPoints"
+        "showPoints",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -74,7 +76,8 @@
         "zh": "柱状图叠加原始点"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -92,7 +95,8 @@
         "zh": "箱线图叠加原始点"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -108,7 +112,8 @@
         "zh": "双因素分组散点图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [
         "factorB"
@@ -126,7 +131,8 @@
         "zh": "双因素分组柱状图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [
         "factorB"
@@ -624,6 +630,9 @@
     "chart-axis-range": [],
     "chart-bar-summary": [],
     "chart-cjk-font": [],
+    "chart-conditions-groups": [
+      "groups"
+    ],
     "chart-density-degenerate": [],
     "chart-density-numeric": [],
     "chart-density-range": [],

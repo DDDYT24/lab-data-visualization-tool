@@ -121,6 +121,32 @@ const classic: RenderPlan = {
   }],
 };
 
+it("writes conditions under the axis in place of the names, each name level with its cells", () => {
+  const panel = plan.panels[0]!;
+  const conditions = [{ label: "Drug", cells: ["−", "+"] as ("+" | "−")[] }, { label: "脂多糖抑制剂混合物", cells: ["+", "+"] as ("+" | "−")[] }];
+  const option = (changes: object) => buildPlanOption({ plan: { ...plan, panels: [{ ...panel, ...changes }] }, text }) as unknown as {
+    grid: { left: number; bottom: number }[]; xAxis: { axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
+    yAxis: { nameGap: number }[];
+    series: { id?: string; renderItem: (at: object) => { style: { text: string; x: number; y: number; align: string } } }[];
+  };
+  const drawn = option({ conditions });
+  const counted = { ...panel.axes.x, ticks: [{ value: 0, label: "A, B\nobs=2, units=2" }, { value: 1, label: "C" }] };
+  expect(option({ conditions, axes: { ...panel.axes, x: counted } }).xAxis[0]!.axisLabel.formatter(0)).toBe("−\n+\nobs=2,\nunits=2");
+  expect([0, 1].map((value) => drawn.xAxis[0]!.axisLabel.formatter(value))).toEqual(["−\n+\nobs=2", "+\n+"]);
+  const names = drawn.series.find((series) => series.id === "conditions-A")!;
+  const coordSys = { x: 100, y: 20, width: 300, height: 200 };
+  expect([0, 1].map((dataIndex) => names.renderItem({ dataIndex, coordSys }).style)).toMatchObject([
+    { text: "Drug", x: 92, y: 228, align: "right" }, { text: "脂多糖抑制剂混合物", x: 92, y: 228 + drawn.xAxis[0]!.axisLabel.lineHeight!, align: "right" },
+  ]);
+  // Room for the longest name, with the value axis's own title still beside its numbers.
+  const plain = option({});
+  expect(drawn.grid[0]!.left).toBeGreaterThan(9 * 12);
+  expect(drawn.yAxis[0]!.nameGap).toBe(plain.yAxis[0]!.nameGap);
+  expect(plain.series.some((series) => series.id?.startsWith("conditions"))).toBe(false);
+  // The reading under the pointer still names the group.
+  expect(planTooltip({ ...plan, panels: [{ ...panel, conditions }] }, 2, 0, text)).toBe(planTooltip(plan, 2, 0, text));
+});
+
 describe("classic marks", () => {
   const built = buildPlanOption({ plan: classic, text }) as Series;
 

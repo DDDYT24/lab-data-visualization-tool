@@ -162,6 +162,32 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
 });
 
 const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => el.textContent === name);
+it("fills in a table of conditions for the groups the data hold, and undoes it", async () => {
+  const create = emptyHistory();
+  await render("en", 2);
+  await act(async () => checkbox("+ / − table under the axis")!.click());
+  // A row without a name cannot be drawn.
+  expect(buttonNamed("Generate and save chart")!.disabled).toBe(true);
+  const input = container.querySelector<HTMLInputElement>('[role="table"] input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " LPS ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const cell = () => container.querySelector<HTMLButtonElement>('[aria-label="LPS · Drug"]')!;
+  await act(async () => cell().click());
+  expect(cell().getAttribute("aria-pressed")).toBe("true");
+  await generate();
+  const spec = create.mock.lastCall?.[2];
+  expect(spec?.conditions).toEqual({ groups: ["Control", "Drug"], rows: [{ label: "LPS", groups: ["Drug"] }] });
+  expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
+  await act(async () => buttonNamed("Undo: conditions under the axis")!.click());
+  expect(cell().getAttribute("aria-pressed")).toBe("false");
+  // An XY chart has no groups under its axis.
+  await select("Chart family", "XY");
+  await generate();
+  expect(create.mock.lastCall?.[2]).not.toHaveProperty("conditions");
+});
+
 const press = (target: Element, key: string, shiftKey = false) => act(async () => {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
 });

@@ -16,9 +16,11 @@ from test_research_chart_api import applied
 from test_research_figure_composition import legacy
 
 from labviz_api.main import create_app
+from labviz_api.research_charts import ScientificChartSpec
 from labviz_api.research_outputs import csv_bytes
 from labviz_api.research_preparation import PreparationPlan, parse_sources, transform
-from labviz_api.research_reuse import map_plan
+from labviz_api.research_reuse import Renames, map_plan, renamed_chart
+from labviz_api.workflow_template import TemplateChart
 
 
 def test_wide_to_long_filter_follows_renamed_measurement_column() -> None:
@@ -330,3 +332,21 @@ def test_recipe_replays_conversion_drops_exclusions_and_keeps_group_styles(tmp_p
         assert {r["reportedUnit"] for r in result["rows"]} == {"mV"}
         svg = client.get(base + "/charts/" + saved["chartIds"][0] + "/artifact/svg").text
         assert "#aabbcc" in svg
+
+
+def test_conditions_follow_renamed_groups_and_give_way_to_unknown_ones() -> None:
+    table = {"groups": ["Old", "B"], "rows": [{"label": "Drug", "groups": ["Old"]}]}
+    recipe = TemplateChart.model_validate(
+        {"source": 0, "expectedUnit": "mV", "chart": {"conditions": table}}
+    )
+    renames = Renames(PreparationPlan.model_validate({"mapping": {"value": "v"}}), {})
+    renames.groups = {"Old": "New"}
+
+    def applied_to(*groups: str) -> ScientificChartSpec:
+        rows = [{"group": group, "exclusionReason": None} for group in groups]
+        return renamed_chart(recipe, renames, {"observations": rows}, style_every_group=False)
+
+    renamed = applied_to("New", "B").conditions
+    assert renamed is not None
+    assert (renamed.groups, renamed.rows[0].groups) == (["New", "B"], ["New"])
+    assert applied_to("New", "C").conditions is None

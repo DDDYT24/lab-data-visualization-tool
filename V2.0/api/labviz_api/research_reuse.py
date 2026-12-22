@@ -462,18 +462,24 @@ def renamed_chart(
     if not clustered:
         for style in chart["categoryStyles"]:
             style["group"] = renames.group(style["group"])
+    found = {o["group"] for o in prepared["observations"] if o["exclusionReason"] is None}
     if normalise := chart.get("normalise"):
         normalise["control"] = renames.group(normalise["control"])
     if test := chart.get("test"):
         test["groups"] = [renames.group(group) for group in test["groups"]]
         test["control"] = renames.group(test["control"])
         compared = [renames.group(group) for group in recipe.compared_groups]
-        found = {o["group"] for o in prepared["observations"] if o["exclusionReason"] is None}
         # Data whose groups have other names are compared as a new chart of them would be.
         if set(compared) <= found and (
             compared != recipe.compared_groups or set(compared) != found
         ):
             test["groups"] = compared
+    if table := chart.get("conditions"):
+        for part in (table, *table["rows"]):
+            part["groups"] = [renames.group(group) for group in part["groups"]]
+        # Nobody has said what other groups were given, so the axis names them instead.
+        if not found <= set(table["groups"]):
+            del chart["conditions"]
     if isinstance(order := chart.get("levelOrder"), list):
         chart["levelOrder"] = [renames.level(level) for level in order]
     if style_every_group:

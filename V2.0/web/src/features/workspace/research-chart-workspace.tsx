@@ -20,6 +20,7 @@ import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useDesktopDraft, desktopDraftValue } from "./desktop-session";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { ChartConditions } from "./chart-conditions";
 import { ChartPreflight } from "./chart-preflight";
 import { ChartSourceTable, ChartTestResults, ChartXYResults } from "./research-chart-results";
 import { ChartTestSettings, ChartXYSettings, ResearchLabelField } from "./research-chart-test";
@@ -71,7 +72,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const language = zh ? "zh" : "en";
   const [settings, setSettings] = useState<ChartSettings>(newChartSettings);
   const { pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, mu,
-    fitModel, compareEc50, showFitParameters, aucEnabled, normalise, levelOrder } = settings;
+    fitModel, compareEc50, showFitParameters, aucEnabled, normalise, levelOrder, conditions } = settings;
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [chart, setChart] = useState<ScientificChart | null>(null);
   const [selection, setSelection] = useState<{ chartId: string; ids: string[] } | null>(null);
@@ -137,6 +138,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const family = chosenTest && methods[chosenTest.method].family;
   const ordersLevels = !!mapping?.factorB && (layer.roles.includes("factorB") || family === "two_factor" || family === "repeated");
   const order = levelOrder.filter((level) => levels.includes(level));
+  const listsConditions = takes("conditions") && conditions.length > 0;
+  const badConditions = listsConditions && conditions.some((row) => !row.label.trim());
   const badNormalise = normalise !== null && !normalise.control.trim();
   const savedSpec = chart?.spec as ScientificChartSpec | undefined;
   const showFit = showFitParameters ?? (savedSpec?.fit && chart ? chart.hasPlan && chart.observations <= densePointThreshold : true);
@@ -254,6 +257,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
               `Density describes observations, including technical repeats. It does not increase independent n. At least ${layer.limits.observationsPerGroup} non-constant readings per group are required.`,
               `密度描述观测值（包括技术重复），不增加独立样本数。每组至少需要 ${layer.limits.observationsPerGroup} 个非恒定读数。`)}</Alert>
           </>}
+          {takes("conditions") && groups.length > 0 && <ChartConditions rows={conditions} groups={groups} language={language}
+            onChange={(next, picked) => change({ conditions: next }, picked)} />}
           <FormControlLabel control={<Checkbox checked={normalise !== null}
             onChange={(e) => change({ normalise: e.target.checked ? { control: "", scale: "fold" } : null })} />}
             label={t("Normalise to a control", "按对照归一化")} />
@@ -284,7 +289,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
             <MenuItem value="raster">{t("300 dpi point layer", "300 dpi 点层")}</MenuItem>
           </TextField>
           {emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
-          <Button variant="contained" disabled={busy || pending || !revisionId || missingRoles || badBandwidth || badSeed || badNormalise || emptyXY}
+          <Button variant="contained" disabled={busy || pending || !revisionId || missingRoles || badBandwidth || badSeed || badNormalise || badConditions || emptyXY}
             onClick={() => void run(async () => {
               const created = await researchChartApi.create(projectId, revisionId!, {
                 schemaVersion: 1, kind, title, locale: zh ? "zh" : "en",
@@ -297,6 +302,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 densityScale: scale, pointRendering,
                 test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
                 ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
+                ...(listsConditions && { conditions: { groups, rows: conditions.map((row) => ({
+                  label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
+                })) } }),
                 ...(mapping?.factorB && { levelOrder: order.length ? order : "natural" as const }),
               });
               initialSelection.current = created.id; setChart(created); onSaved?.(); setHistory(await researchChartApi.list(projectId));
