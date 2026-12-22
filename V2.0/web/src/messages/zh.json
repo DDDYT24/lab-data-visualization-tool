@@ -854,6 +854,7 @@
     "chart-density-small": "小提琴图每组至少需要 3 个观测。",
     "chart-interval-small": "按汇总单位计算后，每组或每个因素组合至少需要两个值才能计算区间。",
     "chart-bar-summary": "请选择汇总统计量来确定柱高。",
+    "chart-comparison-order": "比较顺序必须列出图中的每个组，且不能有其他组：{groups}。",
     "chart-conditions-groups": "+ / − 条件表没有填写 {groups}，请为每个组填写。",
     "chart-conditions-undeclared": "有些行没有分组，+ / − 条件表无法描述它们。请排除这些行，或为它们填写分组。",
     "chart-missing-factor": "请为每个纳入的观测映射因素 B。",
@@ -1040,7 +1041,7 @@
     "workbook-formula": "单元格 {cell} 是公式，但没有保存计算结果。请在 Excel 中打开并保存后重新选择。",
     "workbook-header": "所选的列名行是空行，下一个有数据的行是第 {row} 行。",
     "workbook-unreadable": "无法按 Excel 工作簿读取。文件可能已损坏或有密码保护。",
-    "workbook-unsafe": "工作簿过大，无法安全打开。"
+    "workbook-unsafe": "无法安全打开此工作簿。文件过大，或含有 Excel 不会写入的内容。"
   },
   "serviceErrors": {
     "api-error": "LabViz 处理服务未能完成这个请求。",

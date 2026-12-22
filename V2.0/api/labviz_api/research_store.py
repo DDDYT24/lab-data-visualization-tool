@@ -6,6 +6,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -239,10 +240,9 @@ class ResearchStore:
                     "preview-expired", "Preview this plan again before applying."
                 )
             # A counts or survival table is kept beside the measurements, which stay the head.
+            beside = is_chart_table(json.loads(staged["prepared_json"])["plan"])
             data = (
-                self.measurements(connection, project_id, expected)
-                if expected and is_chart_table(json.loads(staged["prepared_json"])["plan"])
-                else None
+                self.measurements(connection, project_id, expected) if expected and beside else None
             )
             self.insert_revision(
                 connection,
@@ -255,14 +255,18 @@ class ResearchStore:
                 created_at=datetime.now(UTC).isoformat(),
             )
             if data is None:
+                # With the measurements undone the table is the head, and they can be redone still.
+                future = (
+                    self.undone_measurements(connection, project_id) if expected and beside else []
+                )
                 connection.execute(
                     """
                     INSERT INTO research_heads (project_id,revision_id,future_json)
-                    VALUES (?,?,'[]')
+                    VALUES (?,?,?)
                     ON CONFLICT(project_id) DO UPDATE
-                    SET revision_id=excluded.revision_id,future_json='[]'
+                    SET revision_id=excluded.revision_id,future_json=excluded.future_json
                 """,
-                    (project_id, revision),
+                    (project_id, revision, json.dumps(future)),
                 )
             elif expected and data != expected:
                 # Before 2.7 such a table took the head. It gives it back, as undoing it does.
@@ -318,6 +322,21 @@ class ResearchStore:
             (target, json.dumps([*undone, *json.loads(future)]), project_id),
         )
 
+    def undone_measurements(self, connection: sqlite3.Connection, project_id: str) -> list[str]:
+        """What can be redone, from the first measurements on.
+
+        A table undone before them is left out: redoing it would hide the one saved now.
+        """
+        (stored,) = connection.execute(
+            "SELECT future_json FROM research_heads WHERE project_id=?", (project_id,)
+        ).fetchone()
+        future: list[str] = json.loads(stored)
+        for at, revision_id in enumerate(future):
+            plan = self.revision(connection, project_id, revision_id)["plan_json"]
+            if not is_chart_table(json.loads(plan)):
+                return future[at:]
+        return []
+
     def measurements(
         self, connection: sqlite3.Connection, project_id: str, revision_id: str
     ) -> str | None:
@@ -351,10 +370,41 @@ def snapshot(prepared: dict[str, Any]) -> str:
     return json.dumps(prepared, allow_nan=False, separators=(",", ":"), sort_keys=True)
 
 
-def _labels(prepared: dict[str, Any], field: str) -> list[str]:
-    """Every label of a role as first met, also of the rows a view leaves out."""
-    items = [*prepared["samples"], *prepared["observations"]]
-    return list(dict.fromkeys(str(item[field]) for item in items if item.get(field) is not None))
+def _labels(observations: list[dict[str, Any]], field: str) -> list[str]:
+    """Every label of a role as first met, which is the order a new chart has."""
+    found = (item.get(field) for item in observations)
+    return list(dict.fromkeys(str(label) for label in found if label is not None))
+
+
+#: The labels of a role in the snapshot `prepared`, as `_labels` gives them.
+LABELS = """(SELECT json_group_array(label) FROM (
+    SELECT json_extract(value,'$.{0}') AS label FROM json_each(prepared,'$.observations')
+    WHERE label IS NOT NULL GROUP BY label ORDER BY min(key)))"""
+
+
+@lru_cache(maxsize=32)
+def _first_met_groups(store: ResearchStore, project_id: str, revision_id: str) -> tuple[str, ...]:
+    """Read from a revision's whole snapshot, which never changes."""
+    with store.connect() as connection:
+        store.prepared(connection, project_id, revision_id)
+        (labels,) = connection.execute(
+            f"SELECT {LABELS.format('group')} FROM "
+            "(SELECT prepared_json AS prepared FROM research_prepared WHERE revision_id=?)",
+            (revision_id,),
+        ).fetchone()
+    return tuple(json.loads(labels))
+
+
+def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
+    """The groups of a stored view in the order of the table; 2.6 stored them sorted."""
+    groups: list[Any] = data["groups"]
+    if len(groups) < 2 or groups != sorted(groups):
+        return groups
+    # The first rows are in the view, and mostly have them all.
+    found = _labels(data["observations"], "group")
+    if len(found) < len(groups):
+        found = list(_first_met_groups(store, project_id, data["revisionId"]))
+    return table_groups(data["plan"], list(found))
 
 
 def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[str, Any]:
@@ -369,8 +419,8 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "history": prepared["history"],
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
-        "groups": table_groups(prepared["plan"], list(_labels(prepared, "group"))),
-        "levels": sorted(_labels(prepared, "factorB")),
+        "groups": table_groups(prepared["plan"], list(_labels(prepared["observations"], "group"))),
+        "levels": sorted(_labels(prepared["observations"], "factorB")),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,
@@ -403,6 +453,7 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     if compact is not None:
         data = json.loads(compact["data_json"])
         data["revisionId"] = compact["id"]
+        data["groups"] = _listed_groups(store, project_id, data)
         return {
             "schemaVersion": 1,
             "supported": True,
@@ -415,12 +466,6 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     binary = (
         "jsonb(p.prepared_json)" if sqlite3.sqlite_version_info >= (3, 45) else "p.prepared_json"
     )
-    labels = """(SELECT json_group_array(label) FROM (
-                    SELECT json_extract(value,'$.{0}') AS label FROM (
-                        SELECT 0 AS part,key,value FROM json_each(prepared,'$.samples')
-                        UNION ALL SELECT 1,key,value FROM json_each(prepared,'$.observations'))
-                    WHERE label IS NOT NULL GROUP BY label
-                    ORDER BY min(part * 1000000000 + key)))"""
     store.ensure_prepared(project_id)
     with store.connect() as connection:
         row = connection.execute(
@@ -444,8 +489,8 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                 (SELECT json_group_array(json(value)) FROM
                     (SELECT value FROM json_each(prepared,'$.observations') LIMIT 100))
                     AS observations,
-                {labels.format("group")} AS "groups",
-                {labels.format("factorB")} AS levels
+                {LABELS.format("group")} AS "groups",
+                {LABELS.format("factorB")} AS levels
             FROM snapshot
         """,
             (project_id,),

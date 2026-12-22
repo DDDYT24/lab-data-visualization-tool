@@ -18,7 +18,7 @@ from labviz_api.render_plan import RenderPlan
 
 def test_default_classic_title_names_non_time_fields() -> None:
     frame = pd.DataFrame({"Dose (mg)": [1, 2], "Response (mV)": [3, 4]})
-    assert default_chart_spec(frame)["title"] == "Response over Dose"
+    assert default_chart_spec(frame)["title"] == "Response vs Dose"
 
 
 def spec(kind: str, **extra: Any) -> ChartSpec:

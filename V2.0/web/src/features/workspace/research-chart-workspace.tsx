@@ -85,7 +85,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   useEffect(() => { if (chart) initialOffset.current = chart.offset; }, [chart]);
   const initialSelection = useRef(recoveredSelection);
   const edits = useEditHistory({
-    value: settings, restore: setSettings, active: active && !busy, apply: (_, to: ChartSettings) => to,
+    // A step from a desktop draft can hold the settings of an older version.
+    value: settings, restore: setSettings, active: active && !busy, apply: (_, to: ChartSettings) => storedChartSettings(to),
     diff: (from: ChartSettings, to) => (sameValue(from, to) ? null : to),
   });
   // The steps name groups, levels and tests of the revision they were made on.

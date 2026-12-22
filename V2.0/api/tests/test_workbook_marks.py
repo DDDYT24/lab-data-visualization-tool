@@ -9,11 +9,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 from test_workbook_files import ROWS, book
 
 from labviz_api import workbook_files
+from labviz_api.processing import ProcessingError, load_dataframe
 from labviz_api.refusals import PreparationError
 from labviz_api.workbook_files import Sheet, read_workbook, sheet_marks
 
@@ -133,6 +135,68 @@ def test_other_programs_xml_is_understood(change: Callable[[bytes], bytes]) -> N
     assert hidden == {"runs": [[3, 3]], "count": 1, "more": False}
 
 
+def in_encoding(name: str, codec: str) -> Callable[[bytes], bytes]:
+    head = f'<?xml version="1.0" encoding="{name}"?>'
+    return lambda xml: (head + xml.decode().split("?>", 1)[-1]).encode(codec)
+
+
+#: Legal XML that holds the text of a tag, or stands before the first one. Excel writes none.
+UNUSUAL: dict[str, Callable[[bytes], bytes]] = {
+    "utf-16": in_encoding("UTF-16", "utf-16"),
+    "utf-16-be": lambda xml: b"\xfe\xff" + in_encoding("UTF-16", "utf-16-be")(xml),
+    "utf-16 without a mark": in_encoding("UTF-16", "utf-16-le"),
+    "utf-8 with a mark": lambda xml: b"\xef\xbb\xbf" + xml,
+    "hidden row in a comment": lambda xml: xml.replace(
+        b"<sheetData>",
+        b'<!-- <mergeCell ref="A1:B2"/> --><sheetData><!-- <row r="2" hidden="1">-->',
+    ),
+    "hidden row in a text": lambda xml: xml.replace(
+        b"</sheetData>",
+        b'<row r="4"><c r="A4" t="inlineStr"><is><t><![CDATA[<row r="2" hidden="1">]]>'
+        b"</t></is></c></row></sheetData>",
+    ),
+    "root tag in a comment": lambda xml: xml.replace(
+        b"<worksheet", b"<!-- <x:worksheet > --><worksheet", 1
+    ),
+    "long comment first": lambda xml: xml.replace(
+        b"<worksheet", b"<!-- " + b"- <row> " * 200 + b" --><worksheet", 1
+    ),
+}
+
+
+@pytest.mark.parametrize("name", UNUSUAL)
+@pytest.mark.parametrize("size", [130, 1 << 20])
+def test_unusual_xml_is_scanned_as_it_is_read(
+    name: str, size: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workbook_files, "CHUNK", size)
+    payload = rewritten(UNUSUAL[name])
+    assert read_workbook("run.xlsx", payload)["text"].startswith("g\tv\r\nWT\t1\r\n\t2")
+    assert marks(payload) == (
+        {"ranges": ["A2:A3"], "count": 1},
+        {"runs": [[3, 3]], "count": 1, "more": False},
+    )
+
+
+def test_a_sheet_whose_tags_are_not_found_is_not_called_free_of_marks() -> None:
+    """Single-byte encodings where the bytes of a tag are other ones."""
+    declared = b'<?xml version="1.0" encoding="cp500"?>'
+    with pytest.raises(PreparationError) as refused:
+        marks(rewritten(lambda xml: declared + xml.decode().split("?>", 1)[-1].encode("cp500")))
+    assert refused.value.code == "workbook-unreadable"
+
+
+def test_many_comments_do_not_slow_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    for part in (b"<!---->", b"<![CDATA["):
+        source = io.BytesIO(b"<worksheet>" + part * 250_000 + b"]]><row r='1'/>")
+        started = time.perf_counter()
+        sheet_marks(source, Sheet(width=1, filled=[1]))
+        assert time.perf_counter() - started < SCAN_SECONDS
+    monkeypatch.setattr(workbook_files, "MAX_MARKS", 10)
+    with pytest.raises(PreparationError, match="too many"):
+        sheet_marks(io.BytesIO(b"<worksheet>" + b"<!---->" * 11), Sheet(width=1, filled=[1]))
+
+
 def test_a_tag_cut_by_the_end_of_a_chunk_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = rewritten(lambda xml: xml)
     expected = marks(payload)
@@ -148,6 +212,38 @@ def test_a_document_type_is_refused() -> None:
     with pytest.raises(PreparationError) as refused:
         marks(rewritten(lambda xml: xml.replace(b"<worksheet", BOMB)))
     assert refused.value.code == "workbook-unsafe"
+
+
+@pytest.mark.parametrize("part", ["xl/worksheets/sheet1.xml", "xl/workbook.xml", "xl/styles.xml"])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_a_document_type_is_refused_before_a_part_is_read(
+    part: str, encoding: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its entities expand to a hundred times the size of the part, which no bound counts."""
+
+    def reader(*_: Any, **__: Any) -> None:
+        raise AssertionError("The workbook was read.")
+
+    comment = "<!-- a comment longer than what is read at once " + " " * 100_000 + "-->"
+    head = f'<?xml version="1.0" encoding="{encoding}"?>{comment}<!DOCTYPE a [<!ENTITY a "x">]>'
+    stream = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(book(("Data", ROWS)))) as old,
+        zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as new,
+    ):
+        for name in old.namelist():
+            content = old.read(name)
+            if name == part:
+                content = (head + content.decode().split("?>", 1)[-1]).encode(encoding)
+            new.writestr(name, content)
+    monkeypatch.setattr(workbook_files, "load_workbook", reader)
+    with pytest.raises(PreparationError) as refused:
+        read_workbook("run.xlsx", stream.getvalue())
+    assert refused.value.code == "workbook-unsafe"
+    monkeypatch.setattr(pd, "ExcelFile", reader)
+    with pytest.raises(ProcessingError) as quick:
+        load_dataframe(stream.getvalue(), "run.xlsx")
+    assert quick.value.code == "unsafe-workbook"
 
 
 def test_the_number_of_marks_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from itertools import combinations
+from itertools import combinations, permutations
 from typing import Any
 
 import pytest
@@ -28,6 +28,7 @@ from labviz_api.research_figure_sources import scientific_source
 from labviz_api.research_styles import (
     COLORS,
     PALETTE_COLORS,
+    category_style,
     figure_category_styles,
     palette_color,
     palette_styles,
@@ -115,6 +116,59 @@ def test_labels_of_two_panels_that_meet_in_one_take_other_colours() -> None:
     found = figure_category_styles(panels, COLORS, use_palette=False, grayscale=False)
     assert found["X"]["color"] != found["Y"]["color"]
     assert found["X"]["marker"] == found["Y"]["marker"] == "o"
+
+
+def chart_of(labels: list[str], *, new: bool) -> list[dict[str, Any]]:
+    """A panel of one chart: a new one, or one of 2.6 with the colours of its names."""
+    if new:
+        spec = {"categoryStyles": palette_styles("distinct_12", labels, {})}
+        spec["palette"] = "distinct_12"  # type: ignore[assignment]
+        return [{"scientific": {"spec": spec, "categoryStyleOverrides": []}}]
+    return [{"scientific": {"spec": {"categoryStyles": [category_style(x) for x in labels]}}}]
+
+
+# Vehicle and Drug C have one colour in 2.6, and High has the first of the new colours.
+SHARED = ["Vehicle", "Control", "Drug C"]
+
+
+@pytest.mark.parametrize("new_first", [True, False])
+def test_a_new_chart_keeps_its_colours_beside_one_of_2_6(new_first: bool) -> None:
+    assert len({category_style(label)["color"] for label in SHARED}) == 2
+    panels = [chart_of(SHARED, new=new) for new in (new_first, not new_first)]
+    found = figure_category_styles(panels, COLORS, use_palette=False, grayscale=False)
+    assert [found[x]["color"] for x in SHARED] == PALETTE_COLORS["distinct_12"][:3]
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_no_two_groups_of_a_panel_share_a_colour_beside_a_new_chart(order: tuple[int, ...]) -> None:
+    """High and Low are only in charts of 2.6; one of them meets the labels of the new chart."""
+    labels = [SHARED, [*SHARED, "High"], ["High", "Low"]]
+    panels = [chart_of(labels[i], new=i == 0) for i in order]
+    found = figure_category_styles(panels, COLORS, use_palette=False, grayscale=False)
+    for panel in labels:
+        assert len({found[label]["color"] for label in panel}) == len(panel)
+
+
+def test_a_chosen_colour_stays_beside_a_new_chart() -> None:
+    chosen = {"group": "Control", "color": PALETTE_COLORS["distinct_12"][0], "marker": "D"}
+    old = chart_of(SHARED, new=False)
+    old[0]["scientific"]["categoryStyleOverrides"] = [chosen]
+    panels = [old, chart_of(SHARED, new=True)]
+    found = figure_category_styles(panels, COLORS, use_palette=False, grayscale=False)
+    assert found["Control"] == chosen
+    assert len({style["color"] for style in found.values()}) == 3
+
+
+def test_charts_of_2_6_keep_their_colours_beside_a_new_chart_of_other_groups() -> None:
+    old = [chart_of(SHARED, new=False), chart_of(["High", "Low"], new=False)]
+    alone = figure_category_styles(old, COLORS, use_palette=False, grayscale=False)
+    assert (
+        alone["Vehicle"]["color"] == alone["Drug C"]["color"] == category_style("Vehicle")["color"]
+    )
+    mixed = figure_category_styles(
+        [*old, chart_of(["A", "B"], new=True)], COLORS, use_palette=False, grayscale=False
+    )
+    assert {label: mixed[label] for label in alone} == alone
 
 
 COUNTS = {

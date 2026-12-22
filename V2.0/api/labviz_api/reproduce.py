@@ -3,7 +3,7 @@
     python -m labviz_api.reproduce <bundle.zip>
 
 Exit code 0: the same results. 1: something differs or could not be computed. 2: not a bundle.
-3: what is stored is the same, but something computed here is not stored to compare with.
+3: nothing differs, but something is only stored or only computed here, so not compared.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Any
 from pydantic_core import from_json, to_json
 
 from . import __version__
+from .engine.stats.fit_comparison import INTERVALS_METHOD, POOLED_METHOD
 from .figure_spec import as_figure, chart_ids, layer_ids
 from .refusals import PreparationError
 from .reproduction_bundle import (
@@ -46,7 +47,7 @@ SHOWN = 10
 VERDICTS = {
     0: "The results are the same.",
     1: "The results differ.",
-    3: "What is stored is the same, but not everything computed here is stored to compare with.",
+    3: "No result differs, but not everything could be compared.",
 }
 
 
@@ -63,6 +64,12 @@ class Comparison:
     #: Computed here but not stored: by an older version, or because it was taken out.
     added: list[str] = field(default_factory=list)
     digests: list[str] = field(default_factory=list)
+    #: Stored, and no longer computed by this version on purpose.
+    retired: list[str] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not (self.added or self.retired)
 
     def check(self, stored: Any, computed: Any, at: str = "") -> None:
         if isinstance(stored, dict) and isinstance(computed, dict):
@@ -101,7 +108,7 @@ class Comparison:
             self.differences.append(f"{at}: {stored!r:.120} stored, {computed!r:.120} now")
 
     def lines(self) -> Iterator[str]:
-        state = "DIFFERENT" if self.differences else "INCOMPLETE" if self.added else "same"
+        state = "DIFFERENT" if self.differences else "same" if self.complete else "INCOMPLETE"
         yield f"{state:11}{self.name}"
         for text in self.differences[:SHOWN]:
             yield f"           {text}"
@@ -116,6 +123,8 @@ class Comparison:
         if self.added:
             more = f" and {len(self.added) - SHOWN} more" if len(self.added) > SHOWN else ""
             yield f"           not stored, so not compared: {', '.join(self.added[:SHOWN])}{more}"
+        for text in self.retired:
+            yield f"           not computed, so not compared: {text}"
         if self.digests:
             yield f"           not the stored digest: {', '.join(self.digests)}"
 
@@ -139,6 +148,44 @@ def named(bundle: Bundle, chart: BundleChart) -> str:
     ]
     title = f": {chart.title}" if chart.title else ""
     return f"panel {', '.join(panels)}{title} ({chart.recipe})"
+
+
+def pooled_test(stored: Any, computed: dict[str, Any]) -> str | None:
+    """Set aside an EC50 test on pooled curves, which 2.6 ran where there is now no p-value.
+
+    What the two versions say in another form is compared in the stored one: the difference of
+    the EC50s, and why the curves could not be compared by experimental unit.
+    """
+    was, now = (r.get("analysis") if isinstance(r, dict) else None for r in (stored, computed))
+    if not (
+        isinstance(was, dict)
+        and isinstance(was.get("result"), dict)
+        and was.get("method") == POOLED_METHOD
+        and now
+        and now["method"] == INTERVALS_METHOD
+    ):
+        return None
+    p = was["result"].get("p")
+    # Of `repeats`: how many readings of how many units the test counted.
+    for key in ("method", "methodVersion", "repeats"):
+        now[key] = was.get(key)
+    now["ec50Fallback"] = now.pop("ec50NotCompared")
+    first, second = now["result"].pop("curveEc50s")
+    now["result"]["estimate"] = {
+        "name": "ec50_difference",
+        "value": first["ec50"] - second["ec50"],
+        "lower": None,
+        "upper": None,
+        "level": first["level"],
+    }
+    for key in ("statistic", "df", "p", "models"):
+        now["result"][key] = was["result"].get(key)
+    shown = f"p = {p!r:.24}" if is_number(p) else "no p-value"
+    return (
+        f"the pooled EC50 test ({shown} stored; its statistic, df, models and counted repeats). "
+        "LabViz no longer runs it: it can report a difference between experiments as one "
+        "between groups"
+    )
 
 
 def reproduce(bundle: Bundle) -> list[Comparison]:
@@ -171,7 +218,10 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
         except PreparationError as error:
             comparison.differences.append(f"could not be computed: {error}")
         else:
-            comparison.check(bundle.stored(result_name(index)), computed)
+            saved = bundle.stored(result_name(index))
+            if retired := pooled_test(saved, computed):
+                comparison.retired.append(retired)
+            comparison.check(saved, computed)
     if manifest.drawings and len(loaded) == len(manifest.charts):
         comparisons += drawings(bundle, loaded)
     return comparisons
@@ -216,7 +266,7 @@ def report(bundle: Bundle, comparisons: list[Comparison]) -> Iterator[str]:
 def exit_code(comparisons: list[Comparison]) -> int:
     if any(comparison.differences for comparison in comparisons):
         return 1
-    return 3 if any(comparison.added for comparison in comparisons) else 0
+    return 0 if all(comparison.complete for comparison in comparisons) else 3
 
 
 def main(arguments: list[str] | None = None) -> int:

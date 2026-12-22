@@ -7,6 +7,9 @@ import io
 import itertools
 import json
 import random
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +21,12 @@ from test_research_chart_api import applied
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
-from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
+from labviz_api.research_charts import (
+    ScientificChartSpec,
+    compute_chart,
+    new_chart_spec,
+    saved_chart_spec,
+)
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_store import ResearchStore, current_view, present
 
@@ -265,6 +273,34 @@ def test_a_control_the_data_do_not_have_is_refused() -> None:
         new_chart(data, test=test)
 
 
+NO_ORDER = {"kind": "bar_points", "test": {"method": "one_way_anova"}, "groupOrder": None}
+
+
+@pytest.mark.parametrize("order", [["Vehicle", "Drug 1"], [*GROUPS, "Saline"], ["Saline"]])
+def test_an_order_of_comparison_that_leaves_out_a_group_is_refused(order: list[str]) -> None:
+    data = prepared(tumour(), TUMOUR)
+    with pytest.raises(PreparationError) as refused:
+        new_chart(data, **NO_ORDER, comparisonOrder=order)
+    assert refused.value.code == "chart-comparison-order"
+    assert refused.value.params == {"groups": "Drug 1, Drug 10, Vehicle"}
+    # A stored spec that says so can still be read.
+    stored = ScientificChartSpec.model_validate({**NO_ORDER, "comparisonOrder": order})
+    assert stored.comparison_order == order
+
+
+def test_an_order_of_comparison_never_shortens_a_test() -> None:
+    data = prepared(tumour(), TUMOUR)
+    whole = new_chart(data, **NO_ORDER)["analysis"]["result"]
+    assert whole["df"] == [2, 21]
+    named = new_chart(data, **NO_ORDER, comparisonOrder=GROUPS[::-1])
+    assert named["analysis"]["result"]["df"] == [2, 21]
+    # With an order to draw them in, the groups left out follow as the table has them.
+    part = new_chart(data, **{**NO_ORDER, "groupOrder": "table"}, comparisonOrder=["Drug 10"])
+    assert part["spec"]["comparisonOrder"] == ["Drug 10", "Vehicle", "Drug 1"]
+    assert part["analysis"]["result"]["df"] == [2, 21]
+    assert compute_chart(data, saved_chart_spec(part))["resultSha256"] == part["resultSha256"]
+
+
 def test_a_created_chart_and_the_list_of_groups_follow_the_table(tmp_path: Path) -> None:
     app_settings = settings(tmp_path)
     with TestClient(create_app(app_settings)) as client:
@@ -277,6 +313,54 @@ def test_a_created_chart_and_the_list_of_groups_follow_the_table(tmp_path: Path)
         assert drawn(created) == GROUPS
         view = client.get(base).json()
         assert view["data"]["groups"] == GROUPS
+
+
+def listed_and_drawn(client: TestClient, base: str) -> tuple[list[str], list[str]]:
+    view = client.get(base).json()
+    body = {"revisionId": view["revisionId"], "spec": {}}
+    return view["data"]["groups"], drawn(client.post(f"{base}/charts", json=body).json())
+
+
+def test_the_list_of_groups_is_in_the_order_of_the_chart(tmp_path: Path) -> None:
+    """The rows of the first group name no sample."""
+    rows = "g,s,v\nB,,1\nB,,2\nB,,3\nA,a1,5\nA,a2,6\nA,a3,7"
+    mapping = {"value": "v", "group": "g", "sample": "s"}
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        applied(client, identifier, rows.encode(), {"mapping": mapping})
+        base = f"/api/v1/projects/{identifier}/research"
+        assert listed_and_drawn(client, base) == (["B", "A"], ["B", "A"])
+        with stored_views(tmp_path) as connection:
+            connection.execute("DELETE FROM research_public_views")
+        assert listed_and_drawn(client, base) == (["B", "A"], ["B", "A"])
+
+
+@contextmanager
+def stored_views(root: Path) -> Iterator[sqlite3.Connection]:
+    (path,) = [p for p in root.rglob("*") if p.suffix in {".db", ".sqlite3", ".sqlite"}]
+    with ResearchStore(path).connect() as connection:
+        yield connection
+
+
+@pytest.mark.parametrize("rows", [8, 60])
+def test_the_list_of_a_project_of_2_6_is_in_the_order_of_the_chart(
+    tmp_path: Path, rows: int
+) -> None:
+    """2.6 stored it sorted. With 60 rows a group the last one is not among those a view shows."""
+    lines = [f"{g}{i},{g},{i}" for g in GROUPS for i in range(rows)]
+    data = "\n".join(["mouse,treatment,volume", *lines]).encode()
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        applied(client, identifier, data, {"mapping": TUMOUR})
+        with stored_views(tmp_path) as connection:
+            connection.execute(
+                "UPDATE research_public_views SET data_json=json_set(data_json,'$.groups',json(?))",
+                (json.dumps(sorted(GROUPS)),),
+            )
+        base = f"/api/v1/projects/{identifier}/research"
+        assert listed_and_drawn(client, base) == (GROUPS, GROUPS)
 
 
 def test_the_list_of_groups_is_the_same_without_the_stored_view(tmp_path: Path) -> None:
