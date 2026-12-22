@@ -307,7 +307,8 @@ class SqliteProjectStore:
                 """
                 SELECT id, description, current_revision_id, updated_at
                 FROM projects
-                WHERE id = ? AND storage_mode = 'saved-cloud' AND owner_user_id = ?
+                WHERE id = ? AND storage_mode IN ('saved-cloud', 'saved-table')
+                    AND owner_user_id = ?
                 """,
                 (project_id, owner_user_id),
             ).fetchone()
@@ -421,12 +422,17 @@ class SqliteProjectStore:
         project = self.repository.get_project(project_id, touch=False)
         if project is None:
             raise PersistenceNotFound("Project does not exist.")
+        # A project without an imported file has none of the three.
+        preview, quality, chart = (
+            json.loads(project[column]) if project[column] else None
+            for column in ("preview_json", "quality_json", "chart_json")
+        )
         return {
             "project": project,
-            "preview": json.loads(project["preview_json"]),
-            "quality": json.loads(project["quality_json"]),
+            "preview": preview,
+            "quality": quality,
             "decisions": self.repository.get_decisions(project_id),
-            "chart": json.loads(project["chart_json"]),
+            "chart": chart,
             "shares": self.repository.list_shares(project_id),
         }
 

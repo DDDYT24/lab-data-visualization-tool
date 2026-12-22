@@ -111,7 +111,7 @@ from .processing import (
 )
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
-from .repository import ProjectRepository
+from .repository import TABLE_MODE, ProjectRepository
 from .research_routes import register_research_routes
 from .research_tiff import tiff_resolution
 from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
@@ -209,9 +209,12 @@ def _project_session(repository: ProjectReader, project: dict[str, Any]) -> Proj
         if storage_mode == "temporary-cloud":
             storage_mode = "temporary-local"
         elif storage_mode == "local" or (
-            storage_mode == "saved-cloud" and project.get("owner_user_id") == LOCAL_USER_ID
+            storage_mode in {"saved-cloud", TABLE_MODE}
+            and project.get("owner_user_id") == LOCAL_USER_ID
         ):
             storage_mode = "saved-local"
+    if storage_mode == TABLE_MODE:
+        storage_mode = "saved-cloud"
     return ProjectSession(
         project_id=project["id"],
         storage_mode=storage_mode,
@@ -265,6 +268,10 @@ def _require_project(repository: ProjectReader, project_id: str) -> dict[str, An
     return project
 
 
+def _without_file(project: dict[str, Any]) -> bool:
+    return SourceFile.model_validate_json(project["source_json"]).kind != "file"
+
+
 def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[str, Any]:
     project = _require_project(repository, project_id)
     job = repository.get_job_for_project(project_id)
@@ -275,7 +282,10 @@ def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[s
             job["message"],
         )
     ready = project.get("ready")
-    if ready is None:
+    if _without_file(project):
+        # Nothing is imported: the project is ready once the table it was created with is saved.
+        ready = job is not None and job["stage"] == "ready"
+    elif ready is None:
         ready = bool(
             project["preview_json"]
             and project["quality_json"]
@@ -303,7 +313,7 @@ def _require_project_access(
         if user is None or user["id"] != project["owner_user_id"]:
             raise ApiProblem(403, "project-access-denied", "This local project is unavailable.")
         return project
-    if project["storage_mode"] != "saved-cloud":
+    if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
         stored_digest = project.get("guest_token_digest")
         if (
             not guest_token
@@ -320,6 +330,19 @@ def _require_project_access(
         raise ApiProblem(401, "authentication-required", "Sign in to open this saved project.")
     if project["owner_user_id"] != user["id"]:
         raise ApiProblem(403, "project-access-denied", "This project belongs to another user.")
+    return project
+
+
+def _require_imported_project(
+    repository: ProjectReader,
+    project_id: str,
+    user: dict[str, str] | None,
+    guest_token: str | None,
+) -> dict[str, Any]:
+    """The project, for what reads its imported file: the quick plot and all that belongs to it."""
+    project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+    if _without_file(project):
+        raise PreparationError("project-without-file", "This project has no imported file.")
     return project
 
 
@@ -1007,7 +1030,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectDescriptionResponse:
         project = _require_project_access(repository, project_id, user, None, ready=True)
-        if project["storage_mode"] != "saved-cloud":
+        if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
             raise ApiProblem(
                 409,
                 "project-must-be-saved",
@@ -1116,10 +1139,10 @@ def create_app(
         ]
         return ProjectWorkspace(
             session=_project_session(repository, project),
-            preview=DataPreview.model_validate(workspace["preview"]),
-            quality=QualityReport.model_validate(workspace["quality"]),
+            preview=workspace["preview"],
+            quality=workspace["quality"],
             decisions=[CleaningDecision.model_validate(item) for item in workspace["decisions"]],
-            chart=ChartSpec.model_validate(workspace["chart"]),
+            chart=workspace["chart"],
             shares=shares,
         )
 
@@ -1130,7 +1153,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> DataPreview:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return DataPreview.model_validate_json(project["preview_json"])
 
     @app.get(f"{API_PREFIX}/projects/{{project_id}}/quality", response_model=QualityReport)
@@ -1140,7 +1163,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return QualityReport.model_validate_json(project["quality_json"])
 
     @app.put(
@@ -1154,7 +1177,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         frame = repository.load_quality_dataframe(project_id)
         ranges = {rule.field: (rule.minimum, rule.maximum) for rule in body.ranges}
         if len(ranges) != len(body.ranges):
@@ -1185,7 +1208,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> CleaningDecisionsResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         quality = QualityReport.model_validate_json(project["quality_json"])
         finding_ids = {item.id for item in quality.findings}
         unknown = [item.finding_id for item in body.decisions if item.finding_id not in finding_ids]
@@ -1217,7 +1240,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> SavedChartResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         preview = DataPreview.model_validate_json(project["preview_json"])
         available_fields = {item.field for item in preview.columns}
         selected_fields = {body.chart.x_axis.field, body.chart.y_axis.field}
@@ -1262,19 +1285,25 @@ def create_app(
     ) -> ProjectList:
         projects = []
         for row in repository.list_projects(user["id"] if user else None):
-            chart = ChartSpec.model_validate_json(row["chart_json"])
             source = SourceFile.model_validate_json(row["source_json"])
             projects.append(
                 ProjectSummary(
                     id=row["id"],
                     title=row["title"],
                     source_name=source.name,
-                    chart_type=chart.type,
+                    source_kind=source.kind,
+                    chart_type=(
+                        ChartSpec.model_validate_json(row["chart_json"]).type
+                        if source.kind == "file"
+                        else None
+                    ),
                     updated_at=row["updated_at"],
                     storage_mode=(
                         "saved-local"
                         if getattr(repository, "local_profile", False)
-                        and row["storage_mode"] in {"saved-cloud", "local"}
+                        and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
+                        else "saved-cloud"
+                        if row["storage_mode"] == TABLE_MODE
                         else row["storage_mode"]
                     ),
                     thumbnail_url=(
@@ -1580,7 +1609,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
         current_settings: Settings = Depends(get_settings),
     ) -> ShareLink:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         if project["storage_mode"] != "saved-cloud":
             repository.save_project(
                 project_id,
@@ -1743,7 +1772,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         resolution = tiff_resolution(dpi)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
@@ -1778,7 +1807,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> ExportJob:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
                 repository, project_id, body.chart, project.get("experiment"), token
@@ -1823,7 +1852,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> ChartAnalysis:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         prefetch()
         try:
             frame = repository.load_chart_dataframe(project_id)
@@ -1863,7 +1892,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         cleaned = repository.load_cleaned_dataframe(project_id)
         payload = cleaned.to_csv(index=False).encode("utf-8-sig")
         title = str(project["title"])

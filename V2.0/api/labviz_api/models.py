@@ -36,6 +36,9 @@ class VersionedModel(ContractModel):
 
 class SourceFile(ContractModel):
     name: str
+    #: What the project started from. Only a file has a preview, quality findings and a quick
+    #: plot; a typed or pasted table, and an example, live in the research workspace.
+    kind: Literal["file", "table", "example"] = "file"
     size: int = Field(ge=0)
     media_type: str
     sheet_name: str | None = None
@@ -368,11 +371,27 @@ class ProjectDescriptionResponse(VersionedModel):
     updated_at: str
 
 
+class ExampleProject(ContractModel):
+    """An example the server can make a project of."""
+
+    slug: str
+    title: LocalizedText
+    synthetic: Literal[True] = True
+    #: The research view that shows its finished chart or figure.
+    view: Literal["analysis", "figures"]
+
+
+class ExampleProjectList(VersionedModel):
+    examples: list[ExampleProject]
+
+
 class ProjectSummary(ContractModel):
     id: str
     title: str
     source_name: str
-    chart_type: Literal["line", "scatter", "bar", "histogram", "box", "heatmap", "surface3d"]
+    source_kind: Literal["file", "table", "example"] = "file"
+    #: The quick plot's chart; null for a project without an imported file.
+    chart_type: Literal["line", "scatter", "bar", "histogram", "box", "heatmap", "surface3d"] | None
     updated_at: str
     storage_mode: Literal["saved-cloud", "local", "saved-local"]
     thumbnail_url: str | None = None
@@ -465,11 +484,13 @@ class UpdateShareRequest(ContractModel):
 
 
 class ProjectWorkspace(VersionedModel):
+    """The quick plot's state. A project without an imported file has none: three nulls."""
+
     session: ProjectSession
-    preview: DataPreview
-    quality: QualityReport
+    preview: DataPreview | None
+    quality: QualityReport | None
     decisions: list[CleaningDecision]
-    chart: ChartSpec
+    chart: ChartSpec | None
     shares: list[ShareSummary]
 
 

@@ -41,6 +41,16 @@ def expires_in(seconds: int) -> str:
     return iso_at(utc_now() + timedelta(seconds=seconds))
 
 
+#: The storage mode of a saved project that has no imported file. V2.5 and V2.6 do not know it:
+#: their project list leaves such a project out, where one without a quick plot would fail it.
+TABLE_MODE = "saved-table"
+
+
+def saved_mode(source_json: str, mode: str) -> str:
+    """The mode a project is saved in: `mode` for an imported file, else `TABLE_MODE`."""
+    return mode if json.loads(source_json).get("kind", "file") == "file" else TABLE_MODE
+
+
 class ProjectRepository:
     """Small SQLite repository suitable for the local V2 development service."""
 
@@ -1061,7 +1071,8 @@ class ProjectRepository:
                     (SELECT COALESCE(SUM(byte_size), 0) FROM figure_snapshots
                      WHERE project_id = projects.id) AS figure_storage_bytes
                 FROM projects
-                WHERE owner_user_id = ? AND storage_mode IN ('saved-cloud', 'local')
+                WHERE owner_user_id = ?
+                    AND storage_mode IN ('saved-cloud', 'local', 'saved-table')
                 ORDER BY updated_at DESC
                 """,
                 (owner_user_id,),
@@ -1074,7 +1085,7 @@ class ProjectRepository:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT description, current_revision_id FROM projects WHERE id = ?",
+                "SELECT description, current_revision_id, source_json FROM projects WHERE id = ?",
                 (project_id,),
             ).fetchone()
             if row is None:
@@ -1092,12 +1103,18 @@ class ProjectRepository:
                 )
             connection.execute(
                 """
-                UPDATE projects SET storage_mode = 'local', owner_user_id = ?,
+                UPDATE projects SET storage_mode = ?, owner_user_id = ?,
                     guest_token_digest = NULL, expires_at = NULL, updated_at = ?,
                     current_revision_id = ?
                 WHERE id = ?
                 """,
-                (owner_user_id, updated_at, revision_id, project_id),
+                (
+                    saved_mode(row["source_json"], "local"),
+                    owner_user_id,
+                    updated_at,
+                    revision_id,
+                    project_id,
+                ),
             )
             connection.execute(
                 """
@@ -1117,7 +1134,7 @@ class ProjectRepository:
         with self._connect() as connection:
             project = connection.execute(
                 """
-                SELECT description, current_revision_id FROM projects
+                SELECT description, current_revision_id, source_json FROM projects
                 WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
                 """,
                 (project_id, owner_user_id),
@@ -1138,12 +1155,20 @@ class ProjectRepository:
             connection.execute(
                 """
                 UPDATE projects
-                SET storage_mode = 'saved-cloud', owner_user_id = ?,
+                SET storage_mode = ?, owner_user_id = ?,
                     guest_token_digest = NULL, expires_at = NULL, updated_at = ?,
                     current_revision_id = COALESCE(current_revision_id, ?)
                 WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
                 """,
-                (owner_user_id, updated_at, revision_id, project_id, owner_user_id),
+                (
+                    # Another owner's project is not selected, and not updated either.
+                    saved_mode(project["source_json"], "saved-cloud") if project else "",
+                    owner_user_id,
+                    updated_at,
+                    revision_id,
+                    project_id,
+                    owner_user_id,
+                ),
             )
             connection.execute(
                 """
@@ -1183,7 +1208,7 @@ class ProjectRepository:
                     id, title, description, current_revision_id, source_json, storage_mode,
                     owner_user_id, expires_at, updated_at, chart_json, preview_json,
                     quality_json, experiment_run_id
-                ) VALUES (?, ?, ?, ?, ?, 'saved-cloud', ?, NULL, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -1191,6 +1216,7 @@ class ProjectRepository:
                     source["description"],
                     copy_revision_id,
                     source["source_json"],
+                    saved_mode(source["source_json"], "saved-cloud"),
                     owner_user_id,
                     now,
                     source["chart_json"],
