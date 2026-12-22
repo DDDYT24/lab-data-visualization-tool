@@ -23,7 +23,7 @@ from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT, table_groups
 from .research_strip import JITTER, StripSpec, build_strip
-from .research_styles import COLORS, category_style
+from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
     BETWEEN_GROUPS,
     GroupOrder,
@@ -122,6 +122,9 @@ class ScientificChartSpec(ResearchModel):
     comparison_order: list[str | None] | None = Field(
         default=None, max_length=MAX_GROUPS, exclude_if=lambda value: value is None
     )
+    #: The colours of the labels without a chosen style, by the order they are drawn in; charts
+    #: without it take one of `COLORS` by the name of the label.
+    palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -177,9 +180,9 @@ def new_chart_spec(spec: ScientificChartSpec) -> ScientificChartSpec:
     Stored specs and templates of earlier versions are never passed here; what they lack means
     what it meant when they were saved.
     """
-    if "group_order" in spec.model_fields_set:
-        return spec
-    return spec.model_copy(update={"group_order": "table"})
+    defaults = {"group_order": "table", "palette": NEW_PALETTE}
+    left = {name: value for name, value in defaults.items() if name not in spec.model_fields_set}
+    return spec.model_copy(update=left)
 
 
 def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> ScientificChartSpec:
@@ -295,9 +298,14 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         }
     labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
     styles = {item.group: item.model_dump() for item in spec.category_styles}
-    if styles:
+    # The colours of a palette are not those of the names, so what was chosen is always recorded.
+    if styles or spec.palette:
         result["categoryStyleOverrides"] = list(styles.values())
-    result["spec"]["categoryStyles"] = filled_styles(labels, styles, distinct_colors(result))
+    result["spec"]["categoryStyles"] = (
+        palette_styles(spec.palette, labels, styles)
+        if spec.palette
+        else filled_styles(labels, styles, distinct_colors(result))
+    )
     if spec.test is not None:
         result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":

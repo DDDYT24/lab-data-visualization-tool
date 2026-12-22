@@ -550,6 +550,19 @@
       "default": null,
       "title": "Comparisonorder"
     },
+    "palette": {
+      "anyOf": [
+        {
+          "const": "distinct_12",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Palette"
+    },
     "conditions": {
       "anyOf": [
         {

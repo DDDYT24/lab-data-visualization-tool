@@ -319,9 +319,9 @@ def register_research_routes(
         try:
             with execution:
                 if isinstance(body, SurvivalChartRequest):
-                    chart, filename = survival_chart(body), "survival-chart"
+                    chart, filename = survival_chart(body.new()), "survival-chart"
                 else:
-                    chart, filename = count_chart(body), "count-chart"
+                    chart, filename = count_chart(body.new()), "count-chart"
                 if format is None:
                     return chart
                 plan = chart["plan"]
@@ -358,9 +358,9 @@ def register_research_routes(
         try:
             with execution:
                 chart = (
-                    survival_chart(body)
+                    survival_chart(body.new())
                     if isinstance(body, SurvivalChartRequest)
-                    else count_chart(body)
+                    else count_chart(body.new())
                 )
                 return inspect_chart(
                     plan=chart["plan"],

@@ -718,11 +718,13 @@ def render_board(
             elif "countChart" in panel:
                 counted = panel["countChart"]["plan"]
                 body = dict(counted["panels"][0])
-                for part in ("marks", "legend"):
-                    body[part] = [
-                        {**item, "color": palette[j % len(palette)]}
-                        for j, item in enumerate(body[part])
-                    ]
+                # A chart with its own palette keeps it until the figure names another one.
+                if palette is not COLORS or "palette" not in panel["countChart"]["request"]:
+                    for part in ("marks", "legend"):
+                        body[part] = [
+                            {**item, "color": palette[j % len(palette)]}
+                            for j, item in enumerate(body[part])
+                        ]
                 plans[i] = adjusted({**counted, "panels": [body]}, placed, charts, own=own)
                 draw_plan(
                     cast(dict[str, Any], plans[i]),

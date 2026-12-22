@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from itertools import accumulate
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
+
+from pydantic import Field
 
 from .engine.stats.methods import METHODS, Inputs
 from .engine.text import Text
@@ -11,7 +13,7 @@ from .refusals import PreparationError
 from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
-from .research_styles import COLORS
+from .research_styles import NEW_PALETTE, PaletteName, series_color
 from .research_tables import GridCells, TableRequest, count_table, grid
 
 COUNTS_ORDER = Text("Counts above each bar follow the legend order.", "柱上计数按图例顺序排列。")
@@ -22,6 +24,14 @@ class CountChartRequest(ResearchModel):
     style: Literal["stacked", "percent_stacked"] = "stacked"
     locale: Literal["en", "zh"] = "en"
     method: Literal["chi_square", "fisher_exact"] = "chi_square"
+    #: Requests stored before 2.7 have none and are drawn with `COLORS`.
+    palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def new(self) -> Self:
+        """The request of a chart made now, with today's palette unless it names one."""
+        if "palette" in self.model_fields_set:
+            return self
+        return self.model_copy(update={"palette": NEW_PALETTE})
 
 
 def counted(request: CountChartRequest) -> dict[str, Any]:
@@ -53,7 +63,7 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
         [100 * value / total if percent else value for value in accumulate(row, initial=0)]
         for row, total in zip(counts, totals, strict=True)
     ]
-    colors = [COLORS[index % len(COLORS)] for index in range(len(outcomes))]
+    colors = [series_color(request.palette, index) for index in range(len(outcomes))]
     marks = [
         {
             "kind": "rects",
