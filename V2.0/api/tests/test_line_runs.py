@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import math
 from typing import Any
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
+from labviz_api import line_runs
 from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartAnalysis, ChartSpec
 from labviz_api.processing import analyze_chart, classic_plan, default_chart_spec
@@ -106,8 +108,18 @@ def test_the_repeated_runs_sample_draws_a_line_for_each_run(grouped: bool) -> No
         (table([9, 5, 0, 9, 5, 0]), "order", [], [[9, 5, 0]] * 2),
         (table([0, 5, 9, 1, 6, 10]), "order", [], [[0, 5, 9], [1, 6, 10]]),
         (table(["Mon", "Tue", "Mon", "Tue"]), "order", [], [[0, 1]] * 2),
+        # It jumps back into the first run and passes the same values again.
+        (table([0, 1, 2, 3, 4, 2, 3]), "order", [], [[0, 1, 2, 3, 4], [2, 3]]),
+        # One value measured twice, and a column that says which of the two is the extra one.
+        (
+            table([0, 1, 2, 2, 3, 4], note=["", "", "", "again", "", ""]),
+            "columns",
+            ["note"],
+            [[0, 1, 2, 3, 4], [2]],
+        ),
         # One run stays one line, whatever else the table holds.
         (table([0, 5, 9]), "single", [], [[0, 5, 9]]),
+        (table([9, 5, 0]), "single", [], [[9, 5, 0]]),
         (table([0, 5, 9, 12], stage=["a", "a", "b", "b"]), "single", [], [[0, 5, 9, 12]]),
     ],
 )
@@ -125,6 +137,18 @@ def test_runs_are_told_apart(
     "x",
     [
         [0, 0, 5, 5, 9, 9],  # replicates side by side, and nothing names them
+        # One value measured twice, wherever it stands: one run, or two that meet there.
+        [0, 1, 2, 2, 3, 4],
+        [0, 1, 2, 3, 4, 4],
+        [0, 0, 1, 2, 3, 4],
+        [4, 3, 2, 2, 1, 0],
+        [0, 5, 5, 10, 15, 15, 20, 30],
+        [0, 1, 1, 2, 0, 1, 2],  # X starts again, but inside a run it stands still
+        # One series sorted as text, up and down; the second could also be two runs.
+        [1, 10, 12, 14, 2, 4, 6, 8],
+        [1, 10, 100, 2, 20, 200],
+        [8, 6, 4, 2, 14, 12, 10, 1],
+        [10, 20, 30, 1, 2, 3],  # two stretches of X, neither of them measured again
         [0, 1, 2, 1, 0],  # out and back: one loop, or two runs
         [9, 0, 5],
     ],
@@ -139,6 +163,82 @@ def test_no_line_is_drawn_where_the_rows_do_not_tell_the_runs(x: list[int]) -> N
     # The user may know better: every row in one line, as before.
     joined, _ = plans(frame, new_chart(frame, runs=None))
     assert drawn(joined) == [("polyline", [x])]
+
+
+def test_a_column_that_changes_halfway_does_not_cut_a_sorted_series() -> None:
+    frame = table([0, 1, 2, 2, 3, 4], operator=["a", "a", "a", "b", "b", "b"])
+    full, _ = plans(frame, new_chart(frame))
+    assert drawn(full) == [("points", [[0, 1, 2, 2, 3, 4]])]
+
+
+@pytest.mark.parametrize(
+    ("frame", "source", "lines"),
+    [
+        # The first run stops early and the second begins late: together they look like one.
+        (
+            pd.DataFrame({"x": [0, 1, 2, 3, 4, 5] * 2, "y": [1, 2, 3] + [None] * 6 + [4, 5, 6]}),
+            "order",
+            [[0, 1, 2], [3, 4, 5]],
+        ),
+        # The same where a repeated value leaves the runs untold: no line rather than one of both.
+        (
+            pd.DataFrame(
+                {"x": [0, 1, 1, 2, 3, 0, 1, 2, 3], "y": [1, 2] + [None] * 5 + [3, 4]},
+            ),
+            "unknown",
+            None,
+        ),
+        # All that is drawn is from one run.
+        (
+            pd.DataFrame({"x": [0, 1, 2] * 2, "y": [1, 2, 3] + [None] * 3}),
+            "single",
+            [[0, 1, 2]],
+        ),
+        # Rows without a value that say nothing of runs: beside a value, and after the last one.
+        (
+            pd.DataFrame({"x": [0, 0, 5, 5, 9, 9], "y": [1, None, 2, None, 3, None]}),
+            "single",
+            [[0, 5, 9]],
+        ),
+        (pd.DataFrame({"x": [0, 5, 9, 3], "y": [1, 2, 3, None]}), "single", [[0, 5, 9]]),
+        # Rows still to be measured have no run yet.
+        (
+            pd.DataFrame(
+                {
+                    "x": [0, 0, 0, 5, 5, 5],
+                    "y": [1, 2, None, 3, 4, None],
+                    "Run": ["a", "b", None] * 2,
+                }
+            ),
+            "columns",
+            [[0, 5], [0, 5]],
+        ),
+    ],
+)
+def test_runs_are_looked_for_before_rows_without_a_value_are_left_out(
+    frame: pd.DataFrame, source: str, lines: list[list[float]] | None
+) -> None:
+    chart = new_chart(frame)
+    (series,) = analyze_chart(frame, chart)["series"]
+    assert series["runs"]["source"] == source
+    assert series["runs"]["count"] == len(lines or [])
+    full, preview = plans(frame, chart)
+    left = frame.dropna(subset=["y"])["x"].tolist()
+    assert drawn(full) == drawn(preview) == [("polyline", lines) if lines else ("points", [left])]
+
+
+def test_the_runs_of_a_group_are_looked_for_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    frame = table([0, 5, 9, 0, 5, 9], z=[None, 2, 3, 4, 5, 6])
+    names = ("y", "z")
+    chart = new_chart(
+        frame, series=[{"field": name, "label": name, "color": "#2563EB"} for name in names]
+    )
+    looked = Mock(wraps=line_runs.run_columns)
+    monkeypatch.setattr(line_runs, "run_columns", looked)
+    first, second = analyze_chart(frame, chart)["series"]
+    assert first["runs"] == second["runs"] == {"source": "order", "fields": [], "count": 2}
+    assert [point["run"] for point in second["points"]] == [0, 0, 1, 1, 1]
+    assert looked.call_count == 1
 
 
 def test_the_export_draws_the_breaks_of_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:

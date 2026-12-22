@@ -32,7 +32,7 @@ from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
 from .engine.fit.classic import _advanced_analysis_disclosures, _fit_analysis
 from .engine.fit.errors import ProcessingError as ProcessingError
 from .engine.fit.numeric import _numeric
-from .line_runs import Runs, find_runs
+from .line_runs import GroupRuns, Runs
 from .models import ChartSpec, JsonScalar
 from .plan_classic import SERIES_KINDS, build_classic_plan, envelope_positions
 from .render_contract import GEOMETRY
@@ -1342,9 +1342,11 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
     validate_chart_fields(frame, chart)
     x_field = chart.x_axis.field
     analyses = []
-    grouped_frames = _grouped_frames(frame, chart)
+    grouped_frames = [
+        (value, rows, _group_runs(rows, chart)) for value, rows in _grouped_frames(frame, chart)
+    ]
     for series in chart.series:
-        for group_value, series_frame in grouped_frames:
+        for group_value, series_frame, group_runs in grouped_frames:
             fit: dict[str, Any] | None = None
             uncertainty: dict[str, Any] | None = None
             residual_diagnostic: dict[str, Any] | None = None
@@ -1374,7 +1376,9 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     fit_status="insufficient-data" if fit_warnings else "not-requested",
                 )
             group_label = str(group_value) if group_value is not None else None
-            points, runs = _series_points(series_frame, chart, series.field, reduce=True)
+            points, runs = _series_points(
+                series_frame, chart, series.field, group_runs, reduce=True
+            )
             analyses.append(
                 {
                     "field": series.field,
@@ -1411,8 +1415,23 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
     }
 
 
+def _group_runs(frame: pd.DataFrame, chart: ChartSpec) -> GroupRuns | None:
+    """The runs of one group's rows, where the chart draws a line for each."""
+    x_field = chart.x_axis.field
+    if chart.type != "line" or chart.runs != "separate" or x_field not in frame.columns:
+        return None
+    used = {x_field, *(item.field for item in chart.series)}
+    used |= {chart.group_field or x_field, chart.uncertainty.error_field or x_field}
+    return GroupRuns(frame[frame[x_field].notna()], x_field, used)
+
+
 def _series_points(
-    frame: pd.DataFrame, chart: ChartSpec, y_field: str, *, reduce: bool = False
+    frame: pd.DataFrame,
+    chart: ChartSpec,
+    y_field: str,
+    group_runs: GroupRuns | None,
+    *,
+    reduce: bool = False,
 ) -> tuple[list[dict[str, Any]], Runs | None]:
     """The points of one series in the order of the table, each with its run where runs are told."""
     x_field = chart.x_axis.field
@@ -1432,10 +1451,8 @@ def _series_points(
     complete = complete[numeric_y.notna()].copy()
     complete[y_field] = numeric_y[numeric_y.notna()]
     runs: Runs | None = None
-    if chart.type == "line" and chart.runs == "separate":
-        used = {x_field, y_field, *(item.field for item in chart.series)}
-        used |= {chart.group_field or x_field, chart.uncertainty.error_field or x_field}
-        runs = find_runs(frame.loc[numeric_y[numeric_y.notna()].index], x_field, used)
+    if group_runs is not None:
+        runs = group_runs.of(np.asarray(group_runs.rows.index.isin(complete.index)))
     numbers = runs.index if runs and runs.count > 1 else None
     if reduce:
         keep = envelope_positions(complete[y_field].to_numpy(dtype=float))
@@ -1452,11 +1469,11 @@ def _series_points(
 
 def series_rows(frame: pd.DataFrame, chart: ChartSpec) -> list[list[dict[str, Any]]]:
     """Every row of each analysis series, in the order ``analyze_chart`` lists them."""
-    groups = _grouped_frames(frame, chart)
+    groups = [(rows, _group_runs(rows, chart)) for _, rows in _grouped_frames(frame, chart)]
     return [
-        _series_points(group_frame, chart, series.field)[0]
+        _series_points(rows, chart, series.field, group_runs)[0]
         for series in chart.series
-        for _, group_frame in groups
+        for rows, group_runs in groups
     ]
 
 
