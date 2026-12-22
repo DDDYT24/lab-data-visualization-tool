@@ -298,6 +298,21 @@ def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
     }
 
 
+def newest_drawings(store: ResearchStore) -> dict[str, dict[str, str]]:
+    """The last chart or drawn figure of every project: its `view`, `id` and `created_at`."""
+    with store.connect() as connection:
+        # With one max(), SQLite takes the other columns from the row that holds it.
+        rows = connection.execute(
+            "SELECT project_id, view, id, max(created_at) AS created_at FROM ("
+            "SELECT project_id, 'analysis' AS view, id, created_at FROM research_charts "
+            "UNION ALL "
+            "SELECT b.project_id, 'figures', b.id, b.created_at FROM research_figure_boards b "
+            "JOIN research_figure_artifacts a ON a.board_id=b.id"
+            ") GROUP BY project_id"
+        ).fetchall()
+    return {row["project_id"]: dict(row) for row in rows}
+
+
 def insert_artifacts(
     connection: sqlite3.Connection,
     store: ResearchStore,

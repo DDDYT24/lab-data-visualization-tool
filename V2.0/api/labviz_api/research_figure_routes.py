@@ -388,6 +388,7 @@ def register_figure_routes(
         dpi: str = "600",
         download: bool = False,
         preview: bool = False,
+        preview_width: int = Query(default=1400, ge=160, le=1400, alias="previewWidth"),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -403,7 +404,7 @@ def register_figure_routes(
         else:
             payload = artifact_row(active, project_id, board_id, format)[format]
         if preview and format == "png" and not download:
-            payload = preview_png(project_id, board_id, payload, 1400)
+            payload = preview_png(project_id, board_id, payload, preview_width)
         return Response(
             payload,
             media_type={

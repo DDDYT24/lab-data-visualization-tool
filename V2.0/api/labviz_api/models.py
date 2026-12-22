@@ -402,6 +402,9 @@ class ExampleProjectList(VersionedModel):
     examples: list[ExampleProject]
 
 
+ProjectView = Literal["data", "analysis", "figures"]
+
+
 class ProjectSummary(ContractModel):
     id: str
     title: str
@@ -409,6 +412,9 @@ class ProjectSummary(ContractModel):
     source_kind: Literal["file", "table", "example"] = "file"
     #: The quick plot's chart; null for a project without an imported file.
     chart_type: Literal["line", "scatter", "bar", "histogram", "box", "heatmap", "surface3d"] | None
+    #: The research view that shows the drawing of `thumbnail_url`, or an empty table to fill;
+    #: null opens the quick plot.
+    view: ProjectView | None = None
     updated_at: str
     storage_mode: Literal["saved-cloud", "local", "saved-local"]
     thumbnail_url: str | None = None

@@ -74,6 +74,7 @@ from .models import (
     ProjectList,
     ProjectSession,
     ProjectSummary,
+    ProjectView,
     ProjectWorkspace,
     QualityReport,
     QualityRulesRequest,
@@ -114,6 +115,7 @@ from .processing import (
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
 from .repository import TABLE_MODE, ProjectRepository
+from .research_figure_board import newest_drawings
 from .research_routes import register_research_routes
 from .research_tables import read_pasted
 from .research_tiff import tiff_resolution, tiff_work
@@ -143,6 +145,8 @@ LOCAL_COOKIE = f"labviz_local_session{COOKIE_SUFFIX}"
 LOCAL_USER_ID = "local-profile"
 LOCAL_STORAGE_CONTRACT_VERSION: Final[Literal["local-storage-v1"]] = "local-storage-v1"
 API_PREFIX = "/api/v1"
+#: Wide enough for a card at twice the screen's density.
+THUMBNAIL_WIDTH = 480
 
 
 class ApiProblem(Exception):
@@ -1319,8 +1323,26 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectList:
         projects = []
-        for row in repository.list_projects(user["id"] if user else None):
+        rows = repository.list_projects(user["id"] if user else None)
+        local = bool(getattr(repository, "local_profile", False))
+        drawings = newest_drawings(research.available()) if local and rows else {}
+        root = f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}/projects"
+        for row in rows:
             source = SourceFile.model_validate_json(row["source_json"])
+            home = f"{root}/{quote(row['id'], safe='')}"
+            view: ProjectView | None = None if source.kind == "file" else "data"
+            thumbnail = None
+            drawing = drawings.get(row["id"])
+            if drawing and drawing["created_at"] > (row.get("thumbnail_created_at") or ""):
+                view = "analysis" if drawing["view"] == "analysis" else "figures"
+                place = "charts" if view == "analysis" else "figure-boards"
+                thumbnail = (
+                    f"{home}/research/{place}/{drawing['id']}/artifact/png"
+                    f"?preview=true&previewWidth={THUMBNAIL_WIDTH}"
+                )
+            elif local and row.get("thumbnail_snapshot_id"):
+                snapshot = quote(row["thumbnail_snapshot_id"], safe="")
+                thumbnail = f"{home}/figures/{snapshot}/preview?thumbnail=true"
             projects.append(
                 ProjectSummary(
                     id=row["id"],
@@ -1332,23 +1354,16 @@ def create_app(
                         if source.kind == "file"
                         else None
                     ),
+                    view=view,
                     updated_at=row["updated_at"],
                     storage_mode=(
                         "saved-local"
-                        if getattr(repository, "local_profile", False)
-                        and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
+                        if local and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
                         else "saved-cloud"
                         if row["storage_mode"] == TABLE_MODE
                         else row["storage_mode"]
                     ),
-                    thumbnail_url=(
-                        f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}"
-                        f"/projects/{quote(row['id'], safe='')}/figures/"
-                        f"{quote(row['thumbnail_snapshot_id'], safe='')}/preview?thumbnail=true"
-                        if getattr(repository, "local_profile", False)
-                        and row.get("thumbnail_snapshot_id")
-                        else None
-                    ),
+                    thumbnail_url=thumbnail,
                     figure_snapshot_count=int(row.get("figure_snapshot_count") or 0),
                     figure_storage_bytes=int(row.get("figure_storage_bytes") or 0),
                     experiment=(
@@ -1360,11 +1375,7 @@ def create_app(
             )
         return ProjectList(
             projects=projects,
-            storage_contract_version=(
-                LOCAL_STORAGE_CONTRACT_VERSION
-                if getattr(repository, "local_profile", False)
-                else None
-            ),
+            storage_contract_version=LOCAL_STORAGE_CONTRACT_VERSION if local else None,
         )
 
     def require_local_gallery(

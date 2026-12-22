@@ -1071,6 +1071,9 @@ class ProjectRepository:
                      WHERE project_id = projects.id AND format = 'png'
                        AND thumbnail_sha256 IS NOT NULL
                      ORDER BY created_at DESC LIMIT 1) AS thumbnail_snapshot_id,
+                    (SELECT MAX(created_at) FROM figure_snapshots
+                     WHERE project_id = projects.id AND format = 'png'
+                       AND thumbnail_sha256 IS NOT NULL) AS thumbnail_created_at,
                     (SELECT COUNT(*) FROM figure_snapshots
                      WHERE project_id = projects.id) AS figure_snapshot_count,
                     (SELECT COALESCE(SUM(byte_size), 0) FROM figure_snapshots
