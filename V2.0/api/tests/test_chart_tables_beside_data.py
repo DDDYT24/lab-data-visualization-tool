@@ -124,6 +124,60 @@ def test_a_table_leaves_undo_and_redo_of_the_measurements_alone(research: Resear
     assert research.send("POST", "/history", json=redo)["revisionId"] == second
 
 
+def step(research: Research, direction: str) -> dict[str, Any]:
+    body = {"direction": direction, "expectedRevision": research.view()["revisionId"]}
+    return dict(research.send("POST", "/history", json=body))
+
+
+@pytest.mark.parametrize("again", TABLES)
+def test_a_table_saved_after_undoing_the_measurements_keeps_the_way_back(
+    research: Research, again: str
+) -> None:
+    first = research.save("contingency", TABLES["contingency"])["revisionId"]
+    measured = [research.save("column", MEASUREMENTS)["revisionId"]]
+    measured.append(research.save("column", [*MEASUREMENTS, ["8", "8"]])["revisionId"])
+    step(research, "undo")
+    assert step(research, "undo")["revisionId"] == first
+
+    view = research.save(again, TABLES[again])
+    saved = view["revisionId"]
+    assert saved != first and tables(view)[again] == saved
+    assert (view["canUndo"], view["canRedo"], view["measurementsId"]) == (True, True, None)
+    for revision in measured:
+        view = step(research, "redo")
+        assert view["revisionId"] == view["measurementsId"] == revision
+        # The table saved in between is kept beside the measurements.
+        assert tables(view)[again] == saved
+    assert view["canRedo"] is False
+    assert step(research, "undo")["revisionId"] == measured[0]
+    assert step(research, "undo")["revisionId"] == first
+    assert step(research, "redo")["revisionId"] == measured[0]
+
+
+def test_undoing_the_table_saved_in_between_keeps_the_way_back_too(research: Research) -> None:
+    first = research.save("contingency", TABLES["contingency"])["revisionId"]
+    measured = research.save("column", MEASUREMENTS)["revisionId"]
+    step(research, "undo")
+    saved = research.save("survival", TABLES["survival"])["revisionId"]
+    assert step(research, "undo")["revisionId"] == first
+    assert step(research, "redo")["revisionId"] == saved
+    assert step(research, "redo")["revisionId"] == measured
+
+
+def test_a_step_that_was_undone_does_not_come_back_over_a_newer_one(research: Research) -> None:
+    """As in any editor. A redone table would hide the one saved after it."""
+    cells = TABLES["contingency"]
+    research.save("contingency", cells)
+    research.save("contingency", [*cells[:-1], ["Lost", "9", "9"]])
+    step(research, "undo")
+    view = research.save("contingency", [*cells[:-1], ["Lost", "7", "7"]])
+    assert view["canRedo"] is False
+    # Measurements saved after undoing others take their place too.
+    research.save("column", MEASUREMENTS)
+    step(research, "undo")
+    assert research.save("column", [*MEASUREMENTS, ["8", "8"]])["canRedo"] is False
+
+
 @CHART_TABLES
 def test_measurements_added_to_a_project_that_only_had_a_table(
     research: Research, kind: str

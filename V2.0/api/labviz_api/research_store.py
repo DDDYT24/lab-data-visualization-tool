@@ -239,10 +239,9 @@ class ResearchStore:
                     "preview-expired", "Preview this plan again before applying."
                 )
             # A counts or survival table is kept beside the measurements, which stay the head.
+            beside = is_chart_table(json.loads(staged["prepared_json"])["plan"])
             data = (
-                self.measurements(connection, project_id, expected)
-                if expected and is_chart_table(json.loads(staged["prepared_json"])["plan"])
-                else None
+                self.measurements(connection, project_id, expected) if expected and beside else None
             )
             self.insert_revision(
                 connection,
@@ -255,14 +254,18 @@ class ResearchStore:
                 created_at=datetime.now(UTC).isoformat(),
             )
             if data is None:
+                # With the measurements undone the table is the head, and they can be redone still.
+                future = (
+                    self.undone_measurements(connection, project_id) if expected and beside else []
+                )
                 connection.execute(
                     """
                     INSERT INTO research_heads (project_id,revision_id,future_json)
-                    VALUES (?,?,'[]')
+                    VALUES (?,?,?)
                     ON CONFLICT(project_id) DO UPDATE
-                    SET revision_id=excluded.revision_id,future_json='[]'
+                    SET revision_id=excluded.revision_id,future_json=excluded.future_json
                 """,
-                    (project_id, revision),
+                    (project_id, revision, json.dumps(future)),
                 )
             elif expected and data != expected:
                 # Before 2.7 such a table took the head. It gives it back, as undoing it does.
@@ -317,6 +320,21 @@ class ResearchStore:
             "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
             (target, json.dumps([*undone, *json.loads(future)]), project_id),
         )
+
+    def undone_measurements(self, connection: sqlite3.Connection, project_id: str) -> list[str]:
+        """What can be redone, from the first measurements on.
+
+        A table undone before them is left out: redoing it would hide the one saved now.
+        """
+        (stored,) = connection.execute(
+            "SELECT future_json FROM research_heads WHERE project_id=?", (project_id,)
+        ).fetchone()
+        future: list[str] = json.loads(stored)
+        for at, revision_id in enumerate(future):
+            plan = self.revision(connection, project_id, revision_id)["plan_json"]
+            if not is_chart_table(json.loads(plan)):
+                return future[at:]
+        return []
 
     def measurements(
         self, connection: sqlite3.Connection, project_id: str, revision_id: str
