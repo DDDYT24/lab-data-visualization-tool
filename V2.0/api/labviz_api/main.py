@@ -1996,9 +1996,13 @@ def create_app(
         title: str,
         source: SourceFile,
         request: BaseModel | str,
-        build: Callable[[], None],
+        build: Callable[[Callable[[float], None]], None],
+        background_tasks: BackgroundTasks | None = None,
     ) -> ProjectSession:
-        """Create a project without an imported file and fill it. A failure leaves no project."""
+        """Create a project without an imported file and fill it. A failure leaves no project.
+
+        With `background_tasks` it is filled after the answer, and its job tells how far it is.
+        """
         guest_token = _guest_token(guest_cookie)
         _set_guest_cookie(response, guest_token, resolved_settings)
         document = request if isinstance(request, str) else request.model_dump_json()
@@ -2014,15 +2018,43 @@ def create_app(
             idempotency_key=idempotency_key,
             request_sha256=digest,
         )
-        if not creation.replayed:
+
+        def progress(percent: float) -> None:
+            repository.update_job(
+                creation.job_id, stage="profiling", progress=percent, message="Drawing the charts."
+            )
+
+        def fill() -> None:
+            build(progress)
+            if resolved_settings.local_access_key:
+                assert isinstance(repository, SqliteProjectStore)
+                repository.save_local_project(project_id, LOCAL_USER_ID)
+            repository.update_job(
+                creation.job_id, stage="ready", progress=100, message="Your table is ready."
+            )
+
+        def fill_later() -> None:
+            # What is not finished stays temporary: no list shows it, and it expires.
             try:
-                build()
-                if resolved_settings.local_access_key:
-                    assert isinstance(repository, SqliteProjectStore)
-                    repository.save_local_project(project_id, LOCAL_USER_ID)
-                repository.update_job(
-                    creation.job_id, stage="ready", progress=100, message="Your table is ready."
-                )
+                fill()
+            except PreparationError as error:
+                failed(error.code, str(error))
+            except Exception:
+                LOGGER.exception("Project %s could not be filled", project_id)
+                failed("processing-failed", "LabViz could not make this project.")
+
+        def failed(code: str, message: str) -> None:
+            repository.update_job(
+                creation.job_id, stage="failed", progress=100, message=message, error_code=code
+            )
+
+        if creation.replayed:
+            pass
+        elif background_tasks is not None:
+            background_tasks.add_task(fill_later)
+        else:
+            try:
+                fill()
             except Exception:
                 repository.delete_project(
                     project_id,
@@ -2053,7 +2085,7 @@ def create_app(
         if read and read["refusal"]:
             return JSONResponse(status_code=422, content=read["refusal"])
 
-        def build() -> None:
+        def build(_progress: Callable[[float], None]) -> None:
             if read:
                 with tiff_work(research.slots, research.execution):
                     batch = (body.batch_label or "").strip() or None
@@ -2089,20 +2121,30 @@ def create_app(
     def create_example_project(
         slug: str,
         body: NewExampleProject,
+        background_tasks: BackgroundTasks,
         response: Response,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         user: dict[str, str] | None = Depends(optional_user),
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectSession:
-        """A project with an example's tables, charts and figure, ready to edit."""
+        """A project with an example's tables, charts and figure. Its job tells when it is ready."""
         store = research.available()
         title = example_title(slug, body.locale)
         project_id = uuid4().hex
 
-        def build() -> None:
+        def build(progress: Callable[[float], None]) -> None:
             with tiff_work(research.slots, research.execution):
-                build_example(store, project_id, slug, body.locale, app.state.evict_research_scene)
+                figure = build_example(
+                    store,
+                    project_id,
+                    slug,
+                    body.locale,
+                    app.state.evict_research_scene,
+                    progress,
+                )
+            if figure is not None:
+                app.state.figure_jobs.save(project_id, figure)
 
         return start_project(
             repository,
@@ -2120,6 +2162,7 @@ def create_app(
             ),
             request=f"{slug}:{body.locale}",
             build=build,
+            background_tasks=background_tasks,
         )
 
     return app
