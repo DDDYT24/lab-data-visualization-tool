@@ -686,6 +686,10 @@
     "contingency-noninteger": [],
     "contingency-outcomes": [],
     "contingency-shape": [],
+    "contingency-struck": [
+      "group",
+      "outcome"
+    ],
     "contingency-zero-margin": [],
     "duplicate-field": [],
     "duplicate-or-missing-pair": [],
@@ -693,6 +697,7 @@
     "duplicate-source": [],
     "empty-input": [],
     "empty-selection": [],
+    "exclusion-size": [],
     "figure-build-refused": [],
     "figure-build-state": [],
     "figure-canvas-too-large": [],
