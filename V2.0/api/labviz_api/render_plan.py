@@ -537,6 +537,12 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
         if other.get("notes"):
             notes = panel.setdefault("notes", [])
             notes.extend(note for note in other["notes"] if note not in notes)
+        # One axis has one table: two that differ would describe the same groups differently.
+        table = other.get("conditions")
+        if table and panel.setdefault("conditions", table) != table:
+            raise PreparationError(
+                "figure-layer-conditions", "The layers have different + / − tables."
+            )
         if other.get("parameterTables"):
             tables = panel.setdefault("parameterTables", [])
             tables.extend(table for table in other["parameterTables"] if table not in tables)

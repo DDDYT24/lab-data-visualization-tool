@@ -42,6 +42,7 @@ RefusalCode = Literal[
     "chart-interval-small",
     "chart-bar-summary",
     "chart-conditions-groups",
+    "chart-conditions-undeclared",
     "chart-missing-factor",
     "chart-many-groups",
     "chart-many-levels",
@@ -87,6 +88,7 @@ RefusalCode = Literal[
     "figure-files-missing",
     "figure-incompatible-axis",
     "figure-layer-axis",
+    "figure-layer-conditions",
     "figure-layer-repeated",
     "figure-layer-revision",
     "figure-layer-unplanned",
@@ -215,6 +217,7 @@ RefusalCode = Literal[
     "workbook-empty",
     "workbook-format",
     "workbook-formula",
+    "workbook-header",
     "workbook-unreadable",
     "workbook-unsafe",
 ]
@@ -256,6 +259,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "template-field": ("field",),
     "template-unit": ("expected", "found"),
     "workbook-formula": ("cell",),
+    "workbook-header": ("row",),
 }
 
 DEFAULT_STATUS = 422

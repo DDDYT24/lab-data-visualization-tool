@@ -2,7 +2,7 @@ import { layerKinds, layers, methods } from "./capabilities";
 import { geometryContract } from "./chart-render-contract";
 import type { EditLabel } from "./edit-history";
 import type { TestSpec } from "./research-analysis";
-import { fitModels, type Condition, type FitModel, type ScientificChartSpec } from "./research-charts";
+import { fitModels, type ConditionTable, type FitModel, type ScientificChartSpec } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
 /** The compared value as it is typed ("-", "1."), and whether it was cleared, which leaves the test out. */
@@ -13,14 +13,14 @@ export type ChartSettings = {
   summary: ScientificChartSpec["summary"]; summaryUnit: ScientificChartSpec["summaryUnit"]; first: string; second: string;
   bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean; test: TestSpec | null; mu: MuInput;
   normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; showFitParameters: boolean | null;
-  aucEnabled: boolean; levelOrder: string[]; conditions: Condition[];
+  aucEnabled: boolean; levelOrder: string[]; conditions: ConditionTable;
 };
 
 export const newChartSettings = (): ChartSettings => ({
   pointRendering: "auto", kind: layerKinds[0]!, title: "", seed: geometryContract.jitter.defaultSeed,
   summary: "none", summaryUnit: "experimental_unit", first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
-  showFitParameters: null, aucEnabled: false, levelOrder: [], conditions: [],
+  showFitParameters: null, aucEnabled: false, levelOrder: [], conditions: { groups: [], rows: [] },
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */

@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +68,31 @@ def damaged() -> bytes:
     return bytes(content)
 
 
+def edited(old: str, new: str) -> bytes:
+    """A workbook of a header and a value whose sheet XML is changed by hand."""
+    source = io.BytesIO(book(("Data", [["x"], [1]])))
+    stream = io.BytesIO()
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(stream, "w") as after:
+        for name in before.namelist():
+            content = before.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                assert old.encode() in content
+                content = content.replace(old.encode(), new.encode())
+            after.writestr(name, content)
+    return stream.getvalue()
+
+
+def test_a_formula_that_gives_an_empty_text_is_an_empty_cell() -> None:
+    cell = '<c r="B2" t="str"><f>IF(A2=1,"","no")</f><v></v></c></row></sheetData>'
+    payload = edited("</row></sheetData>", cell)
+    assert read_workbook("a.xlsm", payload)["text"] == "x\r\n1\r\n"
+
+
+def test_a_duration_reads_as_hours() -> None:
+    payload = book(("Data", [["time"], [timedelta(hours=30, minutes=5)]]))
+    assert read_workbook("a.xlsx", payload)["text"] == "time\r\n30:05:00\r\n"
+
+
 def without(part: str) -> bytes:
     stream = io.BytesIO()
     with (
@@ -91,6 +116,10 @@ def without(part: str) -> bytes:
         ("a.xlsx", lambda: book(("Data", [])), "workbook-empty"),
         ("a.xlsx", lambda: book(("Data", [["x"], ["=1+1"]])), "workbook-formula"),
         ("a.xlsx", lambda: book(("Data", [["x"] * 129])), "column-limit"),
+        ("a.xlsx", lambda: book(("Data", [[], ["x"], [1]])), "workbook-header"),
+        # A few bytes that state millions of rows, with a value in the last or in none.
+        ("a.xlsx", lambda: edited('<row r="2"', '<row r="900000000"'), "row-limit"),
+        ("a.xlsx", lambda: edited('<row r="1"', '<row r="900000000"'), "workbook-unsafe"),
     ],
 )
 def test_what_cannot_be_read_is_refused(name: str, make: Callable[[], bytes], code: str) -> None:

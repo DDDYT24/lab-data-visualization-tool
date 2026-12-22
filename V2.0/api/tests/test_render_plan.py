@@ -16,7 +16,13 @@ from test_research_charts import prepared_csv
 
 from labviz_api.label_markup import parse_label, prepare_label
 from labviz_api.refusals import PreparationError
-from labviz_api.render_plan import RenderPlan, build_research_plan, grayscale, nice_axis
+from labviz_api.render_plan import (
+    RenderPlan,
+    build_research_plan,
+    grayscale,
+    merge_layers,
+    nice_axis,
+)
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
@@ -442,10 +448,31 @@ def test_conditions_say_nothing_about_a_group_nobody_filled_in() -> None:
         "chart-conditions-groups",
         {"groups": "B"},
     )
+    # The last row has no group.
+    with pytest.raises(PreparationError, match="a group for every row"):
+        chart(
+            "s,v,g\na,1,A\nb,2,A\nc,3,\n",
+            {"conditions": table},
+            sample="s",
+            experimentalUnit="s",
+            group="g",
+        )
     with pytest.raises(ValidationError, match="only groups of its table"):
         ScientificChartSpec.model_validate(
             {"conditions": {**table, "rows": [{"label": "Drug", "groups": ["B"]}]}}
         )
+
+
+def test_layers_share_one_table_of_conditions() -> None:
+    plain = build_research_plan(grouped())
+    listed = build_research_plan(grouped({"conditions": CONDITIONS}))
+    table = listed["panels"][0]["conditions"]
+    for plans in ([plain, listed], [listed, plain], [listed, listed]):
+        assert merge_layers(plans)["panels"][0]["conditions"] == table
+    other = {"groups": ["A", "B"], "rows": [{"label": "Drug", "groups": ["A"]}]}
+    with pytest.raises(PreparationError) as refused:
+        merge_layers([listed, build_research_plan(grouped({"conditions": other}))])
+    assert refused.value.code == "figure-layer-conditions"
 
 
 def test_condition_names_are_level_with_their_cells() -> None:

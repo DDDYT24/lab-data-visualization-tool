@@ -633,6 +633,7 @@
     "chart-conditions-groups": [
       "groups"
     ],
+    "chart-conditions-undeclared": [],
     "chart-density-degenerate": [],
     "chart-density-numeric": [],
     "chart-density-range": [],
@@ -696,6 +697,7 @@
       "axis"
     ],
     "figure-layer-axis": [],
+    "figure-layer-conditions": [],
     "figure-layer-repeated": [],
     "figure-layer-revision": [],
     "figure-layer-unplanned": [],
@@ -888,6 +890,9 @@
     "workbook-format": [],
     "workbook-formula": [
       "cell"
+    ],
+    "workbook-header": [
+      "row"
     ],
     "workbook-unreadable": [],
     "workbook-unsafe": []

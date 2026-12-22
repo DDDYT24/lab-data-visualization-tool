@@ -138,8 +138,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const family = chosenTest && methods[chosenTest.method].family;
   const ordersLevels = !!mapping?.factorB && (layer.roles.includes("factorB") || family === "two_factor" || family === "repeated");
   const order = levelOrder.filter((level) => levels.includes(level));
-  const listsConditions = takes("conditions") && conditions.length > 0;
-  const badConditions = listsConditions && conditions.some((row) => !row.label.trim());
+  const listsConditions = takes("conditions") && groups.length > 0 && conditions.rows.length > 0;
+  const badConditions = listsConditions && conditions.rows.some((row) => !row.label.trim());
   const badNormalise = normalise !== null && !normalise.control.trim();
   const savedSpec = chart?.spec as ScientificChartSpec | undefined;
   const showFit = showFitParameters ?? (savedSpec?.fit && chart ? chart.hasPlan && chart.observations <= densePointThreshold : true);
@@ -257,7 +257,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
               `Density describes observations, including technical repeats. It does not increase independent n. At least ${layer.limits.observationsPerGroup} non-constant readings per group are required.`,
               `密度描述观测值（包括技术重复），不增加独立样本数。每组至少需要 ${layer.limits.observationsPerGroup} 个非恒定读数。`)}</Alert>
           </>}
-          {takes("conditions") && groups.length > 0 && <ChartConditions rows={conditions} groups={groups} language={language}
+          {takes("conditions") && groups.length > 0 && <ChartConditions table={conditions} groups={groups} language={language}
             onChange={(next, picked) => change({ conditions: next }, picked)} />}
           <FormControlLabel control={<Checkbox checked={normalise !== null}
             onChange={(e) => change({ normalise: e.target.checked ? { control: "", scale: "fold" } : null })} />}
@@ -302,7 +302,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 densityScale: scale, pointRendering,
                 test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
                 ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
-                ...(listsConditions && { conditions: { groups, rows: conditions.map((row) => ({
+                ...(listsConditions && { conditions: { groups: groups.filter((group) => conditions.groups.includes(group)), rows: conditions.rows.map((row) => ({
                   label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
                 })) } }),
                 ...(mapping?.factorB && { levelOrder: order.length ? order : "natural" as const }),

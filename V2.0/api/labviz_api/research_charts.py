@@ -60,7 +60,7 @@ class Condition(ResearchModel):
 class ConditionTable(ResearchModel):
     """The plus and minus table under a category axis, for the groups it was filled in for."""
 
-    groups: list[str | None] = Field(min_length=1, max_length=MAX_GROUPS)
+    groups: list[str | None] = Field(max_length=MAX_GROUPS)
     rows: list[Condition] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
@@ -214,7 +214,9 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         reject("chart-bar-summary", "Choose a summary for the height of each bar.")
     # A "−" under a group nobody was asked about would state something nobody said.
     if spec.conditions and (unknown := groups.keys() - set(spec.conditions.groups)):
-        names = ", ".join(sorted(label or "—" for label in unknown))
+        if None in unknown:
+            reject("chart-conditions-undeclared", "The + / − table needs a group for every row.")
+        names = ", ".join(sorted(name for name in unknown if name))
         raise PreparationError(
             "chart-conditions-groups",
             f"The + / − table was not filled in for {names}. Fill it in for every group.",

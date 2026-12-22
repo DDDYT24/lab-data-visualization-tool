@@ -121,8 +121,8 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false 
   // Changed cells are no longer those of the Prism table.
   const set = (next: Partial<TableDraft>, label: EditLabel) =>
     onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next }, label);
-  // The other types of table have no exclusions; the workspace says so.
-  const struck = new Set((measurementTable ? struckCells(value) : []).map(({ row, column }) => `${row}:c${column}`));
+  // Survival and count tables use these values all the same; the workspace says so.
+  const struck = new Set(struckCells(value).map(({ row, column }) => `${row}:c${column}`));
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
   // Shown until the cells change again.

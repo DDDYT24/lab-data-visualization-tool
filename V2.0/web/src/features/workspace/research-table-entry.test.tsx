@@ -799,7 +799,8 @@ describe("a Prism file", () => {
     await act(async () => button("Counts")!.click());
     expect(container.querySelector('[data-testid="research-struck-used"]')?.textContent)
       .toBe("This type of table uses every value, including the 1 value struck out in Prism.");
-    expect(struck()).toEqual([]);
+    // Which value it is can be seen in the grid.
+    expect(struck()).toEqual(["90"]);
 
     // A column table with several columns for a data set does not say what they are either.
     await open(prismTable("Nested", { tableType: "column", cells: [["WT", "", "KO"], ["1", "2", "3"]], struck: [] }));

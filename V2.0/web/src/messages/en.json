@@ -830,6 +830,7 @@
     "chart-interval-small": "An interval needs at least two values per group or factor combination after applying the summary unit.",
     "chart-bar-summary": "Choose a summary for the height of each bar.",
     "chart-conditions-groups": "The + / − table was not filled in for {groups}. Fill it in for every group.",
+    "chart-conditions-undeclared": "Some rows have no group, so the + / − table cannot describe them. Leave them out or give them a group.",
     "chart-missing-factor": "Map factor B for every included observation.",
     "chart-many-groups": "Filter to at most 100 groups before creating a chart.",
     "chart-many-levels": "Filter to at most {limit} factor B levels.",
@@ -886,6 +887,7 @@
     "figure-files-missing": "This figure has no files. Save a new layout revision to create them.",
     "figure-incompatible-axis": "Panels that share the {axis} axis need the same meaning, unit and categories.",
     "figure-layer-axis": "Layers of one panel need the same axes: meaning, unit and categories.",
+    "figure-layer-conditions": "The layers of one panel have different + / − tables. Give them the same table, or only one of them.",
     "figure-layer-repeated": "Each chart is drawn once in a panel.",
     "figure-layer-revision": "Layers of one panel must show the same research revision.",
     "figure-layer-unplanned": "A captured chart is drawn on its own and takes no layers.",
@@ -1007,6 +1009,7 @@
     "workbook-empty": "No visible sheet of this workbook holds values.",
     "workbook-format": "Save the workbook from Excel as .xlsx first.",
     "workbook-formula": "Cell {cell} is a formula without a saved value. Open the workbook in Excel, save it and choose it again.",
+    "workbook-header": "The sheet starts at row {row}. Put the column names in row 1 of the sheet, save it and choose it again.",
     "workbook-unreadable": "This file cannot be read as an Excel workbook. It may be damaged or protected by a password.",
     "workbook-unsafe": "This workbook is too large to open safely."
   },

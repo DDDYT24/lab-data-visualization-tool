@@ -830,6 +830,7 @@
     "chart-interval-small": "按汇总单位计算后，每组或每个因素组合至少需要两个值才能计算区间。",
     "chart-bar-summary": "请选择汇总统计量来确定柱高。",
     "chart-conditions-groups": "+ / − 条件表没有填写 {groups}，请为每个组填写。",
+    "chart-conditions-undeclared": "有些行没有分组，+ / − 条件表无法描述它们。请排除这些行，或为它们填写分组。",
     "chart-missing-factor": "请为每个纳入的观测映射因素 B。",
     "chart-many-groups": "请先筛选到最多 100 个组，再创建图表。",
     "chart-many-levels": "请将因素 B 筛选至最多 {limit} 个水平。",
@@ -886,6 +887,7 @@
     "figure-files-missing": "该组合图没有文件，请保存新的布局修订以生成。",
     "figure-incompatible-axis": "共用 {axis} 轴的面板必须含义、单位和类别一致。",
     "figure-layer-axis": "同一面板的图层必须使用相同的坐标轴（含义、单位和类别）。",
+    "figure-layer-conditions": "同一面板的图层有不同的 + / − 条件表。请使用相同的表，或只在一个图层上保留。",
     "figure-layer-repeated": "同一面板中每个图表只能出现一次。",
     "figure-layer-revision": "同一面板的图层必须来自同一研究版本。",
     "figure-layer-unplanned": "捕获的图表只能单独绘制，不能与其他图层叠加。",
@@ -1007,6 +1009,7 @@
     "workbook-empty": "工作簿的可见工作表中没有数值。",
     "workbook-format": "请先在 Excel 中另存为 .xlsx。",
     "workbook-formula": "单元格 {cell} 是公式，但没有保存计算结果。请在 Excel 中打开并保存后重新选择。",
+    "workbook-header": "这张工作表从第 {row} 行开始。请把列名放在第 1 行，保存后重新选择。",
     "workbook-unreadable": "无法按 Excel 工作簿读取。文件可能已损坏或有密码保护。",
     "workbook-unsafe": "工作簿过大，无法安全打开。"
   },

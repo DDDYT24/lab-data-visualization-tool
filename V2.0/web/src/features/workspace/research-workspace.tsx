@@ -583,7 +583,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               <Typography variant="body2">{text(
                 "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
                 "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
-              {overview && importedFile && /\.(csv|tsv|xlsx)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
+              {overview && importedFile && /\.(csv|tsv|xlsx|xlsm)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
                 {text("Use the file just imported", "使用刚导入的文件")}: {importedFile.name}
               </Button>}
               <Button component="label" variant="outlined">

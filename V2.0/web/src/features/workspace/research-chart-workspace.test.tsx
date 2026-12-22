@@ -22,6 +22,11 @@ async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Part
   document.body.append(container);
   root = createRoot(container);
   queryClient = new QueryClient();
+  await show(locale, fitGroupCount, extra);
+}
+
+/** Draws the workspace again, with what it holds, for other data. */
+async function show(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}) {
   const groups = ["Control", "Drug", "Third"].slice(0, fitGroupCount);
   const props = { projectId: "project", revisionId: "revision", pending: false, mapping: { x: "Dose", experimentalUnit: "Animal" },
     groups, fitGroupCount, ...extra };
@@ -182,6 +187,16 @@ it("fills in a table of conditions for the groups the data hold, and undoes it",
   expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
   await act(async () => buttonNamed("Undo: conditions under the axis")!.click());
   expect(cell().getAttribute("aria-pressed")).toBe("false");
+  // A group that later data bring is not said to be without the condition until somebody says so.
+  await show("en", 3);
+  const added = () => container.querySelector<HTMLButtonElement>('[aria-label^="LPS · Third"]')!;
+  expect(added().textContent).toBe("");
+  await generate();
+  expect(create.mock.lastCall?.[2].conditions?.groups).toEqual(["Control", "Drug"]);
+  await act(async () => added().click());
+  await act(async () => added().click());
+  await generate();
+  expect(create.mock.lastCall?.[2].conditions).toEqual({ groups: ["Control", "Drug", "Third"], rows: [{ label: "LPS", groups: [] }] });
   // An XY chart has no groups under its axis.
   await select("Chart family", "XY");
   await generate();

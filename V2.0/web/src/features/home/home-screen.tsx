@@ -289,7 +289,7 @@ export function HomeScreen() {
               </Box>
               <Box>
                 <Typography component="h2" id="home-drop-title" variant="h3">
-                  {overview && researchIntent ? (zh ? "拖入 CSV 或 TSV 研究数据" : "Drop a CSV or TSV research file here") : t("dropTitle")}
+                  {overview && researchIntent ? (zh ? "拖入 Excel、CSV 或 TSV 研究数据" : "Drop an Excel, CSV or TSV research file here") : t("dropTitle")}
                 </Typography>
                 <Typography color="text.secondary" sx={{ mt: 0.75 }} variant="body2">
                   {overview && researchIntent ? (zh ? "导入后确认字段、样本和独立实验单位 · 单文件不超过 50 MB" : "Confirm fields, samples, and experimental units after import · up to 50 MB per file") : t("dropBody")}
@@ -320,7 +320,7 @@ export function HomeScreen() {
               </Stack>
               <input
                 ref={inputRef}
-                accept={overview && researchIntent ? ".csv,.tsv" : ".xlsx,.csv,.tsv,.txt,.json"}
+                accept={overview && researchIntent ? ".xlsx,.csv,.tsv" : ".xlsx,.csv,.tsv,.txt,.json"}
                 hidden
                 onChange={(event) => {
                   handleFiles(event.currentTarget.files);
@@ -409,7 +409,7 @@ export function HomeScreen() {
               <Button variant={researchIntent ? "contained" : "outlined"} aria-pressed={researchIntent} onClick={() => chooseWorkflow(true)}>{zh ? "研究工作台" : "Research workspace"}</Button>
             </Stack>
             <Typography color="text.secondary" variant="caption" sx={{ textAlign: "center", mt: 1 }}>
-              {researchIntent ? (zh ? "研究准备使用 CSV/TSV，导入后声明样本与处理方法。" : "Research preparation uses CSV/TSV. Import a file, then declare samples and preparation.")
+              {researchIntent ? (zh ? "导入 Excel、CSV 或 TSV 后声明样本与处理方法。" : "Import an Excel, CSV or TSV file, then declare samples and preparation.")
                 : (zh ? "导入后按检查、图表、导出完成快速出图。" : "Import, review, chart, and export a single file.")}
             </Typography>
             <OverviewProjects research={researchIntent} />

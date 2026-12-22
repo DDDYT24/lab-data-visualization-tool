@@ -1,21 +1,24 @@
 import { Box, Button, ButtonBase, Checkbox, FormControlLabel, IconButton, TextField, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
 import { LabelMarkup } from "@/components/common/label-markup";
-import type { Condition } from "@/domain/research-charts";
+import type { Condition, ConditionTable } from "@/domain/research-charts";
 
 const MOST_ROWS = 8;
 
 /** The "+ / −" rows drawn under the axis in place of the group names. */
-export function ChartConditions({ rows, groups, language, onChange }: {
-  rows: Condition[]; groups: string[]; language: "en" | "zh";
+export function ChartConditions({ table, groups, language, onChange }: {
+  /** `table.groups`: those filled in. A group that new data bring is not, until one of its cells is clicked. */
+  table: ConditionTable; groups: string[]; language: "en" | "zh";
   /** `picked`: a click, not typing. */
-  onChange: (rows: Condition[], picked: boolean) => void;
+  onChange: (table: ConditionTable, picked: boolean) => void;
 }) {
   const t = (en: string, cn: string) => language === "zh" ? cn : en;
-  const add = () => onChange([...rows, { label: "", groups: [] }], true);
-  const replace = (index: number, row: Condition, picked: boolean) => onChange(rows.map((old, i) => i === index ? row : old), picked);
+  const { rows } = table;
+  const add = () => onChange({ groups: rows.length ? table.groups : groups, rows: [...rows, { label: "", groups: [] }] }, true);
+  const replace = (index: number, row: Condition, picked: boolean, filled = table.groups) =>
+    onChange({ groups: filled, rows: rows.map((old, i) => i === index ? row : old) }, picked);
   return <Box>
-    <FormControlLabel control={<Checkbox checked={rows.length > 0} onChange={(_, checked) => checked ? add() : onChange([], true)} />}
+    <FormControlLabel control={<Checkbox checked={rows.length > 0} onChange={(_, checked) => checked ? add() : onChange({ groups: [], rows: [] }, true)} />}
       label={t("+ / − table under the axis", "轴下 + / − 条件表")} />
     {rows.length > 0 && <Box sx={{ overflowX: "auto" }}>
       <Box role="table" aria-label={t("Conditions", "条件表")} sx={{
@@ -35,19 +38,22 @@ export function ChartConditions({ rows, groups, language, onChange }: {
               label={t(`Condition ${index + 1}`, `条件 ${index + 1}`)} slotProps={{ htmlInput: { maxLength: 80 } }}
               onChange={(event) => replace(index, { ...row, label: event.target.value }, false)} /></Box>
             {groups.map((group) => {
-              const on = row.groups.includes(group);
-              return <Box role="cell" key={group}><ButtonBase aria-pressed={on} aria-label={`${name} · ${group}`}
-                onClick={() => replace(index, { ...row, groups: on ? row.groups.filter((item) => item !== group) : [...row.groups, group] }, true)}
+              const filled = table.groups.includes(group);
+              const on = filled && row.groups.includes(group);
+              return <Box role="cell" key={group}><ButtonBase aria-pressed={on}
+                aria-label={`${name} · ${group}${filled ? "" : t(" · not filled in", " · 未填写")}`}
+                onClick={() => replace(index, { ...row, groups: on ? row.groups.filter((item) => item !== group) : [...row.groups, group] }, true,
+                  filled ? table.groups : [...table.groups, group])}
                 sx={{
-                  width: 1, height: 40, borderRadius: 1, border: 1, borderColor: on ? "primary.main" : "divider", fontSize: 18,
+                  width: 1, height: 40, borderRadius: 1, border: 1, borderStyle: filled ? "solid" : "dashed", borderColor: on ? "primary.main" : "divider", fontSize: 18,
                   color: on ? "primary.contrastText" : "text.secondary", bgcolor: on ? "primary.main" : "transparent",
                   transition: "background-color 150ms, border-color 150ms, color 150ms, transform 150ms",
                   "&:hover, &.Mui-focusVisible": { borderColor: "primary.main", transform: "scale(1.04)" },
                   "@media (prefers-reduced-motion: reduce)": { transition: "none", "&:hover, &.Mui-focusVisible": { transform: "none" } },
-                }}>{on ? "+" : "−"}</ButtonBase></Box>;
+                }}>{filled ? on ? "+" : "−" : ""}</ButtonBase></Box>;
             })}
             <Box role="cell"><IconButton size="small" aria-label={t(`Remove ${name}`, `删除 ${name}`)}
-              onClick={() => onChange(rows.filter((_, i) => i !== index), true)}><CloseIcon fontSize="small" /></IconButton></Box>
+              onClick={() => onChange({ ...table, rows: rows.filter((_, i) => i !== index) }, true)}><CloseIcon fontSize="small" /></IconButton></Box>
           </Box>;
         })}
       </Box>
