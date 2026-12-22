@@ -6,6 +6,7 @@ import {
   chartAnalysisSchema,
   cleaningDecisionsResponseSchema,
   dataPreviewSchema,
+  exampleProjectListSchema,
   exportJobSchema,
   figureSnapshotListSchema,
   processingJobSchema,
@@ -29,6 +30,7 @@ import {
   type SharedChart,
 } from "@/domain/api-contract";
 import type { ChartSpec } from "@/domain/chart-spec";
+import type { TableInput } from "@/domain/research-preparation";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_LABVIZ_API_URL ?? "/api/v1"
@@ -127,6 +129,18 @@ export async function request<T>(path: string, schema: ZodType<T>, init?: Reques
   return parsed.data;
 }
 
+function startRequest(body: object, idempotencyKey?: string, signal?: AbortSignal): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  };
+}
+
 export const labvizApi = {
   cleanedDataUrl(projectId: string) {
     return `${API_BASE}/projects/${encodeURIComponent(projectId)}/exports/cleaned-data.csv`;
@@ -180,6 +194,37 @@ export const labvizApi = {
       method: "POST",
       signal,
     });
+  },
+
+  /** A project without a file: the table as typed or pasted, or an empty one to type into. */
+  createTableProject(
+    input: {
+      title?: string;
+      locale: "en" | "zh";
+      table: (TableInput & { cells: string[][] }) | null;
+      batchLabel?: string;
+    },
+    idempotencyKey?: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSession> {
+    return request("/projects/table", projectSessionSchema, startRequest(input, idempotencyKey, signal));
+  },
+
+  listExamples(signal?: AbortSignal) {
+    return request("/examples", exampleProjectListSchema, { signal });
+  },
+
+  createExampleProject(
+    slug: string,
+    locale: "en" | "zh",
+    idempotencyKey?: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSession> {
+    return request(
+      `/examples/${encodeURIComponent(slug)}/projects`,
+      projectSessionSchema,
+      startRequest({ locale }, idempotencyKey, signal),
+    );
   },
 
   getProject(projectId: string, signal?: AbortSignal): Promise<ProjectSession> {

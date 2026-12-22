@@ -40,6 +40,60 @@ afterEach(() => {
 });
 
 describe("LabViz API client contract", () => {
+  it("starts a project from a table, from nothing and from an example", async () => {
+    const session = (kind: string) => ({
+      ...readySession, storageMode: "saved-local",
+      source: { ...readySession.source, kind, size: 0, headerRow: null },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(apiResponse(session("table"), 201))
+      .mockResolvedValueOnce(apiResponse(session("table"), 201))
+      .mockResolvedValueOnce(apiResponse(session("example"), 201))
+      .mockResolvedValueOnce(apiResponse({ code: "table-invalid-number", message: "Row 2" }, 422));
+    vi.stubGlobal("fetch", fetchMock);
+    const table = {
+      tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "nM", rowHeader: "Row",
+      cells: [["A", "B"], ["1", "2"]],
+    } as const;
+    const input = { ...table, cells: table.cells.map((row) => [...row]) };
+    const made = await labvizApi.createTableProject({ title: "Mine", locale: "zh", table: input }, "key-1");
+    expect(made.source.kind).toBe("table");
+    await labvizApi.createTableProject({ locale: "en", table: null });
+    expect((await labvizApi.createExampleProject("six-panels", "en")).source.kind).toBe("example");
+    await expect(labvizApi.createTableProject({ locale: "en", table: input }))
+      .rejects.toMatchObject({ code: "table-invalid-number", status: 422 });
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)]);
+    expect(calls.slice(0, 3)).toEqual([
+      ["/api/v1/projects/table", "POST", { title: "Mine", locale: "zh", table: input }],
+      ["/api/v1/projects/table", "POST", { locale: "en", table: null }],
+      ["/api/v1/examples/six-panels/projects", "POST", { locale: "en" }],
+    ]);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Idempotency-Key": "key-1" });
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty("Idempotency-Key");
+  });
+
+  it("lists the examples and reads projects of both kinds", async () => {
+    const example = { slug: "groups", title: { en: "Groups", zh: "分组" }, synthetic: true, view: "analysis" };
+    const project = {
+      id: "p1", title: "Old", sourceName: "a.csv", chartType: "line", updatedAt: "2026-12-22T00:00:00Z",
+      storageMode: "saved-local", thumbnailUrl: null,
+    };
+    const table = { ...project, id: "p2", sourceKind: "table", chartType: null };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(apiResponse({ apiVersion: "v1", examples: [example] }))
+      .mockResolvedValueOnce(apiResponse({ apiVersion: "v1", projects: [project, table] }))
+      .mockResolvedValueOnce(apiResponse({
+        apiVersion: "v1", session: readySession, preview: null, quality: null, decisions: [],
+        chart: null, shares: [],
+      })));
+    expect((await labvizApi.listExamples()).examples).toEqual([example]);
+    const { projects } = await labvizApi.listProjects();
+    // A project the API sends without a kind has a file.
+    expect(projects.map((item) => [item.sourceKind, item.chartType])).toEqual([["file", "line"], ["table", null]]);
+    expect((await labvizApi.getProjectWorkspace("p2")).preview).toBeNull();
+  });
+
   it("accepts expected-count diagnostics and Fisher results with no chi-square statistic", async () => {
     const plan = {
       schemaVersion: 1, contract: "render-plan-v1", planHash: "a".repeat(64), panels: [], disclosures: [],

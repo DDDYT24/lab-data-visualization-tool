@@ -83,7 +83,7 @@ export function HistoryScreen() {
     [projectsQuery.data?.projects],
   );
   const chartTypes = useMemo(
-    () => Array.from(new Set(allProjects.map((project) => project.chartType))).sort(),
+    () => Array.from(new Set(allProjects.flatMap((project) => project.chartType ?? []))).sort(),
     [allProjects],
   );
   const projects = useMemo(() => {
@@ -134,10 +134,12 @@ export function HistoryScreen() {
   const selectedHistoryProject = allProjects.find(
     (project) => project.id === selectedHistoryProjectId,
   );
+  // Without a file there is no cleaned data to show; the tables are in the research workspace.
+  const hasFile = selectedHistoryProject?.sourceKind === "file";
   const historyPreviewQuery = useQuery({
     queryKey: ["history-preview", selectedHistoryProjectId],
     queryFn: ({ signal }) => labvizApi.getPreview(selectedHistoryProjectId!, signal),
-    enabled: Boolean(selectedHistoryProjectId),
+    enabled: hasFile,
   });
   const figuresQuery = useQuery({
     queryKey: ["figure-snapshots", selectedHistoryProjectId],
@@ -459,7 +461,7 @@ export function HistoryScreen() {
             {t("continueEditing")}
           </MenuItem>
         ) : null}
-        {activeProject ? (
+        {activeProject?.sourceKind === "file" ? (
           <MenuItem
             component={Link}
             href={`/workspace/${activeProject.id}?step=export`}
@@ -503,7 +505,7 @@ export function HistoryScreen() {
         <DialogTitle>{t("historyDetailTitle", { title: selectedHistoryProject?.title ?? "" })}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={3}>
-            <Box>
+            {hasFile ? <Box>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 1.5 }}>
                 <Box>
                   <Typography component="h2" variant="h6">{t("processedData")}</Typography>
@@ -538,8 +540,8 @@ export function HistoryScreen() {
               ) : historyPreviewQuery.data ? (
                 <DataPreviewTable preview={historyPreviewQuery.data} />
               ) : null}
-            </Box>
-            <Divider />
+            </Box> : null}
+            {hasFile ? <Divider /> : null}
             <Box>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 1.5 }}>
                 <Box>
