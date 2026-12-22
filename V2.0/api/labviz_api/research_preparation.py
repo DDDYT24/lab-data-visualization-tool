@@ -250,7 +250,10 @@ def parse_sources(
             strict=True,
         )
         try:
-            columns = next(reader)
+            # A workbook's rows above its column names come as blank lines, which keep Excel's
+            # row numbers.
+            while not (columns := next(reader)):
+                pass
             if (
                 not columns
                 or any(not field.strip() for field in columns)

@@ -1009,7 +1009,7 @@
     "workbook-empty": "工作簿的可见工作表中没有数值。",
     "workbook-format": "请先在 Excel 中另存为 .xlsx。",
     "workbook-formula": "单元格 {cell} 是公式，但没有保存计算结果。请在 Excel 中打开并保存后重新选择。",
-    "workbook-header": "这张工作表从第 {row} 行开始。请把列名放在第 1 行，保存后重新选择。",
+    "workbook-header": "所选的列名行是空行，下一个有数据的行是第 {row} 行。",
     "workbook-unreadable": "无法按 Excel 工作簿读取。文件可能已损坏或有密码保护。",
     "workbook-unsafe": "工作簿过大，无法安全打开。"
   },

@@ -1,7 +1,7 @@
 """One worksheet of an Excel workbook as the TSV text the research importer reads.
 
-A blank row stays a blank line and a line break in a cell becomes a space, so line numbers are
-Excel's row numbers wherever a refusal or an origin names one.
+A blank row and a row above the column names stay blank lines and a line break in a cell becomes
+a space, so line numbers are Excel's row numbers wherever a refusal or an origin names one.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zipfile import BadZipFile
@@ -22,6 +23,10 @@ from .research_preparation import LIMITS, fail
 from .research_tables import LINE_BREAK
 
 WIDTH = LIMITS["columnsPerFile"]
+#: What is shown of a sheet to say which row holds the column names.
+TOP_ROWS = 50
+TOP_COLUMNS = 8
+TOP_TEXT = 60
 
 
 def cell_text(value: Any) -> str:
@@ -67,13 +72,39 @@ def sheets_with_values(book: Any) -> list[str]:
     return names
 
 
-def sheet_text(sheet: Any, formulas: Any) -> str:
+@dataclass
+class Sheet:
+    text: str = ""
+    #: The row of the column names, or None when the user has to say which it is.
+    header_row: int | None = None
+    width: int = 0
+    #: The rows that hold anything, from the column names on.
+    filled: list[int] = field(default_factory=list)
+
+
+def names_columns(cells: list[str]) -> bool:
+    """Whether the importer takes the row as column names (``parse_sources``)."""
+    return all(cell.strip() for cell in cells) and len(set(cells)) == len(cells)
+
+
+def read_sheet(sheet: Any, formulas: Any, header_row: int | None) -> Sheet:
+    """The sheet from ``header_row`` on.
+
+    With None the column names are in row 1, unless that row cannot name the columns of the rows
+    after it; those files were refused. A wider row further down is a stray cell, not a table
+    below a title, and is refused by its number.
+    """
     stream = io.StringIO()
     writer = csv.writer(stream, delimiter="\t")
-    blank = width = 0
+    read = Sheet()
+    first = header_row or 1
+    blank = 0
     for number, (values, written) in enumerate(
         zip(rows_of(sheet, values_only=False), rows_of(formulas), strict=True), 1
     ):
+        if number < first:
+            blank += 1
+            continue
         for at, (value, source) in enumerate(zip(values, written, strict=True)):
             # A formula whose result is an empty text has the type of a text and no value.
             if value.value is None and source is not None and value.data_type != "str":
@@ -87,17 +118,48 @@ def sheet_text(sheet: Any, formulas: Any) -> str:
             continue
         if len(cells) > WIDTH:
             fail("column-limit", "A sheet has more than 128 columns.")
-        if not width and blank:
-            fail("workbook-header", f"The sheet starts at row {number}, not at row 1.", row=number)
+        if header_row is None and (
+            len(cells) > read.width and len(read.filled) < TOP_ROWS
+            if read.filled
+            else number > 1 or not names_columns(cells)
+        ):
+            return Sheet()
+        if not read.filled and number > first:
+            fail("workbook-header", f"Row {first} is empty; row {number} is not.", row=number)
         stream.write("\r\n" * blank)
         blank = 0
-        width = width or len(cells)
-        writer.writerow(cells + [""] * (width - len(cells)))
-    return stream.getvalue()
+        read.width = read.width or len(cells)
+        read.filled.append(number)
+        writer.writerow(cells + [""] * (read.width - len(cells)))
+    if not read.filled:
+        fail("workbook-empty", "The sheet holds no values from that row on.")
+    read.text = stream.getvalue()
+    read.header_row = first
+    return read
 
 
-def read_workbook(filename: str, payload: bytes, sheet: str | None = None) -> dict[str, Any]:
-    """The sheets that hold anything, and the text of the one asked for or the only one."""
+def top_rows(sheet: Any) -> list[dict[str, Any]]:
+    """The first rows that hold anything, to choose the row of the column names from."""
+    top: list[dict[str, Any]] = []
+    for number, row in enumerate(rows_of(sheet), 1):
+        cells = [cell_text(value).strip()[:TOP_TEXT] for value in row]
+        while cells and not cells[-1]:
+            cells.pop()
+        if cells:
+            top.append({"row": number, "cells": cells[:TOP_COLUMNS]})
+            if len(top) == TOP_ROWS:
+                break
+    return top
+
+
+def read_workbook(
+    filename: str, payload: bytes, sheet: str | None = None, header_row: int | None = 1
+) -> dict[str, Any]:
+    """The sheets that hold anything, and the text of the one asked for or the only one.
+
+    Without a ``header_row`` the answer may have none either, and no text: then the user has to
+    say which of the ``top`` rows holds the column names.
+    """
     if len(payload) > LIMITS["singleFileBytes"]:
         fail("single-file-limit", f"{filename}: the file exceeds 50 MiB.", file=filename)
     if not filename.lower().endswith((".xlsx", ".xlsm")):
@@ -115,7 +177,8 @@ def read_workbook(filename: str, payload: bytes, sheet: str | None = None) -> di
         if sheet is not None and sheet not in names:
             fail("workbook-empty", "The workbook has no such sheet with values.")
         chosen = sheet or (names[0] if len(names) == 1 else None)
-        text = sheet_text(values[chosen], formulas[chosen]) if chosen else ""
+        read = read_sheet(values[chosen], formulas[chosen], header_row) if chosen else Sheet()
+        top = top_rows(values[chosen]) if chosen else []
     except PreparationError:
         raise
     except ProcessingError as error:
@@ -128,4 +191,11 @@ def read_workbook(filename: str, payload: bytes, sheet: str | None = None) -> di
         raise PreparationError(
             "workbook-unreadable", "This file cannot be read as an Excel workbook."
         ) from error
-    return {"file": filename, "sheets": names, "sheet": chosen, "text": text}
+    return {
+        "file": filename,
+        "sheets": names,
+        "sheet": chosen,
+        "text": read.text,
+        "headerRow": read.header_row,
+        "top": top,
+    }

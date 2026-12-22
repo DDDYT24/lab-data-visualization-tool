@@ -285,6 +285,9 @@ def register_research_routes(
         project_id: str,
         file: UploadFile = file_dep,
         sheet: str | None = Form(default=None, max_length=255),
+        header_row: int | None = Form(
+            default=None, alias="headerRow", ge=1, le=LIMITS["aggregateRows"] + 1
+        ),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -297,7 +300,7 @@ def register_research_routes(
         try:
             with execution:
                 payload = file.file.read(LIMITS["singleFileBytes"] + 1)
-                return read_workbook(file.filename or "data.xlsx", payload, sheet)
+                return read_workbook(file.filename or "data.xlsx", payload, sheet, header_row)
         finally:
             slots.release()
 
