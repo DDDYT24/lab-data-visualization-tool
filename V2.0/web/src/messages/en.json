@@ -119,7 +119,6 @@
     "continue": "Continue"
   },
   "home": {
-    "eyebrow": "Publication-ready figures, without code",
     "dropTitle": "Drop a CSV or Excel file here",
     "dropBody": "TSV, TXT, and JSON also supported · up to 50 MB",
     "browse": "Choose a file",
@@ -158,14 +157,6 @@
     "privacyTitle": "Your source file is temporary",
     "privacyBody": "The original file is not retained as a project asset. Project previews and findings come from the LabViz API running on this computer.",
     "workflowTitle": "From raw data to a figure in four steps",
-    "stepImport": "Confirm your data",
-    "stepImportBody": "Review sheets, headers, fields, and units before analysis.",
-    "stepInspect": "Decide what to clean",
-    "stepInspectBody": "See why a value is suspicious and choose what happens to it.",
-    "stepChart": "Create your chart",
-    "stepChartBody": "Choose the chart type, axes, fitting, uncertainty, and panel layout.",
-    "stepExport": "Export for publication",
-    "stepExportBody": "Prepare PNG, SVG, or PDF with scientific dimensions and DPI.",
     "invalidType": "Choose an Excel, CSV, TSV, TXT, or JSON file.",
     "tooLarge": "This website accepts files up to 50 MB. Split the file or use a smaller export.",
     "readError": "The selected file could not be read. Your source file was not changed."
