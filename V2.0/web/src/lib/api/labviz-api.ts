@@ -331,6 +331,15 @@ export const labvizApi = {
     );
   },
 
+  /** Only a project without a file has a name of its own. */
+  renameProject(projectId: string, title: string): Promise<ProjectSession> {
+    return request(`/projects/${encodeURIComponent(projectId)}/title`, projectSessionSchema, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+      headers: { "Content-Type": "application/json" },
+    });
+  },
+
   updateProjectDescription(
     projectId: string,
     description: string,

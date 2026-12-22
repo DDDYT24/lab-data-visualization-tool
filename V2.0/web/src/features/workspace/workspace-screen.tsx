@@ -20,6 +20,7 @@ import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { WorkflowStepper } from "@/components/common/workflow-stepper";
 
+import { ProjectTitle } from "./project-title";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
 import { rememberResearchNavigation, workspaceModeEvent, type ResearchTask } from "./research-navigation";
@@ -233,9 +234,7 @@ export function WorkspaceScreen({
             <Typography color="text.secondary" variant="caption" sx={overview ? { display: "none" } : undefined}>
               {t("project")}
             </Typography>
-            <Typography component={overview ? "h1" : "p"} noWrap sx={{ fontWeight: 720, fontSize: overview ? 18 : undefined }}>
-              {file?.name ?? initialProjectId}
-            </Typography>
+            <ProjectTitle heading={overview} fallback={file?.name ?? initialProjectId ?? ""} />
           </Box>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1, maxWidth: "100%" }}>
             {loadStatus === "ready" && projectId && !withoutFile && <Button variant="outlined"

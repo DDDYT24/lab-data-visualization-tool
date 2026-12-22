@@ -176,6 +176,7 @@
     "readError": "The selected file could not be read. Your source file was not changed."
   },
   "workspace": {
+    "projectName": "Project name",
     "project": "Untitled experiment",
     "back": "Back",
     "continue": "Continue",

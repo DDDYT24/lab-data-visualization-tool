@@ -110,6 +110,7 @@ export const experimentContextSchema = z.object({
 export const projectSessionSchema = z.object({
   apiVersion: apiVersionSchema,
   projectId: z.string().min(1),
+  title: z.string().min(1).optional(),
   storageMode: z.enum([
     "temporary-cloud",
     "saved-cloud",

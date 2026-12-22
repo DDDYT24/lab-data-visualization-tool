@@ -176,6 +176,7 @@
     "readError": "无法读取所选文件，原始文件没有被修改。"
   },
   "workspace": {
+    "projectName": "项目名称",
     "project": "未命名实验",
     "back": "上一步",
     "continue": "继续",

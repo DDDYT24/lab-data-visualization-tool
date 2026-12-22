@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React, {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {WorkspaceScreen} from './workspace-screen';
 import {useWorkspaceStore} from './workspace-store';
@@ -41,9 +42,11 @@ let root:Root|undefined,container:HTMLDivElement;
 (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 beforeEach(()=>{state.mounts=[];state.job=null;state.loadStatus='ready';state.file=true;useWorkspaceStore.setState({projectId:'p1',currentRevisionId:'r1',currentStep:'chart'});});
 afterEach(async()=>{if(root)await act(async()=>root!.unmount());root=undefined;container?.remove();});
+const client=new QueryClient();
+const screen=(shown:React.ReactNode)=><QueryClientProvider client={client}>{shown}</QueryClientProvider>;
 async function render(research:boolean){
   state.research=research;container=document.createElement('div');document.body.append(container);root=createRoot(container);
-  await act(async()=>{root!.render(<WorkspaceScreen initialProjectId="p1" initialResearchMode={research}/>);});
+  await act(async()=>{root!.render(screen(<WorkspaceScreen initialProjectId="p1" initialResearchMode={research}/>));});
 }
 async function click(text:string){const b=[...container.querySelectorAll('button')].find(b=>b.textContent===text);expect(b).toBeDefined();await act(async()=>b!.click());}
 it('does not mount the parked quick plot during research recovery, but opens it on request',async()=>{
@@ -65,13 +68,13 @@ it('opens a project without a file in the research workspace and offers no quick
 });
 it('mounts research only after the upload job has ended',async()=>{
   state.job={stage:'parsing'};await render(true);expect(state.mounts).toEqual([]);
-  state.job={stage:'ready'};await act(async()=>{root!.render(<WorkspaceScreen initialProjectId="p1" initialResearchMode/>);});
+  state.job={stage:'ready'};await act(async()=>{root!.render(screen(<WorkspaceScreen initialProjectId="p1" initialResearchMode/>));});
   expect(state.mounts).toEqual(['research']);
 });
 it('words a failed upload job by its code and keeps the API message of a classic code',async()=>{
   state.loadStatus='error';state.job={stage:'failed',errorCode:'processing-interrupted',message:'Processing was interrupted.'};await render(false);
   expect(container.textContent).toContain('processing-interrupted');expect(container.textContent).not.toContain('Processing was interrupted.');
   state.job={stage:'failed',errorCode:'unreadable-file',message:'The file could not be read.'};
-  await act(async()=>{root!.render(<WorkspaceScreen initialProjectId="p1" initialResearchMode={false}/>);});
+  await act(async()=>{root!.render(screen(<WorkspaceScreen initialProjectId="p1" initialResearchMode={false}/>));});
   expect(container.textContent).toContain('The file could not be read.');
 });
