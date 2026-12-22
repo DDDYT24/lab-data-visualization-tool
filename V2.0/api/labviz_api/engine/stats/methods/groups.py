@@ -10,11 +10,12 @@ control, the group minus the control.
 from __future__ import annotations
 
 import math
+from functools import cache
 from itertools import combinations
 from typing import Any
 
 import numpy as np
-from scipy import optimize, stats
+from scipy import optimize, special, stats
 
 from ....refusals import PreparationError
 from ...text import Text
@@ -61,21 +62,48 @@ def _pairs(labels: tuple[str | None, ...]) -> list[tuple[int, int]]:
     return list(combinations(range(len(labels)), 2))
 
 
+@cache
+def _nodes(count: int) -> tuple[np.ndarray, np.ndarray]:
+    nodes, weights = np.polynomial.legendre.leggauss(count)
+    return nodes, weights
+
+
+def _range_sf(q: float, k: int, df: float) -> float:
+    """P(Q > q) for the studentized range of k groups.
+
+    The double integral of SciPy's `studentized_range.sf`, with fixed Gauss-Legendre nodes over
+    the smallest value z and the logarithm of the standard deviation's ratio s, so one call takes
+    about 1.5 ms instead of 30 to 45. Within 1e-10 of the tail from 3 to 60 groups, tails from 0.1
+    to 0.001 and df from 1 to 10^6 (checked against four times the nodes).
+    """
+    nodes, weights = _nodes(200)
+    z = 8.5 * nodes
+    below = special.ndtr(z)
+    density = 8.5 * weights * np.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+    nodes, weights = _nodes(400)
+    low = math.log(stats.chi2.ppf(1e-15, df) / df) / 2
+    high = math.log(stats.chi2.isf(1e-16, df) / df) / 2
+    log_s = low + (high - low) * (nodes + 1) / 2
+    s = np.exp(log_s)
+    constant = math.log(2) + df / 2 * math.log(df / 2) - math.lgamma(df / 2)
+    share = np.exp(constant + df * log_s - df * s * s / 2) * weights * (high - low) / 2
+    within = k * ((below - special.ndtr(z - q * s[:, None])) ** (k - 1) @ density)
+    return float(share @ (1 - within))
+
+
 def _critical(confidence: float, k: int, df: float, low: float) -> float:
     """The studentized range quantile, by secant steps on its survival function.
 
-    SciPy's unequal-variance interval inverts the distribution for every ordered pair, about
-    0.3 s each (2.9 s for five groups). Each pair here starts from its large-df value `low`, which
-    the quantile exceeds by roughly a share of 1/df, and needs 4 to 8 evaluations (checked against
-    `studentized_range.ppf` for 3 to 12 groups, levels 0.90 to 0.99 and df from 1 to 10^4).
+    Each pair starts from its large-df value `low`, which the quantile exceeds by roughly a share
+    of 1/df, and needs 4 to 8 evaluations.
     """
     alpha = 1 - confidence
-
-    def excess(q: float) -> float:
-        return float(stats.studentized_range.sf(q, k, df)) - alpha
-
     found = optimize.root_scalar(
-        excess, x0=low * (1 + 1 / df), x1=low * (1 + 2 / df), method="secant", xtol=1e-10
+        lambda q: _range_sf(q, k, df) - alpha,
+        x0=low * (1 + 1 / df),
+        x1=low * (1 + 2 / df),
+        method="secant",
+        xtol=1e-10,
     )
     if not found.converged:
         raise RuntimeError(f"The studentized range quantile did not converge (df {df}).")

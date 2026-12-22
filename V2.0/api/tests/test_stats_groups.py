@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scipy import stats
 
-from labviz_api.engine.stats.methods import METHODS, Inputs
+from labviz_api.engine.stats.methods import METHODS, Inputs, groups
 from labviz_api.engine.stats.methods.adjust import adjust
 from labviz_api.engine.stats.methods.base import Comparisons
 from labviz_api.refusals import PreparationError
@@ -108,3 +109,11 @@ def test_an_omnibus_test_alone_lists_no_comparisons() -> None:
     given = inputs(case)
     alone = METHODS[case["method"]].compute(Inputs([], samples=given.samples, labels=given.labels))
     assert alone["comparisons"] is None
+
+
+@pytest.mark.parametrize("k", [3, 12])
+@pytest.mark.parametrize("df", [1.0, 1.5, 4.2, 60.0, 1e4])
+def test_the_fast_studentized_range_is_scipys(k: int, df: float) -> None:
+    for q in (2.5, 6.0, 25.0):
+        expected = float(stats.studentized_range.sf(q, k, df))
+        assert groups._range_sf(q, k, df) == pytest.approx(expected, rel=1e-8, abs=1e-11)
