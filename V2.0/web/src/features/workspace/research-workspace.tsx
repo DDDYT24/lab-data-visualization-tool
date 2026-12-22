@@ -354,7 +354,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           const lost = new Set(read.exclusionNotice?.cells.map(String));
           const placed = table.excluded?.filter(({ row, column }) => !lost.has(String([row, column])));
           const tidy = { ...table, cells: read.cells, ...(lost.size && { excluded: orNone(placed) }) };
-          unplaced = lost.size; setExclusionsDropped(unplaced);
+          // Values a later step made have exclusions too, but no cell in the grid that could keep them.
+          const saved = lastApplied.entry === "table" && lastApplied.table && sameValue(plan.exclusions, lastApplied.plan.exclusions) ? lastApplied.table : null;
+          const cellless = saved ? plan.exclusions.length - (saved.excluded?.length ?? 0) - struckCells(saved).length : 0;
+          unplaced = lost.size + Math.max(0, cellless); setExclusionsDropped(unplaced);
           tableEdits.record({ table: tidy, around }, { key: "tidy" });
           setTable(tidy);
         }

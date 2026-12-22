@@ -118,7 +118,7 @@ const measured = (): ResearchView => ({
     schemaVersion: 1, revisionId: "saved-revision", supported: true,
     sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
     columns: ["Control", "Treated"],
-    plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+    plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [], exclusions: [] },
     observations: [], samples: [], history: [],
     displayedObservations: 0, displayedSamples: 0, previewSampled: true,
     summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
@@ -801,6 +801,16 @@ describe("a Prism file", () => {
     expect(struck()).toEqual(before);
     expect(refused()).toBeNull();
   }, 30_000);
+
+  it("says when the saved exclusions name values that are no cell of the table", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    expect(dropped()).toBeNull();
+    await act(async () => button("Preview preparation")!.click());
+    expect(dropped()?.textContent).toContain("1 exclusion was removed");
+  });
 
   it("says which exclusions the API could not place, and forgets those", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), excluded: [{ row: 1, column: 0, reason: "Cold" }, ...spilled] } } as never);
