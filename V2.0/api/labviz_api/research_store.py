@@ -13,7 +13,7 @@ from uuid import uuid4
 from .artifacts import local_artifact_store
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
-from .research_preparation import PreparationPlan, prepare
+from .research_preparation import PreparationPlan, prepare, table_groups
 from .research_rows import write_rows
 
 if TYPE_CHECKING:
@@ -301,9 +301,9 @@ def snapshot(prepared: dict[str, Any]) -> str:
 
 
 def _labels(prepared: dict[str, Any], field: str) -> list[str]:
-    """Every label of a role, also of the rows a view leaves out."""
+    """Every label of a role as first met, also of the rows a view leaves out."""
     items = [*prepared["samples"], *prepared["observations"]]
-    return sorted({str(item[field]) for item in items if item.get(field) is not None})
+    return list(dict.fromkeys(str(item[field]) for item in items if item.get(field) is not None))
 
 
 def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[str, Any]:
@@ -318,8 +318,8 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "history": prepared["history"],
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
-        "groups": _labels(prepared, "group"),
-        "levels": _labels(prepared, "factorB"),
+        "groups": table_groups(prepared["plan"], list(_labels(prepared, "group"))),
+        "levels": sorted(_labels(prepared, "factorB")),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,
@@ -351,10 +351,11 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
         "jsonb(p.prepared_json)" if sqlite3.sqlite_version_info >= (3, 45) else "p.prepared_json"
     )
     labels = """(SELECT json_group_array(label) FROM (
-                    SELECT DISTINCT json_extract(value,'$.{0}') AS label FROM (
-                        SELECT value FROM json_each(prepared,'$.samples')
-                        UNION ALL SELECT value FROM json_each(prepared,'$.observations'))
-                    WHERE label IS NOT NULL ORDER BY label))"""
+                    SELECT json_extract(value,'$.{0}') AS label FROM (
+                        SELECT 0 AS part,key,value FROM json_each(prepared,'$.samples')
+                        UNION ALL SELECT 1,key,value FROM json_each(prepared,'$.observations'))
+                    WHERE label IS NOT NULL GROUP BY label
+                    ORDER BY min(part * 1000000000 + key)))"""
     store.ensure_prepared(project_id)
     with store.connect() as connection:
         row = connection.execute(
@@ -393,6 +394,7 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "canRedo": False,
             "data": None,
         }
+    listed = {key: json.loads(row[key]) for key in ("plan", "groups", "levels")}
     return {
         "schemaVersion": 1,
         "supported": True,
@@ -409,14 +411,14 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                     "sources",
                     "columns",
                     "summary",
-                    "plan",
                     "history",
                     "samples",
                     "observations",
-                    "groups",
-                    "levels",
                 )
             },
+            "plan": listed["plan"],
+            "groups": table_groups(listed["plan"], listed["groups"]),
+            "levels": sorted(listed["levels"]),
             "displayedObservations": min(100, row["observation_count"]),
             "displayedSamples": min(200, row["sample_count"]),
             "previewSampled": row["observation_count"] > 100,

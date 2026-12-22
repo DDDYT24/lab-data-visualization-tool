@@ -21,10 +21,12 @@ from .engine.stats.normalise import normalise
 from .engine.stats.units import counted_repeats, summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
-from .research_preparation import UNSPECIFIED_UNIT
+from .research_preparation import UNSPECIFIED_UNIT, table_groups
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
 from .research_tests import (
+    BETWEEN_GROUPS,
+    GroupOrder,
     LevelOrder,
     TestSpec,
     _ordered,
@@ -32,6 +34,7 @@ from .research_tests import (
     analysis_inputs,
     check_kind,
     run_test,
+    with_comparison,
 )
 
 MAX_GROUPS = 100
@@ -110,6 +113,15 @@ class ScientificChartSpec(ResearchModel):
     auc: AucSpec | None = None
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The order of the groups on the axis and in the legend, and of the lists of results; charts
+    #: without it keep the order of the labels, as text.
+    group_order: GroupOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The groups in the order they are compared: a difference is the earlier minus the later, a
+    #: ratio the earlier over the later. Stored with a comparison of groups when the chart has a
+    #: `group_order`, from the table unless named, so drawing them in another order changes no sign.
+    comparison_order: list[str | None] | None = Field(
+        default=None, max_length=MAX_GROUPS, exclude_if=lambda value: value is None
+    )
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -118,10 +130,10 @@ class ScientificChartSpec(ResearchModel):
     def check_options(self) -> ScientificChartSpec:
         if len({item.group for item in self.category_styles}) != len(self.category_styles):
             raise ValueError("Category style keys must be unique.")
-        if isinstance(self.level_order, list) and len(set(self.level_order)) != len(
-            self.level_order
-        ):
-            raise ValueError("Level order names each level once.")
+        for name in ("level_order", "group_order", "comparison_order"):
+            order = getattr(self, name)
+            if isinstance(order, list) and len(set(order)) != len(order):
+                raise ValueError("An order names each level or group once.")
         layer = LAYERS[self.kind]
         layer.check(self)
         if self.test is not None:
@@ -159,6 +171,28 @@ def filled_styles(
     return styles
 
 
+def new_chart_spec(spec: ScientificChartSpec) -> ScientificChartSpec:
+    """The spec of a chart made now: what it leaves open gets today's defaults, written into it.
+
+    Stored specs and templates of earlier versions are never passed here; what they lack means
+    what it meant when they were saved.
+    """
+    if "group_order" in spec.model_fields_set:
+        return spec
+    return spec.model_copy(update={"group_order": "table"})
+
+
+def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> ScientificChartSpec:
+    """Name what a comparison of the chart's groups (in table order) leaves to the data."""
+    family = METHODS[spec.test.method].family if spec.test is not None else None
+    if family not in BETWEEN_GROUPS and not (spec.fit and spec.fit.compare_ec50):
+        return spec.model_copy(update={"comparison_order": None})
+    chosen = spec.comparison_order or (spec.test.groups if spec.test is not None else [])
+    order = [label for label in dict.fromkeys([*chosen, *table]) if label in table]
+    test = spec.test and with_comparison(spec.test, order)
+    return spec.model_copy(update={"comparison_order": order, "test": test})
+
+
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
@@ -175,6 +209,12 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         raise PreparationError(
             "auc-test-kind", "Compare AUC with a group test on experimental units."
         )
+    order = None
+    if spec.group_order is not None:
+        found = dict.fromkeys(item["group"] for item in prepared["observations"])
+        table = table_groups(prepared.get("plan", {}), list(found))
+        first = spec.group_order if isinstance(spec.group_order, list) else []
+        order = list(dict.fromkeys([*first, *table]))
     normalisation = None
     if spec.normalise is not None:
         observations, normalisation = normalise(
@@ -182,8 +222,11 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         )
         prepared = {**prepared, "observations": observations}
     result = build_strip(
-        prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width)
+        prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width), order
     )
+    if order is not None:
+        drawn = {group["label"] for group in result["groups"]}
+        spec = with_direction(spec, [label for label in table if label in drawn])
     # A spec without a test or a normalisation dumps as it did before they existed, so its hash
     # stays.
     unset = {name for name in ("test", "normalise", "fit", "auc") if getattr(spec, name) is None}

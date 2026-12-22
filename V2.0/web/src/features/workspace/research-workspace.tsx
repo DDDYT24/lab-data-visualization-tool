@@ -386,8 +386,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const data = preview?.data ?? view?.data;
   // The applied revision's groups, offered where a chart's test or normalisation names one.
   const chartGroups = useMemo(() => view?.data?.groups ?? [...new Set([...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
-    .map((item) => item.group).filter((group): group is string => group !== null))]
-    .sort((a, b) => a.localeCompare(b)), [view]);
+    .map((item) => item.group).filter((group): group is string => group !== null))], [view]);
   const chartLevels = useMemo(() => [...new Set(view?.data?.levels ?? [...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
     .map((item) => item.factorB).filter((level): level is string => !!level))]
     .sort(new Intl.Collator(undefined, { numeric: true }).compare), [view]);

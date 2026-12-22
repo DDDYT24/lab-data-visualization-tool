@@ -66,12 +66,15 @@ def copy_observation(item: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def build_strip(prepared: dict[str, Any], spec: StripSpec) -> dict[str, Any]:
+def build_strip(
+    prepared: dict[str, Any], spec: StripSpec, order: list[str | None] | None = None
+) -> dict[str, Any]:
     """Use the complete prepare() result, never a paginated API view.
 
     Horizontal offset = width * (2 * first SHA256 uint32 / (2**32 - 1) - 1).
-    Hash input is compact UTF-8 JSON [seed, observation ID]. Categories sort by
-    Unicode code point, with unknown (null) first. Y is the unmodified value.
+    Hash input is compact UTF-8 JSON [seed, observation ID]. Categories follow `order`, which
+    names every group of the data; without one they sort by Unicode code point, with unknown
+    (null) first. Y is the unmodified value.
     """
     observations = prepared["observations"]
     if len(observations) != prepared["summary"]["observations"]:
@@ -94,7 +97,10 @@ def build_strip(prepared: dict[str, Any], spec: StripSpec) -> dict[str, Any]:
     buckets: dict[str | None, list[dict[str, Any]]] = {}
     for item in included:
         buckets.setdefault(item["group"], []).append(item)
-    labels = sorted({item["group"] for item in included}, key=lambda x: (x is not None, x or ""))
+    if order is None:
+        labels = sorted(buckets, key=lambda x: (x is not None, x or ""))
+    else:
+        labels = [label for label in order if label in buckets]
     positions = {label: index for index, label in enumerate(labels)}
     points = []
     # Same compact JSON bytes as json.dumps([seed, id]), without 100k encoder instances.

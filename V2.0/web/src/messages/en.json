@@ -1234,6 +1234,7 @@
       "compareEc50": "EC50 comparison",
       "showFitParameters": "fit parameters",
       "aucEnabled": "area under the curve",
+      "groupOrder": "order of groups",
       "levelOrder": "order of levels",
       "conditions": "conditions under the axis",
       "cell": "cell {on}",

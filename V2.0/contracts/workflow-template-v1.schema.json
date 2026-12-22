@@ -1437,6 +1437,49 @@
           "default": null,
           "title": "Levelorder"
         },
+        "groupOrder": {
+          "anyOf": [
+            {
+              "const": "table",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grouporder"
+        },
+        "comparisonOrder": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonorder"
+        },
         "conditions": {
           "anyOf": [
             {

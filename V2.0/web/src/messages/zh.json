@@ -1234,6 +1234,7 @@
       "compareEc50": "EC50 比较",
       "showFitParameters": "拟合参数",
       "aucEnabled": "曲线下面积",
+      "groupOrder": "分组顺序",
       "levelOrder": "水平顺序",
       "conditions": "轴下条件表",
       "cell": "单元格 {on}",

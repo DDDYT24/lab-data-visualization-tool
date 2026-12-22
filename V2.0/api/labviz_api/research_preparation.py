@@ -886,3 +886,15 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "history": history,
         "plan": plan.model_dump(mode="json", by_alias=True),
     }
+
+
+def table_groups(plan: dict[str, Any], found: list[str | None]) -> list[str | None]:
+    """The groups in the order of the table: its columns, or as `found` in its rows."""
+    # A blank first cell must not put a group's column after the next one's.
+    blocks = [
+        block["label"]
+        for step in plan.get("steps", [])
+        if step["kind"] == "table_to_long"
+        for block in step["blocks"]
+    ]
+    return [*(label for label in blocks if label in found), *(g for g in found if g not in blocks)]

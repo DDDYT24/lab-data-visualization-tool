@@ -93,7 +93,8 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         "curves": frozen,
     }
     if request.compare_ec50:
-        ordered = {curve["group"]: groups[curve["group"]] for curve in frozen}
+        order = spec.comparison_order or [curve["group"] for curve in frozen]
+        ordered = {group: groups[group] for group in order}
         per_unit, fallback = compare_ec50_by_unit(ordered, request.confidence)
         if per_unit is not None:
             result["fitComparison"] = {

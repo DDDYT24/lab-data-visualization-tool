@@ -72,7 +72,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const language = zh ? "zh" : "en";
   const [settings, setSettings] = useState<ChartSettings>(newChartSettings);
   const { pointRendering, kind, title, seed, summary, summaryUnit, first, second, bandwidth, scale, points, test, mu,
-    fitModel, compareEc50, showFitParameters, aucEnabled, normalise, levelOrder, conditions } = settings;
+    fitModel, compareEc50, showFitParameters, aucEnabled, normalise, groupOrder, levelOrder, conditions } = settings;
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [chart, setChart] = useState<ScientificChart | null>(null);
   const [selection, setSelection] = useState<{ chartId: string; ids: string[] } | null>(null);
@@ -138,6 +138,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const family = chosenTest && methods[chosenTest.method].family;
   const ordersLevels = !!mapping?.factorB && (layer.roles.includes("factorB") || family === "two_factor" || family === "repeated");
   const order = levelOrder.filter((level) => levels.includes(level));
+  const orderedGroups = groupOrder.filter((group) => groups.includes(group));
   const listsConditions = takes("conditions") && groups.length > 0 && conditions.rows.length > 0;
   const badConditions = listsConditions && conditions.rows.some((row) => !row.label.trim());
   const badNormalise = normalise !== null && !normalise.control.trim();
@@ -237,6 +238,11 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           {numericX && <FormControlLabel
             control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
             label={t("Show observed points", "显示原始观测点")} />}
+          {groups.length > 1 && <Autocomplete multiple filterSelectedOptions options={groups} value={orderedGroups}
+            onChange={(_, next) => change({ groupOrder: next }, true)}
+            renderInput={(params) => <TextField {...params} label={t("Order of groups", "分组顺序")}
+              placeholder={orderedGroups.length ? undefined : t("As in the table", "与表格一致")}
+              slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
           {ordersLevels && <Autocomplete multiple filterSelectedOptions options={levels} value={order}
             getOptionLabel={(level) => level} onChange={(_, next) => change({ levelOrder: next }, true)}
             renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping!.factorB}`, `${mapping!.factorB} 的顺序`)}
@@ -305,6 +311,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 ...(listsConditions && { conditions: { groups: groups.filter((group) => conditions.groups.includes(group)), rows: conditions.rows.map((row) => ({
                   label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
                 })) } }),
+                groupOrder: orderedGroups.length ? orderedGroups : "table",
                 ...(mapping?.factorB && { levelOrder: order.length ? order : "natural" as const }),
               });
               initialSelection.current = created.id; setChart(created); onSaved?.(); setHistory(await researchChartApi.list(projectId));

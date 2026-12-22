@@ -166,6 +166,22 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
 });
 
+it("draws the groups as the table has them until an order is chosen", async () => {
+  const create = emptyHistory();
+  const groups = ["Vehicle", "Drug 1", "Drug 10"];
+  await render("en", 2, { groups });
+  await generate();
+  expect(create.mock.lastCall?.[2]?.groupOrder).toBe("table");
+  const field = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of groups")!;
+  const input = document.getElementById(field.htmlFor) as HTMLInputElement;
+  await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
+  const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+  expect(options.map((el) => el.textContent)).toEqual(groups);
+  await act(async () => options[2]!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.groupOrder).toEqual(["Drug 10"]);
+});
+
 const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => el.textContent === name);
 it("fills in a table of conditions for the groups the data hold, and undoes it", async () => {
   const create = emptyHistory();

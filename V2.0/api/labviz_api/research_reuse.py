@@ -156,12 +156,16 @@ def scientific_recipe(panel: dict[str, Any], table: int) -> TemplateChart:
     science = panel["scientific"]
     chart = saved_chart_spec(science)
     analysis, compared = science.get("analysis"), []
-    if (
+    family = METHODS[chart.test.method].family if chart.test else None
+    if chart.test and chart.comparison_order and family == "two_groups":
+        # The only two groups were not chosen among others: two other names replace them.
+        if len(chart.comparison_order) == 2:
+            compared, chart.test.groups = chart.test.groups, []
+    elif (
         analysis
         and chart.test
         and not chart.test.groups
-        and METHODS[chart.test.method].family
-        in {"one_sample", "two_groups", "paired_readings", "association"}
+        and family in {"one_sample", "two_groups", "paired_readings", "association"}
     ):
         compared = [group["group"] for group in analysis["groups"]]
     return TemplateChart(
@@ -482,6 +486,9 @@ def renamed_chart(
             del chart["conditions"]
     if isinstance(order := chart.get("levelOrder"), list):
         chart["levelOrder"] = [renames.level(level) for level in order]
+    for key in ("groupOrder", "comparisonOrder"):
+        if isinstance(order := chart.get(key), list):
+            chart[key] = [renames.group(group) for group in order]
     if style_every_group:
         known = {style["group"] for style in chart["categoryStyles"]}
         groups = {o[field] for o in prepared["observations"]}
