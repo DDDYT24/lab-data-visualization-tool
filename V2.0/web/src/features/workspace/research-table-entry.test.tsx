@@ -17,7 +17,7 @@ import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
-import { clipboardCells, countsLeft, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, ResearchTableEntry, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
 import { useWorkspaceStore } from "./workspace-store";
@@ -118,7 +118,7 @@ const measured = (): ResearchView => ({
     schemaVersion: 1, revisionId: "saved-revision", supported: true,
     sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
     columns: ["Control", "Treated"],
-    plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+    plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [], exclusions: [] },
     observations: [], samples: [], history: [],
     displayedObservations: 0, displayedSamples: 0, previewSampled: true,
     summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
@@ -667,16 +667,21 @@ describe("a Prism file", () => {
     cells, refusal: null, table: { name: PASTED_TABLE, text: "text", plan: { ...(savedView.data!.plan as PreparationPlan), exclusions: [] } },
   }) as never;
 
+  const spilled = [{ row: 1, column: 1, reason: "Spilled" }];
+
   it("gives the table before it back on undo, exclusions included", async () => {
-    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
-    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));
-    const stage = vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), excluded: spilled } } as never);
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
     await renderWorkspace("en", savedView);
-    await open(prismTable("Viability"));
+    await open(prismTable("Viability", { tableType: "column", struck: [] }));
+    expect(struck()).toEqual([]);
     await act(async () => button("Undo: open Prism file")!.click());
     expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain("8.25");
+    expect(struck()).toEqual(["8.25"]);
+    // Back at the applied table, exclusion included, nothing waits to be applied.
+    expect(button("Discard preparation draft")).toBeUndefined();
     await act(async () => button("Preview preparation")!.click());
-    expect((stage.mock.calls[0]![1] as PreparationPlan).exclusions).toEqual([{ observationId: "by-hand", reason: "Spilled" }]);
+    expect(read.mock.lastCall![1].excluded).toEqual(spilled);
   });
 
   it("goes forward again from the files it was opened over, and tells what was opened", async () => {
@@ -698,37 +703,128 @@ describe("a Prism file", () => {
     expect(struck()).toEqual(["90"]);
   }, 15_000);
 
-  it("gives a table its exclusions back when the edit after them is undone, and says which it drops", async () => {
+  /** The applied table with its two values listed, as the Quality task shows them. */
+  const listed = (cells = savedCells): ResearchView => ({ ...savedView, data: { ...savedView.data!, observations: cells[0]!.map((column, at) => ({
+    id: `value-${column}`, sampleLabel: null, experimentalUnit: null, group: column, time: null, batch: null, technicalRepeat: null,
+    unit: "unspecified", state: "observed", value: Number(cells[1]![at]), limit: null, reportedText: cells[1]![at]!, reportedUnit: "", role: "sample",
+    notes: null, recordLink: null, exclusionReason: null, lineage: [{ sourceId: "saved-table", row: 2, column }],
+  })) } });
+  const tab = (name: string) => act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === name)!.click());
+  const dropped = () => container.querySelector('[data-testid="research-exclusions-dropped"]');
+  const refused = () => container.querySelector('[data-testid="research-exclude-refused"]');
+  const rowAction = async (row: number, action: string) => {
+    await act(async () => container.querySelector<HTMLElement>(`[aria-label="Row ${row}: insert or delete"]`)!.click());
+    await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent === action)!.click());
+  };
+  /** Select the value in this line of the Quality list, and exclude it or take that back. */
+  async function decide(line: number, action: "Exclude selected observation" | "Remove exclusion") {
+    await tab("Quality");
+    const row = container.querySelectorAll('[aria-label="Research observations"] tbody tr')[line]!;
+    const select = row.querySelector("button")!;
+    if (select.getAttribute("aria-pressed") !== "true") await act(async () => select.click());
+    const reason = Array.from(container.querySelectorAll("label")).find((item) => item.textContent === "Exclusion reason")!;
+    const field = document.getElementById(reason.getAttribute("for")!) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Spilled");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button(action).click());
+  }
+
+  it("keeps an exclusion with its cell through edits, rows and undo", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
-    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
-    const stage = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
-    await renderWorkspace("en", savedView);
-    const byHand = (savedView.data!.plan as PreparationPlan).exclusions;
-    const dropped = () => container.querySelector('[data-testid="research-exclusions-dropped"]');
-    const tab = (name: string) => act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === name)!.click());
-    const previewed = async () => { await act(async () => button("Preview preparation")!.click()); return (stage.mock.lastCall![1] as PreparationPlan).exclusions; };
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    await renderWorkspace("en", listed());
+    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data"); return read.mock.lastCall![1].excluded; };
+    await decide(1, "Exclude selected observation");
+    await tab("Data");
+    expect(struck()).toEqual(["8.25"]);
+    expect(await sent()).toEqual(spilled);
+
     await paste("9.5", { row: 1, field: "c0" });
+    expect(await sent()).toEqual(spilled);
     await paste("3", { row: 1, field: "c1" });
-    expect(await previewed()).toEqual([]);
-    expect(dropped()).not.toBeNull();
-    await tab("Data");
-    await act(async () => button("Undo: paste at B2")!.click());
-    expect(button("Discard preparation draft")).toBeDefined();
-    await act(async () => button("Undo: paste at A2")!.click());
-    // Back at the applied table, exclusion included, nothing waits to be applied.
-    expect(button("Discard preparation draft")).toBeUndefined();
-    expect(await previewed()).toEqual(byHand);
+    expect(struck()).toEqual(["3"]);
+    expect(await sent()).toEqual(spilled);
+    await rowAction(2, "Insert row above");
+    await paste("1\t2", { row: 1, field: "c0" });
+    expect(struck()).toEqual(["3"]);
+    expect(await sent()).toEqual([{ ...spilled[0], row: 2 }]);
+    await rowAction(3, "Insert row below");
+    expect(await sent()).toEqual([{ ...spilled[0], row: 2 }]);
     expect(dropped()).toBeNull();
+
+    await rowAction(3, "Delete row");
+    expect(struck()).toEqual([]);
+    expect(await sent()).toBeUndefined();
+    expect(dropped()).toBeNull();
+    // Taken back step by step, the exclusion is with its cell each time.
+    await act(async () => button("Undo: delete row 3")!.click());
+    expect(struck()).toEqual(["3"]);
+    await act(async () => button("Undo: insert row 4")!.click());
+    await act(async () => button("Undo: paste at A2")!.click());
+    await act(async () => button("Undo: insert row 2")!.click());
+    expect(await sent()).toEqual(spilled);
+    await act(async () => button("Undo: paste at B2")!.click());
+    await act(async () => button("Undo: paste at A2")!.click());
+    expect(struck()).toEqual(["8.25"]);
+    await act(async () => button("Undo: exclude B2")!.click());
+    expect(struck()).toEqual([]);
+    expect(button("Discard preparation draft")).toBeUndefined();
+  }, 30_000);
+
+  it("takes an exclusion back, one from Prism too, and refuses for values that are not in the grid", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 0]], struckReason: "Excluded in Prism", excluded: spilled } } as never);
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", listed());
+    expect(struck()).toEqual(["7.25", "8.25"]);
+    await decide(0, "Remove exclusion");
     await tab("Data");
-    await act(async () => button("Redo: paste at A2")!.click());
-    await act(async () => button("Redo: paste at B2")!.click());
-    expect(await previewed()).toEqual([]);
-    // Typed back rather than undone, it is the same table.
+    expect(struck()).toEqual(["8.25"]);
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.lastCall![1]).toMatchObject({ excluded: spilled });
+    expect(read.mock.lastCall![1].struck).toBeUndefined();
+    // Given a reason by hand, a struck value is excluded once.
+    await act(async () => button("Undo: take back exclusion of A2")!.click());
+    await decide(0, "Exclude selected observation");
     await tab("Data");
-    await paste("7.25", { row: 1, field: "c0" });
-    await paste("8.25", { row: 1, field: "c1" });
-    expect(await previewed()).toEqual(byHand);
-  }, 15_000);
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.lastCall![1].struck).toBeUndefined();
+    expect(read.mock.lastCall![1].excluded).toEqual([...spilled, { row: 1, column: 0, reason: "Spilled" }]);
+
+    await rowAction(2, "Insert row above");
+    const before = struck();
+    await decide(0, "Exclude selected observation");
+    expect(refused()?.textContent).toBe(en.researchTable.excludeNotInGrid);
+    await tab("Data");
+    expect(struck()).toEqual(before);
+    expect(refused()).toBeNull();
+  }, 30_000);
+
+  it("says when the saved exclusions name values that are no cell of the table", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    expect(dropped()).toBeNull();
+    await act(async () => button("Preview preparation")!.click());
+    expect(dropped()?.textContent).toContain("1 exclusion was removed");
+  });
+
+  it("says which exclusions the API could not place, and forgets those", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), excluded: [{ row: 1, column: 0, reason: "Cold" }, ...spilled] } } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => ({ ...tableRead(cells) as object,
+      exclusionNotice: { code: "exclusions-unplaced", cells: [[1, 0]] } }) as never);
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    await renderWorkspace("en", savedView);
+    await act(async () => button("Preview preparation")!.click());
+    expect(dropped()?.textContent).toContain("1 exclusion was removed: it is not certain which value it belongs to now.");
+    await tab("Data");
+    expect(struck()).toEqual(["8.25"]);
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.lastCall![1].excluded).toEqual(spilled);
+  });
 
   it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
     const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
@@ -784,6 +880,36 @@ describe("a Prism file", () => {
       Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
     }
   }, 15_000);
+
+  it.each([
+    ["places the exclusions the saved table has too", savedCells, ["8.25"], null],
+    ["says which of an edited table it cannot place", [savedCells[0]!, ["9.5", "8.25"]], [], "1 exclusion was removed"],
+  ] as const)("reads a desktop draft of an earlier version: %s", async (_, cells, out, told) => {
+    let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
+      captured = JSON.parse(String(options!.body));
+      return Response.json({ checkpointId: "one", saved: true });
+    });
+    const desktop = (profileId: string, initial: unknown) => Object.assign(window, {
+      labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    try {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), excluded: spilled } } as never);
+      desktop("earlier-first", null);
+      await renderWorkspace("en", savedView);
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      const older = captured!.entries["research:empty-project"]!.value;
+      Object.assign(older, { tableKey: "", keptExclusions: [], dirty: true, table: draft(cells.map((row) => [...row])) });
+      await act(async () => root!.unmount()); container.remove();
+      desktop("earlier-second", { ...captured!, profileId: "earlier-second" });
+      await renderWorkspace("en", savedView);
+      await vi.waitFor(() => expect(button("Discard preparation draft")).toBeDefined(), { timeout: 15_000 });
+      expect(struck()).toEqual(out);
+      if (told) expect(dropped()?.textContent).toContain(told); else expect(dropped()).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  }, 30_000);
 
   it("takes grid edits back one by one, and starts again when the applied data change", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
@@ -875,6 +1001,64 @@ describe("a Prism file", () => {
     // One count alone takes nothing with it: the API refuses that table.
     expect(countsLeft(counts, [[1, 2]])).toEqual(counts);
   }, 15_000);
+
+  it("moves marks with their rows", () => {
+    const marks = [{ row: 1, column: 0 }, { row: 3, column: 1 }];
+    expect(moveRows(marks, 1, 1)).toEqual([{ row: 2, column: 0 }, { row: 4, column: 1 }]);
+    expect(moveRows(marks, 2, 1)).toEqual([{ row: 1, column: 0 }, { row: 4, column: 1 }]);
+    expect(moveRows(marks, 2, -1)).toEqual([{ row: 1, column: 0 }, { row: 2, column: 1 }]);
+    expect(moveRows(marks, 3, -1)).toEqual([{ row: 1, column: 0 }]);
+    expect(moveRows(undefined, 3, -1)).toBeUndefined();
+  });
+
+  it("is sure of a cell under a pasted range only where its row and heading read as before", () => {
+    const cells = [["WT", "WT (2)", "KO"], ["1", "2", "3"], ["4", "5", "6"]];
+    const same = (block: string[][], row = 0, column = 0) => {
+      const check = sameAfterPaste(cells, pasteInto(cells, block, row, column), block, row, column);
+      return (at: number, field: number) => check({ row: at, column: field });
+    };
+    // As copied from Excel, whose replicates have a blank or a repeated heading.
+    for (const second of ["", "WT"]) expect(same([["WT", second, "KO"], ["1", "2", "3"], ["4", "5", "7"]])(1, 1)).toBe(true);
+    expect(same([["WT", "", "KO"], ["1", "2", "3"], ["4", "5", "7"]])(2, 1)).toBe(false);
+    // A row or a column put in there moves the values under the cell.
+    expect(same([["WT", "", "KO"], ["9", "9", "9"], ["1", "2", "3"], ["4", "5", "6"]])(1, 1)).toBe(false);
+    expect(same([["WT", "KO", ""], ["1", "2", "3"]])(1, 1)).toBe(false);
+    // Beside the range nothing moves.
+    expect(same([["8"], ["9"]], 1, 0)(1, 1)).toBe(true);
+  });
+
+  it("keeps or drops an exclusion under a paste, and says when it drops one", async () => {
+    const cells = [["A", "B"], ["1", "2"], ["3", "4"]];
+    const excluded = [{ row: 2, column: 1, reason: "Spilled" }];
+    const after = async (text: string, at = { row: 0, field: "c0" }) => {
+      await render({ ...draft(cells), excluded });
+      await paste(text, at);
+      await render(value);
+      return value.excluded;
+    };
+    const uncertain = "1 exclusion was removed: it is not certain which value it belongs to now.";
+    expect(await after("A\tB\n9\t2\n3\t4\n5\t6\n")).toEqual(excluded);
+    expect(status()?.textContent).not.toContain(uncertain);
+    expect(await after("A\tB\n1\t2\n8\t8\n3\t4\n")).toBeUndefined();
+    expect(status()?.textContent).toContain(uncertain);
+    // One value is typed over; none left is a deletion, which needs no notice.
+    expect(await after("7", { row: 2, field: "c1" })).toEqual(excluded);
+    expect(await after(" ", { row: 2, field: "c1" })).toBeUndefined();
+    expect(status()).toBeNull();
+    await render({ ...draft(cells), excluded });
+    await act(async () => button("Clear table").click());
+    expect(value.excluded).toBeUndefined();
+  });
+
+  it("offers only a row below the header row", async () => {
+    await render(draft([["A"], ["1"]]), "zh");
+    await act(async () => container.querySelector<HTMLElement>('[aria-label="第 1 行：插入或删除"]')!.click());
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    expect(items.map((item) => item.textContent)).toEqual(["在下方插入行"]);
+    await act(async () => items[0]!.click());
+    expect(value.cells).toEqual([["A"], [""], ["1"]]);
+    expect(edited).toEqual({ key: "insertRow", on: "2" });
+  });
 
   it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {
     const value = { ...newTableDraft(((key: string) => key) as never), cells: [["A"], ["1"], ["2"]],

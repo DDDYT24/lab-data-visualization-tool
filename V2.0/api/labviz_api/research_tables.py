@@ -50,6 +50,14 @@ LINE_BREAK = re.compile(r"\r\n|\r|\n")
 NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+class ExcludedCell(ResearchModel):
+    """A value left out by hand, at the cell it is in now. Row 0 is the header."""
+
+    row: Annotated[int, Field(ge=0)]
+    column: Annotated[int, Field(ge=0)]
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
 class TableRequest(ResearchModel):
     table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells
@@ -64,6 +72,10 @@ class TableRequest(ResearchModel):
     struck: StruckCells = Field(default_factory=list)
     #: The reason written for them, in the user's language.
     struck_reason: Label = "Excluded in Prism"
+    #: The grid moves them with their cells; ids are of one table and cannot be carried over.
+    excluded: Annotated[list[ExcludedCell], Field(max_length=LIMITS["aggregateRows"])] = Field(
+        default_factory=list
+    )
     origin: PrismOrigin | None = None
 
     @model_validator(mode="after")
@@ -147,7 +159,7 @@ def tsv(headers: list[str], body: list[list[str]]) -> str:
 def struck_values(
     rows: list[list[str]], struck: Sequence[Sequence[int]], first: int
 ) -> list[tuple[int, int]]:
-    """The struck cells below the header, from column ``first`` on, that hold a value."""
+    """The named cells below the header, from column ``first`` on, that hold a value."""
     return sorted(
         {
             (row, column)
@@ -270,21 +282,23 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
     return result
 
 
-def struck_out(
-    request: TableRequest, namespace: str, headers: list[str], body: list[list[str]]
-) -> list[ExclusionDecision]:
-    """Exclusions for the struck cells that hold a value, under the ids the import gives them."""
-    if not request.struck:
-        return []
-    source = stable_id(namespace, hashlib.sha256(tsv(headers, body).encode()).hexdigest())
+def excluded_cells(request: TableRequest, rows: list[list[str]]) -> dict[tuple[int, int], str]:
+    """The reason of every value left out, struck out or by hand; the user's own reason wins."""
     first = 0 if request.table_type == "column" else 1
-    return [
-        ExclusionDecision(
-            observation_id=stable_id(stable_id(source, str(row + 1)), headers[column]),
-            reason=request.struck_reason,
-        )
-        for row, column in struck_values([headers, *body], request.struck, first)
-    ]
+    by_hand = {(item.row, item.column): item.reason for item in request.excluded}
+    reasons = dict.fromkeys(struck_values(rows, request.struck, first), request.struck_reason)
+    reasons |= {at: by_hand[at] for at in struck_values(rows, list(by_hand), first)}
+    return dict(sorted(reasons.items()))
+
+
+def unplaced(
+    request: TableRequest, placed: dict[tuple[int, int], str] | None = None
+) -> dict[str, Any]:
+    """Names the cells left out by hand that hold no measurement, so none is dropped unsaid."""
+    cells = sorted({(item.row, item.column) for item in request.excluded} - set(placed or {}))
+    if not cells:
+        return {}
+    return {"exclusionNotice": {"code": "exclusions-unplaced", "cells": [list(at) for at in cells]}}
 
 
 def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> dict[str, Any]:
@@ -315,14 +329,17 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
                 "text": tsv(columns, body),
                 "plan": plan.model_dump(mode="json", by_alias=True),
             }
-            return result
+            return result | unplaced(request)
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
         headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
     except PreparationError as error:
         return {"cells": rows, "table": None, "refusal": error.body()}
     body = rows[1:]
-    exclusions = struck_out(request, namespace, headers, body)
+    reasons = excluded_cells(request, rows)
+    text = tsv(headers, body)
+    source = stable_id(namespace, hashlib.sha256(text.encode()).hexdigest())
+    by_hand = {(item.row, item.column) for item in request.excluded}
     step = TableStep(
         kind="table_to_long",
         table_type=table_type,
@@ -330,7 +347,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         row_field=row_field,
         replicates=request.replicates,
         origin=request.origin,
-        struck_reason=request.struck_reason if exclusions else None,
+        struck_reason=request.struck_reason if set(reasons) - by_hand else None,
     )
     mapping = RoleMapping(
         value="value",
@@ -349,18 +366,25 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
     plan = PreparationPlan(
         mapping=mapping,
         steps=[step],
-        exclusions=exclusions,
+        # Under the ids the import gives the cells.
+        exclusions=[
+            ExclusionDecision(
+                observation_id=stable_id(stable_id(source, str(row + 1)), headers[column]),
+                reason=reason,
+            )
+            for (row, column), reason in reasons.items()
+        ],
         analysis_unit="experimental_unit",
     )
     return {
         "cells": [headers, *body],
         "table": {
             "name": PASTED_NAME,
-            "text": tsv(headers, body),
+            "text": text,
             "plan": plan.model_dump(mode="json", by_alias=True),
         },
         "refusal": None,
-    }
+    } | unplaced(request, reasons)
 
 
 def read_chart_grid(
@@ -412,13 +436,16 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
     columns = [name for name in raw["columns"] if not name.startswith("__labviz_")]
     mapping = plan["mapping"]
     reason = steps[0].get("struckReason")
-    out = {item["observationId"] for item in plan["exclusions"] if item["reason"] == reason}
-    # Those the user has taken back since are no longer struck out.
-    struck = steps[0].get("struck") or [
-        [line, column]
+    reasons = {item["observationId"]: item["reason"] for item in plan["exclusions"]}
+    out = [
+        {"row": line, "column": column, "reason": reasons[cell]}
         for line, row in enumerate(raw["rows"], 1)
         for column, name in enumerate(columns)
-        if out and stable_id(row["id"], name) in out
+        if reasons and (cell := stable_id(row["id"], name)) in reasons
+    ]
+    # Those the user has taken back since are no longer struck out.
+    struck = steps[0].get("struck") or [
+        [item["row"], item["column"]] for item in out if item["reason"] == reason
     ]
     return {
         "tableType": steps[0]["tableType"],
@@ -432,7 +459,8 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         for name, value in (
             ("origin", steps[0].get("origin")),
             ("struck", struck),
-            ("struckReason", reason if out else None),
+            ("struckReason", reason if struck else None),
+            ("excluded", [item for item in out if item["reason"] != reason]),
         )
         if value
     }

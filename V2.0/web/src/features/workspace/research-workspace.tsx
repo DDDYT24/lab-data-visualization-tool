@@ -25,9 +25,9 @@ import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
 import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
-import { MAX_EDITS, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
-import { patchTable, tableDigest, tablePatch, type TablePatch } from "@/domain/table-patch";
-import { ResearchTableEntry, newTableDraft, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
+import { patchTable, tablePatch, type TablePatch } from "@/domain/table-patch";
+import { letter, ResearchTableEntry, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -64,19 +64,17 @@ const states: Record<string, [string, string]> = {
 const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 const splitLines = (value: string) => value.split("\n").map((part) => part.trim()).filter(Boolean);
 // The type matters too: in a grouped or XY table the first column holds no observations.
-const cellsKey = (tableType: string, cells: string[][]) => tableDigest(JSON.stringify([tableType, cells]));
+const sameTable = (a: TableDraft, b: TableDraft) => a.tableType === b.tableType && tablePatch({ cells: a.cells }, { cells: b.cells }) === null;
 const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_unit" };
 const isGridStep = (step: Record<string, unknown>) => step.kind === "table_to_long" || step.kind === "chart_table";
 
 /** What a table is prepared with, beside its cells. */
 type Around = {
-  entry: "files" | "table"; tableKey: string; parked: { plan: PreparationPlan; files: File[] } | null;
+  entry: "files" | "table"; parked: { plan: PreparationPlan; files: File[] } | null;
   files: File[]; plan: PreparationPlan;
 };
 type TableState = { table: TableDraft; around: Around };
 type TableStep = { cells: TablePatch | null; around: Around | null };
-/** Exclusions name cells of one table, so each table previewed keeps its own. */
-type KeptExclusions = { tableKey: string; exclusions: PreparationPlan["exclusions"] }[];
 
 /** The table a revision was pasted or typed from; null for one made from files. */
 async function savedTableOf(projectId: string, view: ResearchView, beside: string | null = null): Promise<TableDraft | null> {
@@ -130,15 +128,14 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     const cells = struckCells(table).map(({ row, column }) => [row, column]);
     return cells.length ? cells : undefined;
   }, [table]);
-  // The cells of the table the plan's exclusions name (the applied or the last previewed one).
-  const [tableKey, setTableKey] = useState("");
   const [tableProblem, setTableProblem] = useState<ResearchTable["refusal"]>(null);
   const [tableNotice, setTableNotice] = useState<ResearchTable["notice"]>();
   // What the home screen was given: a Prism file still to be read, or the cells pasted there.
   const [offeredPrism, setOfferedPrism] = useState<File>();
   const [pasted, setPasted] = useState<string[][]>();
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
-  const [keptExclusions, setKeptExclusions] = useState<KeptExclusions>([]);
+  // The observations listed are not of the table in the grid, so none can be excluded there.
+  const [excludeRefused, setExcludeRefused] = useState(false);
   // What the draft holds when nothing in it waits to be applied.
   const [lastApplied, setLastApplied] = useState<{ entry: "files" | "table"; table: TableDraft | null; plan: PreparationPlan }>({ entry: "files", table: null, plan: emptyPlan });
   // What was opened from Prism, told while the table still is that one.
@@ -157,7 +154,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [pages, setPages] = useState<Partial<Record<"samples" | "observations", ResearchPage & { key: string }>>>({});
   const [pageOffsets, setPageOffsets] = useState<Partial<Record<"samples" | "observations", number>>>({});
   // Opening a Prism file also replaces what surrounds the table, so its step holds that too.
-  const around: Around = { entry, tableKey, parked, files, plan };
+  const around: Around = { entry, parked, files, plan };
   const tableEdits = useEditHistory({
     value: { table, around }, restore: showTable, active: active && task === "data" && !busy,
     // The files entry shows no table, so only the opening of a Prism file leads to or from it.
@@ -172,7 +169,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
     // A preview is not restored, so what it showed needs one again and is not saved.
-    entry, table, tableKey, beside, keptExclusions, parked, dirty: dirty || preview !== null, kind,
+    entry, table, beside, parked, dirty: dirty || preview !== null, kind,
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
     history: stackSize(tableEdits.stack) > MAX_HISTORY ? null : tableEdits.stack,
     field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
@@ -184,13 +181,18 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setColumns(draft.columns); setSourceRows(draft.sourceRows); setDirty(draft.dirty); setKind(draft.kind);
     // Drafts saved before tables existed have none.
     setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table);
-    // V2.5 stored the cells themselves as the key.
-    setTableKey(draft.tableKey?.startsWith("[") ? tableDigest(draft.tableKey) : draft.tableKey ?? ""); setKeptExclusions(draft.keptExclusions ?? []);
+    // Drafts saved before 2.7 name their exclusions by id only: they are placed when the saved
+    // table has the same ones. Their undo steps do not say where a paste left an exclusion.
+    const older = (draft as { keptExclusions?: unknown }).keptExclusions ? (draft.entry === "table" ? draft.plan : draft.parked?.plan)?.exclusions : undefined;
+    if (older?.length && draft.table) {
+      if (sameTable(draft.table, table) && sameValue(older, plan.exclusions)) setTable({ ...draft.table, excluded: table.excluded });
+      else setExclusionsDropped(Math.max(0, older.length - struckCells(draft.table).length));
+    }
     if (draft.beside) {
       setBeside(draft.beside);
       if (!draft.dirty) setLastApplied({ entry: "table", table: draft.table, plan: draft.plan });
     }
-    setParked(draft.parked ?? null); if (draft.history) tableEdits.load(draft.history);
+    setParked(draft.parked ?? null); if (draft.history && !older?.length) tableEdits.load(draft.history);
     setField(draft.field); setValues(draft.values); setNameField(draft.nameField); setValueField(draft.valueField);
     setTargetUnit(draft.targetUnit); setSelected(draft.selected); setReason(draft.reason); setDetailsOpen(draft.detailsOpen);
     setProjectsOpen(draft.projectsOpen); setProjectsCollapsed(draft.projectsCollapsed);
@@ -240,7 +242,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       // A revision made from a table opens that table again, to be edited and applied.
       const saved = await savedTableOf(projectId, result);
       if (!active) return;
-      if (saved) { setEntry("table"); setTable(saved); setTableKey(cellsKey(saved.tableType, saved.cells)); }
+      if (saved) { setEntry("table"); setTable(saved); }
       // A desktop draft that was worked in already holds what was handed over.
       const draft = desktopDraftValue(`research:${projectId}`) as { dirty?: boolean } | undefined;
       const given = draft?.dirty ? undefined : handedOver(projectId);
@@ -254,7 +256,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         else offered = given.files;
       }
       else if (kept) {
-        setTable(kept.table); setTableKey(""); setTableProblem(kept.refusal); setDirty(true);
+        setTable(kept.table); setTableProblem(kept.refusal); setDirty(true);
         if (kept.pasted) setPasted(kept.table.cells);
       }
     }).catch((cause: unknown) => {
@@ -280,29 +282,21 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   function changeTable(next: TableDraft) {
     setCancelled(false);
-    setTable(next); setPreview(null); setDirty(true);
+    setTable(next); setPreview(null); setDirty(true); setExclusionsDropped(0); setExcludeRefused(false);
     updateHandoff(projectId, { table: next, refusal: null, pasted: false });
   }
-  /** The exclusions kept for a table, when it is not the one the plan's exclusions name. */
-  const keptFor = (key: string, from = tableKey) => key === from ? undefined : keptExclusions.find((item) => item.tableKey === key)?.exclusions;
-  function keepExclusions() {
-    if (!tableKey) return;
-    setKeptExclusions([{ tableKey, exclusions: plan.exclusions }, ...keptExclusions.filter((item) => item.tableKey !== tableKey)].slice(0, MAX_EDITS));
-  }
   /** Show what a step of the history leads to. */
-  function showTable({ table: next, around: { entry: nextEntry, tableKey: nextKey, parked: nextParked, files: nextFiles, plan: nextPlan } }: TableState) {
+  function showTable({ table: next, around: { entry: nextEntry, parked: nextParked, files: nextFiles, plan: nextPlan } }: TableState) {
     changeTable(next);
-    if (nextEntry === "table" && nextKey && keptExclusions.length) {
-      const key = cellsKey(next.tableType, next.cells), kept = keptFor(key, nextKey);
-      if (kept) { keepExclusions(); nextPlan = { ...nextPlan, exclusions: kept }; nextKey = key; }
-    }
-    setEntry(nextEntry); setTableKey(nextKey); setParked(nextParked); setFiles(nextFiles); setPlan(nextPlan);
+    setEntry(nextEntry); setParked(nextParked); setFiles(nextFiles); setPlan(nextPlan);
     setDirty(!isApplied(nextEntry, next, nextFiles, nextPlan));
-    setTableProblem(null); setTableNotice(undefined); setExclusionsDropped(0);
+    setTableProblem(null); setTableNotice(undefined);
   }
   /** Whether a draft is what was last applied, so it needs no preview. */
   function isApplied(nextEntry: Around["entry"], { cells, ...settings }: TableDraft, nextFiles: File[], nextPlan: PreparationPlan) {
-    if (nextEntry !== lastApplied.entry || !sameValue(nextPlan, lastApplied.plan)) return false;
+    // A table's plan is written from its cells at preview, exclusions included.
+    const planOf = (item: PreparationPlan) => (nextEntry === "table" ? { ...item, exclusions: null } : item);
+    if (nextEntry !== lastApplied.entry || !sameValue(planOf(nextPlan), planOf(lastApplied.plan))) return false;
     // A table's file is written from its cells at preview.
     if (nextEntry === "files") return !nextFiles.length;
     if (!lastApplied.table) return false;
@@ -329,14 +323,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     };
     const state: TableState = { table: next, around: {
       ...around, ...(entry !== "table" && { entry: "table", parked: { plan, files }, files: parked?.files ?? [] }),
-      // The steps and exclusions of the table before are not this one's.
-      tableKey: "", plan: tablePlan,
+      // The steps of the table before are not this one's.
+      plan: tablePlan,
     } };
-    // Opened again, a table starts without the exclusions made on it before.
-    const key = cellsKey(next.tableType, next.cells);
     tableEdits.record(state, { key: "prism" });
     showTable(state);
-    setKeptExclusions(keptExclusions.filter((item) => item.tableKey !== key));
     setPrismOpened({ origin: next.origin, notes: opened.notes });
   }
   function previewPreparation(saveChartTable = false) {
@@ -345,8 +336,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setExclusionsDropped(0);
     setTableNotice(undefined);
     void run(async () => {
-      let nextPlan = plan, nextFiles = files, nextKey = tableKey, batchLabel: string | undefined;
-      let kept: PreparationPlan["exclusions"] | undefined;
+      let nextPlan = plan, nextFiles = files, batchLabel: string | undefined;
+      let unplaced = 0;
       if (entry === "table") {
         // A blank row header is named in the user's language.
         const rowHeader = tt(table.tableType === "xy" ? "templateX"
@@ -354,27 +345,31 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // A counts or survival table has no replicates; the choice is sent but not used.
         const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
           unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
-          ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }) }, table.cells);
+          ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
+          ...(table.excluded && { excluded: table.excluded }) }, table.cells);
         setTableProblem(read.refusal);
         setTableNotice(read.notice);
         if (read.cells.length) {
-          const tidy = { ...table, cells: read.cells };
+          // Told once; then only those the API could place are left.
+          const lost = new Set(read.exclusionNotice?.cells.map(String));
+          const placed = table.excluded?.filter(({ row, column }) => !lost.has(String([row, column])));
+          const tidy = { ...table, cells: read.cells, ...(lost.size && { excluded: orNone(placed) }) };
+          // Values a later step made have exclusions too, but no cell in the grid that could keep them.
+          const saved = lastApplied.entry === "table" && lastApplied.table && sameValue(plan.exclusions, lastApplied.plan.exclusions) ? lastApplied.table : null;
+          const cellless = saved ? plan.exclusions.length - (saved.excluded?.length ?? 0) - struckCells(saved).length : 0;
+          unplaced = lost.size + Math.max(0, cellless); setExclusionsDropped(unplaced);
           tableEdits.record({ table: tidy, around }, { key: "tidy" });
           setTable(tidy);
         }
         const source = saveChartTable ? read.source : read.table && "plan" in read.table ? read.table : null;
         if (!source) return;
         const readPlan = source.plan as PreparationPlan;
-        nextKey = cellsKey(table.tableType, read.cells);
-        kept = keptFor(nextKey);
         nextPlan = saveChartTable ? readPlan : {
           ...readPlan,
           // The user's own steps follow the table's step. Pairing needs pair and time columns,
           // which a table has not, so it stays off.
           steps: [...readPlan.steps, ...plan.steps.filter((step) => !isGridStep(step))],
-          // Exclusions name the cells of the table they were made on; a changed table has new ones,
-          // the values struck out in Prism among them, and one that was here before has its own.
-          exclusions: nextKey === tableKey ? plan.exclusions : kept ?? readPlan.exclusions, analysisUnit: plan.analysisUnit,
+          analysisUnit: plan.analysisUnit,
         };
         nextFiles = [new File([source.text], source.name, { type: "text/tab-separated-values" })];
         batchLabel = table.batchLabel.trim() || tt("defaultBatch");
@@ -388,13 +383,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
             setPreviewRunning(false);
             const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
             await accept(next, next.tables?.find((item) => item.tableType === table.tableType)?.revisionId);
+            setExclusionsDropped(unplaced);
             return;
           }
-          // Only a preview made replaces the draft, so a refused one keeps its exclusions.
-          if (nextKey !== tableKey) keepExclusions();
-          setPlan(nextPlan); setFiles(nextFiles); setTableKey(nextKey);
-          setExclusionsDropped(kept ? plan.exclusions.filter((item) => !kept!.some((other) => other.observationId === item.observationId)).length
-            : plan.exclusions.length - nextPlan.exclusions.length);
+          setPlan(nextPlan); setFiles(nextFiles);
           setPreview(result); selectTask("quality"); setDirty(false);
         }
       } catch (cause) { if (!controller.signal.aborted) throw cause; }
@@ -407,6 +399,28 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
   }
+  /** Exclude the selected observation for a reason, or take its exclusion back (null). */
+  function exclude(because: string | null) {
+    if (entry === "files") {
+      const others = plan.exclusions.filter((item) => item.observationId !== selected);
+      edit({ ...plan, exclusions: because ? [...others, { observationId: selected, reason: because }] : others });
+      return;
+    }
+    // Of a table, the cell is what stays the same when it is edited, so the grid keeps the exclusion.
+    const applied = !beside && lastApplied.entry === "table" ? lastApplied.table : null;
+    const listed = preview || (applied && sameTable(applied, table)) ? table.cells[0] : [];
+    const cell = pageObservations.find((row) => row.id === selected)?.lineage[0];
+    const column = cell ? listed.indexOf(cell.column) : -1;
+    if (!cell || column < 0) { setExcludeRefused(true); return; }
+    const row = cell.row - 1;
+    const others = <T extends { row: number; column: number }>(marks: T[] | undefined) => marks?.filter((mark) => mark.row !== row || mark.column !== column) ?? [];
+    const excluded = [...others(table.excluded), ...(because ? [{ row, column, reason: because }] : [])];
+    const struckLeft = others(table.struck);
+    if (!because && excluded.length + struckLeft.length === (table.excluded?.length ?? 0) + (table.struck?.length ?? 0)) return;
+    const next = { ...table, struck: orNone(struckLeft), excluded: orNone(excluded) };
+    tableEdits.record({ table: next, around }, { key: because ? "exclude" : "include", on: `${letter(column)}${row + 1}` }, true);
+    changeTable(next);
+  }
   /** Show a revision applied, undone, redone or returned to; the grid shows its table, if any, or one kept beside it. */
   async function accept(next: ResearchView, opened: string | null = null) {
     const nextBeside = opened === next.revisionId ? null : opened;
@@ -418,14 +432,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setView(next); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
     setFiles([]); setDirty(false); setSelected("");
-    setPages({}); setPageOffsets({}); setParked(null); setTableProblem(null); setExclusionsDropped(0);
+    setPages({}); setPageOffsets({}); setParked(null); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
     setTableNotice(undefined); setSourceRows(null);
     const nextEntry = saved ? "table" : next.data ? "files" : entry;
     const nextPlan = (nextBeside ? undefined : next.data?.plan as PreparationPlan | undefined) ?? (nextEntry === "table" ? tablePlan : emptyPlan);
     const nextTable = saved ?? newTableDraft(tt);
     setPlan(nextPlan); setEntry(nextEntry); setTable(nextTable); setLastApplied({ entry: nextEntry, table: nextTable, plan: nextPlan });
     setColumns(next.data?.columns ?? []);
-    setTableKey(saved ? cellsKey(saved.tableType, saved.cells) : ""); setKeptExclusions([]);
   }
   /** Open the measurements or a table kept beside them. */
   async function openSaved(revision: string) {
@@ -503,6 +516,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     ...(view?.measurementsId ? [{ name: "measurements" as const, revisionId: view.measurementsId }] : []),
     ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
   ];
+  const droppedNotice = exclusionsDropped > 0 && <Alert severity="warning" data-testid="research-exclusions-dropped">{tt("exclusionsDropped", { count: exclusionsDropped })}</Alert>;
   const preparationSteps = plan.steps.filter((step) => entry === "files" || !isGridStep(step));
   return (
     <Stack spacing={2} data-testid="research-workspace" sx={{ minWidth: 0, "& .MuiButton-root": { minHeight: 44 }, "@media (prefers-reduced-motion: reduce)": { "& *, & *::before, & *::after": { transition: "none !important", animation: "none !important" } } }}>
@@ -618,6 +632,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {entry === "table" ? <>
                 <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} history={tableEdits} disabled={busy}
                   onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
+                {!preview && droppedNotice}
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
                 {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
                   {survivalEntry ? tt("prismStruckSubjects", { count: new Set(struck.map(([row]) => row)).size })
@@ -748,7 +763,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box role="tabpanel" id="research-region-quality" aria-labelledby="research-tab-quality" hidden={task !== "quality"}>
       <Stack spacing={2}>
       {!data && <Alert severity="info">{text("Apply or preview data in the Data task to inspect quality.", "请先在数据任务中预览或应用数据，再检查质量。")}</Alert>}
-      {preview && exclusionsDropped > 0 && <Alert severity="warning" data-testid="research-exclusions-dropped">{tt("exclusionsDropped", { count: exclusionsDropped })}</Alert>}
+      {preview && droppedNotice}
       {preview && tableNotice && <Alert severity="info" role="status">{tt(tableNotice)}</Alert>}
       {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="contained" disabled={busy} onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview.token, preview.expectedRevision)), "saving")}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
@@ -842,14 +857,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         </TableContainer>
         <Stack direction={{ xs: "column", md: "row" }} spacing={1}>
           <TextField fullWidth label={text("Exclusion reason", "排除原因")} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <Button disabled={busy || !selected || !reason.trim()} onClick={() => edit({
-            ...plan, exclusions: [...plan.exclusions.filter((item) => item.observationId !== selected),
-              { observationId: selected, reason: reason.trim() }],
-          })}>{text("Exclude selected observation", "排除选中观测")}</Button>
-          <Button disabled={busy || !selected} onClick={() => edit({
-            ...plan, exclusions: plan.exclusions.filter((item) => item.observationId !== selected),
-          })}>{text("Remove exclusion", "撤销排除")}</Button>
+          <Button disabled={busy || !selected || !reason.trim()} onClick={() => exclude(reason.trim())}>{text("Exclude selected observation", "排除选中观测")}</Button>
+          <Button disabled={busy || !selected} onClick={() => exclude(null)}>{text("Remove exclusion", "撤销排除")}</Button>
         </Stack>
+        {excludeRefused && <Alert severity="warning" data-testid="research-exclude-refused">{tt("excludeNotInGrid")}</Alert>}
       </>}
       </Stack></Box>
       </>}

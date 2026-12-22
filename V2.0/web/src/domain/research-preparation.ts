@@ -86,9 +86,12 @@ export const PASTED_TABLE = "pasted-table.tsv";
 /** The Prism file and data table a table came from, while its cells are as they were opened. */
 const originSchema = z.object({ file: z.string(), table: z.string() });
 export type PrismOrigin = z.infer<typeof originSchema>;
+/** A value left out by hand, at the cell of the table it is in; row 0 is the header. */
+const excludedCellSchema = z.object({ row: z.number(), column: z.number(), reason: z.string() });
+export type ExcludedCell = z.infer<typeof excludedCellSchema>;
 /** What the API reads beside the cells of a table. */
 export type TableInput = TableOptions & {
-  rowHeader: string; struck?: number[][]; struckReason?: string; origin?: PrismOrigin;
+  rowHeader: string; struck?: number[][]; struckReason?: string; excluded?: ExcludedCell[]; origin?: PrismOrigin;
 };
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
@@ -98,6 +101,8 @@ const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: p
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
   notice: z.literal("numericHeader").optional(),
+  // The excluded cells that hold no measurement.
+  exclusionNotice: z.object({ code: z.literal("exclusions-unplaced"), cells: z.array(z.tuple([z.number(), z.number()])) }).optional(),
   source: tableSourceSchema.optional(),
   table: z.union([
     tableSourceSchema,
@@ -134,6 +139,7 @@ export const savedTableSchema = z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
     batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
     struck: z.array(z.tuple([z.number(), z.number()])).optional(), struckReason: z.string().optional(),
+    excluded: z.array(excludedCellSchema).optional(),
   }).nullable(),
 });
 export type ResearchTable = z.infer<typeof researchTableSchema>;

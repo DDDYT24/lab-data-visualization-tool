@@ -1,13 +1,13 @@
 "use client";
 
-import { Alert, Box, Button, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import type { EditLabel } from "@/domain/edit-history";
-import { tableReplicates, tableTypes, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
+import { tableReplicates, tableTypes, type ExcludedCell, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
 import { EditHistoryButtons, type EditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -18,6 +18,8 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
   /** Cells struck out in Prism; one whose text has changed is no longer struck out. */
   struck?: { row: number; column: number; text: string }[];
   struckReason?: string;
+  /** Values left out by hand; they stay with their cell, whatever it holds. */
+  excluded?: ExcludedCell[];
   origin?: PrismOrigin;
 };
 type Translate = ReturnType<typeof useTranslations<"researchTable">>;
@@ -25,7 +27,7 @@ type Translate = ReturnType<typeof useTranslations<"researchTable">>;
 const PAGE = 100;
 /** Rows the API reads below the header (its `LIMITS["aggregateRows"]`). */
 export const MAX_ROWS = 100_000;
-const letter = (index: number): string =>
+export const letter = (index: number): string =>
   (index >= 26 ? letter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
 
 /** A header row naming the parts of the type, and empty rows to type into. */
@@ -79,6 +81,33 @@ export function pasteInto(cells: string[][], block: string[][], row: number, col
     Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
 }
 
+type Cell = { row: number; column: number };
+/** A table without marks has no list, so one whose last mark is gone is as it was before the first. */
+export const orNone = <T,>(marks: T[] | undefined) => (marks?.length ? marks : undefined);
+
+/** The marks after a row is put in at `at` (`by` 1) or the row there is taken out (`by` -1), with its marks. */
+export const moveRows = <T extends Cell>(marks: T[] | undefined, at: number, by: 1 | -1): T[] | undefined =>
+  orNone(marks?.filter(({ row }) => by === 1 || row !== at).map((mark) => (mark.row >= at ? { ...mark, row: mark.row + by } : mark)));
+
+/** What a column is called: a header left blank, or that repeats the one to its left, continues that one, as the API names it. */
+function heading([header]: string[][], column: number): string {
+  let first = column;
+  while (first > 0 && (!header[first]?.trim() || header[first].trim() === header[first - 1]?.trim())) first -= 1;
+  const name = header[first]?.trim() ?? "";
+  return first === column ? name : `${name} (${column - first + 1})`;
+}
+
+/**
+ * Whether a cell is certainly the same one after a range was pasted at (row, column). A range
+ * copied from a spreadsheet can have rows or columns the table had not, and does not say so:
+ * where it covers the cell, only a row and a heading that read as before are the same.
+ */
+export function sameAfterPaste(before: string[][], after: string[][], block: string[][], row: number, column: number) {
+  return (cell: Cell) => block[cell.row - row]?.[cell.column - column] === undefined
+    || (heading(before, cell.column) === heading(after, cell.column)
+      && after[cell.row].every((text, at) => text === (before[cell.row]?.[at] ?? "")));
+}
+
 export const strikes = (cells: string[][], struck: number[][]) =>
   struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
 
@@ -103,7 +132,7 @@ export function countsLeft(cells: string[][], struck: number[][] | undefined): s
 export const numericFirstRow = (cells: string[][]) => cells[0].every(
   (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
 
-type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean } | { kind: "row-limit"; after: string[][] };
+type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean; dropped?: number } | { kind: "row-limit"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
@@ -125,6 +154,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
   const [page, setPage] = useState({ page: 0, pageSize: PAGE });
   const [status, setStatus] = useState<Status | null>(() => pasted
     ? { kind: "pasted", after: pasted, count: pasted.flat().length, numericHeader: numericFirstRow(pasted) } : null);
+  const [rowMenu, setRowMenu] = useState<{ row: number; anchor: HTMLElement } | null>(null);
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
@@ -132,15 +162,35 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
     id: index, ...Object.fromEntries(Array.from({ length: width }, (_, column) => [`c${column}`, row[column] ?? ""])),
   }));
   const columns: GridColDef[] = [
-    { field: "row", headerName: t("rowNumber"), width: 56, sortable: false, valueGetter: (_value, row) => String(row.id + 1) },
+    { field: "row", headerName: t("rowNumber"), width: 56, sortable: false, valueGetter: (_value, row) => String(row.id + 1),
+      renderCell: ({ id, tabIndex, value: shownRow }) => {
+        const open = (event: MouseEvent<HTMLElement>) => { event.preventDefault(); setRowMenu({ row: Number(id), anchor: event.currentTarget }); };
+        return <ButtonBase tabIndex={tabIndex} disabled={disabled} aria-haspopup="menu" aria-label={t("rowMenu", { row: shownRow })} onClick={open} onContextMenu={open}
+          sx={{ width: "100%", height: "100%", verticalAlign: "top", borderRadius: 0.5, transition: "background-color 130ms", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>{shownRow}</ButtonBase>;
+      } },
     ...Array.from({ length: width }, (_, column): GridColDef => ({
       field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 112,
     })),
   ];
-  // Changed cells are no longer those of the Prism table.
-  const set = (next: Partial<TableDraft>, label: EditLabel) =>
-    onChange({ ...value, ...(next.cells && next.cells !== cells ? { origin: undefined } : {}), ...next }, label);
-  const struck = new Set(struckCells(value).map(({ row, column }) => `${row}:c${column}`));
+  function set(next: Partial<TableDraft>, label: EditLabel) {
+    const changed = { ...value, ...next };
+    if (changed.cells !== cells) {
+      // Changed cells are no longer those of the Prism table.
+      changed.origin = undefined;
+      // A value that is deleted takes its exclusion with it.
+      const left = changed.excluded?.filter(({ row, column }) => changed.cells[row]?.[column]?.trim());
+      if (left?.length !== changed.excluded?.length) changed.excluded = orNone(left);
+    }
+    onChange(changed, label);
+  }
+  // Exclusions are of measurements, so a counts or survival table shows none.
+  const struck = new Set([...struckCells(value), ...((measurementTable && value.excluded) || [])].map(({ row, column }) => `${row}:c${column}`));
+  function changeRow(at: number, by: 1 | -1) {
+    setRowMenu(null);
+    set({ cells: by === 1 ? cells.toSpliced(at, 0, Array<string>(width).fill("")) : cells.toSpliced(at, 1),
+      struck: moveRows(value.struck, at, by), excluded: moveRows(value.excluded, at, by) },
+    { key: by === 1 ? "insertRow" : "deleteRow", on: String(at + 1) });
+  }
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
   // Shown until the cells change again.
@@ -159,8 +209,12 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
     const count = block.flat().length;
     // One value is written like a typed one.
     const numericHeader = (untouched || row === 0) && numericFirstRow(next);
-    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader });
-    set({ cells: next }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
+    // Written like a typed one, it stays in its cell; a range may have moved the cells under it.
+    const same = count > 1 ? sameAfterPaste(cells, next, block, row, column) : () => true;
+    const excluded = value.excluded?.filter(same), struckLeft = value.struck?.filter(same);
+    const dropped = (value.excluded?.length ?? 0) - (excluded?.length ?? 0) + struckCells(value).filter((cell) => !same(cell)).length;
+    if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader, dropped });
+    set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
   }
 
   return (
@@ -240,17 +294,26 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
       </Box>
       {shown && (shown.kind === "row-limit"
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
-        : <Alert severity="info" role="status" data-testid="research-table-status">
+        : <Alert severity={shown.dropped ? "warning" : "info"} role="status" data-testid="research-table-status">
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
           {shown.numericHeader && ` ${t("numericHeader")}`}
+          {!!shown.dropped && ` ${t("exclusionsDropped", { count: shown.dropped })}`}
         </Alert>)}
+      <Menu open={rowMenu !== null} anchorEl={rowMenu?.anchor} onClose={() => setRowMenu(null)}>
+        {rowMenu && [
+          // The header row stays the first.
+          rowMenu.row > 0 && <MenuItem key="above" onClick={() => changeRow(rowMenu.row, 1)}>{t("insertRowAbove")}</MenuItem>,
+          <MenuItem key="below" onClick={() => changeRow(rowMenu.row + 1, 1)}>{t("insertRowBelow")}</MenuItem>,
+          rowMenu.row > 0 && <MenuItem key="delete" onClick={() => changeRow(rowMenu.row, -1)}>{t("deleteRow")}</MenuItem>,
+        ]}
+      </Menu>
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
         {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) }, { key: "addColumn" })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
           const next = templateTable(value.tableType, t);
           setStatus({ kind: "cleared", after: next, count: 0 });
-          set({ cells: next, struck: undefined }, { key: "clear" });
+          set({ cells: next, struck: undefined, excluded: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
         <EditHistoryButtons history={history} disabled={disabled} />
       </Stack>
