@@ -256,6 +256,8 @@ def test_an_incomplete_experiment_changes_method_and_unit_not_the_estimate(lab: 
     for kind in ("estimate", "statistic", "p", "n"):
         assert rows_of(difference, kind)
         assert all(row["change"] is None for row in rows_of(difference, kind))
+    # Curves that cannot be compared by unit get no p-value in its place.
+    assert all(row["after"] is None for row in rows_of(difference, "p"))
     # The curves are the same model fitted to observations before and after.
     assert all(row["change"] is not None for row in rows_of(difference, "fit"))
 

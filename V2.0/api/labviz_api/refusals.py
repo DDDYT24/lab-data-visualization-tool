@@ -112,7 +112,6 @@ RefusalCode = Literal[
     "figure-type",
     "file-count-limit",
     "fit-comparison-kind",
-    "fit-comparison-undefined",
     "fit-nonconvergent",
     "fit-parameter-boundary",
     "fit-too-few",

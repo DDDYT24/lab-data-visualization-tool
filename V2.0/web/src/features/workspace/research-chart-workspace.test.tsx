@@ -329,6 +329,36 @@ it("withholds EC50 comparison for three 4PL groups", async () => {
   expect(checkbox("Compare EC50")).toBeUndefined();
 });
 
+it.each([
+  ["en", "The EC50s were not compared: unit E1 has fewer than five distinct doses (Drug).", "at least two units per group"],
+  ["zh", "未比较 EC50：实验单位 E1 的不同剂量少于五个 (Drug)。", "每组至少两个单位"],
+] as const)("shows each curve's EC50 without a p-value when units cannot be compared, in %s", async (locale, reason, needed) => {
+  const spec = scientificChartSpecSchema.parse({ kind: "xy", fit: { model: "four_parameter_logistic", compareEc50: true } });
+  const header = { id: "saved", revisionId: "revision", createdAt: "now", spec };
+  const analysis = analysisSchema.parse({
+    method: "ec50_intervals", methodVersion: "ec50-intervals-v1",
+    ec50NotCompared: { reason: "incomplete-unit-curve", group: "Drug", experimentalUnit: "E1" },
+    parameters: { alternative: "two-sided", confidence: 0.95, mu: 0, comparisons: "none", control: null, adjustment: "holm", groups: ["Control", "Drug"] },
+    seed: 0, analysisUnit: "observation", observationCount: 44, independentUnitCount: 6, repeats: null,
+    groups: [{ group: "Control", n: 24 }, { group: "Drug", n: 20 }],
+    result: { statistic: null, df: null, p: null, exact: null, estimate: null, curveEc50s: [
+      { group: "Control", ec50: 0.08, lower: 0.06, upper: 0.1, level: 0.95 },
+      { group: "Drug", ec50: 0.6, lower: 0.4, upper: 0.8, level: 0.95 },
+    ] },
+  });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 44,
+    excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+  await render(locale);
+  const results = container.querySelector('[data-testid="chart-test-results"]')!;
+  expect(results.querySelector('[role="status"]')?.textContent).toContain(reason);
+  expect(results.querySelector('[role="status"]')?.textContent).toContain(needed);
+  expect(Array.from(results.querySelectorAll("tbody tr"), (row) => Array.from(row.children, (cell) => cell.textContent)))
+    .toEqual([["Control", "0.08", "[0.06, 0.1]", "24"], ["Drug", "0.6", "[0.4, 0.8]", "20"]]);
+  expect(Array.from(results.querySelectorAll("th"), (cell) => cell.textContent)).not.toContain("P");
+  expect(results.querySelector('[data-testid="methods-sentence"]')?.textContent).toContain(locale === "zh" ? "未比较" : "were not compared");
+});
+
 it("requests AUC for XY using the existing spec and drops it when switching chart families", async () => {
   const create = emptyHistory();
   await render();

@@ -840,7 +840,6 @@
     "auc-unknown-unit": "AUC needs the experimental unit of every observation. Map a unit column, or turn AUC off.",
     "auc-window-mismatch": "Compare AUC over the same first and last times for all selected units.",
     "fit-comparison-kind": "An EC50 comparison needs exactly two 4PL curves and no other test.",
-    "fit-comparison-undefined": "The shared and separate EC50 models could not be compared on these data.",
     "fit-nonconvergent": "The nonlinear fit did not converge. Check the mapped values and model.",
     "fit-parameter-boundary": "A fit parameter reached a bound or could not be identified from these data.",
     "fit-too-few": "Include more observations and distinct X values in every fitted group.",

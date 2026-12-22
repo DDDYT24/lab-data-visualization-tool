@@ -8,8 +8,8 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from ...refusals import PreparationError
-from ..fit.nonlinear import LOGISTIC, Fit, fit_model
-from ..stats.fit_comparison import POOLED_METHOD, UNIT_METHOD, compare_ec50, compare_ec50_by_unit
+from ..fit.nonlinear import LOGISTIC, fit_model
+from ..stats.fit_comparison import INTERVALS_METHOD, UNIT_METHOD, compare_ec50_by_unit
 from ..stats.methods import METHODS
 from ..stats.units import fit_values, summarize
 from ..text import Text
@@ -72,14 +72,12 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
             raise PreparationError(
                 "axis-log-nonpositive", "A log dose-response chart requires doses above zero."
             )
-    curves: list[tuple[list[float], list[float], Fit]] = []
     frozen = []
     for group in result["groups"]:
         label = group["label"]
         members = groups[label]
         x, y = fit_values(members)
         fit = fit_model(request.model, x, y, request.confidence)
-        curves.append((x, y, fit))
         frozen.append(
             {
                 **asdict(fit),
@@ -95,7 +93,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
     if request.compare_ec50:
         order = spec.comparison_order or [curve["group"] for curve in frozen]
         ordered = {group: groups[group] for group in order}
-        per_unit, fallback = compare_ec50_by_unit(ordered, request.confidence)
+        per_unit, reason = compare_ec50_by_unit(ordered, request.confidence)
         if per_unit is not None:
             result["fitComparison"] = {
                 "method": UNIT_METHOD,
@@ -105,12 +103,33 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
             }
         else:
             result["fitComparison"] = {
-                "method": POOLED_METHOD,
-                "methodVersion": "ec50-extra-sum-of-squares-v2",
+                "method": INTERVALS_METHOD,
+                "methodVersion": "ec50-intervals-v1",
                 "analysisUnit": "observation",
-                "result": compare_ec50(curves, request.confidence),
-                "ec50Fallback": fallback,
+                "result": {
+                    **dict.fromkeys(("statistic", "df", "p", "exact", "estimate")),
+                    "curveEc50s": curve_ec50s(frozen, order, request.confidence),
+                },
+                "ec50NotCompared": reason,
             }
+
+
+def curve_ec50s(curves: list[Result], order: list[str | None], confidence: float) -> list[Result]:
+    """The EC50 of each group's own curve with the interval of that fit."""
+    by_group = {
+        curve["group"]: next(row for row in curve["parameters"] if row["name"] == "EC50")
+        for curve in curves
+    }
+    return [
+        {
+            "group": group,
+            "ec50": by_group[group]["estimate"],
+            "lower": by_group[group]["lower"],
+            "upper": by_group[group]["upper"],
+            "level": confidence,
+        }
+        for group in order
+    ]
 
 
 def fit_table(fits: Result, context: PlanContext) -> Result:

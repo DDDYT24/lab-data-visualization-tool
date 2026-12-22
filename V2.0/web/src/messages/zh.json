@@ -840,7 +840,6 @@
     "auc-unknown-unit": "计算 AUC 需要每条观测的实验单位。请指定实验单位列，或关闭 AUC。",
     "auc-window-mismatch": "请比较起始和结束时间均一致的实验单位的 AUC。",
     "fit-comparison-kind": "EC50 比较需要恰好两条 4PL 曲线，且不能同时选择其他检验。",
-    "fit-comparison-undefined": "这些数据无法用于比较共享与分别估计 EC50 的模型。",
     "fit-nonconvergent": "非线性拟合未收敛。请检查映射的数据和所选模型。",
     "fit-parameter-boundary": "拟合参数达到边界，或无法从这些数据中估计。",
     "fit-too-few": "请为每个拟合组加入更多观测及不同的 X 值。",

@@ -33,6 +33,9 @@ LEFT_MARGIN = 0.12
 VECTOR_TEXT: dict[RcKeyType, Any] = {"pdf.fonttype": 42, "svg.fonttype": "none"}
 TABLE_ROW_INCHES = 0.19
 TABLE_GAP_INCHES = 0.28
+# The space under a table holds this many footer lines; the page grows for any more.
+FOOTER_LINES = 5
+FOOTER_LINE_INCHES = 0.14
 SMALLEST_CATEGORY_POINTS = 6.0
 # The counts over each bar; the number after it is the axes', then the group's.
 COUNT_LABEL = "count-label-"
@@ -635,7 +638,8 @@ def draw_plan(
         risk = panel.get("riskTable")
         table_rows = len(risk["rows"]) + 1 if risk else table_lines(panel)
         table_height = TABLE_ROW_INCHES * table_rows
-        extra_height = table_height + TABLE_GAP_INCHES if table_rows else 0
+        more_lines = max(0, len(plan["disclosures"]) - FOOTER_LINES) * FOOTER_LINE_INCHES
+        extra_height = table_height + TABLE_GAP_INCHES + more_lines if table_rows else 0
         if "tiff" in formats:
             check_raster_size(8, 5.5 + extra_height, tiff_dpi)
         figure = target_figure or Figure(figsize=(8, 5.5 + extra_height), dpi=300)
@@ -744,7 +748,9 @@ def draw_plan(
         table_axis = None
         if table_rows:
             # Keep the plot's physical size and put the rows below its axis labels.
-            table_axis = figure.add_axes((left, 0.88 / height, 0.96 - left, table_height / height))
+            table_axis = figure.add_axes(
+                (left, (0.88 + more_lines) / height, 0.96 - left, table_height / height)
+            )
             _draw_panel_table(table_axis, panel)
         figure.subplots_adjust(
             left=left,

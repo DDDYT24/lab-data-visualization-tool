@@ -19,7 +19,7 @@ from .engine.stats.fit_comparison import UNIT_METHOD
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.summaries import SD_MINIMUM
-from .engine.stats.units import counted_repeats, summarize, summary_values
+from .engine.stats.units import summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT, table_groups
@@ -375,8 +375,10 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 counts[unit["group"]] += 1
             group_counts = [{"group": label, "n": n} for label, n in counts.items()]
         else:
+            fitted = {curve["group"]: curve["n"] for curve in result["fits"]["curves"]}
             group_counts = [
-                {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
+                {"group": row["group"], "n": fitted[row["group"]]}
+                for row in comparison["result"]["curveEc50s"]
             ]
         result["analysis"] = {
             **comparison,
@@ -392,9 +394,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             "seed": 0,
             "design": {"between": ["group"], "within": None},
             **analysis_inputs(result, observations, group_counts),
-            "repeats": None
-            if per_unit
-            else counted_repeats(observations, sum(row["n"] for row in group_counts)),
+            "repeats": None,
             "assumptions": None,
         }
     if areas is not None:

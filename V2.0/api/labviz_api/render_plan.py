@@ -19,7 +19,14 @@ from pydantic import Field, model_validator
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
 from .engine.stats import SummaryKey, summary_label
-from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
+from .engine.stats.fit_comparison import (
+    INTERVALS_METHOD,
+    METHOD_LABELS,
+    UNIT_METHOD,
+    not_compared,
+    pooling_notice,
+    ratio_text,
+)
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
@@ -709,6 +716,8 @@ def build_research_plan(
                 n = ", ".join(str(group["n"]) for group in analysis["groups"])
                 unit = "实验单位" if zh else "experimental units"
                 disclosures.append(f"{label} (n = {n} {unit}). {ratio_text(analysis, locale)}")
+            elif analysis["method"] == INTERVALS_METHOD:
+                disclosures += not_compared(analysis, locale)
             elif notice := pooling_notice(analysis, locale):
                 disclosures.append(f"{label}. {notice}")
     if drawn.x_axis["scale"] == "log10":
