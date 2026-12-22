@@ -2068,7 +2068,7 @@ def create_app(
             project_id=project_id,
             title=body.title.strip() or getattr(UNTITLED, body.locale),
             source=SourceFile(
-                name=getattr(TABLE_SOURCE, body.locale),
+                name=body.file_name or getattr(TABLE_SOURCE, body.locale),
                 kind="table",
                 size=0,
                 media_type="text/tab-separated-values",

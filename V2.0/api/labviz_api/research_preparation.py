@@ -241,8 +241,8 @@ def parse_sources(
         if len(payload) > LIMITS["singleFileBytes"]:
             fail("single-file-limit", f"{name}: the file exceeds 50 MiB.", file=name)
         extension = Path(name).suffix.lower()
-        if extension not in {".csv", ".tsv"}:
-            fail("unsupported-research-format", "Research stacking accepts CSV or TSV.")
+        if extension not in {".csv", ".tsv", ".txt"}:
+            fail("unsupported-research-format", "Research stacking accepts CSV, TSV or TXT.")
         digest = hashlib.sha256(payload).hexdigest()
         if digest in hashes:
             fail("duplicate-source", "The same source bytes were supplied more than once.")
@@ -251,9 +251,13 @@ def parse_sources(
             text = payload.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
+        # A text file does not say what separates its columns: tabs, as in a range copied
+        # from a spreadsheet, when its first line holds one.
+        first_line = text.lstrip("\r\n").split("\n", 1)[0]
+        tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
         reader = csv.reader(
             io.StringIO(text, newline=""),
-            delimiter="\t" if extension == ".tsv" else ",",
+            delimiter="\t" if tabs else ",",
             strict=True,
         )
         try:

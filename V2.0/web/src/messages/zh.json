@@ -1016,7 +1016,7 @@
     "unit-without-sample": "请先声明样本，再声明其独立单位。",
     "unknown-exclusion": "有排除项指向了不属于此版本的观测。",
     "unknown-measurement-state": "请使用文档中列出的八种测量状态之一。",
-    "unsupported-research-format": "研究数据支持 Excel (.xlsx)、CSV 或 TSV 文件。",
+    "unsupported-research-format": "研究数据支持 Excel (.xlsx)、CSV、TSV 或 TXT 文件。",
     "unsupported-unit": "请选择列表中的目标单位。",
     "workbook-empty": "工作簿的可见工作表中没有数值。",
     "workbook-format": "请先在 Excel 中另存为 .xlsx。",

@@ -1016,7 +1016,7 @@
     "unit-without-sample": "Declare the sample before its independent unit.",
     "unknown-exclusion": "An exclusion refers to an observation outside this revision.",
     "unknown-measurement-state": "Choose one of the eight documented measurement states.",
-    "unsupported-research-format": "Research data are read from Excel (.xlsx), CSV or TSV files.",
+    "unsupported-research-format": "Research data are read from Excel (.xlsx), CSV, TSV or TXT files.",
     "unsupported-unit": "Choose a listed target unit.",
     "workbook-empty": "No visible sheet of this workbook holds values.",
     "workbook-format": "Save the workbook from Excel as .xlsx first.",

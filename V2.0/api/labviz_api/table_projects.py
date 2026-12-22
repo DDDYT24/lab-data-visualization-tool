@@ -44,6 +44,8 @@ class NewTableProject(ResearchModel):
     locale: Locale = "en"
     #: None starts with an empty table.
     table: TableRequest | None = None
+    #: The file that the new project opens, named where the project list shows an imported one.
+    file_name: str | None = Field(default=None, max_length=255)
     batch_label: Annotated[str, Field(max_length=128)] | None = None
 
 
