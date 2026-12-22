@@ -156,25 +156,40 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
   await apply.click();
   await expect(counts).toContainText("Excluded: 1");
 
-  // Reopened, a change to the table's details keeps the exclusion; a change to its cells cannot.
+  // Reopened, the exclusion stays with its cell: through a change to the table's details, to
+  // another cell, to the cell itself and to the rows around it, and through a save.
   await page.reload();
   await data.click();
+  const out = grid.locator(".labviz-struck");
+  await expect(out).toHaveText(["1"]);
   await research.getByLabel("Unit of the values").fill("mg");
-  await preview.click();
-  await expect(counts).toContainText("Excluded: 1");
-  await data.click();
+  await type(2, 0, "8");
   await type(1, 0, "5");
-  await preview.click();
-  await expect(counts).toContainText("Excluded: 0");
-  await expect(research.getByTestId("research-exclusions-dropped")).toBeVisible();
-
-  // Taken back, the edit gives the table its exclusion again.
-  await data.click();
-  await research.getByRole("button", { name: "Undo: cell A2", exact: true }).click();
-  await expect(research.getByTestId("research-table-grid").locator('[data-id="1"] [data-field="c0"]')).not.toHaveText("5");
+  await research.getByRole("button", { name: "Row 2: insert or delete" }).click();
+  await page.getByRole("menuitem", { name: "Insert row above" }).click();
+  await type(1, 0, "6");
+  await expect(out).toHaveText(["5"]);
   await preview.click();
   await expect(counts).toContainText("Excluded: 1");
   await expect(research.getByTestId("research-exclusions-dropped")).toHaveCount(0);
+  await expect(research.getByRole("table", { name: "Research observations" }).getByRole("row").filter({ hasText: "Pipetting error" })).toContainText("Pasted table: 3, WT");
+  await apply.click();
+  await page.reload();
+  await data.click();
+  await expect(out).toHaveText(["5"]);
+
+  // A range pasted over it with a row more does not say which value is which.
+  await paste(grid, "WT\tKO\r\n6\t\r\n7\t7\r\n5\t2\r\n8\t9\r\n");
+  await expect(research.getByTestId("research-table-status")).toContainText("1 exclusion was removed");
+  await expect(out).toHaveCount(0);
+  await research.getByRole("button", { name: "Undo: paste at A1", exact: true }).click();
+  await expect(out).toHaveText(["5"]);
+
+  // The row takes its exclusion with it.
+  await research.getByRole("button", { name: "Row 3: insert or delete" }).click();
+  await page.getByRole("menuitem", { name: "Delete row" }).click();
+  await preview.click();
+  await expect(counts).toContainText("Excluded: 0");
 });
 
 test("edits of the grid, a chart's settings and a figure are taken back where they were made", async ({ page }) => {

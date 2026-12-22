@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { chartSettingsEdit, newChartSettings } from "./chart-settings";
 import { edit, emptyStack, MAX_EDITS, MAX_HISTORY, pushEdit, sameValue, stackSize, takeEdit, type EditStack } from "./edit-history";
 import { draftFromSpec, emptyDraft, figureEdit, movePanel, sameDraft, specFromDraft, storedDraft, withCount, type FigureDraft } from "./figure-draft";
-import { patchTable, tableDigest, tablePatch } from "./table-patch";
+import { patchTable, tablePatch } from "./table-patch";
 import en from "@/messages/en.json";
 
 const steps = (count: number, patch = "x") => Array.from({ length: count })
@@ -48,12 +48,6 @@ describe("two drafts", () => {
 });
 
 describe("a table patch", () => {
-  it("names the cells of a table by what they hold", () => {
-    const names = Array.from({ length: 2000 }, (_, at) => tableDigest(JSON.stringify(["column", [["A"], [String(at)]]])));
-    expect(new Set(names).size).toBe(2000);
-    expect(tableDigest("[a]")).toBe(tableDigest("[a]"));
-    expect(names[0]!.length).toBeLessThan(24);
-  });
   const row = (size: number) => Array.from({ length: size }, (_, at) => String(at));
   it.each([
     ["a cell", [["A"], ["1"]], [["A"], ["2"]]],
