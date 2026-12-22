@@ -23,6 +23,8 @@ if (action === 'draft') {
 } else if (action === 'wake') {
   await expect(page.getByRole('textbox', { name: 'Figure title', exact: true })).toHaveValue('D2 unsaved single-instance draft');
 } else if (action === 'preferences') {
+  // A first start speaks the language of Windows; the names below are English.
+  await page.request.post(services.webUrl + '/api/locale', {data: {locale:'en'}});
   await page.goto(services.webUrl + '/');
   await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
   await page.getByRole('button', { name: 'Switch to overview A interface', exact: true }).click();
