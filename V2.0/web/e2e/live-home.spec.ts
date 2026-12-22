@@ -63,6 +63,8 @@ test("an empty table needs no file, is renamed in place and found again under it
   const title = `Western blot ${Date.now()}`;
   await name.fill(title);
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/title") && r.ok()), name.press("Enter")]);
+  await page.goBack();
+  await expect(page.getByTestId("recent-projects").getByText(title)).toBeVisible();
   await page.goto("/history");
   await page.getByRole("article").or(page.locator("main")).filter({ hasText: title }).getByRole("link", { name: "Continue editing" }).first().click();
   await expect(name).toHaveValue(title);

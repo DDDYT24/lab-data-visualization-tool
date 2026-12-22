@@ -43,7 +43,8 @@ function ensureLocalSession(): Promise<void> {
   const prefix = "#labviz-access=";
   if (window.location.hash.startsWith(prefix)) {
     const key = decodeURIComponent(window.location.hash.slice(prefix.length));
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    // The router keeps its own state here: without it the way back to this page shows nothing.
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     localBootstrap = fetch(`${API_BASE}/local/session`, {
       method: "POST",
       credentials: "include",
