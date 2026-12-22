@@ -1347,6 +1347,7 @@ class ProjectRepository:
 
             # Copy applied research history atomically with the project. Observation/source
             # identities describe the same acquired data; only revision ownership changes.
+            # Every row keeps its time: the lists and the project's last drawing go by it.
             research_exists = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_revisions'"
             ).fetchone()
@@ -1366,7 +1367,7 @@ class ProjectRepository:
                             revision_ids[row["parent_id"]] if row["parent_id"] else None,
                             version_ids[row["dataset_version_id"]],
                             row["plan_json"],
-                            now,
+                            row["created_at"],
                         ),
                     )
                     connection.execute(
@@ -1414,7 +1415,7 @@ class ProjectRepository:
                                 chart["png_sha256"],
                                 chart["pdf_sha256"],
                                 chart["plan_sha256"],
-                                now,
+                                chart["created_at"],
                             ),
                         )
 
@@ -1440,7 +1441,7 @@ class ProjectRepository:
                                         chart_ids[source_panel["id"]],
                                         project_id,
                                         source_panel["result_json"],
-                                        now,
+                                        source_panel["created_at"],
                                     ),
                                 )
                         headers_exist = connection.execute(
@@ -1486,7 +1487,12 @@ class ProjectRepository:
                             connection.execute(
                                 "INSERT INTO research_figure_boards "
                                 "(id,project_id,spec_json,created_at) VALUES (?,?,?,?)",
-                                (new_board_id, project_id, json.dumps(board_spec), now),
+                                (
+                                    new_board_id,
+                                    project_id,
+                                    json.dumps(board_spec),
+                                    board["created_at"],
+                                ),
                             )
                             if sources_exist:
                                 connection.execute(
@@ -1550,7 +1556,12 @@ class ProjectRepository:
                                     "INSERT INTO research_templates "
                                     "(id,project_id,spec_json,created_at) "
                                     "VALUES (?,?,?,?)",
-                                    (uuid4().hex, project_id, template["spec_json"], now),
+                                    (
+                                        uuid4().hex,
+                                        project_id,
+                                        template["spec_json"],
+                                        template["created_at"],
+                                    ),
                                 )
                             for output in connection.execute(
                                 "SELECT * FROM research_outputs WHERE project_id=?",
@@ -1569,7 +1580,7 @@ class ProjectRepository:
                                         output["manifest_json"],
                                         output["notes_json"],
                                         output["sha256"],
-                                        now,
+                                        output["created_at"],
                                     ),
                                 )
 

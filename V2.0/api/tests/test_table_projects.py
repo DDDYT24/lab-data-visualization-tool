@@ -680,3 +680,44 @@ def test_an_example_chart_is_the_chart_a_person_gets(client: TestClient) -> None
     listed = client.get(base + "/charts").json()["charts"]
     [example] = [item["id"] for item in listed if item["id"] != asked["id"]]
     assert client.get(f"{base}/charts/{example}").json()["resultSha256"] == asked["resultSha256"]
+
+
+def test_a_copy_keeps_the_order_of_the_drawings(client: TestClient) -> None:
+    identifier = table_project(client)
+    base = f"{API}/projects/{identifier}/research"
+    revision = client.get(base).json()["revisionId"]
+    names = ["first", "second", "third"]
+    for name in names:
+        spec = {"revisionId": revision, "spec": {"title": name}}
+        chart = client.post(base + "/charts", json=spec).json()["id"]
+    boards = [
+        client.post(base + "/figure-boards", json={"panelChartIds": [chart], "title": name})
+        for name in names
+    ]
+    for board in boards:
+        drawn(client, f"{base}/figure-boards/{board.json()['id']}")
+
+    def order(project_id: str) -> list[Any]:
+        root = f"{API}/projects/{project_id}/research"
+        charts = client.get(root + "/charts").json()["charts"]
+        figures = client.get(root + "/figure-boards").json()["boards"]
+        [listed] = [
+            item
+            for item in client.get(f"{API}/projects").json()["projects"]
+            if item["id"] == project_id
+        ]
+        # The picture on the home screen is the last drawing, and the project opens there.
+        picture = listed["thumbnailUrl"].split("/artifact/")[0].rsplit("/", 1)[1]
+        assert picture == figures[0]["id"]
+        return [
+            [item["spec"]["title"] for item in charts],
+            [item["spec"]["title"] for item in figures],
+            listed["view"],
+        ]
+
+    # A copy gets new ids, by which equal times would be ordered: by luck once, not in five copies.
+    copies = [
+        client.post(f"{API}/projects/{identifier}/duplicate").json()["projectId"] for _ in range(5)
+    ]
+    assert order(identifier) == [names[::-1], names[::-1], "figures"]
+    assert [order(copy) for copy in copies] == [order(identifier)] * 5
