@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { NextIntlClientProvider } from "next-intl";
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { DesktopSession } from "@/features/workspace/desktop-session";
+import { forgetHandoff, forgetUnsaved, handedOver } from "@/features/workspace/handoff";
+import en from "@/messages/en.json";
+
+import { HomeScreen } from "./home-screen";
+
+const api = vi.hoisted(() => ({ createTableProject: vi.fn(), push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: api.push }) }));
+vi.mock("@/lib/api/labviz-api", async (original) => {
+  const actual = await original<typeof import("@/lib/api/labviz-api")>();
+  return { ...actual, labvizApi: {
+    ...actual.labvizApi, createTableProject: api.createTableProject,
+    getAuthState: async () => ({ authenticated: false }), listExamples: async () => ({ examples: [] }),
+  } };
+});
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let checkpoint: { entries: Record<string, unknown> } | undefined;
+let profiles = 0;
+
+function Program() {
+  const [home, setHome] = useState(true);
+  return <><button id="elsewhere" onClick={() => setHome(!home)}>go</button>{home && <HomeScreen />}</>;
+}
+
+/** Starts the program: in a browser, or in the desktop window with what its last checkpoint held. */
+async function start(desktop?: { entries: Record<string, unknown> } | null, profileId = `home-${++profiles}`) {
+  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  if (desktop !== undefined) {
+    const initial = desktop && { format: "labviz-desktop-checkpoint-v1", route: "/", checkpointId: "c", ...desktop, profileId };
+    Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "t", session: { initial, warning: null } } });
+    vi.stubGlobal("fetch", async (url: URL, options: RequestInit) => {
+      if (!String(url).endsWith("/session/checkpoint")) return { ok: true, json: async () => ({}) };
+      checkpoint = JSON.parse(String(options.body));
+      return { ok: true, json: async () => ({ checkpointId: "c", saved: true }) };
+    });
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(
+    <QueryClientProvider client={new QueryClient()}><NextIntlClientProvider locale="en" timeZone="UTC" messages={en}>
+      <DesktopSession localRuntime={desktop !== undefined}><Program /></DesktopSession>
+    </NextIntlClientProvider></QueryClientProvider>));
+}
+async function stop() {
+  await act(async () => root!.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+}
+const cell = (at: string) => document.querySelector<HTMLInputElement>(`[data-cell="${at}"]`)!;
+async function type(at: string, text: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(cell(at), text);
+    cell(at).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const click = async (element: HTMLElement) => act(async () => element.click());
+const elsewhere = () => click(document.querySelector<HTMLElement>("#elsewhere")!);
+const button = (name: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
+/** The desktop takes no checkpoint while it is still restoring. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 260));
+/** Whether closing the tab is asked about. */
+const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+async function paste(text: string) {
+  const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [], getData: () => text } });
+  await act(async () => { document.body.dispatchEvent(event); });
+}
+
+beforeEach(() => {
+  checkpoint = undefined;
+  api.push.mockReset();
+  api.createTableProject.mockReset().mockResolvedValue({ projectId: "p1" });
+});
+afterEach(async () => {
+  if (root) await stop();
+  await act(async () => forgetUnsaved());
+  Object.assign(window, { labvizDesktopTransport: undefined, labvizDesktop: undefined });
+  vi.unstubAllGlobals();
+});
+
+it("keeps typed cells when the screen is left, and asks before they are lost", async () => {
+  await start();
+  expect(asks()).toBe(false);
+  await type("0-0", "WT");
+  await type("1-0", "1.5");
+  expect(asks()).toBe(true);
+  await elsewhere();
+  await elsewhere();
+  expect([cell("0-0").value, cell("1-0").value]).toEqual(["WT", "1.5"]);
+
+  // Opening a file is no use of them.
+  const chooser = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(chooser, "files", { value: [new File(["g,v\nA,1\n"], "other.csv")] });
+  await act(async () => { chooser.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(api.push).toHaveBeenCalledTimes(1);
+  await elsewhere();
+  await elsewhere();
+  expect(cell("1-0").value).toBe("1.5");
+
+  await click(button("Use this table"));
+  expect(api.createTableProject.mock.lastCall![0].table.cells).toEqual([["WT"], ["1.5"]]);
+  // They are in a project now, and stay in sight until it opens.
+  expect(cell("1-0").value).toBe("1.5");
+  await elsewhere();
+  await elsewhere();
+  expect(cell("1-0").value).toBe("");
+  await act(async () => forgetHandoff("p1"));
+  expect(asks()).toBe(false);
+});
+
+it("keeps cells that no project took, and none for the next account", async () => {
+  await start();
+  api.createTableProject.mockRejectedValue(new Error("stopped"));
+  await type("0-0", "WT");
+  await type("1-0", "2");
+  await click(button("Use this table"));
+  expect(cell("1-0").value).toBe("2");
+  await elsewhere();
+  await act(async () => forgetUnsaved());
+  await elsewhere();
+  expect(cell("1-0").value).toBe("");
+});
+
+it("restores typed cells after a restart of the desktop, and not once they were used", async () => {
+  await start(null);
+  await type("0-0", "KO");
+  // Also from another screen, as the window can be closed there.
+  await elsewhere();
+  await act(async () => window.labvizDesktopCheckpoint!("c"));
+  // The desktop keeps them itself, so closing its window is not held up.
+  expect(asks()).toBe(false);
+  await stop();
+  await act(async () => forgetUnsaved());
+
+  await start(checkpoint);
+  expect(cell("0-0").value).toBe("KO");
+  await settled();
+  await click(button("Use this table"));
+  await elsewhere();
+  await elsewhere();
+  expect(cell("0-0").value).toBe("");
+  await settled();
+  checkpoint = undefined;
+  await act(async () => window.labvizDesktopCheckpoint!("c"));
+  expect(checkpoint).toBeDefined();
+  expect(JSON.stringify(checkpoint)).not.toContain("KO");
+});
+
+it("hands a refused paste over whole, until it is saved or discarded", async () => {
+  await start();
+  api.createTableProject.mockResolvedValue({ projectId: "p2" });
+  await paste("1\t2\n3\t4\n");
+  expect(handedOver("p2")).toMatchObject({ table: { cells: [["1", "2"], ["3", "4"]] }, pasted: true });
+  expect(asks()).toBe(true);
+});

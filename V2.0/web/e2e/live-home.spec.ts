@@ -15,6 +15,10 @@ async function paste(page: Page, text: string) {
   await page.keyboard.press("ControlOrMeta+V");
 }
 
+const projectOf = (page: Page) => new URL(page.url()).pathname.split("/").at(-1)!;
+/** A project's entry on the home screen: other specs make projects at the same time. */
+const recent = (page: Page, projectId: string) => page.locator(`[data-testid="recent-project"][href*="${projectId}"]`);
+
 test("cells copied from a spreadsheet are pasted on the home screen and become a chart", async ({ page }) => {
   await unlock(page);
   await expect(page.getByRole("grid", { name: "New table", exact: true })).toBeVisible();
@@ -27,13 +31,13 @@ test("cells copied from a spreadsheet are pasted on the home screen and become a
   await expect(page.getByTestId("research-charts").getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
 
   // The chart is the project's picture on the home screen, and the way back to it.
+  const own = recent(page, projectOf(page));
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/v1/projects") && r.ok()),
     page.getByRole("link", { name: "LabViz" }).first().click(),
   ]);
-  const recent = page.getByTestId("recent-project").first();
-  await expect(recent.locator("img")).toHaveJSProperty("naturalWidth", 480);
-  await recent.click();
+  await expect(own.locator("img")).toHaveJSProperty("naturalWidth", 480);
+  await own.click();
   await expect(page.getByRole("tab", { name: "Analysis", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
@@ -50,6 +54,73 @@ test("a pasted table that cannot be saved yet arrives whole, with the reason", a
   await paste(page, "WT\tKO\nhigh\t2\n3\t4");
   await expect(research.getByRole("alert").first()).toBeVisible();
   expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+});
+
+test("a refused paste is still there after leaving, until it is saved or discarded", async ({ page, expectConsoleError }) => {
+  expectConsoleError(/422/);
+  await unlock(page);
+  await expect(page.getByTestId("examples")).toBeVisible();
+  await paste(page, "WT\tKO\nhigh\t2\n3\t4");
+  const research = page.getByTestId("research-workspace");
+  await expect(research.getByRole("alert").first()).toBeVisible();
+  const own = recent(page, projectOf(page));
+  const reopen = async () => {
+    await page.getByRole("link", { name: "LabViz" }).first().click();
+    await own.click();
+    await expect(page.getByTestId("research-table-grid")).toBeVisible();
+  };
+  await reopen();
+  expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+  await expect(research.getByRole("alert").first()).toBeVisible();
+
+  // What was put right since is kept as well.
+  await page.getByRole("gridcell", { name: "high", exact: true }).dblclick();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await reopen();
+  expect(await cells(page)).toEqual([["WT", "KO"], ["5", "2"], ["3", "4"]]);
+
+  await page.getByRole("button", { name: /^Discard/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Discard/ }).click();
+  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await reopen();
+  expect((await cells(page)).flat()).not.toContain("WT");
+});
+
+test("a file that was opened and not applied is offered again", async ({ page }) => {
+  await unlock(page);
+  const research = await openFiles(page, { name: "again.csv", mimeType: "text/csv", buffer: Buffer.from("group,value\nA,1\nB,2\n") });
+  await expect(research.getByText("again.csv · 2 source rows")).toBeVisible();
+  const own = recent(page, projectOf(page));
+  await page.goBack();
+  await own.click();
+  await expect(research.getByText("again.csv · 2 source rows")).toBeVisible();
+});
+
+test("looking at the home screen leaves the order and the times of the projects", async ({ page }) => {
+  await unlock(page);
+  const own: string[] = [];
+  for (const name of ["First", "Second"]) {
+    const table = { tableType: "column", cells: [["A", "B"], ["1", "4"], ["2", "5"]] };
+    const { projectId } = await (await page.request.post("/api/v1/projects/table", { data: { title: name, table } })).json();
+    const base = `/api/v1/projects/${projectId}/research`;
+    const { revisionId } = await (await page.request.get(base)).json();
+    expect((await page.request.post(base + "/charts", { data: { revisionId, spec: {} } })).ok()).toBeTruthy();
+    own.push(projectId);
+  }
+  const listed = async (): Promise<[string, string][]> => (await (await page.request.get("/api/v1/projects")).json()).projects
+    .filter((item: { id: string }) => own.includes(item.id)).map((item: { id: string; updatedAt: string }) => [item.id, item.updatedAt]);
+  const before = await listed();
+  expect(before.map(([id]) => id)).toEqual([own[1], own[0]]);
+  for (const id of own) {
+    await page.goto("/");
+    for (const shown of own) await expect(recent(page, shown).locator("img")).toHaveJSProperty("naturalWidth", 480);
+    await recent(page, id).click();
+    await expect(page.getByTestId("research-charts").getByTestId("render-plan-chart").first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(await listed()).toEqual(before);
+  }
 });
 
 test("an empty table needs no file, is renamed in place and found again under its name", async ({ page }) => {

@@ -102,6 +102,26 @@ test("only the quick plot reads JSON, and a dropped JSON file opens there", asyn
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
 });
 
+test("typed cells are still there after another project was opened", async ({ page }) => {
+  await installMockApi(page, { authenticated: true });
+  await page.goto("/");
+  await cell(page, 0, 0).fill("WT");
+  await cell(page, 1, 0).fill("1.5");
+  await page.getByTestId("recent-project").click();
+  await expect(page).toHaveURL(/\/workspace\//);
+  await page.goBack();
+  await expect(cell(page, 1, 0)).toHaveValue("1.5");
+  await page.getByTestId("recent-project").click();
+  await expect(page).toHaveURL(/\/workspace\//);
+  await page.getByRole("link", { name: "LabViz" }).first().click();
+  await expect(cell(page, 0, 0)).toHaveValue("WT");
+
+  // A reload would lose them, so the browser asks first.
+  const asked = page.waitForEvent("dialog");
+  await Promise.all([asked.then((dialog) => { expect(dialog.type()).toBe("beforeunload"); return dialog.accept(); }), page.reload()]);
+  await expect(cell(page, 0, 0)).toHaveValue("");
+});
+
 for (const motion of ["reduce", "no-preference"] as const) {
   test(`what answers the pointer ${motion === "reduce" ? "stands still under reduced motion" : "moves"}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion });

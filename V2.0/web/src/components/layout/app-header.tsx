@@ -39,6 +39,7 @@ import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { LanguageSwitcher } from "./language-switcher";
 import { LabvizLogo } from "./labviz-logo";
 import { InterfaceModeToggle, useInterfaceMode } from "./interface-mode";
+import { forgetUnsaved } from "@/features/workspace/handoff";
 import { requestWorkspaceMode } from "@/features/workspace/research-navigation";
 
 export function AppHeader({ landing = false }: { landing?: boolean }) {
@@ -65,6 +66,7 @@ export function AppHeader({ landing = false }: { landing?: boolean }) {
   const logoutMutation = useMutation({
     mutationFn: () => labvizApi.logout(),
     onSuccess: (state) => {
+      forgetUnsaved();
       queryClient.setQueryData(["auth-state"], state);
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
       setMenuAnchor(null);

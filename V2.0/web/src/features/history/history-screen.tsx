@@ -1,6 +1,7 @@
 "use client";
 
 import { forgetDesktopProject } from "../workspace/desktop-session";
+import { forgetHandoff } from "../workspace/handoff";
 
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import AutoGraphRoundedIcon from "@mui/icons-material/AutoGraphRounded";
@@ -125,6 +126,7 @@ export function HistoryScreen() {
     mutationFn: (projectId: string) => labvizApi.deleteProject(projectId),
     onSuccess: async (_result, projectId) => {
       forgetDesktopProject(projectId);
+      forgetHandoff(projectId);
       setDeleteProjectId(null);
       setSearch("");
       setChartType("all");
