@@ -64,7 +64,11 @@ test("an empty table needs no file, is renamed in place and found again under it
   await name.fill(title);
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/title") && r.ok()), name.press("Enter")]);
   await page.goBack();
-  await expect(page.getByTestId("recent-projects").getByText(title)).toBeVisible();
+  await page.getByTestId("recent-projects").getByText(title).click();
+  // Not the name it had when it was opened before.
+  await expect(name).toHaveValue(title);
+  await page.waitForLoadState("networkidle");
+  await expect(name).toHaveValue(title);
   await page.goto("/history");
   await page.getByRole("article").or(page.locator("main")).filter({ hasText: title }).getByRole("link", { name: "Continue editing" }).first().click();
   await expect(name).toHaveValue(title);

@@ -54,6 +54,8 @@ export function useWorkspaceProject(initialProjectId?: string) {
     queryFn: ({ signal }) =>
       labvizApi.getProjectWorkspace(initialProjectId!, signal),
     enabled: Boolean(initialProjectId),
+    // The workspace is edited after this answer, so a copy of it would open the project as it was.
+    gcTime: 0,
   });
 
   useEffect(() => {
