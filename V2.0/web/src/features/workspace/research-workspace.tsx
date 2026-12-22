@@ -653,7 +653,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
                 {tt("workbookOtherRow")}
               </Button>}
-              <Typography variant="body2">
+              <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                 {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
                   : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}

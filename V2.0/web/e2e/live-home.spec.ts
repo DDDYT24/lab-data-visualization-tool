@@ -159,6 +159,13 @@ test("a chosen file is the file used: Excel, text and Prism open without being a
     await expect(page.getByRole("textbox", { name: "Project name", exact: true })).toHaveValue("runs");
   }
 
+  // The longest name Windows allows: its title is cut, and nothing runs out of the page.
+  await page.goto("/");
+  await openFiles(page, { name: `${"n".repeat(251)}.csv`, mimeType: "text/csv", buffer: Buffer.from("group,value\nA,1\nB,2\n") });
+  await expect(research.getByText(`${"n".repeat(251)}.csv · 2 source rows`)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Project name", exact: true })).toHaveValue("n".repeat(200));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
   await page.goto("/");
   await openFiles(page, { name: "survival.pzfx", mimeType: "application/octet-stream", buffer: await readFile("../api/tests/fixtures/prism/survival.pzfx") });
   await expect(research.getByTestId("research-prism-status")).toContainText("Three groups");
