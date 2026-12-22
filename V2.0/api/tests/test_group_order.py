@@ -47,7 +47,7 @@ def shuffled(name: str) -> bytes:
 
 
 def new_chart(data: dict[str, Any], **spec: Any) -> dict[str, Any]:
-    return compute_chart(data, new_chart_spec(ScientificChartSpec.model_validate(spec)))
+    return compute_chart(data, new_chart_spec(data, ScientificChartSpec.model_validate(spec)))
 
 
 def drawn(result: Any) -> list[str]:

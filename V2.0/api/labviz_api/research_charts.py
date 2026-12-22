@@ -18,6 +18,7 @@ from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
 from .engine.stats.fit_comparison import UNIT_METHOD
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
+from .engine.stats.summaries import SD_MINIMUM
 from .engine.stats.units import counted_repeats, summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
@@ -38,6 +39,7 @@ from .research_tests import (
 )
 
 MAX_GROUPS = 100
+SummaryUnit = Literal["observation", "sample", "experimental_unit"]
 # The spec fields that only some kinds take.
 KIND_OPTIONS = sorted({option for layer in LAYERS.values() for option in layer.options})
 
@@ -100,7 +102,7 @@ class ScientificChartSpec(ResearchModel):
     jitter_width: float = Field(default=JITTER["defaultWidth"], ge=0, le=JITTER["maxWidth"])
     show_points: bool = True
     summary: SummaryChoice = "none"
-    summary_unit: Literal["observation", "sample", "experimental_unit"] = "experimental_unit"
+    summary_unit: SummaryUnit = "experimental_unit"
     pair_times: list[str] = Field(default_factory=list, max_length=2)
     bandwidth: float | None = Field(default=None, gt=0)
     density_scale: Literal["equal_width", "common_density"] = "equal_width"
@@ -125,6 +127,10 @@ class ScientificChartSpec(ResearchModel):
     #: The colours of the labels without a chosen style, by the order they are drawn in; charts
     #: without it take one of `COLORS` by the name of the label.
     palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The y axis title of values without a unit; charts without it show the name of the column.
+    value_title: str | None = Field(
+        default=None, max_length=160, exclude_if=lambda value: value is None
+    )
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -174,13 +180,58 @@ def filled_styles(
     return styles
 
 
-def new_chart_spec(spec: ScientificChartSpec) -> ScientificChartSpec:
+def default_summary(
+    observations: list[dict[str, Any]], kind: LayerKind, unit: SummaryUnit
+) -> SummaryChoice:
+    """The kind's own summary, or as much of it as the smallest group's values allow."""
+    layer = LAYERS[kind]
+    if layer.default_summary == "none":
+        return "none"
+    cells: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for item in observations:
+        level = item["factorB"] if layer.x_axis == "groupFactorB" else None
+        cells[item["group"], level].append(item)
+    try:
+        fewest = min((len(summary_values(items, unit)) for items in cells.values()), default=0)
+    except PreparationError:
+        # Repeats nobody declared have no mean; a chart that cannot do without one says so.
+        return "mean" if layer.limits.get("minimumSummaries") else "none"
+    return layer.default_summary if fewest >= SD_MINIMUM else "mean"
+
+
+def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> ScientificChartSpec:
     """The spec of a chart made now: what it leaves open gets today's defaults, written into it.
 
     Stored specs and templates of earlier versions are never passed here; what they lack means
     what it meant when they were saved.
     """
-    defaults = {"group_order": "table", "palette": NEW_PALETTE}
+    # A value that is only a limit is refused later, by name.
+    observations = [
+        item
+        for item in prepared["observations"]
+        if item["exclusionReason"] is None and item["value"] is not None
+    ]
+    unit = spec.summary_unit
+    if "summary_unit" not in spec.model_fields_set:
+        # The units the data declare for every value; readings are independent only by declaration.
+        declared: list[tuple[SummaryUnit, str]] = [
+            ("experimental_unit", "experimentalUnit"),
+            ("sample", "sampleId"),
+        ]
+        unit = next(
+            (name for name, key in declared if all(item[key] is not None for item in observations)),
+            "observation",
+        )
+    defaults: dict[str, Any] = {
+        "group_order": "table",
+        "palette": NEW_PALETTE,
+        "summary_unit": unit,
+        "summary": default_summary(observations, spec.kind, unit),
+    }
+    # The value column of a typed table is made by LabViz, so its name says nothing.
+    steps = prepared.get("plan", {}).get("steps", [])
+    if any(step["kind"] == "table_to_long" for step in steps):
+        defaults["value_title"] = ""
     left = {name: value for name, value in defaults.items() if name not in spec.model_fields_set}
     return spec.model_copy(update=left)
 
@@ -246,7 +297,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         column := prepared.get("plan", {}).get("mapping", {}).get("value")
     ):
         # Names the y axis. Results with a unit, and those saved before, keep their hashes.
-        result["valueField"] = column
+        result["valueField"] = column if spec.value_title is None else spec.value_title
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]

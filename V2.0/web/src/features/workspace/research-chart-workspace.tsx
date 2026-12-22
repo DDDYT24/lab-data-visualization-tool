@@ -14,7 +14,7 @@ import { layerKinds, layers, methods, summaries, summaryKeys } from "@/domain/ca
 import { chartSettingsEdit, newChartSettings, storedChartSettings, type ChartSettings, type Normalise } from "@/domain/chart-settings";
 import { methodsFor } from "@/domain/research-analysis";
 import { type ChartHistory, type ScientificChart, type ScientificChartSpec } from "@/domain/research-charts";
-import { sourceCell } from "@/domain/research-preparation";
+import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { densePointThreshold, geometryContract } from "@/domain/chart-render-contract";
 import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -125,8 +125,9 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
   const numericX = layer.xAxis === "numeric";
   const requiresSummary = !!layer.limits.minimumSummaries;
   const availableSummaries = numericX ? summaryKeys.filter((key) => key.startsWith("mean")) : summaryKeys;
-  const summaryChoice = summary !== "none" && availableSummaries.includes(summary) ? summary : "none";
-  const chosenSummary = requiresSummary && summaryChoice === "none" ? "mean" : summaryChoice;
+  // Null is the default of the kind, which is also what a summary the kind does not have becomes.
+  const chosenSummary = summary === "none" ? requiresSummary ? "mean" : "none"
+    : summary !== null && availableSummaries.includes(summary) ? summary : layer.defaultSummary === "none" ? "none" : null;
   const takes = (option: string) => layer.options.includes(option);
   // A chart saved by a later version can be of a kind this one does not know.
   const nameOf = (spec: ScientificChartSpec) => spec.title || layers[spec.kind as string]?.title[language] || spec.kind;
@@ -224,13 +225,15 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
           </Stack> : <>
             {!numericX && <TextField label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
               onChange={(e) => change({ seed: e.target.value })} slotProps={{ htmlInput: { maxLength: 128 } }} />}
-            <TextField select label={t("Summary mark", "汇总标记")} value={chosenSummary}
-              onChange={(e) => change({ summary: e.target.value as ScientificChartSpec["summary"] })}>
+            <TextField select label={t("Summary mark", "汇总标记")} value={chosenSummary ?? "default"}
+              onChange={(e) => change({ summary: e.target.value === "default" ? null : e.target.value as ScientificChartSpec["summary"] })}>
+              {layer.defaultSummary !== "none" && <MenuItem value="default">{t("Automatic", "自动")}</MenuItem>}
               {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{availableSummaries.map((key) =>
                 <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
             </TextField>
-            {chosenSummary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit}
-              onChange={(e) => change({ summaryUnit: e.target.value as ScientificChartSpec["summaryUnit"] })}>
+            {chosenSummary !== "none" && <TextField select label={t("Summary unit", "汇总单位")} value={summaryUnit ?? "default"}
+              onChange={(e) => change({ summaryUnit: e.target.value === "default" ? null : e.target.value as ScientificChartSpec["summaryUnit"] })}>
+              <MenuItem value="default">{t("Automatic", "自动")}</MenuItem>
               <MenuItem value="experimental_unit">{t("Independent experimental unit", "独立实验单位")}</MenuItem>
               <MenuItem value="sample">{t("Sample", "样本")}</MenuItem><MenuItem value="observation">{t("Observation", "观测")}</MenuItem>
             </TextField>}
@@ -302,7 +305,8 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
                 jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
                 jitterWidth: geometryContract.jitter.defaultWidth,
                 showPoints: takes("showPoints") ? points : true,
-                summary: takes("summary") ? chosenSummary : "none", summaryUnit,
+                ...(!takes("summary") ? { summary: "none" as const } : chosenSummary && { summary: chosenSummary }),
+                ...(summaryUnit && { summaryUnit }),
                 pairTimes: takes("pairTimes") ? [first, second] : [],
                 bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
                 densityScale: scale, pointRendering,
@@ -352,7 +356,7 @@ export function ResearchChartWorkspace({ projectId, revisionId, active = true, p
         {active && <ChartPreview alt={nameOf(savedSpec)} chart={chart} onSelect={selectObservations} spec={savedSpec}
           showFit={showFit} language={language} projectId={projectId} selected={selected} />}
         {selectedRow && <Typography role="status" variant="body2" data-testid="chart-selection">
-          {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {selectedRow.unit} ·{" "}
+          {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {shownUnit(selectedRow.unit)} ·{" "}
           {selectedRow.lineage.map((cell) => sourceCell(cell, chart.sources.find((source) => source.id === cell.sourceId)?.name ?? "")).join("; ")}
         </Typography>}
         {active && <ChartPreflight queryKey={[projectId, chart.id]} load={(signal) => researchChartApi.preflight(projectId, chart.id, signal)} />}

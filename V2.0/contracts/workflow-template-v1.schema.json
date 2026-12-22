@@ -1493,6 +1493,19 @@
           "default": null,
           "title": "Palette"
         },
+        "valueTitle": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valuetitle"
+        },
         "conditions": {
           "anyOf": [
             {

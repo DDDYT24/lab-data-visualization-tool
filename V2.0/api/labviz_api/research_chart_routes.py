@@ -115,7 +115,7 @@ def register_chart_routes(
                         current["prepared_json"], cache_strings="all", allow_inf_nan=False
                     )
                     del current
-                    result = compute_chart(prepared, new_chart_spec(body.spec))
+                    result = compute_chart(prepared, new_chart_spec(prepared, body.spec))
                     del prepared
                     large = len(result["points"]) > 20_000
                     computed = perf_counter()

@@ -131,6 +131,7 @@ LAYER = Layer(
     title=Text("Violin distribution", "小提琴分布图"),
     short=Text("Violin", "小提琴图"),
     options=("summary", "bandwidth", "show_points", "conditions"),
+    default_summary="mean_sd",
     geometry=("jitter", "density"),
     limits={"observationsPerGroup": MIN_OBSERVATIONS},
     compute=compute,

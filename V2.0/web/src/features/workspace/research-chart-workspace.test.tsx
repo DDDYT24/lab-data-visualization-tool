@@ -166,6 +166,26 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
 });
 
+it("leaves the summary to the server until one is chosen, and can go back", async () => {
+  const create = emptyHistory();
+  await render("en", 2);
+  await select("Chart family", "Bar with points");
+  await generate();
+  expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
+  expect(create.mock.lastCall?.[2]).not.toHaveProperty("summaryUnit");
+  await select("Summary mark", "Mean ± SEM");
+  await select("Summary unit", "Sample");
+  await generate();
+  expect(create.mock.lastCall?.[2]).toMatchObject({ summary: "mean_sem", summaryUnit: "sample" });
+  await select("Summary mark", "Automatic");
+  await generate();
+  expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
+  // Points on a numeric axis have no default summary.
+  await select("Chart family", "XY");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.summary).toBe("none");
+});
+
 it("draws the groups as the table has them until an order is chosen", async () => {
   const create = emptyHistory();
   const groups = ["Vehicle", "Drug 1", "Drug 10"];

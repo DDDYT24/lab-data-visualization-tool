@@ -13,6 +13,10 @@ export type PreparationPlan = {
   validatePairs: boolean;
   pairTimes: string[];
 };
+/** The unit the API stores when nobody named one. */
+export const unspecifiedUnit = "unspecified";
+/** A unit as it is shown: nothing when nobody named one. */
+export const shownUnit = (unit: string | null | undefined) => (unit && unit !== unspecifiedUnit ? unit : "");
 const source = z.object({ id: z.string(), name: z.string(), sha256: z.string(), bytes: z.number() });
 const summary = z.object({
   independentUnits: z.number().nullable(), knownIndependentUnits: z.number(),

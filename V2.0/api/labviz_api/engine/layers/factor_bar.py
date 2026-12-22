@@ -15,6 +15,7 @@ LAYER = Layer(
     title=Text("Grouped bar", "双因素分组柱状图"),
     short=Text("Grouped bar", "双因素分组柱状图"),
     options=("summary", "conditions"),
+    default_summary="mean_sd",
     roles=("factorB",),
     x_axis="groupFactorB",
     limits={"minimumSummaries": 1},

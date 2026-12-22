@@ -10,7 +10,8 @@ export type MuInput = { text: string | null; cleared: boolean };
 /** What the controls above a new chart hold, whatever its kind uses of them. */
 export type ChartSettings = {
   pointRendering: "auto" | "vector" | "raster"; kind: ScientificChartSpec["kind"]; title: string; seed: string;
-  summary: ScientificChartSpec["summary"]; summaryUnit: ScientificChartSpec["summaryUnit"]; first: string; second: string;
+  /** Null leaves the choice to the server, which knows what the data declare. */
+  summary: ScientificChartSpec["summary"] | null; summaryUnit: ScientificChartSpec["summaryUnit"] | null; first: string; second: string;
   bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean; test: TestSpec | null; mu: MuInput;
   normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; showFitParameters: boolean | null;
   aucEnabled: boolean; groupOrder: string[]; levelOrder: string[]; conditions: ConditionTable;
@@ -18,7 +19,7 @@ export type ChartSettings = {
 
 export const newChartSettings = (): ChartSettings => ({
   pointRendering: "auto", kind: layerKinds[0]!, title: "", seed: geometryContract.jitter.defaultSeed,
-  summary: "none", summaryUnit: "experimental_unit", first: "before", second: "after", bandwidth: "", scale: "equal_width",
+  summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
 });

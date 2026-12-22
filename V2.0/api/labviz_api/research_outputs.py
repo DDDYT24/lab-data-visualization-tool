@@ -93,6 +93,11 @@ def chart_method(science: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def named_unit(unit: str | None) -> str | None:
+    """A unit as an output shows it: nothing when nobody named one."""
+    return None if unit == UNSPECIFIED_UNIT else unit
+
+
 def method_detail(chart: dict[str, Any], locale: str) -> str:
     return (
         f"summary={summary_label(chart['summary'], locale)}; summaryUnit={chart['summaryUnit']}; "
@@ -318,7 +323,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         )
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
-        if chart["unit"] and chart["unit"] != UNSPECIFIED_UNIT:
+        if named_unit(chart["unit"]):
             description += (
                 f". Values shown in {chart['unit']}"
                 if locale == "en"
@@ -532,6 +537,8 @@ def materialize(
                     {
                         "panel": label,
                         **row,
+                        "unit": named_unit(row["unit"]),
+                        "reportedUnit": named_unit(row["reportedUnit"]),
                         "derivedValue": row["value"],
                         "sourceReferences": row["lineage"],
                     }
@@ -750,7 +757,7 @@ def materialize(
                     "observations": count,
                     "excluded": excluded,
                     "independentUnits": independent,
-                    "unit": panel["unit"],
+                    "unit": named_unit(panel["unit"]),
                     "dataRole": reported_role,
                     "method": method,
                     "dataset": dataset,

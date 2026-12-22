@@ -9,7 +9,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fittedGroupCount, PASTED_TABLE, sourceCell, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
@@ -612,10 +612,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                     {roles.slice(6).map(roleInput)}
                     {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
                     <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
-                      value={plan.mapping.defaultUnit ?? "unspecified"}
-                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value } })} />
-                    <TextField label={tt("roleXUnit")} value={plan.mapping.xUnit ?? "unspecified"}
-                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, xUnit: event.target.value } })} />
+                      value={shownUnit(plan.mapping.defaultUnit)}
+                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value.trim() ? event.target.value : unspecifiedUnit } })} />
+                    <TextField label={tt("roleXUnit")} value={shownUnit(plan.mapping.xUnit)}
+                      onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, xUnit: event.target.value.trim() ? event.target.value : unspecifiedUnit } })} />
                   </Box>
                 </AccordionDetails>
               </Accordion>
@@ -771,8 +771,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               <TableCell>{observation.batch ?? "—"} / {observation.time ?? "—"} / {observation.technicalRepeat ?? "—"}
                 {factorBMapped && <><br />{tt("factorB")}: {observation.factorB ?? "—"}</>}
                 {xMapped && <><br />X: {observation.xValue ?? "—"}</>}</TableCell>
-              <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {rawValues ? observation.reportedUnit : observation.unit}<br />
-                {text("Reported", "原始报告")}: {observation.reportedText || "—"} {observation.reportedUnit}<br />
+              <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {shownUnit(rawValues ? observation.reportedUnit : observation.unit)}<br />
+                {text("Reported", "原始报告")}: {observation.reportedText || "—"} {shownUnit(observation.reportedUnit)}<br />
                 {states[observation.state]?.[zh ? 1 : 0] ?? observation.state}
                 {observation.limit !== null && ` (limit ${observation.limit})`}
               </TableCell>

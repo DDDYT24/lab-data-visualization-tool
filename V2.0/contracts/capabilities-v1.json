@@ -23,7 +23,8 @@
       ],
       "roles": [],
       "xAxis": "group",
-      "limits": {}
+      "limits": {},
+      "defaultSummary": "mean_sd"
     },
     "paired": {
       "title": {
@@ -43,7 +44,8 @@
         "time"
       ],
       "xAxis": "pairTimes",
-      "limits": {}
+      "limits": {},
+      "defaultSummary": "none"
     },
     "violin": {
       "title": {
@@ -64,7 +66,8 @@
       "xAxis": "group",
       "limits": {
         "observationsPerGroup": 3
-      }
+      },
+      "defaultSummary": "mean_sd"
     },
     "bar_points": {
       "title": {
@@ -83,7 +86,8 @@
       "xAxis": "group",
       "limits": {
         "minimumSummaries": 1
-      }
+      },
+      "defaultSummary": "mean_sd"
     },
     "box_points": {
       "title": {
@@ -100,7 +104,8 @@
       ],
       "roles": [],
       "xAxis": "group",
-      "limits": {}
+      "limits": {},
+      "defaultSummary": "none"
     },
     "factor_strip": {
       "title": {
@@ -119,7 +124,8 @@
         "factorB"
       ],
       "xAxis": "groupFactorB",
-      "limits": {}
+      "limits": {},
+      "defaultSummary": "mean_sd"
     },
     "factor_bar": {
       "title": {
@@ -140,7 +146,8 @@
       "xAxis": "groupFactorB",
       "limits": {
         "minimumSummaries": 1
-      }
+      },
+      "defaultSummary": "mean_sd"
     },
     "xy": {
       "title": {
@@ -161,7 +168,8 @@
         "x"
       ],
       "xAxis": "numeric",
-      "limits": {}
+      "limits": {},
+      "defaultSummary": "none"
     }
   },
   "summaries": {

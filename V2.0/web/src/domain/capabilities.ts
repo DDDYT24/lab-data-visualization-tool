@@ -9,6 +9,8 @@ export type MethodKey = keyof typeof capabilities.methods;
 type Words = { en: string; zh: string };
 type LayerCapability = {
   title: Words; short: Words; options: string[]; roles: string[]; xAxis: string; limits: Record<string, number>;
+  /** The summary a new chart draws when none is chosen. */
+  defaultSummary: string;
 };
 
 // A kind this version does not know (a project saved by a later one) reads as undefined.

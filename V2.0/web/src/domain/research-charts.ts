@@ -31,6 +31,9 @@ export type ScientificChartSpec = {
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
 };
+/** What a new chart is asked for: the server fills the summary and its unit when they are left out. */
+export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit">
+  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">>;
 
 // The paged chart response omits these fields. Read them from the frozen JSON
 // artifact only when the user opens the results.
