@@ -482,16 +482,13 @@ def _process_project(
             chart=chart,
         )
         prefetch()
+        message = "Your data is ready to inspect."
         if save_local:
             if not isinstance(repository, SqliteProjectStore):
                 raise RuntimeError("Local projects require SQLite persistence.")
-            repository.save_local_project(project_id, LOCAL_USER_ID)
-        repository.update_job(
-            job_id,
-            stage="ready",
-            progress=100,
-            message="Your data is ready to inspect.",
-        )
+            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+        else:
+            repository.update_job(job_id, stage="ready", progress=100, message=message)
     except ProcessingError as exc:
         repository.update_job(
             job_id,
@@ -2026,12 +2023,12 @@ def create_app(
 
         def fill() -> None:
             build(progress)
+            job_id, message = creation.job_id, "Your table is ready."
             if resolved_settings.local_access_key:
                 assert isinstance(repository, SqliteProjectStore)
-                repository.save_local_project(project_id, LOCAL_USER_ID)
-            repository.update_job(
-                creation.job_id, stage="ready", progress=100, message="Your table is ready."
-            )
+                repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+            else:
+                repository.update_job(job_id, stage="ready", progress=100, message=message)
 
         def fill_later() -> None:
             # What is not finished stays temporary: no list shows it, and it expires.

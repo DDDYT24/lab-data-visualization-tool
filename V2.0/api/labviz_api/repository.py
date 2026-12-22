@@ -1100,8 +1100,14 @@ class ProjectRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def save_local_project(self, project_id: str, owner_user_id: str) -> str:
-        """Durably retain a processed local import without preserving the original upload."""
+    def save_local_project(
+        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+    ) -> str:
+        """Durably retain a processed local import without preserving the original upload.
+
+        ``ready`` is the job that filled the project, and its last message. Both are written in one
+        transaction, so a project is never listed before it can be opened.
+        """
         updated_at = iso_now()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -1148,6 +1154,15 @@ class ProjectRepository:
                 """,
                 (owner_user_id, updated_at, project_id),
             )
+            if ready is not None:
+                connection.execute(
+                    """
+                    UPDATE jobs SET stage = 'ready', progress = 100, message = ?,
+                        error_code = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (ready[1], updated_at, ready[0]),
+                )
         return updated_at
 
     def save_project(self, project_id: str, owner_user_id: str) -> str:

@@ -721,3 +721,25 @@ def test_a_copy_keeps_the_order_of_the_drawings(client: TestClient) -> None:
     ]
     assert order(identifier) == [names[::-1], names[::-1], "figures"]
     assert [order(copy) for copy in copies] == [order(identifier)] * 5
+
+
+@pytest.mark.parametrize("start", ["example", "import"])
+def test_a_project_is_listed_only_once_it_is_ready(client: TestClient, start: str) -> None:
+    """A stop between "saved" and "ready" left a project in the list that could not be opened."""
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            "CREATE TRIGGER stop BEFORE UPDATE ON jobs WHEN NEW.stage = 'ready' "
+            "BEGIN SELECT RAISE(ABORT, 'stopped here'); END"
+        )
+    if start == "import":
+        identifier = project(client)
+    else:
+        created = client.post(f"{API}/examples/groups/projects", json={})
+        identifier = created.json()["projectId"]
+    assert client.get(f"{API}/projects").json()["projects"] == []
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        row = connection.execute(
+            "SELECT storage_mode, expires_at FROM projects WHERE id = ?", (identifier,)
+        ).fetchone()
+    # It stays temporary, and so goes by itself.
+    assert row[0] == "temporary-cloud" and row[1]
