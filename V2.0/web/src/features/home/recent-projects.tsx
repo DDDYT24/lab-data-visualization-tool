@@ -46,10 +46,10 @@ function useMoment() {
 }
 
 /** A drawing the server stored, on its own white paper in both themes. */
-export function Drawing({ src, whole, height }: { src: string; whole: boolean; height: number | Record<string, number> }) {
+export function Drawing({ src, whole, height }: { src: string; whole: boolean; height?: number }) {
   return <Box component="img" src={src} alt="" loading="lazy" decoding="async" sx={{
     // A single chart carries its table and notes below: the card shows the plot, at the top.
-    display: "block", width: "100%", height, objectFit: whole ? "contain" : "cover", objectPosition: whole ? "center" : "top",
+    display: "block", width: "100%", ...(height ? { height } : { aspectRatio: "1.6" }), objectFit: whole ? "contain" : "cover", objectPosition: whole ? "center" : "top",
   }} />;
 }
 

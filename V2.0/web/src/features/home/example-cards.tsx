@@ -42,7 +42,7 @@ export function ExampleCards({ drawn, disabled, error, onOpen }: {
           ...(disabled && !drawing && { opacity: 0.55 }), ...still,
         }}>
           <Box sx={{ ...paper, position: "relative" }}>
-            <Drawing src={`/examples/${encodeURIComponent(example.slug)}-${locale}.webp`} whole={example.view === "figures"} height={{ xs: 112, sm: 132, lg: 150 }} />
+            <Drawing src={`/examples/${encodeURIComponent(example.slug)}-${locale}.webp`} whole={example.view === "figures"} />
             {drawing && <LinearProgress aria-label={t("drawing", { title })} value={drawing.progress} variant={drawing.progress ? "determinate" : "indeterminate"}
               sx={{ position: "absolute", inset: "auto 0 0", height: 5 }} />}
           </Box>
