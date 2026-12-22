@@ -38,6 +38,8 @@ from .research_store import ResearchStore
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
 MAX_CONTENT = 1024 * 1024 * 1024
+#: Values in one entry. A table of the most rows and columns has 13 million.
+MAX_VALUES = 16_000_000
 #: A manifest, a note, and at most a table, a result and a drawing for each chart.
 MAX_ENTRIES = 200
 #: What decides a computed or drawn number besides LabViz itself.
@@ -181,6 +183,7 @@ class BundleManifest(ResearchModel):
             or set(keys) != drawn
             or {c.revision for c in self.charts if c.revision is not None}
             != set(range(len(self.revisions)))
+            or all(chart.kind == "classic" for chart in self.charts)
             or self.tables > len(self.revisions)
             or {revision.table for revision in self.revisions} != set(range(self.tables))
             or not labels.issuperset(self.drawings)
@@ -261,9 +264,11 @@ def build_bundle(
     tables: dict[str, int] = {}
     entries: dict[str, bytes] = {}
     # A copied project has new revision ids, but its drawings state the ones they were made with.
+    # The first scenes, one flat list of rows, do not: their charts keep the project's ids.
+    row_sets = scene["panelRowSets"].values() if "panelRowSets" in scene else [""] * len(stacks)
     drawn = {
         key: rows.removeprefix("research:")
-        for stack, rows in zip(stacks, scene["panelRowSets"].values(), strict=True)
+        for stack, rows in zip(stacks, row_sets, strict=True)
         for key in stack
     }
     with store.connect() as c:
@@ -279,7 +284,7 @@ def build_bundle(
                         raw = store.raw(c, project_id, identifier)
                         entries[table_name(tables[table])] = to_json(BundleTable.of(raw))
                     revisions[identifier] = BundleRevision(
-                        id=drawn[key],
+                        id=drawn[key] or identifier,
                         table=tables[table],
                         plan=PreparationPlan.model_validate_json(row["plan_json"]),
                     )
@@ -330,9 +335,18 @@ def build_bundle(
     entries[MANIFEST] = manifest.model_dump_json(indent=2).encode()
     entries[README] = readme().encode()
     payload = packed(entries)
-    if len(payload) > MAX_FILE or sum(map(len, entries.values())) > MAX_CONTENT:
+    if (
+        len(payload) > MAX_FILE
+        or sum(map(len, entries.values())) > MAX_CONTENT
+        or any(map(too_many_values, entries.values()))
+    ):
         raise PreparationError("bundle-size", "The figure's data are too large for a bundle.")
     return manifest, payload
+
+
+def too_many_values(content: bytes) -> bool:
+    """Small values such as `[]` take far more memory once parsed than in the file."""
+    return sum(map(content.count, (b",", b"[", b"{"))) > MAX_VALUES
 
 
 def packed(entries: dict[str, bytes]) -> bytes:
@@ -377,7 +391,18 @@ def read_bundle(path: Path) -> Bundle:
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             entries = read_entries(archive)
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, OSError) as error:
+    except BundleError:
+        raise
+    # A damaged file list also gives offsets, names and fields that cannot be read.
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        struct.error,
+        EOFError,
+        RuntimeError,
+        OSError,
+        ValueError,
+    ) as error:
         raise BundleError("The file is not a readable ZIP.") from error
     if MANIFEST not in entries:
         raise BundleError("The file is not a LabViz reproduction bundle.")
@@ -409,7 +434,7 @@ def read_entries(archive: zipfile.ZipFile) -> dict[str, bytes]:
             # The size an entry claims is not trusted; what comes out is counted.
             content = stream.read(left + 1)
         left -= len(content)
-        if left < 0:
+        if left < 0 or too_many_values(content):
             raise BundleError("The bundle's content is too large.")
         entries[info.filename] = content
     return entries

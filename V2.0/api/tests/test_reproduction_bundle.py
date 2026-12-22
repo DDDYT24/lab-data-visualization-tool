@@ -18,7 +18,7 @@ from test_research_api import settings, unlock
 from test_research_chart_api import applied
 from test_template_difference import DESIGNS, Lab, lab, plan_of, source
 
-from labviz_api import reproduction_bundle
+from labviz_api import reproduction_bundle, research_figure_board
 from labviz_api.main import create_app
 from labviz_api.reproduce import Comparison, main, reproduce
 from labviz_api.reproduction_bundle import BundleError, read_bundle
@@ -212,6 +212,38 @@ def test_changed_data_give_another_result(entries: dict[str, bytes], tmp_path: P
     assert main([str(written(tmp_path, entries))]) == 1
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("results/1.json", lambda result: result.pop("analysis")),
+        ("results/1.json", lambda result: result.clear()),
+        ("drawings/1.json", lambda drawing: drawing.clear()),
+        ("bundle.json", lambda m: m["charts"][0]["spec"].update(levelOrder=["one"])),
+    ],
+)
+def test_a_value_that_is_not_stored_is_never_called_the_same(
+    entries: dict[str, bytes],
+    missing: tuple[str, Callable[[Any], None]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    name, change = missing
+    entries[name] = changed(entries[name], change)
+    assert main([str(written(tmp_path, entries))]) in {1, 3}
+    assert "The results are the same." not in capsys.readouterr().out
+
+
+def test_another_digest_is_named_and_a_huge_number_differs(
+    entries: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = entries["results/1.json"]
+    entries["results/1.json"] = changed(result, lambda r: r.update(resultSha256="0" * 64))
+    assert main([str(written(tmp_path, entries))]) == 0
+    assert "not the stored digest: resultSha256" in capsys.readouterr().out
+    entries["results/1.json"] = changed(result, lambda r: r["analysis"]["result"].update(p=10**400))
+    assert main([str(written(tmp_path, entries))]) == 1
+
+
 Change = Callable[[dict[str, bytes]], None]
 
 
@@ -241,6 +273,14 @@ def edit(name: str, change: Callable[[Any], None]) -> Change:
         edit("bundle.json", lambda m: m["charts"][0].update(revision=1)),
         edit("bundle.json", lambda m: m["charts"][0].update(kind="classic")),
         edit("bundle.json", lambda m: m["charts"][0].update(id="other")),
+        edit(
+            "bundle.json",
+            lambda m: m.update(
+                charts=[{**m["charts"][0], "kind": "classic", "spec": None, "revision": None}],
+                revisions=[],
+                tables=0,
+            ),
+        ),
         edit("bundle.json", lambda m: m["charts"][0]["spec"].update(jitterWidth=99)),
         edit("bundle.json", lambda m: m["drawings"].append("../A")),
         edit("bundle.json", lambda m: m["revisions"][0]["plan"].update(script="x")),
@@ -286,6 +326,45 @@ def test_a_size_that_lies_is_refused(entries: dict[str, bytes], tmp_path: Path) 
     data[start + 24 : start + 28] = struct.pack("<I", 5)
     path.write_bytes(data)
     assert main([str(path)]) == 2
+
+
+def test_many_small_values_are_refused_before_they_are_parsed(
+    entries: dict[str, bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reproduction_bundle, "MAX_VALUES", 100_000)
+    read_bundle(written(tmp_path, entries))
+    entries["results/1.json"] = b"[" + b"[]," * 100_000 + b"[]]"
+    with pytest.raises(BundleError, match="content is too large"):
+        read_bundle(written(tmp_path, entries))
+
+
+def test_a_damaged_file_list_is_refused(entries: dict[str, bytes], tmp_path: Path) -> None:
+    path = written(tmp_path, entries)
+    good = path.read_bytes()
+    start = good.index(b"PK\x01\x02")
+    offset = bytearray(good)
+    offset[-6:-2] = struct.pack("<I", len(good))
+    name = bytearray(good)
+    name[start + 8 : start + 10] = struct.pack("<H", 0x800)
+    name[start + 46] = 0xFF
+    for content in (offset, name):
+        path.write_bytes(content)
+        assert main([str(path)]) == 2
+
+
+def test_the_first_scenes_keep_the_projects_ids(
+    lab: Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board = lab.board([lab.chart("R01", source("R01"))])
+    stored = research_figure_board.artifact_row
+
+    def flat(*args: Any) -> dict[str, str]:
+        scene = json.loads(stored(*args)["scene_json"])
+        del scene["panelRowSets"], scene["rowSets"]
+        return {"scene_json": json.dumps(scene)}
+
+    monkeypatch.setattr(reproduction_bundle, "artifact_row", flat)
+    same(saved_bundle(lab, board, tmp_path))
 
 
 def test_a_long_file_list_or_another_format_is_refused_before_it_is_read(

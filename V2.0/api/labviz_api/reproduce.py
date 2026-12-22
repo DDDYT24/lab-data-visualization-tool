@@ -3,6 +3,7 @@
     python -m labviz_api.reproduce <bundle.zip>
 
 Exit code 0: the same results. 1: something differs or could not be computed. 2: not a bundle.
+3: what is stored is the same, but something computed here is not stored to compare with.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import argparse
 import io
 import logging
+import math
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -41,6 +43,11 @@ ROUNDING = 1e-9
 #: These digests cover numbers compared one by one here; one last digit changes them.
 DIGESTS = frozenset({"resultSha256", "planHash"})
 SHOWN = 10
+VERDICTS = {
+    0: "The results are the same.",
+    1: "The results differ.",
+    3: "What is stored is the same, but not everything computed here is stored to compare with.",
+}
 
 
 @dataclass
@@ -53,16 +60,18 @@ class Comparison:
     #: Numbers that differ by rounding only, counted by the field they are in.
     rounded: dict[str, int] = field(default_factory=dict)
     largest: float = 0.0
-    #: Fields this version states and the one that stored the result did not.
+    #: Computed here but not stored: by an older version, or because it was taken out.
     added: list[str] = field(default_factory=list)
+    digests: list[str] = field(default_factory=list)
 
     def check(self, stored: Any, computed: Any, at: str = "") -> None:
         if isinstance(stored, dict) and isinstance(computed, dict):
             for key in [*stored, *(key for key in computed if key not in stored)]:
                 here = f"{at}.{key}" if at else str(key)
                 if key in DIGESTS:
-                    continue
-                if key not in computed:
+                    if stored.get(key) != computed.get(key):
+                        self.digests.append(here)
+                elif key not in computed:
                     self.differences.append(f"{here}: stored, but not computed")
                 elif key not in stored:
                     self.added.append(here)
@@ -78,18 +87,22 @@ class Comparison:
             self.numbers += 1
             if stored == computed:
                 return
-            relative = abs(stored - computed) / max(abs(stored), abs(computed))
+            try:
+                relative = abs(stored - computed) / max(abs(stored), abs(computed))
+            except OverflowError:  # An integer beyond any number computed here.
+                relative = math.inf
             if relative <= ROUNDING:
                 place = at.split("[")[0]
                 self.rounded[place] = self.rounded.get(place, 0) + 1
                 self.largest = max(self.largest, relative)
             else:
-                self.differences.append(f"{at}: {stored!r} stored, {computed!r} now")
+                self.differences.append(f"{at}: {stored!r:.120} stored, {computed!r:.120} now")
         elif type(stored) is not type(computed) or stored != computed:
             self.differences.append(f"{at}: {stored!r:.120} stored, {computed!r:.120} now")
 
     def lines(self) -> Iterator[str]:
-        yield f"{'DIFFERENT' if self.differences else 'same':11}{self.name}"
+        state = "DIFFERENT" if self.differences else "INCOMPLETE" if self.added else "same"
+        yield f"{state:11}{self.name}"
         for text in self.differences[:SHOWN]:
             yield f"           {text}"
         if len(self.differences) > SHOWN:
@@ -101,7 +114,10 @@ class Comparison:
                 f"{', '.join(self.rounded)}"
             )
         if self.added:
-            yield f"           not stored by an earlier version: {', '.join(self.added[:SHOWN])}"
+            more = f" and {len(self.added) - SHOWN} more" if len(self.added) > SHOWN else ""
+            yield f"           not stored, so not compared: {', '.join(self.added[:SHOWN])}{more}"
+        if self.digests:
+            yield f"           not the stored digest: {', '.join(self.digests)}"
 
 
 def is_number(value: Any) -> bool:
@@ -121,7 +137,8 @@ def named(bundle: Bundle, chart: BundleChart) -> str:
         for panel, stack in zip(figure.panels, layer_ids(figure), strict=True)
         if chart.id in stack
     ]
-    return f"panel {', '.join(panels)}: {chart.title} ({chart.recipe})"
+    title = f": {chart.title}" if chart.title else ""
+    return f"panel {', '.join(panels)}{title} ({chart.recipe})"
 
 
 def reproduce(bundle: Bundle) -> list[Comparison]:
@@ -187,8 +204,15 @@ def report(bundle: Bundle, comparisons: list[Comparison]) -> Iterator[str]:
             yield f"not run    {named(bundle, chart)}: saved without the steps before it"
     if not manifest.drawings:
         yield "not run    drawings: the bundle has none to compare with"
-    same = not any(comparison.differences for comparison in comparisons)
-    yield "The results are the same." if same else "The results differ."
+    yield VERDICTS[exit_code(comparisons)]
+    if len(comparisons) < len(manifest.charts) + len(as_figure(manifest.figure).panels):
+        yield "This covers only what was run."
+
+
+def exit_code(comparisons: list[Comparison]) -> int:
+    if any(comparison.differences for comparison in comparisons):
+        return 1
+    return 3 if any(comparison.added for comparison in comparisons) else 0
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -213,7 +237,7 @@ def main(arguments: list[str] | None = None) -> int:
     for line in report(bundle, comparisons):
         # Titles come from the file; a control character could rewrite what the terminal shows.
         print("".join(letter if letter.isprintable() else "\ufffd" for letter in line))
-    return 1 if any(comparison.differences for comparison in comparisons) else 0
+    return exit_code(comparisons)
 
 
 if __name__ == "__main__":
