@@ -543,6 +543,8 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.getByLabel("Language", { exact: true }).click();
       await page.getByRole("option", { name: "中文", exact: true }).click();
+      // The closing menu still covers the page, and the mouse below does not wait as a click does.
+      await expect(page.locator('[role="listbox"]')).toHaveCount(0);
     }
     const part = (en: string, zh: string) => canvas.getByRole("button", { name: t(en, zh), exact: true });
     const note = part("Annotation 1 of panel A", "面板 A 的标注 1"), legend = part("Legend of panel B", "面板 B 的图例");
