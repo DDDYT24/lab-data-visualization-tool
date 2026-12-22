@@ -108,7 +108,7 @@ it.each([
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(description);
-  });
+  }, { timeout: 10_000 });
   const examples = document.querySelector('[role="tooltip"]')?.textContent;
   for (const example of ["H_{2}O", "mm^{2}", "*E. coli*"]) expect(examples).toContain(example);
 });

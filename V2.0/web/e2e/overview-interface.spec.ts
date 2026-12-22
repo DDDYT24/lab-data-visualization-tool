@@ -92,6 +92,8 @@ test("overview uses actual project summaries, survives mode changes and handles 
 });
 
 test("overview preserves research drafts, real counts, saved figures and exports across modes", async ({ page, browserName, expectConsoleError }, testInfo) => {
+  // WebKit takes about two minutes for the whole path.
+  test.setTimeout(240_000);
   page.setDefaultTimeout(10_000);
   test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
   const writes: string[] = [];
