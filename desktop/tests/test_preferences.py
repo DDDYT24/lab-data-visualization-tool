@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 SOURCE = Path(__file__).resolve().parents[1] / "runtime/preferences.py"
 spec = importlib.util.spec_from_file_location("desktop_preferences", SOURCE)
@@ -42,6 +43,21 @@ class PreferencesTests(unittest.TestCase):
         self.service.close()
         self.service = module.Preferences(self.target, "http://127.0.0.1:42002", "test-profile")
         self.assertEqual(self.service.value, self.value)
+
+    @unittest.skipUnless(module.os.name == "nt", "asks Windows")
+    def test_the_first_start_speaks_the_language_of_windows_and_a_chosen_one_stays(self):
+        kernel = mock.Mock()
+        with mock.patch.object(module.ctypes, "WinDLL", return_value=kernel):
+            for language, expected in ((0x0804, "zh"), (0x0404, "zh"), (0x0409, "en"), (0x0407, "en")):
+                kernel.GetUserDefaultUILanguage.return_value = language
+                first = module.Preferences(self.target, "http://127.0.0.1:42002", "test-profile")
+                self.addCleanup(first.close)
+                self.assertEqual(first.value["locale"], expected)
+            self.target.write_text(json.dumps({**self.value, "locale": "en"}), encoding="utf-8")
+            kernel.GetUserDefaultUILanguage.return_value = 0x0804
+            later = module.Preferences(self.target, "http://127.0.0.1:42002", "test-profile")
+            self.addCleanup(later.close)
+            self.assertEqual(later.value["locale"], "en")
 
     def test_wrong_origin_has_no_cors_grant_and_cannot_write(self):
         status, headers, _ = self.request(origin="https://example.invalid")

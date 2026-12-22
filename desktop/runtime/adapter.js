@@ -4,7 +4,7 @@
   const marker = 'labviz:desktop-profile:v1';
   const keys = ['labviz:user-preferences:v1', 'labviz:v23:interface-mode:v1'];
   const preferences = configuration.preferences;
-  const locale = () => document.cookie.match(/(?:^|;\s*)labviz-locale=(en|zh)(?:;|$)/)?.[1] ?? 'en';
+  const locale = () => document.cookie.match(/(?:^|;\s*)labviz-locale=(en|zh)(?:;|$)/)?.[1] ?? preferences.initial.locale;
   let restoredLocale = false;
   try {
     const storageGeneration = configuration.profileId + ':' + (preferences.generation ?? 'legacy');
