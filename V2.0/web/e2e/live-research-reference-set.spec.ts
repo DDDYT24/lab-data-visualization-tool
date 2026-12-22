@@ -7,7 +7,7 @@ import { expect, test } from "./fixtures";
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
 type AnswerKey = { case: string; units?: { group: string; unit: string; area: number }[];
-  parameters?: FitParameter[]; statistic?: number; df?: unknown; p?: number };
+  parameters?: FitParameter[]; statistic?: number; df?: unknown; p?: number; ratio?: number; lower?: number; upper?: number };
 const answerKeys = (name: string): { cases: AnswerKey[] } =>
   JSON.parse(readFileSync(resolve("../api/tests/fixtures/answer_keys", `${name}.json`), "utf8"));
 const aucKeys = answerKeys("auc");
@@ -34,7 +34,7 @@ async function select(page: Page, section: Locator, label: string, value: string
   await page.getByRole("option", { name: value, exact: true }).click();
 }
 
-async function openReference(page: Page, reference: Reference, zh: boolean, t: Translate) {
+async function openReference(page: Page, reference: Reference, zh: boolean, t: Translate, declareUnits = reference.id === "R12") {
   const unlocked = page.waitForResponse((response) => response.url().endsWith("/api/v1/local/session"));
   await page.goto(`/#labviz-access=${encodeURIComponent(accessKey!)}`);
   expect((await unlocked).ok()).toBeTruthy();
@@ -60,8 +60,8 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
     [t("Numeric X", "数值 X"), reference.x],
   ];
   if ("group" in reference) mapping.push([t("Group", "分组"), reference.group]);
-  // The pooled R13 key does not declare independent units. R12 declares the animal as its unit.
-  if (reference.id === "R12") mapping.push([t("Independent experimental unit", "独立实验单位"), reference.sample]);
+  // R13 is read both ways: without units its curves are not compared.
+  if (declareUnits) mapping.push([t("Independent experimental unit", "独立实验单位"), reference.sample]);
   for (const [label, field] of mapping) {
     const input = research.getByRole("combobox", { name: label, exact: true });
     await input.fill(field);
@@ -153,20 +153,22 @@ for (const locale of ["en", "zh"] as const) {
           }
           if (reference.id === "R13") {
             const comparison = charts.getByTestId("chart-test-results");
-            const method = t("EC50 extra sum-of-squares F test", "EC50 额外平方和 F 检验");
-            const row = comparison.getByRole("row").filter({ hasText: method });
-            const key = fitKeys.cases.find((item) => item.case === "R13 shared vs separate EC50")!;
-            const cells = row.getByRole("cell");
-            await expect(cells.nth(1)).toHaveText(`F = ${Number(key.statistic!.toPrecision(4))}`);
-            await expect(cells.nth(3)).toContainText("< 0.0001");
-            await expect(comparison.getByTestId("methods-sentence")).toContainText(t(
+            await expect(comparison.getByRole("status")).toContainText(t(
               "some or all observations lack experimental unit IDs", "部分或全部观测未声明实验单位"));
+            await expect(comparison.getByRole("status")).toContainText(t("at least two units per group", "每组至少两个单位"));
+            await expect(comparison.getByRole("columnheader", { name: "P", exact: true })).toHaveCount(0);
+            for (const name of reference.keys) {
+              const ec50 = fitKeys.cases.find((key) => key.case === name)!.parameters!.find((row) => row.name === "EC50")!;
+              const cells = comparison.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) }).getByRole("cell");
+              const shown = [...displayNumbers(await cells.nth(1).innerText()), ...displayNumbers(await cells.nth(2).innerText())];
+              for (const [index, value] of [ec50.estimate, ec50.lower, ec50.upper].entries()) {
+                expect(Math.abs(shown[index]! - value)).toBeLessThanOrEqual(Math.max(1e-4, Math.abs(value) * 2e-3));
+              }
+            }
             const download = page.waitForEvent("download");
             await charts.getByRole("link", { name: t("Download JSON", "下载 JSON"), exact: true }).click();
-            const { result: { analysis: { result } } } = JSON.parse(await readFile(await (await download).path(), "utf8"));
-            expect(result.df).toEqual(key.df);
-            expect(Math.abs(result.statistic.value / key.statistic! - 1)).toBeLessThan(2e-3);
-            expect(Math.abs(result.p / key.p! - 1)).toBeLessThan(2e-3);
+            const { result: { analysis } } = JSON.parse(await readFile(await (await download).path(), "utf8"));
+            expect(analysis).toMatchObject({ method: "ec50_intervals", ec50NotCompared: { reason: "units-not-declared" }, result: { p: null, statistic: null } });
             await comparison.screenshot({ path: `${shot}-ec50.png`, animations: "disabled" });
             if (width === 390) await captureTable(comparison.getByRole("table"), `${shot}-ec50-values`);
           }
@@ -176,4 +178,30 @@ for (const locale of ["en", "zh"] as const) {
       });
     }
   }
+}
+
+for (const locale of ["en", "zh"] as const) {
+  test(`R13 with declared units gives the ratio of the EC50s (${locale})`, async ({ page }) => {
+    const zh = locale === "zh";
+    const t: Translate = (en, cn) => zh ? cn : en;
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const reference = cases[1];
+    const charts = await openReference(page, reference, zh, t, true);
+    await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
+    await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
+    await charts.getByRole("button", { name: t("Generate and save chart", "生成并保存图表"), exact: true }).click();
+    const comparison = charts.getByTestId("chart-test-results");
+    const row = comparison.getByRole("row").filter({ hasText: t("Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验") });
+    const key = fitKeys.cases.find((item) => item.case === "R13 per-unit EC50 ratio")!;
+    const cells = row.getByRole("cell");
+    await expect(cells.nth(4)).toContainText(t("Geometric mean EC50 ratio", "EC50 几何均值比"));
+    // The ratio, its confidence level, and its interval, in the units and direction of the table.
+    const [ratio, , lower, upper] = displayNumbers((await cells.nth(4).innerText()).replace(/^.*?(?=[\d.]+ \()/, ""));
+    for (const [shown, expected] of [[ratio, key.ratio], [lower, key.lower], [upper, key.upper]]) {
+      expect(Math.abs(shown! / expected! - 1)).toBeLessThan(3e-3);
+    }
+    await expect(cells.nth(5)).toHaveText("Compound A 3 · Compound B 3");
+    await expect(comparison.getByRole("status")).toHaveCount(0);
+    await comparison.screenshot({ path: `e2e/test-results/reference-set/R13-units-${locale}.png`, animations: "disabled" });
+  });
 }
