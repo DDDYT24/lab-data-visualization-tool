@@ -879,6 +879,7 @@
     "duplicate-source": "同一个文件被重复添加。",
     "empty-input": "没有找到测量数据行。",
     "empty-selection": "筛选后没有剩余数据行，请修改筛选条件。",
+    "exclusion-size": "排除记录及其原因超过 1 MB，在原因较短时约为 12,000 条。请用筛选步骤去掉这些行，或从表格中删除这些数值。",
     "figure-build-refused": "此修订无法绘制，请修改草稿后保存新的修订。",
     "figure-build-state": "只有失败的生成可以重试。",
     "figure-canvas-too-large": "请选择更小的画布或更低的分辨率。",

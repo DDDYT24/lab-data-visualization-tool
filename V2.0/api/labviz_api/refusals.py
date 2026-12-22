@@ -81,6 +81,7 @@ RefusalCode = Literal[
     "duplicate-source",
     "empty-input",
     "empty-selection",
+    "exclusion-size",
     "figure-build-refused",
     "figure-build-state",
     "figure-canvas-too-large",

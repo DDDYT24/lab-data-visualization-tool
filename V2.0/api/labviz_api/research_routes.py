@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any, Literal
 
-from fastapi import Cookie, Depends, FastAPI, File, Form, Query, UploadFile
+from fastapi import Cookie, Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
+from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException
 
 from .config import Settings
 from .preflight import PreflightReport, inspect_chart
@@ -39,6 +42,29 @@ class ApplyResearch(ResearchModel):
 class MoveResearch(ResearchModel):
     direction: Literal["undo", "redo"]
     expected_revision: str
+
+
+class PreviewRoute(APIRoute):
+    """Names the reason when the plan, a form field, is larger than the 1 MiB the parser takes.
+
+    Only the exclusions grow with the data: about 12,000 of them with short reasons.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def named(request: Request) -> Response:
+            try:
+                return await handle(request)
+            except HTTPException as error:
+                cause = error.__context__
+                if isinstance(cause, MultiPartException) and "maximum size" in cause.message:
+                    raise PreparationError(
+                        "exclusion-size", "The exclusions and their reasons exceed 1 MB."
+                    ) from error
+                raise
+
+        return named
 
 
 def register_research_routes(
@@ -181,7 +207,6 @@ def register_research_routes(
         finally:
             slots.release()
 
-    @app.post("/api/v1/projects/{project_id}/research/preview")
     def preview_research(
         project_id: str,
         plan_json: str = Form(alias="plan"),
@@ -245,6 +270,13 @@ def register_research_routes(
                 }
         finally:
             slots.release()
+
+    app.router.add_api_route(
+        "/api/v1/projects/{project_id}/research/preview",
+        preview_research,
+        methods=["POST"],
+        route_class_override=PreviewRoute,
+    )
 
     @app.post("/api/v1/projects/{project_id}/research/table")
     def read_table(
