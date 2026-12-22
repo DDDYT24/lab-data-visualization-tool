@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import IO, Any
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 from .processing import ProcessingError, validate_xlsx_archive
 from .refusals import PreparationError
@@ -27,6 +28,14 @@ WIDTH = LIMITS["columnsPerFile"]
 TOP_ROWS = 50
 TOP_COLUMNS = 8
 TOP_TEXT = 60
+#: Merged ranges and runs of hidden rows a notice names; the others are counted.
+NAMED = 5
+#: Rows and merged ranges of one sheet, to bound the scan for them.
+MAX_MARKS = 2_000_000
+CHUNK = 1 << 20
+ROOT_TAG = re.compile(rb"<([\w.-]+:)?worksheet[\s>]")
+ATTRIBUTE = re.compile(rb"""\s(r|hidden|ref)\s*=\s*["']([^"'<]*)["']""")
+MERGED_RANGE = re.compile(r"([A-Z]{1,3})([0-9]{1,7}):([A-Z]{1,3})([0-9]{1,7})")
 
 
 def cell_text(value: Any) -> str:
@@ -152,6 +161,73 @@ def top_rows(sheet: Any) -> list[dict[str, Any]]:
     return top
 
 
+def marking_tags(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
+    """The name and attributes of every row and merged range of a sheet's XML, as written.
+
+    The tags are found in the bytes: nothing is expanded or built, and the cells between them,
+    nearly all of the file, are passed over. A "<" is always markup in XML, so a text cannot pass
+    for a tag.
+    """
+    tail = b""
+    marking_tag = None
+    while chunk := source.read(CHUNK):
+        chunk = tail + chunk
+        if b"<!DOCTYPE" in chunk:
+            fail("workbook-unsafe", "The workbook declares a document type; Excel writes none.")
+        if marking_tag is None:
+            # Excel writes the tags bare; other programs may give them all a prefix.
+            root = ROOT_TAG.search(chunk)
+            prefix = re.escape(root[1] or b"") if root else b""
+            marking_tag = re.compile(rb"<" + prefix + rb"(row|mergeCell)(?=[\s/>])([^<>]*)>")
+        for name, attributes in marking_tag.findall(chunk):
+            yield name, dict(ATTRIBUTE.findall(attributes))
+        # A tag cut in two is read with the next chunk; no tag looked for is long.
+        opened = chunk.rfind(b"<")
+        tail = chunk[opened:] if opened > chunk.rfind(b">") else b""
+        if len(tail) > CHUNK:
+            tail = b""
+
+
+def sheet_marks(source: IO[bytes], read: Sheet) -> dict[str, Any]:
+    """The merged ranges and hidden rows of the part of the sheet that was read.
+
+    openpyxl's read-only mode gives neither, so the sheet's XML is gone through once more. What
+    is outside the table, and a hidden row without values, takes nothing from or into it.
+    """
+    first, last = read.filled[0], read.filled[-1]
+    row = 0
+    merged: list[tuple[int, int, str]] = []
+    merged_count = 0
+    hidden: set[int] = set()
+    for count, (name, attributes) in enumerate(marking_tags(source)):
+        if count > MAX_MARKS:
+            fail("workbook-unsafe", "The sheet holds too many rows or merged ranges.")
+        if name == b"row":
+            row = int(attributes[b"r"]) if b"r" in attributes else row + 1
+            if attributes.get(b"hidden") in (b"1", b"true") and first <= row <= last:
+                hidden.add(row)
+        elif match := MERGED_RANGE.fullmatch(
+            attributes.get(b"ref", b"").decode("ascii", "replace")
+        ):
+            letters, top, _, bottom = match.groups()
+            column = column_index_from_string(letters)
+            if column <= read.width and int(top) <= last and int(bottom) >= first:
+                merged_count += 1
+                # Excel keeps the ranges in the order they were merged.
+                merged = sorted([*merged, (int(top), column, match.group())])[:NAMED]
+    rows = sorted(hidden.intersection(read.filled))
+    runs: list[list[int]] = []
+    for number in rows:
+        if runs and runs[-1][1] == number - 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return {
+        "merged": {"ranges": [cells for _, _, cells in merged], "count": merged_count},
+        "hidden": {"runs": runs[:NAMED], "count": len(rows), "more": len(runs) > NAMED},
+    }
+
+
 def read_workbook(
     filename: str, payload: bytes, sheet: str | None = None, header_row: int | None = 1
 ) -> dict[str, Any]:
@@ -179,6 +255,10 @@ def read_workbook(
         chosen = sheet or (names[0] if len(names) == 1 else None)
         read = read_sheet(values[chosen], formulas[chosen], header_row) if chosen else Sheet()
         top = top_rows(values[chosen]) if chosen else []
+        marks = {}
+        if chosen and read.filled:
+            with values[chosen]._get_source() as source:
+                marks = sheet_marks(source, read)
     except PreparationError:
         raise
     except ProcessingError as error:
@@ -198,4 +278,4 @@ def read_workbook(
         "text": read.text,
         "headerRow": read.header_row,
         "top": top,
-    }
+    } | marks
