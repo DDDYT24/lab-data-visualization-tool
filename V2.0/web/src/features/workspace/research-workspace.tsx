@@ -77,10 +77,10 @@ type TableStep = { cells: TablePatch | null; around: Around | null };
 type KeptExclusions = { tableKey: string; exclusions: PreparationPlan["exclusions"] }[];
 
 /** The table a revision was pasted or typed from; null for one made from files. */
-async function savedTableOf(projectId: string, view: ResearchView): Promise<TableDraft | null> {
+async function savedTableOf(projectId: string, view: ResearchView, beside: string | null = null): Promise<TableDraft | null> {
   const sources = view.data?.sources ?? [];
-  if (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE) return null;
-  const { table } = await researchApi.savedTable(projectId, view.revisionId);
+  if (!beside && (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE)) return null;
+  const { table } = await researchApi.savedTable(projectId, beside ?? view.revisionId!);
   return table && { ...table, struck: table.struck && strikes(table.cells, table.struck) };
 }
 
@@ -93,7 +93,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [previewRunning, setPreviewRunning] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [saveTableOpen, setSaveTableOpen] = useState(false);
+  // Where to go once the draft is discarded; null stays with what is open.
+  const [leaveFor, setLeaveFor] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [operation, setOperation] = useState<"loading" | "computing" | "saving">("loading");
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -108,6 +109,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [figureGeneration, setFigureGeneration] = useState(0);
   const [reuseGeneration, setReuseGeneration] = useState(0);
   const [view, setView] = useState<ResearchView | null>(null);
+  // The counts or survival table in the grid that is kept beside the current data.
+  const [beside, setBeside] = useState<string | null>(null);
   const [preview, setPreview] = useState<ResearchPreview | null>(null);
   const [plan, setPlan] = useState<PreparationPlan>(emptyPlan);
   const [files, setFiles] = useState<File[]>([]);
@@ -163,7 +166,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   });
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
-    entry, table, tableKey, keptExclusions, parked, dirty, kind,
+    entry, table, tableKey, beside, keptExclusions, parked, dirty, kind,
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
     history: stackSize(tableEdits.stack) > MAX_HISTORY ? null : tableEdits.stack,
     field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
@@ -177,6 +180,10 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table);
     // V2.5 stored the cells themselves as the key.
     setTableKey(draft.tableKey?.startsWith("[") ? tableDigest(draft.tableKey) : draft.tableKey ?? ""); setKeptExclusions(draft.keptExclusions ?? []);
+    if (draft.beside) {
+      setBeside(draft.beside);
+      if (!draft.dirty) setLastApplied({ entry: "table", table: draft.table, plan: draft.plan });
+    }
     setParked(draft.parked ?? null); if (draft.history) tableEdits.load(draft.history);
     setField(draft.field); setValues(draft.values); setNameField(draft.nameField); setValueField(draft.valueField);
     setTargetUnit(draft.targetUnit); setSelected(draft.selected); setReason(draft.reason); setDetailsOpen(draft.detailsOpen);
@@ -342,7 +349,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         if (!controller.signal.aborted) {
           if (saveChartTable) {
             setPreviewRunning(false);
-            await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
+            const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
+            await accept(next, next.tables?.find((item) => item.tableType === table.tableType)?.revisionId);
             return;
           }
           // Only a preview made replaces the draft, so a refused one keeps its exclusions.
@@ -369,23 +377,33 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
   }
-  /** Show a revision applied, undone, redone or returned to; the grid shows its table, if any. */
-  async function accept(next: ResearchView) {
+  /** Show a revision applied, undone, redone or returned to; the grid shows its table, if any, or one kept beside it. */
+  async function accept(next: ResearchView, opened: string | null = null) {
+    const nextBeside = opened === next.revisionId ? null : opened;
     // Read the saved grid first, so a failed read leaves the whole draft as it was.
-    const saved = await savedTableOf(projectId, next);
+    const saved = await savedTableOf(projectId, next, nextBeside);
     // The steps lead back to tables and plans of the revision before.
-    tableEdits.restart(next.revisionId !== view?.revisionId);
-    setView(next); setPreview(null);
+    tableEdits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
+    setView(next); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
     setFiles([]); setDirty(false); setSelected("");
     setPages({}); setPageOffsets({}); setParked(null); setTableProblem(null); setExclusionsDropped(0);
     setTableNotice(undefined); setSourceRows(null);
     const nextEntry = saved ? "table" : next.data ? "files" : entry;
-    const nextPlan = (next.data?.plan as PreparationPlan | undefined) ?? (nextEntry === "table" ? tablePlan : emptyPlan);
+    const nextPlan = (nextBeside ? undefined : next.data?.plan as PreparationPlan | undefined) ?? (nextEntry === "table" ? tablePlan : emptyPlan);
     const nextTable = saved ?? newTableDraft(tt);
     setPlan(nextPlan); setEntry(nextEntry); setTable(nextTable); setLastApplied({ entry: nextEntry, table: nextTable, plan: nextPlan });
     setColumns(next.data?.columns ?? []);
     setTableKey(saved ? cellsKey(saved.tableType, saved.cells) : ""); setKeptExclusions([]);
+  }
+  /** Open the measurements or a table kept beside them. */
+  async function openSaved(revision: string) {
+    let next = view!;
+    if (revision === next.measurementsId) {
+      // Undoing the tables that 2.6 saved over the measurements makes these current again.
+      while (next.revisionId !== next.measurementsId) next = await researchApi.history(projectId, "undo", next.revisionId!);
+    }
+    await accept(next, revision);
   }
   const data = preview?.data ?? view?.data;
   // The applied revision's groups, offered where a chart's test or normalisation names one.
@@ -449,6 +467,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const survivalEntry = entry === "table" && table.tableType === "survival";
   const chartTableEntry = countEntry || survivalEntry;
   const appliedChartTable = (view?.data?.plan as PreparationPlan | undefined)?.steps[0]?.kind === "chart_table";
+  /** What the project holds that opens here: the measurements, and the tables kept beside them. */
+  const holdings = [
+    ...(view?.measurementsId ? [{ name: "measurements" as const, revisionId: view.measurementsId }] : []),
+    ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
+  ];
   const preparationSteps = plan.steps.filter((step) => entry === "files" || !isGridStep(step));
   return (
     <Stack spacing={2} data-testid="research-workspace" sx={{ minWidth: 0, "& .MuiButton-root": { minHeight: 44 }, "@media (prefers-reduced-motion: reduce)": { "& *, & *::before, & *::after": { transition: "none !important", animation: "none !important" } } }}>
@@ -510,7 +533,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </Drawer>
       {previewRunning && <Button onClick={() => { previewAbort.current?.abort(); setCancelled(true); }}>{text("Cancel preparation preview", "取消数据准备预览")}</Button>}
       {cancelled && <Typography variant="caption">{text("No data revision was applied. Server processing may finish its discarded preview.", "未应用数据版本。服务端可能继续完成已放弃的预览计算。")}</Typography>}
-      {(dirty || preview) && <Button disabled={busy || !view} onClick={() => setDiscardOpen(true)}>
+      {(dirty || preview) && <Button disabled={busy || !view} onClick={() => { setLeaveFor(null); setDiscardOpen(true); }}>
         {tt("discardDraftButton")}
       </Button>}
       <Dialog open={discardOpen} onClose={() => setDiscardOpen(false)} aria-labelledby="discard-research-title"
@@ -524,7 +547,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           <Button autoFocus onClick={() => setDiscardOpen(false)}>{tt("keepEditing")}</Button>
           <Button color="error" variant="contained" disabled={busy || !view} onClick={() => {
             setDiscardOpen(false);
-            if (view) void run(() => accept(view));
+            if (view) void run(() => leaveFor ? openSaved(leaveFor) : accept(view, beside));
           }}>{tt("confirmDiscardDraft")}</Button>
         </DialogActions>
       </Dialog>
@@ -553,6 +576,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                   ...(table.struck?.length && !chartTableEntry ? [tt("prismStruck", { count: table.struck.length })] : []),
                   ...prismOpened.notes.map((note) => tt(`prismNote.${note}`))].join(zh ? "" : " ")}
               </Alert>}
+              {holdings.length > 1 && <ToggleButtonGroup exclusive size="small" value={beside ?? view?.revisionId ?? null} aria-label={tt("kept.label")}
+                sx={{ flexWrap: "wrap" }} onChange={(_, revision: string | null) => {
+                  if (!revision) return;
+                  if (dirty || preview) { setLeaveFor(revision); setDiscardOpen(true); } else void run(() => openSaved(revision));
+                }}>
+                {holdings.map(({ name, revisionId }) => <ToggleButton key={name} value={revisionId} sx={{ minHeight: 44, px: 2 }}>{tt(`kept.${name}`)}</ToggleButton>)}
+              </ToggleButtonGroup>}
               {entry === "files" && (tableEdits.can.undo || tableEdits.can.redo) && <EditHistoryButtons history={tableEdits} disabled={busy} />}
               {entry === "table" ? <>
                 <ResearchTableEntry value={table} history={tableEdits} disabled={busy}
@@ -567,22 +597,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                   : null}
                 {chartTableEntry && <Button variant="contained" sx={{ alignSelf: "flex-start" }}
                   disabled={busy || !dirty || !tableHasValues(table.cells)}
-                  onClick={() => { if (view?.revisionId) setSaveTableOpen(true); else previewPreparation(true); }}>
+                  onClick={() => previewPreparation(true)}>
                   {tt("saveTable")}
                 </Button>}
-                <Dialog open={saveTableOpen} onClose={() => setSaveTableOpen(false)} aria-labelledby="save-table-title"
-                  aria-describedby="save-table-replaces">
-                  <DialogTitle id="save-table-title">{tt("saveTableTitle")}</DialogTitle>
-                  <DialogContent>
-                    <DialogContentText id="save-table-replaces">{tt("saveTableReplaces")}</DialogContentText>
-                  </DialogContent>
-                  <DialogActions>
-                    <Button autoFocus onClick={() => setSaveTableOpen(false)}>{tt("keepEditing")}</Button>
-                    <Button variant="contained" disabled={busy} onClick={() => {
-                      setSaveTableOpen(false); previewPreparation(true);
-                    }}>{tt("saveTable")}</Button>
-                  </DialogActions>
-                </Dialog>
               </> : <>
               <Typography variant="body2">{text(
                 "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",

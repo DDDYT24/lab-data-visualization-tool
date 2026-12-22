@@ -399,6 +399,11 @@ def from_table(plan: dict[str, Any]) -> bool:
     return bool(plan["steps"]) and plan["steps"][0]["kind"] in {"table_to_long", "chart_table"}
 
 
+def is_chart_table(plan: dict[str, Any]) -> bool:
+    """Whether a revision keeps a counts or survival table, which holds no measurements."""
+    return bool(plan["steps"]) and plan["steps"][0]["kind"] == "chart_table"
+
+
 def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
     """The table a revision was pasted or typed from, to edit again; None for files."""
     steps = plan["steps"]

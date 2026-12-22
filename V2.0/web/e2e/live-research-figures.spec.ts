@@ -312,8 +312,7 @@ async function openFigures(page: Page, dose = false) {
   const revisionId = (await applied.json()).revisionId;
   const charts: Record<string, string> = {};
   for (const [kind, title] of [["grouped_strip", "Points"], ["violin", "Spread"], ...(dose ? [["factor_strip", "Doses"]] : [])]) {
-    // Points alone: a figure with error bars gets a finding that its image does not name their kind.
-    const created = await page.request.post(base + "/charts", { data: { revisionId, spec: { kind, title, summary: "none" } } });
+    const created = await page.request.post(base + "/charts", { data: { revisionId, spec: { kind, title } } });
     expect(created.ok()).toBeTruthy();
     charts[title!] = (await created.json()).id;
   }

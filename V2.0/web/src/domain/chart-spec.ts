@@ -70,6 +70,8 @@ export const chartSpecSchema = z.object({
   series: z.array(seriesSchema).min(1).max(20),
   groupField: z.string().min(1).nullable().default(null),
   panelCount: z.number().int().min(1).max(4),
+  // Absent in charts from before 2.7: their line joins every row in the order of the table.
+  runs: z.literal("separate").optional(),
   fitting: fittingSchema.prefault({}),
   uncertainty: uncertaintySchema.prefault({}),
   secondaryYAxis: secondaryYAxisSchema.prefault({}),
@@ -131,6 +133,7 @@ export const defaultChartSpec: ChartSpec = {
   ],
   groupField: null,
   panelCount: 1,
+  runs: "separate",
   fitting: {
     model: "none",
     polynomialOrder: 2,

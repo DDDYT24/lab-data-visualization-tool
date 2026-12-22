@@ -352,6 +352,14 @@
     "chooseField": "请选择数值字段",
     "groupField": "分组字段",
     "noGrouping": "不分组",
+    "runs": {
+      "label": "连线",
+      "separate": "每次重复各一条",
+      "joined": "按表格顺序连接所有行",
+      "columns": "每次重复各画一条线，按 {fields} 区分。",
+      "order": "{x} 重新开始处另起一条线。",
+      "unknown": "未画连线：{x} 有重复或折返，也没有列能区分各次重复。请选择分组字段，或在“连线”中连接所有行。"
+    },
     "figureTitle": "图表标题",
     "figureSubtitle": "图表副标题",
     "figureTitleValue": "响应值随时间变化",
@@ -1106,8 +1114,12 @@
     },
     "cancel": "取消",
     "saveTable": "保存表格",
-    "saveTableTitle": "替换当前数据？",
-    "saveTableReplaces": "这张表格将成为项目当前的数据版本。撤销这次保存之前，无法基于当前数据生成图表。",
+    "kept": {
+      "label": "项目中已保存的数据",
+      "measurements": "测量数据",
+      "contingency": "已存计数表",
+      "survival": "已存生存表"
+    },
     "discardDraftButton": "放弃数据准备草稿",
     "discardDraftTitle": "放弃数据准备草稿？",
     "discardTableLoss": "未保存的表格单元格和数据准备修改将丢失。",

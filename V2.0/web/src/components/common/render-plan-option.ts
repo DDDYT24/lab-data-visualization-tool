@@ -75,8 +75,12 @@ function tooltipLines(mark: RenderPlanMark, index: number, text: PlanText) {
     case "mesh":
       return [mark.colorTitle || mark.group, shown(meshCells(mark)[index]![2]!)];
     case "points":
-    case "polyline":
       return [mark.group, shown(mark.y[index]!)];
+    case "polyline": {
+      // The series holds an empty item before each new run (`brokenAt`).
+      const empty = (mark.breaks ?? []).filter((start, before) => start + before < index).length;
+      return [mark.group, shown(mark.y[index - empty]!)];
+    }
     case "band":
     case "errorbar":
       return [mark.group];
@@ -157,7 +161,7 @@ function placed<T extends PlacedSeries>(series: T, at: Place | null): T {
   return {
     ...series,
     data: series.data.map((item) => Array.isArray(item)
-      ? at(item as number[])
+      ? item[0] === null ? item : at(item as number[])
       : { ...(item as object), coords: (item as { coords: number[][] }).coords.map(at) }),
     ...(draw ? {
       renderItem: (params: never, api: RenderApi) => draw(params, {
@@ -191,6 +195,12 @@ function lineSeries(
     data: coords.map((pair) => ({ coords: pair })),
     lineStyle: { color: mark.color, width: mark.width, opacity },
   };
+}
+
+/** An empty item before each new run: the line stops there, and nothing is drawn for it. */
+function brokenAt(points: number[][], breaks: number[] = []): (number[] | [null, null])[] {
+  const starts = new Set(breaks);
+  return points.flatMap((point, index) => (starts.has(index) ? [[null, null], point] : [point]));
 }
 
 function rectItem(start: number[], end: number[], fill: string, opacity: number) {
@@ -264,7 +274,7 @@ function markSeries(mark: RenderPlanMark) {
       return {
         id: mark.id, name: mark.group, type: "line", z: 3, animation: false,
         showSymbol: mark.markerSize > 0, symbolSize: mark.markerSize * POINT_PIXELS_PER_SIZE,
-        data: mark.x.map((x, index) => [x, mark.y[index]!]),
+        data: brokenAt(mark.x.map((x, index) => [x, mark.y[index]!]), mark.breaks),
         itemStyle: { color: mark.color },
         lineStyle: { color: mark.color, width: mark.width, type: chartLineType(mark.lineStyle) },
         silent: mark.markerSize === 0,
@@ -497,16 +507,23 @@ function conditionNames(panel: RenderPlanPanel, { color, fontFamily }: NoteStyle
 const cellMesh = (panel: RenderPlanPanel) =>
   panel.marks.find((mark): mark is MeshMark => mark.kind === "mesh" && mark.shape === "cells");
 
+const X_TITLE_GAP = 48;
+const conditionLines = (panel: RenderPlanPanel) =>
+  panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
+/** From the x axis to its title: below the names of the ticks, or below all their conditions. */
+const xTitleGap = (panel: RenderPlanPanel) => Math.max(X_TITLE_GAP, conditionLines(panel) * CONDITION_LINE + 16);
 const yAxisRoom = (panel: RenderPlanPanel) => Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length)) * LABEL_PIXELS + 36;
 
 function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
   // Chinese characters are as wide as the 12 px text is high.
   const names = (panel.conditions ?? []).map((row) => labelText(row.label))
     .map((name) => 16 + name.length * 7 + (name.match(/[\u2e80-\uffff]/g) ?? []).length * 5);
-  const lines = panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
+  const { title } = panel.axes.x;
+  const below = Math.max(72, conditionLines(panel) * CONDITION_LINE + 24);
   // Room for the colour scale beside a heatmap.
   if (count === 1) return {
-    left: Math.max(yAxisRoom(panel), ...names), right: cellMesh(panel) ? 96 : 24, top: 74, bottom: Math.max(72, lines * CONDITION_LINE + 24),
+    left: Math.max(yAxisRoom(panel), ...names), right: cellMesh(panel) ? 96 : 24, top: 74,
+    bottom: title ? Math.max(below, xTitleGap(panel) + title.split("\n").length * CONDITION_LINE + 8) : below,
   };
   const rows = Math.ceil(count / 2);
   return {
@@ -619,7 +636,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
     xAxis: panels.map((item, index) => ({
-      ...axisOption(conditionAxis(item), zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
+      ...axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
         item.conditions ? CONDITION_LINE : undefined),
       // Group names already label the bars. Keep the space below them for the legend, as in exports.
       ...(countChart ? { name: "" } : {}),

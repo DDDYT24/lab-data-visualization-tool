@@ -423,6 +423,19 @@
           "title": "Panelcount",
           "type": "integer"
         },
+        "runs": {
+          "anyOf": [
+            {
+              "const": "separate",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runs"
+        },
         "fitting": {
           "$ref": "#/$defs/FittingSpec"
         },
@@ -2285,6 +2298,19 @@
           ],
           "default": null,
           "title": "Valuetitle"
+        },
+        "errorLabel": {
+          "anyOf": [
+            {
+              "const": "below_axis",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorlabel"
         },
         "conditions": {
           "anyOf": [

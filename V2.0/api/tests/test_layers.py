@@ -43,6 +43,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     "compute": (
         "analysis_memo",
         "figure_spec",
+        "line_runs",
         "plan_axes",
         "plan_classic",
         "plan_notes",

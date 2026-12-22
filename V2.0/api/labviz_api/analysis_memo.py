@@ -32,6 +32,7 @@ def analysis_inputs(chart: ChartSpec) -> dict[str, Any]:
         ),
         "groupField": chart.group_field,
         "panelCount": chart.panel_count,
+        "runs": chart.runs,
         "secondaryYAxis": chart.secondary_y_axis.model_dump(mode="json"),
         "series": [[item.field, item.label, item.panel, item.y_axis] for item in chart.series],
         "type": chart.type,

@@ -110,7 +110,7 @@ def build_example(
     document = _worded(_examples(), locale)
     example = document["examples"][slug]
     saved: dict[str, str] = {}
-    revision = table_name = None
+    revision = head = table_name = None
     for name in example["charts"]:
         chart = document["charts"][name]
         cells = document["tables"][chart["table"]]["cells"]
@@ -118,9 +118,10 @@ def build_example(
             table_name = chart["table"]
             request = TableRequest.model_validate(document["tables"][table_name])
             source = table_source(read_pasted(request, project_id))
-            revision = save_table(
-                store, project_id, source, getattr(EXAMPLE_SOURCE, locale), revision
-            )
+            revision = save_table(store, project_id, source, getattr(EXAMPLE_SOURCE, locale), head)
+            # A counts table is kept beside the measurements and does not become the current data.
+            current = store.current(project_id, prepared_only=True)
+            head = current["id"] if current else None
         assert revision is not None
         if "counts" in chart:
             counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])

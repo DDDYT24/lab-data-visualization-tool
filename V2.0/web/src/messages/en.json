@@ -352,6 +352,14 @@
     "chooseField": "Choose a numeric field",
     "groupField": "Grouping field",
     "noGrouping": "No grouping",
+    "runs": {
+      "label": "Lines",
+      "separate": "One for each run",
+      "joined": "All rows in table order",
+      "columns": "One line for each run, told apart by {fields}.",
+      "order": "A new line begins where {x} starts again.",
+      "unknown": "Drawn without lines: {x} repeats or turns back, and no column tells the runs apart. Choose a grouping field, or join the rows under Lines."
+    },
     "figureTitle": "Figure title",
     "figureSubtitle": "Figure subtitle",
     "figureTitleValue": "Response over time",
@@ -1106,8 +1114,12 @@
     },
     "cancel": "Cancel",
     "saveTable": "Save table",
-    "saveTableTitle": "Replace the current data?",
-    "saveTableReplaces": "This table becomes the project's current data revision. Charts from the current data cannot be generated until you undo the save.",
+    "kept": {
+      "label": "Saved in this project",
+      "measurements": "Measurements",
+      "contingency": "Counts table",
+      "survival": "Survival table"
+    },
     "discardDraftButton": "Discard preparation draft",
     "discardDraftTitle": "Discard preparation draft?",
     "discardTableLoss": "Unsaved table cells and preparation changes will be lost.",

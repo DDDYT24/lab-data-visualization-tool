@@ -13,6 +13,7 @@ from functools import lru_cache
 from itertools import combinations
 from typing import Any, Literal, cast
 
+from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .plan_axes import mark_values
 from .research_chart_render import COUNT_LABEL
@@ -105,6 +106,7 @@ ERROR_TYPES = {
     "CI": re.compile(r"\bCI\b|confidence[ -]interval|置信区间", re.I),
     "IQR": re.compile(r"\bIQR\b|interquartile[ -]range|四分位(?:距|区间)", re.I),
 }
+ERROR_LABELS = {error_label(key, locale) for key in SUMMARIES for locale in ("en", "zh")} - {None}
 SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_iqr": "IQR"}
 LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
 # Matplotlib emits uncompressed indirect font dictionaries, even with compressed streams.
@@ -224,6 +226,8 @@ def interval_checks(
             label
             for label in (
                 panel.get("legendCaption") or "",
+                # Only the name LabViz writes there: an X column may well be called "SD".
+                *(line for line in panel["axes"]["x"]["title"].split("\n") if line in ERROR_LABELS),
                 *(entry["label"] for entry in panel["legend"]),
                 *plan["disclosures"],
                 *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),

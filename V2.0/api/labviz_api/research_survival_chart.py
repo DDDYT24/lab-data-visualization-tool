@@ -22,7 +22,8 @@ from .research_tables import GridCells, TableRequest, grid, survival_table
 class SurvivalChartRequest(ResearchModel):
     table_type: Literal["survival"]
     cells: GridCells
-    struck: StruckCells = Field(default_factory=list)
+    #: Absent when empty, as in the request of a count chart.
+    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
     confidence_band: bool = True
     locale: Literal["en", "zh"] = "en"

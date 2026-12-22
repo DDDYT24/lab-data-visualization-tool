@@ -28,7 +28,7 @@ type YAxisName = "y" | "y2";
 type Decimation = { rule: string; input: number; drawn: number } | null;
 export type RenderPlanMark =
   | (MarkBase & { kind: "points"; marker: "o" | "s" | "^" | "D" | "v" | "|"; size: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; sourceRefs: string[]; decimation: Decimation })
-  | (MarkBase & { kind: "polyline"; width: number; lineStyle: "solid" | "dashed" | "dotted" | "dashdot"; markerSize: number; axis: YAxisName; x: number[]; y: number[]; decimation: Decimation })
+  | (MarkBase & { kind: "polyline"; width: number; lineStyle: "solid" | "dashed" | "dotted" | "dashdot"; markerSize: number; axis: YAxisName; x: number[]; y: number[]; breaks?: number[]; decimation: Decimation })
   | (MarkBase & { kind: "band"; opacity: number; axis: YAxisName; x: number[]; lower: number[]; upper: number[] })
   | (MarkBase & { kind: "errorbar"; width: number; capSize: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; error: number[] })
   | (MarkBase & { kind: "segments"; width: number; opacity: number; x0: number[]; y0: number[]; x1: number[]; y1: number[]; sourceRefs: [string, string][] })

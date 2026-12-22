@@ -125,7 +125,7 @@ it("writes conditions under the axis in place of the names, each name level with
   const panel = plan.panels[0]!;
   const conditions = [{ label: "Drug", cells: ["−", "+"] as ("+" | "−")[] }, { label: "脂多糖抑制剂混合物", cells: ["+", "+"] as ("+" | "−")[] }];
   const option = (changes: object) => buildPlanOption({ plan: { ...plan, panels: [{ ...panel, ...changes }] }, text }) as unknown as {
-    grid: { left: number; bottom: number }[]; xAxis: { axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
+    grid: { left: number; bottom: number }[]; xAxis: { name: string; nameGap: number; axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
     yAxis: { nameGap: number }[];
     series: { id?: string; renderItem: (at: object) => { style: { text: string; x: number; y: number; align: string } } }[];
   };
@@ -143,6 +143,11 @@ it("writes conditions under the axis in place of the names, each name level with
   expect(drawn.grid[0]!.left).toBeGreaterThan(9 * 12);
   expect(drawn.yAxis[0]!.nameGap).toBe(plain.yAxis[0]!.nameGap);
   expect(plain.series.some((series) => series.id?.startsWith("conditions"))).toBe(false);
+  // A title goes below the conditions and the counts, and the plot leaves room for each of its lines.
+  const titled = option({ conditions: [...conditions, ...conditions], axes: { ...panel.axes, x: { ...counted, title: "Dose\nMean ± SD" } } });
+  expect(titled.xAxis[0]!.name).toBe("Dose\nMean ± SD");
+  expect(titled.xAxis[0]!.nameGap).toBeGreaterThan(6 * titled.xAxis[0]!.axisLabel.lineHeight!);
+  expect(titled.grid[0]!.bottom).toBeGreaterThanOrEqual(titled.xAxis[0]!.nameGap + 2 * 12);
   // The reading under the pointer still names the group.
   expect(planTooltip({ ...plan, panels: [{ ...panel, conditions }] }, 2, 0, text)).toBe(planTooltip(plan, 2, 0, text));
 });
@@ -641,6 +646,34 @@ it("renders star thresholds in the legend even without a group legend", () => {
   try {
     chart.setOption(buildPlanOption({ plan: starred, text }) as EChartsOption);
     expect(chart.renderToSVGString().replaceAll("&gt;", ">")).toContain(caption);
+  } finally {
+    chart.dispose();
+  }
+});
+
+it("stops a line where a new run starts and still names each point", () => {
+  const mark: RenderPlanMark = {
+    ...base, kind: "polyline", id: "line:0", width: 1.5, lineStyle: "solid", markerSize: 4, axis: "y",
+    x: [0, 1, 0, 1, 0, 1], y: [10, 11, 20, 21, 30, 31], breaks: [2, 4], decimation: null,
+  };
+  const linear = axis([[0, "0"], [1, "1"]], "linear");
+  const panel = { ...plan.panels[0]!, marks: [mark], axes: { x: linear, y: axis([[0, "0"], [40, "40"]], "linear"), y2: null, z: null } };
+  const broken = { ...plan, panels: [panel] };
+  const [series] = buildPlanOption({ plan: broken, text }).series as { data: (number | null)[][] }[];
+  expect(series!.data).toEqual([[0, 10], [1, 11], [null, null], [0, 20], [1, 21], [null, null], [0, 30], [1, 31]]);
+  expect([0, 1, 3, 4, 6, 7].map((index) => planTooltip(broken, 0, index, text).split("<br/>")[1]))
+    .toEqual(["10", "11", "20", "21", "30", "31"]);
+  // A captured line on a log axis keeps its breaks as well.
+  const log = { ...linear, scale: "log10" as const };
+  const placed = buildPlanOption({ plan: { ...broken, panels: [{ ...panel, axes: { ...panel.axes, y: log } }] }, text });
+  expect((placed.series as { data: (number | null)[][] }[])[0]!.data[2]).toEqual([null, null]);
+
+  const chart = init(null, undefined, { renderer: "svg", ssr: true, width: 400, height: 300 });
+  try {
+    chart.setOption(buildPlanOption({ plan: broken, text }) as EChartsOption);
+    const line = chart.renderToSVGString().match(/<path d="([^"]*)"[^>]*stroke="#1768ac"[^>]*>/g)!
+      .find((path) => path.includes('fill="none"'))!;
+    expect(line.match(/M/g)).toHaveLength(3);
   } finally {
     chart.dispose();
   }
