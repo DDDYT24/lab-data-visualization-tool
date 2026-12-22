@@ -1332,6 +1332,19 @@
           "title": "Jitterwidth",
           "type": "number"
         },
+        "jitterMethod": {
+          "anyOf": [
+            {
+              "const": "group_position",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jittermethod"
+        },
         "showPoints": {
           "default": true,
           "title": "Showpoints",

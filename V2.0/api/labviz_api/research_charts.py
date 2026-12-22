@@ -23,7 +23,7 @@ from .engine.stats.units import summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT, table_groups
-from .research_strip import JITTER, StripSpec, build_strip
+from .research_strip import JITTER, JitterMethod, StripSpec, build_strip
 from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
     BETWEEN_GROUPS,
@@ -100,6 +100,10 @@ class ScientificChartSpec(ResearchModel):
     locale: Literal["en", "zh"] = "en"
     jitter_seed: str = Field(default=JITTER["defaultSeed"], min_length=1, max_length=128)
     jitter_width: float = Field(default=JITTER["defaultWidth"], ge=0, le=JITTER["maxWidth"])
+    #: How a point gets its place beside the others of its group: by its position in the table, so
+    #: an edited value moves one point; charts without it place it by its ID, which every edit of
+    #: the table changes.
+    jitter_method: JitterMethod | None = Field(default=None, exclude_if=lambda value: value is None)
     show_points: bool = True
     summary: SummaryChoice = "none"
     summary_unit: SummaryUnit = "experimental_unit"
@@ -233,6 +237,7 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         "summary_unit": unit,
         "summary": default_summary(observations, spec.kind, unit),
         "error_label": "below_axis",
+        "jitter_method": "group_position",
     }
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])
@@ -282,7 +287,14 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         )
         prepared = {**prepared, "observations": observations}
     result = build_strip(
-        prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width), order
+        prepared,
+        StripSpec(
+            jitter_seed=spec.jitter_seed,
+            jitter_width=spec.jitter_width,
+            jitter_method=spec.jitter_method,
+        ),
+        order,
+        by_level=LAYERS[spec.kind].x_axis == "groupFactorB",
     )
     drawn = {group["label"] for group in result["groups"]}
     if order is not None:

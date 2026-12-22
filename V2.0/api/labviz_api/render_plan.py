@@ -672,6 +672,12 @@ def build_research_plan(
                 else f"Experimental units with missing internal time points: {count}. "
                 "AUC was calculated at the observed times."
             )
+    geometry = {
+        rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
+        for rule in ("jitter", "density", "histogram", "quantile", "decimation")
+    }
+    if geometry["jitter"] and spec.get("jitterMethod"):
+        geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,
@@ -683,10 +689,7 @@ def build_research_plan(
         "geometry": {
             "contract": GEOMETRY["contractVersion"],
             "axis": AXIS_NICE_RULE,
-            **{
-                rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
-                for rule in ("jitter", "density", "histogram", "quantile", "decimation")
-            },
+            **geometry,
         },
         "rendering": {
             "pointRendering": mode,
