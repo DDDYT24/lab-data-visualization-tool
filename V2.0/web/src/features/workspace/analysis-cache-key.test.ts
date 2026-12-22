@@ -60,6 +60,7 @@ describe("analysisCacheKey", () => {
     const variants: ChartSpec[] = [
       { ...defaultChartSpec, type: "scatter" },
       { ...defaultChartSpec, panelCount: 2 },
+      { ...defaultChartSpec, runs: undefined },
       { ...defaultChartSpec, groupField: "batch" },
       { ...defaultChartSpec, xAxis: { ...defaultChartSpec.xAxis, field: "other" } },
       { ...defaultChartSpec, fitting: { ...defaultChartSpec.fitting, model: "linear" } },

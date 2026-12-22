@@ -75,8 +75,12 @@ function tooltipLines(mark: RenderPlanMark, index: number, text: PlanText) {
     case "mesh":
       return [mark.colorTitle || mark.group, shown(meshCells(mark)[index]![2]!)];
     case "points":
-    case "polyline":
       return [mark.group, shown(mark.y[index]!)];
+    case "polyline": {
+      // The series holds an empty item before each new run (`brokenAt`).
+      const empty = (mark.breaks ?? []).filter((start, before) => start + before < index).length;
+      return [mark.group, shown(mark.y[index - empty]!)];
+    }
     case "band":
     case "errorbar":
       return [mark.group];
@@ -157,7 +161,7 @@ function placed<T extends PlacedSeries>(series: T, at: Place | null): T {
   return {
     ...series,
     data: series.data.map((item) => Array.isArray(item)
-      ? at(item as number[])
+      ? item[0] === null ? item : at(item as number[])
       : { ...(item as object), coords: (item as { coords: number[][] }).coords.map(at) }),
     ...(draw ? {
       renderItem: (params: never, api: RenderApi) => draw(params, {
@@ -191,6 +195,12 @@ function lineSeries(
     data: coords.map((pair) => ({ coords: pair })),
     lineStyle: { color: mark.color, width: mark.width, opacity },
   };
+}
+
+/** An empty item before each new run: the line stops there, and nothing is drawn for it. */
+function brokenAt(points: number[][], breaks: number[] = []): (number[] | [null, null])[] {
+  const starts = new Set(breaks);
+  return points.flatMap((point, index) => (starts.has(index) ? [[null, null], point] : [point]));
 }
 
 function rectItem(start: number[], end: number[], fill: string, opacity: number) {
@@ -264,7 +274,7 @@ function markSeries(mark: RenderPlanMark) {
       return {
         id: mark.id, name: mark.group, type: "line", z: 3, animation: false,
         showSymbol: mark.markerSize > 0, symbolSize: mark.markerSize * POINT_PIXELS_PER_SIZE,
-        data: mark.x.map((x, index) => [x, mark.y[index]!]),
+        data: brokenAt(mark.x.map((x, index) => [x, mark.y[index]!]), mark.breaks),
         itemStyle: { color: mark.color },
         lineStyle: { color: mark.color, width: mark.width, type: chartLineType(mark.lineStyle) },
         silent: mark.markerSize === 0,

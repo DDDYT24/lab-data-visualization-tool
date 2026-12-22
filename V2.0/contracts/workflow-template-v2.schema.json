@@ -423,6 +423,19 @@
           "title": "Panelcount",
           "type": "integer"
         },
+        "runs": {
+          "anyOf": [
+            {
+              "const": "separate",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runs"
+        },
         "fitting": {
           "$ref": "#/$defs/FittingSpec"
         },

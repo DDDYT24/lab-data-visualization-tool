@@ -319,6 +319,22 @@ export function ChartDataPanel({ numericColumns }: { numericColumns: PreviewColu
           ))}
         </Select>
       </FormControl>
+      {chartSpec.type === "line" ? (
+        <FormControl fullWidth size="small">
+          <InputLabel id="chart-runs-label">{t("runs.label")}</InputLabel>
+          <Select
+            label={t("runs.label")}
+            labelId="chart-runs-label"
+            onChange={(event) =>
+              updateChart({ runs: event.target.value === "separate" ? "separate" : undefined })
+            }
+            value={chartSpec.runs ?? "joined"}
+          >
+            <MenuItem value="separate">{t("runs.separate")}</MenuItem>
+            <MenuItem value="joined">{t("runs.joined")}</MenuItem>
+          </Select>
+        </FormControl>
+      ) : null}
       {distributionChart ? (
         <Typography color="text.secondary" variant="caption">
           {t("distributionPooled")}

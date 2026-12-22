@@ -32,6 +32,7 @@ from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
 from .engine.fit.classic import _advanced_analysis_disclosures, _fit_analysis
 from .engine.fit.errors import ProcessingError as ProcessingError
 from .engine.fit.numeric import _numeric
+from .line_runs import Runs, find_runs
 from .models import ChartSpec, JsonScalar
 from .plan_classic import SERIES_KINDS, build_classic_plan, envelope_positions
 from .render_contract import GEOMETRY
@@ -871,6 +872,7 @@ def default_chart_spec(
         "series": series,
         "groupField": group_field,
         "panelCount": 1,
+        "runs": "separate",
         "export": {
             "format": "png",
             "dpi": 300,
@@ -1230,7 +1232,7 @@ def _chart_recommendations(frame: pd.DataFrame, chart: ChartSpec) -> list[dict[s
         repeated_x = int(frame[x_field].nunique(dropna=True)) < int(frame[x_field].notna().sum())
         reason_code = (
             "chart.recommendation.surface-grid-line"
-            if chart.type == "line" and repeated_x
+            if chart.type == "line" and chart.runs is None and repeated_x
             else "chart.recommendation.surface-grid"
         )
         reason = (
@@ -1372,6 +1374,7 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     fit_status="insufficient-data" if fit_warnings else "not-requested",
                 )
             group_label = str(group_value) if group_value is not None else None
+            points, runs = _series_points(series_frame, chart, series.field, reduce=True)
             analyses.append(
                 {
                     "field": series.field,
@@ -1382,7 +1385,18 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     ),
                     "panel": series.panel,
                     "group": _json_value(group_value),
-                    "points": _series_points(series_frame, x_field, series.field, reduce=True),
+                    "points": points,
+                    **(
+                        {
+                            "runs": {
+                                "source": runs.source,
+                                "fields": runs.fields,
+                                "count": runs.count,
+                            }
+                        }
+                        if runs
+                        else {}
+                    ),
                     "fit": fit,
                     "uncertainty": uncertainty,
                     "residualDiagnostic": residual_diagnostic,
@@ -1398,10 +1412,12 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
 
 
 def _series_points(
-    frame: pd.DataFrame, x_field: str, y_field: str, *, reduce: bool = False
-) -> list[dict[str, Any]]:
+    frame: pd.DataFrame, chart: ChartSpec, y_field: str, *, reduce: bool = False
+) -> tuple[list[dict[str, Any]], Runs | None]:
+    """The points of one series in the order of the table, each with its run where runs are told."""
+    x_field = chart.x_axis.field
     if x_field not in frame.columns or y_field not in frame.columns:
-        return []
+        return [], None
     if x_field == y_field:
         numeric = pd.to_numeric(frame[y_field], errors="coerce").dropna()
         if reduce:
@@ -1410,25 +1426,35 @@ def _series_points(
             {"x": _json_value(value), "y": float(value)}
             for value in numeric.tolist()
             if math.isfinite(float(value))
-        ]
+        ], None
     complete = frame[[x_field, y_field]].dropna()
     numeric_y = pd.to_numeric(complete[y_field], errors="coerce")
     complete = complete[numeric_y.notna()].copy()
     complete[y_field] = numeric_y[numeric_y.notna()]
+    runs: Runs | None = None
+    if chart.type == "line" and chart.runs == "separate":
+        used = {x_field, y_field, *(item.field for item in chart.series)}
+        used |= {chart.group_field or x_field, chart.uncertainty.error_field or x_field}
+        runs = find_runs(frame.loc[numeric_y[numeric_y.notna()].index], x_field, used)
+    numbers = runs.index if runs and runs.count > 1 else None
     if reduce:
-        complete = complete.iloc[envelope_positions(complete[y_field].to_numpy(dtype=float))]
-    return [
+        keep = envelope_positions(complete[y_field].to_numpy(dtype=float))
+        complete = complete.iloc[keep]
+        numbers = numbers[keep] if numbers is not None else None
+    points: list[dict[str, Any]] = [
         {"x": _json_value(x), "y": float(y)}
         for x, y in zip(complete[x_field].tolist(), complete[y_field].tolist(), strict=True)
-        if math.isfinite(float(y))
     ]
+    if numbers is not None:
+        points = [{**point, "run": int(run)} for point, run in zip(points, numbers, strict=True)]
+    return [point for point in points if math.isfinite(point["y"])], runs
 
 
 def series_rows(frame: pd.DataFrame, chart: ChartSpec) -> list[list[dict[str, Any]]]:
     """Every row of each analysis series, in the order ``analyze_chart`` lists them."""
     groups = _grouped_frames(frame, chart)
     return [
-        _series_points(group_frame, chart.x_axis.field, series.field)
+        _series_points(group_frame, chart, series.field)[0]
         for series in chart.series
         for _, group_frame in groups
     ]

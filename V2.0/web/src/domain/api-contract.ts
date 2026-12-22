@@ -412,8 +412,14 @@ export const chartAnalysisSchema = z.object({
         z.object({
           x: previewValueSchema,
           y: z.number(),
+          run: z.number().int().nonnegative().optional(),
         }),
       ),
+      runs: z.object({
+        source: z.enum(["single", "columns", "order", "unknown"]),
+        fields: z.array(z.string()),
+        count: z.number().int().nonnegative(),
+      }).optional(),
       fit: fitAnalysisSchema.nullable(),
       uncertainty: uncertaintyAnalysisSchema.nullable(),
       residualDiagnostic: residualDiagnosticSchema.nullable().optional(),

@@ -352,6 +352,14 @@
     "chooseField": "请选择数值字段",
     "groupField": "分组字段",
     "noGrouping": "不分组",
+    "runs": {
+      "label": "连线",
+      "separate": "每次重复各一条",
+      "joined": "按表格顺序连接所有行",
+      "columns": "每次重复各画一条线，按 {fields} 区分。",
+      "order": "{x} 重新开始处另起一条线。",
+      "unknown": "未画连线：{x} 有重复或折返，也没有列能区分各次重复。请选择分组字段，或在“连线”中连接所有行。"
+    },
     "figureTitle": "图表标题",
     "figureSubtitle": "图表副标题",
     "figureTitleValue": "响应值随时间变化",

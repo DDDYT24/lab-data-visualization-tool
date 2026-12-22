@@ -130,6 +130,10 @@ class PolylineMark(LayeredMark):
     axis: YAxisName
     x: list[float]
     y: list[float]
+    #: Where a new run starts: the line does not lead to these points from the one before.
+    breaks: list[int] | None = Field(
+        default=None, min_length=1, json_schema_extra=absent_when_unset
+    )
     decimation: Decimation | None
 
 

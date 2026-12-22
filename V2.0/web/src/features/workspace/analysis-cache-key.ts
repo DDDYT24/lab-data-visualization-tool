@@ -22,6 +22,7 @@ export function analysisCacheKey(
     groupField: spec.groupField,
     issueActions,
     panelCount: spec.panelCount,
+    runs: spec.runs,
     secondaryYAxis: spec.secondaryYAxis,
     series: spec.series.map((series) => ({
       field: series.field,

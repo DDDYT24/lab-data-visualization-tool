@@ -30,6 +30,7 @@ import { analysisCacheKey, planAppearanceKey } from "./analysis-cache-key";
 import { ChartAppearancePanel } from "./chart-appearance-panel";
 import { ChartDataPanel, seriesColors, surfaceSetup } from "./chart-data-panel";
 import { ChartMethodPanel } from "./chart-method-panel";
+import { RunsNotice } from "./runs-notice";
 import { StepLayout } from "./step-layout";
 import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceStore } from "./workspace-store";
@@ -380,6 +381,9 @@ export function ChartStep({
           />
         )}
       </Paper>
+      {chartSpec.type === "line" && analysisQuery.data ? (
+        <RunsNotice series={analysisQuery.data.series} xLabel={chartSpec.xAxis.title || chartSpec.xAxis.field} />
+      ) : null}
       <Accordion disableGutters elevation={0} sx={{ border: 1, borderColor: "divider" }}>
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
           <Typography sx={{ fontWeight: 700 }}>{t("dataTableTitle")}</Typography>

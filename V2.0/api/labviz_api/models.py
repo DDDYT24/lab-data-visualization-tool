@@ -11,6 +11,7 @@ from pydantic.alias_generators import to_camel
 API_VERSION: Literal["v1"] = "v1"
 MAX_PROJECT_DESCRIPTION_UTF8_BYTES = 4_000
 JsonScalar = str | int | float | bool | None
+RunSource = Literal["single", "columns", "order", "unknown"]
 SurfaceDiagnosticStatus = Literal[
     "valid",
     "invalid-values",
@@ -303,6 +304,9 @@ class ChartSpec(ContractModel):
     series: list[SeriesSpec] = Field(min_length=1, max_length=20)
     group_field: str | None = None
     panel_count: int = Field(ge=1, le=4)
+    #: A line chart draws each run of its table as its own line; charts without it join every row
+    #: in the order of the table, as before 2.7.
+    runs: Literal["separate"] | None = Field(default=None, exclude_if=lambda value: value is None)
     fitting: FittingSpec = Field(default_factory=FittingSpec)
     uncertainty: UncertaintySpec = Field(default_factory=UncertaintySpec)
     secondary_y_axis: SecondaryYAxisSpec = Field(default_factory=SecondaryYAxisSpec)
@@ -543,6 +547,15 @@ class AnalysisDisclosure(ContractModel):
 class SeriesPoint(ContractModel):
     x: JsonScalar
     y: float
+    run: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+
+
+class SeriesRuns(ContractModel):
+    """The runs a line chart draws apart; without a line where the rows do not tell them."""
+
+    source: RunSource
+    fields: list[str]
+    count: int = Field(ge=0)
 
 
 class SeriesAnalysis(ContractModel):
@@ -551,6 +564,7 @@ class SeriesAnalysis(ContractModel):
     panel: int
     group: JsonScalar = None
     points: list[SeriesPoint]
+    runs: SeriesRuns | None = Field(default=None, exclude_if=lambda value: value is None)
     fit: FitAnalysis | None = None
     uncertainty: UncertaintyAnalysis | None = None
     residual_diagnostic: ResidualDiagnostic | None = None

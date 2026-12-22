@@ -19,6 +19,7 @@ else:
 import hashlib
 import json
 import math
+from bisect import bisect_left
 from typing import Any, Literal
 
 from .models import ChartSpec
@@ -135,9 +136,11 @@ def reduced_mark(mark: dict[str, Any]) -> dict[str, Any]:
         return mark
     values = mark[fields[-1]]
     keep = envelope_positions(np.asarray(values, dtype=float)).tolist()
+    breaks = {bisect_left(keep, start) for start in mark.get("breaks") or []} - {len(keep)}
     return {
         **mark,
         **{field: [mark[field][index] for index in keep] for field in fields},
+        **({"breaks": sorted(breaks)} if breaks else {}),
         "decimation": {"rule": DECIMATION_RULE, "input": len(values), "drawn": len(keep)},
     }
 
@@ -288,7 +291,9 @@ def data_mark(
     axis: str,
     xs: list[float],
     ys: list[float],
+    breaks: list[int] | None,
 ) -> dict[str, Any]:
+    """The mark of one series; `breaks` is None for a line whose runs cannot be told apart."""
     export = chart.export_settings
     base = {
         "id": f"{chart.type}:{index}",
@@ -297,7 +302,7 @@ def data_mark(
         "axis": axis,
         "decimation": None,
     }
-    if chart.type == "line":
+    if chart.type == "line" and breaks is not None:
         return {
             **base,
             "kind": "polyline",
@@ -306,8 +311,9 @@ def data_mark(
             "markerSize": export.marker_size,
             "x": xs,
             "y": ys,
+            **({"breaks": breaks} if breaks else {}),
         }
-    if chart.type == "scatter":
+    if chart.type in {"line", "scatter"}:
         return {
             **base,
             "kind": "points",
@@ -467,9 +473,18 @@ def series_panel(
         )
         color = (series_colors or {}).get(label, color).lower()
         axis = "y2" if secondary and item.y_axis == "secondary" else "y"
+        # The rows of a run may stand between those of another; a line follows one run at a time.
+        points = sorted(points, key=lambda point: point.get("run", 0))
+        runs = [point.get("run", 0) for point in points]
+        breaks = [i for i in range(1, len(runs)) if runs[i] != runs[i - 1]]
+        told = analysis.get("runs", {}).get("source") != "unknown"
         xs = [place(point["x"]) for point in points]
         ys = [float(point["y"]) for point in points]
-        marks.append(data_mark(chart, item, index, order, label, color, axis, xs, ys))
+        marks.append(
+            data_mark(
+                chart, item, index, order, label, color, axis, xs, ys, breaks if told else None
+            )
+        )
         if analysis["uncertainty"]:
             marks.append(
                 errorbar_mark(chart, index, label, color, axis, place, analysis["uncertainty"])

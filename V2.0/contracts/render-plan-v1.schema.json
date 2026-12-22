@@ -1197,6 +1197,21 @@
           "title": "Y",
           "type": "array"
         },
+        "breaks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Breaks"
+        },
         "decimation": {
           "anyOf": [
             {

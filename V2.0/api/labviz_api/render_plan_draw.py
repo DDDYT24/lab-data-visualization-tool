@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .plan_ticks import SYMLOG_THRESHOLD
@@ -80,9 +81,13 @@ def draw_kind(ax: Any, mark: dict[str, Any], dense: bool) -> None:
             rasterized=dense,
         )
     elif mark["kind"] == "polyline":
+        x, y = list(mark["x"]), list(mark["y"])
+        for start in reversed(mark.get("breaks") or []):
+            x.insert(start, math.nan)
+            y.insert(start, math.nan)
         ax.plot(
-            mark["x"],
-            mark["y"],
+            x,
+            y,
             label=mark["group"],
             color=mark["color"],
             linestyle=LINE_STYLES[mark["lineStyle"]],
