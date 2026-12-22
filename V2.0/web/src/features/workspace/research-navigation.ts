@@ -10,6 +10,13 @@ export function researchTaskFromQuery(value: unknown): ResearchTask {
     ? value : "data";
 }
 
+export const researchHref = (projectId: string, task: ResearchTask) =>
+  `/workspace/${encodeURIComponent(projectId)}?workspace=research&researchTask=${task}`;
+
+/** Where a listed project opens: at its last drawing, or on its quick plot. */
+export const projectHref = ({ id, view }: { id: string; view?: ResearchTask | null }) =>
+  view ? researchHref(id, view) : `/workspace/${encodeURIComponent(id)}`;
+
 // Only navigation is remembered; data, drafts and frozen results stay in their existing stores.
 export function rememberResearchNavigation(research: boolean, task?: ResearchTask) {
   const url = new URL(window.location.href);

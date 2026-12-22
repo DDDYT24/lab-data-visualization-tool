@@ -10,7 +10,7 @@ test("guides a first-time user from a surface CSV to export without developer te
   await installMockApi(page, { dataset: "surface" });
   const csv = createSurfaceCsv();
 
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
   await page.locator('input[type="file"]').setInputFiles({
     buffer: csv,
     mimeType: "text/csv",

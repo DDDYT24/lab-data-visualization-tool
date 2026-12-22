@@ -203,6 +203,8 @@ export const labvizApi = {
       locale: "en" | "zh";
       table: (TableInput & { cells: string[][] }) | null;
       batchLabel?: string;
+      /** The file the new project opens. */
+      fileName?: string;
     },
     idempotencyKey?: string,
     signal?: AbortSignal,

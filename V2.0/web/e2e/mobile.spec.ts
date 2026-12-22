@@ -24,11 +24,11 @@ test("keeps the primary upload experience usable at a phone viewport", async ({
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Make experiment data clear and insightful.",
+      name: "Start",
     }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Choose a file" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "View examples" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open file" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Examples" }).getByRole("button")).toHaveCount(5);
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -71,7 +71,7 @@ test("opens every bundled example without horizontal overflow on mobile", async 
   ];
 
   for (const slug of slugs) {
-    await page.goto("/");
+    await page.goto("/?workspace=quick");
     await page.getByRole("button", { name: "View examples" }).tap();
     const dialog = page.getByRole("dialog");
     const overflow = await dialog.evaluate(

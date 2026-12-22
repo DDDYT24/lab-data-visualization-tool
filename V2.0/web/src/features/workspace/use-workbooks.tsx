@@ -8,7 +8,7 @@ import type { Workbook } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
 const isWorkbook = (file: File) => /\.(xlsx|xlsm|xls)$/i.test(file.name);
-export const RESEARCH_FILES = ".csv,.tsv,.xlsx,.xlsm,.xls";
+export const RESEARCH_FILES = ".csv,.tsv,.txt,.xlsx,.xlsm,.xls";
 
 /** What was read of a workbook, beside the table made of it. */
 type Reading = { source: File; book: Omit<Workbook, "text"> };

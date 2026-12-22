@@ -23,6 +23,14 @@ const sampleField = (
   titleZh: name,
 });
 
+const projectExamples = [
+  ["groups", "analysis", "Three groups and a control test (synthetic example)", "三组比较与对照检验（合成示例）"],
+  ["dose-response", "analysis", "Dose-response with EC50 (synthetic example)", "剂量反应与 EC50（合成示例）"],
+  ["time-course", "analysis", "Time course of two groups (synthetic example)", "两组时间过程（合成示例）"],
+  ["counts", "figures", "Response counts (synthetic example)", "缓解情况计数（合成示例）"],
+  ["six-panels", "figures", "Six panels for a journal page (synthetic example)", "期刊版面的六联图（合成示例）"],
+].map(([slug, view, en, zh]) => ({ slug, view, title: { en, zh }, synthetic: true }));
+
 const sampleCatalog = {
   apiVersion: "v1",
   catalogVersion: "v1",
@@ -663,6 +671,10 @@ export async function installMockApi(
         job: processingJob("queued"),
         expiresAt: "2030-01-02T05:04:05Z",
       });
+    }
+
+    if (method === "GET" && path === "/examples") {
+      return json(route, { apiVersion: "v1", examples: projectExamples });
     }
 
     if (method === "GET" && path === "/samples") {

@@ -15,7 +15,7 @@ const examples = [
 test("shows the versioned example catalog and opens a selected example", async ({ page }) => {
   const observations = await installMockApi(page);
 
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
   await page.getByRole("button", { name: "View examples" }).click();
 
   const dialog = page.getByRole("dialog");
@@ -37,7 +37,7 @@ test("shows the versioned example catalog and opens a selected example", async (
 test("keeps the example chooser bilingual", async ({ page }) => {
   await installMockApi(page);
 
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文" }).click();
   await page.getByRole("button", { name: "查看示例" }).click();
@@ -56,7 +56,7 @@ for (const [slug, englishTitle] of examples) {
   test(`keeps ${slug} metadata and route stable through refresh and back`, async ({ page }) => {
     const observations = await installMockApi(page);
 
-    await page.goto("/");
+    await page.goto("/?workspace=quick");
     await page.getByRole("button", { name: "View examples" }).click();
     const card = page.locator(`[data-example-slug="${slug}"]`);
     await expect(card).toContainText(englishTitle);
@@ -72,7 +72,7 @@ for (const [slug, englishTitle] of examples) {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Create your chart" })).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/\?workspace=quick$/);
     expect(observations.sampleSlugs).toEqual([slug]);
   });
 }

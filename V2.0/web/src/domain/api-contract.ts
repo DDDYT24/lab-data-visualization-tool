@@ -230,6 +230,8 @@ export const projectSummarySchema = z.object({
   sourceName: z.string().min(1),
   sourceKind: sourceKindSchema,
   chartType: chartSpecSchema.shape.type.nullable(),
+  /** The research view that holds its last drawing, or its empty table; null opens the quick plot. */
+  view: z.enum(["data", "analysis", "figures"]).nullable().default(null),
   updatedAt: z.string().datetime(),
   storageMode: z.enum(["saved-cloud", "local", "saved-local"]),
   thumbnailUrl: z.string().url().nullable(),

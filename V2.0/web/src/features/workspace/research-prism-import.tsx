@@ -2,13 +2,15 @@
 
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemText } from "@mui/material";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { PrismFile, PrismTable } from "@/domain/research-preparation";
 import { useRefusalText } from "./use-refusal-text";
 
 /** Opens one data table of a Prism file; a file with one readable table needs no choice. */
-export function ResearchPrismImport({ read, onOpen, disabled }: {
+export function ResearchPrismImport({ read, onOpen, disabled, offered }: {
+  /** A file chosen on the home screen, opened as soon as it is here. */
+  offered?: File;
   /** Reads the file, or resolves to null when that failed (the caller shows why). */
   read: (file: File) => Promise<PrismFile | null>;
   onOpen: (file: string, table: PrismTable) => void;
@@ -26,6 +28,12 @@ export function ResearchPrismImport({ read, onOpen, disabled }: {
     if (found.tables.length === 1 && !found.tables[0].refusal) onOpen(found.file, found.tables[0]);
     else { setChoice(found); setOpen(true); }
   }
+  const opened = useRef<File>(undefined);
+  useEffect(() => {
+    if (!offered || disabled || opened.current === offered) return;
+    opened.current = offered;
+    void choose(offered);
+  });
   return <>
     <Button variant="outlined" disabled={disabled} sx={{ minHeight: 44 }} onClick={() => input.current?.click()}>{t("prismOpen")}</Button>
     <input ref={input} hidden type="file" accept=".pzfx,.prism,.pzf" aria-label={t("prismOpen")} disabled={disabled}
