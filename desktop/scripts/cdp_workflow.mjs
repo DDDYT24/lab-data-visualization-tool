@@ -98,7 +98,7 @@ try {
     const research = page.getByTestId('research-workspace');
     await expect(research.getByText('Saved state', { exact: true })).toBeVisible();
     const researchFile = path.join(fixtures, mode === 'large' ? 'desktop-100k.csv' : 'desktop-small.csv');
-    await research.locator('input[type="file"]').first().setInputFiles(researchFile);
+    await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(researchFile);
     await research.getByRole('button', { name: 'More metadata, limits and experimental records', exact: true }).click();
     for (const [label, field] of [['Measurement value', 'value'], ['Sample ID', 'sample'], ['Independent experimental unit', 'sample'], ['Unit column', 'unit'], ['Group', 'group'], ['Time point', 'time'], ['Pair key', 'pair']]) {
       await research.getByRole('combobox', { name: label, exact: true }).fill(field);
