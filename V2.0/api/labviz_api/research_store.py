@@ -15,6 +15,7 @@ from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
 from .research_preparation import PreparationPlan, prepare, table_groups
 from .research_rows import write_rows
+from .research_tables import is_chart_table
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact
@@ -237,25 +238,35 @@ class ResearchStore:
                 raise PreparationError(
                     "preview-expired", "Preview this plan again before applying."
                 )
+            # A counts or survival table is kept beside the measurements, which stay the head.
+            data = (
+                self.measurements(connection, project_id, expected)
+                if expected and is_chart_table(json.loads(staged["prepared_json"])["plan"])
+                else None
+            )
             self.insert_revision(
                 connection,
                 revision_id=revision,
                 project_id=project_id,
-                parent_id=expected,
+                parent_id=data or expected,
                 raw=raw,
                 dataset=dataset,
                 prepared_json=staged["prepared_json"],
                 created_at=datetime.now(UTC).isoformat(),
             )
-            connection.execute(
-                """
-                INSERT INTO research_heads (project_id,revision_id,future_json)
-                VALUES (?,?,'[]')
-                ON CONFLICT(project_id) DO UPDATE
-                SET revision_id=excluded.revision_id,future_json='[]'
-            """,
-                (project_id, revision),
-            )
+            if data is None:
+                connection.execute(
+                    """
+                    INSERT INTO research_heads (project_id,revision_id,future_json)
+                    VALUES (?,?,'[]')
+                    ON CONFLICT(project_id) DO UPDATE
+                    SET revision_id=excluded.revision_id,future_json='[]'
+                """,
+                    (project_id, revision),
+                )
+            elif expected and data != expected:
+                # Before 2.7 such a table took the head. It gives it back, as undoing it does.
+                self.set_head(connection, project_id, data, [expected])
             connection.execute(
                 "INSERT INTO research_public_views (id,project_id,data_json) "
                 "SELECT ?,project_id,data_json "
@@ -277,23 +288,63 @@ class ResearchStore:
             """,
                 (project_id,),
             ).fetchone()
-            future = json.loads(row["future_json"])
             if direction == "undo":
                 target = row["parent_id"]
                 if target is None:
                     raise PreparationError(
                         "no-undo", "There is no earlier applied research revision."
                     )
-                future.insert(0, expected)
+                self.set_head(connection, project_id, target, [expected])
             else:
+                future = json.loads(row["future_json"])
                 if not future:
                     raise PreparationError("no-redo", "There is no research revision to redo.")
-                target = future.pop(0)
-            connection.execute(
-                "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
-                (target, json.dumps(future), project_id),
-            )
+                connection.execute(
+                    "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
+                    (future[0], json.dumps(future[1:]), project_id),
+                )
             connection.execute("DELETE FROM research_drafts WHERE project_id=?", (project_id,))
+
+    @staticmethod
+    def set_head(
+        connection: sqlite3.Connection, project_id: str, target: str, undone: list[str]
+    ) -> None:
+        """Go back to an earlier revision; those undone can be redone, the first of them first."""
+        (future,) = connection.execute(
+            "SELECT future_json FROM research_heads WHERE project_id=?", (project_id,)
+        ).fetchone()
+        connection.execute(
+            "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
+            (target, json.dumps([*undone, *json.loads(future)]), project_id),
+        )
+
+    def measurements(
+        self, connection: sqlite3.Connection, project_id: str, revision_id: str
+    ) -> str | None:
+        """The revision itself, or the nearest one before it, that holds measurements."""
+        at: str | None = revision_id
+        while at is not None:
+            row = self.revision(connection, project_id, at)
+            if not is_chart_table(json.loads(row["plan_json"])):
+                return at
+            at = row["parent_id"]
+        return None
+
+
+def saved_tables(connection: sqlite3.Connection, project_id: str) -> list[dict[str, str]]:
+    """The counts and the survival table of a project: of each the current or else the last one."""
+    rows = connection.execute(
+        "SELECT r.id, json_extract(r.plan_json,'$.steps[0].tableType') AS kind "
+        "FROM research_revisions r LEFT JOIN research_heads h ON h.revision_id=r.id "
+        "WHERE r.project_id=? AND r.plan_json LIKE '%\"chart_table\"%' "
+        "AND json_extract(r.plan_json,'$.steps[0].kind')='chart_table' "
+        "ORDER BY h.revision_id IS NULL, r.created_at DESC, r.rowid DESC",
+        (project_id,),
+    )
+    found: dict[str, str] = {}
+    for row in rows:
+        found.setdefault(row["kind"], row["id"])
+    return [{"tableType": kind, "revisionId": found[kind]} for kind in sorted(found)]
 
 
 def snapshot(prepared: dict[str, Any]) -> str:
@@ -327,6 +378,20 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
 
 
 def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
+    """The current data, and the counts and survival tables kept beside it.
+
+    `measurementsId` is the current revision but where a table still holds the head, as 2.6 left it.
+    """
+    view = data_view(store, project_id)
+    head = view["revisionId"]
+    with store.connect() as connection:
+        return view | {
+            "tables": saved_tables(connection, project_id),
+            "measurementsId": head and store.measurements(connection, project_id, head),
+        }
+
+
+def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     with store.connect() as connection:
         compact = connection.execute(
             "SELECT r.id,r.parent_id,h.future_json,v.data_json "

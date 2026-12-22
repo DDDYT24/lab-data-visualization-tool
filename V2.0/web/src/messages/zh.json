@@ -1112,8 +1112,12 @@
     },
     "cancel": "取消",
     "saveTable": "保存表格",
-    "saveTableTitle": "替换当前数据？",
-    "saveTableReplaces": "这张表格将成为项目当前的数据版本。撤销这次保存之前，无法基于当前数据生成图表。",
+    "kept": {
+      "label": "项目中已保存的数据",
+      "measurements": "测量数据",
+      "contingency": "已存计数表",
+      "survival": "已存生存表"
+    },
     "discardDraftButton": "放弃数据准备草稿",
     "discardDraftTitle": "放弃数据准备草稿？",
     "discardTableLoss": "未保存的表格单元格和数据准备修改将丢失。",

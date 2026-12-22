@@ -29,7 +29,14 @@ from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
 from .research_survival_chart import SurvivalChartRequest, survival_chart
-from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
+from .research_tables import (
+    PASTED_NAME,
+    TableRequest,
+    from_table,
+    is_chart_table,
+    read_pasted,
+    saved_table,
+)
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .workbook_files import read_workbook
 
@@ -415,19 +422,21 @@ def register_research_routes(
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
     ) -> dict[str, Any]:
-        """The table the applied revision was pasted or typed from, or null for files."""
+        """The table a revision was pasted or typed from, or null for files."""
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         with active_store.connect() as connection:
             head = connection.execute(
                 "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
             ).fetchone()
-            if head is None or head["revision_id"] != revision:
+            version = active_store.revision(connection, project_id, revision)
+            plan = json.loads(version["plan_json"])
+            # A counts or survival table is kept beside the current data.
+            current = head is not None and head["revision_id"] == revision
+            if not current and not is_chart_table(plan):
                 raise PreparationError(
                     "research-conflict", "The revision changed. Reload research."
                 )
-            version = active_store.revision(connection, project_id, revision)
-            plan = json.loads(version["plan_json"])
             # Only a pasted table is read whole; a large file is never loaded here.
             names = [
                 item["name"] for item in version_sources(connection, version["dataset_version_id"])

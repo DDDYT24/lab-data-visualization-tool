@@ -54,6 +54,10 @@ export const researchDataSchema = z.object({
 export const researchViewSchema = z.object({
   schemaVersion: z.literal(1), supported: z.boolean(), revisionId: z.string().nullable(),
   canUndo: z.boolean(), canRedo: z.boolean(), data: researchDataSchema.nullable(),
+  // The counts and the survival table kept beside the measurements. Where one still is the
+  // current revision, as 2.6 saved it, the measurements are an earlier one.
+  tables: z.array(z.object({ tableType: z.enum(["contingency", "survival"]), revisionId: z.string() })).optional(),
+  measurementsId: z.string().nullable().optional(),
 });
 export const researchPreviewSchema = z.object({
   token: z.string(), expectedRevision: z.string().nullable(), data: researchDataSchema,

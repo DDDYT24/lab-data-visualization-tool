@@ -109,23 +109,26 @@ it.each([
   expect(container.querySelector("#research-region-data")?.textContent).toContain(empty);
 });
 
+/** A project whose current data were pasted as a table. */
+const measured = (): ResearchView => ({
+  ...emptyView, revisionId: "saved-revision", measurementsId: "saved-revision", tables: [], data: {
+    schemaVersion: 1, revisionId: "saved-revision", supported: true,
+    sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
+    columns: ["Control", "Treated"],
+    plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+    observations: [], samples: [], history: [],
+    displayedObservations: 0, displayedSamples: 0, previewSampled: true,
+    summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
+      states: { observed: 2 }, excluded: 0, includedObserved: 2, unknownIdentity: 0,
+      analysisUnit: "experimental_unit", withheldReasons: [], mean: 7.75, analysisN: 2, pairDeltas: [], pairDirection: [] },
+  },
+});
+
 it("keeps an applied table available for analysis while a count draft is open", async () => {
   const saved = draft([["Control", "Treated"], ["7.25", "8.25"]]);
   const reopen = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: saved });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
-  await renderWorkspace("en", {
-    ...emptyView, revisionId: "saved-revision", data: {
-      schemaVersion: 1, revisionId: "saved-revision", supported: true,
-      sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
-      columns: ["Control", "Treated"],
-      plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
-      observations: [], samples: [], history: [],
-      displayedObservations: 0, displayedSamples: 0, previewSampled: true,
-      summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
-        states: { observed: 2 }, excluded: 0, includedObserved: 2, unknownIdentity: 0,
-        analysisUnit: "experimental_unit", withheldReasons: [], mean: 7.75, analysisN: 2, pairDeltas: [], pairDirection: [] },
-    },
-  });
+  await renderWorkspace("en", measured());
   const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
   expect(reopen).toHaveBeenCalledWith("empty-project", "saved-revision");
   expect(grid()).toContain("7.25");
@@ -146,36 +149,69 @@ it("keeps an applied table available for analysis while a count draft is open", 
   expect(grid()).not.toContain("Alive");
 });
 
-it("asks before a saved count table replaces the applied data", async () => {
-  vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["Control", "Treated"], ["7.25", "8.25"]]) });
+it.each([
+  { kind: "contingency", type: "Counts", tab: "Counts table", cells: [["Outcome", "First", "Second"], ["Alive", "2", "3"], ["Dead", "1", "2"]] },
+  { kind: "survival", type: "Survival", tab: "Survival table", cells: [["time", "event", "group"], ["2", "1", "Control"], ["3", "0", "Drug"]] },
+] as const)("saves a $kind table beside the applied data and opens both again", async ({ kind, type, tab, cells: sourceCells }) => {
+  const cells = sourceCells.map((row) => [...row]);
+  const tables = { "saved-revision": draft([["Control", "Treated"], ["7.25", "8.25"]]),
+    "saved-table": { ...draft(cells, { tableType: kind }), struck: [[1, 0]] } } as Record<string, object>;
+  const reopen = vi.spyOn(researchApi, "savedTable").mockImplementation(async (_, revision) => ({ table: tables[revision]! }) as never);
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
-  const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
-  await renderWorkspace("en", {
-    ...emptyView, revisionId: "saved-revision", data: {
-      schemaVersion: 1, revisionId: "saved-revision", supported: true,
-      sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
-      columns: ["Control", "Treated"],
-      plan: { mapping: { value: "value" }, steps: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
-      observations: [], samples: [], history: [],
-      displayedObservations: 0, displayedSamples: 0, previewSampled: true,
-      summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
-        states: { observed: 2 }, excluded: 0, includedObserved: 2, unknownIdentity: 0,
-        analysisUnit: "experimental_unit", withheldReasons: [], mean: 7.75, analysisN: 2, pairDeltas: [], pairDirection: [] },
-    },
+  const view = measured();
+  const plan = { mapping: { value: "column_1" }, steps: [{ kind: "chart_table", tableType: kind, headers: cells[0], replicates: "experimental_units" }], analysisUnit: "experimental_unit" as const, validatePairs: false, pairTimes: [], exclusions: [] };
+  vi.spyOn(researchApi, "table").mockResolvedValue(researchTableSchema.parse({ cells, refusal: null,
+    table: kind === "survival" ? { rows: [] } : { groups: [], outcomes: [], counts: [] }, source: { name: PASTED_TABLE, text: "", plan } }));
+  vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "grid-preview", expectedRevision: "saved-revision", data: view.data! });
+  const apply = vi.spyOn(researchApi, "apply").mockResolvedValue({ ...view, tables: [{ tableType: kind, revisionId: "saved-table" }] });
+  await renderWorkspace("en", view);
+  const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
+  expect(button(tab)).toBeUndefined();
+  await act(async () => button(type).click());
+  await paste(cells.map((row) => row.join("\t")).join("\n"));
+  await act(async () => button("Save table").click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(apply).toHaveBeenCalledWith("empty-project", "grid-preview", "saved-revision");
+  expect(reopen).toHaveBeenLastCalledWith("empty-project", "saved-table");
+  expect(button(tab).getAttribute("aria-pressed")).toBe("true");
+  expect(button("Save table").disabled).toBe(true);
+
+  // The measurements are still the data a chart is made from.
+  await act(async () => button("Analysis").click());
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(button("Generate and save chart")?.disabled).toBe(false);
   });
-  await act(async () => button("Counts").click());
-  await paste("Outcome\tFirst\tSecond\nAlive\t2\t3\nDead\t1\t2");
+  await act(async () => button("Data").click());
+  await act(async () => button("Measurements").click());
+  expect(grid()).toContain("7.25");
+  await act(async () => button(tab).click());
+  expect(grid()).toContain(cells[1]![kind === "contingency" ? 0 : 2]);
+
+  // A draft is not left without a word.
   const dialogButton = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
     .find((item) => item.textContent === name);
-  await act(async () => button("Save table").click());
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("current data revision");
-  expect(read).not.toHaveBeenCalled();
-  await act(async () => dialogButton("Keep editing")!.click());
-  await vi.waitFor(() => expect(dialogButton("Keep editing")).toBeUndefined());
-  expect(read).not.toHaveBeenCalled();
-  await act(async () => button("Save table").click());
-  await act(async () => dialogButton("Save table")!.click());
-  expect(read).toHaveBeenCalledOnce();
+  await paste(cells.slice(0, 2).map((row) => row.join("\t")).join("\n") + "\n9\t9\t9");
+  await act(async () => button("Measurements").click());
+  expect(grid()).toContain("9");
+  await act(async () => dialogButton("Discard draft")!.click());
+  expect(grid()).toContain("7.25");
+});
+
+it("makes the measurements current again where 2.6 saved a table over them", async () => {
+  const survival = draft([["time", "event", "group"], ["2", "1", "Drug"]], { tableType: "survival" });
+  vi.spyOn(researchApi, "savedTable").mockImplementation(async (_, revision) => ({
+    table: revision === "saved-revision" ? draft([["Control", "Treated"], ["7.25", "8.25"]]) : survival }) as never);
+  const tables = [{ tableType: "survival" as const, revisionId: "second" }];
+  const over = (revisionId: string) => ({ ...measured(), revisionId, tables });
+  const history = vi.spyOn(researchApi, "history").mockResolvedValueOnce(over("first")).mockResolvedValueOnce({ ...measured(), tables });
+  await renderWorkspace("en", over("second"));
+  const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
+  expect(grid()).toContain("Drug");
+  expect(button("Survival table").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("Measurements").click());
+  expect(history.mock.calls).toEqual([["empty-project", "undo", "second"], ["empty-project", "undo", "first"]]);
+  expect(grid()).toContain("7.25");
 });
 
 it.each([

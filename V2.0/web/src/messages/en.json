@@ -1112,8 +1112,12 @@
     },
     "cancel": "Cancel",
     "saveTable": "Save table",
-    "saveTableTitle": "Replace the current data?",
-    "saveTableReplaces": "This table becomes the project's current data revision. Charts from the current data cannot be generated until you undo the save.",
+    "kept": {
+      "label": "Saved in this project",
+      "measurements": "Measurements",
+      "contingency": "Counts table",
+      "survival": "Survival table"
+    },
     "discardDraftButton": "Discard preparation draft",
     "discardDraftTitle": "Discard preparation draft?",
     "discardTableLoss": "Unsaved table cells and preparation changes will be lost.",
