@@ -600,9 +600,22 @@ class ProjectRepository:
             cursor = connection.execute(
                 """
                 UPDATE jobs
-                SET stage = 'failed', progress = 100,
-                    message = 'Processing was interrupted. Upload the file again.',
-                    error_code = 'processing-interrupted', updated_at = ?
+                SET stage = 'failed', progress = 100, updated_at = ?,
+                    (message, error_code) = (
+                        SELECT
+                            CASE WHEN of_file
+                                THEN 'Processing was interrupted. Upload the file again.'
+                                ELSE 'LabViz stopped before this project was ready. Open it again.'
+                            END,
+                            CASE WHEN of_file
+                                THEN 'processing-interrupted' ELSE 'project-interrupted'
+                            END
+                        FROM (
+                            SELECT COALESCE(json_extract(source_json, '$.kind'), 'file') = 'file'
+                                AS of_file
+                            FROM projects WHERE projects.id = jobs.project_id
+                        )
+                    )
                 WHERE stage IN ('queued', 'uploading', 'parsing', 'profiling')
                   AND updated_at < ?
                 """,

@@ -1065,6 +1065,8 @@
     "processing-interrupted": "Processing was interrupted. Upload the file again.",
     "processing-not-ready": "The uploaded file is still being processed.",
     "project-access-denied": "This project is not available to this user.",
+    "project-failed": "LabViz could not make this project. Try again.",
+    "project-interrupted": "LabViz stopped before this project was ready. Open the example again.",
     "project-must-be-saved": "Save this project before editing its description.",
     "project-not-found": "This project does not exist or has expired.",
     "project-revision-conflict": "The project description changed in another session.",

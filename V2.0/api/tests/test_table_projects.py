@@ -422,7 +422,7 @@ def test_what_cannot_start_a_project_creates_nothing(
     monkeypatch.setattr(main, "build_example", fail)
     begun = client.post(f"{API}/examples/groups/projects", json={}).json()
     job = client.get(f"{API}/jobs/{begun['job']['id']}").json()
-    assert (job["stage"], job["errorCode"]) == ("failed", "processing-failed")
+    assert (job["stage"], job["errorCode"]) == ("failed", "project-failed")
     assert client.get(f"{API}/projects").json()["projects"] == []
 
 
@@ -779,3 +779,36 @@ def test_a_paste_waits_for_one_chart_of_an_example_not_for_all(
     client.post(f"{API}/examples/six-panels/projects", json={})
     paste.join()
     assert finished_early == [True] and pasted
+
+
+def test_what_stopped_an_example_does_not_speak_of_a_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: Any) -> None:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(main, "build_example", fail)
+    failed = client.post(f"{API}/examples/groups/projects", json={}).json()["job"]["id"]
+    assert client.get(f"{API}/jobs/{failed}").json()["errorCode"] == "project-failed"
+
+    # Both were being filled when the program stopped, long ago.
+    example = client.post(f"{API}/examples/groups/projects", json={}).json()["job"]["id"]
+    upload = client.get(f"{API}/projects/{project(client)}").json()["job"]["id"]
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            "UPDATE jobs SET stage = 'profiling', updated_at = '2020-01-01T00:00:00.000000Z' "
+            "WHERE id IN (?, ?)",
+            (example, upload),
+        )
+    store = client.app.state.project_store  # type: ignore[attr-defined]
+    assert store.recover_stale_jobs() == 2
+    states = [client.get(f"{API}/jobs/{identifier}").json() for identifier in (example, upload)]
+    assert [state["errorCode"] for state in states] == [
+        "project-interrupted",
+        "processing-interrupted",
+    ]
+    assert "file" not in states[0]["message"] and "Upload the file again." in states[1]["message"]
+    for language in ("en", "zh"):
+        path = Path(__file__).parents[2] / "web" / "src" / "messages" / f"{language}.json"
+        texts = json.loads(path.read_text(encoding="utf-8"))["serviceErrors"]
+        assert {"project-failed", "project-interrupted"} <= texts.keys()
