@@ -871,7 +871,7 @@
     "contingency-noninteger": "请在每个计数单元格中填写整数。",
     "contingency-outcomes": "请为每种结果填写唯一名称。",
     "contingency-shape": "请输入至少有两个分组、两种结果的矩形计数表。",
-    "contingency-struck": "{group} 组的“{outcome}”计数已在 Prism 中剔除。检验需要每个计数：请填写该计数，或去掉整个分组或整种结果。",
+    "contingency-struck": "{group} 组的“{outcome}”计数已在 Prism 中剔除。检验需要每个计数：请填写正确的计数，或去掉整个分组或整种结果。",
     "contingency-zero-margin": "每个分组和每种结果的总计数都须大于零。",
     "duplicate-field": "同一字段被选择了多次。",
     "duplicate-or-missing-pair": "每一对在每个时间点都必须有一个读数。",
