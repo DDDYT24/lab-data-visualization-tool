@@ -96,15 +96,18 @@ def main():
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
         shutil.copyfile(ROOT/name, payload/name)
     cache_script = '''
-import compileall, py_compile, pathlib
+import compileall, py_compile, pathlib, re
 root=pathlib.Path.cwd()
 sites=root/'runtime/python/Lib/site-packages'
-packages=['fastapi','starlette','pydantic','pydantic_core','anyio','boto3','botocore','uvicorn','h11','sniffio','annotated_types','typing_inspection','multipart','python_multipart','annotated_doc','dateutil']
+# The service may write no bytecode, so what it imports is compiled here; the libraries' own tests are not.
+tests=re.compile(r'[\\\\/]tests?[\\\\/]')
+packages=['fastapi','starlette','pydantic','pydantic_core','anyio','boto3','botocore','uvicorn','h11','sniffio','annotated_types','typing_inspection','multipart','python_multipart','annotated_doc','dateutil',
+    'numpy','pandas','scipy','sqlalchemy','matplotlib','PIL','openpyxl']
 paths=[root/'V2.0/api/labviz_api']+[sites/name for name in packages]+[sites/'typing_extensions.py']
 for path in paths:
     if not path.exists(): continue
     if path.is_dir():
-        if not compileall.compile_dir(str(path),quiet=2,force=True,stripdir=str(root),prependdir='LabViz',invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH): raise RuntimeError('Bytecode compilation failed')
+        if not compileall.compile_dir(str(path),quiet=2,force=True,rx=tests,stripdir=str(root),prependdir='LabViz',invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH): raise RuntimeError('Bytecode compilation failed')
     else:
         py_compile.compile(str(path),dfile='LabViz/'+path.relative_to(root).as_posix(),doraise=True,invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
 '''

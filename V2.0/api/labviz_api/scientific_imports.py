@@ -44,9 +44,8 @@ def scientific_module(name: str) -> Any:
     return desktop_module(name)
 
 
-#: Modules whose first desktop use is a fit or interval. The bundled runtime ships without
-#: bytecode, so a cold ``scipy.stats`` import compiles for several seconds, and requests
-#: that need it while it compiles all wait on that import.
+#: Modules whose first desktop use is a fit or interval. A cold ``scipy.stats`` import takes
+#: seconds, and requests that need it meanwhile all wait on that import.
 FIT_MODULES = ("scipy.stats",)
 _prefetch_lock = threading.Lock()
 _prefetched: set[str] = set()
