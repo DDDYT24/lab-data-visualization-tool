@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from scipy import stats
 from test_figure_draft import tmp_files
 from test_research_api import project, settings, unlock
 
@@ -542,7 +543,7 @@ def test_a_comparison_of_many_groups_stops_between_two_pairs(
     comparisons: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token, tails = CancelToken(), []
-    whole = groups.stats.studentized_range.sf
+    whole = stats.studentized_range.sf
 
     def tail(*args: Any) -> Any:
         tails.append(args)
@@ -550,7 +551,7 @@ def test_a_comparison_of_many_groups_stops_between_two_pairs(
             token.cancel()
         return whole(*args)
 
-    monkeypatch.setattr(groups.stats.studentized_range, "sf", tail)
+    monkeypatch.setattr(stats.studentized_range, "sf", tail)
     samples = tuple([float(i + j % 3) for j in range(5)] for i in range(8))
     method = "one_way_anova" if comparisons == "tukey" else "welch_anova"
     inputs = Inputs([], samples=samples, labels=tuple("ABCDEFGH"), comparisons=comparisons)  # type: ignore[arg-type]
@@ -567,7 +568,7 @@ def test_the_pairs_are_those_of_scipy_to_the_last_digit(equal: bool, sizes: Any)
         for i, size in enumerate(sizes)
     )
     labels = tuple("ABCD"[: len(sizes)])
-    whole = groups.stats.tukey_hsd(*samples, equal_var=equal)
+    whole = stats.tukey_hsd(*samples, equal_var=equal)
     interval = whole.confidence_interval(0.95)
     for row in groups._tukey(Inputs([], samples=samples, labels=labels), equal):
         i, j = (labels.index(str(label)) for label in row["groups"])
