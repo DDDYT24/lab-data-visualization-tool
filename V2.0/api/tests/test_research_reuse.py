@@ -337,7 +337,11 @@ def test_recipe_replays_conversion_drops_exclusions_and_keeps_group_styles(tmp_p
 def test_conditions_follow_renamed_groups_and_give_way_to_unknown_ones() -> None:
     table = {"groups": ["Old", "B"], "rows": [{"label": "Drug", "groups": ["Old"]}]}
     recipe = TemplateChart.model_validate(
-        {"source": 0, "expectedUnit": "mV", "chart": {"conditions": table}}
+        {
+            "source": 0,
+            "expectedUnit": "mV",
+            "chart": {"conditions": table, "marks": {"control": "Old"}},
+        }
     )
     renames = Renames(PreparationPlan.model_validate({"mapping": {"value": "v"}}), {})
     renames.groups = {"Old": "New"}
@@ -349,4 +353,6 @@ def test_conditions_follow_renamed_groups_and_give_way_to_unknown_ones() -> None
     renamed = applied_to("New", "B").conditions
     assert renamed is not None
     assert (renamed.groups, renamed.rows[0].groups) == (["New", "B"], ["New"])
+    marks = applied_to("New", "B").marks
+    assert marks is not None and marks.control == "New"
     assert applied_to("New", "C").conditions is None
