@@ -1,6 +1,5 @@
 "use client";
 
-import { TiffDownload } from "./tiff-download";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
@@ -13,9 +12,10 @@ import type { FigureFont } from "@/domain/figure-spec";
 import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
+import { DesktopPdfPreview } from "@/features/workspace/shared/desktop-pdf-preview";
+import { FigurePreflightPanel } from "@/features/workspace/shared/figure-preflight-panel";
+import { TiffDownload } from "@/features/workspace/shared/tiff-download";
 import { useRefusalText } from "@/lib/use-refusal-text";
-import { DesktopPdfPreview } from "./desktop-pdf-preview";
-import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
 
 const SourceRows = memo(function SourceRows({ rows, selected, choose }: {

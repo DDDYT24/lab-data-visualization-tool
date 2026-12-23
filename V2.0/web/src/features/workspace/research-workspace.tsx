@@ -15,21 +15,21 @@ import { researchApi } from "@/lib/api/research-api";
 import { rememberResearchNavigation, researchTaskFromQuery, asksForDetails, type ResearchTask } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
-import { InBar } from "./bar-places";
-import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
-import { ResearchCountChart } from "./research-count-chart";
-import { ResearchDetailsDrawer } from "./research-details-drawer";
-import { ResearchSurvivalChart } from "./research-survival-chart";
-import { ResearchTablePanel } from "./research-table-panel";
-import { useWording } from "./research-words";
-import { tableFigureStore } from "./table-foot";
-import { EditHistoryButtons } from "./use-edit-history";
-import { useResearchDetails } from "./use-research-details";
-import { useResearchProject } from "./use-research-project";
+import { InBar } from "./shared/bar-places";
+import { COLUMN_HEIGHT, ownScroll } from "./shared/own-scroll";
+import { ResearchCountChart } from "./chart/research-count-chart";
+import { ResearchDetailsDrawer } from "./table/research-details-drawer";
+import { ResearchSurvivalChart } from "./chart/research-survival-chart";
+import { ResearchTablePanel } from "./table/research-table-panel";
+import { useWording } from "./table/research-words";
+import { tableFigureStore } from "./table/table-foot";
+import { EditHistoryButtons } from "./shared/use-edit-history";
+import { useResearchDetails } from "./table/use-research-details";
+import { useResearchProject } from "./table/use-research-project";
 
-const ResearchChartWorkspace = dynamic(() => import("./research-chart-workspace").then((module) => module.ResearchChartWorkspace));
-const ResearchReuseWorkspace = dynamic(() => import("./research-reuse-workspace").then((module) => module.ResearchReuseWorkspace));
-const ResearchFigureWorkspace = dynamic(() => import("./research-figure-workspace").then((module) => module.ResearchFigureWorkspace));
+const ResearchChartWorkspace = dynamic(() => import("./chart/research-chart-workspace").then((module) => module.ResearchChartWorkspace));
+const ResearchReuseWorkspace = dynamic(() => import("./outputs/research-reuse-workspace").then((module) => module.ResearchReuseWorkspace));
+const ResearchFigureWorkspace = dynamic(() => import("./figure-board/research-figure-workspace").then((module) => module.ResearchFigureWorkspace));
 
 /** The screen of a project: its table, its chart, its figures and its outputs. */
 export function ResearchWorkspace({ projectId, active = true, initialTask = "data", initialDetails = false, onTaskChange }: {

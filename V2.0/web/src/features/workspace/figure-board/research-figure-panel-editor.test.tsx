@@ -7,8 +7,8 @@ import { emptyDraft, withChart } from "@/domain/figure-draft";
 import type { BoundBracket } from "@/domain/figure-spec";
 import type { Analysis } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
+import { ChartTestResults } from "@/features/workspace/shared/research-chart-results";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { ChartTestResults } from "./research-chart-results";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { get: vi.fn() } }));

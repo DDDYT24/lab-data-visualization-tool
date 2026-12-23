@@ -19,7 +19,7 @@ vi.mock('next/dynamic',async()=>{
   }};
 });
 vi.mock('./use-workspace-project',()=>({useWorkspaceProject:()=>({job:state.job,loadStatus:state.loadStatus,preview:state.file?{}:null,quality:state.file?{}:null,uploading:false})}));
-vi.mock('./workflow-stepper',()=>({WorkflowStepper:()=>null}));
+vi.mock('./classic/workflow-stepper',()=>({WorkflowStepper:()=>null}));
 vi.mock('@/components/layout/desktop-session',async()=>{
   const React=await import('react');
   return {useDesktopDraft:(key:string,_project:unknown,_base:unknown,_value:unknown,restore:(value:unknown)=>void,ready:boolean)=>{
@@ -32,7 +32,7 @@ vi.mock('@/components/layout/desktop-session',async()=>{
     },[key,ready,restore]);
   }};
 });
-vi.mock('./chart-step',async()=>{
+vi.mock('./classic/chart-step',async()=>{
   const React=await import('react');
   return {ChartStep:function Chart(){React.useEffect(()=>{state.mounts.push('quick');},[]);return <div data-testid="quick-editor"/>;}};
 });

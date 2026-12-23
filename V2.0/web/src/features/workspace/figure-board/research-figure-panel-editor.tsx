@@ -12,9 +12,9 @@ import type { BoundBracket, FigureAnnotation } from "@/domain/figure-spec";
 import { layers, methods } from "@/domain/capabilities";
 import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { ChartSourceTable, ChartTestResults, singleComparison, type Comparison } from "./research-chart-results";
-import { ResearchLabelField } from "./research-label-field";
 import type { RenderPlan } from "@/domain/render-plan";
+import { ChartSourceTable, ChartTestResults, singleComparison, type Comparison } from "@/features/workspace/shared/research-chart-results";
+import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 
 type T = (en: string, cn: string) => string;
 type PlanAxes = RenderPlan["panels"][number]["axes"];

@@ -7,11 +7,11 @@ import { summaries } from "@/domain/capabilities";
 import { changedTest, namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
 import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/components/common/styles";
+import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
+import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
 import { ChartTestOptions, ChartXYSettings, type ChartTestProps } from "./research-chart-test";
-import { ResearchLabelField } from "./research-label-field";
-import type { ChartEditor } from "./chart-editor";
 
 export type ChartSettingsProps = {
   editor: ChartEditor; choices: ChartChoices; data: ChartData; showFit: boolean; language: "en" | "zh";

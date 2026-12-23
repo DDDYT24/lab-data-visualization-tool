@@ -4,11 +4,11 @@ import { useLocale } from "next-intl";
 import { Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 
 import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import { DesktopPdfPreview } from "@/features/workspace/shared/desktop-pdf-preview";
+import { ChartSourceTable } from "@/features/workspace/shared/research-chart-results";
+import { TiffDownload } from "@/features/workspace/shared/tiff-download";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { ChartPreflight } from "./chart-preflight";
-import { DesktopPdfPreview } from "./desktop-pdf-preview";
-import { ChartSourceTable } from "./research-chart-results";
-import { TiffDownload } from "./tiff-download";
 
 function useWords() {
   const zh = useLocale().startsWith("zh");

@@ -8,9 +8,9 @@ import {DesktopSession, useDesktopDraft, forgetDesktopProject} from '@/component
 import type { ChartHistory } from '@/domain/research-charts';
 import type { PreflightReport } from '@/domain/preflight-report';
 import en from '@/messages/en.json';
-import { WithBar } from "./bar-fixture";
-import {ResearchChartWorkspace} from './research-chart-workspace';
-import {WithChartEditor} from './chart-editor-fixture';
+import { WithBar } from "./shared/bar-fixture";
+import {ResearchChartWorkspace} from './chart/research-chart-workspace';
+import {WithChartEditor} from './chart/chart-editor-fixture';
 
 const apiState=vi.hoisted(()=>({list:vi.fn<() => Promise<ChartHistory>>(),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;}),preflight:vi.fn<() => Promise<PreflightReport>>()}));
 vi.mock('@/lib/api/research-chart-api', async (original) => {

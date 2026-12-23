@@ -5,7 +5,7 @@ import { Box, Stack, Typography } from "@mui/material";
 
 import { estimateName, formatInterval, formatNumber, pWords, type Language } from "@/domain/methods-sentence";
 import type { Analysis } from "@/domain/research-analysis";
-import { contrastName } from "./research-chart-results";
+import { contrastName } from "@/features/workspace/shared/research-chart-results";
 
 type Row = { name: string; difference: string; estimate: number | null; lower: number | null; upper: number | null; p: number; pText?: string };
 

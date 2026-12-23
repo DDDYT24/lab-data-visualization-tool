@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { newChartSettings, storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
 import { sameValue } from "@/domain/edit-history";
-import { chartEditor, type ChartEditor } from "./chart-editor";
-import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
+import { chartEditor, type ChartEditor } from "@/features/workspace/shared/chart-editor";
+import { EditHistoryButtons, useEditHistory } from "@/features/workspace/shared/use-edit-history";
 
 /** For tests of the chart without its table: an editor with a history of the settings alone. */
 export function WithChartEditor({ children, onEditor }: { children: (editor: ChartEditor) => ReactNode; onEditor?: (editor: ChartEditor) => void }) {

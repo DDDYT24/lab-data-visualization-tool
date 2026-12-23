@@ -5,8 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 
 import type { PreflightReport } from "@/domain/preflight-report";
-
-import { FigurePreflightPanel } from "./figure-preflight-panel";
+import { FigurePreflightPanel } from "@/features/workspace/shared/figure-preflight-panel";
 
 /** The export checks of one chart. `queryKey` names the chart, so its report is read once. */
 export function ChartPreflight({ load, queryKey }: {

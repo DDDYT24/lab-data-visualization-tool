@@ -4,9 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 import type { RenderPlan } from "@/domain/render-plan";
+import { WithBar } from "@/features/workspace/shared/bar-fixture";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
-import { WithBar } from "./bar-fixture";
 import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));

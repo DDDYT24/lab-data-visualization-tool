@@ -25,14 +25,14 @@ import { useState } from "react";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ChartCanvas } from "@/components/common/chart-canvas";
 import type { ChartSpec } from "@/domain/chart-spec";
+import { GenerationProgress } from "@/features/workspace/shared/generation-progress";
+import { defaultTiffDpi, saveBlob, TiffDpiField, validTiffDpi } from "@/features/workspace/shared/tiff-download";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { StepLayout } from "./step-layout";
-import { defaultTiffDpi, saveBlob, TiffDpiField, validTiffDpi } from "./tiff-download";
 import { CloudProjectActions } from "./cloud-project-actions";
-import { GenerationProgress } from "./generation-progress";
 
 export function ExportStep({ onBack, active = true }: { onBack: () => void; active?: boolean }) {
   const t = useTranslations("export");

@@ -7,8 +7,8 @@ import { InfoTip } from "@/components/common/info-tip";
 import { layerKinds, layers } from "@/domain/capabilities";
 import type { ChartChoices } from "@/domain/chart-settings";
 import type { ScientificChartSpec } from "@/domain/research-charts";
+import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { Fold } from "./fold";
-import type { ChartEditor } from "./chart-editor";
 
 function downloadExample(example: ScientificChartSpec["kind"]) {
   const twoFactors = layers[example].roles.includes("factorB");

@@ -8,13 +8,10 @@ import {
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { FigureArrangementPicker } from "./figure-arrangement-picker";
 import { FigureCanvas } from "./figure-canvas";
-import { InBar } from "./bar-places";
 import { FigureStatus } from "./figure-status";
-import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { LegendField, ResearchFigurePanelEditor } from "./research-figure-panel-editor";
-import { ResearchLabelField } from "./research-label-field";
 import {
   chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, samePlace, storedDraft, withChart, withCount, withMove,
   type DraftProblem, type FigureDraft, type PanelDraft,
@@ -28,10 +25,13 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { unseen } from "@/components/common/styles";
 import { useDesktopDraft, desktopDraftBase } from "@/components/layout/desktop-session";
+import { InBar } from "@/features/workspace/shared/bar-places";
+import { GenerationProgress } from "@/features/workspace/shared/generation-progress";
+import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
+import { EditHistoryButtons, useEditHistory } from "@/features/workspace/shared/use-edit-history";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { HoldPlace } from "./hold-place";
-import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useDraftRender } from "./use-draft-render";
 
 /** The field that sets a part of the figure, by its `data-figure-field`. */

@@ -17,14 +17,14 @@ import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { forgetHandoff, handedOver, handOver } from "@/lib/handoff";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
-import { WithBar } from "./bar-fixture";
-import { drawnChart } from "./drawn-chart-fixture";
-import { ResearchCountChart } from "./research-count-chart";
-import { ResearchSurvivalChart } from "./research-survival-chart";
+import { WithBar } from "./shared/bar-fixture";
+import { drawnChart } from "./chart/drawn-chart-fixture";
+import { ResearchCountChart } from "./chart/research-count-chart";
+import { ResearchSurvivalChart } from "./chart/research-survival-chart";
 import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { useWorkspaceStore } from "@/lib/workspace-store";
-import { tableFigureStore } from "./table-foot";
-import { ResearchTableEntry } from "./research-table-entry";
+import { tableFigureStore } from "./table/table-foot";
+import { ResearchTableEntry } from "./table/research-table-entry";
 import { ResearchWorkspace } from "./research-workspace";
 
 vi.mock("@/components/common/render-plan-chart", () => ({

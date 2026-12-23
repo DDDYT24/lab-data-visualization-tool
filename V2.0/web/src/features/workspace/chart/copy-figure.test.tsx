@@ -4,15 +4,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { saveBlob } from "@/features/workspace/shared/tiff-download";
 import en from "@/messages/en.json";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { copyImage } from "@/lib/copy-image";
 import { CopyFigure, type FigureSource } from "./copy-figure";
-import { saveBlob } from "./tiff-download";
 
 vi.mock("@/lib/copy-image", () => ({ copyImage: vi.fn() }));
-vi.mock("./tiff-download", () => ({ saveBlob: vi.fn() }));
+vi.mock("@/features/workspace/shared/tiff-download", () => ({ saveBlob: vi.fn() }));
 
 const picture = new Blob(["png"], { type: "image/png" });
 let root: Root, host: HTMLElement;

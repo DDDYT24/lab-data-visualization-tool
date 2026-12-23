@@ -1,7 +1,6 @@
 "use client";
 
 import { ChartPreflight } from "./chart-preflight";
-import { TiffDownload } from "./tiff-download";
 
 import { LabelMarkup } from "@/components/common/label-markup";
 
@@ -16,6 +15,7 @@ import { formatNumber } from "@/domain/methods-sentence";
 import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
+import { TiffDownload } from "@/features/workspace/shared/tiff-download";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;

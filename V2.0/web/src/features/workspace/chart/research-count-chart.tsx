@@ -1,7 +1,6 @@
 "use client";
 
 import { ChartPreflight } from "./chart-preflight";
-import { TiffDownload } from "./tiff-download";
 
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
@@ -12,6 +11,7 @@ import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { countsLeft } from "@/domain/table-draft";
+import { TiffDownload } from "@/features/workspace/shared/tiff-download";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;

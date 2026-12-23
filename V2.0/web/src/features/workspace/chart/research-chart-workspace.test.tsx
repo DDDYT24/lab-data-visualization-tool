@@ -9,14 +9,14 @@ import { DesktopSession } from "@/components/layout/desktop-session";
 import { newChartSettings, withRenamedGroup } from "@/domain/chart-settings";
 import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
+import { WithBar } from "@/features/workspace/shared/bar-fixture";
+import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
-import { WithBar } from "./bar-fixture";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchChartWorkspace } from "./research-chart-workspace";
-import type { ChartEditor } from "./chart-editor";
 import { WithChartEditor } from "./chart-editor-fixture";
 
 vi.mock("@/components/common/render-plan-chart", () => ({

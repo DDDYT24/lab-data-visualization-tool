@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import plans from "../../../../contracts/fixtures/v25-research-plans.json";
+import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
 import type { RenderPlan } from "@/domain/render-plan";
 import { chartParts, partKey, type Placed } from "./chart-parts";
 

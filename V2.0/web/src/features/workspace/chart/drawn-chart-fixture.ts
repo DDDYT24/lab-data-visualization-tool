@@ -1,4 +1,4 @@
-import plans from "../../../../contracts/fixtures/v25-research-plans.json";
+import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
 import type { DrawnChart } from "@/domain/research-charts";
 
 /** What the API answers to the draft of `input`, for tests: a drawing whose hash says what it is of. */

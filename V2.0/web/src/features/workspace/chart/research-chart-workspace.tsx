@@ -14,22 +14,22 @@ import type { RenderPlan } from "@/domain/render-plan";
 import type { ChartDraftInput, ChartHistory, ChartOrigin, DraftTable, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
+import { InBar } from "@/features/workspace/shared/bar-places";
+import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
+import { COLUMN_HEIGHT, ownScroll } from "@/features/workspace/shared/own-scroll";
+import { ChartTestResults, TestNotices } from "@/features/workspace/shared/research-chart-results";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
-import { InBar } from "./bar-places";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
 import { CopyFigure } from "./copy-figure";
-import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartXYResults } from "./chart-numbers";
-import { ChartTestResults, TestNotices } from "./research-chart-results";
 import { ResearchChartSettings } from "./research-chart-settings";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
-import type { ChartEditor } from "./chart-editor";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
 export const LIVE_VALUES = 10_000;

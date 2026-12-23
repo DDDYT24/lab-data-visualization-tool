@@ -11,13 +11,13 @@ import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
+import { chartEditor } from "@/features/workspace/shared/chart-editor";
+import { useEditHistory } from "@/features/workspace/shared/use-edit-history";
 import { researchApi } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 import { startOf } from "@/lib/workspace-store";
 
-import { chartEditor } from "./chart-editor";
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
-import { useEditHistory } from "./use-edit-history";
 
 const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 // The type matters too: in a grouped or XY table the first column holds no observations.

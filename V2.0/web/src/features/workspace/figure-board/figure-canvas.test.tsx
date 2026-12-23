@@ -7,11 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { FigureSpec } from "@/domain/figure-spec";
 import { figureDraftSchema, type FigurePart } from "@/domain/research-figure-board";
+import { WithBar } from "@/features/workspace/shared/bar-fixture";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import en from "@/messages/en.json";
-import { WithBar } from "./bar-fixture";
 import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));

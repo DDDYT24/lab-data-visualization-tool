@@ -1,13 +1,12 @@
 "use client";
 
-import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "./tiff-download";
-
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import { useDesktopDraft } from "@/components/layout/desktop-session";
 import type { FigureBoardSpec } from "@/domain/figure-board-spec";
 import type { FigureBoardHistory } from "@/domain/research-figure-board";
+import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "@/features/workspace/shared/tiff-download";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { ReproductionBundle } from "./reproduction-bundle";
 import { ResearchTemplates } from "./research-templates";

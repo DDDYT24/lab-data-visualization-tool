@@ -11,9 +11,9 @@ import { ResearchFigureInspector } from "./research-figure-inspector";
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 vi.mock("@/lib/use-refusal-text", () => ({ useRefusalText: () => String }));
 vi.mock("@/components/layout/desktop-session", () => ({ useDesktopDraft: () => {} }));
-vi.mock("./desktop-pdf-preview", () => ({ DesktopPdfPreview: () => null }));
-vi.mock("./tiff-download", () => ({ TiffDownload: () => null }));
-vi.mock("./figure-preflight-panel", () => ({ FigurePreflightPanel: () => <p>Report ready</p> }));
+vi.mock("@/features/workspace/shared/desktop-pdf-preview", () => ({ DesktopPdfPreview: () => null }));
+vi.mock("@/features/workspace/shared/tiff-download", () => ({ TiffDownload: () => null }));
+vi.mock("@/features/workspace/shared/figure-preflight-panel", () => ({ FigurePreflightPanel: () => <p>Report ready</p> }));
 vi.mock("@/lib/api/research-figure-api", () => ({
   researchFigureApi: { artifact: () => "", interaction: vi.fn(), preflight: vi.fn() },
 }));
