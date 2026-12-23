@@ -17,6 +17,7 @@ import pandas as pd
 
 from labviz_api.models import ChartSpec
 from labviz_api.plan_axes import apply_axis_controls
+from labviz_api.plan_names import category_names
 from labviz_api.plan_notes import apply_notes
 from labviz_api.plan_ticks import axis_position
 from labviz_api.processing import analyze_chart, classic_plan
@@ -35,6 +36,18 @@ NOTES: list[dict[str, Any]] = [
     {"kind": "vline", "value": 3.0, "label": "start"},
     {"kind": "rect", "x": [1.5, 2.5], "y": [10.0, 400.0], "label": "window"},
     {"kind": "bracket", "x": [2.0, 4.0], "y": 800.0, "label": "p < 0.01"},
+]
+
+# Labels under a category axis with the room of one group and the size of the text: the plots of
+# an 8 inch page, of a wide window and of a phone, 390 px wide.
+DOSES = [f"Dose {i}\nn = 8" for i in range(10)]
+LONG = ["Vehicle control\nn = 3\n(27 readings)", "Compound A + *in vivo* inhibitor\nn = 8"]
+NAMES: list[tuple[list[str], float, float]] = [
+    *((DOSES, pitch, size) for pitch, size in ((48.4, 10.0), (62.0, 12.0), (30.0, 12.0))),
+    ([f"D{i}" for i in range(50)], 6.0, 12.0),
+    ([f"处理组{i}\nn = 8" for i in range(6)], 50.0, 12.0),
+    *((LONG, pitch, 12.0) for pitch in (160.0, 90.0, 40.0)),
+    (["*Extraordinarily* long name of a CO_{2} treated group", "a $*b*$ c d e f g h"], 60.0, 12.0),
 ]
 
 
@@ -163,6 +176,15 @@ def build() -> dict[str, Any]:
             "bracketLabel": place(*bracket["labelAt"]),
             "rectLabel": place(*panel["notes"][3]["labelAt"]),
         },
+        "names": [
+            {
+                "labels": labels,
+                "pitch": pitch,
+                "size": size,
+                "written": category_names(labels, pitch, size)._asdict(),
+            }
+            for labels, pitch, size in NAMES
+        ],
         "logHistogram": log_histogram(),
         "layered": layered(),
     }

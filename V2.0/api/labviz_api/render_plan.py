@@ -37,6 +37,8 @@ DENSE_POINT_THRESHOLD = GEOMETRY["points"]["denseThreshold"]
 # Layers of one panel: how many, and how far each higher one is lifted in draw depth.
 LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
+# Room above the values for a result written across the plot, as a share of their range.
+RESULT_ROOM = 0.2
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 Marker = Literal["o", "s", "^", "D", "v", "|"]
@@ -390,6 +392,8 @@ class PlanGeometry(ResearchModel):
     histogram: str | None
     quantile: str | None
     decimation: str | None
+    # How texts, legend and names are kept apart. Absent: placed as before 2.7.
+    layout: str | None = Field(default_factory=lambda: None, exclude_if=lambda value: value is None)
 
 
 class PlanRendering(ResearchModel):
@@ -494,7 +498,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             tables.extend(table for table in other["parameterTables"] if table not in tables)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
-            if merged["geometry"][rule] is None:
+            if merged["geometry"].get(rule) is None:
                 merged["geometry"][rule] = value
         merged["disclosures"].extend(
             line for line in plan["disclosures"] if line not in merged["disclosures"]
@@ -610,6 +614,7 @@ def build_research_plan(
             raise PreparationError(
                 "chart-axis-range", "These values are too extreme to plot."
             ) from exc
+    plain = spec.get("wording") == "plain"
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
         field = "factorB" if "factorLevels" in result else "group"
@@ -641,8 +646,10 @@ def build_research_plan(
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
     else:
-        domain, y_ticks = nice_axis(min(y_values), max(y_values))
-    plain = spec.get("wording") == "plain"
+        low, high = min(y_values), max(y_values)
+        # A result written across the top of a new chart has that room to itself.
+        room = RESULT_ROOM * (high - low) if plain and drawn.result_text is not None else 0.0
+        domain, y_ticks = nice_axis(low, high + room)
     if plain:
         disclosures = plain_disclosures(result)
     else:
@@ -717,6 +724,8 @@ def build_research_plan(
     }
     if geometry["jitter"] and spec.get("jitterMethod"):
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
+    if plain:
+        geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,

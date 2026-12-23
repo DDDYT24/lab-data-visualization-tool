@@ -4,6 +4,7 @@ import {
   axisPosition, axisValue, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
 
+import { categoryNames, flatLines, labelEm } from "./category-names";
 import { canvasLabels, labelText, parseLabel } from "./label-markup";
 
 // The adapter only draws what the plan states: it computes no statistics, axes or geometry.
@@ -452,10 +453,10 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
 }
 
 function axisOption(
-  axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number, lineHeight?: number,
+  axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number, lineHeight?: number, size = AXIS_FONT,
 ) {
   const at = (value: number) => axisPosition(axis.scale, value);
-  const ticks = canvasLabels(axis.ticks.map(tick => tick.label), 12);
+  const ticks = canvasLabels(axis.ticks.map(tick => tick.label), size);
   const title = canvasLabels([axis.title], 12);
   const names = new Map(axis.ticks.map((tick) => [at(tick.value), ticks.format(tick.label)]));
   // Plan ticks hold for the full view. A zoomed linear axis has to label what is on screen.
@@ -470,6 +471,7 @@ function axisOption(
     axisTick: { show: true, customValues },
     axisLabel: {
       color: colors.text, ...ticks.style, ...(lineHeight && { lineHeight }), customValues, showMinLabel: true, showMaxLabel: true,
+      ...(size !== AXIS_FONT && { fontSize: size }),
       rotate: rotate ?? (axis.scale === "category" && axis.ticks.length > LONG_AXIS_TICKS ? 30 : 0),
       formatter: (value: number) => names.get(value) ?? shown(axisValue(axis.scale, value)),
     },
@@ -477,6 +479,7 @@ function axisOption(
   };
 }
 
+const AXIS_FONT = 12;
 const CONDITION_LINE = 16;
 /**
  * The axis with each category's conditions under its tick, and then the counts of its label.
@@ -530,6 +533,31 @@ function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
   return {
     left: `${5 + (index % 2) * 49}%`, top: `${16 + Math.floor(index / 2) * (76 / rows)}%`,
     width: "42%", height: `${62 / rows}%`, containLabel: true,
+  };
+}
+
+const TITLE_LINE = 20;
+/**
+ * A new drawing in a window of a given width (`geometry.layout` of its plan). The title takes the lines it needs,
+ * and the group names are written by the rule the export follows, with the room they have here.
+ */
+function clearLayout(panel: RenderPlanPanel, grid: { left: number; right: number; top: number; bottom: number }, width: number) {
+  const { x } = panel.axes;
+  const title = panel.title.split("\n").flatMap((line) => flatLines(line, (width - 24) / 15) ?? [line]);
+  const lower = (title.length - 1) * TITLE_LINE;
+  if (x.scale !== "category" || panel.conditions) return { title: title.join("\n"), lower, x: conditionAxis(panel), rotate: 0, grid: { ...grid, top: grid.top + lower } };
+  const pitch = (width - grid.left - grid.right) / Math.abs(x.domain[1] - x.domain[0]);
+  const names = categoryNames(x.ticks.map((tick) => tick.label), pitch, AXIS_FONT);
+  const line = names.size * geometryContract.layout.names.lineEm;
+  const slant = names.angle * Math.PI / 180;
+  const depth = names.angle
+    ? Math.max(...names.labels.map(labelEm)) * names.size * Math.sin(slant) + line * Math.cos(slant)
+    : Math.max(...names.labels.map((label) => label.split("\n").length)) * line;
+  const nameGap = Math.max(X_TITLE_GAP, depth + 20);
+  return {
+    title: title.join("\n"), lower, rotate: names.angle, size: names.size, lineHeight: line, nameGap,
+    x: { ...x, ticks: x.ticks.map(({ value }, index) => ({ value, label: names.labels[index]! })) },
+    grid: { ...grid, top: grid.top + lower, bottom: Math.max(grid.bottom, x.title ? nameGap + x.title.split("\n").length * CONDITION_LINE + 8 : depth + 20) },
   };
 }
 
@@ -599,14 +627,17 @@ export function buildSurfacePlanOption({
   };
 }
 
-export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, zoomed = false }: {
-  colors?: PlanColors; fontFamily?: string; plan: RenderPlan; selected?: readonly string[]; text: PlanText; zoomed?: boolean;
+export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, width = 800, zoomed = false }: {
+  colors?: PlanColors; fontFamily?: string; plan: RenderPlan; selected?: readonly string[]; text: PlanText;
+  /** Of the window the chart is drawn in, in pixels. */
+  width?: number; zoomed?: boolean;
 }) {
   const { panels } = plan;
   const countChart = plan.source.kind === "contingency";
   const survivalChart = plan.source.kind === "survival";
   const panel = panels[0]!;
-  const grid = panels.map((item, index) => panelGrid(item, index, panels.length));
+  const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, panelGrid(panel, 0, 1) as Parameters<typeof clearLayout>[1], width) : null;
+  const grid = clear ? [clear.grid] : panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
   const seriesIn = panels.flatMap((item, index) => item.marks.map((mark) => ({ mark, index })));
   const captions = [...new Set(panels.flatMap((item) => item.legendCaption ? [item.legendCaption] : []))];
@@ -620,11 +651,12 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     animation: false,
     backgroundColor: "#ffffff",
     textStyle: { color: colors.text, fontFamily },
-    title: { text: title.format(panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
+    title: { text: title.format(clear?.title ?? panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
     legend: {
+      // Above the plot, as in the export, so that it lies over no mark.
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
-      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38, right: 16 }),
-      ...(survivalChart ? { type: "scroll", top: 38, left: 12, right: 12, selectedMode: false as const } : {}),
+      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38 + (clear?.lower ?? 0), right: 16 }),
+      ...(survivalChart ? { type: "scroll", top: 38 + (clear?.lower ?? 0), left: 12, right: 12, selectedMode: false as const } : {}),
       formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],
@@ -637,8 +669,10 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
     xAxis: panels.map((item, index) => ({
-      ...axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
-        item.conditions ? CONDITION_LINE : undefined),
+      ...(clear?.size
+        ? axisOption(clear.x, zoomed, clear.nameGap, index, colors, clear.rotate, clear.lineHeight, clear.size)
+        : axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
+          item.conditions ? CONDITION_LINE : undefined)),
       // Group names already label the bars. Keep the space below them for the legend, as in exports.
       ...(countChart ? { name: "" } : {}),
     })),

@@ -23,6 +23,8 @@ const sources = ["components/common", "features/workspace", "domain"].flatMap((f
 
 // Names of things the API computes and drawing arithmetic, as they read once their text is gone.
 const ALLOWED: Record<string, RegExp[]> = {
+  // The width of a name, from those of its characters.
+  "components/common/category-names.ts": [/\.reduce\(\(width, em\) => width \+ em, 0\)/g],
   // How many y axes the panels before this one have.
   "components/common/render-plan-option.ts": [/\.reduce\(\(sum, item\) => sum \+ \(item\.axes\.y2 \? 2 : 1\), 0\)/g],
   // Where a value sits along a log axis: the same rule as plan_ticks.axis_position.

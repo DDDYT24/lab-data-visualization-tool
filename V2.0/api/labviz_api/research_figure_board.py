@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
+from . import __version__
 from .artifacts import MEDIA_TYPES, remember
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
 from .preflight import PreflightReport, inspect_figure
@@ -261,6 +262,19 @@ def read_board(store: ResearchStore, project_id: str, identifier: str) -> dict[s
         return board_view(connection, row)
 
 
+def tiff_is_redrawn(connection: sqlite3.Connection, board_id: str) -> bool:
+    """Whether another version saved the figure: its TIFF is drawn by this one and can differ.
+
+    Versions before 2.7 did not write theirs down.
+    """
+    row = connection.execute(
+        "SELECT json_extract(scene_json, '$.labvizVersion') AS version "
+        "FROM research_figure_artifacts WHERE board_id=?",
+        (board_id,),
+    ).fetchone()
+    return row is not None and row["version"] != __version__
+
+
 def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
     """Replay the immutable layout and full source layers without creating an artifact row."""
     if not board["composed"]:
@@ -434,6 +448,8 @@ def board_preflight(
     svg = artifact_row(store, project_id, board_id, "svg")["svg"]
     png = artifact_row(store, project_id, board_id, "png")["png"]
     pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
+    with store.connect() as connection:
+        redrawn = tiff_is_redrawn(connection, board_id)
     return inspect_figure(
         native=drawn_inches(spec, [plans.get(label) for label in labels]),
         labels=labels,
@@ -445,6 +461,7 @@ def board_preflight(
         provenance=spec.provenance_on_figure,
         width_mm=width_mm,
         tiff_dpi=tiff_dpi,
+        tiff_redrawn=redrawn,
     )
 
 

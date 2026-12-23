@@ -285,6 +285,304 @@
       2.6020599913279625
     ]
   },
+  "names": [
+    {
+      "labels": [
+        "Dose 0\nn = 8",
+        "Dose 1\nn = 8",
+        "Dose 2\nn = 8",
+        "Dose 3\nn = 8",
+        "Dose 4\nn = 8",
+        "Dose 5\nn = 8",
+        "Dose 6\nn = 8",
+        "Dose 7\nn = 8",
+        "Dose 8\nn = 8",
+        "Dose 9\nn = 8"
+      ],
+      "pitch": 48.4,
+      "size": 10.0,
+      "written": {
+        "labels": [
+          "Dose 0\nn = 8",
+          "Dose 1\nn = 8",
+          "Dose 2\nn = 8",
+          "Dose 3\nn = 8",
+          "Dose 4\nn = 8",
+          "Dose 5\nn = 8",
+          "Dose 6\nn = 8",
+          "Dose 7\nn = 8",
+          "Dose 8\nn = 8",
+          "Dose 9\nn = 8"
+        ],
+        "angle": 0,
+        "size": 10.0
+      }
+    },
+    {
+      "labels": [
+        "Dose 0\nn = 8",
+        "Dose 1\nn = 8",
+        "Dose 2\nn = 8",
+        "Dose 3\nn = 8",
+        "Dose 4\nn = 8",
+        "Dose 5\nn = 8",
+        "Dose 6\nn = 8",
+        "Dose 7\nn = 8",
+        "Dose 8\nn = 8",
+        "Dose 9\nn = 8"
+      ],
+      "pitch": 62.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Dose 0\nn = 8",
+          "Dose 1\nn = 8",
+          "Dose 2\nn = 8",
+          "Dose 3\nn = 8",
+          "Dose 4\nn = 8",
+          "Dose 5\nn = 8",
+          "Dose 6\nn = 8",
+          "Dose 7\nn = 8",
+          "Dose 8\nn = 8",
+          "Dose 9\nn = 8"
+        ],
+        "angle": 0,
+        "size": 12.0
+      }
+    },
+    {
+      "labels": [
+        "Dose 0\nn = 8",
+        "Dose 1\nn = 8",
+        "Dose 2\nn = 8",
+        "Dose 3\nn = 8",
+        "Dose 4\nn = 8",
+        "Dose 5\nn = 8",
+        "Dose 6\nn = 8",
+        "Dose 7\nn = 8",
+        "Dose 8\nn = 8",
+        "Dose 9\nn = 8"
+      ],
+      "pitch": 30.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Dose 0 \u00b7 n = 8",
+          "Dose 1 \u00b7 n = 8",
+          "Dose 2 \u00b7 n = 8",
+          "Dose 3 \u00b7 n = 8",
+          "Dose 4 \u00b7 n = 8",
+          "Dose 5 \u00b7 n = 8",
+          "Dose 6 \u00b7 n = 8",
+          "Dose 7 \u00b7 n = 8",
+          "Dose 8 \u00b7 n = 8",
+          "Dose 9 \u00b7 n = 8"
+        ],
+        "angle": 45,
+        "size": 12.0
+      }
+    },
+    {
+      "labels": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "D8",
+        "D9",
+        "D10",
+        "D11",
+        "D12",
+        "D13",
+        "D14",
+        "D15",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "D21",
+        "D22",
+        "D23",
+        "D24",
+        "D25",
+        "D26",
+        "D27",
+        "D28",
+        "D29",
+        "D30",
+        "D31",
+        "D32",
+        "D33",
+        "D34",
+        "D35",
+        "D36",
+        "D37",
+        "D38",
+        "D39",
+        "D40",
+        "D41",
+        "D42",
+        "D43",
+        "D44",
+        "D45",
+        "D46",
+        "D47",
+        "D48",
+        "D49"
+      ],
+      "pitch": 6.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "D0",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18",
+          "D19",
+          "D20",
+          "D21",
+          "D22",
+          "D23",
+          "D24",
+          "D25",
+          "D26",
+          "D27",
+          "D28",
+          "D29",
+          "D30",
+          "D31",
+          "D32",
+          "D33",
+          "D34",
+          "D35",
+          "D36",
+          "D37",
+          "D38",
+          "D39",
+          "D40",
+          "D41",
+          "D42",
+          "D43",
+          "D44",
+          "D45",
+          "D46",
+          "D47",
+          "D48",
+          "D49"
+        ],
+        "angle": 90,
+        "size": 4.8
+      }
+    },
+    {
+      "labels": [
+        "\u5904\u7406\u7ec40\nn = 8",
+        "\u5904\u7406\u7ec41\nn = 8",
+        "\u5904\u7406\u7ec42\nn = 8",
+        "\u5904\u7406\u7ec43\nn = 8",
+        "\u5904\u7406\u7ec44\nn = 8",
+        "\u5904\u7406\u7ec45\nn = 8"
+      ],
+      "pitch": 50.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "\u5904\u7406\u7ec40\nn = 8",
+          "\u5904\u7406\u7ec41\nn = 8",
+          "\u5904\u7406\u7ec42\nn = 8",
+          "\u5904\u7406\u7ec43\nn = 8",
+          "\u5904\u7406\u7ec44\nn = 8",
+          "\u5904\u7406\u7ec45\nn = 8"
+        ],
+        "angle": 0,
+        "size": 12.0
+      }
+    },
+    {
+      "labels": [
+        "Vehicle control\nn = 3\n(27 readings)",
+        "Compound A + *in vivo* inhibitor\nn = 8"
+      ],
+      "pitch": 160.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Vehicle control\nn = 3\n(27 readings)",
+          "Compound A + *in*\n*vivo* inhibitor\nn = 8"
+        ],
+        "angle": 0,
+        "size": 12.0
+      }
+    },
+    {
+      "labels": [
+        "Vehicle control\nn = 3\n(27 readings)",
+        "Compound A + *in vivo* inhibitor\nn = 8"
+      ],
+      "pitch": 90.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Vehicle\ncontrol\nn = 3\n(27 readings)",
+          "Compound A +\n*in* *vivo*\ninhibitor\nn = 8"
+        ],
+        "angle": 0,
+        "size": 9.600000000000001
+      }
+    },
+    {
+      "labels": [
+        "Vehicle control\nn = 3\n(27 readings)",
+        "Compound A + *in vivo* inhibitor\nn = 8"
+      ],
+      "pitch": 40.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Vehicle control \u00b7 n = 3 (27 readings)",
+          "Compound A + *in vivo* inhibitor \u00b7 n = 8"
+        ],
+        "angle": 45,
+        "size": 12.0
+      }
+    },
+    {
+      "labels": [
+        "*Extraordinarily* long name of a CO_{2} treated group",
+        "a $*b*$ c d e f g h"
+      ],
+      "pitch": 60.0,
+      "size": 12.0,
+      "written": {
+        "labels": [
+          "Extraordinarily long name of a CO2 tre\u2026 1",
+          "a $*b*$ c d e f g h"
+        ],
+        "angle": 45,
+        "size": 12.0
+      }
+    }
+  ],
   "logHistogram": {
     "plan": {
       "schemaVersion": 1,

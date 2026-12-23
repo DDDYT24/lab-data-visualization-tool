@@ -9,7 +9,7 @@ import { Box, IconButton, Skeleton, Stack, Table, TableBody, TableCell, TableCon
 import type { EChartsType } from "echarts";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { RenderPlan } from "@/domain/render-plan";
 
@@ -48,18 +48,22 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
   const shown = useRef({ plan, onSelect });
   const [ready, setReady] = useState<EChartsType | null>(null);
   const [view, setView] = useState<ZoomWindow>(FULL_VIEW);
+  // Names, title and margins follow the width. Known before the first drawing, then after every resize.
+  const [width, setWidth] = useState<number>();
+  const measured = useCallback((box: HTMLElement | null) => { if (box?.clientWidth) setWidth(box.clientWidth); }, []);
   useEffect(() => { shown.current = { plan, onSelect }; }, [plan, onSelect]);
   const zoomed = view.start > 0 || view.end < 100;
   const option = useMemo(() => {
-    const drawn = buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh) });
+    const drawn = buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh), ...(width && { width }) });
     // Named for its plan, a mark of another plan replaces it whole instead of being merged with it.
     return { ...drawn, series: drawn.series.map((series) => "id" in series ? { ...series, id: `${plan.planHash}:${series.id}` } : series) };
-  }, [fontFamily, plan, selected, zh, zoomed]);
+  }, [fontFamily, plan, selected, width, zh, zoomed]);
   const events = useMemo(() => ({
     click: (params: { seriesIndex: number; dataIndex: number }) => {
       const ids = planSelection(shown.current.plan, params.seriesIndex, params.dataIndex);
       if (ids.length) shown.current.onSelect(ids);
     },
+    finished: () => setWidth((known) => instance.current?.getWidth() || known),
     datazoom: () => {
       const zooms = (instance.current?.getOption().dataZoom ?? []) as Partial<ZoomWindow>[];
       const zoom = zooms.find((item) => (item.start ?? 0) > 0 || (item.end ?? 100) < 100);
@@ -76,6 +80,7 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
         aria-label={labelText(label)}
         data-plan-hash={plan.planHash}
         data-testid="render-plan-chart"
+        ref={measured}
         role="img"
         sx={{ bgcolor: "white", minHeight: HEIGHT, touchAction: "pan-y", width: "100%" }}
       >

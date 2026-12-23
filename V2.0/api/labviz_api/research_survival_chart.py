@@ -11,6 +11,7 @@ from pydantic import Field
 from .engine.stats.methods import METHODS, Inputs
 from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain
 from .refusals import PreparationError
+from .render_contract import GEOMETRY
 from .render_plan import CONTRACT, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
@@ -152,6 +153,8 @@ def survival_chart(request: SurvivalChartRequest) -> dict[str, Any]:
             "contract": "chart-render-v2",
             "axis": AXIS_NICE_RULE,
             **dict.fromkeys(("jitter", "density", "histogram", "quantile", "decimation")),
+            # As with the palette: what was stored before 2.7 keeps its look.
+            **({"layout": GEOMETRY["layout"]["rule"]} if request.palette is not None else {}),
         },
         "rendering": {"pointRendering": "vector", "rasterizePoints": False},
         "panels": [

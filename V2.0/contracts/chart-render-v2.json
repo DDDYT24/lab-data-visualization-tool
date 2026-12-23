@@ -57,5 +57,19 @@
   "layers": {
     "max": 8,
     "step": 10
+  },
+  "layout": {
+    "rule": "clear-text-v1",
+    "names": {
+      "latinEm": 0.62,
+      "wideEm": 1,
+      "scriptEm": 0.45,
+      "share": 0.9,
+      "lineEm": 1.25,
+      "smallest": 0.8,
+      "maxLines": 4,
+      "maxSlantedEm": 24,
+      "angles": [45, 90]
+    }
   }
 }

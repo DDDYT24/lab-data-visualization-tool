@@ -443,15 +443,16 @@ def test_conditions_say_nothing_about_a_group_nobody_filled_in() -> None:
         "chart-conditions-groups",
         {"groups": "B"},
     )
-    # The last row has no group.
+    # The last row has no group: refused until the table is filled in for such rows too.
+    rows = "s,v,g\na,1,A\nb,2,A\nc,3,\n"
+    mapping = {"sample": "s", "experimentalUnit": "s", "group": "g"}
     with pytest.raises(PreparationError, match="a group for every row"):
-        chart(
-            "s,v,g\na,1,A\nb,2,A\nc,3,\n",
-            {"conditions": table},
-            sample="s",
-            experimentalUnit="s",
-            group="g",
-        )
+        chart(rows, {"conditions": table}, **mapping)
+    filled = {"groups": ["A", None], "rows": [{"label": "Drug", "groups": ["A"]}]}
+    plan = build_research_plan(chart(rows, {"conditions": filled}, **mapping))
+    names = [tick["label"].split("\n")[0] for tick in plan["panels"][0]["axes"]["x"]["ticks"]]
+    cells = dict(zip(names, plan["panels"][0]["conditions"][0]["cells"], strict=True))
+    assert cells == {"A": "+", "Undeclared": "−"}
     with pytest.raises(ValidationError, match="only groups of its table"):
         ScientificChartSpec.model_validate(
             {"conditions": {**table, "rows": [{"label": "Drug", "groups": ["B"]}]}}

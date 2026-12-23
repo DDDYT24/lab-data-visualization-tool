@@ -7,6 +7,7 @@ import { axisPosition, axisValue } from "@/domain/render-plan";
 
 import type { RenderPlan, RenderPlanMark } from "@/domain/render-plan";
 
+import { categoryNames, labelEm } from "./category-names";
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
@@ -677,4 +678,55 @@ it("stops a line where a new run starts and still names each point", () => {
   } finally {
     chart.dispose();
   }
+});
+
+describe("layout of new drawings", () => {
+  const drawn = (labels: string[], width: number, title = "", clear = true) => {
+    const panel = plan.panels[0]!;
+    const x = { ...axis(labels.map((label, index) => [index, label]), "category"), domain: [-0.5, labels.length - 0.5] as [number, number] };
+    const option = buildPlanOption({
+      plan: { ...plan, geometry: { ...plan.geometry, layout: clear ? "clear-text-v1" : null }, panels: [{ ...panel, title, marks: [], axes: { ...panel.axes, x } }] },
+      text, width,
+    });
+    const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height: 440 });
+    try {
+      chart.setOption(option as EChartsOption);
+      const svg = chart.renderToSVGString();
+      return { option, texts: [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((match) => match[1]!) };
+    } finally { chart.dispose(); }
+  };
+
+  it.each(placement.names)("writes the names of $labels.length groups at $pitch as the export does", ({ labels, pitch, size, written }) => {
+    const names = categoryNames(labels, pitch, size);
+    expect(names.labels).toEqual(written.labels);
+    expect(names.angle).toBe(written.angle);
+    expect(names.size).toBeCloseTo(written.size, 9);
+  });
+
+  it.each([390, 760])("draws every name of ten groups %i px wide, with room for it below the axis", (width) => {
+    const { option, texts } = drawn(Array.from({ length: 10 }, (_, index) => `Dose ${index}\nn = 8`), width);
+    for (let index = 0; index < 10; index += 1) expect(texts.some((line) => line.startsWith(`Dose ${index}`))).toBe(true);
+    const { rotate, fontSize = 12, formatter } = option.xAxis[0]!.axisLabel as { rotate: number; fontSize?: number; formatter: (value: number) => string };
+    expect(rotate).toBe(width === 390 ? 45 : 0);
+    const lines = formatter(0).split("\n");
+    const depth = rotate ? labelEm(lines[0]!) * fontSize * Math.sin(Math.PI / 4) : lines.length * fontSize;
+    expect(Number(option.grid[0]!.bottom)).toBeGreaterThan(depth + 8);
+  });
+
+  it("gives a long title its lines, and moves the legend and the plot below them", () => {
+    const { option } = drawn(["A", "B"], 390, "Tumour volume of the animals after three weeks of treatment");
+    const rows = option.title.text.split("\n").length;
+    expect(rows).toBeGreaterThan(1);
+    const legend = option.legend as { top: number };
+    expect(legend.top).toBeGreaterThanOrEqual(5 + rows * 15);
+    expect(Number(option.grid[0]!.top)).toBeGreaterThan(legend.top + 20);
+  });
+
+  it("leaves a plan without the rule as it was", () => {
+    const labels = Array.from({ length: 10 }, (_, index) => `Dose ${index}\nn = 8`);
+    const { option } = drawn(labels, 390, "Title", false);
+    expect(option.xAxis[0]!.axisLabel).toMatchObject({ rotate: 30 });
+    expect(option.grid[0]).toMatchObject({ top: 74, bottom: 72 });
+    expect((option.xAxis[0]!.axisLabel as { formatter: (value: number) => string }).formatter(0)).toBe(labels[0]);
+  });
 });
