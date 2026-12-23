@@ -1,0 +1,6 @@
+# Blank issues stay on: the feedback center of the program opens one with its text filled in.
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem / 安全问题
+    url: https://github.com/DDDYT24/lab-data-visualization-tool/security/policy
+    about: Do not describe it in a public issue. This page says how to report it. / 请不要在公开 Issue 中描述，报告方式见此页。

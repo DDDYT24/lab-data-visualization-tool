@@ -559,9 +559,14 @@ def read_table(
             level_text = cells[step.row_field or ""].strip()
             level = x if step.table_type == "xy" else level_text
             if level in levels:
+                file = str(cells.get("__labviz_source", ""))
+                files = len({row["cells"].get("__labviz_source") for row in rows})
                 fail(
                     "table-repeated-level",
-                    f"Row {line}: {level_text} is already a row; a unit is measured once at it.",
+                    f"{f'{file}, row' if files > 1 else 'Row'} {line}: {level_text} is already a "
+                    "row; a unit is measured once at it.",
+                    file=file,
+                    files=files,
                     row=line,
                     level=level_text,
                 )

@@ -111,6 +111,7 @@ class SqliteProjectStore:
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
     ) -> None:
         self.repository.update_job(
             job_id,
@@ -118,6 +119,7 @@ class SqliteProjectStore:
             progress=progress,
             message=message,
             error_code=error_code,
+            error_params=error_params,
         )
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:

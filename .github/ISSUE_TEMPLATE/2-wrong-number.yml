@@ -1,0 +1,69 @@
+name: A wrong number or statistic / 数值或统计结果不对
+description: A value, an error bar, a test or a fit differs from what it should be. / 数值、误差线、检验或拟合与应有的结果不同。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Do not attach unpublished or personal data.** Change the numbers until they are made up and the difference is still there.
+        **此页面是公开的。请不要附上未发表的数据或个人信息。** 请把数字改成编造的，只要差别仍然存在即可。
+
+        Known differences from GraphPad Prism are listed under [How LabViz computes its statistics](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/docs/STATISTICS.md). / 与 GraphPad Prism 的已知差异见[LabViz 如何计算统计结果](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/docs/STATISTICS.zh-CN.md)。
+  - type: input
+    id: version
+    attributes:
+      label: LabViz version / LabViz 版本
+      description: Shown in the preview under Help > Local feedback center; from source, also the Git tag or commit. / 见“帮助 > 本地反馈中心”的预览；从源代码运行时请加上 Git 标签或提交号。
+      placeholder: "2.6.0"
+    validations:
+      required: true
+  - type: input
+    id: method
+    attributes:
+      label: Which statistic / 哪个统计量
+      description: The test, summary, error bar or fit as LabViz names it, with its options. / LabViz 中的检验、汇总、误差线或拟合名称，以及选项。
+      placeholder: Welch t test, two-sided
+    validations:
+      required: true
+  - type: textarea
+    id: table
+    attributes:
+      label: A small made-up table / 编造的小表格
+      description: All the values needed to compute it again. Say which cells are excluded. / 重新计算所需的全部数值；有排除的单元格请注明。
+      render: text
+      placeholder: |
+        A,B
+        1.0,2.1
+        1.2,2.4
+        0.9,1.9
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps / 操作步骤
+      description: The kind of table, what each column means, and what you chose. / 表格类型、每列的含义，以及所做的选择。
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: What LabViz shows, and what you expected / LabViz 的结果和预期结果
+      description: With as many digits as you have. / 请给出尽可能多的位数。
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Where the expected number comes from / 预期结果的来源
+      description: The program and its version with the settings or code, or the publication. / 所用程序、版本和设置（或代码），或文献出处。
+      placeholder: R 4.5, t.test(a, b)
+    validations:
+      required: true
+  - type: checkboxes
+    id: data
+    attributes:
+      label: Data / 数据
+      options:
+        - label: Nothing here is unpublished or personal data. / 这里没有未发表的数据或个人信息。
+          required: true

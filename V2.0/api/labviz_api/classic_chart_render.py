@@ -163,7 +163,10 @@ def render_chart(
     plan = _plan or classic_plan(frame, chart, derived, series_colors=_series_colors)
     if plan is None:
         raise ProcessingError(
-            "The selected 3D points do not span a surface.", "invalid-chart-fields"
+            "The selected 3D points do not span a surface.",
+            "invalid-chart-fields",
+            reason="other",
+            where="",
         )
 
     for panel_index, axis in enumerate(axes, start=1):

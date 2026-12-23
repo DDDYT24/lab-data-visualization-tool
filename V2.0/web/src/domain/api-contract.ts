@@ -81,6 +81,8 @@ export const sourceFileSchema = z.object({
   headerRow: z.number().int().positive().nullable(),
 });
 
+const refusalParamsSchema = z.record(z.string(), z.union([z.string(), z.number()]));
+
 export const processingJobSchema = z.object({
   apiVersion: apiVersionSchema,
   id: z.string().min(1),
@@ -96,6 +98,8 @@ export const processingJobSchema = z.object({
   progress: z.number().min(0).max(100),
   message: z.string(),
   errorCode: z.string().nullable(),
+  /** The values the text for the code needs. */
+  errorParams: refusalParamsSchema.optional(),
 });
 
 export const experimentContextSchema = z.object({
@@ -444,6 +448,8 @@ export const chartAnalysisSchema = z.object({
       residualDiagnostic: residualDiagnosticSchema.nullable().optional(),
       disclosures: z.array(analysisDisclosureSchema).optional(),
       warnings: z.array(z.string()),
+      /** Why there is no fit or error bar; each message is one of the warnings. */
+      refusals: z.array(z.object({ code: z.string(), message: z.string(), params: refusalParamsSchema })).optional(),
     }),
   ),
   preview: z.object({

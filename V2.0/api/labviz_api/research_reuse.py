@@ -417,7 +417,7 @@ def legacy_replacement(
 
 def refusal_view(error: Exception) -> dict[str, Any] | None:
     """The code and values the browser words; other errors carry only their message."""
-    if not isinstance(error, PreparationError):
+    if not isinstance(error, PreparationError | ProcessingError):
         return None
     return {"code": error.code, "params": error.params}
 

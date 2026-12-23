@@ -188,6 +188,7 @@ def _fit_analysis(
         raise ProcessingError(
             f"{fitting.model.title()} fitting needs more distinct complete points.",
             "fit-not-suitable",
+            reason="points",
         )
 
     transformed_x = np.log(x) if fitting.model in {"logarithmic", "power"} else x
@@ -239,6 +240,7 @@ def _fit_analysis(
             raise ProcessingError(
                 "The selected points cannot support a stable robust fitted curve.",
                 "fit-not-suitable",
+                reason="other",
             )
 
         for iteration in range(1, 51):
@@ -265,6 +267,7 @@ def _fit_analysis(
                 raise ProcessingError(
                     "The selected points cannot support a stable robust fitted curve.",
                     "fit-not-suitable",
+                    reason="other",
                 )
             if np.linalg.norm(next_coefficients - standardized_coefficients) <= 1e-10 * (
                 1 + np.linalg.norm(standardized_coefficients)
@@ -291,7 +294,9 @@ def _fit_analysis(
         coefficients, rank = solve(transformed_y)
     if rank < parameter_count:
         raise ProcessingError(
-            "The selected points cannot support a stable fitted curve.", "fit-not-suitable"
+            "The selected points cannot support a stable fitted curve.",
+            "fit-not-suitable",
+            reason="other",
         )
 
     x_grid = np.linspace(float(x.min()), float(x.max()), num=MAX_ANALYSIS_POINTS)
@@ -312,6 +317,7 @@ def _fit_analysis(
         raise ProcessingError(
             "A fitted curve is not meaningful when all Y values are identical.",
             "fit-not-suitable",
+            reason="constant",
         )
     r_squared = 1 - float(np.sum((y - fitted_y) ** 2)) / total_variation
 
@@ -360,6 +366,7 @@ def _fit_analysis(
                 raise ProcessingError(
                     "A confidence band needs residual degrees of freedom.",
                     "fit-not-suitable",
+                    reason="points",
                 )
             if weight_scale is None:
                 residual_variance = float(residuals @ residuals) / degrees_of_freedom

@@ -1,0 +1,42 @@
+name: A wish / 功能建议
+description: A chart, a statistic or a way of working that is missing. / 缺少的图表、统计方法或操作方式。
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Do not attach unpublished or personal data.** A sketch or a published figure (by its DOI) is enough.
+        **此页面是公开的。请不要附上未发表的数据或个人信息。** 草图或已发表的图（给出 DOI）就够了。
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do / 想完成什么
+      description: The experiment or the figure, rather than the button. / 请说明实验或图，而不是按钮。
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How you do it today, step by step / 现在一步步怎么做
+      description: In LabViz, Excel, Prism, R or by hand. / 用 LabViz、Excel、Prism、R 或手工。
+  - type: textarea
+    id: example
+    attributes:
+      label: A small made-up example / 编造的小例子
+      render: text
+      placeholder: |
+        group,value
+        A,1.0
+        B,2.0
+  - type: input
+    id: version
+    attributes:
+      label: LabViz version / LabViz 版本
+      placeholder: "2.6.0"
+  - type: checkboxes
+    id: data
+    attributes:
+      label: Data / 数据
+      options:
+        - label: Nothing here is unpublished or personal data. / 这里没有未发表的数据或个人信息。
+          required: true

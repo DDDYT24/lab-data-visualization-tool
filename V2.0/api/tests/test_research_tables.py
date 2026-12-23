@@ -149,10 +149,19 @@ def test_a_unit_followed_across_rows_is_measured_once_at_each_level() -> None:
             prepared(table(table_type, text, replicates="repeated_units"))
         assert (refused.value.code, refused.value.params) == (
             "table-repeated-level",
-            {"row": 3, "level": level},
+            {"file": PASTED_NAME, "files": 1, "row": 3, "level": level},
         )
     # Separate units may share a level.
     prepared(table("grouped", "Time\tA\n0 h\t1\n0 h\t2\n"))
+
+
+def test_a_level_repeated_in_a_second_stacked_file_names_that_file() -> None:
+    read = table("grouped", "Time\tA\n0 h\t1\n1 h\t2\n", replicates="repeated_units")
+    files = [("day 1.tsv", read["text"].encode()), ("day 2.tsv", b"Time\tA\n2 h\t1\n1 h\t3\n")]
+    with pytest.raises(PreparationError) as refused:
+        prepare(parse_sources("project", files), PreparationPlan.model_validate(read["plan"]))
+    assert refused.value.params == {"file": "day 2.tsv", "files": 2, "row": 3, "level": "1 h"}
+    assert str(refused.value).startswith("day 2.tsv, row 3: ")
 
 
 def test_a_line_break_in_a_cell_keeps_the_rows_on_their_lines() -> None:

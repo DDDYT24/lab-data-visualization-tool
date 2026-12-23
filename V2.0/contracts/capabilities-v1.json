@@ -480,8 +480,8 @@
       },
       "reference": "afex::mixed(method = \"KR\"); emmeans(lmer.df = \"kenward-roger\")",
       "note": {
-        "en": "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. The groups at each level, and the levels within each group, are compared on the fitted model, with one error for all levels; the repeated-measures ANOVA uses each level's own error. Prism 11 fits this model; Prism 8 to 10 use other degrees of freedom, so their p-values differ when readings are missing.",
-        "zh": "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。各水平上的组间比较与组内各水平的比较都基于拟合的模型，所有水平共用一个误差；重复测量方差分析则用各水平自身的误差。Prism 11 拟合的是这个模型；Prism 8 至 10 的自由度算法不同，有缺失读数时 p 值会不同。"
+        "en": "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. The groups at each level, and the levels within each group, are compared on the fitted model, with one error for all levels; the repeated-measures ANOVA uses each level's own error. Prism fits this model from 11.2 on; 8 to 11.1 use other degrees of freedom, so their p-values differ when readings are missing.",
+        "zh": "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。各水平上的组间比较与组内各水平的比较都基于拟合的模型，所有水平共用一个误差；重复测量方差分析则用各水平自身的误差。Prism 从 11.2 起拟合的是这个模型；Prism 8 至 11.1 的自由度算法不同，有缺失读数时 p 值会不同。"
       }
     },
     "pearson": {
@@ -675,6 +675,7 @@
     "chart-xy-summary": [],
     "chart-xy-x-distinct": [],
     "chart-xy-x-missing": [],
+    "cjk-font-unavailable": [],
     "column-limit": [],
     "conflicting-sample": [
       "sample"
@@ -694,12 +695,19 @@
       "outcome"
     ],
     "contingency-zero-margin": [],
+    "duplicate-columns": [
+      "columns"
+    ],
     "duplicate-field": [],
     "duplicate-or-missing-pair": [],
     "duplicate-pivot-key": [],
     "duplicate-source": [],
+    "empty-chart-data": [],
+    "empty-file": [],
     "empty-input": [],
     "empty-selection": [],
+    "empty-table": [],
+    "empty-workbook": [],
     "example-not-found": [],
     "exclusion-size": [],
     "figure-build-refused": [],
@@ -737,37 +745,61 @@
     ],
     "figure-size": [],
     "figure-source-changed": [],
+    "figure-too-large": [],
     "figure-type": [],
     "file-count-limit": [],
+    "file-too-large": [
+      "limit"
+    ],
     "fit-comparison-kind": [],
     "fit-nonconvergent": [],
+    "fit-not-suitable": [
+      "reason"
+    ],
     "fit-parameter-boundary": [],
     "fit-too-few": [],
     "fit-x-negative": [],
+    "formula-without-value": [
+      "cell"
+    ],
     "incompatible-pair": [],
     "incompatible-unit": [
       "found",
       "target"
+    ],
+    "invalid-chart-fields": [
+      "reason",
+      "where"
     ],
     "invalid-columns": [],
     "invalid-csv": [
       "file"
     ],
     "invalid-exclusion": [],
+    "invalid-fit-method": [],
+    "invalid-group-field": [],
+    "invalid-interval": [],
     "invalid-number": [
       "field"
     ],
     "invalid-parent": [],
+    "invalid-quality-rule": [
+      "columns"
+    ],
     "invalid-repeat": [],
     "invalid-research-plan": [
       "detail"
     ],
     "invalid-role": [],
+    "invalid-text-encoding": [],
     "limit-required": [],
     "missing-field": [
       "fields"
     ],
     "missing-pivot-key": [],
+    "nested-values": [
+      "column"
+    ],
     "no-redo": [],
     "no-undo": [],
     "observed-requires-value": [],
@@ -794,12 +826,17 @@
     "research-local-only": [],
     "reserved-value-field": [],
     "reshape-collision": [],
+    "robust-interval-unsupported": [],
+    "robust-not-converged": [],
     "row-limit": [],
     "row-width": [
       "file",
       "row"
     ],
     "schema-mismatch": [],
+    "sheet-not-found": [
+      "sheet"
+    ],
     "single-file-limit": [
       "file"
     ],
@@ -845,6 +882,18 @@
     "strip-invalid-value": [],
     "strip-mixed-units": [],
     "strip-non-observed": [],
+    "surface-collinear": [],
+    "surface-duplicate-coordinates": [
+      "count"
+    ],
+    "surface-insufficient-points": [],
+    "surface-invalid-values": [
+      "count"
+    ],
+    "surface-irregular-grid": [],
+    "surface-missing-grid": [
+      "count"
+    ],
     "survival-columns": [],
     "survival-empty-group": [
       "row"
@@ -874,6 +923,8 @@
       "row"
     ],
     "table-repeated-level": [
+      "file",
+      "files",
       "row",
       "level"
     ],
@@ -897,12 +948,25 @@
       "found"
     ],
     "tiff-dpi": [],
+    "too-many-cells": [],
+    "too-many-columns": [],
+    "too-many-groups": [],
     "unconverted-limit": [],
+    "uneven-rows": [],
     "unit-mapping-mismatch": [],
     "unit-without-sample": [],
     "unknown-exclusion": [],
     "unknown-measurement-state": [],
+    "unreadable-file": [
+      "file"
+    ],
+    "unreadable-workbook": [],
+    "unsafe-workbook": [],
+    "unsupported-format": [],
+    "unsupported-interval-method": [],
+    "unsupported-interval-model": [],
     "unsupported-research-format": [],
+    "unsupported-robust-model": [],
     "unsupported-unit": [],
     "workbook-empty": [],
     "workbook-format": [],

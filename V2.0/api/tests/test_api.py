@@ -903,6 +903,7 @@ def test_chart_analysis_rejects_reusing_response_field_as_x_axis(
     assert response.json() == {
         "code": "invalid-chart-fields",
         "message": "The X field must be different from every response field.",
+        "params": {"reason": "repeated", "where": "Response (mV)"},
     }
 
 

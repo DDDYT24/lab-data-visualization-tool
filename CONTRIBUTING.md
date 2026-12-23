@@ -1,25 +1,30 @@
-# 贡献指南
+# Contributing
 
-本文面向希望修改 LabViz 源代码、文档或测试的贡献者。普通用户只需要阅读根目录 README
-和 `V2.0/docs/` 下的本地部署文档。
+[English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)
 
-项目状态规则：开发待办（`V2.0/TODO.md`）和版本计划（`V2.0/V<版本>_PLAN.md`）由维护者保存在本地，
-已列入 `.gitignore`，不进入仓库。版本交付范围记录在 [`VERSION_BASELINE.md`](VERSION_BASELINE.md)。
-仓库内的说明文件只描述稳定契约、用户操作或历史证据，不写待办列表。
+This guide is for people who want to change the source code, the documents or the tests of LabViz.
+If you only use LabViz, the README in the root folder and the local deployment documents in
+`V2.0/docs/` are all you need.
 
-## 开发环境
+Where the project status lives: the maintainer keeps the to-do list (`V2.0/TODO.md`) and the version
+plans (`V2.0/V<version>_PLAN.md`) locally. They are listed in `.gitignore` and do not enter the
+repository. What each version delivered is recorded in [`VERSION_BASELINE.md`](VERSION_BASELINE.md).
+Documents in the repository describe stable contracts, user operations or historical evidence; they
+hold no to-do lists.
 
-- Python 3.12 或 3.13
-- Node.js 22.22.2 或更新版本
-- 现代浏览器
-- Docker 仅在运行 PostgreSQL/MinIO 集成测试时需要
+## Development environment
 
-先运行根目录启动脚本，或分别安装 `V2.0/api/requirements-dev.txt` 和
-`V2.0/web/package-lock.json` 对应的依赖。
+- Python 3.12 or 3.13
+- Node.js 22.22.2 or later
+- A modern browser
+- Docker, only for the PostgreSQL/MinIO integration tests
 
-## 提交前验证
+Run the start script in the root folder first, or install the dependencies of
+`V2.0/api/requirements-dev.txt` and `V2.0/web/package-lock.json` yourself.
 
-前端：
+## Verification before a commit
+
+Web:
 
 ```powershell
 Set-Location .\V2.0\web
@@ -29,7 +34,7 @@ npm run verify
 npm run test:e2e
 ```
 
-API：
+API:
 
 ```powershell
 Set-Location .\V2.0\api
@@ -40,71 +45,96 @@ mypy labviz_api tests migrations scripts
 python -m pytest
 ```
 
-在 Windows 上，源数据恢复测试（`tests/test_v23_phase6_recovery.py`）调用
-`V2.0/api/.venv/Scripts/python.exe`，所以依赖要装进这个虚拟环境（`python -m venv .venv` 后用它安装和运行）。
+On Windows the source data recovery test (`tests/test_v23_phase6_recovery.py`) calls
+`V2.0/api/.venv/Scripts/python.exe`, so install the dependencies into that virtual environment
+(create it with `python -m venv .venv`, then install and run with it).
 
-需要 PostgreSQL/MinIO 的测试必须按 `V2.0/api/README.md` 启动测试服务，并在结束后清理
-临时卷。不要把 `.labviz/`、`outputs/`、测试结果、真实实验数据或密钥加入提交。
+Tests that need PostgreSQL or MinIO require the test services started as `V2.0/api/README.md`
+describes, and their temporary volumes removed afterwards. Do not commit `.labviz/`, `outputs/`,
+test results, real experimental data or keys.
 
-安装包使用 Python 3.13，CI 的 `v2-windows` 任务在 Windows 上用 3.13 运行 API 测试和桌面测试。桌面测试在仓库根目录运行
-（需要 Python 3.12 或 3.13）：
+The installer ships Python 3.13, and the CI job `v2-windows` runs the API and desktop tests on
+Windows with 3.13. The desktop tests run in the root folder of the repository (Python 3.12 or 3.13):
 
 ```powershell
 python -m unittest discover -s desktop/tests -p "test_*.py"
 ```
 
-依赖审计（CI 的 `frontend` 任务也会运行，需要联网；只放行已审查的问题）：
+Dependency audit (the CI job `frontend` runs it too; it needs a network connection and passes only
+findings that have been reviewed):
 
 ```powershell
 python -m unittest discover -s .github/scripts -p "test_*.py"
 python .github/scripts/npm_audit_gate.py
 ```
 
-## 新增图表类型、汇总方法或拒绝代码
+## Adding a chart kind, a summary method or a refusal code
 
-引擎在 `V2.0/api/labviz_api/engine/`：只做计算和登记，不导入路由、存储或绘图代码
-（`tests/test_architecture_boundaries.py` 会检查）。
+The engine in `V2.0/api/labviz_api/engine/` only calculates and registers. It imports no routes, no
+storage and no drawing code (`tests/test_architecture_boundaries.py` checks this).
 
-- **研究图表类型**：在 `engine/layers/` 新建一个条目模块，并列入该目录的 `__init__.py`。条目包含名称（中英文）、
-  适用的规格字段、计算函数和绘图计划函数。计划只能使用 RenderPlan 已有的标记；新增标记是契约变更，需单独评审。
-  其他文件不得写出类型名（`tests/test_capabilities.py` 会检查）。同时补上一致性样本和答案键测试；如需新的规格字段，
-  还要改 `ScientificChartSpec` 和图表工作区的控件。
-- **汇总方法**：在 `engine/stats/` 新增条目，并列入该目录的 `__init__.py`。
-- **拒绝代码**：列入 `labviz_api/refusals.py`，需要带入文案的值写进 `PARAMS`；同时在
-  `V2.0/web/src/messages/zh.json` 和 `en.json` 的 `refusals` 中各写一条，缺一条测试就会失败。
-- **用到 exp、log、pow 或 SciPy 的数值**：在算出的地方用 `engine/precision.py` 的 `canonical` 取整，
-  这样不同处理器得到的哈希才一致。数据本身不取整，对数轴起点和标注位置等绘图位置也不取整。
+- **Research chart kind:** add one entry module in `engine/layers/` and list it in the `__init__.py`
+  of that folder. The entry holds the name in English and Chinese, the spec fields that apply, the
+  calculation and the function that plans the drawing. A plan may use only marks that RenderPlan
+  already has; a new mark changes the contract and is reviewed on its own. No other file may name
+  the kind (`tests/test_capabilities.py` checks this). Add parity fixtures and answer key tests with
+  it. If the kind needs a new spec field, change `ScientificChartSpec` and the controls of the chart
+  workspace as well.
+- **Summary method:** add an entry in `engine/stats/` and list it in the `__init__.py` of that folder.
+- **Any change to how a number is computed:** say it in `docs/STATISTICS.md` and
+  `docs/STATISTICS.zh-CN.md`, with the source of its answer key.
+- **Refusal code:** list it in `labviz_api/refusals.py` and name the values its text needs in
+  `PARAMS`; add one text each to `refusals` in `V2.0/web/src/messages/zh.json` and `en.json`. A test
+  fails while one of them is missing. The import, cleaning, fits and export of a single file raise
+  `ProcessingError(message, code, value=…)` under the same rules; where one code has several causes,
+  `reason` picks the sentence.
+- **Numbers that go through exp, log, pow or SciPy:** round them where they are computed with
+  `canonical` from `engine/precision.py`, so that every processor gives the same hash. The data
+  themselves are not rounded, nor are drawing positions such as the start of a log axis or the place
+  of an annotation.
 
-改完后在 `V2.0/api` 中重新生成契约，再运行上面的验证；加 `--check` 只检查、不写入：
+Afterwards generate the contracts again in `V2.0/api` and run the verification above. With `--check`
+the scripts only compare and write nothing:
 
 ```powershell
 python -m scripts.export_capabilities
 python -m scripts.export_render_plan_schema
 ```
 
-## 研究表格（粘贴或输入）
+## Research tables (pasted or typed)
 
-- **默认**：研究工作台“数据”里选“表格”。类型有列表、分组表、XY 表（测量表），以及计数表和生存表；
-  测量表的重复列默认是各自独立的实验单位，分析单位默认是独立实验单位。
-- **粘贴**：在网格里按 Ctrl+V，从选中的单元格开始写入，网格按需加行加列；
-  粘贴在未改动的模板上时整体替换模板（从 A1 开始）。多个单元格的粘贴和“清空表格”之后可以撤销。
-- **读表**：预览时网格的单元格交给 API（`POST /api/v1/projects/{id}/research/table`）。它按类型给出规范表头
-  （空白或与左侧相同的组名接在左侧那组之后：`WT`、`WT (2)`），并返回读表的准备方案（步骤 `table_to_long`）；
-  用户自己加的步骤接在后面；表格没有配对键和时间列，表格模式不提供配对。单元格里的换行变成空格。
-- **保存**：表格作为 `pasted-table.tsv` 走原有的预览和应用，批次标签写进每个观测；应用后和文件一样冻结在
-  数据集版本里，重新打开时 `GET .../research/table` 把表格还给网格。撤销、重做和放弃草稿时网格跟着回到
-  对应版本的表格。排除记录只在单元格和表格类型都没变时保留，否则预览时移除并提示。
-- **计数表和生存表**：同样走预览和应用，存成研究版本。`POST .../research/table` 返回的 `source` 里，
-  准备方案只有一个 `chart_table` 步骤，记下表格类型、表头和重复列设置；单元格按位置列
-  （`column_1`、`column_2`…）存进数据集。这类版本不生成测量观测，`chart_table` 不能和其他准备步骤、
-  排除或配对同用。重开时 `GET .../research/table` 用方案里的表头和数据集里的单元格还原网格。
-  有未保存的改动时，放弃草稿先确认。
-- **失败**：表头读不了时，网格保留内容并显示原因；单元格不是数字时，拒绝信息给出行和列，
-  行号与网格左侧的行号一致（表头是第 1 行）。
-- **验证**：在 `V2.0/api` 运行 `python -m pytest tests/test_research_tables.py`；在 `V2.0/web` 运行
-  `npx vitest run src/features/workspace/research-table-entry.test.tsx`。实时 e2e 是
-  `e2e/live-research-tables.spec.ts` 和 `e2e/live-research-statistics.spec.ts`（CI 的 `live-charts`）。改了准备方案、研究契约或拒绝代码后，在 `V2.0/api`
-  重新生成：
+- **Defaults:** choose “Table” under “Data” in the research workspace. The types are column, grouped
+  and XY tables (measurement tables), and counts and survival tables. The replicate columns of a
+  measurement table are separate experimental units by default, and so is the unit of analysis.
+- **Pasting:** Ctrl+V in the grid writes from the selected cell and adds rows and columns as needed.
+  A paste over an untouched template replaces the whole template (from A1). A paste of several cells
+  and “Clear table” can be undone.
+- **Reading:** for the preview the cells of the grid go to the API
+  (`POST /api/v1/projects/{id}/research/table`). It returns canonical headers for the table type (a
+  blank header, or one that repeats the group to its left, continues that group: `WT`, `WT (2)`) and
+  the preparation plan that reads the table (step `table_to_long`); steps the user adds come after
+  it. A table has no pair key and no time column, so table mode offers no pairing. Line breaks
+  inside a cell become spaces.
+- **Saving:** the table goes through the usual preview and apply as `pasted-table.tsv`, and the batch
+  label is written into every observation. Once applied it is frozen in the dataset version like a
+  file; when the project is opened again, `GET .../research/table` gives the table back to the grid.
+  Undo, redo and discarding a draft take the grid back to the table of that revision. Exclusions stay
+  only while neither the cells nor the table type change; otherwise the preview removes them and says so.
+- **Counts and survival tables:** they too go through preview and apply and are stored as a research
+  revision. In the `source` that `POST .../research/table` returns, the preparation plan has a single
+  `chart_table` step that records the table type, the headers and the replicate setting; the cells
+  are stored in the dataset by position (`column_1`, `column_2`, …). Such a revision yields no
+  measurement observations, and `chart_table` cannot be combined with other preparation steps,
+  exclusions or pairing. On reopening, `GET .../research/table` rebuilds the grid from the headers in
+  the plan and the cells in the dataset. Discarding a draft with unsaved changes asks first.
+- **Failures:** if the headers cannot be read, the grid keeps its content and shows the reason. If a
+  cell is not a number, the refusal names the row and the column; the row is the number shown at the
+  left of the grid (the header is row 1).
+- **Verification:** run `python -m pytest tests/test_research_tables.py` in `V2.0/api` and
+  `npx vitest run src/features/workspace/research-table-entry.test.tsx` in `V2.0/web`. The live
+  end-to-end specs are `e2e/live-research-tables.spec.ts` and `e2e/live-research-statistics.spec.ts`
+  (CI job `live-charts`). After changing the preparation plan, the research contract or a refusal
+  code, generate again in `V2.0/api`:
 
 ```powershell
 python -m scripts.export_preparation_schema
@@ -112,32 +142,40 @@ python -m scripts.export_research_schema
 python -m scripts.export_capabilities
 ```
 
-## 桌面候选包验收
+## Accepting a desktop candidate
 
-先按 `desktop/README.md` 构建并冻结候选包，再从同一检出的根目录运行下面的驱动。`<候选>` 是含
-`bundle/` 和 `build/` 的文件夹，必须在该检出的 `outputs/desktop-d06` 下，名字要短。`<标签>` 每次用新
-名字，只有 `installer` 沿用已通过的 `session` 的标签。运行驱动的 Python 需要装有 `psutil`；
-`V2.0/web` 需要装好依赖和 Playwright 的 Chromium。失败后换一个新标签重跑。
-全程不打开原生窗口，也不能代替原生窗口验收。
+Build and freeze the candidate as `desktop/README.md` describes, then run the drivers below from the
+root folder of the same checkout. `<candidate>` is the folder that holds `bundle/` and `build/`; it
+must lie under `outputs/desktop-d06` of that checkout and have a short name. Use a new `<label>` each
+time; only `installer` reuses the label of the `session` that passed. The Python that runs the
+drivers needs `psutil`; `V2.0/web` needs its dependencies and the Chromium of Playwright. After a
+failure, run again with a new label. No native window is opened, and these runs do not replace the
+acceptance of the native window.
 
 ```powershell
-python -B -X utf8 desktop/scripts/release_acceptance.py session --candidate <候选> --label <标签>
-# session 通过后写出 <候选>/background-evidence.json，编译安装包时用 --evidence 传入
-python -B -X utf8 desktop/scripts/release_acceptance.py installer --candidate <候选> --label <标签>
-python -B -X utf8 desktop/scripts/release_acceptance.py large --candidate <候选> --label <另一标签>
-python -B -X utf8 desktop/scripts/release_upgrade.py --old-build <旧候选>/build --new-build <候选>/build --old-package <旧包编号> --old-setup-sha <旧安装包 SHA-256> --output <新文件夹>
+python -B -X utf8 desktop/scripts/release_acceptance.py session --candidate <candidate> --label <label>
+# a session that passes writes <candidate>/background-evidence.json; pass it with --evidence when compiling the installer
+python -B -X utf8 desktop/scripts/release_acceptance.py installer --candidate <candidate> --label <label>
+python -B -X utf8 desktop/scripts/release_acceptance.py large --candidate <candidate> --label <another label>
+python -B -X utf8 desktop/scripts/release_upgrade.py --old-build <old candidate>/build --new-build <candidate>/build --old-package <old package id> --old-setup-sha <SHA-256 of the old setup> --output <new folder>
 ```
 
-## 代码和文档约定
+## Conventions for code and documents
 
-- 面向用户的文档使用产品名称、功能名称和公开的部署说明。
-- 不在公开文档、截图、测试数据或提交消息中写入本地编辑工具、个人路径、内部会话信息、
-  访问令牌或未公开的服务地址。
-- 文件内容和路径、提交消息、提交作者、分支名、PR 标题和正文中，都不出现代码生成工具或对话助手的名称，
-  也不为这类工具添加联合作者署名。受限词表不放进仓库：CI（`.github/workflows/public-text.yml`）
-  从仓库 secret `RESTRICTED_TERMS` 读取；本地从 `.git/info/restricted-terms` 读取，每行一个词，
-  词表请向仓库所有者索取。运行一次 `pre-commit install` 后，每次提交都会用
-  `.github/scripts/check_public_text.py` 检查暂存的改动、提交消息和分支名；命中时只报告位置和词的编号。
-- 新增功能必须说明默认行为、数据保存位置、失败处理和验证命令。
-- 保持本地部署路径简单；远程数据库、对象存储和多主机方案应明确标记为维护者扩展。
-- 保留与真实兼容性问题对应的回归测试，不要通过放宽断言来绕过失败。
+- Documents for users use product names, feature names and public deployment instructions.
+- Public documents, screenshots, test data and commit messages do not contain local editing tools,
+  personal paths, internal session information, access tokens or service addresses that are not public.
+- No file content or path, commit message, commit author, branch name, pull request title or body
+  names a code generation tool or a chat assistant, and no such tool is credited as a co-author. The
+  list of restricted terms is not in the repository: CI (`.github/workflows/public-text.yml`) reads
+  it from the repository secret `RESTRICTED_TERMS`, and locally it is read from
+  `.git/info/restricted-terms`, one term a line; ask the repository owner for it. After
+  `pre-commit install` has run once, every commit is checked by
+  `.github/scripts/check_public_text.py`: the staged changes, the commit message and the branch name.
+  A match reports only its position and the number of the term.
+- A new feature states its default behaviour, where data are saved, how it fails and the command
+  that verifies it.
+- Keep the path of local deployment simple; mark remote databases, object storage and multi-host
+  setups clearly as extensions for maintainers.
+- Keep the regression tests of real compatibility problems, and do not loosen an assertion to get
+  past a failure.
