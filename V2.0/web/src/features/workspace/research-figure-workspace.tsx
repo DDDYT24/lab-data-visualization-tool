@@ -457,7 +457,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} aria-controls="figure-draft-controls" id="figure-draft-toggle">
           {t("Edit draft and panel layout", "编辑草稿与面板布局")}{dirty ? t(" · Unsaved", " · 未保存") : ""}
         </AccordionSummary>
-        <AccordionDetails id="figure-draft-controls">
+        <AccordionDetails id="figure-draft-controls" sx={{ px: { xs: 0, sm: 2 } }}>
           <Stack spacing={2} sx={{ minWidth: 0 }}>
       <HoldPlace>
         <Stack spacing={2}>

@@ -94,7 +94,7 @@ test("real API import failure explains the error and permits recovery", async ({
   });
   const failed = await (await failedJob).json();
   expect(JSON.stringify(failed)).toContain("unreadable");
-  await expect(page.getByText("The workbook is unreadable or password protected.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^This Excel workbook cannot be opened\. It may be damaged, protected by a password/)).toBeVisible();
   await page.getByRole("link", { name: "Choose another file", exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "recovered.csv", mimeType: "text/csv", buffer: Buffer.from("time,response\n0,1\n1,2\n2,4\n"),
