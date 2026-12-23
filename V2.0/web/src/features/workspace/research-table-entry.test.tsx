@@ -995,10 +995,10 @@ describe("a Prism file", () => {
     }
   }, 15_000);
 
-  it.each([
-    ["places the exclusions the saved table has too", savedCells, ["8.25"], null],
-    ["says which of an edited table it cannot place", [savedCells[0]!, ["9.5", "8.25"]], [], "1 exclusion was removed"],
-  ] as const)("reads a desktop draft of an earlier version: %s", async (_, cells, out, told) => {
+  it.each((["2.5", "2.6"] as const).flatMap((version) => [
+    [version, "places the exclusions the saved table has too", savedCells, ["8.25"], null],
+    [version, "says which of an edited table it cannot place", [savedCells[0]!, ["9.5", "8.25"]], [], "1 exclusion was removed"],
+  ] as const))("reads a desktop draft of %s: %s", async (version, _, cells, out, told) => {
     let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
       if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
@@ -1013,7 +1013,9 @@ describe("a Prism file", () => {
       await renderWorkspace("en", savedView);
       await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
       const older = captured!.entries["research:empty-project"]!.value;
-      Object.assign(older, { tableKey: "", keptExclusions: [], dirty: true, table: draft(cells.map((row) => [...row])) });
+      // What 2.7 keeps beside these, neither had; 2.5 had no history and dropped what it could not place.
+      delete older.beside; if (version === "2.5") delete older.history;
+      Object.assign(older, { tableKey: "", ...(version === "2.6" && { keptExclusions: [] }), dirty: true, table: draft(cells.map((row) => [...row])) });
       await act(async () => root!.unmount()); container.remove();
       desktop("earlier-second", { ...captured!, profileId: "earlier-second" });
       await renderWorkspace("en", savedView);

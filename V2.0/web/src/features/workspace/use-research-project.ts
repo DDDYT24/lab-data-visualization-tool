@@ -117,7 +117,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table);
     // Drafts saved before 2.7 name their exclusions by id only: they are placed when the saved
     // table has the same ones. Their undo steps do not say where a paste left an exclusion.
-    const older = (draft as { keptExclusions?: unknown }).keptExclusions ? (draft.entry === "table" ? draft.plan : draft.parked?.plan)?.exclusions : undefined;
+    const older = "tableKey" in draft ? (draft.entry === "table" ? draft.plan : draft.parked?.plan)?.exclusions : undefined;
     if (older?.length && draft.table) {
       if (sameTable(draft.table, table) && sameValue(older, plan.exclusions)) setTable({ ...draft.table, excluded: table.excluded });
       else setExclusionsDropped(Math.max(0, older.length - struckCells(draft.table).length));
