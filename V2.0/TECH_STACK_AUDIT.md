@@ -68,6 +68,28 @@ imports itself through others. Imports inside functions count; those under `TYPE
 - What two layers share moves down into the lower one. Folders do not follow the layers, because
   packaging and desktop scripts name the present paths.
 
+## Web Layers
+
+A file of `web/src` imports its own layer or a lower one, never a higher one, and no file imports
+itself through others. Imports of types and imports in tests count too.
+
+| Layer, lowest first | Holds |
+| --- | --- |
+| messages | texts in both languages |
+| domain | what projects, tables, charts and figures are, and the shapes the API answers with |
+| lib | calls to the API, the state of the open project, tools without a look of their own |
+| theme | the MUI theme |
+| components | what more than one feature shows |
+| features | the screens, one folder each |
+| app | the routes |
+
+- One feature does not import another. `features/workspace` is the screen of a project and holds its
+  subjects together: `table`, `chart`, `figure-board`, `outputs` and `classic`, the older flow from a
+  file to an export. A subject imports neither another one nor the screen; what several of them use
+  stands in `shared`.
+- The map is data in `web/src/layers.test.ts`, and the test enforces it: a new folder is added there.
+  An import that still breaks the rule is listed there with its reason, and that list only gets shorter.
+
 ## Architecture Boundaries
 
 - SQLite is the default local/reference repository and a candidate for the deferred desktop
