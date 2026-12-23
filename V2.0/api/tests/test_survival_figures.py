@@ -312,3 +312,28 @@ def test_a_captured_chart_takes_no_layer() -> None:
     with pytest.raises(PreparationError) as refused:
         render_board([survival()], figure(1, 89), layers=[[survival(), survival()]])
     assert refused.value.code.startswith("figure-layer-")
+
+
+def test_the_parts_of_a_survival_panel_are_taken_hold_of(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        base = f"/api/v1/projects/{project(client)}/research"
+        captured = client.post(base + "/figure-sources/survival", json=SURVIVAL).json()["id"]
+        body = figure(1, 89).model_dump(by_alias=True)
+        body["panels"][0]["layers"][0]["chartId"] = captured
+        body["panels"][0]["annotations"] = [{"kind": "text", "x": 40, "y": 0.9, "text": "Stop"}]
+        session = {"session": "editor-0001"}
+        drawn = client.post(base + "/figure-drafts", params={**session, "sequence": 1}, json=body)
+        assert drawn.status_code == 200, drawn.text
+        boxes = {(e["kind"], e["index"]): e["box"] for e in drawn.json()["elements"]}
+        # The result of the test is no annotation; the numbers at risk belong to the time axis.
+        assert [index for kind, index in boxes if kind == "note"] == [0]
+        plot, axis = boxes["panel", None], boxes["xAxis", None]
+        assert axis[0] < plot[0] and axis[1] + axis[3] > plot[1] + plot[3] + 0.2
+        for sequence, (kind, index) in enumerate([("legend", None), ("note", 0)], 2):
+            move = {"figure": body, "kind": kind, "panel": "A", "by": [-0.05, 0.05]}
+            move |= {} if index is None else {"index": index}
+            moved = client.post(
+                base + "/figure-moves", params={**session, "sequence": sequence}, json=move
+            )
+            assert moved.status_code == 200, moved.text

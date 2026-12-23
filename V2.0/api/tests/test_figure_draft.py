@@ -126,7 +126,7 @@ def test_the_boxes_of_a_draft_are_those_of_the_saved_figure(
 
     monkeypatch.setattr(render, "figure_elements", keep)
     view = draw(body).json()
-    _, _, _, spec, plans, _, _ = laid_out["args"]
+    _, _, _, spec, plans, *_ = laid_out["args"]
     original = Figure.savefig
 
     def capture(drawn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -135,7 +135,7 @@ def test_the_boxes_of_a_draft_are_those_of_the_saved_figure(
             axes = [ax for ax in drawn.axes if not (ax.get_gid() or "").startswith("fit-")]
             renderer = drawn.canvas.get_renderer()
             legends = [ax.get_legend() for ax in axes[:3]]
-            seen.extend(figure_elements(drawn, axes[:3], legends, spec, plans, set(), renderer))
+            seen.extend(figure_elements(drawn, axes[:3], legends, spec, plans, set(), renderer, {}))
         return result
 
     monkeypatch.setattr(Figure, "savefig", capture)
