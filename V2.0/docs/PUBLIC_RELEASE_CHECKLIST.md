@@ -12,8 +12,9 @@
 | `V2.0/docs/PRIVACY_DATA_BOUNDARY.md` | 用户、实验室管理员 | 说明数据是否离开本机以及例外配置 |
 | `V2.0/docs/OFFLINE_INSTALL.md` | 用户、部署管理员 | 说明依赖、地址和离线运行方式 |
 | `V2.0/docs/BACKUP_RESTORE.md` | 用户、实验室管理员 | 说明本地数据备份与恢复 |
-| `SECURITY.md` | 安全报告者、维护者 | 报告问题和本地安全边界 |
-| `CONTRIBUTING.md` | 贡献者 | 开发环境、测试和公开文档约定 |
+| `SECURITY.md`、`SECURITY.zh-CN.md` | 安全报告者、维护者 | 报告问题和本地安全边界 |
+| `CONTRIBUTING.md`、`CONTRIBUTING.zh-CN.md` | 贡献者 | 开发环境、测试和公开文档约定 |
+| `.github/ISSUE_TEMPLATE/` | 所有用户 | 问题、数值错误和建议的表单 |
 | `CHANGELOG.md` | 所有用户 | 版本变化和已知限制 |
 | `VERSION_BASELINE.md` | 所有用户、维护者 | 各版本实际交付范围和边界 |
 

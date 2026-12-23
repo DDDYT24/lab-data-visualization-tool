@@ -112,4 +112,4 @@ git checkout v2.6.0
 
 ## 反馈与许可
 
-问题请提到 [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues)，附件请使用合成数据并去掉个人信息。我的源码采用 MIT 许可，随包的第三方组件保留各自许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
+问题请提到 [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues)，附件请使用合成数据并去掉个人信息；安全问题按[安全说明](SECURITY.zh-CN.md)报告。想改代码，请先看[贡献指南](CONTRIBUTING.zh-CN.md)。我的源码采用 MIT 许可，随包的第三方组件保留各自许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。

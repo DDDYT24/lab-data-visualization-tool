@@ -112,4 +112,4 @@ Whether a figure of mine is ready for a journal depends on you checking its size
 
 ## Feedback and license
 
-Report problems in [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues), with synthetic data and no personal details in attachments. My source is MIT-licensed; bundled third-party components keep their own licenses, listed in [third-party notices](THIRD_PARTY_NOTICES.md).
+Report problems in [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues), with synthetic data and no personal details in attachments; security problems go the way [SECURITY](SECURITY.md) describes. To change the code, start with [CONTRIBUTING](CONTRIBUTING.md). My source is MIT-licensed; bundled third-party components keep their own licenses, listed in [third-party notices](THIRD_PARTY_NOTICES.md).
