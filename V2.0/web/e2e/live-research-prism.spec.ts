@@ -56,7 +56,7 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     await expect(details(page).getByText(/x_y_with_strike\.pzfx \/ Data 1: 2, Ya/).first()).toBeVisible();
     await shot("2-preview");
     await applyPreparation(page);
-    await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+    await expect(status(page)).toHaveText(t("Saved state", "已保存状态"));
 
     // The applied table keeps its struck values struck out.
     await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();

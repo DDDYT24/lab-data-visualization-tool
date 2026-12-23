@@ -36,7 +36,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await expect(page.getByTestId("research-counts")).toContainText("Observations: 18");
   await expect(page.getByTestId("research-mean")).toContainText("3.5");
   await applyPreparation(page);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   await openDetails(page);
   await details(page).getByRole("button", { name: "Select", exact: true }).first().click();
   await expect(page.getByTestId("research-counts")).toContainText("Excluded: 0");
@@ -46,7 +46,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await expect(page.getByTestId("research-counts")).toContainText("Excluded: 1");
   await expect(page.getByTestId("research-counts")).toContainText("Independent units: 6");
   await applyPreparation(page);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   await changeRevision(page, "Undo research change");
   await openDetails(page);
   await expect(page.getByTestId("research-counts")).toContainText("Excluded: 0");
@@ -60,7 +60,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await repeat.press("Tab");
   await previewPreparation(page);
   await applyPreparation(page);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(repeat).toHaveValue("");
   await changeRevision(page, "Undo research change");

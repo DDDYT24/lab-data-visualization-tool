@@ -55,12 +55,17 @@ test("a column table typed with the keyboard alone becomes a revision and a char
       await expect(cell(grid, row, column)).toHaveText(value);
     }
   }
-  await previewPreparation(page);
+  await page.getByRole("button", { name: "Details", exact: true }).press("Enter");
+  await details(page).getByRole("button", { name: "Preview preparation", exact: true }).press("Enter");
   await expect(page.getByTestId("research-counts")).toContainText("Independent units: 5");
   await expect(page.getByTestId("research-counts")).toContainText("Observations: 5");
-  await applyPreparation(page);
+  await details(page).getByRole("button", { name: "Apply preview and save revision", exact: true }).press("Enter");
+  await expect(details(page)).toBeHidden();
+  await page.getByRole("button", { name: "Details", exact: true }).press("Enter");
+  await expect(details(page).getByText(/^Applied revision: [0-9a-f]{32}$/)).toBeVisible();
+  await page.keyboard.press("Escape");
   // Applying ends once the grid has the revision's table back.
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
 
   await page.getByRole("tab", { name: "Data and chart", exact: true }).press("Enter");
   const charts = page.getByTestId("research-charts");
@@ -219,7 +224,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await expect(cell(grid, 2, 1)).toHaveText("4");
   await previewPreparation(page);
   await applyPreparation(page);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   // The step stands, and the saved table is what it leads back from.
   await expect(page.getByRole("button", { name: "Undo: paste at A1", exact: true })).toBeEnabled();

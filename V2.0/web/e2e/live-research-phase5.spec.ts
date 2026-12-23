@@ -55,7 +55,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await page.unroute("**/research/apply");
   await openDetails(page);
   await applyPreparation(page);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).not.toBeNull();
   await openDetails(page);
   const sourceRows = details(page).getByRole("table", { name: "Research observations" }).locator("tbody");
@@ -82,7 +82,7 @@ test("quick plot table state and source data commands survive workspace switchin
   await expect(page.getByText("26–50 of 50", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
-  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
+  await expect(status(page)).toHaveText("Saved state");
   await openDetails(page);
   const tools = page.getByTestId("source-data-tools");
   await expect(tools.getByRole("textbox", { name: "SQLite database", exact: true })).toHaveValue(/v23-phase5.*labviz.db$/);

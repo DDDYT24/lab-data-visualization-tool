@@ -294,7 +294,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await openResults(charts);
   await expect(charts.getByRole("heading", { name: "图表来源数据", exact: true })).toBeVisible();
   await titleChart(charts, "研究原始点图");
-  await charts.getByRole("button", { name: "保存图表", exact: true }).click();
+  await page.getByRole("button", { name: "保存图表", exact: true }).click();
   await expect(page.getByTestId("chart-state")).toHaveText("已保存");
   const chinese = charts.getByRole("img", { name: "研究原始点图", exact: true });
   await expect(chinese.locator("canvas").first()).toBeVisible();
@@ -308,7 +308,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await charts.getByRole("button", { name: "细节", exact: true }).click();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("-1");
   await expect(charts.getByText("必须大于零", { exact: true })).toBeVisible();
-  await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("");
   // A refusal is worded in the reader's language, also when the settings are refused before any data.
   expectConsoleError(/422/);
@@ -319,7 +319,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");
   const refused = charts.getByTestId("chart-refusal");
   await expect(refused).toHaveText("未绘制：请填写两个不同的时间点。");
-  await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第二周");
   await expect(refused).toHaveText("未绘制：请筛选到所选的两个时间点。");
   await refused.screenshot({ path: testInfo.outputPath("chart-refused-zh.png") });

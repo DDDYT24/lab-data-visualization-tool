@@ -649,6 +649,8 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     expect((await middle(note))[0] - was[0]).toBeCloseTo(-15, 0);
     expect(saved.panels[0]!.annotations[0]!.x).not.toBe(1);
 
+    // From the top: scrolled, the bar stands over a part of the board, and what is half under it counts as too small.
+    await page.evaluate(() => window.scrollTo(0, 0));
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).include('[data-testid="figure-workspace"]').analyze();
     // On a phone the parts of two columns are closer than 24px. Their places are those of the figure,
     // which WCAG 2.5.8 allows; they are told from the form's controls by those places.

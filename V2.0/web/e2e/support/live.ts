@@ -91,15 +91,15 @@ export async function previewPreparation(page: Page) {
 /** Saves what the preview shows; the details, which hold it, close then. */
 export async function applyPreparation(page: Page) {
   await details(page).getByRole("button", { name: /^(Apply preview and save revision|应用预览并保存版本)$/ }).click();
-  await expect(details(page)).toBeHidden({ timeout: 20_000 });
+  await expect(details(page)).toBeHidden();
 }
 
 /** Takes an item of the bar's menu: another language, the other theme, the quick plot. */
 export async function fromMenu(page: Page, name: string) {
   await page.getByRole("banner").getByRole("button", { name: /^(Open navigation and account menu|打开导航和账户菜单)$/ }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
-  // The menu fades out over the page.
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  // The menu fades out over the page; a role query no longer finds it by then.
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
 }
 
 /** Undoes or redoes an applied revision in the details, and goes back to the task. */

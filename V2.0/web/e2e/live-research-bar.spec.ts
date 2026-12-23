@@ -80,7 +80,6 @@ test("the menu and the details are reached and left with the keyboard, in light 
 
   await fromMenu(page, "Switch to dark theme");
   await expect(page.locator("html")).toHaveAttribute("data-labviz-theme", "dark");
-  await expect(page.getByRole("menu")).toHaveCount(0);
   await page.mouse.move(0, 0);
   await page.waitForTimeout(400);
   expect((await scan()).violations).toEqual([]);
@@ -88,7 +87,8 @@ test("the menu and the details are reached and left with the keyboard, in light 
   await expect(page.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(charts.getByTestId("render-plan-chart")).toBeVisible();
-  expect(await fits(page)).toBe(true);
+  // The figure is drawn anew for the narrower window, a few frames later.
+  await expect.poll(() => fits(page), { timeout: 1000 }).toBe(true);
   await openDetails(page);
   expect(await fits(page)).toBe(true);
   await closeDetails(page);
