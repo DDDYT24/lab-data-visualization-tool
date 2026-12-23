@@ -23,7 +23,7 @@ export function ChartConditions({ table, groups, language, onChange }: {
     {rows.length > 0 && <Box sx={{ overflowX: "auto" }}>
       <Box role="table" aria-label={t("Conditions", "条件表")} sx={{
         display: "grid", alignItems: "center", columnGap: 0.5, rowGap: 1.5, pt: 1, minWidth: "min-content",
-        gridTemplateColumns: `minmax(150px, 220px) repeat(${groups.length}, minmax(56px, 104px)) 36px`,
+        gridTemplateColumns: `minmax(112px, 1fr) repeat(${groups.length}, minmax(44px, 104px)) 36px`,
       }}>
         <Box role="row" sx={{ display: "contents" }}>
           <Box role="columnheader" aria-label={t("Condition", "条件")} />

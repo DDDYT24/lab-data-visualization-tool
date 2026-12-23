@@ -1067,6 +1067,20 @@
     "sample-not-found": "This example does not exist."
   },
   "researchChart": {
+    "saveChart": "Save chart",
+    "saving": "Saving…",
+    "computing": "Computing…",
+    "redraw": "Redraw",
+    "notSaved": "Not saved",
+    "saved": "Saved",
+    "figureHere": "The figure appears here.",
+    "useCurrentData": "Draw with the current data",
+    "tableSavedOnly": "The table is saved, the chart is not: {reason}",
+    "notDrawn": "Not drawn: {reason}",
+    "resultsNotComputed": "No result: {reason}",
+    "pointCell": "{column}, row {row}",
+    "figure": "Figure",
+    "settings": "Chart settings",
     "fitModel": "Fit model",
     "none": "None",
     "models": {
@@ -1125,6 +1139,7 @@
       "xError": "Errors of X are not used."
     },
     "cancel": "Cancel",
+    "tableDraft": "Changes not saved",
     "saveTable": "Save table",
     "kept": {
       "label": "Saved in this project",
@@ -1255,6 +1270,7 @@
       "moveLayer": "order of layers in panel {on}",
       "movePanel": "move panel {on}",
       "duplicatePanel": "duplicate panel {on}",
+      "openChart": "open saved chart",
       "openLayout": "open saved layout",
       "discardDraft": "discard draft",
       "kind": "chart family",

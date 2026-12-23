@@ -423,6 +423,15 @@ def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) 
     return table_groups(data["plan"], list(found))
 
 
+def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
+    """The groups in the order of the table and the levels of factor B, which a chart can name."""
+    observations = prepared["observations"]
+    return {
+        "groups": table_groups(prepared["plan"], list(_labels(observations, "group"))),
+        "levels": sorted(_labels(observations, "factorB")),
+    }
+
+
 def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[str, Any]:
     return {
         "schemaVersion": 1,
@@ -435,8 +444,7 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "history": prepared["history"],
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
-        "groups": table_groups(prepared["plan"], list(_labels(prepared["observations"], "group"))),
-        "levels": sorted(_labels(prepared["observations"], "factorB")),
+        **listed_labels(prepared),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,

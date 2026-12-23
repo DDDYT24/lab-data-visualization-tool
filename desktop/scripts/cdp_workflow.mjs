@@ -118,9 +118,9 @@ try {
     await expect(research.getByTestId('research-counts')).toContainText(`Observations: ${mode === 'large' ? 100000 : 12}`, { timeout: 120000 });
     report.preparationCounts = await research.getByTestId('research-counts').innerText();
     await research.getByRole('button', { name: 'Apply preview and save revision', exact: true }).click();
-    await page.getByRole('tab', { name: 'Analysis', exact: true }).click();
+    await page.getByRole('tab', { name: 'Data and chart', exact: true }).click();
     const charts = page.getByTestId('research-charts');
-    await expect(charts.getByRole('button', { name: 'Generate and save chart', exact: true })).toBeEnabled({ timeout: mode === 'large' ? 120000 : 30000 });
+    await expect(charts.getByRole('button', { name: 'Save chart', exact: true })).toBeEnabled({ timeout: mode === 'large' ? 120000 : 30000 });
     check('research-preparation-and-save', { counts: report.preparationCounts });
 
     async function artifact(href, extension, label) {
@@ -146,7 +146,9 @@ try {
       await page.getByRole('option', { name: family, exact: true }).click();
       await charts.getByRole('textbox', { name: 'Chart title', exact: true }).fill(title);
       const started = Date.now();
-      await charts.getByRole('button', { name: 'Generate and save chart', exact: true }).click();
+      await charts.getByRole('button', { name: 'Save chart', exact: true }).click();
+      // The figure is there before it is saved.
+      await expect(charts.getByTestId('chart-state')).toHaveText('Saved', { timeout: mode === 'large' ? 180000 : 30000 });
       const image = charts.getByRole('img', { name: title, exact: true });
       if (mode === 'large') {
         // Over the dense-point threshold (20,000 observations) the saved PNG is shown, not a plan.

@@ -169,7 +169,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           sx={{ width: "100%", height: "100%", verticalAlign: "top", borderRadius: 0.5, transition: "background-color 130ms", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>{shownRow}</ButtonBase>;
       } },
     ...Array.from({ length: width }, (_, column): GridColDef => ({
-      field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 112,
+      field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 88,
     })),
   ];
   function set(next: Partial<TableDraft>, label: EditLabel) {
@@ -225,29 +225,22 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
 
   return (
     <Stack spacing={2} onKeyDown={history.onKeyDown}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
         <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
-          sx={(theme) => ({
-            [theme.breakpoints.down("sm")]: {
-              flexWrap: "wrap", gap: 0.5,
-              "& .MuiToggleButtonGroup-grouped": {
-                m: 0, border: "1px solid", borderColor: "divider", borderRadius: 1,
-              },
-            },
-          })}
           onChange={(_, next: TableType | null) => {
             if (!next) return;
             const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
             // An untouched grid follows the type; one with values keeps them.
             set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
           }}>
-          {tableTypes.map((type) => <ToggleButton key={type} value={type} sx={{ minHeight: 44, px: 2 }}>{t(`type.${type}`)}</ToggleButton>)}
+          {tableTypes.map((type) => <ToggleButton key={type} value={type} sx={{ minHeight: 44, px: 0.75, fontSize: "0.8125rem" }}>{t(`type.${type}`)}</ToggleButton>)}
         </ToggleButtonGroup>
         <InfoTip label={t("typeTipLabel")}>
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("typeTip")}</Box>
         </InfoTip>
-        {measurementTable && <>
-        <TextField select size="small" label={t("replicates")} value={value.replicates} disabled={disabled} sx={{ minWidth: 260 }}
+      </Stack>
+      {measurementTable && <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+        <TextField select size="small" fullWidth label={t("replicates")} value={value.replicates} disabled={disabled}
           required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
           onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
           {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
@@ -256,8 +249,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
         <InfoTip label={t("replicatesTipLabel")}>
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("replicatesTip")}</Box>
         </InfoTip>
-        </>}
-      </Stack>
+      </Stack>}
       <Box data-testid="research-table-grid"
         onPaste={(event) => {
           // A cell being edited takes the text itself.
@@ -305,6 +297,8 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           {shown.numericHeader && ` ${t("numericHeader")}`}
           {!!shown.dropped && ` ${t("exclusionsDropped", { count: shown.dropped })}`}
         </Alert>)}
+      {/* Said after a paste already; a header typed or opened again has nothing else that says it. */}
+      {!shown && measurementTable && tableHasValues(cells) && numericFirstRow(cells) && <Alert severity="info" role="status">{t("numericHeader")}</Alert>}
       <Menu open={rowMenu !== null} anchorEl={rowMenu?.anchor} onClose={() => setRowMenu(null)}>
         {rowMenu && [
           // The header row stays the first.
@@ -313,7 +307,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           rowMenu.row > 0 && <MenuItem key="delete" onClick={() => changeRow(rowMenu.row, -1)}>{t("deleteRow")}</MenuItem>,
         ]}
       </Menu>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
         {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) }, { key: "addColumn" })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
@@ -321,9 +315,9 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           setStatus({ kind: "cleared", after: next, count: 0 });
           set({ cells: next, struck: undefined, excluded: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
-        <EditHistoryButtons history={history} disabled={disabled} />
+        <EditHistoryButtons compact history={history} disabled={disabled} />
       </Stack>
-      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
+      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
         <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />

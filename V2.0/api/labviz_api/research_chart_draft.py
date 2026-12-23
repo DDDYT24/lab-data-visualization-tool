@@ -28,7 +28,7 @@ from .research_preparation import (
     parse_sources,
     prepare,
 )
-from .research_store import ResearchStore
+from .research_store import ResearchStore, listed_labels
 from .research_tables import TableRequest, from_table, read_pasted, table_columns
 
 UserStep = Annotated[
@@ -52,9 +52,6 @@ class DraftTable(TableRequest):
 
 class ChartDraftRequest(ResearchModel):
     spec: ScientificChartSpec
-    #: The spec is of a saved chart: what it lacks means what it meant when it was saved. That of
-    #: a new chart gets today's defaults, as when it is saved.
-    stored: bool = False
     table: DraftTable | None = None
     #: The applied revision, instead of a table.
     revision_id: str | None = None
@@ -124,8 +121,11 @@ class ChartDrafts(LatestDrafts):
         """The chart, or `superseded` once a newer draft came, and the timings as a header.
 
         Without `compare`, a chart whose comparison follows is answered without it, `pending`.
+        A chart that cannot be drawn is answered with its `refusal`: while somebody types that is
+        no failure. `data` says what the settings can name, as soon as the data could be read.
         """
         times = [perf_counter()]
+        data: dict[str, Any] | None = None
         try:
             with self.turn(project_id, session, sequence) as token, stopped_by(token):
                 times.append(perf_counter())
@@ -135,8 +135,9 @@ class ChartDrafts(LatestDrafts):
                 else:
                     prepared = self._applied(project_id, request.revision_id)
                 checkpoint()
+                data = {"mapping": prepared["plan"]["mapping"], **listed_labels(prepared)}
                 times.append(perf_counter())
-                spec = request.spec if request.stored else new_chart_spec(prepared, request.spec)
+                spec = new_chart_spec(prepared, request.spec)
                 result = compute_chart(prepared, spec, compare=compare)
                 times.append(perf_counter())
                 view = {
@@ -144,12 +145,19 @@ class ChartDrafts(LatestDrafts):
                     "plan": build_research_plan(result),
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc") if name in result},
+                    "data": data,
                     **point_cells(prepared, result),
                     **notices,
                 }
                 times.append(perf_counter())
         except Cancelled:
             return {"sequence": sequence, "superseded": True}, ""
+        except PreparationError as error:
+            # Another revision is current: the editor is out of date, not the chart.
+            if error.code == "research-conflict":
+                raise
+            refused = {"refusal": error.body(), "data": data}
+            return {"sequence": sequence, "superseded": False, **refused}, ""
         spent = zip(("wait", "read", "compute", "plan"), times, times[1:], strict=False)
         timings = ", ".join(f"{name};dur={(end - at) * 1000:.2f}" for name, at, end in spent)
         return {"sequence": sequence, "superseded": False, **view}, timings

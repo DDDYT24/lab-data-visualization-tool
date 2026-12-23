@@ -3,23 +3,38 @@ import React, { act, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { newChartSettings } from "@/domain/chart-settings";
-import { scientificChartSpecSchema } from "@/domain/research-charts";
+import { scientificChartSpecSchema, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { DesktopSession } from "./desktop-session";
-import { ResearchChartWorkspace } from "./research-chart-workspace";
+import { drawnChart } from "./drawn-chart-fixture";
+import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
+import { useChartSettings } from "./use-chart-settings";
+
+vi.mock("@/components/common/render-plan-chart", () => ({
+  RenderPlanChart: ({ plan, onSelect }: { plan: { planHash: string }; onSelect: (ids: string[]) => void }) =>
+    <button data-testid="drawing" onClick={() => onSelect(["first"])}>{plan.planHash}</button>,
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
 let container: HTMLDivElement;
 let queryClient: QueryClient;
 
-async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
+type ChartsProps = Omit<Parameters<typeof ResearchChartWorkspace>[0], "editor">;
+/** The charts with the settings that the workspace holds for them. */
+function Charts(props: ChartsProps) {
+  const editor = useChartSettings({ revisionId: props.revisionId, active: true, answersPage: true });
+  return <ResearchChartWorkspace {...props} editor={editor} />;
+}
+
+async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -28,13 +43,13 @@ async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Part
 }
 
 /** Draws the workspace again, with what it holds, for other data. */
-async function show(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<Parameters<typeof ResearchChartWorkspace>[0]> = {}, Wrapper: typeof Fragment | typeof DesktopSession = Fragment) {
+async function show(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper: typeof Fragment | typeof DesktopSession = Fragment) {
   const groups = ["Control", "Drug", "Third"].slice(0, fitGroupCount);
   const props = { projectId: "project", revisionId: "revision", pending: false, mapping: { x: "Dose", experimentalUnit: "Animal" },
     groups, fitGroupCount, ...extra };
   await act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <Wrapper><ResearchChartWorkspace {...props} /></Wrapper>
+      <Wrapper><Charts {...props} /></Wrapper>
     </NextIntlClientProvider>
   </QueryClientProvider>));
 }
@@ -60,14 +75,22 @@ async function select(label: string, option: string) {
 const checkbox = (label: string) => Array.from(container.querySelectorAll("label"))
   .find((el) => el.textContent === label)?.querySelector("input");
 
+const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => (el.getAttribute("aria-label") ?? el.textContent) === name);
+
 async function generate() {
-  const button = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === "Generate and save chart");
-  expect(button?.disabled).toBe(false);
-  await act(async () => button!.click());
+  await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false));
+  await act(async () => buttonNamed("Save chart")!.click());
+  // It saves once the drawing of the last change is there.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(buttonNamed("Saving…")).toBeUndefined();
+    expect(container.querySelector("[aria-busy=true]")).toBeNull();
+  });
 }
 
 function emptyHistory() {
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
   return vi.spyOn(researchChartApi, "create").mockRejectedValue({ message: "End of test request" });
 }
 
@@ -149,7 +172,7 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   const orderField = () => Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of day");
   const shown = (levels: string[]) => act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchChartWorkspace projectId="project" revisionId="revision" pending={false} mapping={mapping} levels={levels} />
+      <Charts projectId="project" revisionId="revision" pending={false} mapping={mapping} levels={levels} />
     </NextIntlClientProvider>
   </QueryClientProvider>));
   await render("en", 2, { mapping, levels: ["Day 0", "Day 21"] });
@@ -201,12 +224,12 @@ it("draws a new chart from a desktop draft of 2.6 with this version's defaults, 
   Object.assign(window, { labvizDesktop: { profileId: "one" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
   try {
     await render("en", 2, {}, DesktopSession);
-    await vi.waitFor(() => expect(buttonNamed("Generate and save chart")?.disabled).toBe(false), { timeout: 10_000 });
+    await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false), { timeout: 10_000 });
     const sent = async () => { await generate(); return create.mock.lastCall?.[2]; };
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "Mine", groupOrder: "table" });
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summaryUnit");
-    await act(async () => Array.from(container.querySelectorAll("button")).find((el) => el.textContent?.startsWith("Undo"))!.click());
+    await act(async () => Array.from(container.querySelectorAll("button")).find((el) => el.getAttribute("aria-label")?.startsWith("Undo"))!.click());
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "", groupOrder: "table" });
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
   } finally {
@@ -230,13 +253,12 @@ it("draws the groups as the table has them until an order is chosen", async () =
   expect(create.mock.lastCall?.[2]?.groupOrder).toEqual(["Drug 10"]);
 });
 
-const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => el.textContent === name);
 it("fills in a table of conditions for the groups the data hold, and undoes it", async () => {
   const create = emptyHistory();
   await render("en", 2);
   await act(async () => checkbox("+ / − table under the axis")!.click());
   // A row without a name cannot be drawn.
-  expect(buttonNamed("Generate and save chart")!.disabled).toBe(true);
+  expect(buttonNamed("Save chart")!.disabled).toBe(true);
   const input = container.querySelector<HTMLInputElement>('[role="table"] input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " LPS ");
@@ -338,7 +360,7 @@ it("starts the steps again, and says so, when the research revision changes", as
   await select("Statistical test", "Pearson correlation");
   const show = (revisionId: string) => act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchChartWorkspace projectId="project" revisionId={revisionId} pending={false} mapping={{ x: "Dose", experimentalUnit: "Animal" }} />
+      <Charts projectId="project" revisionId={revisionId} pending={false} mapping={{ x: "Dose", experimentalUnit: "Animal" }} />
     </NextIntlClientProvider>
   </QueryClientProvider>));
   await show("next");
@@ -440,6 +462,8 @@ it.each([
   expect(container.textContent).toContain(pooled ? "每组至少需要两个实验单位" : "Geometric mean EC50 ratio 2 (95% CI 1.3 to 2.9)");
   expect(checkbox(showFit)).toBeDefined();
   await act(async () => checkbox(showFit)!.click());
+  // Showing them is no change of the chart.
+  expect(container.querySelector('[data-testid="chart-state"]')?.textContent).toBe(pooled ? "已保存" : "Saved");
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
@@ -452,4 +476,172 @@ it.each([
   await act(async () => button!.click());
   expect(container.querySelector(`table[aria-label="${auc}"]`)?.textContent).toContain("Mouse-1");
   expect(container.textContent).toContain("−12.5");
+});
+
+describe("the figure on the screen and what is saved", () => {
+  const table: DraftTable = { tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "unspecified", rowHeader: "X",
+    cells: [["Control", "Drug"], ["1", "2"]], steps: [], analysisUnit: "experimental_unit", batchLabel: "Plate" };
+  const drawing = () => container.querySelector('[data-testid="drawing"]')?.textContent;
+  const state = () => container.querySelector('[data-testid="chart-state"]')?.textContent;
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  const analysis = (p: number) => analysisSchema.parse({
+    method: "welch_t", methodVersion: "welch-t-v1",
+    parameters: { alternative: "two-sided", confidence: 0.95, mu: 0, comparisons: "none", control: null, adjustment: "holm", groups: ["Control", "Drug"] },
+    seed: 0, analysisUnit: "experimental_unit", observationCount: 6, independentUnitCount: 6, repeats: null,
+    groups: [{ group: "Control", n: 3 }, { group: "Drug", n: 3 }],
+    result: { statistic: { name: "t", value: 3 }, df: 4, p, exact: null, estimate: null },
+  });
+  const saved = (id: string, spec: object, revisionId = "revision") => ({ id, revisionId, createdAt: "now", spec, resultSha256: `sha-${id}`, hasPlan: false,
+    observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
+  const title = async (text: string) => {
+    const field = container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("saves the table and then the chart of its revision, once for two clicks", async () => {
+    const create = emptyHistory();
+    create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+    let finish!: (revision: string) => void;
+    const saveTable = vi.fn(() => new Promise<string | null>((resolve) => { finish = resolve; }));
+    await render("en", 2, { table, saveTable, values: 2 });
+    await settle();
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).table).toEqual(table);
+    await act(async () => buttonNamed("Save chart")!.click());
+    await act(async () => buttonNamed("Saving…")!.click());
+    expect(saveTable).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+    await act(async () => finish("next"));
+    await show("en", 2, { revisionId: "next" });
+    await settle();
+    expect(create).toHaveBeenCalledExactlyOnceWith("project", "next", expect.objectContaining({ kind: "grouped_strip" }));
+    expect(saveTable).toHaveBeenCalledOnce();
+    expect(state()).toBe("Saved");
+    expect(buttonNamed("Save chart")!.disabled).toBe(true);
+  });
+
+  it("keeps the fitted numbers it has drawn when the chart is saved", async () => {
+    const fit = { kind: "scatter_fit", title: "Fit", locale: "en", jitterSeed: "s", fit: { model: "linear" } };
+    const fits = { confidence: 0.95, curves: [{ group: "Drug", parameters: [{ name: "slope", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] }] };
+    emptyHistory().mockImplementation(async () => ({ ...saved("new", fit), hasPlan: true, resultSha256: "of:" }));
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+      const drawn = drawnChart(input);
+      return { ...drawn, chart: { ...drawn.chart, spec: fit, fits } } as never;
+    });
+    const details = vi.spyOn(researchChartApi, "details");
+    await render("en", 2); await settle();
+    const table = () => container.querySelector('table[aria-label="Fit parameters"]');
+    const before = table();
+    expect(before?.textContent).toContain("slope");
+    await generate(); await settle();
+    expect(state()).toBe("Saved");
+    expect(table()).toBe(before);
+    expect(details).not.toHaveBeenCalled();
+  });
+
+  it("saves no chart when its table could not be saved, and keeps the draft", async () => {
+    const create = emptyHistory();
+    await render("en", 2, { table, saveTable: async () => null, values: 2 });
+    await title("Mine"); await generate();
+    expect(create).not.toHaveBeenCalled();
+    expect(drawing()).toBe("of:Mine");
+    expect(state()).toBe("Not saved");
+    expect(buttonNamed("Save chart")!.disabled).toBe(false);
+  });
+
+  it("says that only the chart is missing when it fails after its table", async () => {
+    emptyHistory();
+    await render("en", 2, { table, saveTable: async () => "next", values: 2 });
+    await settle(); await generate();
+    expect(container.textContent).toContain("The table is saved, the chart is not: End of test request");
+    expect(buttonNamed("Save chart")!.disabled).toBe(false);
+  });
+
+  it("shows no result of an earlier drawing while the next is computed", async () => {
+    emptyHistory();
+    const answers: ((change: object) => void)[] = [];
+    vi.mocked(researchChartApi.draft).mockImplementation((...[, , , , input]) => new Promise((resolve) => {
+      answers.push((change) => { const drawn = drawnChart(input); resolve({ ...drawn, ...change, chart: { ...drawn.chart, ...("chart" in change ? change.chart as object : {}) } }); });
+    }));
+    await render(); await settle();
+    await act(async () => answers[0]!({ chart: { analysis: analysis(0.0123) } }));
+    const results = () => container.querySelector<HTMLElement>('[data-testid="chart-test-results"]')!;
+    expect(results().textContent).toContain("0.012");
+    expect(getComputedStyle(results().parentElement!).visibility).toBe("visible");
+    await title("Next"); await settle();
+    expect(getComputedStyle(results().parentElement!).visibility).toBe("hidden");
+    expect(container.textContent).toContain("Computing…");
+    await act(async () => answers[1]!({ pending: true })); await settle();
+    // The new drawing is there; its comparison is not.
+    expect(drawing()).toBe("of:Next");
+    expect(getComputedStyle(results().parentElement!).visibility).toBe("hidden");
+    await act(async () => answers[2]!({ chart: { analysis: analysis(0.4567) } }));
+    expect(results().textContent).toContain("0.46");
+    expect(results().textContent).not.toContain("0.012");
+    expect(getComputedStyle(results().parentElement!).visibility).toBe("visible");
+    expect(container.textContent).not.toContain("Computing…");
+  });
+
+  it("keeps the figure and names the cell when the table cannot be read", async () => {
+    emptyHistory();
+    await render("en", 2, { table, values: 2 }); await settle();
+    const refusal = { code: "decimal-comma", message: "Cell B2 has a decimal comma.", params: {} };
+    vi.mocked(researchChartApi.draft).mockResolvedValue({ superseded: false, sequence: 2, refusal, data: null } as never);
+    await show("en", 2, { table: { ...table, cells: [["Control", "Drug"], ["1", "2,5"]] }, values: 2 }); await settle();
+    expect(drawing()).toBe("of:");
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toContain("Not drawn: ");
+    expect(buttonNamed("Save chart")!.disabled).toBe(true);
+  });
+
+  it("offers to ask again after a failure, not after a refusal", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Enter two timepoints.", 422, "of-the-settings"));
+    await render(); await settle();
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toBe("Not drawn: Enter two timepoints.");
+    vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Service stopped.", 503));
+    await title("Next"); await settle();
+    expect(buttonNamed("Retry")).toBeDefined();
+  });
+
+  it("asks before it draws more than ten thousand values", async () => {
+    emptyHistory();
+    await render("en", 2, { values: 10_000 }); await settle();
+    expect(buttonNamed("Redraw")).toBeUndefined();
+    expect(researchChartApi.draft).toHaveBeenCalledOnce();
+    await show("en", 2, { values: 10_001 });
+    await title("Large"); await settle();
+    expect(researchChartApi.draft).toHaveBeenCalledOnce();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle();
+    expect(drawing()).toBe("of:Large");
+    expect(buttonNamed("Redraw")!.disabled).toBe(true);
+  });
+
+  it("opens a saved chart as it was saved, with its settings, and draws a new one from any change", async () => {
+    emptyHistory();
+    const first = saved("first", { kind: "bar_points", title: "First", locale: "en", summary: "mean_sem", summaryUnit: "sample", jitterSeed: "s" });
+    const second = saved("second", { kind: "grouped_strip", title: "Second", locale: "en", jitterSeed: "s" });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first, second] });
+    vi.spyOn(researchChartApi, "get").mockImplementation(async (_, id) => (id === "first" ? first : second));
+    await render(); await settle();
+    const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
+    expect(shown()).toEqual(expect.arrayContaining(["Bar with points", "Mean ± SEM", "Sample"]));
+    expect(state()).toBe("Saved");
+    expect(researchChartApi.draft).not.toHaveBeenCalled();
+    expect(container.querySelector("a[download]")).not.toBeNull();
+    await title("Changed"); await settle();
+    expect(state()).toBe("Not saved");
+    expect(drawing()).toBe("of:Changed");
+    expect(container.querySelector("a[download]")).toBeNull();
+    // Taking the change back leads to the saved chart again, and opening one can be taken back too.
+    await act(async () => buttonNamed("Undo: title")!.click()); await settle();
+    expect(state()).toBe("Saved");
+    await select("Saved charts", "Second · second"); await settle();
+    expect(state()).toBe("Saved");
+    expect(shown()).toContain("Grouped raw points");
+    await act(async () => buttonNamed("Undo: open saved chart")!.click()); await settle();
+    expect(shown()).toContain("Bar with points");
+    expect(state()).toBe("Not saved");
+  });
 });

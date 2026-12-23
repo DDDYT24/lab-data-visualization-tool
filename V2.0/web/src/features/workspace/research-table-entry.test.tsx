@@ -15,6 +15,7 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
+import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, ResearchTableEntry, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
@@ -53,7 +54,7 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
     </NextIntlClientProvider>,
   ));
 }
-const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name)!;
+const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
 const status = () => container.querySelector('[data-testid="research-table-status"]');
 
 const emptyView: ResearchView = {
@@ -64,6 +65,8 @@ async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
   workspaceQueries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(labvizApi, "listProjects").mockResolvedValue({ apiVersion: "v1", projects: [] });
   vi.spyOn(researchApi, "get").mockResolvedValue(view);
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
   // The screen around the workspace has opened the project, one with a file.
   useWorkspaceStore.setState({ projectId: "empty-project", loadStatus: "ready" });
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
@@ -102,8 +105,8 @@ it.each([
 }, 15_000);
 
 it.each([
-  ["en", "2. Preparation steps and explicit pairing", "No preparation steps yet."],
-  ["zh", "2. 数据准备步骤与显式配对", "尚未添加数据准备步骤。"],
+  ["en", "Preparation steps and explicit pairing", "No preparation steps yet."],
+  ["zh", "数据准备步骤与显式配对", "尚未添加数据准备步骤。"],
 ] as const)("describes an empty preparation list without JSON in %s", async (locale, section, empty) => {
   await renderWorkspace(locale);
   await act(async () => button(section).click());
@@ -127,29 +130,33 @@ const measured = (): ResearchView => ({
   },
 });
 
-it("keeps an applied table available for analysis while a count draft is open", async () => {
+async function chartCanBeSaved() {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).toBeNull();
+    expect(button("Save chart")?.disabled).toBe(false);
+  }, { timeout: 10_000 });
+}
+
+it("keeps an applied table and its charts while a count draft is open", async () => {
   const saved = draft([["Control", "Treated"], ["7.25", "8.25"]]);
   const reopen = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: saved });
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
   await renderWorkspace("en", measured());
   const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
   expect(reopen).toHaveBeenCalledWith("empty-project", "saved-revision");
   expect(grid()).toContain("7.25");
   await act(async () => button("Counts").click());
   await paste("Outcome\tFirst\tSecond\nAlive\t2\t3\nDead\t1\t2");
-  await act(async () => button("Analysis").click());
-  await vi.waitFor(async () => {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(button("Generate and save chart")?.disabled).toBe(false);
-  }, { timeout: 10_000 });
-  await act(async () => button("Data").click());
   expect(grid()).toContain("Alive");
+  // The place of the figure is the count chart's meanwhile.
+  expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).not.toBeNull();
   await act(async () => button("Discard preparation draft").click());
   const discard = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
     .find((item) => item.textContent === "Discard draft")!;
   await act(async () => discard.click());
   expect(grid()).toContain("7.25");
   expect(grid()).not.toContain("Alive");
+  await chartCanBeSaved();
 });
 
 it.each([
@@ -160,7 +167,6 @@ it.each([
   const tables = { "saved-revision": draft([["Control", "Treated"], ["7.25", "8.25"]]),
     "saved-table": { ...draft(cells, { tableType: kind }), struck: [[1, 0]] } } as Record<string, object>;
   const reopen = vi.spyOn(researchApi, "savedTable").mockImplementation(async (_, revision) => ({ table: tables[revision]! }) as never);
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
   const view = measured();
   const plan = { mapping: { value: "column_1" }, steps: [{ kind: "chart_table", tableType: kind, headers: cells[0], replicates: "experimental_units" }], analysisUnit: "experimental_unit" as const, validatePairs: false, pairTimes: [], exclusions: [] };
   vi.spyOn(researchApi, "table").mockResolvedValue(researchTableSchema.parse({ cells, refusal: null,
@@ -179,15 +185,10 @@ it.each([
   expect(button(tab).getAttribute("aria-pressed")).toBe("true");
   expect(button("Save table").disabled).toBe(true);
 
-  // The measurements are still the data a chart is made from.
-  await act(async () => button("Analysis").click());
-  await vi.waitFor(async () => {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(button("Generate and save chart")?.disabled).toBe(false);
-  }, { timeout: 10_000 });
-  await act(async () => button("Data").click());
+  // The measurements are still data a chart is made from.
   await act(async () => button("Measurements").click());
   expect(grid()).toContain("7.25");
+  await chartCanBeSaved();
   await act(async () => button(tab).click());
   expect(grid()).toContain(cells[1]![kind === "contingency" ? 0 : 2]);
 
@@ -736,9 +737,9 @@ describe("a Prism file", () => {
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
     vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
     await renderWorkspace("en", listed());
-    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data"); return read.mock.lastCall![1].excluded; };
+    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data and chart"); return read.mock.lastCall![1].excluded; };
     await decide(1, "Exclude selected observation");
-    await tab("Data");
+    await tab("Data and chart");
     expect(struck()).toEqual(["8.25"]);
     expect(await sent()).toEqual(spilled);
 
@@ -780,7 +781,7 @@ describe("a Prism file", () => {
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells.map((row) => row.map((cell) => cell.trim()))));
     vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
     await renderWorkspace("en", listed());
-    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data"); return read.mock.lastCall![1].struck; };
+    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data and chart"); return read.mock.lastCall![1].struck; };
     await paste(" 8.52", { row: 1, field: "c1" });
     expect(await sent()).toEqual([[1, 1]]);
     expect(struck()).toEqual(["8.52"]);
@@ -802,7 +803,7 @@ describe("a Prism file", () => {
     await renderWorkspace("en", listed());
     expect(struck()).toEqual(["7.25", "8.25"]);
     await decide(0, "Remove exclusion");
-    await tab("Data");
+    await tab("Data and chart");
     expect(struck()).toEqual(["8.25"]);
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1]).toMatchObject({ excluded: spilled });
@@ -810,7 +811,7 @@ describe("a Prism file", () => {
     // Given a reason by hand, a struck value is excluded once.
     await act(async () => button("Undo: take back exclusion of A2")!.click());
     await decide(0, "Exclude selected observation");
-    await tab("Data");
+    await tab("Data and chart");
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1].struck).toBeUndefined();
     expect(read.mock.lastCall![1].excluded).toEqual([...spilled, { row: 1, column: 0, reason: "Spilled" }]);
@@ -819,7 +820,7 @@ describe("a Prism file", () => {
     const before = struck();
     await decide(0, "Exclude selected observation");
     expect(refused()?.textContent).toBe(en.researchTable.excludeNotInGrid);
-    await tab("Data");
+    await tab("Data and chart");
     expect(struck()).toEqual(before);
     expect(refused()).toBeNull();
   }, 30_000);
@@ -842,7 +843,7 @@ describe("a Prism file", () => {
     await renderWorkspace("en", savedView);
     await act(async () => button("Preview preparation")!.click());
     expect(dropped()?.textContent).toContain("1 exclusion was removed: it is not certain which value it belongs to now.");
-    await tab("Data");
+    await tab("Data and chart");
     expect(struck()).toEqual(["8.25"]);
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1].excluded).toEqual(spilled);
@@ -963,7 +964,7 @@ describe("a Prism file", () => {
     await act(async () => button("Add row")!.click());
     await act(async () => button("Preview preparation")!.click());
     await act(async () => button("Undo research change")!.click());
-    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data")!.click());
+    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data and chart")!.click());
     expect(button("Undo edit")!.disabled).toBe(true);
     expect(container.textContent).toContain(en.editHistory.restarted);
   }, 15_000);

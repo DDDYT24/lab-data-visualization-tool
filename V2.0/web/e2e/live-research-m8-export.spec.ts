@@ -176,7 +176,7 @@ for (const locale of ["en", "zh"] as const) {
         await page.getByRole("option", { name: "中文", exact: true }).click();
       }
 
-      await page.getByRole("tab", { name: t("Analysis", "分析"), exact: true }).click();
+      await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
       const charts = page.getByTestId("research-charts");
       const png = charts.getByRole("link", { name: t("Download PNG", "下载 PNG"), exact: true });
       const cleanText = t("No problems found", "未发现问题");

@@ -81,7 +81,7 @@ try {
     await reuse.getByRole('button',{name:'Preview included output files',exact:true}).click();
     await reuse.getByRole('textbox',{name:'Figure legend (English)',exact:true}).fill('D3 retained output notes');
     await reuse.getByRole('textbox',{name:'Template name',exact:true}).fill('D3 unsaved template name');
-    await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const charts=page.getByTestId('research-charts');
     await charts.getByRole('combobox',{name:'Saved charts',exact:true}).click();
     const selectedOption=page.getByRole('option',{name:/D1 Raw/}).first();
@@ -90,7 +90,7 @@ try {
     await selectedOption.click();
     await expect.poll(()=>charts.getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
     await charts.getByRole('textbox',{name:'Chart title',exact:true}).fill('D3 unsaved chart');
-    await page.getByRole('tab',{name:'Data',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const sources=page.getByRole('button',{name:'Data sources',exact:true});
     if(await sources.isVisible())await sources.click();
     const research=page.getByTestId('research-workspace');
@@ -138,14 +138,14 @@ try {
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).not.toHaveValue('D3 final unsaved title');
     await page.getByRole('button',{name:'Redo: title',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).toHaveValue('D3 final unsaved title');
-    await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toHaveValue('D3 unsaved chart');
     await expect.poll(()=>page.getByTestId('research-charts').getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Template name',exact:true})).toHaveValue('D3 unsaved template name');
     await page.getByRole('button',{name:'Preview included output files',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Figure legend (English)',exact:true})).toHaveValue('D3 retained output notes');
-    await page.getByRole('tab',{name:'Data',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     await page.getByRole('button',{name:'Preview preparation',exact:true}).click();
     await expect(page.getByTestId('research-counts')).toContainText('Observations: 12');
     expect(scientificCounts()).toEqual(before);

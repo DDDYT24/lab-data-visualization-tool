@@ -1,8 +1,8 @@
-import { layerKinds, layers, methods } from "./capabilities";
+import { layerKinds, layers, methods, summaryKeys } from "./capabilities";
 import { geometryContract } from "./chart-render-contract";
 import type { EditLabel } from "./edit-history";
-import type { TestSpec } from "./research-analysis";
-import { fitModels, type ConditionTable, type FitModel, type ScientificChartSpec } from "./research-charts";
+import { methodsFor, type TestSpec } from "./research-analysis";
+import { fitModels, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChartSpec } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
 /** The compared value as it is typed ("-", "1."), and whether it was cleared, which leaves the test out. */
@@ -44,3 +44,80 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
   const key = (Object.keys(after) as (keyof ChartSettings)[]).find((name) => JSON.stringify(before[name]) !== JSON.stringify(after[name]));
   return { key: key === "first" || key === "second" ? "pairTimes" : key ?? "kind" };
 }
+
+/** The settings a saved chart was made with, to go on from it; its schema lets a field at its default be left out. */
+export function settingsOfSpec(spec: Partial<ScientificChartSpec>): ChartSettings {
+  const order = (given: string | string[] | undefined) => (Array.isArray(given) ? given : []);
+  return storedChartSettings({
+    kind: spec.kind, title: spec.title, pointRendering: spec.pointRendering, seed: spec.jitterSeed,
+    summary: spec.summary, summaryUnit: spec.summaryUnit,
+    first: spec.pairTimes?.[0], second: spec.pairTimes?.[1],
+    bandwidth: spec.bandwidth ? String(spec.bandwidth) : "", scale: spec.densityScale, points: spec.showPoints,
+    test: spec.test ?? null, normalise: spec.normalise ?? null,
+    fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
+    groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
+  });
+}
+
+/** What the data of a chart offer its settings. */
+export type ChartData = {
+  mapping?: Record<string, string | null>; groups: string[]; levels: string[];
+  /** The groups that have values to fit a curve to, once they are known. */
+  fitGroupCount?: number;
+};
+
+/** What the settings come to for these data, with the spec a chart of them is asked for: null while something is missing. */
+export function chartChoices(settings: ChartSettings, { mapping, groups, levels, fitGroupCount }: ChartData, language: "en" | "zh") {
+  const { kind, seed, summary, summaryUnit, bandwidth, points, test, mu, fitModel, aucEnabled, normalise, conditions } = settings;
+  const layer = layers[kind];
+  const takes = (option: string) => layer.options.includes(option);
+  const numericX = layer.xAxis === "numeric";
+  const requiresSummary = !!layer.limits.minimumSummaries;
+  const availableSummaries = numericX ? summaryKeys.filter((key) => key.startsWith("mean")) : summaryKeys;
+  // Null is the default of the kind, which is also what a summary the kind does not have becomes.
+  const chosenSummary = summary === "none" ? requiresSummary ? "mean" : "none"
+    : summary !== null && availableSummaries.includes(summary) ? summary : layer.defaultSummary === "none" ? "none" : null;
+  const badBandwidth = takes("bandwidth") && bandwidth !== "" && !(Number(bandwidth) > 0);
+  const badSeed = !numericX && !takes("pairTimes") && !seed;
+  // A test chosen for another kind or design is not sent.
+  const chosenTest = test && methodsFor(kind, mapping).includes(test.method) ? test : null;
+  // Only a chart or test that sets factor B out has an order, of the levels the data hold now.
+  const family = chosenTest && methods[chosenTest.method].family;
+  const ordersLevels = !!mapping?.factorB && (layer.roles.includes("factorB") || family === "two_factor" || family === "repeated");
+  const orderedLevels = settings.levelOrder.filter((level) => levels.includes(level));
+  const orderedGroups = settings.groupOrder.filter((group) => groups.includes(group));
+  const listsConditions = takes("conditions") && groups.length > 0 && conditions.rows.length > 0;
+  const badConditions = listsConditions && conditions.rows.some((row) => !row.label.trim());
+  const badNormalise = normalise !== null && !normalise.control.trim();
+  const fit = numericX && fitModel ? {
+    model: fitModel,
+    compareEc50: fitModel === "four_parameter_logistic" && fitGroupCount === 2 && !chosenTest && settings.compareEc50,
+  } : undefined;
+  const canEnableAuc = !chosenTest || (chosenTest.unit === "experimental_unit" && methodsFor(kind, mapping, true).includes(chosenTest.method));
+  const auc = numericX && aucEnabled && canEnableAuc;
+  const emptyXY = numericX && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
+  const missingRoles = layer.roles.some((key) => !mapping?.[key]);
+  const spec: NewChartSpec | null = badBandwidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
+    schemaVersion: 1, kind, title: settings.title, locale: language,
+    jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
+    jitterWidth: geometryContract.jitter.defaultWidth,
+    showPoints: takes("showPoints") ? points : true,
+    ...(!takes("summary") ? { summary: "none" as const } : chosenSummary && { summary: chosenSummary }),
+    ...(summaryUnit && { summaryUnit }),
+    pairTimes: takes("pairTimes") ? [settings.first, settings.second] : [],
+    bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
+    densityScale: settings.scale, pointRendering: settings.pointRendering,
+    test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
+    ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
+    ...(listsConditions && { conditions: { groups: groups.filter((group) => conditions.groups.includes(group)), rows: conditions.rows.map((row) => ({
+      label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
+    })) } }),
+    groupOrder: orderedGroups.length ? orderedGroups : "table",
+    ...(mapping?.factorB && { levelOrder: orderedLevels.length ? orderedLevels : "natural" as const }),
+  };
+  return {
+    spec, layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, orderedLevels, orderedGroups,
+    fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
+  };
+}
+export type ChartChoices = ReturnType<typeof chartChoices>;

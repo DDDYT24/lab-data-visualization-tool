@@ -123,13 +123,13 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
   await expect(contents).not.toContainText("Unsaved preview");
   await expect(contents).toContainText("overview-research.csv");
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Overview measured values");
-  await charts.getByRole("button", { name: "Generate and save chart", exact: true }).click();
+  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview measured values", exact: true })).toBeVisible();
   await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Overview alternate values");
-  await charts.getByRole("button", { name: "Generate and save chart", exact: true }).click();
+  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview alternate values", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   const board = page.getByTestId("figure-workspace");
@@ -336,7 +336,7 @@ test("overview preserves research drafts, real counts, saved figures and exports
   const chartsRequested = new Promise<void>((resolve) => { chartsStarted = resolve; });
   const chartListPattern = /\/research\/charts$/;
   await page.route(chartListPattern, async (route) => { chartsStarted(); await chartsGate; await route.continue(); });
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await chartsRequested;
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   const staleDetails: string[] = [];

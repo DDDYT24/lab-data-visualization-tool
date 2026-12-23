@@ -26,7 +26,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     }
     await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
     await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-    await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+    await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
     if (locale === "zh") {
       await page.getByLabel("Language", { exact: true }).click();
       await page.getByRole("option", { name: "中文", exact: true }).click();
@@ -34,7 +34,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     const charts = page.getByTestId("research-charts");
     await charts.getByRole("checkbox", { name: t("+ / − table under the axis", "轴下 + / − 条件表") }).check();
     const table = charts.getByRole("table", { name: t("Conditions", "条件表") });
-    const generate = charts.getByRole("button", { name: t("Generate and save chart", "生成并保存图表") });
+    const generate = charts.getByRole("button", { name: t("Save chart", "保存图表") });
     await expect(generate).toBeDisabled();
     const given = [[t("Drug", "药物"), ["2 Drug", "4 Both"]], [t("Inhibitor", "抑制剂"), ["3 Inhibitor", "4 Both"]]] as const;
     for (const [index, [name, had]] of given.entries()) {

@@ -33,14 +33,15 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
   await expect(research.getByTestId("research-counts")).toContainText("Observations: 12");
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
   for (const [family, title] of [["Grouped raw points", "Raw layout"], ["Violin distribution", "Distribution layout"]]) {
     await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
     await page.getByRole("option", { name: family, exact: true }).click();
     await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(title);
-    await charts.getByRole("button", { name: "Generate and save chart" }).click();
+    await charts.getByRole("button", { name: "Save chart" }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     await expect(charts.getByRole("img", { name: title, exact: true })).toBeVisible();
   }
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
@@ -89,7 +90,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await board.getByRole("button", { name: "Move panel A later" }).focus();
   await page.keyboard.press("Enter");
   await expect(imageA).toHaveAttribute("alt", "A: Distribution layout");
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   await expect(imageA).toHaveAttribute("alt", "A: Distribution layout");
   await save("Reordered panels");

@@ -63,9 +63,9 @@ test("a column table typed with the keyboard alone becomes a revision and a char
   // Applying ends once the grid has the revision's table back.
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
 
-  await page.getByRole("tab", { name: "Analysis", exact: true }).press("Enter");
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).press("Enter");
   const charts = page.getByTestId("research-charts");
-  await charts.getByRole("button", { name: "Generate and save chart" }).press("Enter");
+  await charts.getByRole("button", { name: "Save chart" }).press("Enter");
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 5");
   const jsonUrl = await charts.getByRole("link", { name: "Download JSON", exact: true }).getAttribute("href");
   const frozen = await (await page.request.get(jsonUrl!)).json();
@@ -77,7 +77,7 @@ test("a column table typed with the keyboard alone becomes a revision and a char
 
   // Reopened, the revision gives its table back to the grid.
   await page.reload();
-  await page.getByRole("tab", { name: "Data", exact: true }).press("Enter");
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).press("Enter");
   await expect(cell(page.getByTestId("research-table-grid"), 0, 1)).toHaveText("Treated");
   await expect(cell(page.getByTestId("research-table-grid"), 3, 1)).toHaveText("2.6");
 });
@@ -107,7 +107,7 @@ test("a pasted grouped table gets canonical headers, and a header it cannot read
   // The batch label reaches every observation.
   await expect(observations.getByRole("row").nth(2)).toContainText("Pasted table / — / —");
 
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(research.getByTestId("research-table-problem")).toHaveCount(0);
   await expect(grid.locator('[role="row"][data-id="0"]')).toContainText("WT (2)");
   await expect(cell(grid, 0, 6)).toHaveText("KO (3)");
@@ -120,7 +120,7 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
   const preview = research.getByRole("button", { name: "Preview preparation", exact: true });
   const apply = research.getByRole("button", { name: "Apply preview and save revision" }).first();
   const revision = research.getByText(/^Revision [0-9a-f]{8}$/);
-  const data = page.getByRole("tab", { name: "Data", exact: true });
+  const data = page.getByRole("tab", { name: "Data and chart", exact: true });
   const counts = research.getByTestId("research-counts");
   const type = async (row: number, column: number, value: string) => {
     await cell(grid, row, column).click();
@@ -217,15 +217,16 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
   await research.getByRole("button", { name: "Apply preview and save revision" }).first().click();
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(research.getByText("The data changed, so undo starts again from here.")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   const summary = charts.getByRole("combobox", { name: "Summary mark", exact: true });
   await summary.click();
   await page.getByRole("option", { name: "Mean ± SD", exact: true }).click();
-  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 4");
   // Saving keeps the steps; the keys act on the control that has the focus.
   await summary.focus();

@@ -96,33 +96,41 @@ export const scientificChartSchema = chartHeader.extend({
 });
 
 /** What a chart that is not saved is asked for: a table with what a save adds to it, or the applied revision. */
-export type ChartDraftInput = {
-  spec: NewChartSpec;
-  /** The spec is of a saved chart, and gets no default of today. */
-  stored?: boolean;
-} & ({
+export type ChartDraftInput = { spec: NewChartSpec } & ({
   table: TableInput & {
     tableType: "column" | "grouped" | "xy"; cells: string[][];
     /** The user's own steps, without the one that reads the table. */
     steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
   };
 } | { revisionId: string });
-export const chartDraftSchema = z.discriminatedUnion("superseded", [
+const chartDataSchema = z.object({
+  mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
+});
+const drawnChartSchema = z.object({
+  superseded: z.literal(false), sequence: z.number(),
+  /** The comparison is still to come: ask for the results with the same sequence number. */
+  pending: z.boolean(),
+  plan: renderPlanSchema,
+  chart: scientificChartSchema.pick({
+    spec: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
+    analysis: true, normalisation: true, densityMethods: true,
+  }).extend(chartDetailsSchema.shape.result.shape),
+  /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
+  columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),
+  notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
+  /** What the settings can name. */
+  data: chartDataSchema,
+});
+export const chartDraftSchema = z.union([
+  drawnChartSchema,
   z.object({
-    superseded: z.literal(false), sequence: z.number(),
-    /** The comparison is still to come: ask for the results with the same sequence number. */
-    pending: z.boolean(),
-    plan: renderPlanSchema,
-    chart: scientificChartSchema.pick({
-      spec: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
-      analysis: true, normalisation: true, densityMethods: true,
-    }).extend(chartDetailsSchema.shape.result.shape),
-    /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
-    columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),
-    notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
+    superseded: z.literal(false), sequence: z.number(), refusal: researchTableSchema.shape.refusal.unwrap(),
+    /** Null when the table itself could not be read. */
+    data: chartDataSchema.nullable(),
   }),
   z.object({ superseded: z.literal(true), sequence: z.number() }),
 ]);
-export type ChartDraft = z.infer<typeof chartDraftSchema>;
+/** A chart that is not saved. */
+export type DrawnChart = z.infer<typeof drawnChartSchema>;
 export type ScientificChart = z.infer<typeof scientificChartSchema>;
 export type ChartHistory = z.infer<typeof chartHistorySchema>;

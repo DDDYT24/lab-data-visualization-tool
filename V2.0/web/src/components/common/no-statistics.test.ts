@@ -32,7 +32,12 @@ const ALLOWED: Record<string, RegExp[]> = {
   ],
   "domain/research-charts.ts": [/bandwidth: (?:number \| null;|z\.number\(\),)/g],
   "domain/api-contract.ts": [/histograms: z\.array\(/g],
-  "domain/chart-settings.ts": [/bandwidth: (?:string;|"",)/g],
+  // The bandwidth a user types is a setting sent to the API.
+  "domain/chart-settings.ts": [
+    /bandwidth: (?:string;|"",)/g, /\bbandwidth: spec\.bandwidth \? String\(spec\.bandwidth\) : "",/g, /summaryUnit, bandwidth, points\b/g,
+    /&& bandwidth !== "" && !\(Number\(bandwidth\) > 0\);/g,
+    /bandwidth: takes\(""\) && bandwidth !== "" \? Number\(bandwidth\) : null,/g,
+  ],
   // How much room the undo steps take.
   "domain/edit-history.ts": [/\.reduce\(\(sum, step\) => sum \+ step\.size, 0\)/g, /\bsize \+= older\.size;/g],
   // The room the columns or rows of a figure share.
@@ -42,11 +47,8 @@ const ALLOWED: Record<string, RegExp[]> = {
   // Whether the pointer is on a mark, and how long a retry waits.
   "domain/figure-point-hit.ts": [/\(mark\.cx \* 1000 - x\) \*\* 2 \+ \(mark\.cy \* 1000 - y\) \*\* 2 <= radius \*\* 2/g],
   "features/workspace/use-workspace-project.ts": [/500 \* 2 \*\* attempt/g],
-  // The bandwidth a user types is a setting sent to the API.
-  "features/workspace/research-chart-workspace.tsx": [
+  "features/workspace/research-chart-settings.tsx": [
     /\bsecond, bandwidth, scale\b/g, /change\(\{ bandwidth: e\.target\.value \}\)/g, /value=\{bandwidth\}/g,
-    /&& bandwidth !== "" && !\(Number\(bandwidth\) > 0\);/g,
-    /bandwidth: takes\(""\) && bandwidth !== "" \? Number\(bandwidth\) : null,/g,
   ],
 };
 
