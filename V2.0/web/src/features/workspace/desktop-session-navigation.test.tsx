@@ -112,6 +112,8 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
   let finish!: (report: PreflightReport) => void;
   apiState.preflight.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   await setup(true);
+  expect(apiState.preflight).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="chart-result"] button[aria-expanded="false"]')!.click());
   expect(apiState.preflight).toHaveBeenCalledWith("p1", chartId, expect.any(AbortSignal));
   const png = container.querySelector<HTMLAnchorElement>('a[download][href*="/artifact/png"]')!;
   const tiff = Array.from(container.querySelectorAll('button')).find(button => button.textContent === "Download TIFF")!;

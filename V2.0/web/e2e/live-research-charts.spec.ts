@@ -4,11 +4,12 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { buildPlanOption, planText } from "../src/components/common/render-plan-option";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
-import { chooseTest, openFiles, openPart, titleChart, unlock } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
 async function readSavedChart(page: Page, charts: Locator) {
+  await openResults(charts);
   const jsonUrl = await charts.getByRole("link", { name: "Download JSON", exact: true }).getAttribute("href");
   const response = await page.request.get(jsonUrl!);
   expect(response.ok()).toBeTruthy();
@@ -46,6 +47,7 @@ async function checkSavedPoint(page: Page, charts: Locator, img: Locator, plan: 
   const row = points.find((item) => item.observation.id === point.ref);
   if (!row) throw new Error("The point must refer to an observation in the saved chart.");
   await expect(charts.getByTestId("chart-selection")).toContainText(row.observation.sampleLabel);
+  await openResults(charts);
   await expect(charts.getByRole("table", { name: "Chart source data" }).locator("tr.Mui-selected")).toHaveCount(1);
 }
 
@@ -187,6 +189,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
     const { frozen, plan } = await readSavedChart(page, charts);
     await checkSavedPoint(page, charts, img, plan, frozen.result.points);
     if (family === "Grouped bar") {
+      await openResults(charts);
       const results = charts.getByRole("table", { name: "Comparisons", exact: true });
       await expect(results).toBeVisible();
       await expect(results.locator("tr[tabindex], tr[aria-selected]")).toHaveCount(0);
@@ -261,6 +264,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
     await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     const img = charts.getByRole("img", { name: titles[index], exact: true });
     await expect(img).toBeVisible();
+    await openResults(charts);
     await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
     if (index === 1) {
       await expect(charts.getByRole("table", { name: "Paired changes" }).getByRole("row")).toHaveCount(7);
@@ -288,6 +292,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("img", { name: "Raw saved", exact: true })).toBeVisible();
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文", exact: true }).click();
+  await openResults(charts);
   await expect(charts.getByRole("heading", { name: "图表来源数据", exact: true })).toBeVisible();
   await titleChart(charts, "研究原始点图");
   await charts.getByRole("button", { name: "保存图表", exact: true }).click();

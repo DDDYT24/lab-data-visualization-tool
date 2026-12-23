@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { APIResponse, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { unlock } from "./support/live";
+import { unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -178,6 +178,7 @@ for (const locale of ["en", "zh"] as const) {
 
       await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
       const charts = page.getByTestId("research-charts");
+      await openResults(charts);
       const png = charts.getByRole("link", { name: t("Download PNG", "下载 PNG"), exact: true });
       const cleanText = t("No problems found", "未发现问题");
       await select(charts, t("Saved charts", "已保存图表"), /^M8 /);

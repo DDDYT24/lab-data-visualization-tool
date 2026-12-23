@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, openPart, unlock } from "./support/live";
+import { openEmptyTable, openPart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -66,6 +66,7 @@ test("a column table typed with the keyboard alone becomes a revision and a char
   await page.getByRole("tab", { name: "Data and chart", exact: true }).press("Enter");
   const charts = page.getByTestId("research-charts");
   await charts.getByRole("button", { name: "Save chart" }).press("Enter");
+  await openResults(charts);
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 5");
   const jsonUrl = await charts.getByRole("link", { name: "Download JSON", exact: true }).getAttribute("href");
   const frozen = await (await page.request.get(jsonUrl!)).json();
@@ -228,6 +229,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await page.getByRole("option", { name: "Mean ± SD", exact: true }).click();
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await openResults(charts);
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 4");
   // Saving keeps the steps; the keys act on the control that has the focus.
   await summary.focus();

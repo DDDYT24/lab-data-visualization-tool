@@ -7,7 +7,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -400,12 +400,36 @@ def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
     ):
         draft = bench.draft(table={**table, "excluded": [{**SPILLED, "row": row}]})
         assert draft["chart"]["excluded"] == 1 and "exclusionNotice" not in draft
+        # The number in the line under the figure opens to the cell and the reason.
+        (left_out,) = draft["excludedCells"]
+        assert left_out == {
+            "cell": [0, row, 2],
+            "text": table["cells"][row][2],
+            "reason": "spilled",
+        }
         assert (row, 2) not in points(draft)
         assert len(points(draft)) == 4 * (len(table["cells"]) - 1) - 1
     struck = bench.draft(table={**TABLE, "struck": [[2, 2]]})
     assert struck["chart"]["excluded"] == 1 and (2, 2) not in points(struck)
     lost = bench.draft(table={**TABLE, "excluded": [SPILLED, {**SPILLED, "row": 9}]})
     assert lost["exclusionNotice"] == {"code": "exclusions-unplaced", "cells": [[9, 2]]}
+
+
+def test_the_counts_of_a_chart_say_what_its_values_stand_for(shared: Workbench) -> None:
+    def counts(name: str, **spec: Any) -> Any:
+        table, _ = TABLES[name]
+        return shared.draft(table=table, spec=spec)["chart"]["counts"]
+
+    values = Counter(row["treatment"] for row in read("R06"))
+    assert counts("R06") == [{"n": [n, n], "readings": [n, n]} for n in values.values()]
+    # Repeats of a unit are no n, and readings that share a unit have none.
+    repeated = counts("R10")
+    assert all(group["n"][0] < group["readings"][0] for group in repeated)
+    assert [group["n"] for group in counts("R10", summaryUnit="observation")] == [None, None]
+    # The cells of a factor chart stand together under their group.
+    assert all(
+        group["n"] and group["n"][0] <= group["n"][1] for group in counts("R09", kind="factor_bar")
+    )
 
 
 def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Workbench) -> None:

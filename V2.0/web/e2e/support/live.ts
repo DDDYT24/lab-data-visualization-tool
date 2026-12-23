@@ -48,3 +48,9 @@ export async function chooseTest(charts: Locator, name: string) {
   await openPart(charts, null);
   await charts.getByTestId("chart-test").getByRole("radio", { name, exact: true }).check();
 }
+
+/** Opens the line under a chart to its tables, its numbers and, once saved, its files. */
+export async function openResults(charts: Locator) {
+  const button = charts.getByTestId("chart-result").getByRole("button", { name: /^(Results|结果)/ });
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+}

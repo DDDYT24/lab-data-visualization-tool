@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import {
-  Alert, Box, Button, Chip, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  TextField, Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Typography } from "@mui/material";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layers } from "@/domain/capabilities";
@@ -17,16 +14,16 @@ import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, Scient
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart } from "./chart-parts";
-import { ChartPreflight } from "./chart-preflight";
-import { DesktopPdfPreview } from "./desktop-pdf-preview";
+import { ChartResultLine } from "./chart-result-line";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { ownScroll } from "./own-scroll";
-import { ChartNumbers, ChartSourceTable, ChartTestResults, ChartXYResults } from "./research-chart-results";
+import { ChartNumbers, ChartTestResults, ChartXYResults, TestNotices } from "./research-chart-results";
 import { ResearchChartSettings } from "./research-chart-settings";
 import { letter } from "./research-table-entry";
-import { TiffDownload } from "./tiff-download";
+import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
 import type { ChartEditor } from "./use-chart-settings";
 import { EditHistoryButtons } from "./use-edit-history";
@@ -83,6 +80,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   // The part of the figure whose settings are open, and the one pointed at in the figure or in its list.
   const [part, setPart] = useState<ChartPart | null>(null);
   const [hovered, setHovered] = useState<ChartPart | null>(null);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const resultsId = useId();
   // What the unsaved table offers the settings, as the server last read it.
   const [read, setRead] = useState<DrawnChart["data"] | null>(null);
   const [recoveredDraft] = useState(() => desktopDraftValue(`chart:${projectId}`) as { selectedChartId?: string | null; selectedChartOffset?: number } | undefined);
@@ -221,6 +220,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   // Saving asks for nothing, and what it saves is what is drawn.
   const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked && live)) && !draft.view?.pending);
   const compared = unchanged ? chart : draft.compared?.chart ?? (drawn ? null : chart);
+  const analysis = resultsAreCurrent && !(draft.error && !unchanged) ? compared?.analysis : null;
+  const comparisonNames = compared && "revisionId" in compared && compared.revisionId !== revisionId ? {}
+    : { group: data.mapping?.group, factorB: data.mapping?.factorB, x: data.mapping?.x };
   // A chart saved by a later version can be of a kind this one does not know.
   const nameOf = (item: ScientificChartSpec) => item.title || layers[item.kind as string]?.title[language] || item.kind;
   const showFit = settings.showFitParameters ?? (unchanged && savedSpec?.fit ? interactive(chart!) : true);
@@ -237,12 +239,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       setOpened((old) => (old?.chart.id === next.id ? { ...old, chart: next } : old));
     }, (cause: unknown) => setError({ cause }));
   }
-  const names = (of: ScientificChart | DrawnChart["chart"]) => "revisionId" in of && of.revisionId !== revisionId ? {}
-    : { group: data.mapping?.group, factorB: data.mapping?.factorB, x: data.mapping?.x };
 
   return <Box data-testid="research-charts" onKeyDown={edits.onKeyDown} sx={{ display: "grid", gap: 2, alignItems: "start", minWidth: 0, gridTemplateColumns: "minmax(0,1fr)",
     "@media (min-width:1200px)": { gridTemplateColumns: "minmax(0,1fr) 288px" } }}>
-    <Stack component="section" aria-label={text("figure")} spacing={1.5} sx={{ minWidth: 0 }}>
+    <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
         <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} sx={{ flex: "1 1 180px", minWidth: 0 }}
           disabled={busy || !history.charts.length} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
@@ -295,54 +295,47 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Typography>}
       {selectedCell && <Typography role="status" variant="body2" data-testid="chart-selection">
         {text("pointCell", { column: drawn!.columns[selectedCell[2]] ?? "", row: selectedCell[1] + 1 })}</Typography>}
-      {computing && <Typography role="status" variant="body2" color="text.secondary" data-testid="chart-computing">{text("computing")}</Typography>}
-      {shownChart && shownSpec && <Stack spacing={1} sx={{ minWidth: 0, ...(outdated && { visibility: "hidden" }) }}>
-        <Typography variant="body2" data-testid="chart-counts">
-          {t("Observations", "观测")}: {shownChart.observations} · {t("Excluded", "已排除")}: {shownChart.excluded}
-          {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
-        </Typography>
-        <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
-        {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart ?? opened?.drawn}
-          showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
-      </Stack>}
-      {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
-        <ChartTestResults analysis={compared.analysis} normalisation={compared.normalisation} spec={compared.spec as ScientificChartSpec} language={language} names={names(compared)} />
+      {shownChart && shownSpec && <Box sx={{ minWidth: 0 }}>
+        <ChartResultLine projectId={projectId} chart={chart} drawn={drawn} spec={shownSpec} analysis={analysis ?? null} failed={!!draft.error && !unchanged}
+          names={comparisonNames} language={language} current={!outdated} computing={computing} open={resultsOpen} onOpen={setResultsOpen} panel={resultsId}
+          label={text(unchanged ? "resultsAndDownloads" : "results")} />
+        {analysis && <Stack spacing={1}><TestNotices analysis={analysis} language={language} /></Stack>}
+        <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
+          sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
+          <Stack spacing={2} sx={{ pt: 1, minWidth: 0 }}>
+            {unchanged && <SavedChartExports projectId={projectId} chart={chart!} active={active} />}
+            <Stack spacing={1} sx={{ minWidth: 0, ...(outdated && { visibility: "hidden" }) }}>
+              <Typography variant="body2" data-testid="chart-counts">
+                {t("Observations", "观测")}: {shownChart.observations} · {t("Excluded", "已排除")}: {shownChart.excluded}
+                {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
+              </Typography>
+              <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
+              {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart ?? opened?.drawn}
+                showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
+            </Stack>
+            {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
+              <ChartTestResults noticesShown analysis={compared.analysis} normalisation={compared.normalisation} spec={compared.spec as ScientificChartSpec} language={language} names={comparisonNames} />
+            </Box>}
+            {unchanged && <SavedChartSource chart={chart!} active={active} busy={busy} selected={selected} onPage={turnPage} />}
+          </Stack>
+        </Collapse>
       </Box>}
-      {unchanged && savedSpec && <>
-        {!!chart!.pairCount && <TableContainer tabIndex={0}><Table size="small" aria-label={t("Paired changes", "配对变化表")}>
-          <TableHead><TableRow>{[t("Sample", "样本"), savedSpec.pairTimes[0], savedSpec.pairTimes[1],
-            t("Second minus first", "第二次减第一次")].map((label, i) => <TableCell key={i}>{label}</TableCell>)}</TableRow></TableHead>
-          <TableBody>{active && chart!.pairs.map((pair) => <TableRow key={pair.sampleId}>
-            <TableCell>{pair.sampleLabel}</TableCell><TableCell>{pair.first}</TableCell>
-            <TableCell>{pair.second}</TableCell><TableCell>{pair.delta}</TableCell>
-          </TableRow>)}</TableBody>
-        </Table></TableContainer>}
-        {active && <ChartPreflight queryKey={[projectId, chart!.id]} load={(signal) => researchChartApi.preflight(projectId, chart!.id, signal)} />}
-        <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
-          <TiffDownload key={chart!.id} filename={`research-${chart!.id}.tiff`} load={dpi => researchChartApi.tiff(projectId, chart!.id, dpi)} />
-          <DesktopPdfPreview href={researchChartApi.artifact(projectId, chart!.id, "pdf", false)} />
-          {(["png", "svg", "pdf", "json"] as const).map((format) => <Button component="a" key={format}
-            href={researchChartApi.artifact(projectId, chart!.id, format, true)} download>
-            {t("Download", "下载")} {format.toUpperCase()}</Button>)}
-        </Stack>
-        <Typography variant="body2">{t("Seed", "种子")}: {savedSpec.jitterSeed} · SHA256 {chart!.resultSha256.slice(0, 12)}</Typography>
-        <Typography component="h3" variant="h6">{t("Chart source data", "图表来源数据")}</Typography>
-        <ChartSourceTable rows={active ? chart!.rows : []} sources={chart!.sources} selected={selected} t={t} />
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
-          <Button disabled={busy || chart!.offset === 0} onClick={() => void turnPage(Math.max(0, chart!.offset - 100))}>{t("Previous chart rows", "上一页图表数据")}</Button>
-          <Typography>{chart!.offset + 1}–{Math.min(chart!.offset + 100, chart!.totalRows)} / {chart!.totalRows}</Typography>
-          <Button disabled={busy || chart!.offset + 100 >= chart!.totalRows} onClick={() => void turnPage(chart!.offset + 100)}>{t("Next chart rows", "下一页图表数据")}</Button>
-        </Stack>
-      </>}
     </Stack>
-    <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": ownScroll }}>
-      <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-        <Stack spacing={2}>
-          <EditHistoryButtons compact history={edits} disabled={busy} />
-          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
-        </Stack>
-      </Box>
-    </Paper>
+    <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
+      <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
+        <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+          <Stack spacing={2}>
+            <EditHistoryButtons compact history={edits} disabled={busy} />
+            <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
+              drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
+          </Stack>
+        </Box>
+      </Paper>
+      {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}
+      {compared?.analysis && !(draft.error && !unchanged) && hasComparisons(compared.analysis) && <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("comparisons")} data-testid="chart-comparisons"
+        sx={{ display: "none", p: 2, minWidth: 0, "@media (min-width:1200px)": { display: "block", flex: "none", maxHeight: "calc((100vh - 72px) * 0.36)", overflowY: "auto", scrollbarWidth: "thin" }, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
+        <ChartComparisons analysis={compared.analysis} language={language} />
+      </Paper>}
+    </Stack>
   </Box>;
 }

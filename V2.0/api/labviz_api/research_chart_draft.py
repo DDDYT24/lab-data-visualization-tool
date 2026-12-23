@@ -101,8 +101,12 @@ def read_draft_table(table: DraftTable, project_id: str) -> tuple[dict[str, Any]
     return prepare(raw, plan), notices
 
 
+#: The excluded values a draft names, as many as a page of a saved chart has rows.
+EXCLUDED_SHOWN = 100
+
+
 def point_cells(prepared: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """Where each point's value stands, as [source, row, column].
+    """Where each point's value stands, as [source, row, column], and the first excluded ones.
 
     The row counts from the header, 0, as in the table's `excluded`; the column is an index into
     `columns`, which are those of the grid when the data are a table.
@@ -111,13 +115,18 @@ def point_cells(prepared: dict[str, Any], result: dict[str, Any]) -> dict[str, A
     names = table_columns(plan) if from_table(plan) else []
     columns = {name: index for index, name in enumerate(names)}
     sources = {source["id"]: index for index, source in enumerate(prepared["sources"])}
-    cells = {}
-    for point in result["points"]:
-        item = point["observation"]
+
+    def place(item: dict[str, Any]) -> list[int]:
         cell = item["lineage"][0]
         column = columns.setdefault(cell["column"], len(columns))
-        cells[item["id"]] = [sources[cell["sourceId"]], cell["row"] - 1, column]
-    return {"columns": list(columns), "cells": cells}
+        return [sources[cell["sourceId"]], cell["row"] - 1, column]
+
+    cells = {point["observation"]["id"]: place(point["observation"]) for point in result["points"]}
+    excluded = [
+        {"cell": place(item), "text": item["reportedText"], "reason": item["exclusionReason"]}
+        for item in result["excluded"][:EXCLUDED_SHOWN]
+    ]
+    return {"columns": list(columns), "cells": cells, "excludedCells": excluded}
 
 
 class ChartDrafts(LatestDrafts):

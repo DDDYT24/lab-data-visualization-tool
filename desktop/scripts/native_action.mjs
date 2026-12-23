@@ -31,6 +31,7 @@ if (action === 'home') {
   const charts = page.getByTestId('research-charts');
   await charts.getByRole('combobox', { name: 'Saved charts', exact: true }).click();
   await page.getByRole('option', { name: /D1 Raw/ }).last().click();
+  await charts.getByRole('button', { name: 'Results and downloads', exact: true }).click();
   await expect(charts.getByRole('link', { name: 'Download PNG', exact: true })).toBeVisible();
 } else if (action === 'download') {
   const format = process.argv[4];

@@ -162,6 +162,9 @@ try {
         await expect(image).toHaveAttribute('data-plan-hash', /^[0-9a-f]{64}$/, { timeout: 180000 });
         await expect(image.locator('canvas').first()).toBeVisible({ timeout: 60000 });
       }
+      // The line under the figure opens to the files of a saved chart.
+      const results = charts.getByRole('button', { name: 'Results and downloads', exact: true });
+      if (await results.getAttribute('aria-expanded') !== 'true') await results.click();
       const jsonHref = await charts.getByRole('link', { name: 'Download JSON', exact: true }).getAttribute('href');
       const frozen = JSON.parse((await artifact(jsonHref, 'json', title.replaceAll(' ', '-'))).toString());
       expect(frozen.result.points).toHaveLength(mode === 'large' ? 100000 : 12);

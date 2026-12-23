@@ -36,6 +36,7 @@ try{
   await page.goto(origin+`/workspace/${project}?workspace=research&researchTask=data`);
   await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
   const closeDrawer=page.getByRole('button',{name:'Return to active task',exact:true});if(await closeDrawer.isVisible())await closeDrawer.click();
+  await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
   const preview=page.getByRole('button',{name:'Preview PDF',exact:true});await preview.waitFor();await preview.focus();
   const sourcePdfResponse=page.waitForResponse(response=>{
     const url=new URL(response.url());

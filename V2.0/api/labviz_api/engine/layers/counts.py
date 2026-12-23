@@ -38,6 +38,26 @@ def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
     return counts
 
 
+def group_counts(result: Result) -> list[dict[str, list[int] | None]]:
+    """For each group as drawn, the least and the most n and readings of its places.
+
+    `n` is None where `unit_counts` has none for one of them.
+    """
+    counts = unit_counts(result)
+    found = []
+    for group in result["groups"]:
+        places = counts.get(group["label"], [(0, 0)])
+        units = [n for n, _ in places if n is not None]
+        readings = [count for _, count in places]
+        found.append(
+            {
+                "n": [min(units), max(units)] if len(units) == len(places) else None,
+                "readings": [min(readings), max(readings)],
+            }
+        )
+    return found
+
+
 def averages_repeats(result: Result) -> bool:
     """Whether some unit has several readings at one place, averaged before the summary."""
     field = UNIT_FIELDS.get(result["spec"]["summaryUnit"])

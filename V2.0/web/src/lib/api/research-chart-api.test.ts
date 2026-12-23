@@ -16,7 +16,7 @@ const input: ChartDraftInput = {
 const drawn = {
   sequence: 7, superseded: false, pending: true, plan: Object.values(plans)[0],
   chart: { spec: {}, chosenStyles: [], resultSha256: "a", groups: [], sources: [], observations: 1, excluded: 0, analysis: null, normalisation: null, densityMethods: [] },
-  columns: ["Control"], cells: { a: [0, 1, 0] },
+  columns: ["Control"], cells: { a: [0, 1, 0] }, excludedCells: [{ cell: [0, 2, 0], text: "7", reason: "spilled" }],
   exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0]] },
   data: { mapping: { group: "group", factorB: null }, groups: ["Control"], levels: [] },
 };
@@ -26,7 +26,7 @@ it("asks for a chart that is not saved and reads what is still to come", async (
   vi.stubGlobal("fetch", fetch);
   const stop = new AbortController().signal;
   await expect(researchChartApi.draft("p/a", "s", 7, "plan", JSON.stringify(input), stop)).resolves.toMatchObject({
-    pending: true, cells: { a: [0, 1, 0] }, exclusionNotice: { cells: [[9, 0]] },
+    pending: true, cells: { a: [0, 1, 0] }, excludedCells: [{ cell: [0, 2, 0], text: "7" }], exclusionNotice: { cells: [[9, 0]] },
   });
   expect(fetch).toHaveBeenCalledWith("/api/v1/projects/p%2Fa/research/chart-drafts?session=s&sequence=7&part=plan",
     expect.objectContaining({ method: "POST", body: JSON.stringify(input) }));

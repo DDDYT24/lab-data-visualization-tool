@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, openFiles, unlock } from "./support/live";
+import { openEmptyTable, openFiles, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -65,6 +65,7 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     const charts = page.getByTestId("research-charts");
     await charts.getByRole("button", { name: t("Save chart", "保存图表") }).click();
     await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
+    await openResults(charts);
     await expect(charts.getByTestId("chart-counts")).toContainText(`${t("Excluded", "已排除")}: 3`);
     await expect(charts.getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
     await page.waitForTimeout(500);
