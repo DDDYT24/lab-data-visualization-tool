@@ -85,19 +85,20 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
     : spec.summary !== "none" ? summaries[spec.summary]?.label[language] ?? spec.summary : layers[spec.kind as string]?.title[language] ?? spec.kind;
   // An old p must not stand beside a new table. What holds no p only steps back, as the figure does.
   const hidden = !current && compares;
+  const back = { opacity: current ? 1 : 0.4, transition: "opacity 180ms ease, color 150ms", transitionDelay: current ? "0ms" : "200ms, 0ms", ...still };
   return <Stack direction="row" data-testid="chart-result" sx={{ alignItems: "baseline", gap: 1, minHeight: 40 }}>
     <Stack direction="row" useFlexGap role="status" aria-busy={computing} sx={{ flex: 1, minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25, py: 1, fontVariantNumeric: "tabular-nums" }}>
-      {!hidden && <Stack direction="row" useFlexGap data-testid="chart-result-text" sx={{ minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25,
-        opacity: current ? 1 : 0.4, transition: "opacity 180ms ease", transitionDelay: current ? "0ms" : "200ms", ...still }}>
-        <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{name}</Typography>
-        {analysis && resultTexts(analysis, names, language).map(({ term, text }) => <Typography component="span" variant="body2" key={term ?? ""}>{term && `${term}: `}{text}</Typography>)}
-        <Typography component="span" variant="body2" color="text.secondary">{n}</Typography>
-        {excluded > 0 && <ButtonBase ref={count} disableRipple aria-haspopup="dialog" aria-expanded={listing} onClick={() => setListing(true)}
-          sx={{ typography: "body2", color: "text.secondary", borderRadius: 0.5, textDecoration: "underline", textUnderlineOffset: 3, textDecorationStyle: "dotted", transition: "color 150ms",
+      <Stack direction="row" useFlexGap data-testid="chart-result-text" sx={{ minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25 }}>
+        <Typography component="span" variant="body2" sx={{ fontWeight: 600, ...back }}>{name}</Typography>
+        {/* It stands where the statistic will, so that a narrow line keeps its height. */}
+        {computing && <Typography component="span" variant="body2" color="text.secondary" data-testid="chart-computing"
+          sx={{ "@keyframes labviz-await": { from: { opacity: 0 } }, animation: `labviz-await 200ms ease ${PATIENCE} backwards`, ...still }}>{t("computing")}</Typography>}
+        {analysis && !hidden && resultTexts(analysis, names, language).map(({ term, text }) => <Typography component="span" variant="body2" key={term ?? ""}>{term && `${term}: `}{text}</Typography>)}
+        {!hidden && <Typography component="span" variant="body2" color="text.secondary" sx={back}>{n}</Typography>}
+        {!hidden && excluded > 0 && <ButtonBase ref={count} disableRipple aria-haspopup="dialog" aria-expanded={listing} onClick={() => setListing(true)}
+          sx={{ typography: "body2", color: "text.secondary", borderRadius: 0.5, textDecoration: "underline", textUnderlineOffset: 3, textDecorationStyle: "dotted", ...back,
             "&:hover": { color: "text.primary" }, "&:focus-visible": focusRing }}>{t("excluded", { count: excluded })}</ButtonBase>}
-      </Stack>}
-      {computing && <Typography component="span" variant="body2" color="text.secondary" data-testid="chart-computing"
-        sx={{ "@keyframes labviz-await": { from: { opacity: 0 } }, animation: `labviz-await 200ms ease ${PATIENCE} backwards`, ...still }}>{t("computing")}</Typography>}
+      </Stack>
     </Stack>
     <Button size="small" aria-expanded={open} aria-controls={panel} onClick={() => onOpen(!open)} sx={{ flex: "none" }}
       endIcon={<ExpandMoreRoundedIcon sx={{ transform: open ? "rotate(180deg)" : "none", transition: moves, "@media (prefers-reduced-motion: reduce)": { transition: "none" } }} />}>{label}</Button>
