@@ -6,7 +6,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +19,9 @@ from test_research_api import settings, unlock
 from test_workbook_files import book
 
 from labviz_api import classic_chart_render
+from labviz_api.db.models import ProcessingRun
 from labviz_api.main import create_app
+from labviz_api.persistence.postgres import PostgresProjectStore, _api_job
 from labviz_api.repository import error_text
 
 API = "/api/v1"
@@ -308,3 +312,14 @@ def test_the_message_of_a_failed_job_stays_readable_for_an_earlier_version() -> 
     assert error_text(None, None) is None
     stored = error_text("sheet-not-found", {"sheet": "第 2 批"})
     assert stored == '{"code": "sheet-not-found", "params": {"sheet": "第 2 批"}}'
+
+
+def test_a_job_in_postgres_keeps_the_values_too() -> None:
+    cases: tuple[dict[str, str | int] | None, ...] = ({"sheet": "第 2 批"}, None)
+    for params in cases:
+        job = _api_job(
+            stage="failed", progress=100, message="m", error_code="c", error_params=params
+        )
+        run = SimpleNamespace(id=uuid4(), project_id=uuid4(), parameters={"apiJob": job})
+        row = PostgresProjectStore._job_row(cast(ProcessingRun, run))
+        assert (row["message"], row["error_code"], row["error_params"]) == ("m", "c", params)
