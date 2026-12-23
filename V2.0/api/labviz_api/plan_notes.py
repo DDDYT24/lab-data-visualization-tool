@@ -216,7 +216,12 @@ def marked_plan(result: dict[str, Any]) -> dict[str, Any]:
     spec = result["spec"]
     awaited = bool(spec.get("marks") and spec.get("test")) and "analysis" not in result
     if awaited:
-        result = {**result, "analysis": awaited_analysis(result)}
+        try:
+            result = {**result, "analysis": awaited_analysis(result)}
+        except PreparationError:
+            # Groups are still to be chosen. The comparison says so when it is asked for; until
+            # then the chart is drawn, and no bracket is to come.
+            return plan
         result["marksFit"] = widest_marks(result)
     marks = chart_marks(result, "chart")
     if not marks:
