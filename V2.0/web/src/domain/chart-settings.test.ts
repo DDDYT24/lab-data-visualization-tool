@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartSettings } from "./chart-settings";
+import { changedTest, chartChoices, namedControl, newChartSettings, normalisedTo, settingsOfChart, storedChartSettings, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -88,6 +88,30 @@ it("marks the comparisons a chart can show, and no comparison in a chart from be
   const old = settingsOfChart(saved({ ...v25, test: tukey.test }, [], data.groups));
   expect(chartChoices(old, data, "en")).toMatchObject({ marks: null, spec: { marks: null } });
   expect(chartChoices({ ...old, marks: { show: "all", label: "p" } }, data, "en").spec).toMatchObject({ marks: { show: "all", label: "p", control: null } });
+});
+
+it("has one control for the list, the test, the normalisation and the marks: the one named last", () => {
+  const data = { mapping: {}, groups: ["A", "B", "C"], levels: [] };
+  const compared = (comparisons: "tukey" | "dunnett") => ({ ...defaultTest("one_way_anova"), comparisons });
+  let settings: ChartSettings = { ...newChartSettings(), kind: "bar_points", marks: { show: "control", label: "p" } };
+  const agrees = (control: string) => {
+    const { control: listed, spec } = chartChoices(settings, data, "en");
+    expect(listed).toBe(control);
+    expect(spec!.marks!.control).toBe(control);
+    if (settings.normalise) expect(spec!.normalise!.control).toBe(control);
+    if (settings.test?.comparisons === "dunnett") expect(spec!.test!.control).toBe(control);
+  };
+  const take = (part: Partial<ChartSettings>) => { settings = { ...settings, ...part }; };
+  take(changedTest(settings, compared("tukey"), "A")); take(namedControl(settings, "B")); agrees("B");
+  take({ normalise: { control: "B", scale: "fold" } }); take(normalisedTo(settings, "A")); agrees("A");
+  // A test chosen now compares with it, and naming another beside the test names it for all.
+  take(changedTest(settings, compared("dunnett"), chartChoices(settings, data, "en").control)); agrees("A");
+  take(changedTest(settings, { ...settings.test!, control: "C" }, "A")); agrees("C");
+  // A field emptied to type another name takes the name from nothing else.
+  take(normalisedTo(settings, "")); expect(settings.control).toBe("C");
+  take(normalisedTo(settings, "B")); agrees("B");
+  // A control that left the data is none.
+  expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "C"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
 });
 
 it("leaves the measurement to the server again when its name is cleared", () => {

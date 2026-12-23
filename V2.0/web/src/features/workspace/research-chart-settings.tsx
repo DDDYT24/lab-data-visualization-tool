@@ -123,7 +123,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
         {choices.chosenTest ? opens({ kind: "test" }, true) : heading(t("part.test"))}
         <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
       </Stack>
-      <ChartTestChoice {...testProps(props)} control={choices.control} disabled={testsClosed} />
+      <ChartTestChoice {...testProps(props)} disabled={testsClosed} />
       <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
     </Box>
     {choices.markable && <Box>
