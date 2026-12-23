@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { newChartSettings, storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
 import { sameValue } from "@/domain/edit-history";
@@ -6,7 +6,7 @@ import { chartEditor, type ChartEditor } from "./chart-editor";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 
 /** For tests of the chart without its table: an editor with a history of the settings alone. */
-export function WithChartEditor({ children }: { children: (editor: ChartEditor) => ReactNode }) {
+export function WithChartEditor({ children, onEditor }: { children: (editor: ChartEditor) => ReactNode; onEditor?: (editor: ChartEditor) => void }) {
   const [settings, setSettings] = useState(newChartSettings);
   type State = { settings: ChartSettings };
   const edits = useEditHistory({
@@ -14,8 +14,10 @@ export function WithChartEditor({ children }: { children: (editor: ChartEditor) 
     diff: (from: State, to: State): State | null => (sameValue(from, to) ? null : to),
     apply: (_, to: State) => ({ settings: storedChartSettings(to.settings) }),
   });
+  const editor = chartEditor({ state: { settings }, setSettings, edits, step: (next) => ({ settings: next }) });
+  useEffect(() => onEditor?.(editor));
   return <div onKeyDown={edits.onKeyDown}>
     <EditHistoryButtons compact history={edits} disabled={false} />
-    {children(chartEditor({ state: { settings }, setSettings, edits, step: (next) => ({ settings: next }) }))}
+    {children(editor)}
   </div>;
 }
