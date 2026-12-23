@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { newChartSettings } from "@/domain/chart-settings";
+import { newChartSettings, withRenamedGroup } from "@/domain/chart-settings";
 import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
 import { LabVizApiError } from "@/lib/api/labviz-api";
@@ -791,6 +791,51 @@ describe("the figure on the screen and what is saved", () => {
     await act(async () => buttonNamed("Redraw")!.click()); await settle();
     expect(drawing()).toBe("of:Large");
     expect(buttonNamed("Redraw")!.disabled).toBe(true);
+  });
+
+  /** Answers as the API does: with the groups of the table that was sent, after `ready`. */
+  const readsTable = (ready: () => Promise<void> = async () => {}) => vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+    await ready();
+    return { ...drawnChart(input), data: { mapping: {}, groups: JSON.parse(input).table.cells[0], levels: [] } };
+  });
+  const chosenFor = (name: string) => ({
+    groupOrder: [name, "Control"], marks: { show: "control", label: "p", control: name }, categoryStyles: [{ group: name, color: "#c00000", marker: "o" }],
+    conditions: { groups: ["Control", name], rows: [{ label: "LPS", groups: [name] }] },
+  });
+  const chooseFor = (name: string) => act(async () => shared.change({ kind: "bar_points", control: name, groupOrder: [name, "Control"], marks: { show: "control", label: "p" },
+    styles: [{ group: name, color: "#c00000", marker: "o" }], conditions: { groups: ["Control", name], rows: [{ label: "LPS", groups: [name] }] } }, true));
+  const renamed: DraftTable = { ...table, cells: [["Control", "KO"], ["1", "2"]] };
+
+  it.each([2, 20_000])("saves what the settings show after a header was renamed, of %d values", async (values) => {
+    const create = emptyHistory();
+    create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+    let arrive = () => {};
+    readsTable();
+    await render("en", 2, { table, saveTable: async () => "next", values }); await settle();
+    await chooseFor("Drug"); await settle();
+    if (values > 2) { await act(async () => buttonNamed("Redraw")!.click()); await settle(); }
+    readsTable(() => new Promise((resolve) => { arrive = resolve; }));
+    await act(async () => shared.change(withRenamedGroup(shared.settings, "Drug", "KO"), true));
+    await show("en", 2, { table: renamed, saveTable: async () => "next", values });
+    await act(async () => buttonNamed("Save chart")!.click());
+    for (let turn = 0; turn < 3; turn += 1) { await settle(); await act(async () => arrive()); }
+    await settle();
+    expect(create).toHaveBeenCalledExactlyOnceWith("project", "next", expect.objectContaining(chosenFor("KO")));
+  });
+
+  it("redraws a large table with what was chosen for its groups by one click", async () => {
+    emptyHistory(); readsTable();
+    await render("en", 2, { table, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle();
+    await chooseFor("KO");
+    await show("en", 2, { table: renamed, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle(); await settle();
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4])).toMatchObject({ table: { cells: renamed.cells }, spec: chosenFor("KO") });
+    expect(buttonNamed("Redraw")!.disabled).toBe(true);
+    // Another change is again drawn only when it is asked for.
+    const calls = vi.mocked(researchChartApi.draft).mock.calls.length;
+    await title("Next"); await settle();
+    expect(researchChartApi.draft).toHaveBeenCalledTimes(calls);
   });
 
   it.each([503, 429])("leaves a way on when the comparison of more than ten thousand values fails with %d", async (status) => {

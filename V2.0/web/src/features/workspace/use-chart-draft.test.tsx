@@ -136,3 +136,15 @@ it("does not wait for a comparison that nobody asks for any more", async () => {
   await act(async () => draft.redraw()); await wait(200);
   expect(asked.at(-1)).toMatchObject({ part: "plan", title: "a" });
 });
+
+it("does not take an older drawing for that of its input once other data were read", async () => {
+  const data = { mapping: {}, groups: ["WT"], levels: [] };
+  await show("a"); await wait(0); await asked[0]!.answer(drawnChart(input("a")));
+  await wait(500); await show("b"); await wait(0);
+  await asked[1]!.answer({ superseded: false, sequence: 2, refusal: { code: "table-value", message: "Not a number", params: {} }, data });
+  await wait(500); await show("a");
+  expect(title()).toBe("a");
+  expect(draft).toMatchObject({ current: false, drawing: true });
+  await wait(200); await asked[2]!.answer(drawnChart(input("a")));
+  expect(draft.current).toBe(true);
+});
