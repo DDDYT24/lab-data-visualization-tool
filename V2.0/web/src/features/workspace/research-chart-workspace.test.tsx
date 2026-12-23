@@ -797,6 +797,19 @@ describe("the figure on the screen and what is saved", () => {
     expect(document.querySelector('ul[aria-label="Excluded values"]')!.textContent).toBe("Drug, row 4 · 0.51 · spilled");
   });
 
+  it("does not give up a copy of the figure when another tab is shown", async () => {
+    emptyHistory();
+    vi.spyOn(researchChartApi, "draftPicture").mockReturnValue(new Promise(() => {}));
+    const cancel = vi.spyOn(researchChartApi, "cancelDraft").mockResolvedValue({ status: "cancelled" } as never);
+    await render(); await settle();
+    await act(async () => buttonNamed("Copy figure")!.click());
+    await show("en", 2, { active: false }); await settle();
+    expect(buttonNamed("Copy figure")).toBeUndefined();
+    expect(cancel).not.toHaveBeenCalled();
+    await show(); await settle();
+    expect(buttonNamed("Copy figure")!.getAttribute("aria-busy")).toBe("true");
+  });
+
   it("keeps the step of an edit made while a saved chart is fetched", async () => {
     emptyHistory();
     const first = saved("first", { kind: "bar_points", title: "First", locale: "en", jitterSeed: "s" });

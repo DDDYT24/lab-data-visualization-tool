@@ -265,8 +265,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
       {!live && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
     </InBar>}
+    {/* Stays while another tab is shown: a copy that is on its way is not given up. */}
+    <InBar place="actions"><CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} away={!active} /></InBar>
     {active && <InBar place="actions">
-      <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
       <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{saveAsked ? text("saving") : text("saveChart")}</Button>
     </InBar>}
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>

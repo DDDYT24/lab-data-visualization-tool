@@ -22,9 +22,10 @@ export type FigureSource = { chart: string } | { draft: string };
 
 /**
  * Copies the figure as the server draws it for a slide, saving nothing. What went wrong is said
- * below the bar the button stands in.
+ * below the bar the button stands in. `away`: another part of the screen is shown, without the
+ * button; a copy that was begun is finished all the same, and told when it fails.
  */
-export function CopyFigure({ projectId, source }: { projectId: string; source: FigureSource | null }) {
+export function CopyFigure({ projectId, source, away = false }: { projectId: string; source: FigureSource | null; away?: boolean }) {
   const t = useTranslations("researchChart");
   const refusalText = useRefusalText();
   const [state, setState] = useState<State>({ phase: "idle" });
@@ -61,11 +62,11 @@ export function CopyFigure({ projectId, source }: { projectId: string; source: F
   }
 
   return <>
-    <Button size="small" variant="outlined" disabled={!source} aria-busy={phase === "copying"} onClick={() => void copy()}
+    {!away && <Button size="small" variant="outlined" disabled={!source} aria-busy={phase === "copying"} onClick={() => void copy()}
       startIcon={phase === "copying" ? <CircularProgress size={18} color="inherit" aria-hidden />
         : phase === "done" ? <CheckRoundedIcon sx={{ "@keyframes labviz-tick": { from: { opacity: 0, transform: "scale(0.5)" } },
           animation: "labviz-tick 220ms cubic-bezier(0.34, 1.56, 0.64, 1)", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} />
-          : <ContentCopyRoundedIcon />}>{t("copyFigure")}</Button>
+          : <ContentCopyRoundedIcon />}>{t("copyFigure")}</Button>}
     <Box component="span" role="status" sx={unseen}>{phase === "copying" ? t("copying") : phase === "done" ? t("copied") : ""}</Box>
     {/* Under the bar the button stands in, at its end: the bar keeps its height. */}
     {(state.phase === "refused" || state.phase === "failed") && <Box sx={{ position: "absolute", top: "100%", right: 16, mt: 0.5, width: "min(440px, calc(100vw - 32px))", borderRadius: "10px", bgcolor: "background.paper", boxShadow: 6 }}>

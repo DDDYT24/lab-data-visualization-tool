@@ -16,8 +16,8 @@ vi.mock("./tiff-download", () => ({ saveBlob: vi.fn() }));
 
 const picture = new Blob(["png"], { type: "image/png" });
 let root: Root, host: HTMLElement;
-const shown = (source: FigureSource | null) => <NextIntlClientProvider locale="en" messages={en}><CopyFigure projectId="p" source={source} /></NextIntlClientProvider>;
-const render = (source: FigureSource | null) => act(async () => root.render(shown(source)));
+const shown = (source: FigureSource | null, away: boolean) => <NextIntlClientProvider locale="en" messages={en}><CopyFigure projectId="p" source={source} away={away} /></NextIntlClientProvider>;
+const render = (source: FigureSource | null, away = false) => act(async () => root.render(shown(source, away)));
 const named = (name: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === name)!;
 const button = () => named("Copy figure");
 const click = (item: HTMLElement) => act(async () => item.click());
@@ -70,6 +70,18 @@ it("gives the reason when the figure cannot be drawn", async () => {
   await render({ draft: "{}" });
   await click(button());
   expect(host.querySelector('[role="alert"]')!.textContent).toContain("The figure was not copied: Research processing is busy.");
+});
+
+it("finishes a copy while another tab is shown, and says when it fails there", async () => {
+  let fail!: (cause: unknown) => void;
+  vi.mocked(researchChartApi.draftPicture).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  await render({ draft: "{}" });
+  await click(button());
+  await render(null, true);
+  expect(button()).toBeUndefined();
+  expect(researchChartApi.cancelDraft).not.toHaveBeenCalled();
+  await act(async () => fail(new LabVizApiError("x", 429, "research-busy", {})));
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain("The figure was not copied: ");
 });
 
 it("ends the drawing on the server when the screen is left", async () => {
