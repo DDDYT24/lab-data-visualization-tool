@@ -14,7 +14,7 @@ import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 import { chartEditor } from "./chart-editor";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import type { DraftTable } from "./research-chart-workspace";
-import { stepBetween, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
+import { stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 import { useEditHistory } from "./use-edit-history";
 import { useWorkbooks } from "./use-workbooks";
 import { startOf } from "./workspace-store";
@@ -101,8 +101,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (next.table !== table || next.around !== around) showTable(next);
       setSettings(next.settings);
     },
-    // The files entry shows no table, so of its steps only the opening of a Prism file leads to or from it.
-    reaches: (step: WorkStep) => entry === "table" || step.around !== null || step.cells === null,
+    reaches: (step: WorkStep) => stepReaches(step, entry),
     diff: stepBetween, apply: takeStep,
   });
   const editor = chartEditor({ state: work, setSettings, edits, step: (next): WorkStep => ({ cells: null, around: null, settings: next }) });
@@ -346,6 +345,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
   }
+  /** Choose which values are independent; unlike the rest of the plan it is one step of the history. */
+  function chooseUnit(unit: PreparationPlan["analysisUnit"]) {
+    const next = { ...plan, analysisUnit: unit };
+    edits.record({ ...work, around: { ...around, plan: next } }, { key: "analysisUnit" }, true);
+    edit(next);
+  }
   /** Exclude an observation for a reason, or take its exclusion back (null). */
   function exclude(observation: { id: string; lineage: { row: number; column: string }[] } | undefined, because: string | null) {
     if (!observation) return;
@@ -430,7 +435,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

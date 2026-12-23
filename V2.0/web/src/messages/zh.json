@@ -1499,6 +1499,7 @@
       "xUnit": "X 的单位",
       "batchLabel": "批次",
       "prism": "打开 Prism 文件",
+      "analysisUnit": "分析单位",
       "tidy": "整理表格"
     }
   },

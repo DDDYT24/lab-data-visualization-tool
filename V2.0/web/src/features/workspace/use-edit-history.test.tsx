@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -15,7 +15,7 @@ function Surface() {
     value, restore: setValue, active: true, apply: (_, patch) => patch,
     diff: (from, to) => from.colour === to.colour && from.text === to.text ? null : to,
   });
-  history = edits; shown = value;
+  useEffect(() => { history = edits; shown = value; });
   const change = (part: Partial<State>, key: string) => { const next = { ...value, ...part }; edits.record(next, { key }); setValue(next); };
   return <>
     <input type="color" value={value.colour} onChange={(event) => change({ colour: event.target.value }, "colour")} />

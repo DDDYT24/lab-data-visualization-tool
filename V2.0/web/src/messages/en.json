@@ -1499,6 +1499,7 @@
       "xUnit": "unit of X",
       "batchLabel": "batch",
       "prism": "open Prism file",
+      "analysisUnit": "analysis unit",
       "tidy": "tidy table"
     }
   },

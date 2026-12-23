@@ -1120,6 +1120,27 @@ describe("a Prism file", () => {
       expect(foot()).toEqual([]);
     }, 15_000);
 
+    it("takes back the analysis unit as one step, not the edit before it, and leaves the rest of the plan", async () => {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      await renderWorkspace("en", savedView);
+      const unit = () => Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((el) => (el.getAttribute("aria-labelledby") ?? "").split(" ").some((id) => document.getElementById(id)?.textContent === "Analysis unit"))!;
+      const before = unit().textContent;
+      await paste("9.5", { row: 1, field: "c0" });
+      await openSetup();
+      await act(async () => unit().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+      const other = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent!.startsWith("Sample"))!;
+      await act(async () => other.click());
+      expect(unit().textContent).not.toBe(before);
+      expect(undoes()).toEqual(["Undo: analysis unit"]);
+      await press("z");
+      expect([unit().textContent, grid()!.includes("9.5")]).toEqual([before, true]);
+      await press("z");
+      expect(grid()).toContain("7.25");
+      expect(unsaved()).toBe(false);
+      for (let step = 0; step < 2; step++) await press("y");
+      expect([unit().textContent!.startsWith("Sample"), grid()!.includes("9.5")]).toEqual([true, true]);
+    }, 15_000);
+
     it("goes back to the state before a save, also when saving tidied the table", async () => {
       const tidied = [["Control", "Treated"], ["9.5", "8.25"]];
       const read = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
