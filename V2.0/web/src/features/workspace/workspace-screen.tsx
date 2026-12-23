@@ -11,21 +11,20 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useInterfaceMode } from "@/components/layout/interface-mode";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
-import { WorkflowStepper } from "@/components/common/workflow-stepper";
+import { AppHeader, BAR_HEIGHT } from "@/components/layout/app-header";
+import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "@/lib/research-navigation";
 
+import { BarPlaces } from "./bar-places";
 import { ProjectTitle } from "./project-title";
-import { FigureStatus } from "./figure-status";
-import type { FigureWorkspaceState } from "./figure-workspace-state";
-import { rememberResearchNavigation, researchTaskFromQuery, workspaceModeEvent, type ResearchTask } from "@/lib/research-navigation";
 import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceProject } from "./use-workspace-project";
+import { WorkflowStepper } from "./workflow-stepper";
 import { getWorkspaceLoadingCopy } from "./workspace-loading-state";
 import { type WorkflowStep, useWorkspaceStore } from "./workspace-store";
 import { useDesktopDraft } from "./desktop-session";
@@ -41,17 +40,16 @@ export function WorkspaceScreen({
   initialStep,
   initialResearchMode = false,
   initialResearchTask = "data",
+  initialResearchDetails = false,
 }: {
   initialProjectId?: string;
   initialStep?: WorkflowStep;
   initialResearchMode?: boolean;
   initialResearchTask?: ResearchTask;
+  initialResearchDetails?: boolean;
 }) {
   const t = useTranslations("workspace");
   const refusalText = useRefusalText();
-  const locale = useLocale();
-  const overview = useInterfaceMode().mode === "overview";
-  const [figureState, setFigureState] = useState<FigureWorkspaceState | null>(null);
   const [researchTask, setResearchTask] = useState(initialResearchTask);
   const [researchChosen, setResearchMode] = useState(initialResearchMode);
   const [researchOpened, setResearchOpened] = useState(initialResearchMode);
@@ -83,19 +81,12 @@ export function WorkspaceScreen({
     setResearchOpened(draft.researchMode); setQuickPlotOpened(!draft.researchMode);
   }, loadStatus === "ready");
   const initialStepApplied = useRef(false);
-  const switchWorkspace = useCallback((next: boolean) => {
+  function switchWorkspace(next: boolean) {
     if (next) setResearchOpened(true);
     else setQuickPlotOpened(true);
     setResearchMode(next);
     rememberResearchNavigation(next);
-  }, []);
-  useEffect(() => {
-    const navigate = (event: Event) => {
-      if (event instanceof CustomEvent && typeof event.detail === "boolean") switchWorkspace(event.detail);
-    };
-    window.addEventListener(workspaceModeEvent, navigate);
-    return () => window.removeEventListener(workspaceModeEvent, navigate);
-  }, [switchWorkspace]);
+  }
   const loadingText = uploading && job?.stage !== "ready"
     ? {
         title: t("loadingUploadTitle"),
@@ -135,8 +126,9 @@ export function WorkspaceScreen({
   }, [goToStep, initialStep, loadStatus, preview, quality]);
 
   if (!file && !initialProjectId) {
-    return (
-      <Container maxWidth="sm" sx={{ py: 12 }}>
+    return <>
+      <AppHeader />
+      <Container component="main" maxWidth="sm" sx={{ py: 12 }}>
         <Paper sx={{ border: 1, borderColor: "divider", p: 5, textAlign: "center" }}>
           <Stack spacing={2} sx={{ alignItems: "center" }}>
             <Typography component="h1" variant="h2">
@@ -151,7 +143,7 @@ export function WorkspaceScreen({
           </Stack>
         </Paper>
       </Container>
-    );
+    </>;
   }
 
   const workspaceContent =
@@ -208,98 +200,30 @@ export function WorkspaceScreen({
       <ExportStep active={!researchMode} onBack={() => goToStep("chart")} />
     );
 
-  return (
-    <Container disableGutters maxWidth={false}>
-      <Paper
-        square
-        sx={{
-          border: 0,
-          minHeight: "calc(100vh - 64px)",
-          // Not "hidden", which would hold the sticky columns.
-          overflow: "clip",
-        }}
-      >
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          spacing={1.5}
-          sx={{
-            alignItems: { xs: "flex-start", sm: "center" },
-            borderBottom: 1,
-            borderColor: "divider",
-            justifyContent: "space-between",
-            px: { xs: 2, md: researchMode ? 2 : 3 },
-            py: researchMode ? 1 : 2,
-          }}
-        >
-          <Box sx={{ minWidth: 0 }}>
-            <Typography color="text.secondary" variant="caption" sx={overview ? { display: "none" } : undefined}>
-              {t("project")}
-            </Typography>
-            <ProjectTitle heading={overview} fallback={file?.name ?? initialProjectId ?? ""} />
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1, maxWidth: "100%" }}>
-            {loadStatus === "ready" && projectId && !withoutFile && <Button variant="outlined"
-              onClick={() => switchWorkspace(!researchMode)}>
-              {researchMode ? (locale.startsWith("zh") ? "返回快速出图" : "Back to quick plot")
-                : (locale.startsWith("zh") ? "研究工作台" : "Research workspace")}
-            </Button>}
-            <Chip
-              color="secondary"
-              label={
-                storageMode === "saved-cloud"
-                  ? t("storageSavedCloud")
-                  : storageMode === "local" || storageMode === "saved-local"
-                    ? t("storageLocal")
-                    : t("storageTemporary")
-              }
-              size="small"
-              variant="outlined"
-            />
-            {overview && researchMode && researchTask === "figures" ? (figureState ? <FigureStatus state={figureState} compact /> : <Chip size="small" label={locale.startsWith("zh") ? "正在加载组合图…" : "Loading figure…"} />) : <Chip
-              color={loadStatus === "ready" ? "success" : "default"}
-              label={loadStatus === "ready" ? t("ready") : t("processing")}
-              size="small"
-              variant={loadStatus === "ready" ? "outlined" : "filled"}
-            />}
-          </Stack>
-        </Stack>
-
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: researchMode ? "minmax(0, 1fr)" : {
-              xs: "minmax(0, 1fr)",
-              md: "188px minmax(0, 1fr)",
-            },
-          }}
-        >
-          <Box
-            hidden={researchMode}
-            sx={{
-              bgcolor: "background.paper",
-              borderRight: { md: 1 },
-              borderColor: "divider",
-              minWidth: 0,
-            }}
-          >
-            <WorkflowStepper activeStep={currentStep} onChange={goToStep} />
-          </Box>
-
-          <Box
-            sx={{
-              bgcolor: "background.default",
-              minWidth: 0,
-              p: { xs: 2, md: overview || researchMode ? 2 : 3 },
-            }}
-          >
-            {quickPlotOpened && !withoutFile && <Box hidden={researchMode}>{workspaceContent}</Box>}
-            {/* Research routes answer 409 until the upload job ends; mount after it. */}
-            {(researchOpened || withoutFile) && projectId && (!job || ["ready", "failed"].includes(job.stage)) && <Box hidden={!researchMode}>
-              <ResearchWorkspace onFigureStateChange={setFigureState} onTaskChange={setResearchTask} active={researchMode} initialTask={initialResearchTask} key={projectId} projectId={projectId} />
-            </Box>}
-          </Box>
-        </Box>
-      </Paper>
-    </Container>
-  );
+  // A project that began with a file has both; the others open in the research workspace only.
+  const both = loadStatus === "ready" && !!projectId && !withoutFile;
+  return <BarPlaces bar={({ tabs, state, actions }) => <AppHeader
+    menu={both ? [{ label: t(researchMode ? "backToQuickPlot" : "researchWorkspace"), onClick: () => switchWorkspace(!researchMode) }] : []}>
+    <Box sx={{ order: 1, flex: "1 1 60px", minWidth: 0, maxWidth: "max-content" }}><ProjectTitle fallback={file?.name ?? initialProjectId ?? ""} /></Box>
+    <Box ref={tabs} sx={{ order: { xs: 4, lg: 2 }, display: "flex", alignItems: "center", gap: 1.5, minWidth: 0, flex: { xs: "1 1 auto", lg: "0 10 auto" } }} />
+    {/* Takes the free room of the row, so that what follows stands at its end. */}
+    <Box ref={state} sx={{ order: 2, ml: "auto", display: "flex", alignItems: "center", gap: 0.5, minWidth: 0, flex: "0 1 auto" }} />
+    <Box ref={actions} sx={{ order: { xs: 5, lg: 3 }, display: "flex", alignItems: "center", gap: 1, flex: "none" }}>
+      {!researchMode && <Chip label={t(storageMode === "saved-cloud" ? "storageSavedCloud" : storageMode === "local" || storageMode === "saved-local" ? "storageLocal" : "storageTemporary")} size="small" variant="outlined" />}
+      {!researchMode && both && <Button variant="outlined" size="small" onClick={() => switchWorkspace(true)}>{t("researchWorkspace")}</Button>}
+    </Box>
+  </AppHeader>}>
+    <Box component="main" sx={{ minHeight: `calc(100vh - ${BAR_HEIGHT}px)`, ...(!researchMode && { display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "188px minmax(0, 1fr)" }, borderTop: 1, borderColor: "divider" }) }}>
+      <Box hidden={researchMode} sx={{ bgcolor: "background.paper", borderRight: { md: 1 }, borderColor: "divider", minWidth: 0 }}>
+        <WorkflowStepper activeStep={currentStep} onChange={goToStep} />
+      </Box>
+      <Box sx={{ minWidth: 0, ...(researchMode ? { px: { xs: 1.5, sm: 2 }, pt: 0.5, pb: 1.5 } : { p: { xs: 2, md: 3 } }) }}>
+        {quickPlotOpened && !withoutFile && <Box hidden={researchMode}>{workspaceContent}</Box>}
+        {/* Research routes answer 409 until the upload job ends; mount after it. */}
+        {(researchOpened || withoutFile) && projectId && (!job || ["ready", "failed"].includes(job.stage)) && <Box hidden={!researchMode}>
+          <ResearchWorkspace onTaskChange={setResearchTask} active={researchMode} initialTask={initialResearchTask} initialDetails={initialResearchDetails} key={projectId} projectId={projectId} />
+        </Box>}
+      </Box>
+    </Box>
+  </BarPlaces>;
 }

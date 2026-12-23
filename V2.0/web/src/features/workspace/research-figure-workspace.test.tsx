@@ -6,10 +6,10 @@ import { expect, it, vi } from "vitest";
 import type { RenderPlan } from "@/domain/render-plan";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { WithBar } from "./bar-fixture";
 import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
-vi.mock("@/components/layout/interface-mode", () => ({ useInterfaceMode: () => ({ mode: "overview" }) }));
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn(), artifact: vi.fn(() => "") } }));
 vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn() } }));
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
@@ -47,8 +47,8 @@ it("loads the chart axes when the appearance tab opens and reuses them", async (
     tab!.click();
   });
   try {
-    await act(async () => root.render(<ResearchFigureWorkspace projectId="project"
-      currentRevision="revision" refreshKey={0} />));
+    await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project"
+      currentRevision="revision" refreshKey={0} /></WithBar>));
     expect(container.textContent).toContain("Raw");
     expect(researchChartApi.plan).not.toHaveBeenCalled();
     await select("Panel appearance");
@@ -78,10 +78,10 @@ it("keeps the undo steps of a figure when it is saved", async () => {
   vi.mocked(researchFigureApi.save).mockImplementation(async (_, spec) => ({ ...board, id: "next", spec }));
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name);
+  const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name);
   const click = (name: string) => act(async () => button(name)!.click());
   try {
-    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} />));
+    await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} /></WithBar>));
     await click("Hide figure grid");
     await click("Save new layout revision");
     expect(button("Save new layout revision")!.disabled).toBe(true);
@@ -112,11 +112,11 @@ it("goes back to the layout that was open, which then is the saved one again", a
     { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  const click = (name: string) => act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === name)!.click());
+  const click = (name: string) => act(async () => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!.click());
   const shown = () => [container.querySelector('[data-testid="saved-figure-summary"]')!.textContent!.match(/first|second/)![0],
     container.querySelector('[data-testid="figure-save-state"]')!.textContent];
   try {
-    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} />));
+    await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} /></WithBar>));
     expect(shown()).toEqual(["first", "Saved locally"]);
     const select = Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((item) => document.getElementById(item.getAttribute("aria-labelledby")!.split(" ")[0]!)?.textContent === "Saved layouts")!;
     await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
@@ -147,7 +147,7 @@ it("opens a cancelled figure with a focused action that becomes Cancel generatio
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} />));
+    await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} /></WithBar>));
     const section = container.querySelector('[data-testid="figure-generation"]')!;
     const action = section.querySelector("button")!;
     expect(section.querySelector('[role="status"]')?.textContent).toBe("cancelled");
@@ -179,7 +179,7 @@ it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
     try {
-      await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} />));
+      await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision={null} refreshKey={0} /></WithBar>));
       expect(container.textContent).toContain("Figure font size");
       expect(container.textContent!.includes("fitTablePlaces.panel")).toBe(offered);
     } finally {
@@ -203,7 +203,7 @@ it.each([["contingency", "counts:1", false], ["xy", "older", true]] as const)(
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
     try {
-      await act(async () => root.render(<ResearchFigureWorkspace projectId="project" currentRevision="revision" refreshKey={0} />));
+      await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision="revision" refreshKey={0} /></WithBar>));
       expect(container.textContent!.includes("historical data revisions")).toBe(historical);
       expect(container.textContent!.includes("research revision:")).toBe(historical);
       expect(container.textContent).not.toContain("save to preview the figure");

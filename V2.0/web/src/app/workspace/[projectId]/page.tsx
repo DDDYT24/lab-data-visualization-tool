@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
-import { AppShell } from "@/components/layout/app-shell";
-import { researchTaskFromQuery } from "@/lib/research-navigation";
+import { asksForDetails, researchTaskFromQuery } from "@/lib/research-navigation";
 import { WorkspaceScreen } from "@/features/workspace/workspace-screen";
 
 export const metadata: Metadata = {
@@ -23,9 +22,7 @@ export default async function SavedWorkspacePage({
       : undefined;
 
   return (
-    <AppShell>
-      <WorkspaceScreen initialProjectId={projectId} initialStep={initialStep}
-        initialResearchMode={workspace === "research"} initialResearchTask={researchTaskFromQuery(researchTask)} />
-    </AppShell>
+    <WorkspaceScreen initialProjectId={projectId} initialStep={initialStep}
+        initialResearchMode={workspace === "research"} initialResearchTask={researchTaskFromQuery(researchTask)} initialResearchDetails={asksForDetails(researchTask)} />
   );
 }

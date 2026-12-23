@@ -1,5 +1,6 @@
 "use client";
 
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 
@@ -59,7 +60,7 @@ export function ResearchFiles({ project, details: { form, change } }: { project:
         {roles.slice(0, 6).map(roleInput)}
       </Box>
       <Accordion expanded={form.expandedSections.metadata ?? false} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, metadata: value } })}>
-        <AccordionSummary>{text("More metadata, limits and experimental records", "分组、配对、检出限与实验记录")}</AccordionSummary>
+        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{text("More metadata, limits and experimental records", "分组、配对、检出限与实验记录")}</AccordionSummary>
         <AccordionDetails>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
             {roles.slice(6).map(roleInput)}

@@ -2,7 +2,6 @@
 
 import type { PaletteMode } from "@mui/material";
 import { alpha, createTheme } from "@mui/material/styles";
-import type { InterfaceMode } from "@/features/settings/interface-mode";
 
 export const chartPalette = [
   "#2563EB",
@@ -24,9 +23,8 @@ export const neutralDarkPalette = {
   textSecondary: "#B4B4B4",
 } as const;
 
-export function createLabvizTheme(mode: PaletteMode, interfaceMode: InterfaceMode = "classic") {
+export function createLabvizTheme(mode: PaletteMode) {
   const dark = mode === "dark";
-  const overview = interfaceMode === "overview";
   const actionContrastText = dark ? "#0D0D0D" : "#FFFFFF";
   return createTheme({
   cssVariables: {
@@ -35,26 +33,26 @@ export function createLabvizTheme(mode: PaletteMode, interfaceMode: InterfaceMod
   palette: {
     mode,
     primary: {
-      main: dark ? (overview ? "#8FB2FF" : neutralDarkPalette.text) : "#2563EB",
-      dark: dark ? "#D1D1D1" : "#1D4ED8",
-      light: dark ? neutralDarkPalette.border : "#EAF1FF",
+      main: dark ? neutralDarkPalette.text : "#17191B",
+      dark: dark ? "#D1D1D1" : "#33383C",
+      light: dark ? neutralDarkPalette.border : "#E9ECEE",
       contrastText: actionContrastText,
     },
     secondary: {
-      main: dark ? (overview ? "#77C9BE" : neutralDarkPalette.textSecondary) : "#0F766E",
+      main: dark ? neutralDarkPalette.textSecondary : "#0F766E",
       dark: dark ? "#D1D1D1" : "#0B5F59",
       light: dark ? neutralDarkPalette.surface : "#E8F5F2",
       contrastText: actionContrastText,
     },
     background: {
-      default: dark ? neutralDarkPalette.background : overview ? "#F7F6F2" : "#F6F8FB",
+      default: dark ? neutralDarkPalette.background : "#F2F4F5",
       paper: dark ? neutralDarkPalette.surface : "#FFFFFF",
     },
     text: {
-      primary: dark ? neutralDarkPalette.text : overview ? "#1C1C1B" : "#172033",
-      secondary: dark ? neutralDarkPalette.textSecondary : overview ? "#6D716F" : "#667085",
+      primary: dark ? neutralDarkPalette.text : "#16181A",
+      secondary: dark ? neutralDarkPalette.textSecondary : "#5A6065",
     },
-    divider: dark ? neutralDarkPalette.border : overview ? "#E7E7E3" : "#D8DEE8",
+    divider: dark ? neutralDarkPalette.border : "#DDE1E4",
     success: {
       main: dark ? "#19C37D" : "#1B6848",
       dark: dark ? "#4DD8A0" : "#145038",
@@ -104,13 +102,13 @@ export function createLabvizTheme(mode: PaletteMode, interfaceMode: InterfaceMod
     },
   },
   shape: {
-    borderRadius: overview ? 12 : 8,
+    borderRadius: 8,
   },
   components: {
     MuiCssBaseline: {
       styleOverrides: {
         "::selection": {
-          backgroundColor: alpha(dark ? "#FFFFFF" : "#2563EB", 0.18),
+          backgroundColor: alpha(dark ? "#FFFFFF" : "#17191B", 0.18),
         },
         body: {
           minWidth: 320,
@@ -123,10 +121,12 @@ export function createLabvizTheme(mode: PaletteMode, interfaceMode: InterfaceMod
       },
       styleOverrides: {
         root: {
-          minHeight: overview ? 44 : 40,
-          borderRadius: overview ? 11 : 7,
+          minHeight: 40,
+          borderRadius: 8,
           paddingInline: 18,
         },
+        // The bar and the tools beside the figure.
+        sizeSmall: { minHeight: 34, paddingInline: 14 },
       },
     },
     MuiPaper: {

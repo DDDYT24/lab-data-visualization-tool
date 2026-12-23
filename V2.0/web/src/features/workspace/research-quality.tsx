@@ -1,5 +1,6 @@
 "use client";
 
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
@@ -17,13 +18,11 @@ export function ExclusionsDropped({ count }: { count: number }) {
 }
 
 /** The samples and observations as they were prepared, and the values left out by hand. */
-export function ResearchQuality({ project, details, active, onReview }: {
-  project: ResearchProject; details: ResearchDetails; active: boolean; onReview: () => void;
-}) {
+export function ResearchQuality({ project, details }: { project: ResearchProject; details: ResearchDetails }) {
   const zh = useLocale().startsWith("zh");
   const text = useWording();
   const tt = useTranslations("researchTable");
-  const { view, preview, data, busy, exclusionsDropped, excludeRefused, tableNotice, applyPreview, exclude, sourceName } = project;
+  const { view, preview, data, busy, exclusionsDropped, excludeRefused, tableNotice, exclude, sourceName } = project;
   const { form, change, pages, turn } = details;
   const { rawValues, rowSearch, selected, reason } = form;
   const pageKey = preview?.token ?? view?.revisionId ?? "";
@@ -47,18 +46,14 @@ export function ResearchQuality({ project, details, active, onReview }: {
     </Stack>;
   }
 
-  return <Stack spacing={2}>
-    {!data && <Alert severity="info">{text("Preview or save data in Data and chart to inspect quality.", "请先在数据与图中预览或保存数据，再检查质量。")}</Alert>}
+  return <Stack spacing={2} sx={{ minWidth: 0 }}>
+    {!data && <Alert severity="info">{text("Preview or save data to inspect their quality.", "请先预览或保存数据，再检查质量。")}</Alert>}
     {preview && <ExclusionsDropped count={exclusionsDropped} />}
     {preview && tableNotice && <Alert severity="info" role="status">{tt(tableNotice)}</Alert>}
-    {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-      <Button variant="contained" disabled={busy} onClick={() => void applyPreview()}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
-      <Button disabled={busy} onClick={() => onReview()}>{text("Review field mapping", "返回检查字段映射")}</Button>
-    </Stack>}
-    {active && data && <>
+    {data && <>
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack spacing={1}>
-          <Typography component="h2" variant="h6">{text("Samples, observations and QC", "样本、观测与 QC")}</Typography>
+          <Typography component="h3" variant="h6">{text("Samples, observations and QC", "样本、观测与 QC")}</Typography>
           <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
             {/* A table's batch is its label, not a column (`__labviz_batch`). */}
             {roles.filter(([key]) => (data.plan as PreparationPlan).mapping[key] && !(data.plan as PreparationPlan).mapping[key]!.startsWith("__labviz_")).map(([key,en,cn]) => <Chip key={key} label={`${text(en,cn)}: ${(data.plan as PreparationPlan).mapping[key]}`} />)}
@@ -90,7 +85,7 @@ export function ResearchQuality({ project, details, active, onReview }: {
         </Stack>
       </Paper>
       <Accordion expanded={form.expandedSections.samples ?? false} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, samples: value } })}>
-        <AccordionSummary>{text("Sample inventory", "样本清单")} ({visibleSamples.length}/{data.summary.samples})</AccordionSummary>
+        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{text("Sample inventory", "样本清单")} ({visibleSamples.length}/{data.summary.samples})</AccordionSummary>
         <AccordionDetails>
           {pageControls("samples", data.summary.samples)}
           <TableContainer><Table size="small" sx={{ minWidth: 600 }}>
@@ -99,7 +94,7 @@ export function ResearchQuality({ project, details, active, onReview }: {
                 ...(factorBMapped ? [tt("factorB")] : [])]
                 .map((label) => <TableCell key={label}>{label}</TableCell>)}
             </TableRow></TableHead>
-            <TableBody>{active && visibleSamples.map((sample) => <TableRow key={sample.id}>
+            <TableBody>{visibleSamples.map((sample) => <TableRow key={sample.id}>
               <TableCell>{sample.label}</TableCell><TableCell>{sample.experimentalUnit ?? "—"}</TableCell>
               <TableCell>{sample.parentSample ?? "—"}</TableCell><TableCell>{sample.group ?? "—"}</TableCell>
               {factorBMapped && <TableCell>{sample.factorB ?? "—"}</TableCell>}
@@ -122,7 +117,7 @@ export function ResearchQuality({ project, details, active, onReview }: {
               text("Value / state", "数值／状态"), text("Source cell", "来源单元格"), text("Notes / exclusion", "备注／排除原因")]
               .map((label) => <TableCell key={label}>{label}</TableCell>)}
           </TableRow></TableHead>
-          <TableBody>{active && visibleObservations.map((observation) => <TableRow key={observation.id} selected={selected === observation.id}>
+          <TableBody>{visibleObservations.map((observation) => <TableRow key={observation.id} selected={selected === observation.id}>
             <TableCell><Button size="small" aria-pressed={selected === observation.id}
               onClick={() => change({ selected: selected === observation.id ? "" : observation.id })}>{text("Select", "选择")}</Button></TableCell>
             <TableCell>{observation.sampleLabel ?? "—"} / {observation.experimentalUnit ?? "—"}</TableCell>

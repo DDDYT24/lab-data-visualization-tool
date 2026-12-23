@@ -9,6 +9,7 @@ import {useWorkspaceStore} from './workspace-store';
 const state=vi.hoisted(()=>({research:true,mounts:[] as string[],job:null as {stage:string;errorCode?:string;message?:string}|null,loadStatus:'ready',file:true}));
 // Texts are their keys; of the service errors only processing-interrupted has one here.
 vi.mock('next-intl',()=>({useLocale:()=> 'en',useTranslations:()=>Object.assign((key:string)=>key,{has:(key:string)=>key==='processing-interrupted'})}));
+vi.mock('next/navigation',()=>({usePathname:()=>'/workspace/p1',useRouter:()=>({refresh(){}})}));
 vi.mock('next/dynamic',async()=>{
   const React=await import('react');
   return {default:(load:()=>Promise<React.ComponentType>)=>{
@@ -17,7 +18,7 @@ vi.mock('next/dynamic',async()=>{
   }};
 });
 vi.mock('./use-workspace-project',()=>({useWorkspaceProject:()=>({job:state.job,loadStatus:state.loadStatus,preview:state.file?{}:null,quality:state.file?{}:null,uploading:false})}));
-vi.mock('@/components/common/workflow-stepper',()=>({WorkflowStepper:()=>null}));
+vi.mock('./workflow-stepper',()=>({WorkflowStepper:()=>null}));
 vi.mock('./desktop-session',async()=>{
   const React=await import('react');
   return {useDesktopDraft:(key:string,_project:unknown,_base:unknown,_value:unknown,restore:(value:unknown)=>void,ready:boolean)=>{
@@ -48,23 +49,28 @@ async function render(research:boolean){
   state.research=research;container=document.createElement('div');document.body.append(container);root=createRoot(container);
   await act(async()=>{root!.render(screen(<WorkspaceScreen initialProjectId="p1" initialResearchMode={research}/>));});
 }
+/** The way back stands in the menu of the bar. */
+async function backToQuickPlot(){
+  await act(async()=>container.querySelector<HTMLElement>('button[aria-label="menu"]')!.click());
+  const item=[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item=>item.textContent==='backToQuickPlot');
+  expect(item).toBeDefined();await act(async()=>item!.click());
+}
 async function click(text:string){const b=[...container.querySelectorAll('button')].find(b=>b.textContent===text);expect(b).toBeDefined();await act(async()=>b!.click());}
 it('does not mount the parked quick plot during research recovery, but opens it on request',async()=>{
   await render(true);expect(state.mounts).toEqual(['research']);expect(container.querySelector('[data-testid="quick-editor"]')).toBeNull();
-  await click('Back to quick plot');expect(state.mounts).toEqual(['research','quick']);
-  await click('Research workspace');expect(state.mounts).toEqual(['research','quick']);
+  await backToQuickPlot();expect(state.mounts).toEqual(['research','quick']);
+  await click('researchWorkspace');expect(state.mounts).toEqual(['research','quick']);
 });
 it('does not mount parked research during quick plot recovery, but preserves it after opening',async()=>{
   await render(false);expect(state.mounts).toEqual(['quick']);expect(container.querySelector('[data-testid="research-editor"]')).toBeNull();
-  await click('Research workspace');expect(state.mounts).toEqual(['quick','research']);
-  await click('Back to quick plot');expect(state.mounts).toEqual(['quick','research']);
+  await click('researchWorkspace');expect(state.mounts).toEqual(['quick','research']);
+  await backToQuickPlot();expect(state.mounts).toEqual(['quick','research']);
 });
 it('opens a project without a file in the research workspace and offers no quick plot',async()=>{
   state.file=false;await render(false);
   expect(state.mounts).toEqual(['research']);
-  expect([...container.querySelectorAll('button')].map(b=>b.textContent)).not.toContain('Back to quick plot');
-  await act(async()=>{window.dispatchEvent(new CustomEvent('labviz:workspace-mode',{detail:false}));});
-  expect(state.mounts).toEqual(['research']);
+  await act(async()=>container.querySelector<HTMLElement>('button[aria-label="menu"]')!.click());
+  expect([...document.querySelectorAll('[role="menuitem"]')].map(item=>item.textContent)).not.toContain('backToQuickPlot');
 });
 it('mounts research only after the upload job has ended',async()=>{
   state.job={stage:'parsing'};await render(true);expect(state.mounts).toEqual([]);

@@ -11,6 +11,7 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import en from "@/messages/en.json";
+import { WithBar } from "./bar-fixture";
 import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
@@ -45,7 +46,7 @@ beforeEach(async () => {
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-    <ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} /></NextIntlClientProvider></QueryClientProvider>));
+    <WithBar><ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={0} /></WithBar></NextIntlClientProvider></QueryClientProvider>));
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

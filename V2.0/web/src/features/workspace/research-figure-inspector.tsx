@@ -6,7 +6,7 @@ import { useLocale } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import { useInterfaceMode } from "@/components/layout/interface-mode";
+import { unseen } from "@/components/common/styles";
 import { figureMarkAt } from "@/domain/figure-point-hit";
 import type { FigureFont } from "@/domain/figure-spec";
 import type { FigureInteraction } from "@/domain/research-figure-board";
@@ -29,7 +29,6 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
 });
 
 export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true, font = "DejaVu Sans" }: { projectId: string; boardId: string; font?: FigureFont; active?: boolean; downloadsEnabled?: boolean }) {
-  const overview = useInterfaceMode().mode === "overview";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
@@ -99,15 +98,15 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     role="button" tabIndex={-1} aria-label={`${mark.panel}: ${mark.kind} ${mark.label} (${mark.inputCount})`}
     onClick={(event) => { if (compactPoints) return; event.stopPropagation(); choose({ mark: mark.id }); }} style={{ cursor: "pointer" }} />) : [], [geometry, choose, visible, compactPoints]);
   if (!visible) return null;
-  return <Stack spacing={overview ? 1 : 2} data-testid="figure-inspector">
-    <Typography component="h3" variant="h6" sx={overview ? { position: "absolute", width: "1px", height: "1px", clipPath: "inset(50%)", overflow: "hidden" } : undefined}>{t("Saved figure and linked observations", "已保存组合图与观测联动")}</Typography>
+  return <Stack spacing={1} data-testid="figure-inspector">
+    <Typography component="h3" variant="h6" sx={unseen}>{t("Saved figure and linked observations", "已保存组合图与观测联动")}</Typography>
     {!!error && <Alert severity="error" action={<Button onClick={() => { setLoading(true); setRetryKey((value) => value + 1); }}>{t("Retry source lookup", "重试来源查询")}</Button>}>{refusalText(error)}</Alert>}
-    <Button title={t("Screen preview; downloads retain the complete 300 dpi figure.", "屏幕预览；下载保留完整 300 dpi 组合图。")} sx={overview ? { alignSelf: "flex-start" } : undefined} onClick={() => setEnlarged(!enlarged)}>{enlarged ? t("Fit figure to screen", "组合图适应屏幕") : t("Enlarge figure for reading", "放大组合图阅读")}</Button>
+    <Button title={t("Screen preview; downloads retain the complete 300 dpi figure.", "屏幕预览；下载保留完整 300 dpi 组合图。")} sx={{ alignSelf: "flex-start" }} onClick={() => setEnlarged(!enlarged)}>{enlarged ? t("Fit figure to screen", "组合图适应屏幕") : t("Enlarge figure for reading", "放大组合图阅读")}</Button>
     {!!planned.length && <Button sx={{ alignSelf: "flex-start" }} onClick={() => setPanelView(!panelView)}>{panelView ? t("Composed figure", "组合图") : t("Interactive panels", "交互面板")}</Button>}
     {panelView && !!planned.length && <ResearchFigurePanels boardId={boardId} font={font} labels={planned} onSelect={selectPanelRow}
       projectId={projectId} selected={selection.row ? [selection.row] : []} />}
     <Box sx={{ overflowX: "auto", maxWidth: "100%", display: panelView && planned.length ? "none" : undefined }}>
-    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: overview && !enlarged ? "calc(max(300px, 100dvh - 560px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
+    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: !enlarged ? "calc(max(300px, 100dvh - 560px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
       <Box component="img" alt={t("Saved composed figure", "已保存组合图")} src={visible ? researchFigureApi.artifact(projectId, boardId, "png", false, !enlarged) : undefined} sx={{ width: "100%", display: "block" }} />
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label={t("Figure selection overlay", "组合图选择层")}
         onClick={(event) => {
@@ -135,12 +134,12 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
       <Button onClick={() => choose({})}>{t("Clear highlight", "清除高亮")}</Button>
     </Stack>
     <Typography role="status" aria-label={t("Selected input summary", "所选输入摘要")}>{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
-    <Accordion expanded={!overview || detailsOpen} onChange={(_, expanded) => setDetailsOpen(expanded)} disableGutters
-      sx={{ minWidth: 0, ...(!overview && { border: 0, "&::before": { display: "none" } }) }} data-testid="figure-source-dock">
-      <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} sx={{ display: overview ? "flex" : "none" }} aria-controls="figure-source-details" id="figure-source-toggle">
+    <Accordion expanded={detailsOpen} onChange={(_, expanded) => setDetailsOpen(expanded)} disableGutters
+      sx={{ minWidth: 0 }} data-testid="figure-source-dock">
+      <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} aria-controls="figure-source-details" id="figure-source-toggle">
         {t("Linked source rows", "关联来源行")} · {t("Selected inputs", "所选输入")}: {view?.selectedInputs ?? 0}
       </AccordionSummary>
-      <AccordionDetails id="figure-source-details" sx={{ p: overview ? 2 : 0 }}><Stack spacing={2} sx={{ minWidth: 0 }}>
+      <AccordionDetails id="figure-source-details"><Stack spacing={2} sx={{ minWidth: 0 }}>
     <Autocomplete options={geometry}
       value={geometry.find((mark) => mark.id === selection.mark) ?? null}
       getOptionLabel={(mark) => `${mark.panel}: ${mark.kind} · ${mark.label} (${mark.inputCount})`}

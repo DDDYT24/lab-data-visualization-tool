@@ -15,10 +15,12 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
+import { WithBar } from "./bar-fixture";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { tableFigureStore } from "./table-foot";
 import { ResearchTableEntry } from "./research-table-entry";
 import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
@@ -43,6 +45,8 @@ const draft = (cells: string[][], extra: Partial<Omit<TableDraft, "struck"> & Ta
 });
 const template = [["Group A", "Group B"], ...Array.from({ length: 5 }, () => ["", ""])];
 
+const figure = tableFigureStore();
+
 async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   value = next;
   if (!root) {
@@ -50,11 +54,31 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} onChange={(changed, label) => { value = changed; edited = label; }} />
+      <ResearchTableEntry value={value} figure={figure} onChange={(changed, label) => { value = changed; edited = label; }} />
     </NextIntlClientProvider>,
   ));
+  await openSetup();
 }
-const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
+const button = (name: string) => Array.from(document.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
+/** The choices around the table stand in a fold, which is closed once the table has values. */
+async function openSetup() {
+  const fold = container.querySelector<HTMLElement>('[data-testid="table-setup"]');
+  if (fold?.getAttribute("aria-expanded") === "false") await act(async () => fold.click());
+}
+const details = () => document.querySelector(`[role="dialog"][aria-label="${en.researchTable.details}"], [role="dialog"][aria-label="${zh.researchTable.details}"]`);
+async function openDetails() {
+  if (!details()) await act(async () => (button("Details") ?? button("详情")).click());
+}
+async function closeDetails() {
+  if (!details()) return;
+  await act(async () => (button("Close details") ?? button("关闭详情")).click());
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(details()).toBeNull();
+  });
+}
+/** Whether something on the screen is not saved, as the bar says it. */
+const unsaved = () => container.querySelector('[data-testid="research-status"]')!.textContent !== "Saved state";
 const status = () => container.querySelector('[data-testid="research-table-status"]');
 
 const emptyView: ResearchView = {
@@ -73,10 +97,11 @@ async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
   await act(async () => root!.render(
     <QueryClientProvider client={workspaceQueries!}>
       <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-        <DesktopSession localRuntime={!!window.labvizDesktop}><ResearchWorkspace projectId="empty-project" /></DesktopSession>
+        <DesktopSession localRuntime={!!window.labvizDesktop}><WithBar><ResearchWorkspace projectId="empty-project" /></WithBar></DesktopSession>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   ));
+  await openSetup();
 }
 
 it.each([
@@ -90,8 +115,9 @@ it.each([
   await act(async () => button(type).click());
   await paste(cells);
   expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain(edited);
+  await openDetails();
   await act(async () => button(discard).click());
-  const dialog = document.querySelector('[role="dialog"]');
+  const dialog = document.querySelector('[role="dialog"][aria-labelledby="discard-research-title"]');
   expect(dialog).not.toBeNull();
   expect(dialog!.textContent).toContain(loss);
   const dialogButton = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
@@ -101,6 +127,7 @@ it.each([
   await act(async () => button(discard).click());
   await act(async () => dialogButton(confirm).click());
   expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).not.toContain(edited);
+  await openDetails();
   expect(button(discard)).toBeUndefined();
 }, 15_000);
 
@@ -109,10 +136,11 @@ it.each([
   ["zh", "数据准备步骤与显式配对", "尚未添加数据准备步骤。"],
 ] as const)("describes an empty preparation list without JSON in %s", async (locale, section, empty) => {
   await renderWorkspace(locale);
+  await openDetails();
   await act(async () => button(section).click());
-  expect(container.querySelector("#research-region-data pre")).toBeNull();
-  expect(container.querySelector("#research-region-data")?.textContent).not.toContain('"steps":');
-  expect(container.querySelector("#research-region-data")?.textContent).toContain(empty);
+  expect(details()!.querySelector("pre")).toBeNull();
+  expect(details()!.textContent).not.toContain('"steps":');
+  expect(details()!.textContent).toContain(empty);
 });
 
 /** A project whose current data were pasted as a table. */
@@ -154,6 +182,7 @@ it("keeps an applied table and its charts while a count draft is open", async ()
     expect(container.querySelector('[data-testid="research-charts"]')).not.toBeNull();
   }, { timeout: 10_000 });
   expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).not.toBeNull();
+  await openDetails();
   await act(async () => button("Discard preparation draft").click());
   const discard = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
     .find((item) => item.textContent === "Discard draft")!;
@@ -205,6 +234,31 @@ it.each([
   await act(async () => dialogButton("Discard draft")!.click());
   expect(grid()).toContain("7.25");
 });
+
+it("says a finding that keeps the summary back in one line, which leads to the details", async () => {
+  const view = measured();
+  view.data!.summary.withheldReasons = ["identity"] as never;
+  await renderWorkspace("en", view);
+  const finding = container.querySelector('[data-testid="data-finding"]')!;
+  expect(finding.textContent).toContain("A finding in the data keeps the summary from being computed.");
+  expect(details()).toBeNull();
+  await act(async () => Array.from(finding.querySelectorAll("button")).find((item) => item.textContent === "Open details")!.click());
+  // What had tabs and folds of its own on the page: findings, steps and revisions.
+  expect(details()!.querySelector('[data-testid="research-quality"], [aria-label="Research observations"]')).not.toBeNull();
+  for (const name of ["Discard preparation draft", "Undo research change", "Preview preparation"])
+    expect(Array.from(details()!.querySelectorAll("button"), (item) => item.textContent), name).toEqual(name === "Discard preparation draft" ? expect.not.arrayContaining([name]) : expect.arrayContaining([name]));
+  await closeDetails();
+});
+
+it("folds what is chosen once into one line when a table is pasted, and opens it again", async () => {
+  await render(draft([["", ""], ["", ""]], { replicates: "experimental_units", valueTitle: "Tumour volume", unit: "mm3" } as never));
+  const fold = () => container.querySelector<HTMLElement>('[data-testid="table-setup"]')!;
+  expect(fold().getAttribute("aria-expanded")).toBe("true");
+  await paste("Control\tDrug\n1\t2", { row: 0, field: "c0" });
+  await render(value);
+  expect(fold().textContent).toContain("Column");
+  expect(fold().textContent).toContain("mm3");
+}, 15_000);
 
 it("makes the measurements current again where 2.6 saved a table over them", async () => {
   const survival = draft([["time", "event", "group"], ["2", "1", "Drug"]], { tableType: "survival" });
@@ -263,13 +317,14 @@ it.each([
   expect(stage).toHaveBeenCalledWith("empty-project", tableResponse.source?.plan, [expect.any(File)],
     null, expect.any(AbortSignal), "Pasted table");
   expect(apply).toHaveBeenCalledWith("empty-project", "grid-preview", null);
-  expect(button("Discard preparation draft")).toBeUndefined();
+  expect(unsaved()).toBe(false);
   await act(async () => root!.unmount());
   container.remove();
   workspaceQueries?.clear();
   reopen.mockClear();
   await renderWorkspace("en", view);
   expect(reopen).toHaveBeenCalledWith("empty-project", "saved-chart-table");
+  await openSetup();
   expect(button(type).getAttribute("aria-pressed")).toBe("true");
   const grid = container.querySelector('[data-testid="research-table-grid"]');
   expect(grid?.textContent).toContain(cells[1]![kind === "contingency" ? 0 : 2]);
@@ -628,6 +683,7 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-prism-status"]')?.textContent)
       .toContain("Opened Viability from study.pzfx. 1 value struck out in Prism is excluded. Row titles");
     expect(struck()).toEqual(["90"]);
+    await openDetails();
     expect(button("Preview preparation")!.disabled).toBe(true);
     expect(container.textContent).toContain("Choose what the replicates are");
 
@@ -635,6 +691,7 @@ describe("a Prism file", () => {
     await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
     const technical = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent?.includes("echnical"))!;
     await act(async () => technical.click());
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read).toHaveBeenCalledWith("empty-project", expect.objectContaining({
       tableType: "xy", replicates: "technical_repeats", struck: [[1, 2]], struckReason: "Excluded in Prism",
@@ -684,7 +741,8 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain("8.25");
     expect(struck()).toEqual(["8.25"]);
     // Back at the applied table, exclusion included, nothing waits to be applied.
-    expect(button("Discard preparation draft")).toBeUndefined();
+    expect(unsaved()).toBe(false);
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1].excluded).toEqual(spilled);
   });
@@ -694,7 +752,7 @@ describe("a Prism file", () => {
     await open(prismTable("Viability"));
     await act(async () => button("Undo: open Prism file")!.click());
     expect(container.querySelector('[data-testid="research-table-grid"]')).toBeNull();
-    expect(button("Discard preparation draft")).toBeUndefined();
+    expect(unsaved()).toBe(false);
     // The button that had the focus is gone with the table.
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true })); });
     expect(struck()).toEqual(["90"]);
@@ -708,26 +766,25 @@ describe("a Prism file", () => {
     expect(struck()).toEqual(["90"]);
   }, 15_000);
 
-  /** The applied table with its two values listed, as the Quality task shows them. */
+  /** The applied table with its two values listed, as the details show them. */
   const listed = (cells = savedCells): ResearchView => ({ ...savedView, data: { ...savedView.data!, observations: cells[0]!.map((column, at) => ({
     id: `value-${column}`, sampleLabel: null, experimentalUnit: null, group: column, time: null, batch: null, technicalRepeat: null,
     unit: "unspecified", state: "observed", value: Number(cells[1]![at]), limit: null, reportedText: cells[1]![at]!, reportedUnit: "", role: "sample",
     notes: null, recordLink: null, exclusionReason: null, lineage: [{ sourceId: "saved-table", row: 2, column }],
   })) } });
-  const tab = (name: string) => act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === name)!.click());
-  const dropped = () => container.querySelector('[data-testid="research-exclusions-dropped"]');
-  const refused = () => container.querySelector('[data-testid="research-exclude-refused"]');
+  const dropped = () => document.querySelector('[data-testid="research-exclusions-dropped"]');
+  const refused = () => document.querySelector('[data-testid="research-exclude-refused"]');
   const rowAction = async (row: number, action: string) => {
     await act(async () => container.querySelector<HTMLElement>(`[aria-label="Row ${row}: insert or delete"]`)!.click());
     await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent === action)!.click());
   };
-  /** Select the value in this line of the Quality list, and exclude it or take that back. */
+  /** Select the value in this line of the details, and exclude it or take that back. */
   async function decide(line: number, action: "Exclude selected observation" | "Remove exclusion") {
-    await tab("Quality");
-    const row = container.querySelectorAll('[aria-label="Research observations"] tbody tr')[line]!;
+    await openDetails();
+    const row = details()!.querySelectorAll('[aria-label="Research observations"] tbody tr')[line]!;
     const select = row.querySelector("button")!;
     if (select.getAttribute("aria-pressed") !== "true") await act(async () => select.click());
-    const reason = Array.from(container.querySelectorAll("label")).find((item) => item.textContent === "Exclusion reason")!;
+    const reason = Array.from(details()!.querySelectorAll("label")).find((item) => item.textContent === "Exclusion reason")!;
     const field = document.getElementById(reason.getAttribute("for")!) as HTMLInputElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Spilled");
@@ -741,9 +798,9 @@ describe("a Prism file", () => {
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
     vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
     await renderWorkspace("en", listed());
-    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data and chart"); return read.mock.lastCall![1].excluded; };
+    const sent = async () => { await openDetails(); await act(async () => button("Preview preparation")!.click()); await closeDetails(); return read.mock.lastCall![1].excluded; };
     await decide(1, "Exclude selected observation");
-    await tab("Data and chart");
+    await closeDetails();
     expect(struck()).toEqual(["8.25"]);
     expect(await sent()).toEqual(spilled);
 
@@ -776,7 +833,7 @@ describe("a Prism file", () => {
     expect(struck()).toEqual(["8.25"]);
     await act(async () => button("Undo: exclude B2")!.click());
     expect(struck()).toEqual([]);
-    expect(button("Discard preparation draft")).toBeUndefined();
+    expect(unsaved()).toBe(false);
   }, 30_000);
 
   it("keeps a value struck out in Prism with its cell when it is corrected, and lets a deleted one go", async () => {
@@ -785,7 +842,7 @@ describe("a Prism file", () => {
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells.map((row) => row.map((cell) => cell.trim()))));
     vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
     await renderWorkspace("en", listed());
-    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data and chart"); return read.mock.lastCall![1].struck; };
+    const sent = async () => { await openDetails(); await act(async () => button("Preview preparation")!.click()); await closeDetails(); return read.mock.lastCall![1].struck; };
     await paste(" 8.52", { row: 1, field: "c1" });
     expect(await sent()).toEqual([[1, 1]]);
     expect(struck()).toEqual(["8.52"]);
@@ -807,15 +864,17 @@ describe("a Prism file", () => {
     await renderWorkspace("en", listed());
     expect(struck()).toEqual(["7.25", "8.25"]);
     await decide(0, "Remove exclusion");
-    await tab("Data and chart");
+    await closeDetails();
     expect(struck()).toEqual(["8.25"]);
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1]).toMatchObject({ excluded: spilled });
     expect(read.mock.lastCall![1].struck).toBeUndefined();
     // Given a reason by hand, a struck value is excluded once.
     await act(async () => button("Undo: take back exclusion of A2")!.click());
     await decide(0, "Exclude selected observation");
-    await tab("Data and chart");
+    await closeDetails();
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1].struck).toBeUndefined();
     expect(read.mock.lastCall![1].excluded).toEqual([...spilled, { row: 1, column: 0, reason: "Spilled" }]);
@@ -824,7 +883,7 @@ describe("a Prism file", () => {
     const before = struck();
     await decide(0, "Exclude selected observation");
     expect(refused()?.textContent).toBe(en.researchTable.excludeNotInGrid);
-    await tab("Data and chart");
+    await closeDetails();
     expect(struck()).toEqual(before);
     expect(refused()).toBeNull();
   }, 30_000);
@@ -835,6 +894,7 @@ describe("a Prism file", () => {
     vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
     await renderWorkspace("en", savedView);
     expect(dropped()).toBeNull();
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(dropped()?.textContent).toContain("1 exclusion was removed");
   });
@@ -845,13 +905,40 @@ describe("a Prism file", () => {
       exclusionNotice: { code: "exclusions-unplaced", cells: [[1, 0]] } }) as never);
     vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
     await renderWorkspace("en", savedView);
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(dropped()?.textContent).toContain("1 exclusion was removed: it is not certain which value it belongs to now.");
-    await tab("Data and chart");
+    await closeDetails();
     expect(struck()).toEqual(["8.25"]);
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.lastCall![1].excluded).toEqual(spilled);
   });
+
+  it("opens the details for a desktop draft of 2.6 that was left at the Quality tab", async () => {
+    let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/session/checkpoint")) return Response.json(String(url).endsWith("/maintenance/status") ? { operation: null, backups: [] } : {});
+      captured = JSON.parse(String(options!.body));
+      return Response.json({ checkpointId: "one", saved: true });
+    });
+    const desktop = (profileId: string, initial: unknown) => Object.assign(window, {
+      labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    try {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+      desktop("quality-first", null);
+      await renderWorkspace("en", savedView);
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      Object.assign(captured!.entries["research:empty-project"]!.value, { task: "quality", openedTasks: ["data", "quality"], detailsOpen: false });
+      await act(async () => root!.unmount()); container.remove();
+      desktop("quality-second", { ...captured!, profileId: "quality-second" });
+      await renderWorkspace("en", savedView);
+      await vi.waitFor(() => expect(details()).not.toBeNull(), { timeout: 15_000 });
+      expect(container.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Data and chart");
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  }, 30_000);
 
   it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
     const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
@@ -930,7 +1017,7 @@ describe("a Prism file", () => {
       await act(async () => root!.unmount()); container.remove();
       desktop("earlier-second", { ...captured!, profileId: "earlier-second" });
       await renderWorkspace("en", savedView);
-      await vi.waitFor(() => expect(button("Discard preparation draft")).toBeDefined(), { timeout: 15_000 });
+      await vi.waitFor(() => expect(unsaved()).toBe(true), { timeout: 15_000 });
       expect(struck()).toEqual(out);
       if (told) expect(dropped()?.textContent).toContain(told); else expect(dropped()).toBeNull();
     } finally {
@@ -959,6 +1046,7 @@ describe("a Prism file", () => {
     await press("y"); await press("y");
     expect(grid()).toContain("9.5");
     // Discarding asks first and then leaves nothing to take back.
+    await openDetails();
     await act(async () => button("Discard preparation draft")!.click());
     await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
       .find((item) => item.textContent === "Discard draft")!.click());
@@ -966,10 +1054,10 @@ describe("a Prism file", () => {
     expect(container.textContent).not.toContain(en.editHistory.restarted);
     // A server undo leads to other data, which the steps before do not belong to.
     await act(async () => button("Add row")!.click());
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
-    await act(async () => button("Save and computation details")!.click());
     await act(async () => Array.from(document.querySelectorAll("button")).find((item) => item.textContent === "Undo research change")!.click());
-    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data and chart")!.click());
+    await closeDetails();
     expect(button("Undo edit")!.disabled).toBe(true);
     expect(container.textContent).toContain(en.editHistory.restarted);
   }, 15_000);
@@ -1015,7 +1103,8 @@ describe("a Prism file", () => {
       await renderWorkspace("en", savedView);
       vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
         const view = drawnChart(input);
-        return { ...view, columns: ["Control", "Treated"], chart: { ...view.chart, columnNumbers: [{ column: "Treated", n: 3, mean: 8.123456 }, { column: "Control", n: 4, mean: -7.5 }] } };
+        return { ...view, columns: ["Control", "Treated"], chart: { ...view.chart,
+          spec: { ...(view.chart.spec as object), categoryStyles: [{ group: "Treated", color: "#aa3377" }, { group: "Control", color: "#4477aa" }] } as never, columnNumbers: [{ column: "Treated", n: 3, mean: 8.123456 }, { column: "Control", n: 4, mean: -7.5 }] } };
       });
       const foot = () => Array.from(container.querySelectorAll('[data-testid="table-foot"] tr')).map((row) => Array.from(row.children, (cell) => cell.textContent));
       await paste("9.5", { row: 1, field: "c0" });
@@ -1023,6 +1112,9 @@ describe("a Prism file", () => {
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect(foot()).toEqual([["Mean", "−7.5", "8.123"], ["n", "4", "3"]]);
       }, { timeout: 10_000 });
+      // The heads carry the colours the server gave the groups of the figure.
+      const colors = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="head-color"]'), (item) => getComputedStyle(item).backgroundColor);
+      expect(colors()).toEqual(["rgb(68, 119, 170)", "rgb(170, 51, 119)"]);
       // The rows of other tables are not those the chart counts by column.
       await act(async () => button("Grouped").click());
       expect(foot()).toEqual([]);
@@ -1042,22 +1134,21 @@ describe("a Prism file", () => {
       read.mockResolvedValue({ table: draft(tidied) });
       await chartCanBeSaved();
       await act(async () => button("Save chart").click());
-      await vi.waitFor(() => expect(create).toHaveBeenCalled());
-      expect(button("Discard preparation draft")).toBeUndefined();
+      await vi.waitFor(() => { expect(create).toHaveBeenCalled(); expect(unsaved()).toBe(false); });
       expect(container.textContent).not.toContain(en.editHistory.restarted);
       // The setting first: the table stays the saved one.
       await act(async () => button("Undo: name of the measurement")!.click());
       expect(measurement().value).toBe("");
-      expect(button("Discard preparation draft")).toBeUndefined();
+      expect(unsaved()).toBe(false);
       // Then the table, which is a draft again.
       await act(async () => button("Undo: paste at A2")!.click());
       expect([grid()!.includes("7.25"), grid()!.includes("5.5")]).toEqual([true, true]);
-      expect(button("Discard preparation draft")).toBeDefined();
+      expect(unsaved()).toBe(true);
       await act(async () => button("Undo: paste at B2")!.click());
       expect(grid()).toContain("8.25");
       for (let step = 0; step < 3; step++) await press("y");
       expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, "Dose"]);
-      expect(button("Discard preparation draft")).toBeUndefined();
+      expect(unsaved()).toBe(false);
     }, 20_000);
 
     it("reads the two histories of an earlier desktop draft as one", async () => {
@@ -1112,6 +1203,7 @@ describe("a Prism file", () => {
     await renderWorkspace("en", savedView);
     expect(struck()).toEqual(["8.25"]);
     await act(async () => button("Add row")!.click());
+    await openDetails();
     await act(async () => button("Preview preparation")!.click());
     expect(read.mock.calls[0]![1]).toMatchObject({ struck: [[1, 1]], struckReason: "Excluded in Prism" });
   });
@@ -1121,6 +1213,7 @@ describe("a Prism file", () => {
     await open(prismTable("Viability", { tableType: "grouped" }));
     await act(async () => button("Column")!.click());
     await act(async () => button("Grouped")!.click());
+    await openDetails();
     expect(button("Preview preparation")!.disabled).toBe(true);
     await act(async () => button("Counts")!.click());
     const leftOut = () => container.querySelector('[data-testid="research-struck-left-out"]')?.textContent;
@@ -1140,8 +1233,10 @@ describe("a Prism file", () => {
 
     // A column table with several columns for a data set does not say what they are either.
     await open(prismTable("Nested", { tableType: "column", cells: [["WT", "", "KO"], ["1", "2", "3"]], struck: [] }));
+    await openDetails();
     expect(button("Preview preparation")!.disabled).toBe(true);
     await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
+    await openDetails();
     expect(button("Preview preparation")!.disabled).toBe(false);
   }, 15_000);
 

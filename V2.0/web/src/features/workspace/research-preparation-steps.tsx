@@ -1,9 +1,11 @@
 "use client";
 
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Accordion, AccordionDetails, AccordionSummary, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 
 import { isGridStep } from "@/domain/research-preparation";
+import { tableHasValues } from "@/domain/table-draft";
 
 import { useWording } from "./research-words";
 import type { ResearchDetails } from "./use-research-details";
@@ -30,7 +32,7 @@ export function ResearchPreparationSteps({ project: { entry, plan, edit }, detai
   }
 
   return <Accordion expanded={form.expandedSections.preparation ?? false} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, preparation: value } })}>
-    <AccordionSummary>{text("Preparation steps and explicit pairing", "数据准备步骤与显式配对")}</AccordionSummary>
+    <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{text("Preparation steps and explicit pairing", "数据准备步骤与显式配对")}</AccordionSummary>
     <AccordionDetails>
       <Stack spacing={2}>
         {/* In table mode the table's own step is the grid above. */}
@@ -75,4 +77,12 @@ export function ResearchPreparationSteps({ project: { entry, plan, edit }, detai
       </Stack>
     </AccordionDetails>
   </Accordion>;
+}
+
+/** Prepares the values with the steps and shows them; nothing is saved until the preview is applied. */
+export function PreviewPreparation({ project: { entry, table, plan, files, view, busy, previewPreparation }, variant }: { project: ResearchProject; variant: "contained" | "outlined" }) {
+  const text = useWording();
+  return <Button variant={variant} onClick={() => previewPreparation()}
+    disabled={busy || (entry === "table" ? !tableHasValues(table.cells) || !table.replicates : !plan.mapping.value || (!files.length && !view?.data))}>
+    {text("Preview preparation", "预览数据准备")}</Button>;
 }

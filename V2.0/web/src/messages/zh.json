@@ -77,16 +77,12 @@
     }
   },
   "app": {
-    "cloudPreview": "本地预览",
     "home": "首页",
-    "newAnalysis": "新建分析",
     "help": "帮助",
     "history": "历史",
     "language": "语言",
     "primaryNavigation": "主导航",
-    "navWorkspace": "工作台",
     "navProjects": "项目",
-    "navDocs": "文档",
     "navAbout": "关于",
     "signIn": "登录",
     "signOut": "退出登录",
@@ -183,6 +179,8 @@
     "drawing": "正在绘制：{title}"
   },
   "workspace": {
+    "backToQuickPlot": "返回快速出图",
+    "researchWorkspace": "研究工作台",
     "projectName": "项目名称",
     "project": "未命名实验",
     "back": "上一步",
@@ -1067,6 +1065,8 @@
     "sample-not-found": "这个示例不存在。"
   },
   "researchChart": {
+    "savedHere": "此图已保存在本机。",
+    "notSavedHere": "目前是草稿，尚未存为图表。",
     "newChart": "新建图表",
     "copyFigure": "复制图",
     "copying": "正在复制图",
@@ -1253,6 +1253,12 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "setup": "表格设置",
+    "details": "详情",
+    "closeDetails": "关闭详情",
+    "openDetails": "查看详情",
+    "withheld": "数据中有 {count} 项问题，暂不计算汇总。",
+    "stepsButton": "准备步骤（{count}）",
     "columnNumbers": "每列的均值与 n",
     "footMean": "均值",
     "footValues": "数值",

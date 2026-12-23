@@ -12,6 +12,7 @@ import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
+import { WithBar } from "./bar-fixture";
 import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
@@ -30,7 +31,7 @@ let queryClient: QueryClient;
 type ChartsProps = Omit<Parameters<typeof ResearchChartWorkspace>[0], "editor">;
 /** The charts with the settings that the workspace holds for them. */
 function Charts(props: ChartsProps) {
-  return <WithChartEditor>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor>;
+  return <WithBar><WithChartEditor>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor></WithBar>;
 }
 
 async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
@@ -408,9 +409,10 @@ it("undoes and redoes chart settings by button and keyboard, each step named, an
   // Without a test the options of one are left.
   expect(chosenTest()).toBe("None");
   expect(buttonNamed("Undo edit")!.disabled).toBe(true);
-  const family = container.querySelector('[role="combobox"]')!;
-  await press(family, "y");
-  await press(family, "Z", true);
+  // The control that is there now: a redo changes which settings are shown.
+  const family = () => container.querySelector('[role="combobox"]')!;
+  await press(family(), "y");
+  await press(family(), "Z", true);
   expect(chosenTest() ?? shown()).toEqual(expect.arrayContaining(["99%"]));
 });
 

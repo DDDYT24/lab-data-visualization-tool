@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import {
   type WorkflowStep,
   workflowSteps,
-} from "@/features/workspace/workspace-store";
+} from "./workspace-store";
 
 type WorkflowStepperProps = {
   activeStep: WorkflowStep;

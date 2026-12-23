@@ -7,6 +7,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type { ChartHistory } from '@/domain/research-charts';
 import type { PreflightReport } from '@/lib/api/research-figure-api';
 import en from '@/messages/en.json';
+import { WithBar } from "./bar-fixture";
 import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
 import {ResearchChartWorkspace} from './research-chart-workspace';
 import {WithChartEditor} from './chart-editor-fixture';
@@ -28,7 +29,7 @@ function Editor({revision,project}:{revision:string;project:string}){
  return <><output>{title}</output><button id="edit" onClick={()=>setTitle('UNSAVED title')}>Edit</button></>;
 }
 function Charts({project,revision}:{project:string;revision:string}){
- return <WithChartEditor>{editor=><ResearchChartWorkspace projectId={project} editor={editor} revisionId={revision} pending={false}/>}</WithChartEditor>;
+ return <WithBar><WithChartEditor>{editor=><ResearchChartWorkspace projectId={project} editor={editor} revisionId={revision} pending={false}/>}</WithChartEditor></WithBar>;
 }
 function Scene({actual=false}:{actual?:boolean}){
  const [open,setOpen]=useState(true),[revision,setRevision]=useState('r1'),[project,setProject]=useState('p1');

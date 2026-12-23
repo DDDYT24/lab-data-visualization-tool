@@ -77,16 +77,12 @@
     }
   },
   "app": {
-    "cloudPreview": "Local preview",
     "home": "Home",
-    "newAnalysis": "New analysis",
     "help": "Help",
     "history": "History",
     "language": "Language",
     "primaryNavigation": "Primary navigation",
-    "navWorkspace": "Workspace",
     "navProjects": "Projects",
-    "navDocs": "Docs",
     "navAbout": "About",
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -183,6 +179,8 @@
     "drawing": "Drawing {title}"
   },
   "workspace": {
+    "backToQuickPlot": "Back to quick plot",
+    "researchWorkspace": "Research workspace",
     "projectName": "Project name",
     "project": "Untitled experiment",
     "back": "Back",
@@ -1067,6 +1065,8 @@
     "sample-not-found": "This example does not exist."
   },
   "researchChart": {
+    "savedHere": "This chart is saved on this computer.",
+    "notSavedHere": "Kept as a draft; not a saved chart yet.",
     "newChart": "New chart",
     "copyFigure": "Copy figure",
     "copying": "Copying the figure",
@@ -1253,6 +1253,12 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "setup": "Table settings",
+    "details": "Details",
+    "closeDetails": "Close details",
+    "openDetails": "Open details",
+    "withheld": "{count, plural, one {A finding in the data keeps} other {# findings in the data keep}} the summary from being computed.",
+    "stepsButton": "Preparation steps ({count})",
     "columnNumbers": "Mean and n of each column",
     "footMean": "Mean",
     "footValues": "Values",

@@ -41,7 +41,7 @@ export type ScreenDraft = Record<string, unknown>;
  * them, the steps back and forth, and the saved revisions. The screen shows it; its parts talk to
  * each other through what this gives.
  */
-export function useResearchProject<Kept extends ScreenDraft>({ projectId, editing, kept, onRestore, onPreview, onAccept }: {
+export function useResearchProject<Kept extends ScreenDraft>({ projectId, editing, kept, onRestore, onPreview, onAccept, onApplied }: {
   projectId: string;
   /** The table and its chart are what the undo keys act on. */
   editing: boolean;
@@ -49,6 +49,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   onPreview: () => void;
   /** Another revision, or the same one again, is on the screen now. */
   onAccept: () => void;
+  /** The preview is saved. */
+  onApplied: () => void;
 }) {
   const previewAbort = useRef<AbortController | null>(null);
   const [previewRunning, setPreviewRunning] = useState(false);
@@ -401,7 +403,10 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }
 
   /** Apply the preview on the screen as a revision. */
-  const applyPreview = () => run(async () => accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision), null, entry === "table"), "saving");
+  const applyPreview = () => run(async () => {
+    await accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision), null, entry === "table");
+    onApplied();
+  }, "saving");
   const stepRevision = (direction: "undo" | "redo") => run(async () => accept(await researchApi.history(projectId, direction, view!.revisionId!)));
   /** Read what is saved again; a draft stays. */
   const reload = () => run(async () => { const latest = await researchApi.get(projectId); setView(latest); if (!dirty && !preview) await accept(latest); });

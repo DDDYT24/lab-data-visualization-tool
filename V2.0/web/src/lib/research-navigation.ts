@@ -1,14 +1,14 @@
-export type ResearchTask = "data" | "quality" | "figures" | "outputs";
-export const workspaceModeEvent = "labviz:workspace-mode";
+export type ResearchTask = "data" | "figures" | "outputs";
 
-export function requestWorkspaceMode(research: boolean) {
-  window.dispatchEvent(new CustomEvent<boolean>(workspaceModeEvent, { detail: research }));
-}
-
-/** The task a link, a checkpoint or the server names. Until 2.6 charts had a task of their own, "analysis"; they are drawn beside the data now. */
+/**
+ * The task a link, a checkpoint or the server names. Until 2.6 charts had a task of their own,
+ * "analysis", and so had "quality": both are beside the data now.
+ */
 export function researchTaskFromQuery(value: unknown): ResearchTask {
-  return value === "quality" || value === "figures" || value === "outputs" ? value : "data";
+  return value === "figures" || value === "outputs" ? value : "data";
 }
+/** Whether a link or a checkpoint of 2.6 or before names the quality of the data, which the details hold now. */
+export const asksForDetails = (value: unknown) => value === "quality";
 
 export const researchHref = (projectId: string, task: ResearchTask | "analysis") =>
   `/workspace/${encodeURIComponent(projectId)}?workspace=research&researchTask=${researchTaskFromQuery(task)}`;
