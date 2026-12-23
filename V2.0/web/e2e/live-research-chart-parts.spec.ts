@@ -116,11 +116,13 @@ test("the comparisons of the test are marked on the figure, in the preview as in
   await expect(charts.getByRole("img", { name: "Grouped raw points", exact: true })).toBeVisible();
   await expect(charts.getByRole("group", { name: "Marks on the figure", exact: true })).toHaveCount(0);
   await redrawn(charts, () => chooseTest(charts, "One-way ANOVA, Tukey-Kramer"));
-  await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
   await expect(partOf(charts, "Statistical test")).toHaveCount(1);
   const marks = charts.getByRole("group", { name: "Marks on the figure", exact: true });
   await expect(marks.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(charts.getByRole("table", { name: "Comparisons", exact: true })).toBeVisible();
+  // Another label needs no other comparison, so the brackets never leave the figure.
   await redrawn(charts, () => charts.getByRole("button", { name: "Stars", exact: true }).click());
+  await expect(partOf(charts, "Statistical test")).toHaveCount(1);
   await redrawn(charts, () => marks.getByRole("button", { name: "Control only", exact: true }).click());
   // A bracket leads to the test it shows the result of.
   await clickPart(page, charts, "Statistical test", 0.1);

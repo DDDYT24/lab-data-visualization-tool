@@ -256,8 +256,8 @@ def test_a_draft_equals_the_chart_saved_afterwards(shared: Workbench, name: str)
     table, specs = TABLES[name]
     table = {**table, "unit": "mV", "batchLabel": "Plate 1"}
     before = shared.stored()
-    first = [shared.draft(table=table, spec=spec) for spec in specs]
     early = [shared.draft(table=table, spec=spec, part="plan") for spec in specs]
+    first = [shared.draft(table=table, spec=spec) for spec in specs]
     assert shared.stored() == before
 
     revision = shared.save(table)
@@ -301,8 +301,8 @@ def test_a_draft_of_a_revision_of_files_equals_the_saved_chart(
     )
     spec = {"kind": "paired", "pairTimes": times, **test_of(method)}
     before = shared.stored()
-    draft = shared.draft(revisionId=revision, spec=spec)
     assert shared.draft(revisionId=revision, spec=spec, part="plan")["pending"] is True
+    draft = shared.draft(revisionId=revision, spec=spec)
     assert shared.stored() == before
     saved = shared.chart(revision, spec)
     equals_saved(draft, saved)
@@ -329,6 +329,35 @@ def edited(row: int, at: int, value: str) -> dict[str, Any]:
     cells = [[*line] for line in CELLS]
     cells[row][at] = value
     return {**TABLE, "cells": cells}
+
+
+def test_a_change_of_the_look_keeps_the_comparison_and_any_other_waits_for_it(
+    bench: Workbench,
+) -> None:
+    spec: dict[str, Any] = {"kind": "bar_points", **ANOVA}
+
+    def quick(table: dict[str, Any] = TABLE, **change: Any) -> Any:
+        return bench.draft(table=table, spec={**spec, **change}, part="plan")
+
+    assert quick()["pending"] is True
+    bench.draft(table=TABLE, spec=spec)
+    looks: dict[str, Any] = {
+        "title": "Named",
+        "locale": "zh",
+        "marks": {"show": "control", "label": "stars"},
+        "countLabels": "none",
+        "categoryStyles": [{"group": "Drug", "color": "#c00000", "marker": "s"}],
+    }
+    styled = quick(**looks)
+    assert styled["pending"] is False and styled["chart"]["analysis"]
+    # Every setting a test reads, and every value, asks for another one.
+    assert quick(**test_of("one_way_anova", "tukey"))["pending"] is True
+    assert quick(summaryUnit="observation")["pending"] is True
+    assert quick(edited(2, 2, "61"))["pending"] is True
+    bench.draft(table=edited(2, 2, "61"), spec=spec)
+    assert quick(**looks)["pending"] is True
+    # What was kept is what is computed again.
+    assert bench.draft(table=TABLE, spec={**spec, **looks}) == styled
 
 
 def test_a_draft_takes_the_steps_the_unit_and_the_batch_of_the_save(bench: Workbench) -> None:

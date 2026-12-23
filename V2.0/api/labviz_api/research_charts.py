@@ -298,7 +298,10 @@ def comparison_follows(spec: ScientificChartSpec) -> bool:
 
 
 def _compute_chart(
-    prepared: dict[str, Any], spec: ScientificChartSpec, compare: bool
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    compare: bool,
+    analysis: dict[str, Any] | None,
 ) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
@@ -436,7 +439,7 @@ def _compute_chart(
     )
     test = spec.test if compare or not comparison_follows(spec) else None
     if test is not None:
-        result["analysis"] = run_test(result, groups, test, summary_values, areas=areas)
+        result["analysis"] = analysis or run_test(result, groups, test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
             inputs = set(result["analysis"]["inputObservationIds"])
             members = [item for item in observations if item["id"] in inputs]
@@ -537,12 +540,17 @@ def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
 
 
 def compute_chart(
-    prepared: dict[str, Any], spec: ScientificChartSpec, *, compare: bool = True
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    *,
+    compare: bool = True,
+    analysis: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The chart's result. Without `compare`, one whose comparison follows (`comparison_follows`)
-    has none yet: that result is only for showing the drawing early, and is never stored."""
+    has none yet: that result is only for showing the drawing early, and is never stored.
+    `analysis` is that of the same test on the same values, where it is known already."""
     try:
-        return _compute_chart(prepared, spec, compare)
+        return _compute_chart(prepared, spec, compare, analysis)
     except PreparationError:
         raise
     except (ArithmeticError, ValueError) as exc:
