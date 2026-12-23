@@ -85,11 +85,11 @@ const emptyView: ResearchView = {
   schemaVersion: 1, supported: true, revisionId: null, canUndo: false, canRedo: false, data: null,
 };
 
-async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
+async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView, charts: object[] = []) {
   workspaceQueries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(labvizApi, "listProjects").mockResolvedValue({ apiVersion: "v1", projects: [] });
   vi.spyOn(researchApi, "get").mockResolvedValue(view);
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts } as never);
   vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
   // The screen around the workspace has opened the project, one with a file.
   useWorkspaceStore.setState({ projectId: "empty-project", loadStatus: "ready" });
@@ -1139,6 +1139,25 @@ describe("a Prism file", () => {
       expect(unsaved()).toBe(false);
       for (let step = 0; step < 2; step++) await press("y");
       expect([unit().textContent!.startsWith("Sample"), grid()!.includes("9.5")]).toEqual([true, true]);
+    }, 15_000);
+
+    it("takes the colour of a group along when its header is renamed, in the same step", async () => {
+      const styles = (group: string) => [{ group, color: "#FF0000", marker: "o" }];
+      const chart = { id: "c", revisionId: "saved-revision", createdAt: "now", resultSha256: "s", hasPlan: false, observations: 2, excluded: 0, totalRows: 2, offset: 0,
+        pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis: null, chosenStyles: styles("Treated"),
+        spec: { kind: "bar_points", title: "", locale: "en", jitterSeed: "s", groupOrder: ["Treated", "Control"] } };
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      vi.spyOn(researchChartApi, "get").mockResolvedValue(chart as never);
+      await renderWorkspace("en", savedView, [chart]);
+      const asked = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec;
+      await paste("KO", { row: 0, field: "c1" });
+      await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("KO")));
+      expect(undoes()).toEqual(["Undo: paste at B1"]);
+      await press("z");
+      expect(grid()).toContain("Treated");
+      expect(button("Undo edit")!.disabled).toBe(true);
+      await press("y");
+      await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("KO")));
     }, 15_000);
 
     it("goes back to the state before a save, also when saving tidied the table", async () => {

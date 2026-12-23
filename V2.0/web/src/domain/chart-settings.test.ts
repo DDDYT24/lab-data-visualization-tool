@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { changedTest, chartChoices, namedControl, newChartSettings, normalisedTo, settingsOfChart, storedChartSettings, type ChartSettings } from "./chart-settings";
+import { changedTest, chartChoices, namedControl, newChartSettings, normalisedTo, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -112,6 +112,24 @@ it("has one control for the list, the test, the normalisation and the marks: the
   take(normalisedTo(settings, "B")); agrees("B");
   // A control that left the data is none.
   expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "C"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
+});
+
+it("takes all that was chosen for a group along to its new name, and nothing of one that is gone", () => {
+  const style = (group: string, color: string) => ({ group, color, marker: "o" }) satisfies CategoryStyle;
+  const welch = { ...defaultTest("welch_t"), groups: ["Drug", "Control"] };
+  const spec = { ...v25, groupOrder: ["Drug", "Control", "Third"], comparisonOrder: ["Control", "Drug", "Third"], test: welch };
+  const settings: ChartSettings = {
+    ...settingsOfChart(saved(spec, [style("Drug", "#FF0000"), style("KO", "#00FF00")], ["Control", "Drug", "Third"])), kind: "bar_points",
+    normalise: { control: "Drug", scale: "fold" }, control: "Drug", conditions: { groups: ["Drug", "Control"], rows: [{ label: "Dose", groups: ["Drug"] }] },
+  };
+  const data = { mapping: {}, groups: ["Control", "Drug", "Third"], levels: [] };
+  const before = chartChoices(settings, data, "en").spec!;
+  const after = chartChoices(withRenamedGroup(settings, "Drug", "KO"), { ...data, groups: ["Control", "KO", "Third"] }, "en").spec!;
+  expect(before.comparisonOrder).toEqual(["Control", "Drug", "Third"]);
+  const styles = [style("Drug", "#FF0000")];
+  expect(JSON.stringify(after)).toBe(JSON.stringify({ ...before, categoryStyles: styles }).replaceAll("Drug", "KO"));
+  // Where the colours are those of the levels, one of the same name keeps its own.
+  expect(withRenamedGroup({ ...settings, kind: "factor_bar" }, "Drug", "KO").styles).toBe(settings.styles);
 });
 
 it("leaves the measurement to the server again when its name is cleared", () => {

@@ -98,6 +98,27 @@ export function changedTest(settings: ChartSettings, test: TestSpec | null, cont
   return test.control && test.control !== settings.test.control ? namedControl({ ...settings, test }, test.control) : { test };
 }
 
+/** The settings after a group of the data was given another name: all that was chosen for it goes along. */
+export function withRenamedGroup(settings: ChartSettings, from: string, to: string): ChartSettings {
+  const { test, normalise, conditions, control, base } = settings;
+  const one = <T extends string | null>(name: T) => (name === from ? to as T : name);
+  // What is still kept for a group of the new name is of one that left the data.
+  const all = <T extends string | null>(names: T[]) => (names.includes(from as T) ? names.filter((name) => name !== to).map(one) : names);
+  // In a kind that colours the levels, a style is that of a level.
+  const styled = !layers[settings.kind].roles.includes("factorB") && settings.styles.some(({ group }) => group === from);
+  return {
+    ...settings, groupOrder: all(settings.groupOrder), control: one(control),
+    styles: styled ? settings.styles.filter(({ group }) => group !== to).map((style) => ({ ...style, group: one(style.group) })) : settings.styles,
+    test: test && { ...test, groups: all(test.groups), control: one(test.control) },
+    normalise: normalise && { ...normalise, control: normalise.control.trim() === from ? to : normalise.control },
+    conditions: { groups: all(conditions.groups), rows: conditions.rows.map((row) => ({ ...row, groups: all(row.groups) })) },
+    // The order the saved chart compares its groups in is by name too.
+    base: base && { groups: all(base.groups), spec: { ...base.spec,
+      ...(base.spec.comparisonOrder && { comparisonOrder: all(base.spec.comparisonOrder) }),
+      ...(base.spec.test && { test: { ...base.spec.test, groups: all(base.spec.test.groups) } }) } },
+  };
+}
+
 /** What the data of a chart offer its settings. */
 export type ChartData = {
   mapping?: Record<string, string | null>; groups: string[]; levels: string[];
