@@ -811,7 +811,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={chartEditor}
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={saveTable}
           mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
-          pending={(dirty || preview !== null) && !draftTable} unapplied={entry === "files" && (dirty || preview !== null)}
+          // While another revision takes over, a chart of the one before would be refused as out of date.
+          pending={((dirty || preview !== null) && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && (dirty || preview !== null)}
           onSaved={() => setChartGeneration((value) => value + 1)} />
       </Box>}
       </Box>
