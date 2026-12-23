@@ -14,9 +14,9 @@ from threading import get_ident
 from typing import TYPE_CHECKING, Any
 
 from .label_markup import clean_label, prepare_label
+from .plan_notes import marked_plan
 from .refusals import PreparationError
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
-from .render_plan import build_research_plan
 from .render_plan import rasterize_points as rasterize_points
 from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
@@ -613,7 +613,7 @@ def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True
 
 
 def render_chart(result: dict[str, Any]) -> dict[str, bytes]:
-    return draw_plan(build_research_plan(result))
+    return draw_plan(marked_plan(result))
 
 
 def draw_plan(
@@ -752,10 +752,14 @@ def draw_plan(
                 (left, (0.88 + more_lines) / height, 0.96 - left, table_height / height)
             )
             _draw_panel_table(table_axis, panel)
+        top = 1 - 0.77 / height if table_rows else 0.86
+        if not panel["title"]:
+            # Nothing stands above the plot but the label of a bracket.
+            top = 1 - 0.3 / height
         figure.subplots_adjust(
             left=left,
             right=0.96,
-            top=1 - 0.77 / height if table_rows else 0.86,
+            top=top,
             bottom=(1.32 + extra_height) / height if table_rows else 0.24,
         )
         texts = figure.findobj(Text)

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { summaries } from "@/domain/capabilities";
 import { namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
-import type { CategoryStyle, ScientificChartSpec } from "@/domain/research-charts";
+import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/features/home/styles";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
@@ -16,6 +16,8 @@ export type ChartSettingsProps = {
   editor: ChartEditor; choices: ChartChoices; data: ChartData; showFit: boolean; language: "en" | "zh";
   /** The spec of the figure on the screen: what the server chose where the settings leave it to it. */
   drawn: ScientificChartSpec | undefined;
+  /** The most of the comparisons that the last computed figure had room to mark. */
+  marksFit: MarksShown;
 };
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
@@ -53,8 +55,12 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
     case "xAxis": return takes("pairTimes") ? <Stack spacing={2}>
       <TextField size="small" label={t("firstTime")} value={settings.first} onChange={(event) => change({ first: event.target.value })} />
       <TextField size="small" label={t("secondTime")} value={settings.second} onChange={(event) => change({ second: event.target.value })} />
-    </Stack> : <ChartConditions table={settings.conditions} groups={groups} language={language}
-      onChange={(conditions, picked) => change({ conditions }, picked)} />;
+    </Stack> : <Stack spacing={2} useFlexGap>
+      <FormControlLabel label={t("countLabels")} control={<Checkbox checked={(settings.countLabels ?? settings.base?.spec.countLabels) !== "none"}
+        // A chart of an earlier version goes back to its own words.
+        onChange={(_, shown) => change({ countLabels: !shown ? "none" : settings.base && !settings.base.spec.countLabels ? null : "n" }, true)} />} />
+      <ChartConditions table={settings.conditions} groups={groups} language={language} onChange={(conditions, picked) => change({ conditions }, picked)} />
+    </Stack>;
     case "summary": return <Stack spacing={2}>
       <TextField size="small" select label={t("summary")} value={choices.chosenSummary ?? "default"}
         onChange={(event) => change({ summary: event.target.value === "default" ? null : event.target.value as ScientificChartSpec["summary"] }, true)}>

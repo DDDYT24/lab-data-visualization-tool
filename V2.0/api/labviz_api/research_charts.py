@@ -21,6 +21,7 @@ from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.summaries import SD_MINIMUM
 from .engine.stats.units import summarize, summary_values
+from .plan_notes import MarksShown, widest_marks
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT, table_groups
@@ -74,6 +75,19 @@ class ConditionTable(ResearchModel):
         if any(not set(row.groups) <= set(self.groups) for row in self.rows):
             raise ValueError("A condition names only groups of its table.")
         return self
+
+
+class SignificanceMarks(ResearchModel):
+    """Which comparisons of the chart's test have a bracket on the figure, and what it says."""
+
+    #: `control`: those with the control group, or with the first level where levels are compared.
+    #: Where the brackets would leave no room for the data, `all` draws those with the control,
+    #: and these none.
+    show: MarksShown = "all"
+    #: The control, for a test that names none; the first of the groups as they are compared
+    #: unless this is one of them.
+    control: str | None = Field(default=None, max_length=160)
+    label: Literal["p", "stars"] = "p"
 
 
 class NonlinearFitSpec(ResearchModel):
@@ -145,6 +159,16 @@ class ScientificChartSpec(ResearchModel):
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The brackets of the test on the chart's own figure; charts without it have none.
+    marks: SignificanceMarks | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What stands under the name of a group: n of its units, or nothing; charts without it state
+    #: observations and units.
+    count_labels: Literal["n", "none"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: The texts of a figure for a paper: no title unless one was given, and a line under the
+    #: chart that says what it draws; charts without it keep the name of their kind as title.
+    wording: Literal["plain"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -240,6 +264,9 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         "summary": default_summary(observations, spec.kind, unit),
         "error_label": "below_axis",
         "jitter_method": "group_position",
+        "marks": SignificanceMarks(),
+        "count_labels": "n",
+        "wording": "plain",
     }
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])
@@ -271,7 +298,10 @@ def comparison_follows(spec: ScientificChartSpec) -> bool:
 
 
 def _compute_chart(
-    prepared: dict[str, Any], spec: ScientificChartSpec, compare: bool
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    compare: bool,
+    analysis: dict[str, Any] | None,
 ) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
@@ -409,7 +439,7 @@ def _compute_chart(
     )
     test = spec.test if compare or not comparison_follows(spec) else None
     if test is not None:
-        result["analysis"] = run_test(result, groups, test, summary_values, areas=areas)
+        result["analysis"] = analysis or run_test(result, groups, test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
             inputs = set(result["analysis"]["inputObservationIds"])
             members = [item for item in observations if item["id"] in inputs]
@@ -448,6 +478,8 @@ def _compute_chart(
             "repeats": None,
             "assumptions": None,
         }
+    if spec.marks is not None and "analysis" in result:
+        result["marksFit"] = widest_marks(result)
     if areas is not None:
         gaps = (
             result["analysis"].get("aucMissingInternalTimes")
@@ -508,12 +540,17 @@ def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
 
 
 def compute_chart(
-    prepared: dict[str, Any], spec: ScientificChartSpec, *, compare: bool = True
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    *,
+    compare: bool = True,
+    analysis: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The chart's result. Without `compare`, one whose comparison follows (`comparison_follows`)
-    has none yet: that result is only for showing the drawing early, and is never stored."""
+    has none yet: that result is only for showing the drawing early, and is never stored.
+    `analysis` is that of the same test on the same values, where it is known already."""
     try:
-        return _compute_chart(prepared, spec, compare)
+        return _compute_chart(prepared, spec, compare, analysis)
     except PreparationError:
         raise
     except (ArithmeticError, ValueError) as exc:

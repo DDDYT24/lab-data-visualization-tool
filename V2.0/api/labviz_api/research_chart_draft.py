@@ -9,8 +9,8 @@ from pydantic import Field, model_validator
 from pydantic_core import from_json
 
 from .cancellation import Cancelled, LatestDrafts, checkpoint, stopped_by
+from .plan_notes import marked_plan
 from .refusals import PreparationError
-from .render_plan import build_research_plan
 from .research_chart_store import result_view
 from .research_charts import (
     ScientificChartSpec,
@@ -30,6 +30,24 @@ from .research_preparation import (
 )
 from .research_store import ResearchStore, listed_labels
 from .research_tables import TableRequest, from_table, read_pasted, table_columns
+
+#: The settings no test reads: a chart that differs in these alone compares as before.
+LOOKS = {
+    "title",
+    "locale",
+    "category_styles",
+    "palette",
+    "value_title",
+    "error_label",
+    "conditions",
+    "marks",
+    "count_labels",
+    "wording",
+    "point_rendering",
+    "jitter_seed",
+    "jitter_width",
+    "jitter_method",
+}
 
 UserStep = Annotated[
     FilterStep | ConvertStep | WideStep | LongStep,
@@ -108,6 +126,9 @@ class ChartDrafts(LatestDrafts):
     def __init__(self, store: ResearchStore, execution: Any) -> None:
         super().__init__(execution)
         self.store = store
+        #: What the latest test was made of, and its analysis. Without it the marks of a chart
+        #: would leave the figure and come back with every letter of its title.
+        self._compared: tuple[Any, dict[str, Any]] | None = None
 
     def answer(
         self,
@@ -120,7 +141,8 @@ class ChartDrafts(LatestDrafts):
     ) -> tuple[dict[str, Any], str]:
         """The chart, or `superseded` once a newer draft came, and the timings as a header.
 
-        Without `compare`, a chart whose comparison follows is answered without it, `pending`.
+        Without `compare`, a chart whose comparison follows is answered without it, `pending`,
+        unless the latest one was of the same test on the same values.
         A chart that cannot be drawn is answered with its `refusal`: while somebody types that is
         no failure. `data` says what the settings can name, as soon as the data could be read.
         """
@@ -138,11 +160,22 @@ class ChartDrafts(LatestDrafts):
                 data = {"mapping": prepared["plan"]["mapping"], **listed_labels(prepared)}
                 times.append(perf_counter())
                 spec = new_chart_spec(prepared, request.spec)
-                result = compute_chart(prepared, spec, compare=compare)
+                asked = (
+                    project_id,
+                    request.revision_id,
+                    request.table,
+                    spec.model_dump(exclude=LOOKS),
+                )
+                last = self._compared
+                known = last[1] if last is not None and last[0] == asked else None
+                compare = compare or known is not None
+                result = compute_chart(prepared, spec, compare=compare, analysis=known)
+                if spec.test is not None and "analysis" in result:
+                    self._compared = (asked, result["analysis"])
                 times.append(perf_counter())
                 view = {
                     "pending": not compare and comparison_follows(spec),
-                    "plan": build_research_plan(result),
+                    "plan": marked_plan(result),
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc") if name in result},
                     "data": data,

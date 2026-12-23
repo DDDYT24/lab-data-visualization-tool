@@ -422,7 +422,7 @@ function countItem(text: string, group: number, top: number, api: RenderApi, fra
 }
 
 /** A panel's annotations: shaded ranges under the marks, everything else over them. */
-function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean) {
+function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean, zoomed: boolean) {
   const notes = panel.notes ?? [];
   // A count chart's own notes come first, one for each group.
   const counts = countChart ? panel.axes.x.ticks.length : 0;
@@ -438,7 +438,8 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
       },
     }] : []),
     ...(notes.length ? [{
-      ...base, clip: !counts, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
+      // In the full view every note is inside the axes, and only the label of the highest bracket stands out above them.
+      ...base, clip: !counts && zoomed, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
       renderItem: (params: { dataIndex: number; coordSys: Frame }, api: RenderApi) => {
         const note = notes[params.dataIndex]!;
         if (params.dataIndex < counts && note.kind === "text" && tops && "y1" in tops) {
@@ -667,7 +668,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       // After every mark, so a mark's series index is still its place in the plan.
       ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
       ...panels.flatMap((item, index) => [
-        ...noteSeries(item, { color: colors.text, fontFamily }, countChart), ...conditionNames(item, { color: colors.text, fontFamily }),
+        ...noteSeries(item, { color: colors.text, fontFamily }, countChart, zoomed), ...conditionNames(item, { color: colors.text, fontFamily }),
       ].map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),

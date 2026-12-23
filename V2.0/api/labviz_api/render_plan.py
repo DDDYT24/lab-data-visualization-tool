@@ -16,7 +16,8 @@ from pydantic import Field, model_validator
 
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
-from .engine.stats import SummaryKey, summary_label
+from .engine.layers.counts import averages_repeats, count_text, unit_counts
+from .engine.stats import SUMMARIES, SummaryKey, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
     METHOD_LABELS,
@@ -437,6 +438,11 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     return axis
 
 
+def categories(axis: dict[str, Any]) -> list[tuple[float, str]]:
+    """The names on a category axis, without the counts, which charts word in different ways."""
+    return [(tick["value"], tick["label"].partition("\n")[0]) for tick in axis["ticks"]]
+
+
 def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
     """One panel drawn from several plans of the same data, bottom layer first.
 
@@ -460,7 +466,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
         for name in ("x", "y"):
             axis, more = panel["axes"][name], other["axes"][name]
             if axis["scale"] != more["scale"] or (
-                axis["scale"] == "category" and axis["ticks"] != more["ticks"]
+                axis["scale"] == "category" and categories(axis) != categories(more)
             ):
                 raise PreparationError(
                     "figure-layer-axis",
@@ -518,6 +524,35 @@ def check_stored_plan(payload: bytes) -> None:
         raise PreparationError("plan-invalid", "The saved drawing data cannot be read.")
 
 
+def plain_disclosures(result: dict[str, Any]) -> list[str]:
+    """What a chart worded for a paper draws, in the line under it."""
+    spec, layer = result["spec"], LAYERS[result["spec"]["kind"]]
+    zh = spec["locale"] == "zh"
+    lines = []
+    if spec["summary"] != "none":
+        text = str(getattr(SUMMARIES[spec["summary"]].label, spec["locale"]))
+        if averages_repeats(result):
+            text += (
+                "；同一单位的重复读数先取平均"
+                if zh
+                else "; repeated readings of a unit are averaged first"
+            )
+        lines.append(text)
+    if layer.plain_note:
+        lines.append(getattr(layer.plain_note, spec["locale"]))
+    # No group stands on these axes to have its n under it.
+    if layer.x_axis in {"pairTimes", "numeric"} and spec.get("countLabels") != "none":
+        counts = [count for group in unit_counts(result).values() for count in group]
+        text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
+        if len(result["groups"]) > 1:
+            text = f"每组 {text}" if zh else f"{text} per group"
+        lines.append(text)
+    if excluded := len(result["excluded"]):
+        noun = "value" if excluded == 1 else "values"
+        lines.append(f"已排除 {excluded} 个值" if zh else f"{excluded} {noun} excluded")
+    return lines
+
+
 def build_research_plan(
     result: dict[str, Any],
     *,
@@ -530,7 +565,7 @@ def build_research_plan(
 ) -> dict[str, Any]:
     """Plan one computed scientific chart; arguments mirror research_chart_render.render_chart.
 
-    `category_counts` False leaves the "obs=, units=" line out of each category name.
+    `category_counts` False leaves the counts under each category name out.
     """
     spec = result["spec"]
     layer = LAYERS[spec["kind"]]
@@ -607,19 +642,23 @@ def build_research_plan(
         y_ticks = axis_ticks(*domain)
     else:
         domain, y_ticks = nice_axis(min(y_values), max(y_values))
-    units = {p["observation"]["experimentalUnit"] for p in result["points"]}
-    unit_text = "?" if None in units else str(len(units))
-    disclosures = [
-        f"Observations={len(result['points'])}; independent units={unit_text}; "
-        f"excluded={len(result['excluded'])}"
-    ]
-    if layer.plan_note:
-        disclosures.append(layer.plan_note)
-    if spec["summary"] != "none":
-        disclosures.append(
-            f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
-            "declared repeat means when grouping."
-        )
+    plain = spec.get("wording") == "plain"
+    if plain:
+        disclosures = plain_disclosures(result)
+    else:
+        units = {p["observation"]["experimentalUnit"] for p in result["points"]}
+        unit_text = "?" if None in units else str(len(units))
+        disclosures = [
+            f"Observations={len(result['points'])}; independent units={unit_text}; "
+            f"excluded={len(result['excluded'])}"
+        ]
+        if layer.plan_note:
+            disclosures.append(layer.plan_note)
+        if spec["summary"] != "none":
+            disclosures.append(
+                f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
+                "declared repeat means when grouping."
+            )
     zh = spec["locale"] == "zh"
     if fits := result.get("fits"):
         averaged = fits["method"] == "nonlinear-least-squares-v2"
@@ -698,7 +737,7 @@ def build_research_plan(
         "panels": [
             {
                 "id": "A",
-                "title": spec["title"] or getattr(layer.title, spec["locale"]),
+                "title": spec["title"] or ("" if plain else getattr(layer.title, spec["locale"])),
                 "axes": {
                     "x": drawn.x_axis,
                     "y": {

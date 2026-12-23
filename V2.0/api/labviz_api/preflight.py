@@ -106,6 +106,8 @@ ERROR_TYPES = {
     "CI": re.compile(r"\bCI\b|confidence[ -]interval|置信区间", re.I),
     "IQR": re.compile(r"\bIQR\b|interquartile[ -]range|四分位(?:距|区间)", re.I),
 }
+#: A line of the counts under a category name, as every version of a chart words them.
+COUNT_LINE = re.compile(r"obs=|units=|n = \d|[(（]?\d+(?:–\d+)? (?:readings|个读数)")
 ERROR_LABELS = {error_label(key, locale) for key in SUMMARIES for locale in ("en", "zh")} - {None}
 SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_iqr": "IQR"}
 LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
@@ -416,7 +418,7 @@ def text_overlap(
                     text = node.text or ""
                     if _contains_cjk(text) and (font := _cjk_font_info()):
                         available_fonts.add(font[0].lower())
-                    counted = kind == "category" and text.startswith(("obs=", "units="))
+                    counted = kind == "category" and bool(COUNT_LINE.match(text))
                     role = "count" if counted else kind
                     box = text_box(node, metrics, available_fonts)
                     texts.append((panel, role, text, box, box.get_extents()))
@@ -583,7 +585,7 @@ def inspect_figure(
     for label, plan in plans.items():
         # A standalone chart places its disclosure block at figure level.
         actual = drawn[label]
-        if len(labels) == 1 and any(line.startswith("Observations=") for line in drawn[None]):
+        if len(labels) == 1 and drawn[None].intersection(plan["disclosures"]):
             actual = actual | drawn[None]
         findings.extend(plan_checks(plan, sources.get(label, {}), actual))
     categories = {

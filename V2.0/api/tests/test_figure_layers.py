@@ -342,5 +342,7 @@ def test_points_of_any_layer_are_noted_as_embedded() -> None:
     )
     _, alone = render_board(sources[:1], spec)
     assert alone["exportRendering"]["rasterPanels"] == []
-    _, both = render_board(sources[:1], spec, layers=[sources])
+    stacked = spec.model_dump(by_alias=True)
+    stacked["panels"][0]["layers"].append({"kind": "chart", "chartId": "p"})
+    _, both = render_board(sources[:1], FigureSpec.model_validate(stacked), layers=[sources])
     assert both["exportRendering"]["rasterPanels"] == ["A"]

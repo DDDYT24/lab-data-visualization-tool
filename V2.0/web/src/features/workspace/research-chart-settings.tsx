@@ -7,9 +7,10 @@ import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslations } from "next-intl";
 
+import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
 import { layerKinds, layers } from "@/domain/capabilities";
-import type { ScientificChartSpec } from "@/domain/research-charts";
+import type { MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, spring, still } from "@/features/home/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
@@ -24,6 +25,8 @@ type Props = ChartSettingsProps & {
 };
 
 const enter = (from: string) => ({ animation: `${keyframes({ from: { opacity: 0, transform: `translateX(${from})` } })} 220ms ${spring}`, ...still });
+// As wide as its words ask for: three equal ones break the longest over two lines.
+const toggle = { textTransform: "none", px: 0.5, minHeight: 36, flex: "1 1 auto", width: "auto", whiteSpace: "nowrap" };
 const forwards = enter("14px"), backwards = enter("-14px");
 /** Where the column stands below the figure, an open part lies over the foot of the window, so that what it changes stays in view. */
 const sheet = { "@media (max-width:1199.95px)": { position: "fixed", zIndex: "appBar", right: 8, bottom: 8, width: "min(420px, calc(100vw - 16px))", maxHeight: "50vh", overflowY: "auto",
@@ -81,7 +84,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, .
 }
 
 function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part"> & { exists: (part: ChartPart) => boolean }) {
-  const { editor: { settings, change }, choices, data, language, drawn } = props;
+  const { editor: { settings, change }, choices, data, language, drawn, marksFit } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
   const { kind } = settings;
@@ -104,6 +107,9 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
   const list = (of: "group" | "level", names: string[], label: string, coloured: boolean, order: (names: string[]) => void) => <OrderList label={label}
     items={names.map((name) => ({ name, color: coloured ? colourOf(name) : undefined, note: of === "group" && names.length > 1 && name === choices.control ? t("control") : undefined }))}
     selected={hovered?.kind === of ? hovered.name : undefined} onOrder={order} onOpen={(name) => onPart({ kind: of, name })} onHover={(name) => onHover(name === null ? null : { kind: of, name })} />;
+  // Marks that found no room are drawn as those that did.
+  const wide = ["all", "control", "none"] as const;
+  const shownMarks = wide[Math.max(wide.indexOf(choices.marks?.show ?? "none"), wide.indexOf(marksFit))], markLabel = choices.marks?.label ?? "p";
   const testsClosed = !!choices.fit?.compareEc50;
   const missing = layer.roles.filter((role) => !data.mapping?.[role]);
   return <Stack spacing={1.5}>
@@ -120,12 +126,29 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       <ChartTestChoice {...testProps(props)} control={choices.control} disabled={testsClosed} />
       <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
     </Box>
+    {choices.markable && <Box>
+      <Stack direction="row" sx={{ alignItems: "center" }}>
+        {heading(t("marks.title"))}
+        {marksFit !== "all" && <InfoTip label={t("marks.title")}>{t("marks.tooMany")}</InfoTip>}
+      </Stack>
+      <Stack spacing={1}>
+        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("marks.title")} value={shownMarks}
+          onChange={(_, show: MarksShown | null) => { if (show) change({ marks: { show, label: markLabel } }, true); }}>
+          {(choices.markable === "one" ? ["all", "none"] as const : wide).map((key) => <ToggleButton key={key} value={key} disabled={wide.indexOf(key) < wide.indexOf(marksFit)} sx={toggle}>
+            {t(key === "all" && choices.markable === "one" ? "marks.shown" : `marks.${key}`)}</ToggleButton>)}
+        </ToggleButtonGroup>
+        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("marks.label")} value={markLabel} disabled={shownMarks === "none"}
+          onChange={(_, label: "p" | "stars" | null) => { if (label) change({ marks: { show: choices.marks!.show, label } }, true); }}>
+          {(["p", "stars"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`marks.${key}`)}</ToggleButton>)}
+        </ToggleButtonGroup>
+      </Stack>
+    </Box>}
     {choices.takes("summary") && <Box>
       {opens({ kind: "summary" }, true)}
       <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("part.summary")} value={bars}
         // Without its bars a mean stays marked, in a chart that marks one of itself.
         onChange={(_, next: ScientificChartSpec["summary"] | null) => { if (next) change({ summary: next === "none" && layer.defaultSummary !== "none" ? "mean" : next }, true); }}>
-        {(["none", "mean_sd", "mean_sem", "mean_ci95"] as const).map((key) => <ToggleButton key={key} value={key} sx={{ textTransform: "none", px: 0.5, minHeight: 36 }}>{t(`errorBars.${key}`)}</ToggleButton>)}
+        {(["none", "mean_sd", "mean_sem", "mean_ci95"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`errorBars.${key}`)}</ToggleButton>)}
       </ToggleButtonGroup>
     </Box>}
     {choices.takes("showPoints") && <FormControlLabel label={t("showPoints")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}

@@ -13,6 +13,8 @@ export type Condition = { label: string; groups: string[] };
 export type ConditionTable = { groups: string[]; rows: Condition[] };
 /** `group` is a level of factor B in a chart coloured by levels. */
 export type CategoryStyle = { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" };
+export type MarksShown = "all" | "control" | "none";
+export type SignificanceMarks = { show: MarksShown; label: "p" | "stars"; control: string | null };
 export type ScientificChartSpec = {
   schemaVersion: 1; kind: LayerKind; title: string; locale: "en" | "zh";
   jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | SummaryKey;
@@ -35,10 +37,14 @@ export type ScientificChartSpec = {
   valueTitle?: string;
   /** Where a composed figure names the error bars, and how a point is placed; charts saved before 2.7 have neither. */
   errorLabel?: "below_axis"; jitterMethod?: "group_position";
+  /** The brackets of the test on the figure; charts saved before 2.7 have none. */
+  marks?: SignificanceMarks;
+  /** The counts under the group names, and the texts of a paper's figure; charts saved before 2.7 have neither. */
+  countLabels?: "n" | "none"; wording?: "plain";
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
 };
-type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod";
+type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**
  * What a new chart is asked for: the server gives what is left out today's default. Null keeps
  * what a chart means that was saved before the field existed.
@@ -87,6 +93,8 @@ export const scientificChartSchema = chartHeader.extend({
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
   // Charts saved without a test or a normalisation, V2.4's included, have none.
   analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
+  /** The most of its comparisons whose brackets leave room for the data; null without any. */
+  marksFit: z.enum(["all", "control", "none"]).nullable().optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
@@ -125,7 +133,7 @@ const drawnChartSchema = z.object({
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
     spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
-    analysis: true, normalisation: true, densityMethods: true,
+    analysis: true, normalisation: true, marksFit: true, densityMethods: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
   columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),

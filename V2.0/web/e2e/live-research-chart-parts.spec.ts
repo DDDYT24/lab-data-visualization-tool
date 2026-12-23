@@ -110,6 +110,41 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
   await expect(charts.getByRole("button", { name: "Automatic", exact: true })).toBeVisible();
 });
 
+test("the comparisons of the test are marked on the figure, in the preview as in the exports", async ({ page }) => {
+  const charts = await paste(page);
+  // Nobody named the figure: its place asks for a name, and the name of the chart kind is not drawn.
+  await expect(charts.getByRole("img", { name: "Grouped raw points", exact: true })).toBeVisible();
+  await expect(charts.getByRole("group", { name: "Marks on the figure", exact: true })).toHaveCount(0);
+  await redrawn(charts, () => chooseTest(charts, "One-way ANOVA, Tukey-Kramer"));
+  await expect(partOf(charts, "Statistical test")).toHaveCount(1);
+  const marks = charts.getByRole("group", { name: "Marks on the figure", exact: true });
+  await expect(marks.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(charts.getByRole("table", { name: "Comparisons", exact: true })).toBeVisible();
+  // Another label needs no other comparison, so the brackets never leave the figure.
+  await redrawn(charts, () => charts.getByRole("button", { name: "Stars", exact: true }).click());
+  await expect(partOf(charts, "Statistical test")).toHaveCount(1);
+  await redrawn(charts, () => marks.getByRole("button", { name: "Control only", exact: true }).click());
+  // A bracket leads to the test it shows the result of.
+  await clickPart(page, charts, "Statistical test", 0.1);
+  await expect(charts.getByRole("button", { name: "All settings", exact: true })).toBeVisible();
+  await openPart(charts, null);
+  await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
+  const shown = await hashOf(charts);
+  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  expect(await hashOf(charts)).toBe(shown);
+  const base = `/api/v1/projects/${new URL(page.url()).pathname.split("/").at(-1)}/research/charts`;
+  const { charts: [saved] } = await (await page.request.get(base)).json();
+  expect(saved.spec).toMatchObject({ title: "", marks: { show: "control", label: "stars" }, countLabels: "n", wording: "plain" });
+  const plan = await (await page.request.get(`${base}/${saved.id}/plan`)).json();
+  expect(plan.planHash).toBe(shown);
+  const labels = plan.panels[0].notes.map((note: { label: string }) => note.label);
+  expect(labels).toHaveLength(2);
+  const svg = await (await page.request.get(`${base}/${saved.id}/artifact/svg`)).text();
+  for (const text of [...labels, "n = 4", "Mean ± SD", "**** ≤ 0.0001"]) expect(svg).toContain(text);
+  for (const text of ["obs=", "Grouped raw points", "Observations="]) expect(svg).not.toContain(text);
+});
+
 test("a chart of an earlier version keeps its order, colours and numbers when its title changes", async ({ page }) => {
   await paste(page);
   const charts = page.getByTestId("research-charts");
@@ -120,7 +155,8 @@ test("a chart of an earlier version keeps its order, colours and numbers when it
   // As V2.5 stored it: none of the choices that came later is made.
   const older = { schemaVersion: 1, kind: "grouped_strip", title: "Of 2.5", locale: "en", summary: "mean_sd", summaryUnit: "experimental_unit",
     test: { method: "one_way_anova", comparisons: "tukey", unit: "experimental_unit" },
-    groupOrder: null, levelOrder: null, comparisonOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null };
+    groupOrder: null, levelOrder: null, comparisonOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null,
+    marks: null, countLabels: null, wording: null };
   const created = await page.request.post(`${base}/charts`, { data: { revisionId: now.revisionId, spec: older } });
   expect(created.ok(), await created.text()).toBe(true);
   const { id } = await created.json();

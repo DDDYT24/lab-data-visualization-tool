@@ -293,7 +293,7 @@ class FigureSpec(ResearchModel):
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
     # Every text of the figure.
     font_family: Literal["DejaVu Sans", "Arial", "Times New Roman"] = DEFAULT_FONT
-    # The "obs=, units=" line under each category name.
+    # The counts under each category name.
     category_counts: bool = True
     # Input rows, revision and methods under each panel. Off, they reach the output notes only.
     provenance_on_figure: bool = False
@@ -487,4 +487,4 @@ def panel_heading(figure: FigureSpec, index: int, title: str) -> str:
     if figure.layout.label_style == "journal":
         return title if figure.layout.label_title else ""
     label = styled_label(figure, index)
-    return title if label is None else f"{label} · {title}"
+    return title if label is None else f"{label} · {title}" if title else label

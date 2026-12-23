@@ -50,8 +50,9 @@ type Opened = {
   drawn?: DrawnChart["chart"];
 };
 
-/** Whether settings ask for the same chart: whether its fit parameters are shown, or which control is named without use, is no part of it. */
-const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null, control: null })) as [object, object]);
+/** Whether settings ask for the same chart: whether its fit parameters are shown, or which control is named in a chart that marks none, is no part of it. */
+const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null,
+  control: one.marks || !one.base || one.base.spec.marks ? one.control : null })) as [object, object]);
 /** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
 const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
@@ -114,7 +115,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     // Until 2.6 a saved chart was shown beside controls of its own. Those never used are the chart's now.
     if (!stored.openedSettings && sameValue(kept, newChartSettings())) return;
     editor.setSettings(kept);
-    setOpened((old) => old && { ...old, settings: stored.openedSettings && storedChartSettings(stored.openedSettings) });
+    setOpened((old) => old && { ...old, settings: stored.openedSettings ? storedChartSettings(stored.openedSettings) : null });
     // Drafts stored before V2.6 have no undo steps.
     if (stored.history) edits.load(stored.history);
   }, !active || !busy, active && busy);
@@ -339,7 +340,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         <Stack spacing={2}>
           <EditHistoryButtons compact history={edits} disabled={busy} />
           <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
+            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
         </Stack>
       </Box>
     </Paper>

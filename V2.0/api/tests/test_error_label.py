@@ -141,7 +141,9 @@ def test_a_plain_layout_is_a_v1_board_and_names_them_too(count: int) -> None:
 
 
 def test_layers_name_each_kind_once() -> None:
-    spec = FigureSpec.model_validate(figure(["c"], "A"))
+    stacked = figure(["c"], "A")
+    stacked["panels"][0]["layers"] = [{"kind": "chart", "chartId": key} for key in "cde"]
+    spec = FigureSpec.model_validate(stacked)
     layers = [
         chart("violin"),
         chart("grouped_strip"),

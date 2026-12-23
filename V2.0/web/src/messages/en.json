@@ -1116,6 +1116,19 @@
     "emptyXY": "Show observed points, add a mean summary, or choose a fit."
   },
   "chartSettings": {
+    "addTitle": "Add a title",
+    "countLabels": "n under the groups",
+    "marks": {
+      "title": "Marks on the figure",
+      "all": "All",
+      "control": "Control only",
+      "none": "None",
+      "shown": "Shown",
+      "label": "Label of the marks",
+      "p": "p value",
+      "stars": "Stars",
+      "tooMany": "Up to nine brackets fit above each other. With more comparisons only those with the control are marked, or none."
+    },
     "part": {
       "title": "Title",
       "yAxis": "Value axis",
@@ -1395,6 +1408,8 @@
       "points": "observed points",
       "test": "statistical test",
       "testOptions": "test options",
+      "marks": "marks on the figure",
+      "countLabels": "counts under the groups",
       "normalise": "normalisation",
       "fitModel": "fitted model",
       "compareEc50": "EC50 comparison",

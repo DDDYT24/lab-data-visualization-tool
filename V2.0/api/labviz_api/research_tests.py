@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from itertools import combinations
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
@@ -99,6 +100,34 @@ def check_kind(test: TestSpec, kind: str) -> None:
             "stats-repeated-unit",
             "Repeated measures follow units over time; choose units, not observations, as n.",
         )
+
+
+def awaited_analysis(result: Result) -> dict[str, Any]:
+    """What the chart's test will compare, before it is computed: which groups, and no result."""
+    spec = result["spec"]
+    test, levels = spec["test"], result.get("factorLevels", [])
+    labels = spec.get("comparisonOrder") or [group["label"] for group in result["groups"]]
+    comparisons = test["comparisons"]
+    pairs: list[tuple[Level, Level, Level]]
+    if comparisons in WITHIN_GROUPS:
+        steps = level_pairs(len(levels), comparisons)
+        pairs = [(levels[i], levels[j], label) for label in labels for i, j in steps]
+    elif comparisons == "per_time":
+        pairs = [(*pair, level) for level in levels for pair in combinations(labels, 2)]
+    elif comparisons == "dunnett":
+        pairs = [(label, test["control"], None) for label in labels if label != test["control"]]
+    else:
+        pairs = [(*pair, None) for pair in combinations(labels, 2)]
+    rows = [{"groups": [one, other], "at": at, "p": 1.0} for one, other, at in pairs]
+    return {
+        "method": test["method"],
+        "parameters": test,
+        "groups": [{"group": label} for label in test["groups"] or labels],
+        "result": {
+            "p": 1.0,
+            "comparisons": None if comparisons == "none" else {"method": comparisons, "rows": rows},
+        },
+    }
 
 
 def _chosen(test: TestSpec, labels: list[str | None], needed: int) -> list[str | None]:

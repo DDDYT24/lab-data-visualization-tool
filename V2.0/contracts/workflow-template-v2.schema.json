@@ -2335,6 +2335,46 @@
             }
           ],
           "default": null
+        },
+        "marks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignificanceMarks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "countLabels": {
+          "anyOf": [
+            {
+              "enum": [
+                "n",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Countlabels"
+        },
+        "wording": {
+          "anyOf": [
+            {
+              "const": "plain",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wording"
         }
       },
       "title": "ScientificChartSpec",
@@ -2426,6 +2466,46 @@
         "color"
       ],
       "title": "SeriesSpec",
+      "type": "object"
+    },
+    "SignificanceMarks": {
+      "additionalProperties": false,
+      "description": "Which comparisons of the chart's test have a bracket on the figure, and what it says.",
+      "properties": {
+        "show": {
+          "default": "all",
+          "enum": [
+            "all",
+            "control",
+            "none"
+          ],
+          "title": "Show",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "label": {
+          "default": "p",
+          "enum": [
+            "p",
+            "stars"
+          ],
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "title": "SignificanceMarks",
       "type": "object"
     },
     "Style": {
