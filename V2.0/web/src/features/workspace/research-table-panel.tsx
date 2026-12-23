@@ -31,7 +31,7 @@ export function ResearchTablePanel({ project, details, figure, onLeave, onSteps 
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
   const { view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted,
-    editor, run, edit, editTable, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
+    editor, run, chooseUnit, editTable, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
   const survivalEntry = entry === "table" && table.tableType === "survival";
   const steps = plan.steps.filter((step) => !isGridStep(step)).length;
   const source = <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
@@ -43,7 +43,7 @@ export function ResearchTablePanel({ project, details, figure, onLeave, onSteps 
     <ResearchPrismImport disabled={busy} offered={offeredPrism} onOpen={openPrism} read={readPrism} />
   </Stack>;
   const analysisUnit = <TextField select size="small" label={text("Analysis unit", "分析单位")} value={plan.analysisUnit}
-    onChange={(event) => edit({ ...plan, analysisUnit: event.target.value as PreparationPlan["analysisUnit"] })}>
+    onChange={(event) => chooseUnit(event.target.value as PreparationPlan["analysisUnit"])}>
     <MenuItem value="observation">{text("Observation — each reading", "观测值：每次读数")}</MenuItem>
     <MenuItem value="sample">{text("Sample — mean of declared technical repeats", "样本：先汇总已声明的技术重复")}</MenuItem>
     <MenuItem value="experimental_unit">{text("Independent experimental unit", "独立实验单位")}</MenuItem>

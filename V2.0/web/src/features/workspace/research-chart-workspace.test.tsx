@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { newChartSettings } from "@/domain/chart-settings";
-import { scientificChartSpecSchema, type ScientificChart } from "@/domain/research-charts";
+import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -15,7 +15,8 @@ import zh from "@/messages/zh.json";
 import { WithBar } from "./bar-fixture";
 import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
-import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
+import { ResearchChartWorkspace } from "./research-chart-workspace";
+import type { ChartEditor } from "./chart-editor";
 import { WithChartEditor } from "./chart-editor-fixture";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
@@ -29,9 +30,11 @@ let container: HTMLDivElement;
 let queryClient: QueryClient;
 
 type ChartsProps = Omit<Parameters<typeof ResearchChartWorkspace>[0], "editor">;
+/** What records in the history that the chart shares with its table. */
+let shared: ChartEditor;
 /** The charts with the settings that the workspace holds for them. */
 function Charts(props: ChartsProps) {
-  return <WithBar><WithChartEditor>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor></WithBar>;
+  return <WithBar><WithChartEditor onEditor={(editor) => { shared = editor; }}>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor></WithBar>;
 }
 
 async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
@@ -649,6 +652,25 @@ describe("the figure on the screen and what is saved", () => {
     expect(details).not.toHaveBeenCalled();
   });
 
+  it("saves nothing while the comparison is refused, also when that is told after the click", async () => {
+    const create = emptyHistory();
+    const saveTable = vi.fn(async () => "next");
+    const refusal = { code: "stats-too-few", message: "Too few values.", params: {} };
+    let answer!: (view: object) => void;
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => (part === "plan" ? drawnChart(input, { pending: true })
+      : new Promise((resolve) => { answer = resolve as never; })));
+    await render("en", 2, { table, saveTable, values: 2 }); await settle();
+    await act(async () => buttonNamed("Save chart")!.click());
+    expect(buttonNamed("Saving…")).toBeDefined();
+    expect(saveTable).not.toHaveBeenCalled();
+    await act(async () => answer({ superseded: false, sequence: 1, refusal, data: null })); await settle();
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toContain("No result: ");
+    expect(drawing()).toBe("of:");
+    expect(buttonNamed("Save chart")!.disabled).toBe(true);
+    expect(saveTable).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("saves no chart when its table could not be saved, and keeps the draft", async () => {
     const create = emptyHistory();
     await render("en", 2, { table, saveTable: async () => null, values: 2 });
@@ -773,6 +795,37 @@ describe("the figure on the screen and what is saved", () => {
     expect(get).toHaveBeenCalledOnce();
     await act(async () => buttonNamed("1 excluded")!.click()); await settle();
     expect(document.querySelector('ul[aria-label="Excluded values"]')!.textContent).toBe("Drug, row 4 · 0.51 · spilled");
+  });
+
+  it("does not give up a copy of the figure when another tab is shown", async () => {
+    emptyHistory();
+    vi.spyOn(researchChartApi, "draftPicture").mockReturnValue(new Promise(() => {}));
+    const cancel = vi.spyOn(researchChartApi, "cancelDraft").mockResolvedValue({ status: "cancelled" } as never);
+    await render(); await settle();
+    await act(async () => buttonNamed("Copy figure")!.click());
+    await show("en", 2, { active: false }); await settle();
+    expect(buttonNamed("Copy figure")).toBeUndefined();
+    expect(cancel).not.toHaveBeenCalled();
+    await show(); await settle();
+    expect(buttonNamed("Copy figure")!.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("keeps the step of an edit made while a saved chart is fetched", async () => {
+    emptyHistory();
+    const first = saved("first", { kind: "bar_points", title: "First", locale: "en", jitterSeed: "s" });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first] });
+    const get = vi.spyOn(researchChartApi, "get").mockResolvedValue(first);
+    await render(); await settle();
+    let arrive!: (chart: ScientificChart) => void;
+    get.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+    await select("Saved charts", "New chart");
+    await select("Saved charts", "First · first");
+    // The table can be edited meanwhile, and its steps stand in the same history.
+    await act(async () => shared.change({ title: "Meanwhile" }));
+    await act(async () => arrive(first)); await settle();
+    await act(async () => buttonNamed("Undo: open saved chart")!.click());
+    await act(async () => buttonNamed("Undo: title")!.click());
+    expect(buttonNamed("Undo: new chart")).toBeDefined();
   });
 
   it("opens a saved chart as it was saved, with its settings, and draws a new one from any change", async () => {

@@ -10,7 +10,7 @@ import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, t
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
-import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import type { ChartDraftInput, ChartHistory, DraftTable, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { LabVizApiError } from "@/lib/api/labviz-api";
@@ -33,9 +33,6 @@ import { useRefusalText } from "./use-refusal-text";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
 export const LIVE_VALUES = 10_000;
-
-/** The chart data of an unsaved table, as a draft takes them. */
-export type DraftTable = Extract<ChartDraftInput, { table: unknown }>["table"];
 
 /**
  * A saved chart and what it was opened with. It is shown as it was saved for as long as the
@@ -125,7 +122,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     if (older) editor.takeOver(older);
   }, !active || !busy, active && busy);
 
-  // Read when a list arrives, which is after the settings may have been changed.
+  // Read when an answer arrives, which is after the settings or the table may have been changed.
   const latest = useRef(editor);
   useEffect(() => { latest.current = editor; });
   useEffect(() => {
@@ -169,7 +166,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     const saved = await researchChartApi.get(projectId, id);
     const own = settingsOfChart(saved);
     initialSelection.current = id;
-    editor.change(own, true);
+    // The table may have been edited while the chart was fetched.
+    latest.current.change(own, true);
     setOpened({ chart: saved, settings: own, revisionId }); draft.clear();
   });
   /** Leaves the open chart, whose choices any change of it goes on from, for today's defaults. */
@@ -184,7 +182,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   });
 
   const savedInThisLanguage = unchanged && savedSpec?.locale === language;
-  const canSave = drawable && !busy && !savedInThisLanguage && !(draft.error && !draft.current);
+  const canSave = drawable && !busy && !savedInThisLanguage && !draft.error;
   /** The revision of an edited table, then its chart: what is on the screen, in one step. */
   async function save() {
     await run(async () => {
@@ -201,8 +199,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       draft.clear(); onSaved?.();
     });
   }
-  // A click between a change and its drawing saves once that is there, so what is saved was seen.
-  const saveNow = saveAsked && !draft.drawing;
+  // A click between a change and its figure saves once that is there with its comparison: what is
+  // saved was seen, and a comparison that is refused does not leave a saved table without its chart.
+  const saveNow = saveAsked && !draft.drawing && !draft.pending;
   const saving = useRef(false);
   useEffect(() => {
     if (!saveNow || saving.current) return;
@@ -263,9 +262,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
       {!live && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
     </InBar>}
+    {/* Stays while another tab is shown: a copy that is on its way is not given up. */}
+    <InBar place="actions"><CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} away={!active} /></InBar>
     {active && <InBar place="actions">
-      <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
-      <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{busy && saveAsked ? text("saving") : text("saveChart")}</Button>
+      <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{saveAsked ? text("saving") : text("saveChart")}</Button>
     </InBar>}
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
       {unapplied && <Alert severity="info">{t(

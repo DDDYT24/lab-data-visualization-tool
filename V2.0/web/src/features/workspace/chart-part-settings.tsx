@@ -4,7 +4,7 @@ import { Autocomplete, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack,
 import { useTranslations } from "next-intl";
 
 import { summaries } from "@/domain/capabilities";
-import { namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
+import { changedTest, namedControl, normalisedTo, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
 import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/components/common/styles";
 import { ChartConditions } from "./chart-conditions";
@@ -22,7 +22,7 @@ export type ChartSettingsProps = {
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
   kind: settings.kind, mapping: data.mapping, groups: data.groups, language, auc: choices.auc, value: choices.chosenTest, mu: settings.mu,
-  onChange: (test, mu, picked) => change({ test, mu }, picked),
+  onChange: (test, mu, picked) => change({ ...changedTest(settings, test, choices.control), mu }, picked),
 });
 
 /** The settings of one part of the figure. */
@@ -43,7 +43,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
         onChange={(_, checked) => change({ normalise: checked ? { control: choices.control ?? "", scale: "fold" } : null }, true)} />} />
       {normalise && <>
         <Autocomplete size="small" freeSolo options={groups} value={normalise.control} fullWidth
-          onInputChange={(_, control) => change({ normalise: { ...normalise, control } })}
+          onInputChange={(_, control) => change(normalisedTo(settings, control))}
           renderInput={(params) => <TextField {...params} label={t("controlGroup")} />} />
         <TextField size="small" select label={t("scale")} value={normalise.scale}
           onChange={(event) => change({ normalise: { ...normalise, scale: event.target.value as Normalise["scale"] } }, true)}>

@@ -43,6 +43,10 @@ def install_charts(store: ResearchStore) -> None:
 
 
 CHART_PAGE_ROWS = 100
+#: What `chart_view` says of a chart. Raise it whenever a view gains, loses or changes a field: the
+#: first page kept with a chart is read only by the version that wrote it, and built from the
+#: result by every other. Releases before 2.7 kept theirs without a version.
+CHART_VIEW_VERSION = 1
 
 
 def save_chart(
@@ -80,13 +84,14 @@ def save_chart(
             ),
         )
         header = scientific_header(result, revision)
-        header["firstPage"] = {
+        page = {
             key: value
             for key, value in chart_view(
                 {"id": identifier, "revision_id": revision, "created_at": created_at}, result=result
             ).items()
             if key not in {"id", "revisionId", "createdAt"}
         }
+        header["firstPage"] = {"version": CHART_VIEW_VERSION, "view": page}
         remember_header(connection, project_id, identifier, header)
     return identifier
 
@@ -159,10 +164,12 @@ def read_chart_page(
         with store.connect() as connection:
             row = connection.execute(
                 "SELECT c.id,c.revision_id,c.created_at,c.plan_sha256,"
-                "json_extract(h.header_json, '$.firstPage') AS first_page "
+                "json_extract(h.header_json, '$.firstPage.view') AS first_page "
                 "FROM research_charts c LEFT JOIN research_panel_headers h "
-                "ON h.id=c.id AND h.project_id=c.project_id WHERE c.id=? AND c.project_id=?",
-                (chart_id, project_id),
+                "ON h.id=c.id AND h.project_id=c.project_id "
+                "AND json_extract(h.header_json, '$.firstPage.version')=? "
+                "WHERE c.id=? AND c.project_id=?",
+                (CHART_VIEW_VERSION, chart_id, project_id),
             ).fetchone()
         if row is None:
             raise PreparationError(

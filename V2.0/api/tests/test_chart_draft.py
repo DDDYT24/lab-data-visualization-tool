@@ -690,3 +690,102 @@ def test_the_pairs_are_those_of_scipy_to_the_last_digit(equal: bool, sizes: Any)
         assert (row["estimate"], row["p"]) == (whole.statistic[i, j], whole.pvalue[i, j])
         if equal:
             assert (row["lower"], row["upper"]) == (interval.low[i, j], interval.high[i, j])
+
+
+def readings(kind: str, groups: int) -> dict[str, Any]:
+    """Four units a group, each read at three levels, or once in a table of columns."""
+    names = "ABCD"[:groups]
+    value = [[f"{g + unit * 1.3 + (g * unit) % 3:.1f}" for unit in range(4)] for g in range(groups)]
+    if kind == "column":
+        cells = [list(names), *map(list, zip(*value, strict=True))]
+        return {"tableType": "column", "cells": cells}
+    header = ["at", *(cell for name in names for cell in [name, "", "", ""])]
+    body = [
+        [str(at + 1), *(f"{float(v) + at * (1 + i % 3):.1f}" for i, v in enumerate(sum(value, [])))]
+        for at in range(3)
+    ]
+    return {"tableType": kind, "cells": [header, *body], "replicates": "repeated_units"}
+
+
+#: Units read at every level are not independent readings of one group: refused in words of its own.
+POOLED = {"factor_strip": "chart-ambiguous-repeat", "xy": "stats-xy-pooling"}
+#: How many groups the tests take that do not compare all.
+NEEDED = {"one_sample": 1, "association": 1, "paired_readings": 1, "two_groups": 2}
+
+
+def answers_without_groups(
+    bench: Workbench, method: str, groups: int, spec: dict[str, Any], **data: Any
+) -> None:
+    family, auc = METHODS[method].family, "auc" in spec
+    for follow_up in METHODS[method].follow_ups:
+        control = {"control": "A"} if follow_up == "dunnett" else {}
+        body = {**data, "spec": {**spec, **test_of(method, follow_up, **control)}}
+        # The figure is there whatever is still to be chosen, but for the line this test draws.
+        early = bench.draft(**body, part="plan")
+        assert "plan" in early or method == "pearson", (method, follow_up, early)
+        view = bench.draft(**body)
+        code = view.get("refusal", {}).get("code")
+        needed = NEEDED.get(family)
+        if needed is None:
+            expected = "stats-needs-groups" if groups == 1 and family != "repeated" else None
+        elif groups == needed:
+            expected = None
+        else:
+            expected = "stats-needs-groups" if groups < needed else "stats-choose-groups"
+        if expected is None and family in {"one_sample", "two_groups", "groups"} and not auc:
+            expected = POOLED.get(spec["kind"])
+        elif expected is None and family == "association":
+            expected = "chart-ambiguous-repeat"
+        elif groups == 1 and follow_up == "per_time":
+            expected = "stats-follow-up"
+        assert code == expected, (method, follow_up, groups, view.get("refusal"))
+        if expected:
+            assert view["data"]["groups"] == list("ABCD"[:groups])
+        elif needed:
+            compared = [group["group"] for group in view["chart"]["analysis"]["groups"]]
+            assert compared == list("AB"[:needed])
+
+
+@pytest.mark.parametrize("groups", [1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ("table", "kind"), [("column", "grouped_strip"), ("grouped", "factor_strip"), ("xy", "xy")]
+)
+def test_a_test_without_named_groups_takes_them_or_asks(
+    shared: Workbench, table: str, kind: str, groups: int
+) -> None:
+    unfit = {"contingency", "survival", "paired_readings"}
+    unfit |= {"association", "repeated"} if table == "column" else set()
+    unfit |= {"two_factor"} if table != "grouped" else {"association"}
+    for method in METHODS:
+        if METHODS[method].family not in unfit:
+            data = {"table": readings(table, groups)}
+            answers_without_groups(shared, method, groups, {"kind": kind}, **data)
+        if table == "xy" and METHODS[method].family in {"two_groups", "groups"}:
+            areas = {"kind": kind, "auc": {}}
+            answers_without_groups(shared, method, groups, areas, **data)
+
+
+def test_a_pair_named_by_half_is_still_to_be_chosen(shared: Workbench) -> None:
+    for named in (["A", None], [None, "B"]):
+        body = {"table": readings("column", 3), "spec": test_of("welch_t", groups=named)}
+        assert shared.draft(**body, part="plan")["plan"]
+        assert shared.draft(**body)["refusal"]["code"] == "stats-choose-groups"
+
+
+@pytest.mark.parametrize("groups", [1, 2, 3, 4])
+def test_a_test_of_pairs_without_a_named_group_takes_it_or_asks(
+    shared: Workbench, groups: int
+) -> None:
+    lines = [
+        f"{name},{name}{unit},{time},{unit + at * (unit + g + 1)}"
+        for g, name in enumerate("ABCD"[:groups])
+        for unit in range(4)
+        for at, time in enumerate(["before", "after"])
+    ]
+    text = "\n".join(["group,unit,time,value", *lines]).encode()
+    roles = {name: "unit" for name in ("sample", "experimentalUnit", "pair")}
+    mapping = {"value": "value", "group": "group", "time": "time", **roles}
+    revision = shared.apply("pairs.csv", text, {"mapping": mapping})
+    spec = {"kind": "paired", "pairTimes": ["before", "after"]}
+    for method in ("paired_t", "wilcoxon_paired"):
+        answers_without_groups(shared, method, groups, spec, revisionId=revision)

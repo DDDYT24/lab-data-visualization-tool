@@ -69,6 +69,8 @@ LevelOrder = Literal["natural"] | Annotated[list[str], Field(max_length=100)]
 GroupOrder = Literal["table"] | Annotated[list[str], Field(max_length=100)]
 #: The tests whose groups are compared with each other, so their order gives differences a sign.
 BETWEEN_GROUPS = {"two_groups", "groups", "two_factor", "repeated"}
+#: Those that compare every group of the chart.
+EVERY_GROUP = BETWEEN_GROUPS - {"two_groups"}
 
 
 def check_kind(test: TestSpec, kind: str) -> None:
@@ -103,11 +105,14 @@ def check_kind(test: TestSpec, kind: str) -> None:
 
 
 def awaited_analysis(result: Result) -> dict[str, Any]:
-    """What the chart's test will compare, before it is computed: which groups, and no result."""
-    spec = result["spec"]
-    test, levels = spec["test"], result.get("factorLevels", [])
-    labels = spec.get("comparisonOrder") or [group["label"] for group in result["groups"]]
-    comparisons = test["comparisons"]
+    """What the chart's test will compare, before it is computed: which groups, and no result.
+
+    A test that would not say which groups it compares is refused, as it is when it is computed.
+    """
+    levels = result.get("factorLevels", [])
+    test = TestSpec.model_validate(result["spec"]["test"])
+    labels = _compared(result, test)
+    comparisons = test.comparisons
     pairs: list[tuple[Level, Level, Level]]
     if comparisons in WITHIN_GROUPS:
         steps = level_pairs(len(levels), comparisons)
@@ -115,14 +120,14 @@ def awaited_analysis(result: Result) -> dict[str, Any]:
     elif comparisons == "per_time":
         pairs = [(*pair, level) for level in levels for pair in combinations(labels, 2)]
     elif comparisons == "dunnett":
-        pairs = [(label, test["control"], None) for label in labels if label != test["control"]]
+        pairs = [(label, test.control, None) for label in labels if label != test.control]
     else:
         pairs = [(*pair, None) for pair in combinations(labels, 2)]
     rows = [{"groups": [one, other], "at": at, "p": 1.0} for one, other, at in pairs]
     return {
-        "method": test["method"],
-        "parameters": test,
-        "groups": [{"group": label} for label in test["groups"] or labels],
+        "method": test.method,
+        "parameters": test.model_dump(),
+        "groups": [{"group": label} for label in labels],
         "result": {
             "p": 1.0,
             "comparisons": None if comparisons == "none" else {"method": comparisons, "rows": rows},
@@ -133,19 +138,48 @@ def awaited_analysis(result: Result) -> dict[str, Any]:
 def _chosen(test: TestSpec, labels: list[str | None], needed: int) -> list[str | None]:
     if test.groups:
         unknown = [label for label in test.groups if label not in labels]
-        if unknown:
+        # A pair of which the user has named one so far is still to be chosen.
+        if unknown and unknown[0] is not None:
             raise PreparationError(
                 "stats-unknown-group",
                 f"{unknown[0]} is not a group of this chart.",
                 group=str(unknown[0]),
             )
-        if len(test.groups) != needed or len(set(test.groups)) != needed:
+        if unknown or len(test.groups) != needed or len(set(test.groups)) != needed:
             raise PreparationError(
                 "stats-choose-groups", f"Choose {needed} different groups for this test."
             )
         return list(test.groups)
+    if len(labels) == 1 < needed:
+        raise PreparationError("stats-needs-groups", "This test needs two groups in the chart.")
     if len(labels) != needed:
         raise PreparationError("stats-choose-groups", f"Choose {needed} groups for this test.")
+    return labels
+
+
+def _compared(result: Result, test: TestSpec) -> list[str | None]:
+    """The groups the test compares, in the order it compares them."""
+    family = METHODS[test.method].family
+    if family == "paired_readings":
+        return _chosen(test, list(dict.fromkeys(pair["group"] for pair in result["pairs"])), 1)
+    labels = result["spec"].get("comparisonOrder") or [g["label"] for g in result["groups"]]
+    if family not in EVERY_GROUP:
+        return _chosen(test, labels, 2 if family == "two_groups" else 1)
+    # These compare every group of the chart; a filter makes a subset.
+    if test.groups:
+        raise PreparationError(
+            "stats-choose-groups", "This test compares every group of the chart."
+        )
+    if len(labels) < (1 if family == "repeated" else 2):
+        raise PreparationError(
+            "stats-needs-groups", "This test needs at least two groups in the chart."
+        )
+    if test.control is not None and test.control not in labels:
+        raise PreparationError(
+            "stats-unknown-group",
+            f"{test.control} is not a group of this chart.",
+            group=test.control,
+        )
     return labels
 
 
@@ -394,9 +428,7 @@ def run_test(
 
     repeats: dict[str, int] | None = None
     auc_gaps: list[InternalTimeGap] = []
-    #: The order in which the groups enter the test, where the spec holds one, and that drawn.
-    compared: list[str | None] | None = None
-    drawn: list[str | None] = []
+    chosen = _compared(result, test)
     # Which observation fields are the factors, for a design of more than one.
     design: dict[str, Any] | None = None
     # The samples the assumption checks read, their names, and whether they are independent.
@@ -404,8 +436,7 @@ def run_test(
     names: list[dict[str, Any]] = []
     independent = True
     if method.family == "paired_readings":
-        labels = list(dict.fromkeys(pair["group"] for pair in result["pairs"]))
-        (label,) = _chosen(test, labels, 1) if len(labels) != 1 or test.groups else labels
+        (label,) = chosen
         pairs = [pair for pair in result["pairs"] if pair["group"] == label]
         _enough(test.method, label, len(pairs))
         inputs = inputs_of([pair["second"] for pair in pairs], [pair["first"] for pair in pairs])
@@ -421,29 +452,6 @@ def run_test(
         checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
         independent = False
     else:
-        drawn = [group["label"] for group in result["groups"]]
-        compared = result["spec"].get("comparisonOrder")
-        labels = compared or drawn
-        if method.family in {"groups", "two_factor", "repeated"}:
-            # These compare every group of the chart; a filter makes a subset.
-            if test.groups:
-                raise PreparationError(
-                    "stats-choose-groups", "This test compares every group of the chart."
-                )
-            if len(labels) < (1 if method.family == "repeated" else 2):
-                raise PreparationError(
-                    "stats-needs-groups", "This test needs at least two groups in the chart."
-                )
-            if test.control is not None and test.control not in labels:
-                raise PreparationError(
-                    "stats-unknown-group",
-                    f"{test.control} is not a group of this chart.",
-                    group=test.control,
-                )
-            chosen = labels
-        else:
-            one = method.family in {"one_sample", "association"}
-            chosen = _chosen(test, labels, 1 if one else 2)
         items = [item for label in chosen for item in groups[label]]
         if (
             areas is None
@@ -552,8 +560,10 @@ def run_test(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )
     assumptions = checks(checked_samples, names, independent) if checked_samples else None
-    if compared and method.family in {"groups", "two_factor", "repeated"}:
+    if result["spec"].get("comparisonOrder") and method.family in EVERY_GROUP:
+        # The lists follow the order drawn, where the spec holds another to compare in.
         normality = assumptions["normality"] if assumptions else []
+        drawn = [group["label"] for group in result["groups"]]
         _listed(numbers, [group_counts, normality], drawn)
     return {
         "method": method.key,

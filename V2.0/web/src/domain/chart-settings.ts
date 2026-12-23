@@ -85,9 +85,39 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
 }
 
 /** The control named once: also that of the test and the normalisation that have one. */
-export const namedControl = ({ test, normalise }: ChartSettings, control: string): Partial<ChartSettings> => ({
+export const namedControl = ({ test, normalise }: Pick<ChartSettings, "test" | "normalise">, control: string): Partial<ChartSettings> => ({
   control, ...(test?.comparisons === "dunnett" && { test: { ...test, control } }), ...(normalise && { normalise: { ...normalise, control } }),
 });
+/** A control typed or picked beside the normalisation is named everywhere; a field left empty names none yet. */
+export const normalisedTo = (settings: ChartSettings, control: string): Partial<ChartSettings> => (control.trim() && control !== settings.normalise?.control
+  ? namedControl(settings, control) : { normalise: settings.normalise && { ...settings.normalise, control } });
+/** A test as changed: with the control named so far once it compares with one, and naming it everywhere when it names another. */
+export function changedTest(settings: ChartSettings, test: TestSpec | null, control: string | null): Partial<ChartSettings> {
+  if (test?.comparisons !== "dunnett") return { test };
+  if (settings.test?.comparisons !== "dunnett") return { test: { ...test, control } };
+  return test.control && test.control !== settings.test.control ? namedControl({ ...settings, test }, test.control) : { test };
+}
+
+/** The settings after a group of the data was given another name: all that was chosen for it goes along. */
+export function withRenamedGroup(settings: ChartSettings, from: string, to: string): ChartSettings {
+  const { test, normalise, conditions, control, base } = settings;
+  const one = <T extends string | null>(name: T) => (name === from ? to as T : name);
+  // What is still kept for a group of the new name is of one that left the data.
+  const all = <T extends string | null>(names: T[]) => (names.includes(from as T) ? names.filter((name) => name !== to).map(one) : names);
+  // In a kind that colours the levels, a style is that of a level.
+  const styled = !layers[settings.kind].roles.includes("factorB") && settings.styles.some(({ group }) => group === from);
+  return {
+    ...settings, groupOrder: all(settings.groupOrder), control: one(control),
+    styles: styled ? settings.styles.filter(({ group }) => group !== to).map((style) => ({ ...style, group: one(style.group) })) : settings.styles,
+    test: test && { ...test, groups: all(test.groups), control: one(test.control) },
+    normalise: normalise && { ...normalise, control: normalise.control.trim() === from ? to : normalise.control },
+    conditions: { groups: all(conditions.groups), rows: conditions.rows.map((row) => ({ ...row, groups: all(row.groups) })) },
+    // The order the saved chart compares its groups in is by name too.
+    base: base && { groups: all(base.groups), spec: { ...base.spec,
+      ...(base.spec.comparisonOrder && { comparisonOrder: all(base.spec.comparisonOrder) }),
+      ...(base.spec.test && { test: { ...base.spec.test, groups: all(base.spec.test.groups) } }) } },
+  };
+}
 
 /** What the data of a chart offer its settings. */
 export type ChartData = {
@@ -139,15 +169,16 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const listedGroups = inOrder(groupOrder ? orderedGroups : settings.base!.groups, groups);
   const coloursLevels = layer.roles.includes("factorB");
   const listedLevels = inOrder(levelOrder !== null || !coloursLevels ? orderedLevels : from!.categoryStyles?.map(({ group }) => group) ?? [], levels);
+  // One control for the list, the marks and what is chosen next. One that left the data is none, as on the server.
+  const named = (settings.control && (!groups.length || groups.includes(settings.control)) ? settings.control : null) ?? (normalise?.control.trim() || null);
   // Compared with the first of the groups in the order they are compared in, unless one is named.
-  const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : null) ?? (normalise?.control || null) ?? settings.control
+  const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : null) ?? named
     ?? (from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : groups))[0] ?? null;
   // What the drawn chart can mark: one comparison, or several of which some are with the control.
   const compares = chosenTest && !auc && (family === "paired_readings" || family === "two_groups" ? "one" : chosenTest.comparisons === "none" ? null
     : chosenTest.comparisons === "dunnett" || chosenTest.comparisons === "levels_first" ? "one" : "several");
   const markable = layer.xAxis === (family === "two_factor" || family === "repeated" ? "groupFactorB" : family === "paired_readings" ? "pairTimes" : "group") ? compares : null;
   const marks = settings.marks ?? (from ? from.marks : { show: "all", label: "p" } as const) ?? null;
-  const markControl = settings.control ?? (normalise?.control || null);
   const spec: NewChartSpec | null = badBandwidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
@@ -168,7 +199,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
     ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null, wording: from.wording ?? null }),
-    ...((from || settings.marks || markControl) && { marks: marks && { ...marks, control: markControl } }),
+    ...((from || settings.marks || named) && { marks: marks && { ...marks, control: named } }),
     ...((from || settings.countLabels) && { countLabels: settings.countLabels ?? from?.countLabels ?? null }),
   };
   return {

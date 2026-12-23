@@ -119,14 +119,14 @@ export const scientificChartSchema = chartHeader.extend({
   })),
 });
 
-/** What a chart that is not saved is asked for: a table with what a save adds to it, or the applied revision. */
-export type ChartDraftInput = { spec: NewChartSpec } & ({
-  table: TableInput & {
-    tableType: "column" | "grouped" | "xy"; cells: string[][];
-    /** The user's own steps, without the one that reads the table. */
-    steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
-  };
-} | { revisionId: string });
+/** The chart data of an unsaved table, with what a save adds to it. */
+export type DraftTable = TableInput & {
+  tableType: "column" | "grouped" | "xy"; cells: string[][];
+  /** The user's own steps, without the one that reads the table. */
+  steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
+};
+/** What a chart that is not saved is asked for: such a table, or the applied revision. */
+export type ChartDraftInput = { spec: NewChartSpec } & ({ table: DraftTable } | { revisionId: string });
 const chartDataSchema = z.object({
   mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
 });

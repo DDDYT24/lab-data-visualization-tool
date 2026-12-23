@@ -87,6 +87,41 @@ function heading([header]: string[][], column: number): string {
   return first === column ? name : `${name} (${column - first + 1})`;
 }
 
+/** The groups of a header row and their columns, read as the API does (`canonical` in research_tables.py); null where it refuses them. */
+function groupColumns({ tableType, cells: [header] }: TableDraft) {
+  const groups: { name: string; columns: number[] }[] = [];
+  for (let column = tableType === "column" ? 0 : 1; column < header.length; column += 1) {
+    const label = header[column].trim(), last = groups.at(-1);
+    if (last && ["", last.name, `${last.name} (${last.columns.length + 1})`].includes(label)) last.columns.push(column);
+    else if (!label || groups.some(({ name }) => name === label)) return null;
+    else groups.push({ name: label, columns: [column] });
+  }
+  return groups;
+}
+
+/**
+ * The group that an edit gave another name, and the table with it: a saved table names the further
+ * columns of a group after it ("WT (2)"), and those go along. Null where anything else changed too,
+ * or where it is not certain that the groups are the same as before.
+ */
+export function renamedGroup(before: TableDraft, after: TableDraft): { from: string; to: string; table: TableDraft } | null {
+  if (before.tableType !== after.tableType || before.tableType === "contingency" || before.tableType === "survival") return null;
+  const [old, ...body] = before.cells, [header, ...rest] = after.cells;
+  if (body.length !== rest.length || body.some((row, at) => row !== rest[at] && row.join("\t") !== rest[at].join("\t"))) return null;
+  const changed = header.flatMap((text, column) => (text === (old[column] ?? "") ? [] : [column]));
+  const groups = groupColumns(before), group = groups?.find(({ columns }) => columns[0] === changed[0]);
+  const to = header[changed[0]]?.trim();
+  if (changed.length !== 1 || !group || !to || to === group.name) return null;
+  const from = group.name;
+  const named = header.map((text, column) => {
+    const at = group.columns.indexOf(column);
+    return at > 0 && text.trim() === `${from} (${at + 1})` ? `${to} (${at + 1})` : text;
+  });
+  const table = { ...after, cells: [named, ...rest] };
+  const same = JSON.stringify(groupColumns(table)) === JSON.stringify(groups!.map((item) => (item === group ? { ...item, name: to } : item)));
+  return same ? { from, to, table } : null;
+}
+
 /**
  * Whether a cell is certainly the same one after a range was pasted at (row, column). A range
  * copied from a spreadsheet can have rows or columns the table had not, and does not say so:

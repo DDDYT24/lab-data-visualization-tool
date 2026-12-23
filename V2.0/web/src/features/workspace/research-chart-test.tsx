@@ -40,9 +40,7 @@ export function ChartTestTip({ value, language, disabled }: Pick<ChartTestProps,
 const choiceKey = ({ method, comparisons }: TestChoice) => `${method}:${comparisons}`;
 
 /** The tests the data allow, each with the comparisons after it, chosen by one action. None is chosen beforehand. */
-export function ChartTestChoice({ kind, mapping, groups, language, auc, value, onChange, control, disabled }: ChartTestProps & {
-  control: string | null; disabled: boolean;
-}) {
+export function ChartTestChoice({ kind, mapping, groups, language, auc, value, onChange, disabled }: ChartTestProps & { disabled: boolean }) {
   const t = useTranslations("chartSettings");
   const { fitting, others } = testsOffered(kind, mapping, groups.length, auc);
   const nameOf = ({ method, comparisons }: TestChoice) => comparisons === "none" ? methods[method].label[language]
@@ -55,7 +53,7 @@ export function ChartTestChoice({ kind, mapping, groups, language, auc, value, o
     if (!next) { onChange(null, { text: null, cleared: false }, true); return; }
     // Another comparison after the same test keeps what was set for it.
     const test = value?.method === next.method ? value : { ...defaultTest(next.method, mapping), ...(auc && { unit: "experimental_unit" as const }) };
-    onChange({ ...test, comparisons: next.comparisons, control: next.comparisons === "dunnett" ? control : null }, { text: null, cleared: false }, true);
+    onChange({ ...test, comparisons: next.comparisons, control: null }, { text: null, cleared: false }, true);
   }
   const row = (key: string, label: string) => <FormControlLabel key={key} value={key} disabled={disabled} label={label} control={<Radio size="small" sx={{ p: 0.5, mr: 0.5 }} />}
     sx={{ display: "flex", m: 0, px: 0.25, minHeight: 30, "@media (pointer: coarse)": { minHeight: 40 }, borderRadius: 1, transition: "background-color 150ms",

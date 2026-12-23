@@ -3,18 +3,18 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { newChartSettings, type ChartSettings } from "@/domain/chart-settings";
+import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
+import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
-import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { letter, newTableDraft, orNone, renamedGroup, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { researchApi } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 
 import { chartEditor } from "./chart-editor";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
-import type { DraftTable } from "./research-chart-workspace";
-import { stepBetween, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
+import { stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 import { useEditHistory } from "./use-edit-history";
 import { useWorkbooks } from "./use-workbooks";
 import { startOf } from "./workspace-store";
@@ -101,8 +101,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (next.table !== table || next.around !== around) showTable(next);
       setSettings(next.settings);
     },
-    // The files entry shows no table, so of its steps only the opening of a Prism file leads to or from it.
-    reaches: (step: WorkStep) => entry === "table" || step.around !== null || step.cells === null,
+    reaches: (step: WorkStep) => stepReaches(step, entry),
     diff: stepBetween, apply: takeStep,
   });
   const editor = chartEditor({ state: work, setSettings, edits, step: (next): WorkStep => ({ cells: null, around: null, settings: next }) });
@@ -118,7 +117,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table);
     // Drafts saved before 2.7 name their exclusions by id only: they are placed when the saved
     // table has the same ones. Their undo steps do not say where a paste left an exclusion.
-    const older = (draft as { keptExclusions?: unknown }).keptExclusions ? (draft.entry === "table" ? draft.plan : draft.parked?.plan)?.exclusions : undefined;
+    const older = "tableKey" in draft ? (draft.entry === "table" ? draft.plan : draft.parked?.plan)?.exclusions : undefined;
     if (older?.length && draft.table) {
       if (sameTable(draft.table, table) && sameValue(older, plan.exclusions)) setTable({ ...draft.table, excluded: table.excluded });
       else setExclusionsDropped(Math.max(0, older.length - struckCells(draft.table).length));
@@ -346,6 +345,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setCancelled(false);
     setPlan(next); setPreview(null); setDirty(true);
   }
+  /** Choose which values are independent; unlike the rest of the plan it is one step of the history. */
+  function chooseUnit(unit: PreparationPlan["analysisUnit"]) {
+    const next = { ...plan, analysisUnit: unit };
+    edits.record({ ...work, around: { ...around, plan: next } }, { key: "analysisUnit" }, true);
+    edit(next);
+  }
   /** Exclude an observation for a reason, or take its exclusion back (null). */
   function exclude(observation: { id: string; lineage: { row: number; column: string }[] } | undefined, because: string | null) {
     if (!observation) return;
@@ -413,8 +418,13 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   /** Leave the draft for what is saved, or for a table kept beside it. */
   const discard = (leaveFor: string | null) => run(() => leaveFor ? openSaved(leaveFor) : accept(view!, beside));
   const cancelPreview = () => { previewAbort.current?.abort(); setCancelled(true); };
-  /** Take the table as edited; the step is one of the history. */
-  const editTable = (next: TableDraft, label: Parameters<typeof edits.record>[1]) => { edits.record({ ...work, table: next }, label); changeTable(next); };
+  /** Take the table as edited; the step is one of the history, with what the chart has chosen for a group that is renamed. */
+  function editTable(next: TableDraft, label: Parameters<typeof edits.record>[1]) {
+    const renamed = renamedGroup(table, next);
+    const state = { ...work, table: renamed?.table ?? next, settings: renamed ? withRenamedGroup(settings, renamed.from, renamed.to) : settings };
+    edits.record(state, label);
+    changeTable(state.table); setSettings(state.settings);
+  }
   const readPrism = async (file: File) => {
     let found: Awaited<ReturnType<typeof researchApi.prism>> | null = null;
     await run(async () => { found = await researchApi.prism(projectId, file); });
@@ -430,7 +440,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

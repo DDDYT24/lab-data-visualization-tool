@@ -85,11 +85,11 @@ const emptyView: ResearchView = {
   schemaVersion: 1, supported: true, revisionId: null, canUndo: false, canRedo: false, data: null,
 };
 
-async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
+async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView, charts: object[] = []) {
   workspaceQueries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(labvizApi, "listProjects").mockResolvedValue({ apiVersion: "v1", projects: [] });
   vi.spyOn(researchApi, "get").mockResolvedValue(view);
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts } as never);
   vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
   // The screen around the workspace has opened the project, one with a file.
   useWorkspaceStore.setState({ projectId: "empty-project", loadStatus: "ready" });
@@ -995,10 +995,10 @@ describe("a Prism file", () => {
     }
   }, 15_000);
 
-  it.each([
-    ["places the exclusions the saved table has too", savedCells, ["8.25"], null],
-    ["says which of an edited table it cannot place", [savedCells[0]!, ["9.5", "8.25"]], [], "1 exclusion was removed"],
-  ] as const)("reads a desktop draft of an earlier version: %s", async (_, cells, out, told) => {
+  it.each((["2.5", "2.6"] as const).flatMap((version) => [
+    [version, "places the exclusions the saved table has too", savedCells, ["8.25"], null],
+    [version, "says which of an edited table it cannot place", [savedCells[0]!, ["9.5", "8.25"]], [], "1 exclusion was removed"],
+  ] as const))("reads a desktop draft of %s: %s", async (version, _, cells, out, told) => {
     let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
       if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
@@ -1013,7 +1013,9 @@ describe("a Prism file", () => {
       await renderWorkspace("en", savedView);
       await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
       const older = captured!.entries["research:empty-project"]!.value;
-      Object.assign(older, { tableKey: "", keptExclusions: [], dirty: true, table: draft(cells.map((row) => [...row])) });
+      // What 2.7 keeps beside these, neither had; 2.5 had no history and dropped what it could not place.
+      delete older.beside; if (version === "2.5") delete older.history;
+      Object.assign(older, { tableKey: "", ...(version === "2.6" && { keptExclusions: [] }), dirty: true, table: draft(cells.map((row) => [...row])) });
       await act(async () => root!.unmount()); container.remove();
       desktop("earlier-second", { ...captured!, profileId: "earlier-second" });
       await renderWorkspace("en", savedView);
@@ -1118,6 +1120,46 @@ describe("a Prism file", () => {
       // The rows of other tables are not those the chart counts by column.
       await act(async () => button("Grouped").click());
       expect(foot()).toEqual([]);
+    }, 15_000);
+
+    it("takes back the analysis unit as one step, not the edit before it, and leaves the rest of the plan", async () => {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      await renderWorkspace("en", savedView);
+      const unit = () => Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((el) => (el.getAttribute("aria-labelledby") ?? "").split(" ").some((id) => document.getElementById(id)?.textContent === "Analysis unit"))!;
+      const before = unit().textContent;
+      await paste("9.5", { row: 1, field: "c0" });
+      await openSetup();
+      await act(async () => unit().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+      const other = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent!.startsWith("Sample"))!;
+      await act(async () => other.click());
+      expect(unit().textContent).not.toBe(before);
+      expect(undoes()).toEqual(["Undo: analysis unit"]);
+      await press("z");
+      expect([unit().textContent, grid()!.includes("9.5")]).toEqual([before, true]);
+      await press("z");
+      expect(grid()).toContain("7.25");
+      expect(unsaved()).toBe(false);
+      for (let step = 0; step < 2; step++) await press("y");
+      expect([unit().textContent!.startsWith("Sample"), grid()!.includes("9.5")]).toEqual([true, true]);
+    }, 15_000);
+
+    it("takes the colour of a group along when its header is renamed, in the same step", async () => {
+      const styles = (group: string) => [{ group, color: "#FF0000", marker: "o" }];
+      const chart = { id: "c", revisionId: "saved-revision", createdAt: "now", resultSha256: "s", hasPlan: false, observations: 2, excluded: 0, totalRows: 2, offset: 0,
+        pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis: null, chosenStyles: styles("Treated"),
+        spec: { kind: "bar_points", title: "", locale: "en", jitterSeed: "s", groupOrder: ["Treated", "Control"] } };
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      vi.spyOn(researchChartApi, "get").mockResolvedValue(chart as never);
+      await renderWorkspace("en", savedView, [chart]);
+      const asked = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec;
+      await paste("KO", { row: 0, field: "c1" });
+      await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("KO")));
+      expect(undoes()).toEqual(["Undo: paste at B1"]);
+      await press("z");
+      expect(grid()).toContain("Treated");
+      expect(button("Undo edit")!.disabled).toBe(true);
+      await press("y");
+      await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("KO")));
     }, 15_000);
 
     it("goes back to the state before a save, also when saving tidied the table", async () => {
