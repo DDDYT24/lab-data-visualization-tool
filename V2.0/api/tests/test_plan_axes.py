@@ -123,6 +123,29 @@ def test_scale_labels(value: float, label: str) -> None:
     assert scale_label(value) == label
 
 
+@pytest.mark.parametrize(
+    ("ticks", "labels"),
+    [
+        ([0.0, 2.5, 5.0, 7.5], ["0.0", "2.5", "5.0", "7.5"]),
+        ([0.0, 12.5, 25.0], ["0.0", "12.5", "25.0"]),
+        ([0.0, 0.25, 0.5], ["0.00", "0.25", "0.50"]),
+        ([-1.5, 0.0, 1.5], ["\u22121.5", "0.0", "1.5"]),
+        ([12.5, 13.5, 14.5], ["12.5", "13.5", "14.5"]),
+        ([1.25e6, 2.5e6, 5e6], ["1.25e6", "2.50e6", "5.00e6"]),
+        ([0.0, 125.0, 250.0], ["0", "125", "250"]),
+        ([0.0, 0.1, 0.2, 0.30000000000000004], ["0.0", "0.1", "0.2", "0.3"]),
+        ([0.0, 1 / 3], ["0.000000", "0.333333"]),
+    ],
+)
+def test_a_tick_set_by_hand_is_labelled_with_its_value(
+    ticks: list[float], labels: list[str]
+) -> None:
+    built = plan([1.0, 2.0, 3.0])
+    control = {"y": {"domain": [ticks[0], ticks[-1]], "ticks": ticks}}
+    axis = y_axis(apply_axis_controls(built, [control]))
+    assert [tick["label"] for tick in axis["ticks"]] == labels
+
+
 def test_manual_domain_and_ticks() -> None:
     built = plan([1.0, 2.0, 3.0])
     control = {"y": {"domain": [0.0, 4.0], "ticks": [0.0, 2.0, 4.0]}}

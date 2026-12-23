@@ -6,6 +6,7 @@ log panel is the same picture in preview and export.
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from typing import Any
@@ -28,6 +29,8 @@ AXIS_PLAIN_EXPONENTS = range(
 )
 # Symlog is linear near zero: position = sign(v) * log10(1 + |v| / threshold).
 SYMLOG_THRESHOLD: float = GEOMETRY["axis"]["symlogThreshold"]
+# A tick set by hand at a third is written with this many digits more than its step needs.
+CHOSEN_EXTRA_DIGITS = 6
 PLAIN_CONTROL = {"scale": "linear", "domain": None, "ticks": None}
 
 
@@ -46,6 +49,22 @@ def tick_labels(values: list[float], step: float) -> list[str]:
         ]
     # U+2212 is the minus sign Matplotlib prints, rather than a hyphen.
     return [label.replace("-", "\u2212") for label in labels]
+
+
+def states(label: str, value: float, step: float) -> bool:
+    """Whether a tick's label gives its value, up to what no reader of the axis could see."""
+    return abs(float(label.replace("\u2212", "-")) - value) <= step * 1e-6
+
+
+def chosen_labels(values: list[float]) -> list[str]:
+    """Labels of ticks set by hand: as many digits as their distance needs, and more until each
+    label gives its value. The steps of `axis_ticks` never need more; 2.5 or 12.5 do."""
+    step = min(b - a for a, b in itertools.pairwise(values))
+    for more in range(CHOSEN_EXTRA_DIGITS + 1):
+        labels = tick_labels(values, step / 10**more)
+        if all(states(label, value, step) for label, value in zip(labels, values, strict=True)):
+            break
+    return labels
 
 
 def nice_axis(low: float, high: float) -> tuple[tuple[float, float], list[dict[str, Any]]]:
@@ -190,8 +209,7 @@ def controlled_axis(
         if any(not low <= value <= high for value in chosen):
             raise PreparationError("axis-ticks-outside", "Every tick must lie inside the axis.")
         if scale == "linear":
-            step = min(b - a for a, b in zip(chosen, chosen[1:], strict=False))
-            labels = tick_labels(chosen, step)
+            labels = chosen_labels(chosen)
         else:
             labels = [scale_label(value) for value in chosen]
         ticks = [{"value": v, "label": label} for v, label in zip(chosen, labels, strict=True)]

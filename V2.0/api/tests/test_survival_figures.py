@@ -15,8 +15,9 @@ from openpyxl import load_workbook
 from PIL import Image
 from test_clear_boards import SMALL, chart, counts, figure, found
 from test_clear_layout import drawn_figure
-from test_reproduction_bundle import Lab, lab, same, saved_bundle  # noqa: F401
+from test_reproduction_bundle import same, saved_bundle
 from test_research_api import project, settings, unlock
+from test_template_difference import Lab, lab  # noqa: F401
 
 from labviz_api.figure_spec import FigureSpec
 from labviz_api.main import create_app
@@ -331,7 +332,7 @@ def test_the_parts_of_a_survival_panel_are_taken_hold_of(tmp_path: Path) -> None
         plot, axis = boxes["panel", None], boxes["xAxis", None]
         assert axis[0] < plot[0] and axis[1] + axis[3] > plot[1] + plot[3] + 0.2
         for sequence, (kind, index) in enumerate([("legend", None), ("note", 0)], 2):
-            move = {"figure": body, "kind": kind, "panel": "A", "by": [-0.05, 0.05]}
+            move: dict[str, Any] = {"figure": body, "kind": kind, "panel": "A", "by": [-0.05, 0.05]}
             move |= {} if index is None else {"index": index}
             moved = client.post(
                 base + "/figure-moves", params={**session, "sequence": sequence}, json=move
