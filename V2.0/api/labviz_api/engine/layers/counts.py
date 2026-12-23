@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Collection
+from statistics import fmean
 from typing import Any
 
 from .base import Result
@@ -56,6 +57,23 @@ def group_counts(result: Result) -> list[dict[str, list[int] | None]]:
             }
         )
     return found
+
+
+def column_numbers(result: Result) -> list[dict[str, Any]] | None:
+    """How many values of each source column the chart holds, and their mean.
+
+    None for a chart of normalised values: those are not the ones in the columns.
+    """
+    if "normalisation" in result:
+        return None
+    columns: dict[str, list[float]] = defaultdict(list)
+    for point in result["points"]:
+        item = point["observation"]
+        columns[item["lineage"][0]["column"]].append(item["value"])
+    return [
+        {"column": name, "n": len(values), "mean": fmean(values)}
+        for name, values in columns.items()
+    ]
 
 
 def averages_repeats(result: Result) -> bool:

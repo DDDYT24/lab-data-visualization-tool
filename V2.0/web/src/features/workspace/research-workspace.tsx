@@ -8,7 +8,7 @@ import {
 } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
@@ -32,6 +32,7 @@ import { letter, ResearchTableEntry, newTableDraft, orNone, strikes, struckCells
 import { ownScroll } from "./own-scroll";
 import type { DraftTable } from "./research-chart-workspace";
 import { chartEditor } from "./chart-editor";
+import { columnNumbersStore } from "./table-foot";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -507,6 +508,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     }
     await accept(next, revision);
   }
+  // Kept out of the state here, so that a drawing does not render this whole screen again.
+  const [columnNumbers] = useState(columnNumbersStore);
+  const gridColumns = view?.data?.columns;
+  const showColumnNumbers = useCallback<NonNullable<ComponentProps<typeof ResearchChartWorkspace>["onColumns"]>>((found) => {
+    const names = found?.columns ?? gridColumns;
+    columnNumbers.setState(found && names ? { current: found.current, numbers: new Map(found.numbers.map((item) => [names.indexOf(item.column), item])) } : null, true);
+  }, [columnNumbers, gridColumns]);
   const data = preview?.data ?? view?.data;
   // The applied revision's groups, offered where a chart's test or normalisation names one.
   const chartGroups = useMemo(() => view?.data?.groups ?? [...new Set([...(view?.data?.samples ?? []), ...(view?.data?.observations ?? [])]
@@ -698,6 +706,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               </ToggleButtonGroup>}
               {entry === "table" ? <>
                 <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} disabled={busy}
+                  // The user's own steps change the values, so the figure's are not those of the columns.
+                  numbers={table.tableType === "column" && !plan.steps.some((step) => !isGridStep(step)) ? columnNumbers : undefined}
                   measurement={<TextField size="small" label={tt("measurement")} value={editor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
                     onChange={(event) => editor.change({ valueTitle: event.target.value || null })} />}
                   onChange={(next, label) => { edits.record({ ...work, table: next }, label); changeTable(next); }} />
@@ -835,7 +845,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={((dirty || preview !== null) && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && (dirty || preview !== null)}
-          onSaved={() => setChartGeneration((value) => value + 1)} />
+          onColumns={showColumnNumbers} onSaved={() => setChartGeneration((value) => value + 1)} />
       </Box>}
       </Box>
       </Box>

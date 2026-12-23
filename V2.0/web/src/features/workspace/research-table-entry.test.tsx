@@ -1009,6 +1009,24 @@ describe("a Prism file", () => {
       expect(measurement().value).toBe("Dose");
     }, 15_000);
 
+    it("shows under each column what the server says of it, and only while it is of this table", async () => {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      await renderWorkspace("en", savedView);
+      vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+        const view = drawnChart(input);
+        return { ...view, columns: ["Control", "Treated"], chart: { ...view.chart, columnNumbers: [{ column: "Treated", n: 3, mean: 8.123456 }, { column: "Control", n: 4, mean: -7.5 }] } };
+      });
+      const foot = () => Array.from(container.querySelectorAll('[data-testid="table-foot"] tr')).map((row) => Array.from(row.children, (cell) => cell.textContent));
+      await paste("9.5", { row: 1, field: "c0" });
+      await vi.waitFor(async () => {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+        expect(foot()).toEqual([["Mean", "−7.5", "8.123"], ["n", "4", "3"]]);
+      }, { timeout: 10_000 });
+      // The rows of other tables are not those the chart counts by column.
+      await act(async () => button("Grouped").click());
+      expect(foot()).toEqual([]);
+    }, 15_000);
+
     it("goes back to the state before a save, also when saving tidied the table", async () => {
       const tidied = [["Control", "Treated"], ["9.5", "8.25"]];
       const read = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });

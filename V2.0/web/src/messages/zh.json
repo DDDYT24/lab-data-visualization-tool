@@ -1253,6 +1253,9 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "columnNumbers": "每列的均值与 n",
+    "footMean": "均值",
+    "footValues": "数值",
     "prismOpen": "打开 Prism 文件",
     "prismTables": "文件中的数据表",
     "workbookSheets": "有数据的工作表",

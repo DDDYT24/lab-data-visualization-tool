@@ -1253,6 +1253,9 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "columnNumbers": "Mean and n of each column",
+    "footMean": "Mean",
+    "footValues": "Values",
     "prismOpen": "Open Prism file",
     "prismTables": "Data tables in this file",
     "workbookSheets": "Sheets with values",

@@ -418,7 +418,7 @@ def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
 
 
 def picture(bench: Workbench, sequence: int = 1, **body: Any) -> Any:
-    query = {"session": "copy", "sequence": sequence}
+    query: dict[str, str | int] = {"session": "copy", "sequence": sequence}
     path = f"{bench.url}/chart-drafts/png"
     return bench.client.post(path, params=query, json={"spec": {}, **body})
 
@@ -473,6 +473,27 @@ def test_the_counts_of_a_chart_say_what_its_values_stand_for(shared: Workbench) 
     assert all(
         group["n"] and group["n"][0] <= group["n"][1] for group in counts("R09", kind="factor_bar")
     )
+
+
+def test_the_foot_of_the_table_counts_the_values_of_its_columns(bench: Workbench) -> None:
+    table = {**TABLE, "excluded": [SPILLED]}
+    draft = bench.draft(table=table)
+    # A second column of a group has a blank header, and still is a column of its own.
+    assert len(draft["columns"]) == len(CELLS[0])
+    kept = {
+        name: [float(line[at]) for row, line in enumerate(CELLS) if row and (row, at) != (2, 2)]
+        for at, name in enumerate(draft["columns"])
+    }
+    assert draft["chart"]["columnNumbers"] == [
+        {"column": name, "n": len(values), "mean": pytest.approx(sum(values) / len(values))}
+        for name, values in kept.items()
+    ]
+    # A saved chart says the same.
+    saved, _, _ = bench.chart(bench.save(table), {})
+    assert saved["columnNumbers"] == draft["chart"]["columnNumbers"]
+    # Fold changes are not the values of the columns.
+    control = {"normalise": {"control": CELLS[0][0], "scale": "fold"}}
+    assert bench.draft(table=table, spec=control)["chart"]["columnNumbers"] is None
 
 
 def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Workbench) -> None:

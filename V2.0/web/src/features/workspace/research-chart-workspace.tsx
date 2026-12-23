@@ -56,8 +56,10 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
-  onSaved, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
+  onSaved, onColumns, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
+  /** Told what the figure says of the columns of the table: their names in its order, and their numbers. */
+  onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; current: boolean } | null) => void;
   /** The table as edited since the revision; null while the revision is what is on the screen. */
   table?: DraftTable | null; values?: number;
   /** Saves that table and gives its revision; null when it could not be saved, which it says itself. */
@@ -226,6 +228,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const nameOf = (item: ScientificChartSpec) => item.title || layers[item.kind as string]?.title[language] || item.kind;
   const showFit = settings.showFitParameters ?? (unchanged && savedSpec?.fit ? interactive(chart!) : true);
   const fitInPlan = showFit && shownSpec?.locale === language && !!plan?.panels.some((panel) => panel.parameterTables?.length);
+
+  // Those of a saved chart are of the table only while its revision is the one in the grid.
+  const columnNumbers = drawn || opened?.revisionId === revisionId && chart?.revisionId === revisionId ? shownChart?.columnNumbers ?? null : null;
+  useEffect(() => { onColumns?.(columnNumbers && { columns: drawn?.columns, numbers: columnNumbers, current: upToDate }); }, [onColumns, columnNumbers, drawn, upToDate]);
 
   const figure = drawn ? "draft" : chart?.id ?? "";
   const selected = selection?.of === figure ? selection.ids : [];
