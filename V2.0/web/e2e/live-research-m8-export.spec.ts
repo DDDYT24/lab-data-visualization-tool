@@ -71,8 +71,13 @@ async function download(control: Locator, file: string) {
 async function expectPreflightAbove(preflight: Locator, control: Locator) {
   await expect(preflight).toBeVisible();
   await expect(control).toBeVisible();
-  const position = await preflight.boundingBox();
-  expect(position!.y + position!.height).toBeLessThanOrEqual((await control.boundingBox())!.y + 1);
+  // The page still settles as a chart loads: two boxes taken apart are not of one layout.
+  await expect(async () => {
+    const position = (await preflight.boundingBox())!;
+    const below = (await control.boundingBox())!;
+    expect(await preflight.boundingBox()).toEqual(position);
+    expect(position.y + position.height).toBeLessThanOrEqual(below.y + 1);
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expectFits(page: Page, control: Locator, width: number) {
