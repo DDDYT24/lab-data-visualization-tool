@@ -1,6 +1,6 @@
 import { z } from "zod";
 import generatedSpec from "../../../contracts/figure-spec-v2.schema.json";
-import type { FigureBoardSpec } from "./research-figure-board";
+import type { FigureBoardSpec } from "./figure-board-spec";
 import type { Level } from "./research-analysis";
 
 type AxisControl = { scale: "linear" | "log10" | "symlog"; domain: [number, number] | null; ticks: number[] | null };

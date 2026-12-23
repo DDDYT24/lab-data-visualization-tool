@@ -3,7 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 
-import type { PreflightReport } from "@/lib/api/research-figure-api";
+import type { PreflightReport } from "@/domain/preflight-report";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { FigurePreflightPanel } from "./figure-preflight-panel";

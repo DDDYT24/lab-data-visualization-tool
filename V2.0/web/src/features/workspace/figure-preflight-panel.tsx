@@ -3,7 +3,7 @@
 import { Box, Stack, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 
-import type { PreflightReport } from "@/lib/api/research-figure-api";
+import type { PreflightReport } from "@/domain/preflight-report";
 
 type Finding = PreflightReport["findings"][number];
 type Measurement = Finding["measured"][string];

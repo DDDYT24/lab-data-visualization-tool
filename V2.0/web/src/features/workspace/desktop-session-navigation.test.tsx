@@ -5,7 +5,7 @@ import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type { ChartHistory } from '@/domain/research-charts';
-import type { PreflightReport } from '@/lib/api/research-figure-api';
+import type { PreflightReport } from '@/domain/preflight-report';
 import en from '@/messages/en.json';
 import { WithBar } from "./bar-fixture";
 import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';

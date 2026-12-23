@@ -1,7 +1,8 @@
 import { sameValue, type EditLabel } from "./edit-history";
 import type { RenderPlan } from "./render-plan";
 import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec, type FitTablePlace } from "./figure-spec";
-import type { FigureBoardSpec, FigureChange, FigurePart } from "./research-figure-board";
+import type { FigureBoardSpec } from "./figure-board-spec";
+import type { FigureChange, FigurePart } from "./research-figure-board";
 import geometry from "../../../contracts/chart-render-v2.json";
 
 export const MAX_PANELS = 6;

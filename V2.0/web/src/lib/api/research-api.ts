@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { preflightReportSchema } from "@/domain/preflight-report";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
   preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
   researchViewSchema, savedTableSchema, workbookSchema, type PreparationPlan, type TableInput,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
-import { preflightReportSchema } from "./research-figure-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const countChartSchema = z.object({

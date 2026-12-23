@@ -1,8 +1,8 @@
 import { cancelResponseSchema } from "@/domain/api-contract";
+import { preflightReportSchema } from "@/domain/preflight-report";
 import { chartDetailsSchema, chartDraftSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type NewChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
-import { preflightReportSchema } from "./research-figure-api";
 
 const path = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/charts`;
 const draftPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/research/chart-drafts`;

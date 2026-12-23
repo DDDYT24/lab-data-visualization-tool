@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { figureBoardSpecSchema, type FigureBoardSpec } from "@/domain/figure-board-spec";
+import { preflightReportSchema } from "@/domain/preflight-report";
 import {
-  figureDraftSchema, figureInteractionSchema, figureMoveSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, figureBoardSpecSchema, type Distance, type FigureBoardSpec, type FigurePart,
+  figureDraftSchema, figureInteractionSchema, figureMoveSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, type Distance, type FigurePart,
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
@@ -9,22 +11,6 @@ import { request, requestBlob } from "./labviz-api";
 import type { CountChartInput, SurvivalChartInput } from "./research-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
-export const preflightReportSchema = z.object({
-  findings: z.array(z.object({
-    code: z.string(),
-    severity: z.enum(["warning", "note"]),
-    panel: z.string().nullable(),
-    measured: z.record(z.string(), z.json()),
-    zh: z.string(),
-    en: z.string(),
-  })),
-  warningCount: z.number().int().nonnegative(),
-  noteCount: z.number().int().nonnegative(),
-  widthMm: z.number(),
-  heightMm: z.number(),
-  unavailablePanels: z.array(z.string()),
-});
-export type PreflightReport = z.infer<typeof preflightReportSchema>;
 
 export const researchFigureApi = {
   preflight(id: string, board: string, signal?: AbortSignal) {

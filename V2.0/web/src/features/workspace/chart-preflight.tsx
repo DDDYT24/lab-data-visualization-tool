@@ -4,7 +4,7 @@ import { Typography } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 
-import type { PreflightReport } from "@/lib/api/research-figure-api";
+import type { PreflightReport } from "@/domain/preflight-report";
 
 import { FigurePreflightPanel } from "./figure-preflight-panel";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figureBoardSpecSchema } from "./research-figure-board";
+import { figureBoardSpecSchema } from "./figure-board-spec";
 
 describe("figure layout contract", () => {
   it.each([1, 2, 4])("accepts %i independent saved-chart bindings", (count) => {
