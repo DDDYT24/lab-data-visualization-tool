@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 from .clear_layout import BRACKET_LINE
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
-from .panel_texts import CONDITION_NAMES, COUNT_LABEL
+from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
 from .plan_axes import mark_values
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
@@ -30,6 +30,8 @@ THRESHOLDS = {
     "raster_dpi": 300,
     # Advisory CIE76 distance: flag only close pairs after simulating red-green deficiency.
     "color_delta_e": 10.0,
+    # Curves in a lower plot cannot be told apart, nor can its axis name three values.
+    "survival_plot_mm": 10.0,
     # At n=2, sample SD describes just one pairwise difference. Flag unstable summaries.
     "sd_n": SD_MINIMUM,
     # PLOS Genetics recommends the full distribution at n <= 9 independent observations.
@@ -104,6 +106,18 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "图中有文字互相重叠，或压在显著性括线上。请加大图幅或减少内容。",
         "Text overlaps other text or a bracket. Enlarge the figure or show less in it.",
     ),
+    "risk-table-overlap": (
+        "warning",
+        "风险人数表放不下：其中的文字互相重叠，或压到图中其他文字。请加大图幅、减少刻度或分组。",
+        "The number-at-risk table does not fit: its text overlaps itself or other text. "
+        "Enlarge the figure, or show fewer time ticks or groups.",
+    ),
+    "risk-table-crowds-plot": (
+        "warning",
+        "风险人数表给生存曲线留下的高度不足。请加高图幅或这一行，或减少分组。",
+        "The number-at-risk table leaves the survival curves too little height. "
+        "Make the figure or its row higher, or show fewer groups.",
+    ),
     "tiff-redrawn": (
         "note",
         "此图由其他版本保存。TIFF 由当前版本重新绘制，可能与已保存的 PNG、SVG 和 PDF 不同。",
@@ -125,8 +139,8 @@ SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_
 LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
 # Matplotlib emits uncompressed indirect font dictionaries, even with compressed streams.
 PDF_FONT = re.compile(rb"^\d+ \d+ obj\s*<<\s*/Type\s*/Font\b([^<>]*)", re.M)
-# The axes of the tables below a plot.
-TABLE_AXES = ("fit-parameter-table-", "survival-risk-table")
+# The axes of the fit tables below a plot.
+FIT_TABLE = "fit-parameter-table-"
 SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -305,6 +319,9 @@ def svg_sections(svg: bytes, labels: list[str]) -> list[tuple[str | None, ET.Ele
     root = ET.fromstring(svg)
     figure = root.find(f"{SVG}g[@id='figure_1']")
     axes = {f"axes_{i}": label for i, label in enumerate(labels, 1)}
+    axes |= {f"{RISK_TABLE}-{label}": label for label in labels}
+    if len(labels) == 1:
+        axes[RISK_TABLE] = labels[0]
     return [(axes.get(node.get("id", "")), node) for node in (root if figure is None else figure)]
 
 
@@ -417,9 +434,10 @@ def text_overlap(
         available_fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
         available_fonts.update({"sans-serif", "serif", "monospace"})
         for panel, section in sections:
-            # Tables have a check of their own.
-            if section.get("id", "").startswith(TABLE_AXES):
+            # Fit tables have a check of their own.
+            if section.get("id", "").startswith(FIT_TABLE):
                 continue
+            at_risk = section.get("id", "").startswith(RISK_TABLE)
             names = {
                 id(group)
                 for tick in section.iter(SVG + "g")
@@ -442,6 +460,8 @@ def text_overlap(
                     continue
                 if id(group) in names:
                     kind = "category"
+                elif at_risk:
+                    kind = "risk"
                 for node in rows:
                     if "font-size" not in svg_style(node):
                         continue
@@ -460,7 +480,10 @@ def text_overlap(
         active = [other for other in active if other[4].x1 > bounds.x0]
         for other, other_role, other_label, other_box, other_bounds, other_id in active:
             roles = {role, other_role}
-            check = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
+            if "risk" in roles:
+                check = "risk-table-overlap"
+            else:
+                check = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
             if (
                 other_id == group_id
                 or roles == {"bracket"}
@@ -513,7 +536,7 @@ def text_geometry(
         fonts.update({"sans-serif", "serif", "monospace"})
         coverage: dict[tuple[str, ...], set[int]] = {}
         for panel, section in sections:
-            table = section.get("id", "").startswith("fit-parameter-table-")
+            table = section.get("id", "").startswith(FIT_TABLE)
             boxes = []
             for text in section.iter(SVG + "text"):
                 if not text.text or not text.text.strip() or "font-size" not in svg_style(text):
@@ -634,6 +657,7 @@ def inspect_figure(
         if plan["panels"][0]["axes"]["x"]["scale"] == "category"
     }
     findings.extend(text_overlap(sections, categories, provenance, scale))
+    findings.extend(low_survival_plots(sections, plans, scale))
     findings.extend(text_geometry(sections, native))
     warnings = sum(item.severity == "warning" for item in findings)
     return PreflightReport(
@@ -702,6 +726,33 @@ def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if index == len(xs) or xs[index] > right:
                 small.append({"group": mark["group"], "x": (left + right) / 2, "n": summary["n"]})
     return small
+
+
+def low_survival_plots(
+    sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
+) -> list[PreflightFinding]:
+    """Survival plots that their number-at-risk table leaves too low to read."""
+    found = []
+    for label, section in sections:
+        plan = plans.get(label or "")
+        if plan is None or not plan["panels"][0].get("riskTable"):
+            continue
+        # The first path of a plot is its background. The table's own axes have none.
+        frame = section.find(f"{SVG}g/{SVG}path")
+        if frame is None or not section.get("id", "").startswith("axes_"):
+            continue
+        ys = [float(y) for y in re.findall(r"[ML] [-\d.]+ ([-\d.]+)", frame.get("d", ""))]
+        height = (max(ys) - min(ys)) * scale / 72 * MILLIMETRES_PER_INCH
+        if height < THRESHOLDS["survival_plot_mm"]:
+            found.append(
+                finding(
+                    "risk-table-crowds-plot",
+                    label,
+                    plotHeightMm=height,
+                    minimumPlotHeightMm=THRESHOLDS["survival_plot_mm"],
+                )
+            )
+    return found
 
 
 def plan_checks(

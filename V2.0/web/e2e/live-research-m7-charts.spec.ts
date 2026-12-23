@@ -133,7 +133,7 @@ for (const { locale, width } of variants) {
     ].join("\n"));
     await expect(cell(research, 1, 1)).toHaveText("0");
     const label = zh ? "Kaplan–Meier 生存曲线" : "Kaplan–Meier survival";
-    const result = research.getByText(zh ? "对数秩检验 χ²(2) = 2.123，p = 0.35。" : "Log-rank χ²(2) = 2.123, p = 0.35.", { exact: true });
+    const result = research.getByText(zh ? "对数秩检验 χ²(2) = 2.123，p = 0.3459。" : "Log-rank χ²(2) = 2.123, p = 0.3459.", { exact: true });
     const risk = research.getByRole("table", { name: zh ? "风险人数" : "Number at risk" });
     const panel = await preview(research, zh, label);
     expect(panel.marks.filter((mark) => mark.kind === "band")).toHaveLength(3);

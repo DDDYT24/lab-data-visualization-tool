@@ -15,6 +15,8 @@
       "pt": "Final size (pt)",
       "nativePt": "Original size (pt)",
       "minimumPt": "Minimum (pt)",
+      "plotHeightMm": "Height of the plot (mm)",
+      "minimumPlotHeightMm": "Least height of a plot (mm)",
       "fontCount": "Font count",
       "format": "Format",
       "pixels": "Pixels",
@@ -1401,7 +1403,7 @@
     "survivalMethod": "Kaplan–Meier survival",
     "survivalMethodNote": "Kaplan–Meier curves show 95% log-log confidence bands by default.",
     "survivalGroup": "Group",
-    "survivalTest": "Log-rank χ²({df}) = {statistic}, p {p}.",
+    "survivalTest": "Log-rank χ²({df}) = {statistic}, {p}.",
     "countStyle": "Chart style",
     "countStyles": {
       "stacked": "Stacked bars",

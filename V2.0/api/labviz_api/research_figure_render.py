@@ -44,6 +44,8 @@ from .models import ChartSpec
 from .panel_texts import (
     CONDITION_NAMES,
     FOOTER_PAD_POINTS,
+    RISK_TABLE,
+    draw_risk_table,
     drop_footer,
     drop_legend,
     fit_counts,
@@ -69,7 +71,14 @@ from .processing import series_rows
 from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, cjk_font_properties
-from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
+from .render_plan import (
+    build_research_plan,
+    grayscale,
+    merge_axis,
+    merge_layers,
+    plan_bytes,
+    plan_hash,
+)
 from .render_plan_draw import NOTE, NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
@@ -89,6 +98,7 @@ from .research_chart_render import (
 )
 from .research_figure_moves import edge_elements, movable_parts
 from .research_styles import figure_category_styles
+from .research_survival_chart import follow_axes
 from .research_tiff import check_raster_size, encode_tiff
 
 
@@ -466,15 +476,50 @@ def position_result_notes(
 
 def drawn_today(source: dict[str, Any]) -> bool:
     """Whether a chart was made with the layout rule of new drawings."""
+    if "survivalChart" in source:
+        return True
     if "countChart" in source:
         return "layout" in source["countChart"]["plan"]["geometry"]
     return bool(source.get("scientific", {}).get("spec", {}).get("wording") == "plain")
 
 
+def survival_plan(
+    chart: dict[str, Any],
+    styles: dict[str | None, dict[str, Any]],
+    lines: dict[str | None, str],
+) -> dict[str, Any]:
+    """A survival chart's plan in the colours its groups have on the figure, and in gray with a
+    line style for each."""
+    body = dict(chart["plan"]["panels"][0])
+
+    def styled(part: dict[str, Any], group: str) -> dict[str, Any]:
+        if group not in styles:
+            return part
+        color = styles[group]["color"]
+        shown = {**part, "color": (grayscale(color) if lines else color).lower()}
+        if group in lines and part.get("kind") == "polyline":
+            shown["lineStyle"] = lines[group]
+        return shown
+
+    body["marks"] = [styled(mark, mark["group"]) for mark in body["marks"]]
+    body["legend"] = [styled(entry, entry["label"]) for entry in body["legend"]]
+    risk = body["riskTable"]
+    body["riskTable"] = {**risk, "rows": [styled(row, row["group"]) for row in risk["rows"]]}
+    return {**chart["plan"], "panels": [body]}
+
+
 def with_layout(plan: dict[str, Any], clear: bool) -> dict[str, Any]:
-    """The plan with the layout rule of its figure, which holds for every panel."""
+    """The plan with the layout rule of its figure, which holds for every panel.
+
+    Its axes are its own: a shared scale changes them, and a captured chart's stay as stored.
+    """
     geometry = {name: rule for name, rule in plan["geometry"].items() if name != "layout"}
-    return {**plan, "geometry": {**geometry, **({"layout": LAYOUT} if clear else {})}}
+    panels = [{**panel, "axes": copy.deepcopy(panel["axes"])} for panel in plan["panels"]]
+    return {
+        **plan,
+        "geometry": {**geometry, **({"layout": LAYOUT} if clear else {})},
+        "panels": panels,
+    }
 
 
 def panel_marks(panel: FigurePanel, charts: dict[str, Any]) -> list[BoundBracket]:
@@ -571,6 +616,7 @@ def figure_elements(
     plans: list[dict[str, Any] | None],
     journal_labels: set[Any],
     renderer: Any,
+    tables: dict[int, Any],
 ) -> list[dict[str, Any]]:
     """Where each editable part is drawn: `box` is left, top, width and height as fractions of
     the figure. `index` is a note's place in the panel's annotations."""
@@ -603,11 +649,16 @@ def figure_elements(
         return [text for text in texts if text.get_text()]
 
     add("title", words(figure._suptitle))
-    for ax, placed, plan, legend in zip(axes, spec.panels, plans, legends, strict=True):
+    for i, (ax, placed, plan, legend) in enumerate(
+        zip(axes, spec.panels, plans, legends, strict=True)
+    ):
         add("panel", [ax.patch], placed.label)
         add("panelTitle", words(ax.title), placed.label)
         add("panelLabel", [text for text in journal_labels if text.axes is ax], placed.label)
         names = [text for text in ax.texts if text.get_gid() == CONDITION_NAMES]
+        if (table := tables.get(i)) and (table.get_gid() or "").startswith(RISK_TABLE):
+            # The numbers at risk follow the ticks of the time axis.
+            names += table.texts
         add("xAxis", [ax.xaxis, *names], placed.label)
         add("yAxis", [ax.yaxis], placed.label)
         if legend is not None:
@@ -875,6 +926,26 @@ def render_board(
                     target_axis=ax,
                     styled_legend=resolved_styles is not None,
                 )
+            elif "survivalChart" in panel:
+                survival = panel["survivalChart"]
+                styles = resolved_styles or {}
+                if resolved_styles is None and palette is not COLORS:
+                    styles = {
+                        curve["group"]: {"color": palette[j % len(palette)]}
+                        for j, curve in enumerate(survival["analysis"]["curves"])
+                    }
+                planned = survival_plan(survival, styles, monochrome_lines if use_grayscale else {})
+                drawn = adjusted(with_layout(planned, clear), placed, charts, own=own)
+                assert drawn is not None
+                plans[i] = drawn
+                tables[i] = figure.add_axes((0, 0, 1, 0.1))
+                # What stands at a time is drawn once the time axis is final, shared or not.
+                draw_plan(
+                    {**drawn, "panels": [{**drawn["panels"][0], "notes": []}]},
+                    target_figure=figure,
+                    target_axis=ax,
+                    styled_legend=resolved_styles is not None,
+                )
             else:
                 chart = ChartSpec.model_validate(panel["legacySpec"])
                 chart.export_settings.font_size = spec.font_size
@@ -985,6 +1056,12 @@ def render_board(
                 footer += "".join(
                     "\n" + line for line in panel["countChart"]["plan"]["disclosures"]
                 )
+            elif "survivalChart" in panel:
+                events = sum(row["values"]["event"] for row in panel["rows"])
+                footer += f"\nEvents={events}; censored={len(panel['rows']) - events}"
+                footer += "".join(
+                    "\n" + line for line in panel["survivalChart"]["plan"]["disclosures"]
+                )
             else:
                 legacy_spec = panel["legacySpec"]
                 if legacy_spec["fitting"]["model"] != "none":
@@ -1076,6 +1153,21 @@ def render_board(
             plans[index] = plan
             panel = plan["panels"][0]
             draw_notes(axes[index], panel["notes"], layer_lift(panel["marks"]))
+        for i, table in tables.items():
+            if (survival := sources[i].get("survivalChart")) is None:
+                continue
+            plan = plans[i]
+            assert plan is not None
+            panel, asked = plan["panels"][0], len(spec.panels[i].annotations)
+            follow_axes(panel, survival["analysis"]["curves"])
+            ticks = panel["axes"]["y"]["ticks"]
+            axes[i].set_yticks([t["value"] for t in ticks], [t["label"] for t in ticks])
+            notes = panel.get("notes", [])
+            results = position_result_notes(panel, notes[: len(notes) - asked])
+            panel["notes"] = results + notes[len(notes) - asked :]
+            draw_notes(axes[i], panel["notes"], layer_lift(panel["marks"]))
+            draw_risk_table(table, panel)
+            table.set_gid(f"{RISK_TABLE}-{panel_labels[i]}")
         figure.suptitle(spec.title, fontsize=spec.font_size + 3)
         top, bottom = 0.88, BOTTOM.get(rows, 0.09)
         if journal_labels:
@@ -1132,9 +1224,11 @@ def render_board(
                         letter=letters.get(ax),
                         footer=dict(footers).get(ax),
                         table=tables.get(i),
-                        table_below=spec.fit_table == "below",
+                        table_below=spec.fit_table == "below" and "scientific" in sources[i],
                         title=ax.get_title(),
                         provenance=dict(footers)[ax].get_text() if footers else "",
+                        results=len(plan["panels"][0].get("notes", []) if plan else [])
+                        - len(spec.panels[i].annotations),
                     )
                     for i, (ax, plan, (row, column, tall, wide)) in enumerate(
                         zip(axes, plans, panel_cells(spec), strict=True)
@@ -1220,7 +1314,9 @@ def render_board(
             )
             # After drawing, which places wrapped titles and the legend.
             renderer = agg.get_renderer()
-            elements = figure_elements(figure, axes, legends, spec, plans, journal_labels, renderer)
+            elements = figure_elements(
+                figure, axes, legends, spec, plans, journal_labels, renderer, tables
+            )
             parts = movable_parts(
                 figure,
                 grid,

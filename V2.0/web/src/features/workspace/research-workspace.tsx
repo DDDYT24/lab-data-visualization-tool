@@ -168,7 +168,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       {active && task === "data" && chartTableEntry && <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
         {table.tableType === "contingency" ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
           onCaptured={() => setChartGeneration((value) => value + 1)} />
-          : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />}
+          : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
+            onCaptured={() => setChartGeneration((value) => value + 1)} />}
       </Paper>}
       {openedTasks.has("data") && view && <Box hidden={chartTableEntry} sx={{ minWidth: 0 }}>
         <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={editor}

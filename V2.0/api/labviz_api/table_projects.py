@@ -28,6 +28,7 @@ from .research_figure_sources import save_source
 from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_store import ResearchStore
+from .research_survival_chart import SurvivalChartRequest, survival_source
 from .research_tables import TableRequest, read_pasted
 
 EXAMPLES_PATH = Path(__file__).with_name("example_projects.json")
@@ -131,13 +132,18 @@ def build_example(
                 revision = save_table(
                     store, project_id, source, getattr(EXAMPLE_SOURCE, locale), head
                 )
-                # A counts table is kept beside the measurements and does not become current.
+                # A counts or survival table stays beside the measurements and is not current.
                 current = store.current(project_id, prepared_only=True)
                 head = current["id"] if current else None
             assert revision is not None
             if "counts" in chart:
                 counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])
                 saved[name] = save_source(store, project_id, count_source(counts.new()))
+            elif "survival" in chart:
+                times = SurvivalChartRequest(
+                    table_type="survival", cells=cells, locale=locale, **chart["survival"]
+                )
+                saved[name] = save_source(store, project_id, survival_source(times.new()))
             else:
                 spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
                 view, *_ = save_new_chart(store, project_id, revision, spec, evict_scene)

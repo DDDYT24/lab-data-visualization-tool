@@ -492,12 +492,16 @@ it("draws the service step coordinates and censor marker without recalculating",
 });
 
 it("shows the supplied risk counts and requests a fresh plan when the band changes", async () => {
-  const preview = vi.spyOn(researchApi, "survivalChart").mockResolvedValue({ plan: survivalPlan(), logRank: null });
+  const preview = vi.spyOn(researchApi, "survivalChart").mockResolvedValue({
+    plan: survivalPlan(), logRank: { statistic: { value: 2.123 }, df: 2, p: 0.34589, pText: "p = 0.3459" },
+  });
+  const capture = vi.spyOn(researchFigureApi, "captureSurvival").mockResolvedValue({ id: "source-1" });
+  const captured = vi.fn();
   const cells = [["time", "event", "group"], ["1", "1", "Drug"]];
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} /></QueryClientProvider>
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} onCaptured={captured} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   const toggle = async (name: string) => {
@@ -507,6 +511,12 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   await act(async () => button("Preview chart").click());
   expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: true });
   expect([...container.querySelectorAll("tbody td")].map((cell) => cell.textContent)).toEqual(["10", "6"]);
+  // The words of the server, as the figure has them.
+  expect(container.textContent).toContain("Log-rank χ²(2) = 2.123, p = 0.3459.");
+  await act(async () => button("Use in a figure").click());
+  expect(capture).toHaveBeenCalledExactlyOnceWith("project-survival", { cells, locale: "en", confidenceBand: true });
+  expect(captured).toHaveBeenCalledOnce();
+  expect(button("Added to figures").disabled).toBe(true);
   await toggle("Show risk table in preview");
   expect(container.querySelector("table")).toBeNull();
   expect(preview).toHaveBeenCalledTimes(1);

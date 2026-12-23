@@ -301,6 +301,15 @@ def test_the_tiff_of_a_figure_of_another_version_says_that_it_is_drawn_again(
     assert said(170) == (False, False)
     monkeypatch.setattr("labviz_api.research_figure_board.__version__", "2.8.0")
     assert said(171) == (True, True)
+    # Versions before 2.7 stored neither the TIFF nor which of them drew the figure.
+    monkeypatch.undo()
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:
+        connection.execute(
+            "UPDATE research_figure_artifacts "
+            "SET scene_json=json_remove(scene_json, '$.labvizVersion') WHERE board_id=?",
+            (board,),
+        )
+    assert said(172) == (True, True)
 
 
 def test_saved_single_chart_is_clean_and_read_only(

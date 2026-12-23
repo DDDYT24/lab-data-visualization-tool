@@ -14,6 +14,8 @@ SMALLEST_CATEGORY_POINTS = 6.0
 # The counts over each bar; the number after it is the axes', then the group's.
 COUNT_LABEL = "count-label-"
 CONDITION_NAMES = "condition-names"
+# The axes with the numbers at risk; on a figure, the label of their panel follows.
+RISK_TABLE = "survival-risk-table"
 # Chinese characters one by one, other text word by word.
 LINE_UNITS = re.compile(r"[\u3000-\u9fff\uff00-\uffef] ?|[^\s\u3000-\u9fff\uff00-\uffef]+ ?")
 # Between the axis text and a footer moved below it.
@@ -115,6 +117,40 @@ def wrap_results(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
         # Further lines go down from where the single line stood, inside the plot.
         top = ax.transData.inverted().transform((box.x0, box.y1))[1]
         text.set(text="\n".join(lines), verticalalignment="top", y=top)
+
+
+def draw_risk_table(axis: Any, panel: dict[str, Any]) -> None:
+    """Write the numbers at risk, each under its tick of the plot above."""
+    x_axis, risk = panel["axes"]["x"], panel["riskTable"]
+    rows = risk["rows"]
+    axis.set_axis_off()
+    axis.set_gid(RISK_TABLE)
+    axis.set(xlim=x_axis["domain"], ylim=(0, len(rows) + 1))
+    left_and_row = axis.get_yaxis_transform()
+    axis.text(
+        0,
+        len(rows) + 0.5,
+        risk["title"],
+        transform=left_and_row,
+        fontsize=9,
+        weight="bold",
+        va="center",
+    )
+    for i, row in enumerate(rows):
+        y = len(rows) - i - 0.5
+        axis.annotate(
+            row["group"],
+            (0, y),
+            xycoords=left_and_row,
+            xytext=(-8, 0),
+            textcoords="offset points",
+            ha="right",
+            va="center",
+            fontsize=8,
+            color=row["color"],
+        )
+        for tick, count in zip(x_axis["ticks"], row["counts"], strict=True):
+            axis.text(tick["value"], y, str(count), ha="center", va="center", fontsize=8)
 
 
 def fit_parameter_table(axis: Any, renderer: Any) -> None:

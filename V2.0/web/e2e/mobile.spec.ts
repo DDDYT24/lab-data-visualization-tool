@@ -28,7 +28,7 @@ test("keeps the primary upload experience usable at a phone viewport", async ({
     }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Open file" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Examples" }).getByRole("button")).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "Examples" }).getByRole("button")).toHaveCount(6);
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

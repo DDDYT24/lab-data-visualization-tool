@@ -5,14 +5,16 @@ import { TiffDownload } from "./tiff-download";
 
 import { LabelMarkup } from "@/components/common/label-markup";
 
-import { Alert, Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { InfoTip } from "@/components/common/info-tip";
-import { formatNumber, formatP } from "@/domain/methods-sentence";
+import { RiskTable } from "@/components/common/risk-table";
+import { formatNumber } from "@/domain/methods-sentence";
 import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
+import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -20,15 +22,16 @@ const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];
 const ignoreSelection = () => {};
 
-export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
-  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean;
+export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCaptured }: {
+  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean; onCaptured?: () => void;
 }) {
   const t = useTranslations("researchTable");
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const refusalText = useRefusalText();
   const [confidenceBand, setConfidenceBand] = useState(true);
   const [showRisk, setShowRisk] = useState(true);
-  const [pending, setPending] = useState<"preview" | "export" | null>(null);
+  const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
+  const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
   const [problem, setProblem] = useState<{ input: SurvivalChartInput; error: unknown }>();
   const current = (input: SurvivalChartInput) =>
@@ -43,6 +46,20 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
     setPreview(undefined);
     try {
       setPreview({ input, chart: await researchApi.survivalChart(projectId, input) });
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function capture(input: SurvivalChartInput, planHash: string) {
+    setPending("capture");
+    setProblem(undefined);
+    try {
+      await researchFigureApi.captureSurvival(projectId, input);
+      setCaptured(planHash);
+      onCaptured?.();
     } catch (error) {
       setProblem({ input, error });
     } finally {
@@ -68,8 +85,6 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
     }
   }
 
-  const panel = shown?.chart.plan.panels[0];
-  const risk = panel?.riskTable;
   const test = shown?.chart.logRank;
   const survival = shown?.chart.analysis;
   const medianValue = (value: number | null) => value === null ? t("survivalNotReached") : formatNumber(value);
@@ -87,21 +102,9 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
     {shown && <>
       <RenderPlanChart key={shown.chart.plan.planHash} label={t("survivalMethod")} onSelect={ignoreSelection}
         plan={shown.chart.plan} selected={noSelection} />
-      {showRisk && panel && risk && <Box sx={{ overflowX: "auto", maxWidth: "100%" }}>
-        <Table size="small" sx={{ "& td": { fontVariantNumeric: "tabular-nums" } }}>
-          <caption style={{ captionSide: "top" }}><LabelMarkup label={risk.title} /></caption>
-          <TableHead><TableRow>
-            <TableCell scope="col">{t("survivalGroup")}</TableCell>
-            {panel.axes.x.ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right"><LabelMarkup label={tick.label} /></TableCell>)}
-          </TableRow></TableHead>
-          <TableBody>{risk.rows.map((row) => <TableRow key={row.group}>
-            <TableCell component="th" scope="row" sx={{ color: row.color, whiteSpace: "nowrap" }}><LabelMarkup label={row.group} /></TableCell>
-            {row.counts.map((count, index) => <TableCell key={panel.axes.x.ticks[index]?.value} align="right">{count}</TableCell>)}
-          </TableRow>)}</TableBody>
-        </Table>
-      </Box>}
+      {showRisk && <RiskTable plan={shown.chart.plan} />}
       {test && <Typography variant="body2">{t("survivalTest", {
-        df: test.df, statistic: formatNumber(test.statistic.value), p: formatP(test.p),
+        df: test.df, statistic: formatNumber(test.statistic.value), p: test.pText,
       })}</Typography>}
       {shown.chart.logRankRefusal && <Alert severity="info">{refusalText(shown.chart.logRankRefusal)}</Alert>}
       {survival && <TableContainer>
@@ -122,6 +125,9 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled }: {
       <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
         load={(signal) => researchApi.tableChartPreflight(projectId, { ...shown.input, tableType: "survival" }, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        <Button variant="outlined" disabled={locked || captured === shown.chart.plan.planHash}
+          onClick={() => void capture(shown.input, shown.chart.plan.planHash)}>
+          {t(captured === shown.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
         <TiffDownload disabled={locked} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}

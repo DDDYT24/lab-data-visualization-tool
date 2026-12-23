@@ -189,7 +189,7 @@ it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
     }
   });
 
-it.each([["contingency", "counts:1", false], ["xy", "older", true]] as const)(
+it.each([["contingency", "counts:1", false], ["survival", "survival:1", false], ["xy", "older", true]] as const)(
   "tells a saved %s panel apart from one of an earlier research revision", async (kind, revisionId, historical) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -198,7 +198,7 @@ it.each([["contingency", "counts:1", false], ["xy", "older", true]] as const)(
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
     vi.mocked(researchFigureApi.get).mockResolvedValue(board);
     vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
-      { id: "chart", revisionId, createdAt: "", legacy: kind === "contingency", spec: { kind, title: "Counts" } },
+      { id: "chart", revisionId, createdAt: "", legacy: kind !== "xy", spec: { kind, title: "Counts" } },
     ] });
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);

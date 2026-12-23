@@ -47,6 +47,8 @@ from .research_figure_sources import source
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
+from .research_survival_chart import drawing_notes
+from .research_tables import TableRequest, grid
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 
 #: `manifest_json` names the kind of an output; those saved before bundles existed have none.
@@ -347,6 +349,25 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
                 if locale == "en"
                 else f"。单位为 {chart['unit']}"
             )
+    elif survival := chart.get("survivalChart"):
+        curves = survival["analysis"]["curves"]
+        followed = [(c["group"], c["atRisk"][0], sum(c["events"])) for c in curves]
+        if locale == "en":
+            sizes = ", ".join(
+                f"{group} (n = {n}, {events} {'event' if events == 1 else 'events'})"
+                for group, n, events in followed
+            )
+        else:
+            sizes = "、".join(
+                f"{group} (n = {n}，{events} 个事件)" for group, n, events in followed
+            )
+        band = survival["request"]["confidenceBand"]
+        notes = [
+            getattr(note, locale).rstrip(".。")
+            for note in drawing_notes(survival["analysis"], band=band)
+        ]
+        stop = ". " if locale == "en" else "。"
+        description = stop.join([description, sizes, *notes])
     elif "countChart" in chart:
         sizes = group_sizes(count_sizes(chart), locale)
         order = getattr(COUNTS_ORDER, locale).rstrip(".。")
@@ -369,14 +390,65 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
     return description + ("." if locale == "en" else "。")
 
 
-def count_method(analysis: dict[str, Any], locale: str) -> str:
-    method = METHODS[analysis["method"]]
-    name, p = getattr(method.label, locale), format(analysis["p"], ".3g")
-    if analysis.get("yatesApplied"):
-        name += " with Yates's correction" if locale == "en" else "（Yates 校正）"
-    result = f"p = {p}"
+def test_result(analysis: dict[str, Any]) -> str:
+    result = f"p = {analysis['p']:.3g}"
     if statistic := analysis["statistic"]:
         result = f"{statistic['name']}({analysis['df']}) = {statistic['value']:.4g}, {result}"
+    return result
+
+
+def survival_method(survival: dict[str, Any], locale: str) -> str:
+    """How the curves were estimated, their medians, and the test between them."""
+    analysis, tested = survival["analysis"], survival["logRank"]
+    level = f"{analysis['confidence']:.1%}".replace(".0%", "%")
+    zh = locale == "zh"
+
+    def shown(value: float | None) -> str:
+        if value is None:
+            return "未达到" if zh else "not reached"
+        return format(value, ".4g")
+
+    medians = []
+    for curve in analysis["curves"]:
+        median = curve["median"]
+        text = f"{curve['group']} {shown(median['value'])}"
+        if median["value"] is not None:
+            low, high = shown(median["lower"]), shown(median["upper"])
+            text += f"（{level} CI {low} 至 {high}）" if zh else f" ({level} CI {low} to {high})"
+        medians.append(text)
+    if zh:
+        sentences = [
+            f"生存概率采用 Kaplan–Meier 法估计，{level} 置信区间为逐点 log-log 区间。",
+            f"中位生存时间：{'；'.join(medians)}。",
+        ]
+    else:
+        sentences = [
+            f"We estimated survival with the Kaplan–Meier method and pointwise log-log {level} "
+            "confidence intervals.",
+            f"Median survival: {'; '.join(medians)}.",
+        ]
+    if tested:
+        result = test_result(tested)
+        sentences.append(
+            f"组间比较采用对数秩检验，{result.replace(', p', '，p')}。"
+            if zh
+            else f"We compared the groups using the log-rank test: {result}."
+        )
+    elif "logRankRefusal" in survival:
+        sentences.append(
+            "没有可供比较的事件时间，因此未做对数秩检验。"
+            if zh
+            else "No event time allows a comparison, so there is no log-rank test."
+        )
+    return ("" if zh else " ").join(sentences)
+
+
+def count_method(analysis: dict[str, Any], locale: str) -> str:
+    method = METHODS[analysis["method"]]
+    name = getattr(method.label, locale)
+    if analysis.get("yatesApplied"):
+        name += " with Yates's correction" if locale == "en" else "（Yates 校正）"
+    result = test_result(analysis)
     # The screen gives the same warning beside the chart.
     low = analysis.get("lowExpectedCounts")
     if locale == "zh":
@@ -387,18 +459,38 @@ def count_method(analysis: dict[str, Any], locale: str) -> str:
     return f"We compared the counts using {name}: {result}.{warning}"
 
 
-def count_annotation(panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
-    """The test of a count chart as `statistical_annotation` gives those of research charts."""
-    analysis, groups = panel["countChart"]["analysis"], count_sizes(panel)
+def table_analyses(panel: dict[str, Any]) -> list[dict[str, Any]]:
+    """The analyses kept with the chart of a count or survival table, the test last."""
+    if counts := panel.get("countChart"):
+        return [counts["analysis"]]
+    if survival := panel.get("survivalChart"):
+        tested = survival["logRank"]
+        return [survival["analysis"], *([tested] if tested else [])]
+    return []
+
+
+def table_method(panel: dict[str, Any], locale: str) -> str:
+    if survival := panel.get("survivalChart"):
+        return survival_method(survival, locale)
+    return count_method(panel["countChart"]["analysis"], locale)
+
+
+def table_annotation(panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
+    """The test of such a chart as `statistical_annotation` gives those of research charts."""
+    if survival := panel.get("survivalChart"):
+        curves = survival["analysis"]["curves"]
+        groups = [{"group": curve["group"], "n": curve["atRisk"][0]} for curve in curves]
+    else:
+        groups = count_sizes(panel)
     annotation = {
         "generated": True,
         "chartId": chart_id,
-        "method": analysis["method"],
+        "method": table_analyses(panel)[-1]["method"],
         "groups": groups,
         "effects": [],
     }
     for locale, key in (("en", "textEn"), ("zh", "textZh")):
-        annotation[key] = f"{count_method(analysis, locale)}\n{group_sizes(groups, locale)}"
+        annotation[key] = f"{table_method(panel, locale)}\n{group_sizes(groups, locale)}"
     return annotation
 
 
@@ -638,6 +730,28 @@ def materialize(
                 reported_role = "Counts entered in a table; it holds no observation-level rows."
                 count, excluded, independent = panel["observations"], None, None
                 dataset = None
+            elif survival := panel.get("survivalChart"):
+                headers = ["panel", "rowId", "group", "time", "event"]
+                csv_rows = [
+                    {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
+                ]
+                method = {
+                    "chart": survival["request"],
+                    "sourcePolicy": "Each row is one subject; event 0 is right-censored.",
+                }
+                analysis = {
+                    **survival["analysis"],
+                    "logRank": survival["logRank"],
+                    "resultSha256": panel["resultSha256"],
+                }
+                reported_role = (
+                    "Follow-up times and events entered in a table; subjects struck out are "
+                    "listed in the chart request only."
+                )
+                request = TableRequest(table_type="survival", cells=survival["request"]["cells"])
+                count = len(observations)
+                excluded, independent = len(grid(request)) - 1 - count, None
+                dataset = None
             else:
                 csv_rows = [
                     {
@@ -698,16 +812,16 @@ def materialize(
             files[f"panels/{label}-analysis.json"] = encoded(analysis)
             annotations = []
             test_methods_en, test_methods_zh = [], []
-            if counts := panel.get("countChart"):
-                test_methods_en.append(count_method(counts["analysis"], "en"))
-                test_methods_zh.append(count_method(counts["analysis"], "zh"))
             tab_name = sheet_name(label, used_sheet_names)
-            if counts:
+            if table_results := table_analyses(panel):
+                test_methods_en.append(table_method(panel, "en"))
+                test_methods_zh.append(table_method(panel, "zh"))
                 filename = f"panels/{label}-analysis.json"
                 annotations.append(
-                    count_annotation(panel, chart_id)
+                    table_annotation(panel, chart_id)
                     | {"source": filename, "resultSha256": panel["resultSha256"]}
                 )
+            for result in table_results:
                 analysis_rows.append(
                     [
                         label,
@@ -715,8 +829,8 @@ def materialize(
                         chart_id,
                         panel["revisionId"],
                         panel["resultSha256"],
-                        counts["analysis"]["method"],
-                        counts["analysis"]["methodVersion"],
+                        result["method"],
+                        result["methodVersion"],
                         filename,
                     ]
                 )
@@ -760,6 +874,7 @@ def materialize(
             except PreparationError as error:
                 if error.code != "figure-plan-missing":
                     raise
+                plan = None
                 marks = [
                     {
                         "id": "stored-points",
@@ -779,6 +894,13 @@ def materialize(
                 ]
             for values in plot_rows(marks):
                 xlsx_row(sheet, values)
+            if at_risk := plan and plan["panels"][0].get("riskTable"):
+                ticks = plan["panels"][0]["axes"]["x"]["ticks"]
+                xlsx_row(sheet, [])
+                xlsx_row(sheet, ["Number at risk"])
+                xlsx_row(sheet, ["group", *(tick["value"] for tick in ticks)])
+                for row in at_risk["rows"]:
+                    xlsx_row(sheet, [row["group"], *row["counts"]])
             panels.append(
                 {
                     "label": label,

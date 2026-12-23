@@ -15,6 +15,8 @@
       "pt": "最终尺寸 (pt)",
       "nativePt": "原始尺寸 (pt)",
       "minimumPt": "最小值 (pt)",
+      "plotHeightMm": "绘图区高度 (mm)",
+      "minimumPlotHeightMm": "绘图区最小高度 (mm)",
       "fontCount": "字体数",
       "format": "格式",
       "pixels": "像素",
@@ -1401,7 +1403,7 @@
     "survivalMethod": "Kaplan–Meier 生存曲线",
     "survivalMethodNote": "Kaplan–Meier 曲线默认显示 95% log-log 置信区间带。",
     "survivalGroup": "分组",
-    "survivalTest": "对数秩检验 χ²({df}) = {statistic}，p {p}。",
+    "survivalTest": "对数秩检验 χ²({df}) = {statistic}，{p}。",
     "countStyle": "图表样式",
     "countStyles": {
       "stacked": "堆叠柱",

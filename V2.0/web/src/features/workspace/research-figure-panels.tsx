@@ -5,6 +5,7 @@ import { Alert, Box, Skeleton } from "@mui/material";
 import { useLocale } from "next-intl";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
+import { RiskTable } from "@/components/common/risk-table";
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import type { FigureFont } from "@/domain/figure-spec";
 import type { RenderPlan } from "@/domain/render-plan";
@@ -39,8 +40,10 @@ export function ResearchFigurePanels({ boardId, font, labels, onSelect, projectI
   }, [boardId, projectId, key]);
   if (loaded?.key !== key) return <Skeleton height={440} variant="rounded" />;
   return <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" } }}>
-    {loaded.plans.map((plan, index) => plan ? <RenderPlanChart key={plan.planHash} fontFamily={FONT_STACKS[font]} label={plan.panels[0]!.title}
-      onSelect={onSelect} plan={plan} selected={selected} /> : <Alert key={labels[index]} severity="warning" role="status">
+    {loaded.plans.map((plan, index) => plan ? <Box key={plan.planHash} sx={{ minWidth: 0 }}>
+      <RenderPlanChart fontFamily={FONT_STACKS[font]} label={plan.panels[0]!.title} onSelect={onSelect} plan={plan} selected={selected} />
+      <RiskTable plan={plan} />
+    </Box> : <Alert key={labels[index]} severity="warning" role="status">
         {zh ? `面板 ${labels[index]}：交互视图暂不可用，导出不受影响。` : `Panel ${labels[index]}: interactive view unavailable; exports are unaffected.`}
       </Alert>)}
   </Box>;

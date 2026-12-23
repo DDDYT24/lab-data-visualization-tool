@@ -36,7 +36,7 @@ const survivalChartSchema = z.object({
       median: z.object({ value: z.number().nullable(), lower: z.number().nullable(), upper: z.number().nullable() }),
     })),
   }).optional(),
-  logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number() }).nullable(),
+  logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), pText: z.string() }).nullable(),
   logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
 });
 export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh"; struck?: number[][] };

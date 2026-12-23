@@ -20,6 +20,7 @@ from .panel_texts import (
     SMALLEST_CATEGORY_POINTS,
     axis_text_bottom,
     category_labels,
+    draw_risk_table,
     drop_footer,
     drop_legend,
     fit_counts,
@@ -379,41 +380,10 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> 
 
 
 def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True) -> None:
-    risk = panel.get("riskTable")
-    if risk is None:
+    if panel.get("riskTable"):
+        draw_risk_table(axis, panel)
+    else:
         draw_parameter_tables(axis, panel["parameterTables"], measured=measured)
-        return
-
-    x_axis = panel["axes"]["x"]
-    rows = risk["rows"]
-    axis.set_axis_off()
-    axis.set_gid("survival-risk-table")
-    axis.set(xlim=x_axis["domain"], ylim=(0, len(rows) + 1))
-    left_and_row = axis.get_yaxis_transform()
-    axis.text(
-        0,
-        len(rows) + 0.5,
-        risk["title"],
-        transform=left_and_row,
-        fontsize=9,
-        weight="bold",
-        va="center",
-    )
-    for i, row in enumerate(rows):
-        y = len(rows) - i - 0.5
-        axis.annotate(
-            row["group"],
-            (0, y),
-            xycoords=left_and_row,
-            xytext=(-8, 0),
-            textcoords="offset points",
-            ha="right",
-            va="center",
-            fontsize=8,
-            color=row["color"],
-        )
-        for tick, count in zip(x_axis["ticks"], row["counts"], strict=True):
-            axis.text(tick["value"], y, str(count), ha="center", va="center", fontsize=8)
 
 
 def lay_out_as_before(
