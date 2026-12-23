@@ -693,9 +693,11 @@ def create_app(
         )
 
     @app.exception_handler(UnicodeEncodeError)
-    async def half_character_handler(_request: Request, _exc: UnicodeEncodeError) -> JSONResponse:
+    async def half_character_handler(_request: Request, exc: UnicodeEncodeError) -> JSONResponse:
         # JSON can carry half of a character outside the basic plane, as a cut emoji leaves in a
         # spreadsheet cell. No text that holds one can be stored or drawn.
+        if exc.reason != "surrogates not allowed":
+            raise exc
         return JSONResponse(
             status_code=422,
             content={"code": "invalid-text", "message": "The text holds half of a character."},
