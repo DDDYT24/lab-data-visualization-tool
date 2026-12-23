@@ -101,6 +101,7 @@ from .persistence.exceptions import (
     PersistenceUnavailable,
 )
 from .persistence.sqlite import SqliteProjectStore
+from .problem_log import ProblemLog, ProblemRecorder, system
 from .processing import (
     ProcessingError,
     analyze_chart,
@@ -500,6 +501,7 @@ def _process_project(
         else:
             repository.update_job(job_id, stage="ready", progress=100, message=message)
     except ProcessingError as exc:
+        LOGGER.warning("An upload was refused: %s", exc.code, extra={"problem": exc.code})
         repository.update_job(
             job_id,
             stage="failed",
@@ -577,6 +579,8 @@ def create_app(
             # FastAPI replicas must not race an unfenced lifespan cleanup loop.
             yield
             return
+        package_log = logging.getLogger(__package__)
+        package_log.addHandler(problems)
         resolved_project_store.recover_stale_jobs()
         figure_jobs = getattr(_app.state, "figure_jobs", None)
         if figure_jobs is not None:
@@ -605,10 +609,12 @@ def create_app(
                 await maintenance
             if figure_jobs is not None:
                 await asyncio.to_thread(figure_jobs.close)
+            package_log.removeHandler(problems)
             if installed_guard is not None:
                 installed_guard.close()
 
     analyses = AnalysisMemo()
+    problems = ProblemLog(installed.root / "logs" / "problems.json" if installed else None)
     app = FastAPI(
         title="LabViz API",
         version=__version__,
@@ -622,6 +628,7 @@ def create_app(
     app.state.auth_service = resolved_auth
     if installed_guard is not None:
         weakref.finalize(app, installed_guard.close)
+    app.add_middleware(ProblemRecorder, log=problems)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(resolved_settings.allowed_origins),
@@ -815,6 +822,14 @@ def create_app(
         from .installed_profile import APP_ID
 
         return {"appId": APP_ID, "profileId": installed.identifier, "pid": os.getpid()}
+
+    @app.get(f"{API_PREFIX}/diagnostics")
+    def diagnostics() -> dict[str, Any]:
+        """What a problem report says of this computer and of the last failures."""
+        if resolved_settings.persistence_backend != "sqlite":
+            # A shared server would tell one user of the failures of others.
+            raise ApiProblem(501, "research-local-only", "Only a local LabViz lists its failures.")
+        return {"system": system(), "problems": problems.listed()}
 
     @app.post(
         f"{API_PREFIX}/projects",
@@ -2063,6 +2078,9 @@ def create_app(
             try:
                 fill()
             except PreparationError as error:
+                LOGGER.warning(
+                    "A project was refused: %s", error.code, extra={"problem": error.code}
+                )
                 failed(error.code, str(error))
             except Exception:
                 LOGGER.exception("Project %s could not be filled", project_id)

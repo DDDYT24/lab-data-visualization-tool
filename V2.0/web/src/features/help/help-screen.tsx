@@ -1,6 +1,7 @@
 "use client";
 
 import AutoGraphRoundedIcon from "@mui/icons-material/AutoGraphRounded";
+import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
 import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
@@ -27,7 +28,7 @@ import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ContextualTip, resetDismissedTips } from "@/components/common/contextual-tip";
 import { methodKeys, methods } from "@/domain/capabilities";
 
-import { FeedbackCenter } from "./feedback-center";
+import { ProblemReport } from "./problem-report";
 
 const guidesEn = [
   {
@@ -181,14 +182,17 @@ export function HelpScreen() {
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 1060 }}>
-      <Box>
-        <Typography component="h1" sx={{ fontSize: 28, fontWeight: 750 }}>
-          {t("title")}
-        </Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
-          {t("description")}
-        </Typography>
-      </Box>
+      <Stack direction="row" sx={{ alignItems: "flex-start", flexWrap: "wrap", gap: 1.5, justifyContent: "space-between" }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: 28, fontWeight: 750 }}>
+            {t("title")}
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
+            {t("description")}
+          </Typography>
+        </Box>
+        <Button href="#report" startIcon={<BugReportOutlinedIcon />} variant="outlined">{t("reportTitle")}</Button>
+      </Stack>
 
       <TextField
         onChange={(event) => setSearch(event.target.value)}
@@ -408,7 +412,7 @@ export function HelpScreen() {
         )}
       </Paper>
 
-      <FeedbackCenter />
+      <ProblemReport />
     </Stack>
   );
 }

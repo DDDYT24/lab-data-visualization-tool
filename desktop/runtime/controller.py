@@ -481,6 +481,7 @@ def main() -> None:
                 preferences.maintenance = maintenance
                 preferences.workbook_links = links
                 preferences.updates = updates
+                preferences.lifecycle = AUDIT_PATH
                 descriptor = {
                     **preferences.descriptor(),
                     "session": session.descriptor(),

@@ -1133,6 +1133,13 @@ export async function installMockApi(
       });
     }
 
+    if (method === "GET" && path === "/diagnostics") {
+      return json(route, {
+        system: "Windows 11 (26300)",
+        problems: [{ time: UPDATED_AT, code: "project-not-found", status: 404, place: "GET /api/v1/projects/{project_id}/workspace", count: 2 }],
+      });
+    }
+
     if (method === "GET" && path === "/auth/me") {
       return json(route, {
         apiVersion: "v1",

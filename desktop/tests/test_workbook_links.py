@@ -480,6 +480,39 @@ class BoundaryTests(LinkTests):
             self.assertTrue(chinese.endswith("。"), code)
             self.assertGreaterEqual(source.count(f'"{code}"'), 2, code)
 
+    def test_a_problem_report_holds_codes_and_nothing_of_the_file_or_the_project(self):
+        self.service.lifecycle = self.profile / "desktop-lifecycle.jsonl"
+        events = [
+            {"event": "failed", "utcSeconds": 1798000000.5, "message": str(self.path)},
+            {"event": "checkpoint", "utcSeconds": 1798000001, "checkpointId": FOLDER},
+            {"event": "sleep-blocked", "utcSeconds": 1798000002, "message": FOLDER},
+            {"event": FOLDER, "utcSeconds": FOLDER}, {"event": "failed", "utcSeconds": FOLDER}, FOLDER,
+        ]
+        cut = json.dumps({"event": "failed", "message": FOLDER})[9:]
+        self.service.lifecycle.write_text("\n".join([cut, *map(json.dumps, events)]) + "\n", encoding="utf-8")
+        link = self.link()
+        self.path.unlink()
+        self.assertEqual(self.call(f"/{link['id']}/content")[0], 409)
+        self.assertEqual(self.call("/choose", {"projectId": "Project-Mark-7f3"})[0], 409)
+        self.call("/" + FOLDER.split()[0], {"path": str(self.path)})
+        self.seen.clear()
+        address = self.service.descriptor()["url"].replace("/preferences", "/problems")
+        headers = {"Origin": self.service.origin, "X-LabViz-Desktop": self.service.token}
+        with urllib.request.urlopen(urllib.request.Request(address, headers=headers), timeout=5) as response:
+            text = response.read().decode()
+        self.assertNotIn("Mark-7f3", text)
+        self.assertNotIn("Growth", text)
+        problems = json.loads(text)["problems"]
+        self.assertEqual([entry["code"] for entry in problems if entry["place"] == ""], ["service-failed", "sleep-blocked"])
+        found = {(entry["code"], entry["status"], entry["place"]) for entry in problems}
+        self.assertIn(("workbook-not-found", 409, "GET /workbook-links"), found)
+        self.assertIn(("workbook-project-unknown", 409, "POST /workbook-links"), found)
+        self.assertTrue(all(list(entry) == ["time", "code", "status", "place", "count"] for entry in problems))
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(urllib.request.Request(address, headers={**headers, "X-LabViz-Desktop": "wrong"}), timeout=5)
+        with refused.exception as error:
+            self.assertEqual(error.code, 403)
+
     def test_the_contract_names_what_the_runtime_does(self):
         contract = json.loads((ROOT / "contracts/desktop-v1.json").read_text(encoding="utf-8"))["workbookLinks"]
         self.assertEqual(contract["extensions"], list(links_module.EXTENSIONS))

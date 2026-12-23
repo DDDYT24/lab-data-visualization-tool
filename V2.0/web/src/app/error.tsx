@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { AppShell } from "@/components/layout/app-shell";
+import { notePageError } from "@/lib/problem-log";
 
 export default function GlobalError({
   error,
@@ -15,6 +16,7 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error(error);
+    notePageError(error);
   }, [error]);
 
   return (

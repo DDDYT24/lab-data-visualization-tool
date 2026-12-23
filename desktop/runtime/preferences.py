@@ -11,7 +11,9 @@ import io
 import secrets
 import struct
 import threading
+import time
 import uuid
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -238,6 +240,36 @@ def checked(value: dict, profile_id: str) -> dict:
     return value
 
 
+PARTS = ("session", "maintenance", "workbook-links", "updates", "clipboard", "preferences")
+STOPS = {"failed": "service-failed", "sleep-blocked": "sleep-blocked"}
+
+
+def moment(seconds: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def stops(lifecycle: Path | None) -> list[dict]:
+    """When the services failed or could not sleep. The messages in that log stay there: they can name files."""
+    found = []
+    if lifecycle is None:
+        return found
+    try:
+        with lifecycle.open("rb") as stream:
+            stream.seek(max(0, lifecycle.stat().st_size - 65536))
+            lines = stream.read().splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            event = json.loads(line)
+            code, seconds = STOPS.get(event["event"]), event["utcSeconds"]
+            if code:
+                found.append({"time": moment(seconds), "code": code, "status": 0, "place": "", "count": 1})
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
+            continue  # The first line may be cut.
+    return found[-10:]
+
+
 class Preferences:
     def __init__(self, path: Path, origin: str, profile_id: str):
         self.path = path
@@ -251,6 +283,8 @@ class Preferences:
         self.maintenance = None
         self.workbook_links = None
         self.updates = None
+        self.lifecycle = None
+        self.problems = deque(maxlen=20)
         self.value = {"format": "labviz-desktop-preferences-v1", "profileId": profile_id, "locale": windows_language(), "storage": {}}
         if path.is_symlink() or path.is_junction():
             raise ValueError("Linked preference files are not supported")
@@ -270,7 +304,15 @@ class Preferences:
             def headers_for_origin(self) -> bool:
                 return self.headers.get("Origin") == service.origin
 
+            def noted(self, status: int, code) -> None:
+                """For a problem report: a code and a part of the program, never the address or a text."""
+                part = next((part for part in PARTS if self.path.startswith("/" + part)), "other")
+                service.problems.append({"time": moment(time.time()), "code": code if isinstance(code, str) else "desktop-request",
+                                         "status": status, "place": f"{self.command} /{part}", "count": 1})
+
             def respond(self, status: int, value: dict) -> None:
+                if status >= 400 and self.headers_for_origin():
+                    self.noted(status, value.get("code"))
                 body = json.dumps(value).encode()
                 self.send_response(status)
                 if self.headers_for_origin():
@@ -285,7 +327,7 @@ class Preferences:
                 self.wfile.write(body)
 
             def do_OPTIONS(self) -> None:
-                self.respond(200 if (self.path == "/preferences" or self.path in CLIPBOARD or self.path.startswith(('/session/', '/maintenance/', '/workbook-links', '/updates'))) and self.headers_for_origin() else 403, {})
+                self.respond(200 if (self.path == "/preferences" or self.path in CLIPBOARD or self.path.startswith(('/session/', '/maintenance/', '/workbook-links', '/updates')) or self.path == '/problems') and self.headers_for_origin() else 403, {})
 
             def handed_on(self) -> bool:
                 part = (service.workbook_links if self.path.startswith('/workbook-links')
@@ -298,6 +340,9 @@ class Preferences:
 
             def do_GET(self) -> None:
                 if self.handed_on():
+                    return
+                if self.path == '/problems' and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
+                    self.respond(200, {"problems": sorted([*stops(service.lifecycle), *service.problems], key=lambda entry: entry["time"])})
                     return
                 if service.maintenance and self.path.startswith('/maintenance/') and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
                     self.session_timeout()

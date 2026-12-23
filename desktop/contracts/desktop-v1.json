@@ -47,6 +47,13 @@
     "outcomes": ["current", "failed", "newer"],
     "refusals": ["update-answer", "update-request", "update-setting-not-saved", "update-unreachable"]
   },
+  "problemReport": {
+    "since": "optional: a runtime before V2.7 answers 403",
+    "route": "GET /problems",
+    "entry": ["time", "code", "status", "place", "count"],
+    "codes": ["desktop-request", "service-failed", "sleep-blocked"],
+    "holds": "codes, times and parts of the program; never a message, a path or an address"
+  },
   "automaticSuspension": false,
   "unsavedDraftRecovery": false,
   "hostPrivateCommitBudgetMiB": 32

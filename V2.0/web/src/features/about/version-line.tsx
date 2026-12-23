@@ -37,7 +37,7 @@ export function VersionLine() {
       {checking ? null : problem ? <Alert severity="warning">{problem}</Alert>
         : result?.outcome === "current" ? <Alert severity="success">{t("upToDate")}</Alert>
         : result?.outcome === "newer" ? <Alert severity="info" action={
-          <Button color="inherit" size="small" href={result.url} target="_blank" rel="noopener noreferrer">{t("openRelease")}</Button>
+          <Button color="inherit" size="small" sx={{ whiteSpace: "nowrap" }} href={result.url} target="_blank" rel="noopener noreferrer">{t("openRelease")}</Button>
         }>{t("newer", { version: result.version, date: new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(result.published)) })}</Alert>
         : null}
     </Box>

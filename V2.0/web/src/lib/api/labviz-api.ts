@@ -31,11 +31,13 @@ import {
 } from "@/domain/api-contract";
 import type { ChartSpec } from "@/domain/chart-spec";
 import type { TableInput } from "@/domain/research-preparation";
+import { noteProblem, problemSchema } from "@/lib/problem-log";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_LABVIZ_API_URL ?? "/api/v1"
 ).replace(/\/$/, "");
 const emptyResponseSchema = z.null();
+const diagnosticsSchema = z.object({ system: z.string(), problems: z.array(problemSchema) });
 let localBootstrap: Promise<void> | null = null;
 
 function ensureLocalSession(): Promise<void> {
@@ -87,6 +89,7 @@ async function fetchResponse(path: string, init?: RequestInit): Promise<Response
     });
   } catch (error) {
     if (error instanceof LabVizApiError) throw error;
+    if (!init?.signal?.aborted) noteProblem("network-unavailable");
     throw new LabVizApiError(
       "The LabViz processing API could not be reached. Your source file was not changed.",
       0,
@@ -120,6 +123,7 @@ export async function request<T>(path: string, schema: ZodType<T>, init?: Reques
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
+    noteProblem("invalid-contract-response");
     throw new LabVizApiError(
       "The API returned data that does not match the LabViz v1 contract.",
       response.status,
@@ -317,6 +321,11 @@ export const labvizApi = {
 
   getAuthState(signal?: AbortSignal) {
     return request("/auth/me", authStateSchema, { signal });
+  },
+
+  /** For a problem report: the version of Windows, and the codes and places of the last failures. */
+  getDiagnostics(signal?: AbortSignal) {
+    return request("/diagnostics", diagnosticsSchema, { signal });
   },
 
   logout(signal?: AbortSignal) {

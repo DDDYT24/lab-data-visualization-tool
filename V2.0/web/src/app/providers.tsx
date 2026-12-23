@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
+import { watchPageErrors } from "@/lib/problem-log";
 import { loadUserPreferences } from "@/lib/user-preferences";
 import { createLabvizTheme } from "@/theme/theme";
 import { DesktopSession } from "@/features/workspace/desktop-session";
@@ -32,6 +33,8 @@ export function AppProviders({ children, locale, messages, localRuntime = false 
       }),
   );
   const appTheme = useMemo(() => createLabvizTheme(resolvedMode), [resolvedMode]);
+
+  useEffect(watchPageErrors, []);
 
   useEffect(() => {
     const syncAppearance = () => {

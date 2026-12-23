@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: LabViz version / LabViz 版本
-      description: Shown in the preview under Help > Local feedback center; from source, also the Git tag or commit. / 见“帮助 > 本地反馈中心”的预览；从源代码运行时请加上 Git 标签或提交号。
+      description: Shown under Help > Report a problem; from source, also the Git tag or commit. / 见“帮助 > 报告问题”；从源代码运行时请加上 Git 标签或提交号。
       placeholder: "2.6.0"
     validations:
       required: true
@@ -37,7 +37,7 @@ body:
     id: result
     attributes:
       label: What happened, and what you expected / 实际结果和预期结果
-      description: Copy the text of an error message as it is. / 请原样复制错误信息。
+      description: Copy the text of an error message as it is, and paste the report from Help > Report a problem. / 请原样复制错误信息，并粘贴“帮助 > 报告问题”中的报告。
     validations:
       required: true
   - type: textarea
