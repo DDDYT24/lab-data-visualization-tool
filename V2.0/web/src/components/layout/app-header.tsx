@@ -81,10 +81,13 @@ export function AppHeader({ children, menu }: {
 
   return <>
     <Box component="header" sx={{
-      // Always in reach over a screen that scrolls, as the undo and the save of the work are here.
-      ...(own && { position: "sticky", top: 0, zIndex: 10 }), bgcolor: "background.default",
+      bgcolor: "background.default",
       display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.5, minHeight: BAR_HEIGHT, px: { xs: 1.5, sm: 2 }, py: 0.5,
-      "@media (min-width:1200px)": { flexWrap: "nowrap" },
+      "& .MuiButton-root:hover": { transform: "scale(1.03)" }, "& .MuiButton-root:active": { transform: "scale(.97)" },
+      "& .MuiIconButton-root:hover": { transform: "scale(1.1)" }, "& .MuiIconButton-root:active": { transform: "scale(.94)" },
+      "& .MuiButton-root, & .MuiIconButton-root": { transition: moves, ...still },
+      // In one row it stays in reach over a screen that scrolls, as the undo and the save are here; in more it would cover too much of the work.
+      "@media (min-width:1200px)": { flexWrap: "nowrap", ...(own && { position: "sticky", top: 0, zIndex: 10 }) },
     }}>
       <Box component={Link} href="/" prefetch={false} sx={{ display: "flex", flex: "none", borderRadius: "8px", px: 0.75, py: 0.5, transition: moves, "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": focusRing, ...still }}>
         {/* Beside the controls of a screen a phone has room for the flask alone. */}
