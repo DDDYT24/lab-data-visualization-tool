@@ -353,7 +353,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           // Told once; then only those the API could place are left.
           const lost = new Set(read.exclusionNotice?.cells.map(String));
           const placed = table.excluded?.filter(({ row, column }) => !lost.has(String([row, column])));
-          const tidy = { ...table, cells: read.cells, ...(lost.size && { excluded: orNone(placed) }) };
+          // A mark goes by the text of its cell, which the API may have tidied.
+          const retold = struck && struckCells({ ...table, cells: read.cells }).length < struck.length && strikes(read.cells, struck);
+          const tidy = { ...table, cells: read.cells, ...(retold && { struck: retold }), ...(lost.size && { excluded: orNone(placed) }) };
           // Values a later step made have exclusions too, but no cell in the grid that could keep them.
           const saved = lastApplied.entry === "table" && lastApplied.table && sameValue(plan.exclusions, lastApplied.plan.exclusions) ? lastApplied.table : null;
           const cellless = saved ? plan.exclusions.length - (saved.excluded?.length ?? 0) - struckCells(saved).length : 0;

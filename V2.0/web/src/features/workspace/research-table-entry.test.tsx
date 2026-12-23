@@ -774,6 +774,28 @@ describe("a Prism file", () => {
     expect(button("Discard preparation draft")).toBeUndefined();
   }, 30_000);
 
+  it("keeps a value struck out in Prism with its cell when it is corrected, and lets a deleted one go", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } } as never);
+    // The API tidies the text of a cell.
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells.map((row) => row.map((cell) => cell.trim()))));
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    await renderWorkspace("en", listed());
+    const sent = async () => { await act(async () => button("Preview preparation")!.click()); await tab("Data"); return read.mock.lastCall![1].struck; };
+    await paste(" 8.52", { row: 1, field: "c1" });
+    expect(await sent()).toEqual([[1, 1]]);
+    expect(struck()).toEqual(["8.52"]);
+    expect(await sent()).toEqual([[1, 1]]);
+    await rowAction(2, "Insert row above");
+    await paste("8.5", { row: 2, field: "c1" });
+    expect(await sent()).toEqual([[2, 1]]);
+    await act(async () => button("Undo: paste at B3")!.click());
+    expect(struck()).toEqual(["8.52"]);
+    // A range that may have moved the values under it says that the mark is gone.
+    await paste("1\t2\n3\t4", { row: 1, field: "c0" });
+    expect(struck()).toEqual([]);
+    expect(container.querySelector('[data-testid="research-table-status"]')?.textContent).toContain("1 exclusion was removed");
+  }, 30_000);
+
   it("takes an exclusion back, one from Prism too, and refuses for values that are not in the grid", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 0]], struckReason: "Excluded in Prism", excluded: spilled } } as never);
     const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });

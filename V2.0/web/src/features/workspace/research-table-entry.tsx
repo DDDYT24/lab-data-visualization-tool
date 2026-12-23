@@ -15,7 +15,7 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
   cells: string[][]; batchLabel: string;
   /** Empty for a table opened from Prism, which does not say, until the user chooses. */
   replicates: TableOptions["replicates"] | "";
-  /** Cells struck out in Prism; one whose text has changed is no longer struck out. */
+  /** Cells struck out in Prism, with the text they hold now. A draft of 2.6 kept the text of the file: an edited one was no longer struck out. */
   struck?: { row: number; column: number; text: string }[];
   struckReason?: string;
   /** Values left out by hand; they stay with their cell, whatever it holds. */
@@ -111,7 +111,7 @@ export function sameAfterPaste(before: string[][], after: string[][], block: str
 export const strikes = (cells: string[][], struck: number[][]) =>
   struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
 
-/** The struck cells that still hold the value struck out in Prism. */
+/** The cells that are struck out: those with the text of their mark. */
 export const struckCells = ({ cells, struck }: TableDraft) =>
   // A desktop checkpoint gives back null for a field left out.
   (struck ?? []).filter(({ row, column, text }) => cells[row]?.[column] === text);
@@ -177,6 +177,12 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
     if (changed.cells !== cells) {
       // Changed cells are no longer those of the Prism table.
       changed.origin = undefined;
+      // A struck value that is corrected in its cell stays struck out, as one excluded by hand does.
+      const marked = new Set(struckCells(value));
+      changed.struck = changed.struck && orNone(changed.struck.flatMap((mark) => {
+        const text = changed.cells[mark.row]?.[mark.column] ?? "";
+        return text === mark.text ? [mark] : marked.has(mark) && text.trim() ? [{ ...mark, text }] : [];
+      }));
       // A value that is deleted takes its exclusion with it.
       const left = changed.excluded?.filter(({ row, column }) => changed.cells[row]?.[column]?.trim());
       if (left?.length !== changed.excluded?.length) changed.excluded = orNone(left);
