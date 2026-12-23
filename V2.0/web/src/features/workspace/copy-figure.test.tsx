@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 it("copies the draft on the screen and says so in place", async () => {
-  let taken = (_: boolean) => {};
+  let taken!: (copied: boolean) => void;
   vi.mocked(copyImage).mockReturnValue(new Promise((resolve) => { taken = resolve; }));
   await render({ draft: "{\"spec\":{}}" });
   await click(button());

@@ -13,7 +13,7 @@ function clipboard(write?: (items: Item[]) => Promise<void>) {
 afterEach(() => { vi.unstubAllGlobals(); delete window.labvizDesktopTransport; });
 
 it("hands the browser the promise in the click, before the picture is there", async () => {
-  let arrive = (_: Blob) => {};
+  let arrive!: (blob: Blob) => void;
   const promise = new Promise<Blob>((resolve) => { arrive = resolve; });
   const write = vi.fn(async ([item]: Item[]) => { expect(await item!.items["image/png"]).toBe(picture); });
   clipboard(write);

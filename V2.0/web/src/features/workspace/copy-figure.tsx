@@ -32,13 +32,14 @@ export function CopyFigure({ projectId, source }: { projectId: string; source: F
   // A session of its own: a copy and the drafts of the editor do not end each other.
   const [session] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
-  const drawing = useRef(false);
+  /** The number of the draft the server is drawing. */
+  const drawing = useRef<number | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (drawing.current) void researchChartApi.cancelDraft(projectId, session, sequence.current).catch(() => { /* It ends by itself, only later. */ });
+      if (drawing.current !== null) void researchChartApi.cancelDraft(projectId, session, drawing.current).catch(() => { /* It ends by itself, only later. */ });
     };
   }, [projectId, session]);
   useEffect(() => {
@@ -50,12 +51,12 @@ export function CopyFigure({ projectId, source }: { projectId: string; source: F
   async function copy() {
     if (phase === "copying" || !source) return;
     setState({ phase: "copying" });
-    drawing.current = "draft" in source;
+    if ("draft" in source) drawing.current = ++sequence.current;
     const picture = "chart" in source ? researchChartApi.picture(projectId, source.chart)
-      : researchChartApi.draftPicture(projectId, session, ++sequence.current, source.draft);
+      : researchChartApi.draftPicture(projectId, session, sequence.current, source.draft);
     const next: State = await copyImage(picture).then(async (copied) => copied ? { phase: "done" } as const : { phase: "refused", picture: await picture } as const,
       (cause: unknown) => ({ phase: "failed", cause }) as const);
-    drawing.current = false;
+    drawing.current = null;
     if (mounted.current) setState(next);
   }
 

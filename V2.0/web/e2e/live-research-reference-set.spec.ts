@@ -129,6 +129,8 @@ for (const locale of ["en", "zh"] as const) {
         await expect(figure.locator("canvas").first()).toBeVisible();
         const shot = `e2e/test-results/reference-set/${reference.id}-${locale}-${width}`;
         if (reference.id === "R12") {
+          // On a phone the settings of an open part lie over what is below the figure.
+          await openPart(charts, null);
           await openResults(charts);
           await charts.getByRole("button", { name: auc, exact: true }).click();
           const table = charts.getByRole("table", { name: auc, exact: true });
@@ -142,12 +144,15 @@ for (const locale of ["en", "zh"] as const) {
           await captureTable(table, `${shot}-auc`);
         } else {
           const toggle = charts.getByRole("checkbox", { name: t("Show fit parameters", "显示拟合参数"), exact: true });
+          await openPart(charts, null);
           await openResults(charts);
+          await openPart(charts, "curve");
           const table = charts.getByRole("table", { name: t("Fit parameters", "拟合参数"), exact: true });
           await expect(table).toBeVisible();
           await toggle.uncheck();
           await expect(table).toHaveCount(0);
           await toggle.check();
+          await openPart(charts, null);
           await expect(table.getByRole("columnheader").last()).toHaveText(t("95% CI", "95% 置信区间"));
           for (const name of reference.keys) {
             const { parameters } = fitKeys.cases.find((key) => key.case === name)!;
