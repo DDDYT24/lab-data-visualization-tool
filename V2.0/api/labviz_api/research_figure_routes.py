@@ -39,6 +39,7 @@ from .research_figure_render import render_board
 from .research_figure_sources import legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
+from .research_survival_chart import SurvivalChartRequest, survival_source
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 
 
@@ -358,6 +359,30 @@ def register_figure_routes(
         finally:
             slots.release()
 
+    def capture_table_chart(
+        project_id: str, repository: Any, freeze: Callable[[], dict[str, Any]]
+    ) -> dict[str, str]:
+        """Save the chart of a table, unless a figure of the project can already choose it."""
+        active = available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                frozen = freeze()
+                with active.connect() as connection:
+                    same = connection.execute(
+                        "SELECT id FROM research_figure_sources WHERE project_id=? "
+                        "AND json_extract(result_json, '$.resultSha256')=?",
+                        (project_id, frozen["resultSha256"]),
+                    ).fetchone()
+                if same:
+                    return {"id": same["id"]}
+                identifier = save_source(active, project_id, frozen)
+                repository.mark_changed(project_id)
+                return {"id": identifier}
+        finally:
+            slots.release()
+
     @app.post("/api/v1/projects/{project_id}/research/figure-sources/counts")
     def capture_counts(
         project_id: str,
@@ -368,26 +393,19 @@ def register_figure_routes(
     ) -> dict[str, str]:
         """Freeze the count chart of a table so that a figure can hold it."""
         require_access(repository, project_id, user, guest_token, ready=True)
-        active = available()
-        if not slots.acquire(blocking=False):
-            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
-        try:
-            with execution:
-                frozen = count_source(body.new())
-                with active.connect() as connection:
-                    same = connection.execute(
-                        "SELECT id FROM research_figure_sources WHERE project_id=? "
-                        "AND json_extract(result_json, '$.resultSha256')=?",
-                        (project_id, frozen["resultSha256"]),
-                    ).fetchone()
-                # The same chart again is the source a figure can already choose.
-                if same:
-                    return {"id": same["id"]}
-                identifier = save_source(active, project_id, frozen)
-                repository.mark_changed(project_id)
-                return {"id": identifier}
-        finally:
-            slots.release()
+        return capture_table_chart(project_id, repository, lambda: count_source(body.new()))
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-sources/survival")
+    def capture_survival(
+        project_id: str,
+        body: SurvivalChartRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, str]:
+        """Freeze the survival chart of a table so that a figure can hold it."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        return capture_table_chart(project_id, repository, lambda: survival_source(body.new()))
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/artifact/{format}")
     def artifact(

@@ -84,6 +84,57 @@
         [{"en": "None", "zh": "无缓解"}, "27", "11"]
       ]
     },
+    "survival": {
+      "tableType": "survival",
+      "cells": [
+        ["time", "event", "group"],
+        ["13", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["14", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["14", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["14", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["20", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["25", "0", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["23", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["27", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["28", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["28", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["30", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["32", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["32", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["33", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["36", "1", {"en": "Vehicle", "zh": "溶剂对照"}],
+        ["15", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["22", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["27", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["32", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["33", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["35", "0", {"en": "Low dose", "zh": "低剂量"}],
+        ["35", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["37", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["38", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["38", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["39", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["44", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["44", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["49", "1", {"en": "Low dose", "zh": "低剂量"}],
+        ["60", "0", {"en": "Low dose", "zh": "低剂量"}],
+        ["28", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["29", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["31", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["41", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["50", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["54", "0", {"en": "High dose", "zh": "高剂量"}],
+        ["53", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["54", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["55", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["57", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["59", "1", {"en": "High dose", "zh": "高剂量"}],
+        ["60", "0", {"en": "High dose", "zh": "高剂量"}],
+        ["60", "0", {"en": "High dose", "zh": "高剂量"}],
+        ["60", "0", {"en": "High dose", "zh": "高剂量"}],
+        ["60", "0", {"en": "High dose", "zh": "高剂量"}]
+      ]
+    },
     "expression": {
       "tableType": "grouped",
       "unit": {"en": "a.u.", "zh": "任意单位"},
@@ -198,6 +249,7 @@
       }
     },
     "response": {"table": "response", "counts": {"style": "percent_stacked"}},
+    "survival": {"table": "survival", "survival": {}},
     "expression": {
       "table": "expression",
       "spec": {
@@ -239,6 +291,15 @@
       "figure": {
         "panels": {"response": {"en": "Response", "zh": "缓解情况"}},
         "spec": {"canvas": {"sizePreset": "journal_89"}}
+      }
+    },
+    "survival": {
+      "title": {"en": "Survival of three groups (synthetic example)", "zh": "三组生存曲线（合成示例）"},
+      "view": "figures",
+      "charts": ["survival"],
+      "figure": {
+        "panels": {"survival": {"en": "Survival", "zh": "生存曲线"}},
+        "spec": {"canvas": {"sizePreset": "custom", "width": 89, "height": 85, "unit": "mm"}}
       }
     },
     "six-panels": {

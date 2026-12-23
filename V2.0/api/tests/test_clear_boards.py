@@ -123,7 +123,7 @@ def found(sources: list[dict[str, Any]], spec: FigureSpec) -> dict[str, list[Any
         width_mm=None,
         tiff_dpi=600,
     )
-    layout = {"font-too-small", "text-outside-page"}
+    layout = {"font-too-small", "text-outside-page", "risk-table-crowds-plot"}
     codes: dict[str, list[Any]] = {}
     for item in report.findings:
         if item.code in layout or item.code.endswith("overlap"):

@@ -223,7 +223,7 @@ def template_from_board(
         figure = as_figure(stored)
         keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
         panels = [source(c, project_id, key) for key in keys]
-        if any("countChart" in panel for panel in panels):
+        if any("countChart" in panel or "survivalChart" in panel for panel in panels):
             raise_count_table()
         for placed, stack in zip(figure.panels, layer_ids(figure), strict=True):
             if any(

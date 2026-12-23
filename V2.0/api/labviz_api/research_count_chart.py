@@ -17,7 +17,7 @@ from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
 from .research_preparation import StruckCells
 from .research_styles import NEW_PALETTE, PaletteName, series_color
-from .research_tables import GridCells, TableRequest, count_table, grid
+from .research_tables import GridCells, TableRequest, count_table, grid, short_list
 
 COUNTS_ORDER = Text("Counts above each bar follow the legend order.", "柱上计数按图例顺序排列。")
 
@@ -166,13 +166,8 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
 
 def table_name(table: dict[str, Any], *, percent: bool) -> str:
     """What tells a captured count chart from the others in the list of a figure's charts."""
-
-    def named(labels: list[str], between: str) -> str:
-        more = f" +{len(labels) - 3}" if len(labels) > 3 else ""
-        return between.join(labels[:3]) + more
-
-    outcomes = named(table["outcomes"], " / ") + (", %" if percent else "")
-    return f"{outcomes} ({named(table['groups'], ', ')})"
+    outcomes = short_list(table["outcomes"], " / ") + (", %" if percent else "")
+    return f"{outcomes} ({short_list(table['groups'], ', ')})"
 
 
 def count_source(request: CountChartRequest) -> dict[str, Any]:

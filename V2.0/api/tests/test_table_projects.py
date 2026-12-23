@@ -171,6 +171,7 @@ def walk(
         ask("GET", "/research/charts/{chart_id}" + path)
     ask("POST", "/research/figure-sources")
     ask("POST", "/research/figure-sources/counts", json=counts)
+    ask("POST", "/research/figure-sources/survival", json=TABLES["survival"])
     ask("GET", "/research/figure-sources")
     board = {"panelChartIds": [chart["id"]]}
     ask("POST", "/research/figure-drafts", params={**editor, "sequence": 1}, json=board)
@@ -271,6 +272,7 @@ CHANGES = {
     ("POST", "/research/history"),
     ("POST", "/research/charts"),
     ("POST", "/research/figure-sources/counts"),
+    ("POST", "/research/figure-sources/survival"),
     ("POST", "/research/figure-boards"),
     ("POST", "/research/templates"),
     ("POST", "/research/templates/import"),
@@ -413,7 +415,7 @@ def test_what_cannot_start_a_project_creates_nothing(
     )
     assert unreadable.status_code == 422 and unreadable.json()["code"] == "table-invalid-number"
     assert client.post(f"{API}/projects/table", json={"cells": []}).status_code == 422
-    unknown = client.post(f"{API}/examples/survival/projects", json={})
+    unknown = client.post(f"{API}/examples/unknown/projects", json={})
     assert (unknown.status_code, unknown.json()["code"]) == (404, "example-not-found")
 
     def fail(*args: Any) -> None:
@@ -584,6 +586,7 @@ def test_the_examples_are_named_and_synthetic(client: TestClient) -> None:
         "dose-response",
         "time-course",
         "counts",
+        "survival",
         "six-panels",
     ]
     for item in examples:
@@ -599,6 +602,7 @@ def test_the_examples_are_named_and_synthetic(client: TestClient) -> None:
         ("dose-response", 1, 0),
         ("time-course", 1, 0),
         ("counts", 0, 1),
+        ("survival", 0, 1),
         ("six-panels", 5, 6),
     ],
 )
@@ -633,7 +637,9 @@ def test_an_example_is_computed_exported_and_edited(
     revision = client.get(base).json()["revisionId"]
     table = client.get(base + "/table", params={"revision": revision}).json()["table"]
     cells = [list(row) for row in table["cells"]]
-    cells[1][1] = str(float(cells[1][1]) + 1).removesuffix(".0")
+    # The first column of a survival table is a time; the second one says only whether it ended.
+    column = 0 if table["tableType"] == "survival" else 1
+    cells[1][column] = str(float(cells[1][column]) + 1).removesuffix(".0")
     request = {
         key: table[key]
         for key in ("tableType", "replicates", "unit", "xUnit")

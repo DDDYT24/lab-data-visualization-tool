@@ -216,6 +216,8 @@ def lay_out_chart(
 
 # A panel's plot keeps at least this share of its cell; smaller text makes the room.
 PLOT_SHARE = (0.55, 0.5)
+# The height that survival curves keep, above their numbers at risk.
+SURVIVAL_SHARE = 0.3
 TEXT_SIZES = (8.0, 7.0, SMALLEST_POINTS)
 TABLE_ROW_POINTS = (10.0, 7.0)
 SMALLEST_NOTE_POINTS = 5.0
@@ -223,6 +225,10 @@ SMALLEST_NOTE_POINTS = 5.0
 JOURNAL_POINTS = 183 / 25.4 * 72
 # What a fit table inside its panel takes at most from the plot above it.
 TABLE_SHARE = 0.6
+# The height of a row of the numbers at risk, in letters.
+RISK_LINE = 1.25
+# Between a group's name and its first number.
+RISK_NAME_GAP = 5.0
 BRACKET_LINE = "bracket-line-"
 
 
@@ -243,6 +249,8 @@ class BoardPanel(NamedTuple):
     #: Its texts as the plan and the figure state them, before any line break.
     title: str
     provenance: str
+    #: How many of the plan's notes are results; the first ones are.
+    results: int
 
 
 def drawn_boxes(panel: BoardPanel, renderer: Any) -> list[Any]:
@@ -294,6 +302,70 @@ def fit_notes(ax: Any, notes: list[dict[str, Any]], size: float, point: float) -
                 text.set_fontsize(size / over)
 
 
+def lift_result(ax: Any, note: dict[str, Any], renderer: Any) -> None:
+    """Keep the result of the test above the curves, also where the plot is too low to hold it."""
+    [text] = [text for text in ax.texts if text.get_label() == f"{NOTE_LABEL}0"]
+    text.set(y=note["y"], verticalalignment="center", clip_on=True)
+    box, top = text.get_window_extent(renderer), ax.bbox.y1
+    clear = min(top, ax.transData.transform((0, 1))[1]) + 2 * renderer.points_to_pixels(1)
+    if box.y0 < clear or box.y1 > top:
+        y = ax.transData.inverted().transform((0, clear))[1]
+        text.set(y=y, verticalalignment="bottom", clip_on=False)
+
+
+def fit_risk_table(table: Any, ax: Any, risk: dict[str, Any], size: float, renderer: Any) -> float:
+    """Write the numbers at risk in a size and return the height they need, in pixels.
+
+    Long group names go onto several lines; the numbers get smaller where they would touch.
+    """
+    point = renderer.points_to_pixels(1)
+    title, *cells = table.texts
+    columns = len(risk["rows"][0]["counts"]) + 1
+    rows = [cells[start : start + columns] for start in range(0, len(cells), columns)]
+    room = CONDITION_SHARE * ax.bbox.width / point
+    names = [wrapped(row["group"], room, size) for row in risk["rows"]]
+    height = 1 + sum(name.count("\n") + 1 for name in names)
+    table.set_ylim(0, height)
+    title.set(fontsize=size, y=height - 0.5)
+    top = height - 1
+    for (name, *counts), words in zip(rows, names, strict=True):
+        lines = words.count("\n") + 1
+        relabel(name, words)
+        name.set(fontsize=size, multialignment="right")
+        name.xy = (0, top - lines / 2)
+        for count in counts:
+            count.set_y(top - lines / 2)
+        top -= lines
+
+    for _, *counts in rows:
+        for count in counts:
+            count.set_fontsize(size)
+
+    def touching() -> bool:
+        for _, *counts in rows:
+            middles = [ax.transData.transform((count.get_position()[0], 0))[0] for count in counts]
+            widths = [count.get_window_extent(renderer).width for count in counts]
+            for (left, right), (first, second) in zip(
+                itertools.pairwise(middles), itertools.pairwise(widths), strict=True
+            ):
+                if abs(right - left) < (first + second) / 2 + 2 * point:
+                    return True
+        return False
+
+    # The first number stands across the axis; its group ends before it.
+    first = max(counts[0].get_window_extent(renderer).width for _, *counts in rows) / point
+    for name, *_ in rows:
+        name.xyann = (-first / 2 - RISK_NAME_GAP, 0)
+
+    smaller = size
+    while smaller > SMALLEST_NOTE_POINTS and touching():
+        smaller = max(SMALLEST_NOTE_POINTS, smaller - 0.5)
+        for _, *counts in rows:
+            for count in counts:
+                count.set_fontsize(smaller)
+    return float(height * RISK_LINE * size * point)
+
+
 def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, float, float, float]:
     """Write a panel's texts in a size for the width its plot has now.
 
@@ -305,14 +377,22 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     drawn = panel.plan["panels"][0] if panel.plan else {}
     counted = panel.plan is not None and panel.plan["source"]["kind"] == "contingency"
     slot = ax.get_subplotspec().get_position(ax.figure)
-    table_height = 0.0
+    table_height, untaken = 0.0, 0.0
+    risk = drawn.get("riskTable")
     if panel.table is not None:
-        # In a page made taller for its tables their rows keep their height.
-        rows = TABLE_ROW_POINTS[not panel.table_below and size < 8]
-        table_height = panel.table.get_ylim()[1] * rows * point + GAP_POINTS * point
+        if risk:
+            table_height = fit_risk_table(panel.table, ax, risk, size, renderer)
+        else:
+            # In a page made taller for its tables their rows keep their height.
+            rows = TABLE_ROW_POINTS[not panel.table_below and size < 8]
+            table_height = panel.table.get_ylim()[1] * rows * point
+        table_height += GAP_POINTS * point
         if not panel.table_below:
             # The table takes its room from its own plot, and none from the panels beside it.
             taken = min(table_height / ax.figure.bbox.height, TABLE_SHARE * slot.height)
+            if risk:
+                # A figure is not complete without this table: the row makes the rest of its room.
+                untaken = table_height - taken * ax.figure.bbox.height
             slot = Bbox([(slot.x0, slot.y0 + taken), (slot.x1, slot.y1)])
             ax.set_position(slot)
     ax.tick_params(labelsize=size)
@@ -333,6 +413,8 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
         fit_counts(ax, drawn, renderer, size)
     else:
         fit_notes(ax, drawn.get("notes", []), size, point)
+        if risk and panel.results:
+            lift_result(ax, drawn["notes"][0], renderer)
     ax.title.set_fontsize(size + 1)
     room = ax.bbox.width
     if panel.letter is not None:
@@ -351,18 +433,22 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     below = slot.y0 - outer.y0
     if panel.table is not None:
         place = Bbox.from_extents(
-            outer.x0,
+            # The numbers at risk stand under the ticks of the plot.
+            ax.bbox.x0 if risk else outer.x0,
             outer.y0 - table_height,
             ax.bbox.x1,
             outer.y0 - GAP_POINTS * point,
         )
         panel.table.set_position(place.transformed(ax.figure.transFigure.inverted()))
-        below += table_height * panel.table_below
-        fit_parameter_table(panel.table, renderer)
-        cells = [text for text in panel.table.texts if text.get_gid()]
-        for text in panel.table.texts:
-            if not text.get_gid():
-                text.set_fontsize(min(8.0, cells[0].get_fontsize() + 1))
+        below += table_height * panel.table_below + untaken
+        if risk:
+            outer = Bbox.union([outer, panel.table.get_tightbbox(renderer)])
+        else:
+            fit_parameter_table(panel.table, renderer)
+            cells = [text for text in panel.table.texts if text.get_gid()]
+            for text in panel.table.texts:
+                if not text.get_gid():
+                    text.set_fontsize(min(8.0, cells[0].get_fontsize() + 1))
     return slot.x0 - outer.x0, outer.x1 - slot.x1, below, max(above, outer.y1 - slot.y1)
 
 
@@ -427,6 +513,8 @@ def lay_out_board(
         width = page.width / grid.ncols * (right - left + 1)
         height = page.height / grid.nrows * (bottom - top + 1)
         plot = panel.ax.get_subplotspec().get_position(figure).transformed(figure.transFigure)
+        if panel.plan and panel.plan["panels"][0].get("riskTable"):
+            return bool(panel.ax.bbox.height >= SURVIVAL_SHARE * height)
         return bool(plot.width >= PLOT_SHARE[0] * width and plot.height >= PLOT_SHARE[1] * height)
 
     for smaller in (size, *(smaller for smaller in TEXT_SIZES if smaller < size)):

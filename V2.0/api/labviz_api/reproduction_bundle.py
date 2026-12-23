@@ -34,6 +34,7 @@ from .research_figure_board import artifact_row, read_board, read_panel_plan
 from .research_figure_sources import source
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
+from .research_survival_chart import SurvivalChartRequest
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
@@ -127,17 +128,22 @@ class BundleRevision(ResearchModel):
 
 
 class BundleChart(ResearchModel):
-    """`research` charts are computed from a revision, `counts` from the cells of their grid.
+    """`research` charts are computed from a revision, `counts` and `survival` charts from the
+    cells of their grid.
 
     A `classic` panel was saved as it was drawn, without the steps before it, and is only named.
     """
 
     id: str
-    kind: Literal["research", "counts", "classic"]
+    kind: Literal["research", "counts", "survival", "classic"]
     title: str
     revision: Count | None = None
     spec: ScientificChartSpec | None = None
     counts: CountChartRequest | None = None
+    #: Absent when empty: a bundle without survival charts stays readable by older versions.
+    survival: SurvivalChartRequest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @property
     def recipe(self) -> str:
@@ -146,15 +152,13 @@ class BundleChart(ResearchModel):
 
     @model_validator(mode="after")
     def check_recipe(self) -> BundleChart:
-        given = (self.revision is not None, self.spec is not None, self.counts is not None)
-        if (
-            given
-            != {
-                "research": (True, True, False),
-                "counts": (False, False, True),
-                "classic": (False, False, False),
-            }[self.kind]
-        ):
+        recipes = ("revision", "spec", "counts", "survival")
+        if [key for key in recipes if getattr(self, key) is not None] != {
+            "research": ["revision", "spec"],
+            "counts": ["counts"],
+            "survival": ["survival"],
+            "classic": [],
+        }[self.kind]:
             raise ValueError("A chart's recipe does not fit its kind.")
         return self
 
@@ -298,10 +302,17 @@ def build_bundle(
             elif counts := panel.get("countChart"):
                 request = CountChartRequest.model_validate(counts["request"])
                 chart = BundleChart(id=key, kind="counts", title=panel["title"], counts=request)
+            elif survival := panel.get("survivalChart"):
+                chart = BundleChart(
+                    id=key,
+                    kind="survival",
+                    title=panel["title"],
+                    survival=SurvivalChartRequest.model_validate(survival["request"]),
+                )
             else:
                 chart = BundleChart(id=key, kind="classic", title=panel["title"])
             if chart.kind != "classic":
-                entries[result_name(len(charts))] = to_json(science or counts)
+                entries[result_name(len(charts))] = to_json(science or counts or survival)
             charts.append(chart)
     if all(chart.kind == "classic" for chart in charts):
         raise PreparationError(

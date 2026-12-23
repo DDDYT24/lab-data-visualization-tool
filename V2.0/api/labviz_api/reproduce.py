@@ -38,6 +38,7 @@ from .research_count_chart import count_source
 from .research_figure_render import render_board
 from .research_figure_sources import scientific_source
 from .research_preparation import prepare
+from .research_survival_chart import survival_source
 
 #: Processors round the last digits differently. A larger relative difference is a difference.
 ROUNDING = 1e-9
@@ -203,6 +204,9 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             if chart.counts is not None:
                 loaded[chart.id] = count_source(chart.counts)
                 computed = as_stored(loaded[chart.id]["countChart"])
+            elif chart.survival is not None:
+                loaded[chart.id] = survival_source(chart.survival)
+                computed = as_stored(loaded[chart.id]["survivalChart"])
             else:
                 assert chart.spec is not None and chart.revision is not None
                 revision = manifest.revisions[chart.revision]

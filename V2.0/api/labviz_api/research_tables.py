@@ -50,6 +50,12 @@ LINE_BREAK = re.compile(r"\r\n|\r|\n")
 NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+def short_list(labels: list[str], between: str) -> str:
+    """The first three names, and how many more there are."""
+    more = f" +{len(labels) - 3}" if len(labels) > 3 else ""
+    return between.join(labels[:3]) + more
+
+
 class ExcludedCell(ResearchModel):
     """A value left out by hand, at the cell it is in now. Row 0 is the header."""
 

@@ -100,14 +100,22 @@ def figure_category_styles(
     for stack in panels:
         labels: set[str | None] = set()
         for source in stack:
-            if (result := source.get("scientific")) is None:
+            if survival := source.get("survivalChart"):
+                # Its groups are those of the other panels, and are told apart by colour alone.
+                styles = [
+                    {**category_style(entry["label"]), "color": entry["color"]}
+                    for entry in survival["plan"]["panels"][0]["legend"]
+                ]
+                overrides, named = [], survival["request"].get("palette")
+            elif result := source.get("scientific"):
+                styles, named = result["spec"]["categoryStyles"], result["spec"].get("palette")
+                overrides = result.get("categoryStyleOverrides")
+            else:
                 continue
-            styles = result["spec"]["categoryStyles"]
-            overrides = result.get("categoryStyleOverrides")
             # Saved results before overrides were tracked still carry their effective styles.
             if overrides is None:
                 overrides = [style for style in styles if style != category_style(style["group"])]
-            name = None if use_palette or grayscale else result["spec"].get("palette")
+            name = None if use_palette or grayscale else named
             for style in overrides:
                 explicit.setdefault(style["group"], style)
             for style in styles:
