@@ -363,6 +363,29 @@ def test_the_list_of_a_project_of_2_6_is_in_the_order_of_the_chart(
         assert listed_and_drawn(client, base) == (GROUPS, GROUPS)
 
 
+@pytest.mark.parametrize("rows", [3, 60])
+def test_a_project_of_2_5_lists_its_groups_and_levels(tmp_path: Path, rows: int) -> None:
+    """2.5 stored neither list. With 60 rows a group a view does not show them all."""
+    lines = [f"{g},{t},{i}" for t in ("late", "early") for g in GROUPS for i in range(rows)]
+    data = "\n".join(["treatment,time,volume", *lines]).encode()
+    mapping = {"value": "volume", "group": "treatment", "factorB": "time"}
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        applied(client, identifier, data, {"mapping": mapping})
+        base = f"/api/v1/projects/{identifier}/research"
+        now = client.get(base).json()
+        assert (now["data"]["groups"], now["data"]["levels"]) == (GROUPS, ["early", "late"])
+        with stored_views(tmp_path) as connection:
+            connection.execute(
+                "UPDATE research_public_views "
+                "SET data_json=json_remove(data_json,'$.groups','$.levels')"
+            )
+        reply = client.get(base)
+        assert reply.status_code == 200, reply.text
+        assert reply.json() == now
+
+
 def test_the_list_of_groups_is_the_same_without_the_stored_view(tmp_path: Path) -> None:
     app_settings = settings(tmp_path)
     with TestClient(create_app(app_settings)) as client:

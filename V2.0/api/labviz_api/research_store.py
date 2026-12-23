@@ -383,12 +383,14 @@ LABELS = """(SELECT json_group_array(label) FROM (
 
 
 @lru_cache(maxsize=32)
-def _first_met_groups(store: ResearchStore, project_id: str, revision_id: str) -> tuple[str, ...]:
+def _snapshot_labels(
+    store: ResearchStore, project_id: str, revision_id: str, field: str
+) -> tuple[str, ...]:
     """Read from a revision's whole snapshot, which never changes."""
     with store.connect() as connection:
         store.prepared(connection, project_id, revision_id)
         (labels,) = connection.execute(
-            f"SELECT {LABELS.format('group')} FROM "
+            f"SELECT {LABELS.format(field)} FROM "
             "(SELECT prepared_json AS prepared FROM research_prepared WHERE revision_id=?)",
             (revision_id,),
         ).fetchone()
@@ -397,13 +399,16 @@ def _first_met_groups(store: ResearchStore, project_id: str, revision_id: str) -
 
 def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
     """The groups of a stored view in the order of the table; 2.6 stored them sorted."""
+    if "groups" not in data:  # 2.5 did not list them.
+        met = _snapshot_labels(store, project_id, data["revisionId"], "group")
+        return table_groups(data["plan"], list(met))
     groups: list[Any] = data["groups"]
     if len(groups) < 2 or groups != sorted(groups):
         return groups
     # The first rows are in the view, and mostly have them all.
     found = _labels(data["observations"], "group")
     if len(found) < len(groups):
-        found = list(_first_met_groups(store, project_id, data["revisionId"]))
+        found = list(_snapshot_labels(store, project_id, data["revisionId"], "group"))
     return table_groups(data["plan"], list(found))
 
 
@@ -454,6 +459,8 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
         data = json.loads(compact["data_json"])
         data["revisionId"] = compact["id"]
         data["groups"] = _listed_groups(store, project_id, data)
+        if "levels" not in data:  # Nor did 2.5 list these.
+            data["levels"] = sorted(_snapshot_labels(store, project_id, compact["id"], "factorB"))
         return {
             "schemaVersion": 1,
             "supported": True,
