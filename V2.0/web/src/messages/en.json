@@ -1077,6 +1077,7 @@
     "figureHere": "The figure appears here.",
     "useCurrentData": "Draw with the current data",
     "tableSavedOnly": "The table is saved, the chart is not: {reason}",
+    "exclusionsUnplaced": "No value is left out in {cells}: these cells hold none now. Check that a value to exclude did not move elsewhere.",
     "notDrawn": "Not drawn: {reason}",
     "resultsNotComputed": "No result: {reason}",
     "pointCell": "{column}, row {row}",

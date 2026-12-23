@@ -1077,6 +1077,7 @@
     "figureHere": "图会显示在这里。",
     "useCurrentData": "用当前数据绘制",
     "tableSavedOnly": "表格已保存，图表未保存：{reason}",
+    "exclusionsUnplaced": "{cells} 中没有可排除的数值，这些排除未生效。请确认要排除的数值是否已移到别处。",
     "notDrawn": "未绘制：{reason}",
     "resultsNotComputed": "没有结果：{reason}",
     "pointCell": "{column}，第 {row} 行",

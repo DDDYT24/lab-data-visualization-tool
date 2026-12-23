@@ -595,6 +595,14 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
   });
 
+  it("names the exclusions that found no value in their cell", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => (
+      { ...drawnChart(input), exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0], [2, 1]] } }));
+    await render("en", 2, { table, values: 2 }); await settle();
+    expect(container.querySelector('[data-testid="chart-exclusions-unplaced"]')?.textContent).toContain("A10, B3");
+  });
+
   it("offers to ask again after a failure, not after a refusal", async () => {
     emptyHistory();
     vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Enter two timepoints.", 422, "of-the-settings"));
