@@ -152,7 +152,7 @@ export function WorkspaceScreen({
         actionLabel={t("retry")}
         description={
           job?.stage === "failed"
-            ? refusalText({ code: job.errorCode ?? "", message: job.message })
+            ? refusalText({ code: job.errorCode ?? "", message: job.message, params: job.errorParams })
             : loadError ?? t("loadFailed")
         }
         kind="error"

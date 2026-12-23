@@ -168,7 +168,8 @@ export function ChartStep({
     }
   };
 
-  const warnings = analysisQuery.data?.series.flatMap((series) => series.warnings) ?? [];
+  const warnings = analysisQuery.data?.series.flatMap((series) => series.warnings.map((message) =>
+    refusalText(series.refusals?.find((refused) => refused.message === message) ?? { message }))) ?? [];
   const translateAnalysisText = (value: string) => {
     if (value.startsWith("The selected model form")) return t("evidenceMessages.modelForm");
     if (value.startsWith("Complete finite observations")) {
