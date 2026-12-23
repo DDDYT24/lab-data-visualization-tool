@@ -14,7 +14,7 @@ from test_figure_layout import saved as saved
 from test_research_api import PLAN
 from test_research_chart_api import applied
 
-from labviz_api.preflight import inspect_figure
+from labviz_api.preflight import inspect_figure, rounded_ticks
 from labviz_api.research_store import ResearchStore
 
 
@@ -137,8 +137,16 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
                         "marks": marks,
                         "legend": [],
                         "axes": {
-                            "x": {"scale": xscale, "title": ""},
-                            "y": {"scale": "log10" if code == "log-nonpositive" else "linear"},
+                            "x": {"scale": xscale, "title": "", "ticks": []},
+                            "y": {
+                                "scale": "log10" if code == "log-nonpositive" else "linear",
+                                "ticks": [
+                                    {"value": 2.5, "label": "2"},
+                                    {"value": 5.0, "label": "5"},
+                                ]
+                                if code == "axis-label-rounded"
+                                else [],
+                            },
                         },
                     }
                 ],
@@ -147,6 +155,10 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
         },
         **artifacts,
     }
+
+
+def test_shares_of_a_count_chart_are_no_rounded_labels() -> None:
+    assert rounded_ticks([{"value": v, "label": f"{v}%"} for v in range(0, 101, 20)]) == []
 
 
 @pytest.mark.parametrize(
@@ -164,6 +176,7 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
             "log-nonpositive",
             "bar-small-n-no-points",
             "category-text-overlap",
+            "axis-label-rounded",
         )
     ],
     indirect=["seed"],

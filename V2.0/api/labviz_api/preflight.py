@@ -10,7 +10,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import lru_cache
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Any, Literal, cast
 
 from .clear_layout import BRACKET_LINE
@@ -18,6 +18,7 @@ from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
 from .plan_axes import mark_values
+from .plan_ticks import states
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -117,6 +118,12 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "风险人数表给生存曲线留下的高度不足。请加高图幅或这一行，或减少分组。",
         "The number-at-risk table leaves the survival curves too little height. "
         "Make the figure or its row higher, or show fewer groups.",
+    ),
+    "axis-label-rounded": (
+        "warning",
+        "有刻度的标签被四舍五入，与刻度的实际数值不符。请编辑此图并重新保存，标签会随之改正。",
+        "A tick label is rounded and does not give the value of its tick. "
+        "Edit the figure and save it again to correct it.",
     ),
     "tiff-redrawn": (
         "note",
@@ -728,6 +735,15 @@ def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return small
 
 
+def rounded_ticks(ticks: list[dict[str, Any]]) -> list[float]:
+    """The values of the ticks of a linear axis whose label is another number than their value."""
+    # The shares of a count chart are written "20%".
+    if len(ticks) < 2 or any(tick["label"].endswith("%") for tick in ticks):
+        return []
+    step = min(b["value"] - a["value"] for a, b in pairwise(ticks))
+    return [tick["value"] for tick in ticks if not states(tick["label"], tick["value"], step)]
+
+
 def low_survival_plots(
     sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
 ) -> list[PreflightFinding]:
@@ -766,6 +782,9 @@ def plan_checks(
             finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])
         )
     for axis, spec in panel["axes"].items():
+        # Figures saved before 2.7 rounded ticks set by hand at steps such as 2.5.
+        if spec and spec["scale"] == "linear" and (rounded := rounded_ticks(spec["ticks"])):
+            results.append(finding("axis-label-rounded", label, axis=axis, ticks=rounded))
         if spec is None or spec["scale"] != "log10":
             continue
         count, minimum = 0, 0.0
