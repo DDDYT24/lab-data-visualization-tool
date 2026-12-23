@@ -99,6 +99,8 @@ CLOUD = {
     "share-download-disabled",
     "share-not-found",
 }
+# Codes of what a reply says beside its data. Nothing was refused, and the table words them.
+NOTICES = {"exclusions-unplaced"}
 CODE = re.compile(r"[a-z]+(?:-[a-z][a-z0-9]*)+")  # not "utf-8"
 ERROR = re.compile(r"(?:Error|Problem|Conflict|NotFound|Unavailable|Pending|Migrated)$")
 
@@ -150,7 +152,7 @@ def test_every_service_error_is_worded_or_listed_as_not_worded() -> None:
     assert texts.keys() >= client
     # A worded code must not also be a ProcessingError, whose own message is shown.
     assert not texts.keys() & processing
-    assert stated - CODES - processing == (texts.keys() - client) | CLASSIC | CLOUD
+    assert stated - CODES - processing == (texts.keys() - client) | CLASSIC | CLOUD | NOTICES
 
 
 def test_the_collector_finds_each_way_a_code_is_stated() -> None:

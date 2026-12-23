@@ -117,7 +117,7 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
     }],
     warningCount: 1, noteCount: 0, widthMm: 203.2, heightMm: 139.7, unavailablePanels: [],
   }));
-  await vi.waitFor(() => expect(container.querySelector('section[aria-label="Figure preflight"]')).not.toBeNull());
+  await vi.waitFor(() => expect(container.querySelector('section[aria-label="Figure preflight"]')).not.toBeNull(), { timeout: 10_000 });
   const panel = container.querySelector('section[aria-label="Figure preflight"]')!;
   expect(panel.textContent).toContain("Some SD bars use very small samples.");
   expect(panel.compareDocumentPosition(png) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

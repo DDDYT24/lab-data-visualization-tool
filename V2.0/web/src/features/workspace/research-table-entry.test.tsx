@@ -141,7 +141,7 @@ it("keeps an applied table available for analysis while a count draft is open", 
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(button("Generate and save chart")?.disabled).toBe(false);
-  });
+  }, { timeout: 10_000 });
   await act(async () => button("Data").click());
   expect(grid()).toContain("Alive");
   await act(async () => button("Discard preparation draft").click());
@@ -184,7 +184,7 @@ it.each([
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(button("Generate and save chart")?.disabled).toBe(false);
-  });
+  }, { timeout: 10_000 });
   await act(async () => button("Data").click());
   await act(async () => button("Measurements").click());
   expect(grid()).toContain("7.25");

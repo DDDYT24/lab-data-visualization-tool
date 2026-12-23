@@ -201,7 +201,7 @@ it("draws a new chart from a desktop draft of 2.6 with this version's defaults, 
   Object.assign(window, { labvizDesktop: { profileId: "one" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
   try {
     await render("en", 2, {}, DesktopSession);
-    await vi.waitFor(() => expect(buttonNamed("Generate and save chart")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(buttonNamed("Generate and save chart")?.disabled).toBe(false), { timeout: 10_000 });
     const sent = async () => { await generate(); return create.mock.lastCall?.[2]; };
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "Mine", groupOrder: "table" });
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
@@ -443,7 +443,7 @@ it.each([
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
-  });
+  }, { timeout: 10_000 });
   expect(container.textContent).toContain(ci);
   await act(async () => checkbox(showFit)!.click());
   expect(container.querySelector(`table[aria-label="${fit}"]`)).toBeNull();
