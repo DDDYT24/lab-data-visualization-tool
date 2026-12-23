@@ -68,7 +68,7 @@ See the small print under the research charts? That's me keeping count: observat
 - **Read** CSV, TSV, TXT, JSON, XLSX and the data tables of Prism `.pzfx` files, and show a preview before importing.
 - **Check** for missing values, duplicates, type conflicts and outliers. Every exclusion keeps its reason, and you can undo it.
 - **Draw** line, scatter, bar, histogram, box, heatmap and 3D surface charts, plus, for research data, grouped raw points, paired change, violin, bar and box with points, XY with fits, Kaplan-Meier and count charts.
-- **Test** with the table in a grid: paste or type your data, pick the test, and read the result beside the chart. The statistics are computed per experimental unit and checked against R, and a significance bracket on the figure is tied to its stored result.
+- **Test** with the table in a grid: paste or type your data, pick the test, and read the result beside the chart. The statistics are computed per experimental unit and checked against R, and a significance bracket on the figure is tied to its stored result. [How each number is computed](docs/STATISTICS.md), and where it differs from Prism.
 - **Compose** figures of up to six panels in a grid or a mosaic, with log axes, manual ranges and ticks, and annotations. Drag legends, notes, brackets and panel edges on the figure itself.
 - **Redo** last week's figure on this week's data from a template, and see which n, estimates and p-values changed.
 - **Export** PNG, SVG, PDF and TIFF, with text that stays text and the font you choose, a check at the final journal size, and a Source Data workbook. Freeze a figure together with each panel's source data, parameters and revision history, or save a bundle that others can compute again with Python and this source.

@@ -72,6 +72,7 @@ python .github/scripts/npm_audit_gate.py
   其他文件不得写出类型名（`tests/test_capabilities.py` 会检查）。同时补上一致性样本和答案键测试；如需新的规格字段，
   还要改 `ScientificChartSpec` 和图表工作区的控件。
 - **汇总方法**：在 `engine/stats/` 新增条目，并列入该目录的 `__init__.py`。
+- **改变任何数字的算法**：同时更新 `docs/STATISTICS.md` 和 `docs/STATISTICS.zh-CN.md`，并写明答案键的来源。
 - **拒绝代码**：列入 `labviz_api/refusals.py`，需要带入文案的值写进 `PARAMS`；同时在
   `V2.0/web/src/messages/zh.json` 和 `en.json` 的 `refusals` 中各写一条，缺一条测试就会失败。
   单个文件的导入、清洗、拟合和导出用 `ProcessingError(英文说明, 代码, 值=…)`，规则相同；

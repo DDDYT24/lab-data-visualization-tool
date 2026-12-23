@@ -81,6 +81,8 @@ storage and no drawing code (`tests/test_architecture_boundaries.py` checks this
   it. If the kind needs a new spec field, change `ScientificChartSpec` and the controls of the chart
   workspace as well.
 - **Summary method:** add an entry in `engine/stats/` and list it in the `__init__.py` of that folder.
+- **Any change to how a number is computed:** say it in `docs/STATISTICS.md` and
+  `docs/STATISTICS.zh-CN.md`, with the source of its answer key.
 - **Refusal code:** list it in `labviz_api/refusals.py` and name the values its text needs in
   `PARAMS`; add one text each to `refusals` in `V2.0/web/src/messages/zh.json` and `en.json`. A test
   fails while one of them is missing. The import, cleaning, fits and export of a single file raise
