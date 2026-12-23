@@ -226,6 +226,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await summary.click();
   await page.getByRole("option", { name: "Mean ± SD", exact: true }).click();
   await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 4");
   // Saving keeps the steps; the keys act on the control that has the focus.
   await summary.focus();

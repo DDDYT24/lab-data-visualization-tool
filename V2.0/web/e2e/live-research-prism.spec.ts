@@ -64,6 +64,7 @@ for (const [width, locale, scheme] of [[1440, "en", "light"], [1440, "en", "dark
     await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
     const charts = page.getByTestId("research-charts");
     await charts.getByRole("button", { name: t("Save chart", "保存图表") }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
     await expect(charts.getByTestId("chart-counts")).toContainText(`${t("Excluded", "已排除")}: 3`);
     await expect(charts.getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
     await page.waitForTimeout(500);

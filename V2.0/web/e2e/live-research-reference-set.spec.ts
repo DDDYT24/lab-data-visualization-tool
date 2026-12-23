@@ -119,6 +119,7 @@ for (const locale of ["en", "zh"] as const) {
           if (reference.id === "R13") await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
         }
         await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
+        await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
         const figure = charts.getByRole("img", { name: title, exact: true });
         await expect(figure.locator("canvas").first()).toBeVisible();
         const shot = `e2e/test-results/reference-set/${reference.id}-${locale}-${width}`;
@@ -184,6 +185,7 @@ for (const locale of ["en", "zh"] as const) {
     await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
     await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
     await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
     const comparison = charts.getByTestId("chart-test-results");
     const row = comparison.getByRole("row").filter({ hasText: t("Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验") });
     const key = fitKeys.cases.find((item) => item.case === "R13 per-unit EC50 ratio")!;

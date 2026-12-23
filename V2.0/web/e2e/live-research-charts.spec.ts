@@ -101,6 +101,7 @@ test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ 
   await page.getByRole("option", { name: "Pearson correlation", exact: true }).click();
   await charts.getByRole("textbox", { name: "Chart title" }).fill("XY fit");
   await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   const figure = charts.getByRole("img", { name: "XY fit", exact: true });
   await expect(figure).toBeVisible();
   const { plan, frozen } = await readSavedChart(page, charts);
@@ -125,6 +126,7 @@ test("a saved nonlinear XY plan draws its curve, legend and parameter table", as
   });
   await charts.getByRole("textbox", { name: "Chart title" }).fill("Decaying response");
   await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   const figure = charts.getByRole("img", { name: "Decaying response", exact: true });
   await expect(figure.locator("canvas").first()).toBeVisible();
   const { plan, frozen } = await readSavedChart(page, charts);
@@ -177,6 +179,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
     }
     await charts.getByRole("textbox", { name: "Chart title" }).fill(family);
     await charts.getByRole("button", { name: "Save chart" }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     const img = charts.getByRole("img", { name: family, exact: true });
     await expect(img).toBeVisible();
     const { frozen, plan } = await readSavedChart(page, charts);
@@ -252,6 +255,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
     await page.getByRole("option", { name: family, exact: true }).click();
     await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(titles[index]);
     await charts.getByRole("button", { name: "Save chart" }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     const img = charts.getByRole("img", { name: titles[index], exact: true });
     await expect(img).toBeVisible();
     await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
@@ -284,6 +288,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("heading", { name: "图表来源数据", exact: true })).toBeVisible();
   await charts.getByRole("textbox", { name: "图表标题", exact: true }).fill("研究原始点图");
   await charts.getByRole("button", { name: "保存图表", exact: true }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("已保存");
   const chinese = charts.getByRole("img", { name: "研究原始点图", exact: true });
   await expect(chinese.locator("canvas").first()).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

@@ -41,6 +41,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     await page.getByRole("option", { name: family, exact: true }).click();
     await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(title);
     await charts.getByRole("button", { name: "Save chart" }).click();
+    await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     await expect(charts.getByRole("img", { name: title, exact: true })).toBeVisible();
   }
   await page.getByRole("tab", { name: "Figures", exact: true }).click();

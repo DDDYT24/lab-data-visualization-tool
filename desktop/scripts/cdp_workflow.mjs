@@ -147,6 +147,8 @@ try {
       await charts.getByRole('textbox', { name: 'Chart title', exact: true }).fill(title);
       const started = Date.now();
       await charts.getByRole('button', { name: 'Save chart', exact: true }).click();
+      // The figure is there before it is saved.
+      await expect(charts.getByTestId('chart-state')).toHaveText('Saved', { timeout: mode === 'large' ? 180000 : 30000 });
       const image = charts.getByRole('img', { name: title, exact: true });
       if (mode === 'large') {
         // Over the dense-point threshold (20,000 observations) the saved PNG is shown, not a plan.

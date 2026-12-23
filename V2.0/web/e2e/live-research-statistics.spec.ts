@@ -44,6 +44,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await expect(picker.getByRole("button", { name: "What this test assumes", exact: true })).toBeVisible();
   await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Tested chart");
   await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
 
   const results = charts.getByTestId("chart-test-results");
@@ -96,6 +97,7 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await picker.getByRole("combobox", { name: "Comparisons", exact: true }).click();
   await page.getByRole("option", { name: /each/ }).first().click();
   await charts.getByRole("button", { name: "Save chart" }).click();
+  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
 
   const results = charts.getByTestId("chart-test-results");
   await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");

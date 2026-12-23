@@ -188,6 +188,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       const requestTiming = generated.request().timing();
       timings.computeRenderSaveChartHttpMs = requestTiming.responseEnd - requestTiming.requestStart;
       const firstPreview = chartRegion.getByRole("img", { name: "Large raw points", exact: true });
+      await expect(chartRegion.getByTestId("chart-state")).toHaveText("Saved");
       await expect(firstPreview).toBeVisible();
       // Charts up to the dense threshold draw from their plan; larger ones keep the PNG.
       if (rows <= densePointThreshold) await expect(firstPreview.locator("canvas").first()).toBeVisible();
