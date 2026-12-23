@@ -127,3 +127,12 @@ it("neither ends nor repeats a draft that was answered", async () => {
   expect(asked).toHaveLength(1);
   expect(draft.current).toBe(true);
 });
+
+it("does not wait for a comparison that nobody asks for any more", async () => {
+  await show("a"); await wait(0);
+  await asked[0]!.answer(drawnChart(input("a"), { pending: true }));
+  await show("a", false);
+  expect(draft).toMatchObject({ current: false, pending: false, drawing: false });
+  await act(async () => draft.redraw()); await wait(200);
+  expect(asked.at(-1)).toMatchObject({ part: "plan", title: "a" });
+});

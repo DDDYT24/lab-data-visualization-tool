@@ -77,8 +77,9 @@ export function useChartDraft(projectId: string, input: string | null, live: boo
   const redraw = useCallback(() => { answered.current = null; setAsked(input); setAttempt((count) => count + 1); }, [input]);
   /** Drops the drawing: what is shown next is not drawn from it. */
   const clear = useCallback(() => { answered.current = null; setAnswer(null); setFailure(null); setCompared(null); }, []);
-  const current = input !== null && answer?.input === input;
   const failed = input !== null && failure?.input === input;
+  // A drawing whose comparison is not asked for any more is to be asked for as a whole.
+  const current = input !== null && answer?.input === input && (wanted !== null || failed || !answer.view.pending);
   return {
     /** The last drawing, whether or not it is of this input. */
     view: answer?.view ?? null, current,

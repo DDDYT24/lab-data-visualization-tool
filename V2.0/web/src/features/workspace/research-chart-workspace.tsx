@@ -103,9 +103,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const drawable = !pending && spec !== null && (table !== null || (revisionId !== null && !choices.missingRoles));
   const unchanged = opened !== null && opened.settings !== null && table === null && opened.revisionId === revisionId && sameChart(settings, opened.settings);
 
-  const input = !active || busy || !drawable || unchanged ? null
+  // What waits to be saved is drawn and compared to the end: large as it is, and while another tab is shown.
+  const input = !(active || saveAsked) || busy || !drawable || unchanged ? null
     : JSON.stringify((table ? { spec, table } : { spec, revisionId: revisionId! }) satisfies ChartDraftInput);
-  const live = values <= LIVE_VALUES;
+  const live = saveAsked || values <= LIVE_VALUES;
   const draft = useChartDraft(projectId, input, live, setRead);
 
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
@@ -222,7 +223,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const computing = draft.drawing || draft.pending;
   // The last comparison keeps its place, unseen, while the next is computed: no old p is shown.
   // Saving asks for nothing, and what it saves is what is drawn.
-  const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked && live)) && !draft.view?.pending);
+  const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked)) && !draft.view?.pending);
   const compared = unchanged ? chart : draft.compared?.chart ?? (drawn ? null : chart);
   const analysis = resultsAreCurrent && !(draft.error && !unchanged) ? compared?.analysis : null;
   const comparisonNames = compared && "revisionId" in compared && compared.revisionId !== revisionId ? {}
@@ -260,7 +261,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     {/* Left of undo and details: what comes and goes here moves no button from under the pointer. */}
     {active && <InBar place="state">
       {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
-      {!live && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
+      {values > LIVE_VALUES && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || saveAsked || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
     </InBar>}
     {/* Stays while another tab is shown: a copy that is on its way is not given up. */}
     <InBar place="actions"><CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} away={!active} /></InBar>

@@ -671,6 +671,35 @@ describe("the figure on the screen and what is saved", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a small table while another tab is shown", 2, true], ["a large table that was not redrawn", 20_000, false], ["a large table while another tab is shown", 20_000, true],
+  ])("waits for the comparison of %s before it saves", async (_, values, leaves) => {
+    const refusal = { code: "stats-too-few", message: "Too few values.", params: {} };
+    for (const refused of [true, false]) {
+      const create = emptyHistory();
+      create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+      const saveTable = vi.fn(async () => "next");
+      let answer!: () => void;
+      vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => (part === "plan" ? drawnChart(input, { pending: true })
+        : new Promise((resolve) => { answer = () => resolve(refused ? { superseded: false, sequence: 1, refusal, data: null } as never : drawnChart(input)); })));
+      const cancel = vi.spyOn(researchChartApi, "cancelDraft").mockResolvedValue({ status: "cancelled" } as never);
+      await render("en", 2, { table, saveTable, values }); await settle();
+      await act(async () => buttonNamed("Save chart")!.click()); await settle();
+      if (leaves) { await show("en", 2, { table, saveTable, values, active: false }); await settle(); }
+      expect(saveTable).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+      await act(async () => answer()); await settle();
+      expect(saveTable).toHaveBeenCalledTimes(refused ? 0 : 1);
+      expect(create).toHaveBeenCalledTimes(refused ? 0 : 1);
+      if (leaves) { await show("en", 2, refused ? { table, saveTable, values } : { revisionId: "next" }); await settle(); }
+      // A small table is asked about again when it is looked at again.
+      if (refused) { await act(async () => answer()); await settle(); }
+      expect(buttonNamed("Saving…")).toBeUndefined();
+      expect(!!container.querySelector('[data-testid="chart-refusal"]')).toBe(refused);
+      if (refused) { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); }
+    }
+  });
+
   it("saves no chart when its table could not be saved, and keeps the draft", async () => {
     const create = emptyHistory();
     await render("en", 2, { table, saveTable: async () => null, values: 2 });
