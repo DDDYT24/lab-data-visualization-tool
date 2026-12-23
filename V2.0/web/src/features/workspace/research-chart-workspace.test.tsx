@@ -363,7 +363,7 @@ it("chooses a test of three groups with its comparisons at once, against the con
   await act(async () => buttonNamed("Use as control")!.click());
   await generate();
   expect(create.mock.lastCall?.[2]).toMatchObject({ test: { control: "Low" }, groupOrder: "table" });
-  // Normalising goes by the same control.
+  // Normalising begins with the same control.
   await open("yAxis");
   await act(async () => checkbox("Normalise to a control")!.click());
   await generate();
@@ -586,6 +586,39 @@ it.each([
   expect(container.querySelector(`table[aria-label="${auc}"]`)?.textContent).toContain("Mouse-1");
   expect(container.textContent).toContain("−12.5");
 });
+
+it("changes the group of the normalisation and the control of the test each alone, and both by one action", async () => {
+  const create = emptyHistory();
+  const groups = ["Untreated", "Vehicle", "Drug"];
+  await render("en", 2, { groups });
+  await chooseTest("One-way ANOVA, Dunnett");
+  await open("yAxis");
+  await act(async () => checkbox("Normalise to a control")!.click());
+  const type = async (label: string, text: string) => {
+    const field = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === label)!;
+    const input = document.getElementById(field.htmlFor) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const sent = async () => { await generate(); const spec = create.mock.lastCall![2]; return [spec.normalise!.control, spec.test!.control]; };
+  const noted = async () => { await open(null); return Array.from(container.querySelectorAll('ul[aria-label="Order of groups"] li'), (row) => row.textContent).filter((text) => text!.endsWith("Control")); };
+  expect(await sent()).toEqual(["Untreated", "Untreated"]);
+  await type("Control group", "Vehicle");
+  expect(await sent()).toEqual(["Vehicle", "Untreated"]);
+  expect(await noted()).toEqual(["UntreatedControl"]);
+  await open("test");
+  await type("Control", "Drug");
+  expect(await sent()).toEqual(["Vehicle", "Drug"]);
+  expect(await noted()).toEqual(["DrugControl"]);
+  // The control of the test can still be made that of the normalisation too.
+  await open(null);
+  await act(async () => Array.from(container.querySelectorAll<HTMLElement>('ul[aria-label="Order of groups"] li button')).find((el) => el.textContent!.startsWith("Drug"))!.click());
+  await act(async () => buttonNamed("Use as control")!.click());
+  expect(await sent()).toEqual(["Drug", "Drug"]);
+  expect(buttonNamed("Use as control")).toBeUndefined();
+}, 15_000);
 
 describe("the figure on the screen and what is saved", () => {
   const table: DraftTable = { tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "unspecified", rowHeader: "X",

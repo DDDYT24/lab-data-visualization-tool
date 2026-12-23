@@ -29,7 +29,7 @@ export type ChartSettings = {
   styles: CategoryStyle[];
   /** The brackets on the figure, and the counts under the group names; null leaves them to the server, or as the saved chart has them. */
   marks: Omit<SignificanceMarks, "control"> | null; countLabels: "n" | "none" | null;
-  /** The control as named in the list of groups, kept while no test and no normalisation asks for one. */
+  /** The control as named in the list of groups or beside the test, kept while no test asks for one. */
   control: string | null;
   base: ChartBase | null;
 };
@@ -84,18 +84,15 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
   });
 }
 
-/** The control named once: also that of the test and the normalisation that have one. */
-export const namedControl = ({ test, normalise }: Pick<ChartSettings, "test" | "normalise">, control: string): Partial<ChartSettings> => ({
+/** "Use as control": the one action that names it for the marks, the test and the normalisation. */
+export const namedControl = ({ test, normalise }: ChartSettings, control: string): Partial<ChartSettings> => ({
   control, ...(test?.comparisons === "dunnett" && { test: { ...test, control } }), ...(normalise && { normalise: { ...normalise, control } }),
 });
-/** A control typed or picked beside the normalisation is named everywhere; a field left empty names none yet. */
-export const normalisedTo = (settings: ChartSettings, control: string): Partial<ChartSettings> => (control.trim() && control !== settings.normalise?.control
-  ? namedControl(settings, control) : { normalise: settings.normalise && { ...settings.normalise, control } });
-/** A test as changed: with the control named so far once it compares with one, and naming it everywhere when it names another. */
+/** A test as changed: with the control named so far once it compares with one. Another named beside it is also that of the list and the marks, not of the normalisation. */
 export function changedTest(settings: ChartSettings, test: TestSpec | null, control: string | null): Partial<ChartSettings> {
   if (test?.comparisons !== "dunnett") return { test };
   if (settings.test?.comparisons !== "dunnett") return { test: { ...test, control } };
-  return test.control && test.control !== settings.test.control ? namedControl({ ...settings, test }, test.control) : { test };
+  return test.control === settings.test.control ? { test } : { test, control: test.control };
 }
 
 /** The settings after a group of the data was given another name: all that was chosen for it goes along. */
@@ -169,10 +166,11 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const listedGroups = inOrder(groupOrder ? orderedGroups : settings.base!.groups, groups);
   const coloursLevels = layer.roles.includes("factorB");
   const listedLevels = inOrder(levelOrder !== null || !coloursLevels ? orderedLevels : from!.categoryStyles?.map(({ group }) => group) ?? [], levels);
-  // One control for the list, the marks and what is chosen next. One that left the data is none, as on the server.
-  const named = (settings.control && (!groups.length || groups.includes(settings.control)) ? settings.control : null) ?? (normalise?.control.trim() || null);
+  // One control for the list, the marks and the test chosen next; what the values are normalised to is a choice of its own.
+  // One that left the data is none, as on the server.
+  const named = settings.control && (!groups.length || groups.includes(settings.control)) ? settings.control : null;
   // Compared with the first of the groups in the order they are compared in, unless one is named.
-  const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : null) ?? named
+  const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : named)
     ?? (from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : groups))[0] ?? null;
   // What the drawn chart can mark: one comparison, or several of which some are with the control.
   const compares = chosenTest && !auc && (family === "paired_readings" || family === "two_groups" ? "one" : chosenTest.comparisons === "none" ? null
