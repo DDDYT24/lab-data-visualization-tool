@@ -1246,7 +1246,7 @@
     "aboutPointLayer": "About the point layer",
     "pointLayerTip": "Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.",
     "examples": "Examples and mapping guide",
-    "examplesText": "Download a synthetic example, choose it in Sources, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2."
+    "examplesText": "Download a synthetic example, choose it under Files, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2."
   },
   "researchLabels": {
     "formattingHelp": "Label formatting for {field}",

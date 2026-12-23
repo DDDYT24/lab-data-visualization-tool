@@ -83,7 +83,7 @@ export function AppHeader({ children, menu }: {
     <Box component="header" sx={{
       // Always in reach over a screen that scrolls, as the undo and the save of the work are here.
       ...(own && { position: "sticky", top: 0, zIndex: 10 }), bgcolor: "background.default",
-      display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.5, minHeight: BAR_HEIGHT, px: { xs: 1.5, sm: 2 }, py: 0.75,
+      display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.5, minHeight: BAR_HEIGHT, px: { xs: 1.5, sm: 2 }, py: 0.5,
       "@media (min-width:1200px)": { flexWrap: "nowrap" },
     }}>
       <Box component={Link} href="/" prefetch={false} sx={{ display: "flex", flex: "none", borderRadius: "8px", px: 0.75, py: 0.5, transition: moves, "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": focusRing, ...still }}>

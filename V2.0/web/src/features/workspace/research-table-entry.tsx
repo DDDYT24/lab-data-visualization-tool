@@ -246,7 +246,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
         ]}
       </Menu>
       <Stack direction="row" useFlexGap sx={{ flex: "none", flexWrap: "wrap", alignItems: "center", "& .MuiButton-root": { px: 1.25, minHeight: 36 } }}>
-        <Button size="small" disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
+        <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
         {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) }, { key: "addColumn" })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
           const next = templateTable(value.tableType, t);
