@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { openEmptyTable, openFiles, unlock } from "./support/live";
+import { openEmptyTable, openFiles, unlock, status, details, openDetails } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -23,8 +23,7 @@ test("cells copied from a spreadsheet are pasted on the home screen and become a
   await unlock(page);
   await expect(page.getByRole("grid", { name: "New table", exact: true })).toBeVisible();
   await paste(page, "WT\tKO\r\n1.2\t2.1\r\n1.4\t2.6\r\n1.1\t2.4\r\n");
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
   expect(await cells(page)).toEqual([["WT", "KO"], ["1.2", "2.1"], ["1.4", "2.6"], ["1.1", "2.4"]]);
   await page.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(page.getByTestId("chart-state")).toHaveText("Saved");
@@ -81,9 +80,10 @@ test("a refused paste is still there after leaving, until it is saved or discard
   await reopen();
   expect(await cells(page)).toEqual([["WT", "KO"], ["5", "2"], ["3", "4"]]);
 
-  await page.getByRole("button", { name: /^Discard/ }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /^Discard/ }).click();
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await openDetails(page);
+  await details(page).getByRole("button", { name: /^Discard/ }).click();
+  await page.getByRole("dialog", { name: "Discard preparation draft?", exact: true }).getByRole("button", { name: /^Discard/ }).click();
+  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
   await reopen();
   expect((await cells(page)).flat()).not.toContain("WT");
 });

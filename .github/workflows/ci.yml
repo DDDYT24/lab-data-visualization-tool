@@ -190,7 +190,6 @@ jobs:
       LABVIZ_ALLOWED_ORIGINS: http://localhost:3100
       LABVIZ_PUBLIC_WEB_URL: http://localhost:3100
       LABVIZ_E2E_LIVE: "1"
-      LABVIZ_E2E_INTERFACE_MODE: classic
       # The distribution spec reads its exported files back with the API's Python.
       LABVIZ_E2E_ARTIFACT_PYTHON: python
     steps:

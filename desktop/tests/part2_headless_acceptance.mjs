@@ -34,8 +34,8 @@ try{
   }
   const project=exports[0].href.match(/\/projects\/([^/]+)/)[1];
   await page.goto(origin+`/workspace/${project}?workspace=research&researchTask=data`);
+  const closeDrawer=page.getByRole('button',{name:'Close details',exact:true});if(await closeDrawer.isVisible())await closeDrawer.click();
   await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
-  const closeDrawer=page.getByRole('button',{name:'Return to active task',exact:true});if(await closeDrawer.isVisible())await closeDrawer.click();
   await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
   const preview=page.getByRole('button',{name:'Preview PDF',exact:true});await preview.waitFor();await preview.focus();
   const sourcePdfResponse=page.waitForResponse(response=>{
@@ -69,7 +69,7 @@ try{
   expect(previewPdf.subarray(0,5).toString()).toBe('%PDF-');expect(previewPdf.equals(expectedPdf)).toBe(true);
   await page.keyboard.press('Escape');await expect(frame).toHaveCount(0);await expect(preview).toBeFocused();
   check('inline-pdf-keyboard-open-escape-and-focus-return',{pdfBytes:previewPdf.length,blobMatchesAuthenticatedSource:true,pdfRendererVisuallyAccepted:false});
-  await page.getByRole('button',{name:'Save and computation details',exact:true}).click();
+  await page.getByRole('button',{name:'Details',exact:true}).click();
   await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
   async function operation(button){
     const cycle=read('services.json').cycle;

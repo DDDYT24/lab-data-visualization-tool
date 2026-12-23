@@ -73,13 +73,10 @@ try {
   } else {
     await post('/api/locale', { data: { locale: 'en' } });
     await page.reload();
-    const initialPreferences = await page.evaluate(() => ({appearance:JSON.parse(localStorage.getItem('labviz:user-preferences:v1') ?? '{}').appearance, mode:localStorage.getItem('labviz:v23:interface-mode:v1')}));
+    const initialPreferences = await page.evaluate(() => ({appearance:JSON.parse(localStorage.getItem('labviz:user-preferences:v1') ?? '{}').appearance}));
     const lightSwitch = page.getByRole('button', { name: 'Switch to light theme', exact: true });
     if (initialPreferences.appearance === 'dark') { await expect(lightSwitch).toBeVisible(); await lightSwitch.click(); }
     else if (await lightSwitch.isVisible()) await lightSwitch.click();
-    const classicSwitch = page.getByRole('button', { name: 'Switch to classic interface', exact: true });
-    if (initialPreferences.mode === 'overview') { await expect(classicSwitch).toBeVisible(); await classicSwitch.click(); }
-    else if (await classicSwitch.isVisible()) await classicSwitch.click();
     const fixtures = path.join(root, 'outputs/desktop-d01/d0/fixtures');
     let projectId;
     // The home screen opens a file in the research workspace.
@@ -105,7 +102,7 @@ try {
     const base = `/api/v1/projects/${projectId}/research`;
     await page.getByRole('button', { name: 'Research workspace', exact: true }).click();
     const research = page.getByTestId('research-workspace');
-    await expect(research.getByText('Saved state', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('research-status')).toHaveText('Saved state');
     const researchFile = path.join(fixtures, mode === 'large' ? 'desktop-100k.csv' : 'desktop-small.csv');
     await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(researchFile);
     await research.getByRole('button', { name: 'More metadata, limits and experimental records', exact: true }).click();
@@ -115,12 +112,15 @@ try {
     }
     phase('research-preparation');
     await research.getByRole('button', { name: 'Preview preparation', exact: true }).click();
-    await expect(research.getByTestId('research-counts')).toContainText(`Observations: ${mode === 'large' ? 100000 : 12}`, { timeout: 120000 });
-    report.preparationCounts = await research.getByTestId('research-counts').innerText();
-    await research.getByRole('button', { name: 'Apply preview and save revision', exact: true }).click();
+    // The preview is shown in the details, which open for it and close when it is applied.
+    const details = page.getByRole('dialog', { name: 'Details', exact: true });
+    await expect(details.getByTestId('research-counts')).toContainText(`Observations: ${mode === 'large' ? 100000 : 12}`, { timeout: 120000 });
+    report.preparationCounts = await details.getByTestId('research-counts').innerText();
+    await details.getByRole('button', { name: 'Apply preview and save revision', exact: true }).click();
+    await expect(details).toBeHidden({ timeout: 120000 });
     await page.getByRole('tab', { name: 'Data and chart', exact: true }).click();
     const charts = page.getByTestId('research-charts');
-    await expect(charts.getByRole('button', { name: 'Save chart', exact: true })).toBeEnabled({ timeout: mode === 'large' ? 120000 : 30000 });
+    await expect(page.getByRole('button', { name: 'Save chart', exact: true })).toBeEnabled({ timeout: mode === 'large' ? 120000 : 30000 });
     check('research-preparation-and-save', { counts: report.preparationCounts });
 
     async function artifact(href, extension, label) {
@@ -150,9 +150,9 @@ try {
       await charts.locator('[data-part="title"]').click();
       await charts.getByRole('textbox', { name: 'Chart title', exact: true }).fill(title);
       const started = Date.now();
-      await charts.getByRole('button', { name: 'Save chart', exact: true }).click();
+      await page.getByRole('button', { name: 'Save chart', exact: true }).click();
       // The figure is there before it is saved.
-      await expect(charts.getByTestId('chart-state')).toHaveText('Saved', { timeout: mode === 'large' ? 180000 : 30000 });
+      await expect(page.getByTestId('chart-state')).toHaveText('Saved', { timeout: mode === 'large' ? 180000 : 30000 });
       const image = charts.getByRole('img', { name: title, exact: true });
       if (mode === 'large') {
         // Over the dense-point threshold (20,000 observations) the saved PNG is shown, not a plan.
@@ -184,7 +184,7 @@ try {
     await board.getByRole('textbox', { name: 'Figure title', exact: true }).fill(title);
     const committed = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/research/figure-boards?deferArtifacts=true'));
     phase('figure-generation'); const generated = Date.now();
-    await board.getByRole('button', { name: 'Save new layout revision', exact: true }).click();
+    await page.getByRole('button', { name: 'Save new layout revision', exact: true }).click();
     const response = await committed;
     expect(response.status()).toBe(202);
     const queued = await response.json();
@@ -234,16 +234,14 @@ try {
       expect(hash(await (await get(href)).body())).toBe(hash(bytes));
       check('template-replacement-and-frozen-zip-reopen');
       await artifact(`/api/v1/projects/${projectId}/exports/cleaned-data.csv`, 'csv', 'D1-cleaned-data');
-      await page.getByRole('button', { name: 'Switch to overview A interface', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Switch to classic interface', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Switch to classic interface', exact: true }).click();
-      await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
-      await page.getByRole('button', { name: 'Switch to light theme', exact: true }).click();
-      await page.getByLabel('Language', { exact: true }).click();
-      await page.getByRole('option', { name: '中文', exact: true }).click();
+      // Beside the controls of a project, theme and language are in the menu of the bar.
+      for (const item of ['Switch to dark theme', 'Switch to light theme', '中文']) {
+        await page.getByRole('button', { name: 'Open navigation and account menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: item, exact: true }).click();
+      }
       await expect(page.locator('html')).toHaveAttribute('lang', 'zh');
       await post('/api/locale', { data: { locale: 'en' } }); await page.reload();
-      check('interface-modes-themes-and-chinese');
+      check('themes-and-chinese');
       await page.goto(origin + '/history');
       expect((await api(await get('/api/v1/projects'))).projects.length).toBeGreaterThanOrEqual(3);
       check('local-history');

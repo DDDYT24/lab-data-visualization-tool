@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures";
 
 import { createSurfaceCsv, installMockApi } from "./support/mock-api";
+import { fromMenu } from "./support/live";
 
 test("guides a first-time user from a surface CSV to export without developer terminology", async ({
   page,
@@ -51,12 +52,10 @@ test("guides a first-time user from a surface CSV to export without developer te
     ),
   ).toEqual([]);
 
-  await page.getByLabel("Language").click();
-  await page.getByRole("option", { name: "中文" }).click();
+  await fromMenu(page, "中文");
   await expect(page.getByRole("tab", { name: "数据", exact: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "拟合模型" })).toBeVisible();
-  await page.getByLabel("语言").click();
-  await page.getByRole("option", { name: "English" }).click();
+  await fromMenu(page, "English");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText(/Continue on a desktop for fitting/)).toBeVisible();

@@ -36,8 +36,8 @@ try{
  const project=read('export-links.json')[0].href.match(/\/projects\/([^/]+)/)[1];
  await page.goto(connection.origin+`/workspace/${project}?workspace=research&researchTask=data`);
  await expect(page.getByTestId('research-charts').locator('input').first()).toBeAttached({timeout:60000});
+ const closeDetails=page.getByRole('button',{name:'Close details',exact:true});if(await closeDetails.isVisible())await closeDetails.click();
  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
- const drawerReturn=page.getByRole('button',{name:'Return to active task',exact:true});if(await drawerReturn.isVisible())await drawerReturn.click();
  // The files of a saved chart, before a change of its title makes it an unsaved one.
  await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();
@@ -49,7 +49,7 @@ try{
  await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
  await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
  await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
- await page.getByRole('button',{name:'Save and computation details',exact:true}).click();
+ await page.getByRole('button',{name:'Details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific();const oldCycle=read('services.json').cycle;
  await page.getByRole('button',{name:'Back up data and drafts',exact:true}).click();

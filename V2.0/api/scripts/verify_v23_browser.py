@@ -129,7 +129,6 @@ logs = []
 lock = threading.Lock()
 metadata: dict[str, Any] = {
     "mode": args.mode,
-    "interfaceMode": environment.get("LABVIZ_E2E_INTERFACE_MODE", "classic"),
     "profile": str(profile),
     "ports": [3305, 8305],
     "ownedPids": [],

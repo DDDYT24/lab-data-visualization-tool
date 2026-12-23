@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { chooseTest, unlock } from "./support/live";
+import { chooseTest, unlock, openDetails, closeDetails } from "./support/live";
 
 test.skip(process.env.LABVIZ_E2E_LIVE !== "1", "Requires the local API and built web app.");
 test.use({ permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1440, height: 900 } });
@@ -25,9 +25,9 @@ async function type(page: Page, row: number, column: number, value: string) {
 }
 /** The base of the project's research API, for what the screen leaves out. */
 const api = (page: Page) => `/api/v1/projects/${new URL(page.url()).pathname.split("/").at(-1)}/research`;
-const saveChart = async (charts: Locator) => {
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+const saveChart = async (page: Page) => {
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
 };
 
 /** The picture on the clipboard of the page: its bytes' hash as the server would give it, its size, and how much of it is drawn on. */
@@ -64,7 +64,7 @@ test("the line under the figure gives the saved analysis, the excluded values an
   const foot = page.getByTestId("table-foot").getByRole("row");
   await expect(foot).toHaveText([/Mean\s*821.3\s*655.8\s*328.3/, /n\s*8\s*8\s*8/]);
 
-  await saveChart(charts);
+  await saveChart(page);
   await expect(foot).toHaveText([/Mean\s*821.3\s*655.8\s*328.3/, /n\s*8\s*8\s*8/]);
   const { charts: [{ id }] } = await (await page.request.get(`${api(page)}/charts`)).json();
   const { analysis } = await (await page.request.get(`${api(page)}/charts/${id}`)).json();
@@ -75,13 +75,13 @@ test("the line under the figure gives the saved analysis, the excluded values an
   // One value is left out. Until the next p is there, none is shown.
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.getByRole("tab", { name: "Quality", exact: true }).click();
+  await openDetails(page);
   const observations = page.getByRole("table", { name: "Research observations" });
   await observations.getByRole("row").filter({ hasText: "889" }).getByRole("button", { name: "Select" }).click();
   await page.getByLabel("Exclusion reason").fill("Animal was ill");
   await page.route(/chart-drafts\?.*part=(plan|results)/, async (route) => { await held; await route.continue(); });
   await page.getByRole("button", { name: "Exclude selected observation", exact: true }).click();
-  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
+  await closeDetails(page);
   await expect(charts.getByTestId("chart-computing")).toHaveText("Computing…");
   await expect(line(charts)).toHaveText(/^One-way ANOVA, Tukey-Kramer\s*Computing…$/);
   await expect(charts.getByTestId("chart-comparisons")).toBeHidden();
@@ -97,26 +97,26 @@ test("the line under the figure gives the saved analysis, the excluded values an
 
   // The picture of the unsaved chart: nothing is stored, and it is the one a save gives.
   const before = await (await page.request.get(`${api(page)}/charts`)).json();
-  const copy = charts.getByRole("button", { name: "Copy figure", exact: true });
+  const copy = page.getByRole("button", { name: "Copy figure", exact: true });
   await copy.click();
-  await expect(charts.getByRole("status").filter({ hasText: "Figure copied" })).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "Figure copied" })).toHaveCount(1);
   const picture = await copied(page);
   expect(picture).toMatchObject({ types: ["image/png"], width: 2400, height: 1650, clear: 0, corner: [255, 255, 255] });
   expect(picture.inked).toBeGreaterThan(20_000);
   expect((await (await page.request.get(`${api(page)}/charts`)).json()).charts).toHaveLength(before.charts.length);
-  await saveChart(charts);
+  await saveChart(page);
   const { charts: [latest] } = await (await page.request.get(`${api(page)}/charts`)).json();
   expect(await pixels(page, `${api(page)}/charts/${latest.id}/artifact/png`)).toBe(picture.digest);
 });
 
 test("a refused clipboard offers the same picture as a file", async ({ page, context }) => {
-  const charts = await paste(page);
+  await paste(page);
   await context.clearPermissions();
   await page.evaluate(() => { navigator.clipboard.write = () => Promise.reject(new DOMException("denied", "NotAllowedError")); });
-  await charts.getByRole("button", { name: "Copy figure", exact: true }).click();
-  await expect(charts.getByText("The clipboard did not take the figure. Download it instead.")).toBeVisible();
+  await page.getByRole("button", { name: "Copy figure", exact: true }).click();
+  await expect(page.getByText("The clipboard did not take the figure. Download it instead.")).toBeVisible();
   const download = page.waitForEvent("download");
-  await charts.getByRole("button", { name: "Download PNG", exact: true }).click();
+  await page.getByRole("button", { name: "Download PNG", exact: true }).click();
   expect((await download).suggestedFilename()).toBe("figure.png");
 });
 
@@ -141,22 +141,22 @@ test("steps of the table and of the settings are undone in their order, also aft
   await expect(cellOf(page, 2, 1)).toHaveText("600");
 
   await expect(line(charts)).toContainText("p < 0.0001");
-  await saveChart(charts);
+  await saveChart(page);
   const saved = await hash(charts);
   const { charts: stored } = await (await page.request.get(`${api(page)}/charts`)).json();
   // Back to before the save, as an unsaved change; what was saved stays.
   await undo("cell B3").click();
   await expect(cellOf(page, 2, 1)).toHaveText("632");
-  await expect(charts.getByTestId("chart-state")).toHaveText("Not saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Not saved");
   await expect.poll(() => hash(charts)).not.toBe(saved);
   expect((await (await page.request.get(`${api(page)}/charts`)).json()).charts).toEqual(stored);
   // Forward again, it is the saved one.
   await page.getByRole("button", { name: "Redo: cell B3", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   await undo("cell B3").click();
   await page.reload();
   await expect.poll(() => hash(charts)).toBe(saved);
   await expect(cellOf(page, 2, 1)).toHaveText("600");
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   await expect(page.getByTestId("table-foot").getByRole("row").last()).toHaveText(/n\s*8\s*8\s*8/);
 });

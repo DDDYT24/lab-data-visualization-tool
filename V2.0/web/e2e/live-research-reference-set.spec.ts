@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openFiles, openPart, titleChart, unlock, openResults } from "./support/live";
+import { openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, fromMenu } from "./support/live";
 
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
@@ -43,8 +43,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   const source = resolve("../contracts/fixtures/v25", `${reference.id}_${reference.csv}.csv`);
   const research = await openFiles(page, source);
   if (zh) {
-    await page.getByLabel("Language", { exact: true }).click();
-    await page.getByRole("option", { name: "中文", exact: true }).click();
+    await fromMenu(page, "中文");
     await expect(research.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   }
 
@@ -63,8 +62,8 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
     await input.fill(field);
     await input.press("Tab");
   }
-  await research.getByRole("button", { name: t("Preview preparation", "预览数据准备"), exact: true }).click();
-  await research.getByRole("button", { name: t("Apply preview and save revision", "应用预览并保存版本"), exact: true }).click();
+  await previewPreparation(page);
+  await applyPreparation(page);
   await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await select(page, charts, t("Chart family", "图表类型"), t("XY", "XY 图"));
@@ -123,8 +122,8 @@ for (const locale of ["en", "zh"] as const) {
           await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
           if (reference.id === "R13") await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
         }
-        await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
-        await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
+        await page.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
+        await expect(page.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
         const figure = charts.getByRole("img", { name: title, exact: true });
         await expect(figure.locator("canvas").first()).toBeVisible();
         const shot = `e2e/test-results/reference-set/${reference.id}-${locale}-${width}`;
@@ -197,8 +196,8 @@ for (const locale of ["en", "zh"] as const) {
     await openPart(charts, "curve");
     await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
     await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
-    await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
-    await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
+    await page.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
+    await expect(page.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
     await openResults(charts);
     const comparison = charts.getByTestId("chart-test-results");
     const row = comparison.getByRole("row").filter({ hasText: t("Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验") });

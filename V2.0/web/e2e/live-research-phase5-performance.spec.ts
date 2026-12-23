@@ -246,7 +246,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       await page.reload();
       timings.warmNavigationMs = duration(start);
       const warmObserved = observeFigureReadiness(start);
-      await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+      await expect(page.getByTestId("research-workspace")).toBeVisible();
       timings.warmWorkspaceReadyMs = duration(start);
       await page.getByRole("tab", { name: "Figures", exact: true }).click();
       timings.warmTaskSelectedMs = duration(start);
@@ -277,7 +277,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
         sampler.stage("cold-page-reopen");
         await page.reload();
         const coldObserved = observeFigureReadiness(start, true);
-        await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+        await expect(page.getByTestId("research-workspace")).toBeVisible();
         await expect(page.getByRole("tab", { name: "Figures", exact: true })).toHaveAttribute("aria-selected", "true");
         await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
         await expect(selectedInputSummary).toContainText(`Matching panel rows: ${rows * 4}`, { timeout: 120_000 });

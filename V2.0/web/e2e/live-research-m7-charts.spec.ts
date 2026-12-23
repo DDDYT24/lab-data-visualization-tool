@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, unlock } from "./support/live";
+import { openEmptyTable, unlock, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -34,8 +34,7 @@ async function openTable(page: Page, type: "Counts" | "Survival", zh: boolean) {
   await unlock(page);
   const research = await openEmptyTable(page);
   if (zh) {
-    await page.getByLabel("Language").click();
-    await page.getByRole("option", { name: "中文", exact: true }).click();
+    await fromMenu(page, "中文");
   }
   await research.getByRole("button", { name: zh ? "表格" : "Table", exact: true }).click();
   await research.getByRole("button", { name: zh ? (type === "Counts" ? "计数表" : "生存表") : type, exact: true }).click();

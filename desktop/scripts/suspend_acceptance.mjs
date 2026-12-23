@@ -71,7 +71,7 @@ try {
       if(new URL(request.url()).pathname!=='/session/activity')return false;
       const state=request.postDataJSON();return state.ready===true&&state.busy===false&&state.pendingRequests===0;
     },{timeout:60000});
-    const returnToTask=page.getByRole('button',{name:'Return to active task',exact:true});
+    const returnToTask=page.getByRole('button',{name:'Close details',exact:true});
     if(await returnToTask.isVisible())await returnToTask.click();
     // Recovery can restore the saved task and drawer after navigation.
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();
@@ -111,7 +111,7 @@ try {
     await expect(figureTitle).toBeVisible({timeout:60000});
     await board.getByRole('textbox',{name:'Figure title',exact:true}).fill('D3 first unsaved title');
     await board.getByRole('textbox',{name:'Figure title',exact:true}).fill('D3 final unsaved title');
-    await expect(board.getByRole('button',{name:'Undo: title',exact:true})).toBeEnabled();
+    await expect(page.getByRole('button',{name:'Undo: title',exact:true})).toBeEnabled();
     const before=scientificCounts();const old=read('services.json');const sleeps=countEvent('services-suspended');
     command('hide');await suspended(sleeps);
     const envelope=read('profile/session/checkpoint.json');
@@ -150,7 +150,9 @@ try {
     await expect(page.getByRole('textbox',{name:'Figure legend (English)',exact:true})).toHaveValue('D3 retained output notes');
     await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     await page.getByRole('button',{name:'Preview preparation',exact:true}).click();
+    // A preview is shown in the details, which open for it.
     await expect(page.getByTestId('research-counts')).toContainText('Observations: 12');
+    await page.getByRole('button',{name:'Close details',exact:true}).click();
     expect(scientificCounts()).toEqual(before);
     check('actual-recreation-restores-drafts-files-undo-notes-and-selected-chart-without-scientific-revisions');
     await page.getByRole('tab',{name:'Figures',exact:true}).click();

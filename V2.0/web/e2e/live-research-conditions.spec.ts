@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openFiles, openPart, openResults, unlock } from "./support/live";
+import { openFiles, openPart, openResults, unlock, previewPreparation, applyPreparation, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -24,18 +24,17 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       await control.fill(field);
       await control.press("Tab");
     }
-    await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
-    await research.getByRole("button", { name: "Apply preview and save revision" }).click();
+    await previewPreparation(page);
+    await applyPreparation(page);
     await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
     if (locale === "zh") {
-      await page.getByLabel("Language", { exact: true }).click();
-      await page.getByRole("option", { name: "中文", exact: true }).click();
+      await fromMenu(page, "中文");
     }
     const charts = page.getByTestId("research-charts");
     await openPart(charts, "xAxis");
     await charts.getByRole("checkbox", { name: t("+ / − table under the axis", "轴下 + / − 条件表") }).check();
     const table = charts.getByRole("table", { name: t("Conditions", "条件表") });
-    const generate = charts.getByRole("button", { name: t("Save chart", "保存图表") });
+    const generate = page.getByRole("button", { name: t("Save chart", "保存图表") });
     await expect(generate).toBeDisabled();
     const given = [[t("Drug", "药物"), ["2 Drug", "4 Both"]], [t("Inhibitor", "抑制剂"), ["3 Inhibitor", "4 Both"]]] as const;
     for (const [index, [name, had]] of given.entries()) {
