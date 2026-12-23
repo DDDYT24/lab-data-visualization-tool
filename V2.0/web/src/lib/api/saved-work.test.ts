@@ -33,6 +33,8 @@ describe.each(projects)("$title", ({ id }) => {
   it("opens", async () => {
     await labvizApi.getProject(id);
     await labvizApi.getProjectWorkspace(id);
+    await labvizApi.getPreview(id);
+    await labvizApi.getQuality(id);
     const view = await researchApi.get(id);
     const kept = view.tables?.map(({ revisionId }) => revisionId) ?? [];
     for (const revision of [view.revisionId!, ...kept]) await researchApi.savedTable(id, revision);

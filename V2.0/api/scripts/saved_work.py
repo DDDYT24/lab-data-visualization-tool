@@ -231,7 +231,8 @@ def answers(api: TestClient) -> dict[str, Any]:
     for project in get("/api/v1/projects")["projects"]:
         url = f"/api/v1/projects/{project['id']}"
         get(url)
-        get(f"{url}/workspace")
+        for part in ("workspace", "preview", "quality"):
+            get(f"{url}/{part}")
         base = f"{url}/research"
         view = get(base)
         head = view["revisionId"]
