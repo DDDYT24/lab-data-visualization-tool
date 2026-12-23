@@ -1254,7 +1254,7 @@
   },
   "researchTable": {
     "setup": "表格设置",
-    "details": "详情",
+    "details": "项目详情",
     "closeDetails": "关闭详情",
     "openDetails": "查看详情",
     "withheld": "数据中有 {count} 项问题，暂不计算汇总。",

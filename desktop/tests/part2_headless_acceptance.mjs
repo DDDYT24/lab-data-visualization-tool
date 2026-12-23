@@ -69,7 +69,7 @@ try{
   expect(previewPdf.subarray(0,5).toString()).toBe('%PDF-');expect(previewPdf.equals(expectedPdf)).toBe(true);
   await page.keyboard.press('Escape');await expect(frame).toHaveCount(0);await expect(preview).toBeFocused();
   check('inline-pdf-keyboard-open-escape-and-focus-return',{pdfBytes:previewPdf.length,blobMatchesAuthenticatedSource:true,pdfRendererVisuallyAccepted:false});
-  await page.getByRole('button',{name:'Details',exact:true}).click();
+  await page.getByRole('button',{name:'Project details',exact:true}).click();
   await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
   async function operation(button){
     const cycle=read('services.json').cycle;

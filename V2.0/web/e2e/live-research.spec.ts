@@ -21,7 +21,7 @@ test("research preview, sample counts, exclusions and revision history survive r
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");
   }
   // The details open and close from the keyboard, and what was typed stays.
-  const opener = page.getByRole("button", { name: "Details", exact: true });
+  const opener = page.getByRole("button", { name: "Project details", exact: true });
   await opener.focus();
   await page.keyboard.press("Enter");
   await expect(details(page)).toBeVisible();

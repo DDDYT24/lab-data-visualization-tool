@@ -211,7 +211,7 @@ for (const locale of ["en", "zh"] as const) {
       await download(png, pngFile);
       expect((await readFile(pngFile)).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
 
-      await page.getByRole("tab", { name: t("Figures", "图表"), exact: true }).click();
+      await page.getByRole("tab", { name: t("Figures", "组合图"), exact: true }).click();
       const board = page.getByTestId("figure-workspace");
       const image = board.getByRole("img", { name: t("Saved composed figure", "已保存组合图"), exact: true });
       await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

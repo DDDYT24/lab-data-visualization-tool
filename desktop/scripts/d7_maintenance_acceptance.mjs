@@ -67,7 +67,7 @@ try{
  await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:60000});
  const title=page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true});
  await expect(title).toBeEnabled({timeout:60000});await title.fill('D7 retained during cache maintenance');
- await page.getByRole('button',{name:'Details',exact:true}).click();
+ await page.getByRole('button',{name:'Project details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific(),cycle=read('services.json').cycle;
  const cache=path.join(trial,'profile/appdata/LabVizV23/cache/matplotlib');fs.mkdirSync(cache,{recursive:true});

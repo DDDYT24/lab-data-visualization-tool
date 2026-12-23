@@ -67,7 +67,7 @@ async function openSetup() {
 }
 const details = () => document.querySelector(`[role="dialog"][aria-label="${en.researchTable.details}"], [role="dialog"][aria-label="${zh.researchTable.details}"]`);
 async function openDetails() {
-  if (!details()) await act(async () => (button("Details") ?? button("详情")).click());
+  if (!details()) await act(async () => (button("Project details") ?? button("项目详情")).click());
 }
 async function closeDetails() {
   if (!details()) return;

@@ -32,7 +32,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     const bar = page.getByRole("banner");
     await expect(bar).toHaveCount(1);
     expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(56);
-    for (const name of ["Undo: statistical test", "Details", "Copy figure", "Save chart"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+    for (const name of ["Undo: statistical test", "Project details", "Copy figure", "Save chart"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
     await expect(bar.getByRole("tab")).toHaveText(["Data and chart", "Figures", "Outputs"]);
     await expect(bar.getByTestId("chart-state")).toHaveText("Not saved");
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
@@ -60,7 +60,7 @@ test("the menu and the details are reached and left with the keyboard, in light 
   const charts = await pasteTable(page);
   await page.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(page.getByTestId("chart-state")).toHaveText("Saved");
-  const opener = page.getByRole("banner").getByRole("button", { name: "Details", exact: true });
+  const opener = page.getByRole("banner").getByRole("button", { name: "Project details", exact: true });
   await opener.focus();
   await page.keyboard.press("Enter");
   const sheet = details(page);
@@ -87,8 +87,7 @@ test("the menu and the details are reached and left with the keyboard, in light 
   await expect(page.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(charts.getByTestId("render-plan-chart")).toBeVisible();
-  // The figure is drawn anew for the narrower window, a few frames later.
-  await expect.poll(() => fits(page), { timeout: 1000 }).toBe(true);
+  expect(await fits(page)).toBe(true);
   await openDetails(page);
   expect(await fits(page)).toBe(true);
   await closeDetails(page);

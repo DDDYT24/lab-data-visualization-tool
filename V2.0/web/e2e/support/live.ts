@@ -65,11 +65,11 @@ export async function openSetup(page: Page) {
 export const status = (page: Page) => page.getByTestId("research-status");
 
 /** The one place for findings, preparation steps, revisions and storage. */
-export const details = (page: Page) => page.getByRole("dialog", { name: /^(Details|详情)$/ });
+export const details = (page: Page) => page.getByRole("dialog", { name: /^(Project details|项目详情)$/ });
 
 export async function openDetails(page: Page) {
   if (await details(page).isVisible()) return;
-  await page.getByRole("banner").getByRole("button", { name: /^(Details|详情)$/ }).click();
+  await page.getByRole("banner").getByRole("button", { name: /^(Project details|项目详情)$/ }).click();
   await expect(details(page)).toBeVisible();
 }
 

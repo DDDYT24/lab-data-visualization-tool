@@ -213,7 +213,8 @@ export function WorkspaceScreen({
       {!researchMode && both && <Button variant="outlined" size="small" onClick={() => switchWorkspace(true)}>{t("researchWorkspace")}</Button>}
     </Box>
   </AppHeader>}>
-    <Box component="main" sx={{ minHeight: `calc(100vh - ${BAR_HEIGHT}px)`, ...(!researchMode && { display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "188px minmax(0, 1fr)" }, borderTop: 1, borderColor: "divider" }) }}>
+    {/* Clipped: a figure keeps its width for a few frames after the window gets narrower. */}
+    <Box component="main" sx={{ minHeight: `calc(100vh - ${BAR_HEIGHT}px)`, overflowX: "clip", ...(!researchMode && { display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "188px minmax(0, 1fr)" }, borderTop: 1, borderColor: "divider" }) }}>
       <Box hidden={researchMode} sx={{ bgcolor: "background.paper", borderRight: { md: 1 }, borderColor: "divider", minWidth: 0 }}>
         <WorkflowStepper activeStep={currentStep} onChange={goToStep} />
       </Box>

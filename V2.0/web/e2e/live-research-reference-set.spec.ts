@@ -44,7 +44,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   const research = await openFiles(page, source);
   if (zh) {
     await fromMenu(page, "中文");
-    await expect(research.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   }
 
   await expect(research.getByText(new RegExp(t("\\d+ source rows", "\\d+ 原始行")))).toBeVisible();

@@ -49,7 +49,7 @@ try{
  await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
  await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
  await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
- await page.getByRole('button',{name:'Details',exact:true}).click();
+ await page.getByRole('button',{name:'Project details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific();const oldCycle=read('services.json').cycle;
  await page.getByRole('button',{name:'Back up data and drafts',exact:true}).click();

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, titleChart, unlock, openResults } from "./support/live";
+import { chooseTest, openPart, titleChart, unlock, openResults, openDetails, closeDetails, details } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -70,8 +70,9 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await page.reload();
   await expect.poll(hash).toBe(last);
   await expect(page.getByTestId("chart-state")).toHaveText("Saved");
-  await openResults(charts);
-  await expect(charts.getByText(saved.resultSha256.slice(0, 12))).toBeVisible();
+  await openDetails(page);
+  await expect(details(page).getByTestId("chart-origin")).toContainText(saved.resultSha256.slice(0, 12));
+  await closeDetails(page);
   await expect(cell).toHaveText("650");
   await expect(charts.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeChecked();
 });

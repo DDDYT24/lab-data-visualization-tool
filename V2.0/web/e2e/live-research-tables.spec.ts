@@ -55,13 +55,13 @@ test("a column table typed with the keyboard alone becomes a revision and a char
       await expect(cell(grid, row, column)).toHaveText(value);
     }
   }
-  await page.getByRole("button", { name: "Details", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Project details", exact: true }).press("Enter");
   await details(page).getByRole("button", { name: "Preview preparation", exact: true }).press("Enter");
   await expect(page.getByTestId("research-counts")).toContainText("Independent units: 5");
   await expect(page.getByTestId("research-counts")).toContainText("Observations: 5");
   await details(page).getByRole("button", { name: "Apply preview and save revision", exact: true }).press("Enter");
   await expect(details(page)).toBeHidden();
-  await page.getByRole("button", { name: "Details", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Project details", exact: true }).press("Enter");
   await expect(details(page).getByText(/^Applied revision: [0-9a-f]{32}$/)).toBeVisible();
   await page.keyboard.press("Escape");
   // Applying ends once the grid has the revision's table back.
@@ -149,7 +149,7 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
 
   await changeRevision(page, "Undo research change");
   expect(await revision()).toBe(first);
-  await expect(research.getByText("The data changed, so undo starts again from here.")).toBeVisible();
+  await expect(page.getByText("The data changed, so undo starts again from here.")).toBeVisible();
   await expect(cell(grid, 2, 1)).toHaveText("4");
   await changeRevision(page, "Redo");
   await expect(cell(grid, 2, 1)).toHaveText("9");

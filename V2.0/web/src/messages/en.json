@@ -1254,7 +1254,7 @@
   },
   "researchTable": {
     "setup": "Table settings",
-    "details": "Details",
+    "details": "Project details",
     "closeDetails": "Close details",
     "openDetails": "Open details",
     "withheld": "{count, plural, one {A finding in the data keeps} other {# findings in the data keep}} the summary from being computed.",

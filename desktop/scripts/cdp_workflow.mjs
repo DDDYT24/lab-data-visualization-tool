@@ -113,7 +113,7 @@ try {
     phase('research-preparation');
     await research.getByRole('button', { name: 'Preview preparation', exact: true }).click();
     // The preview is shown in the details, which open for it and close when it is applied.
-    const details = page.getByRole('dialog', { name: 'Details', exact: true });
+    const details = page.getByRole('dialog', { name: 'Project details', exact: true });
     await expect(details.getByTestId('research-counts')).toContainText(`Observations: ${mode === 'large' ? 100000 : 12}`, { timeout: 120000 });
     report.preparationCounts = await details.getByTestId('research-counts').innerText();
     await details.getByRole('button', { name: 'Apply preview and save revision', exact: true }).click();

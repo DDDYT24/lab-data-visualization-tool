@@ -46,7 +46,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   expectConsoleError(/503/);
   const apply = details(page).getByRole("button", { name: "Apply preview and save revision", exact: true });
   await apply.click();
-  await expect(research.getByRole("alert").filter({ hasText: "Injected apply failure" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Injected apply failure" })).toBeVisible();
   expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).toBeNull();
   await details(page).getByRole("button", { name: "Reload saved status", exact: true }).click();
   await expect(details(page).getByRole("button", { name: "Discard preparation draft", exact: true })).toBeVisible();
