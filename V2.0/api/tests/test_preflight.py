@@ -282,6 +282,27 @@ def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str, n
     assert single.json()["findings"] == findings[-1:]
 
 
+def test_the_tiff_of_a_figure_of_another_version_says_that_it_is_drawn_again(
+    saved: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, base, ids = saved
+    board = client.post(base, json=figure([ids[0]], "A")).json()["id"]
+
+    def said(width: int) -> tuple[bool, bool]:
+        # A report is kept for its width while the program runs, and so for one version.
+        report = client.get(f"{base}/{board}/preflight?widthMm={width}").json()
+        codes = [item["code"] for item in report["findings"]]
+        draft = client.post(
+            base.replace("figure-boards", "outputs") + "/preview?dpi=300", json={"boardId": board}
+        )
+        assert draft.status_code == 200, draft.text
+        return "tiff-redrawn" in codes, "draws its TIFF again" in draft.text
+
+    assert said(170) == (False, False)
+    monkeypatch.setattr("labviz_api.research_figure_board.__version__", "2.8.0")
+    assert said(171) == (True, True)
+
+
 def test_saved_single_chart_is_clean_and_read_only(
     saved: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

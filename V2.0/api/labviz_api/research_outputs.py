@@ -34,12 +34,19 @@ from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import level_name
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
+from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
 from .research_count_chart import COUNTS_ORDER
 from .research_dataset import version_sources
-from .research_figure_board import artifact_row, board_tiff, read_board, read_panel_plan
+from .research_figure_board import (
+    artifact_row,
+    board_tiff,
+    read_board,
+    read_panel_plan,
+    tiff_is_redrawn,
+)
 from .research_figure_sources import source
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
@@ -521,6 +528,11 @@ def materialize(
     workbook = Workbook(write_only=True)
     used_sheet_names = {ANALYSIS_SHEET.casefold()}
     analysis_rows: list[list[Any]] = []
+    with store.connect() as connection:
+        if tiff_dpi is not None and tiff_is_redrawn(connection, board_id):
+            _, zh, en = MESSAGES["tiff-redrawn"]
+            methods_en.append(en)
+            methods_zh.append(zh)
     rendering = json.loads(artifacts["scene_json"]).get("exportRendering")
     if rendering and rendering["rasterPanels"]:
         labels = ", ".join(rendering["rasterPanels"])

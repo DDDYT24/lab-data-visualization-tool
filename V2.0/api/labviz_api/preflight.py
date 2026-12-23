@@ -13,10 +13,11 @@ from functools import lru_cache
 from itertools import combinations
 from typing import Any, Literal, cast
 
+from .clear_layout import BRACKET_LINE
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .plan_axes import mark_values
-from .research_chart_render import COUNT_LABEL
+from .research_chart_render import CONDITION_NAMES, COUNT_LABEL
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -98,6 +99,17 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "类别名、计数或溯源文字出现重叠。",
         "Category names, counts, or provenance text overlap.",
     ),
+    "text-overlap": (
+        "warning",
+        "图中有文字互相重叠，或压在显著性括线上。请加大图幅或减少内容。",
+        "Text overlaps other text or a bracket. Enlarge the figure or show less in it.",
+    ),
+    "tiff-redrawn": (
+        "note",
+        "此图由其他版本保存。TIFF 由当前版本重新绘制，可能与已保存的 PNG、SVG 和 PDF 不同。",
+        "Another version saved this figure. This version draws its TIFF again, "
+        "so it can differ from the saved PNG, SVG and PDF.",
+    ),
 }
 
 ERROR_TYPES = {
@@ -113,6 +125,8 @@ SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_
 LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
 # Matplotlib emits uncompressed indirect font dictionaries, even with compressed streams.
 PDF_FONT = re.compile(rb"^\d+ \d+ obj\s*<<\s*/Type\s*/Font\b([^<>]*)", re.M)
+# The axes of the tables below a plot.
+TABLE_AXES = ("fit-parameter-table-", "survival-risk-table")
 SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -372,46 +386,62 @@ def text_box(node: ET.Element, metrics: Any, available_fonts: set[str]) -> Any:
     ).transformed(transform)
 
 
+def text_role(name: str, texts: list[str], provenance: bool) -> str | None:
+    """What a labelled group of the drawing says, and nothing for a group without words."""
+    if name.startswith(COUNT_LABEL):
+        return "count"
+    if name.startswith("text_") and provenance and texts and texts[0].startswith("Input rows="):
+        return "provenance"
+    return "text" if name.startswith(("text_", CONDITION_NAMES)) else None
+
+
 def text_overlap(
     sections: list[tuple[str | None, ET.Element]],
     categories: set[str],
     provenance: bool,
     scale: float,
 ) -> list[PreflightFinding]:
+    """Text drawn over other text or over the line of a bracket.
+
+    The runs and lines of one label are not compared: they are placed as one.
+    """
     from matplotlib import font_manager
+    from matplotlib.path import Path
     from matplotlib.textpath import TextToPath
 
     from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk
 
-    texts = []
+    texts: list[Any] = []
     with RENDER_LOCK:
         metrics = TextToPath()
         available_fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
         available_fonts.update({"sans-serif", "serif", "monospace"})
         for panel, section in sections:
-            if panel is None:
+            # Tables have a check of their own.
+            if section.get("id", "").startswith(TABLE_AXES):
                 continue
+            names = {
+                id(group)
+                for tick in section.iter(SVG + "g")
+                if tick.get("id", "").startswith("xtick_") and panel in categories
+                for group in tick.iter(SVG + "g")
+            }
             for group in section.iter(SVG + "g"):
                 identifier = group.get("id", "")
-                if identifier.startswith("text_") and provenance:
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "provenance"
-                    if not rows or not (rows[0].text or "").startswith("Input rows="):
-                        continue
-                elif identifier.startswith(COUNT_LABEL):
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "count"
-                elif identifier.startswith("xtick_") and panel in categories:
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "category"
-                else:
+                if identifier.startswith(BRACKET_LINE):
+                    for line in group.iter(SVG + "path"):
+                        points = re.findall(r"[ML] ([-\d.]+) ([-\d.]+)", line.get("d", ""))
+                        path = Path([(float(x), float(y)) for x, y in points])
+                        texts.append((panel, "bracket", "", path, path.get_extents(), identifier))
                     continue
+                rows = [
+                    node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                ]
+                kind = text_role(identifier, [node.text or "" for node in rows], provenance)
+                if kind is None:
+                    continue
+                if id(group) in names:
+                    kind = "category"
                 for node in rows:
                     if "font-size" not in svg_style(node):
                         continue
@@ -421,30 +451,37 @@ def text_overlap(
                     counted = kind == "category" and bool(COUNT_LINE.match(text))
                     role = "count" if counted else kind
                     box = text_box(node, metrics, available_fonts)
-                    texts.append((panel, role, text, box, box.get_extents()))
-    overlaps: dict[str, PreflightFinding] = {}
+                    texts.append((panel, role, text, box, box.get_extents(), id(group)))
+    overlaps: dict[tuple[str, str | None], PreflightFinding] = {}
     # Sweep by x and test rotated ink rectangles only where the broad bounds intersect.
     active: list[Any] = []
-    for panel, role, label, box, bounds in sorted(texts, key=lambda row: row[-1].x0):
-        active = [row for row in active if row[-1].x1 > bounds.x0]
-        for other, other_role, other_label, other_box, other_bounds in active:
-            if panel in overlaps and other in overlaps:
+    for row in sorted(texts, key=lambda row: row[4].x0):
+        panel, role, label, box, bounds, group_id = row
+        active = [other for other in active if other[4].x1 > bounds.x0]
+        for other, other_role, other_label, other_box, other_bounds, other_id in active:
+            roles = {role, other_role}
+            code = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
+            if (
+                other_id == group_id
+                or roles == {"bracket"}
+                or {(code, panel), (code, other)} <= overlaps.keys()
+                or not bounds.overlaps(other_bounds)
+                or not box.intersects_path(other_box, filled="bracket" not in roles)
+            ):
                 continue
-            if bounds.overlaps(other_bounds) and box.intersects_path(other_box, filled=True):
-                for name in (panel, other):
-                    if name not in overlaps:
-                        overlaps[name] = finding(
-                            "category-text-overlap",
-                            name,
-                            panels=[other, panel],
-                            roles=[other_role, role],
-                            text=[other_label, label],
-                            boundsPt=[
-                                [float(v) * scale for v in b.extents]
-                                for b in (other_bounds, bounds)
-                            ],
-                        )
-        active.append((panel, role, label, box, bounds))
+            for name in (panel, other):
+                if (code, name) not in overlaps:
+                    overlaps[code, name] = finding(
+                        code,
+                        name,
+                        panels=[other, panel],
+                        roles=[other_role, role],
+                        text=[other_label, label],
+                        boundsPt=[
+                            [float(v) * scale for v in b.extents] for b in (other_bounds, bounds)
+                        ],
+                    )
+        active.append(row)
     return list(overlaps.values())
 
 
@@ -562,6 +599,7 @@ def inspect_figure(
     provenance: bool,
     width_mm: float | None,
     tiff_dpi: int,
+    tiff_redrawn: bool = False,
 ) -> PreflightReport:
     native_width = native[0] * MILLIMETRES_PER_INCH
     width = native_width if width_mm is None else width_mm
@@ -573,6 +611,8 @@ def inspect_figure(
     ):
         findings.append(finding("pdf-type3-font", None, fontCount=type3))
     findings.extend(raster_checks(png, native, scale, tiff_dpi))
+    if tiff_redrawn:
+        findings.append(finding("tiff-redrawn", None))
     drawn: dict[str | None, set[str]] = defaultdict(set)
     for label, section in sections:
         drawn[label].update(text.text or "" for text in section.iter(SVG + "text"))
