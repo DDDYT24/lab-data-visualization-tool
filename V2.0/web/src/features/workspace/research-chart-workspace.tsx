@@ -8,7 +8,7 @@ import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layers } from "@/domain/capabilities";
 import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
-import { sameValue } from "@/domain/edit-history";
+import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
@@ -26,8 +26,7 @@ import { ResearchChartSettings } from "./research-chart-settings";
 import { letter } from "./research-table-entry";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
-import type { ChartEditor } from "./use-chart-settings";
-import { EditHistoryButtons } from "./use-edit-history";
+import type { ChartEditor } from "./chart-editor";
 import { useRefusalText } from "./use-refusal-text";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
@@ -71,7 +70,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const text = useTranslations("researchChart");
   const language = zh ? "zh" : "en";
   const refusalText = useRefusalText();
-  const { settings, edits } = editor;
+  const { settings, setSettings } = editor;
   const [history, setHistory] = useState<ChartHistory>({ charts: [] });
   const [opened, setOpened] = useState<Opened | null>(null);
   const [selection, setSelection] = useState<{ of: string; ids: string[] } | null>(null);
@@ -107,23 +106,22 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const draft = useChartDraft(projectId, input, live, setRead);
 
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
-    ...settings, history: edits.stack,
+    ...settings,
     selectedChartId: chart?.id ?? recoveredDraft?.selectedChartId ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
     openedSettings: opened?.revisionId === revisionId ? opened.settings : null,
   }, (stored) => {
     const kept = storedChartSettings(stored);
     // Until 2.6 a saved chart was shown beside controls of its own. Those never used are the chart's now.
     if (!stored.openedSettings && sameValue(kept, newChartSettings())) return;
-    editor.setSettings(kept);
+    setSettings(kept);
     setOpened((old) => old && { ...old, settings: stored.openedSettings ? storedChartSettings(stored.openedSettings) : null });
-    // Drafts stored before V2.6 have no undo steps.
-    if (stored.history) edits.load(stored.history);
+    const { history: older } = stored as { history?: EditStack<ChartSettings> | null };
+    if (older) editor.takeOver(older);
   }, !active || !busy, active && busy);
 
   // Read when a list arrives, which is after the settings may have been changed.
-  const latest = useRef({ settings, stack: edits.stack });
-  useEffect(() => { latest.current = { settings, stack: edits.stack }; });
-  const { setSettings } = editor;
+  const latest = useRef(editor);
+  useEffect(() => { latest.current = editor; });
   useEffect(() => {
     if (!active) return;
     let mounted = true;
@@ -136,7 +134,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       if (!saved) return;
       // Settings nobody touched become those of the chart that is opened with the project.
       const own = settingsOfChart(saved);
-      const untouched = !latest.current.stack.undo.length && sameValue(latest.current.settings, newChartSettings());
+      const untouched = !latest.current.touched && sameValue(latest.current.settings, newChartSettings());
       if (untouched) setSettings(own);
       setOpened((old) => old?.chart.id === saved.id ? { ...old, chart: saved } : { chart: saved, settings: untouched ? own : null, revisionId });
     }).catch((cause: unknown) => {
@@ -241,7 +239,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     }, (cause: unknown) => setError({ cause }));
   }
 
-  return <Box data-testid="research-charts" onKeyDown={edits.onKeyDown} sx={{ display: "grid", gap: 2, alignItems: "start", minWidth: 0, gridTemplateColumns: "minmax(0,1fr)",
+  return <Box data-testid="research-charts" sx={{ display: "grid", gap: 2, alignItems: "start", minWidth: 0, gridTemplateColumns: "minmax(0,1fr)",
     "@media (min-width:1200px)": { gridTemplateColumns: "minmax(0,1fr) 288px" } }}>
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
@@ -326,11 +324,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
       <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
         <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-          <Stack spacing={2}>
-            <EditHistoryButtons compact history={edits} disabled={busy} />
-            <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-              drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
-          </Stack>
+          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
+            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
         </Box>
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}

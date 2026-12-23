@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, openPart, unlock, openResults } from "./support/live";
+import { changeRevision, openEmptyTable, openPart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -141,11 +141,12 @@ test("the grid follows undo and redo, and a reopened table keeps its exclusions"
   await apply.click();
   await expect(revision).not.toHaveText(first!);
 
-  await research.getByRole("button", { name: "Undo research change" }).click();
+  await changeRevision(page, "Undo research change");
   await expect(revision).toHaveText(first!);
   await data.click();
+  await expect(research.getByText("The data changed, so undo starts again from here.")).toBeVisible();
   await expect(cell(grid, 2, 1)).toHaveText("4");
-  await research.getByRole("button", { name: "Redo", exact: true }).click();
+  await changeRevision(page, "Redo");
   await expect(cell(grid, 2, 1)).toHaveText("9");
 
   await page.getByRole("tab", { name: "Quality", exact: true }).click();
@@ -219,9 +220,8 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await research.getByRole("button", { name: "Apply preview and save revision" }).first().click();
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
-  await expect(research.getByText("The data changed, so undo starts again from here.")).toBeVisible();
-
-  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
+  // The step stands, and the saved table is what it leads back from.
+  await expect(research.getByRole("button", { name: "Undo: paste at A1", exact: true })).toBeEnabled();
   const charts = page.getByTestId("research-charts");
   await openPart(charts, "summary");
   const summary = charts.getByRole("combobox", { name: "Summary mark", exact: true });

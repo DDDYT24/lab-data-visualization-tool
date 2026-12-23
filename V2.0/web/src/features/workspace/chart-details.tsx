@@ -8,7 +8,7 @@ import { layerKinds, layers } from "@/domain/capabilities";
 import type { ChartChoices } from "@/domain/chart-settings";
 import type { ScientificChartSpec } from "@/domain/research-charts";
 import { Fold } from "./fold";
-import type { ChartEditor } from "./use-chart-settings";
+import type { ChartEditor } from "./chart-editor";
 
 function downloadExample(example: ScientificChartSpec["kind"]) {
   const twoFactors = layers[example].roles.includes("factorB");

@@ -15,7 +15,7 @@ import zh from "@/messages/zh.json";
 import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
-import { useChartSettings } from "./use-chart-settings";
+import { WithChartEditor } from "./chart-editor-fixture";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
   RenderPlanChart: ({ plan, onSelect }: { plan: { planHash: string }; onSelect: (ids: string[]) => void }) =>
@@ -30,8 +30,7 @@ let queryClient: QueryClient;
 type ChartsProps = Omit<Parameters<typeof ResearchChartWorkspace>[0], "editor">;
 /** The charts with the settings that the workspace holds for them. */
 function Charts(props: ChartsProps) {
-  const editor = useChartSettings({ revisionId: props.revisionId, active: true, answersPage: true });
-  return <ResearchChartWorkspace {...props} editor={editor} />;
+  return <WithChartEditor>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor>;
 }
 
 async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
@@ -451,7 +450,7 @@ it("takes each level moved as its own step, and the keys act on them from its ha
   expect(listed("Order of day")).toEqual(["Day 0", "Day 7", "Day 21"]);
 });
 
-it("starts the steps again, and says so, when the research revision changes", async () => {
+it("keeps the settings and their steps when the table is saved as another revision", async () => {
   emptyHistory();
   await render();
   await chooseTest("Pearson correlation");
@@ -461,11 +460,9 @@ it("starts the steps again, and says so, when the research revision changes", as
     </NextIntlClientProvider>
   </QueryClientProvider>));
   await show("next");
-  expect(buttonNamed("Undo edit")!.disabled).toBe(true);
-  expect(container.textContent).toContain(en.editHistory.restarted);
   expect(chosenTest()).toBe("Pearson correlation");
-  await chooseTest("Spearman correlation");
-  expect(container.textContent).not.toContain(en.editHistory.restarted);
+  await act(async () => buttonNamed("Undo: statistical test")!.click());
+  expect(chosenTest()).toBe("None");
 });
 
 it("withholds EC50 comparison for three 4PL groups", async () => {

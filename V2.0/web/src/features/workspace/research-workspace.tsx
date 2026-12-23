@@ -25,12 +25,13 @@ import { useRefusalText } from "./use-refusal-text";
 import { ResearchPrismImport } from "./research-prism-import";
 import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
-import { MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
-import { patchTable, tablePatch, type TablePatch } from "@/domain/table-patch";
+import { newChartSettings, storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
+import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
+import { patchTable, rebaseSteps, tablePatch, type TablePatch } from "@/domain/table-patch";
 import { letter, ResearchTableEntry, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
 import { ownScroll } from "./own-scroll";
 import type { DraftTable } from "./research-chart-workspace";
-import { useChartSettings } from "./use-chart-settings";
+import { chartEditor } from "./chart-editor";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -76,8 +77,10 @@ type Around = {
   entry: "files" | "table"; parked: { plan: PreparationPlan; files: File[] } | null;
   files: File[]; plan: PreparationPlan;
 };
-type TableState = { table: TableDraft; around: Around };
-type TableStep = { cells: TablePatch | null; around: Around | null };
+/** The table and the settings of its chart, which one history holds. */
+type WorkState = { table: TableDraft; around: Around; settings: ChartSettings };
+/** Null for what the step leaves; the steps of a desktop draft of 2.6 or before have no `settings`. */
+type WorkStep = { cells: TablePatch | null; around: Around | null; settings?: ChartSettings | null };
 
 /** The table a revision was pasted or typed from; null for one made from files. */
 async function savedTableOf(projectId: string, view: ResearchView, beside: string | null = null): Promise<TableDraft | null> {
@@ -158,27 +161,36 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [pageOffsets, setPageOffsets] = useState<Partial<Record<"samples" | "observations", number>>>({});
   // Opening a Prism file also replaces what surrounds the table, so its step holds that too.
   const around: Around = { entry, parked, files, plan };
-  // The table and the chart's settings are side by side, each with its own steps: the keys go to the one last used.
-  const [side, setSide] = useState<"table" | "chart">("table");
+  const [settings, setSettings] = useState<ChartSettings>(newChartSettings);
+  const work: WorkState = { table, around, settings };
   const chartTableEntry = entry === "table" && (table.tableType === "contingency" || table.tableType === "survival");
-  const tableEdits = useEditHistory({
-    value: { table, around }, restore: showTable, active: active && task === "data" && !busy, answersPage: side === "table" || chartTableEntry,
-    // The files entry shows no table, so only the opening of a Prism file leads to or from it.
-    reaches: (step: TableStep) => entry === "table" || step.around !== null,
-    diff(from: TableState, to: TableState): TableStep | null {
+  const edits = useEditHistory({
+    value: work, active: active && task === "data" && !busy,
+    restore(next) {
+      if (next.table !== table || next.around !== around) showTable(next);
+      setSettings(next.settings);
+    },
+    // The files entry shows no table, so of its steps only the opening of a Prism file leads to or from it.
+    reaches: (step: WorkStep) => entry === "table" || step.around !== null || step.cells === null,
+    diff(from: WorkState, to: WorkState): WorkStep | null {
       const cells = tablePatch(from.table, to.table);
       const surroundings = (Object.keys(to.around) as (keyof Around)[]).some((key) => from.around[key] !== to.around[key]) ? to.around : null;
-      return cells || surroundings ? { cells, around: surroundings } : null;
+      const chosen = sameValue(from.settings, to.settings) ? null : to.settings;
+      return cells || surroundings || chosen ? { cells, around: surroundings, settings: chosen } : null;
     },
-    apply: (from, step: TableStep) => ({ table: step.cells ? patchTable(from.table, step.cells) : from.table, around: step.around ?? from.around }),
+    apply: (from, step: WorkStep) => ({
+      table: step.cells ? patchTable(from.table, step.cells) : from.table, around: step.around ?? from.around,
+      // A step from a desktop draft can hold the settings of an older version.
+      settings: step.settings ? storedChartSettings(step.settings) : from.settings,
+    }),
   });
-  const chartEditor = useChartSettings({ revisionId: view?.revisionId ?? null, active: active && task === "data" && !busy && !chartTableEntry, answersPage: side === "chart" });
+  const editor = chartEditor({ state: work, setSettings, edits, step: (next): WorkStep => ({ cells: null, around: null, settings: next }) });
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
     // A preview is not restored, so what it showed needs one again and is not saved.
     entry, table, beside, parked, dirty: dirty || preview !== null, kind,
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
-    history: stackSize(tableEdits.stack) > MAX_HISTORY ? null : tableEdits.stack,
+    history: stackSize(edits.stack) > MAX_HISTORY ? null : edits.stack,
     field, values, nameField, valueField, targetUnit, selected, reason, detailsOpen, projectsOpen, projectsCollapsed, pageOffsets,
   }, draft => {
     // Recreate the active editor first. Other drafts remain in DesktopSession
@@ -200,7 +212,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       setBeside(draft.beside);
       if (!draft.dirty) setLastApplied({ entry: "table", table: draft.table, plan: draft.plan });
     }
-    setParked(draft.parked ?? null); if (draft.history && !older?.length) tableEdits.load(draft.history);
+    setParked(draft.parked ?? null);
+    // The chart may have brought its own steps of an older draft before this.
+    if (draft.history && !older?.length) edits.load((now) => joinEdits(draft.history!, now));
     setField(draft.field); setValues(draft.values); setNameField(draft.nameField); setValueField(draft.valueField);
     setTargetUnit(draft.targetUnit); setSelected(draft.selected); setReason(draft.reason); setDetailsOpen(draft.detailsOpen);
     setProjectsOpen(draft.projectsOpen); setProjectsCollapsed(draft.projectsCollapsed);
@@ -294,7 +308,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     updateHandoff(projectId, { table: next, refusal: null, pasted: false });
   }
   /** Show what a step of the history leads to. */
-  function showTable({ table: next, around: { entry: nextEntry, parked: nextParked, files: nextFiles, plan: nextPlan } }: TableState) {
+  function showTable({ table: next, around: { entry: nextEntry, parked: nextParked, files: nextFiles, plan: nextPlan } }: Pick<WorkState, "table" | "around">) {
     changeTable(next);
     setEntry(nextEntry); setParked(nextParked); setFiles(nextFiles); setPlan(nextPlan);
     setDirty(!isApplied(nextEntry, next, nextFiles, nextPlan));
@@ -329,12 +343,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       struck: strikes(opened.cells, opened.struck), struckReason: tt("prismStruckReason"),
       origin: { file: file.slice(0, 255), table: opened.name.slice(0, 255) },
     };
-    const state: TableState = { table: next, around: {
+    const state: WorkState = { settings, table: next, around: {
       ...around, ...(entry !== "table" && { entry: "table", parked: { plan, files }, files: parked?.files ?? [] }),
       // The steps of the table before are not this one's.
       plan: tablePlan,
     } };
-    tableEdits.record(state, { key: "prism" });
+    edits.record(state, { key: "prism" });
     showTable(state);
     setPrismOpened({ origin: next.origin, notes: opened.notes });
   }
@@ -409,7 +423,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       if (entry === "table") {
         const { tidy, unplaced, source } = await readTable();
         setExclusionsDropped(unplaced);
-        if (tidy) { tableEdits.record({ table: tidy, around }, { key: "tidy" }); setTable(tidy); }
+        if (tidy) { edits.record({ ...work, table: tidy }, { key: "tidy" }); setTable(tidy); }
         if (!source) return;
         next = source;
       }
@@ -427,7 +441,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       const result = source && await prepare(source.plan, source.files, batchLabel);
       if (!result) return;
       const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
-      await accept(next, chartTableEntry ? next.tables?.find((item) => item.tableType === table.tableType)?.revisionId : undefined);
+      await accept(next, chartTableEntry ? next.tables?.find((item) => item.tableType === table.tableType)?.revisionId : undefined, true);
       setExclusionsDropped(unplaced);
       revision = next.revisionId;
     }, "saving");
@@ -458,16 +472,20 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     const struckLeft = others(table.struck);
     if (!because && excluded.length + struckLeft.length === (table.excluded?.length ?? 0) + (table.struck?.length ?? 0)) return;
     const next = { ...table, struck: orNone(struckLeft), excluded: orNone(excluded) };
-    tableEdits.record({ table: next, around }, { key: because ? "exclude" : "include", on: `${letter(column)}${row + 1}` }, true);
+    edits.record({ ...work, table: next }, { key: because ? "exclude" : "include", on: `${letter(column)}${row + 1}` }, true);
     changeTable(next);
   }
-  /** Show a revision applied, undone, redone or returned to; the grid shows its table, if any, or one kept beside it. */
-  async function accept(next: ResearchView, opened: string | null = null) {
+  /**
+   * Show a revision applied, undone, redone or returned to; the grid shows its table, if any, or one
+   * kept beside it. When it `saves` the table in the grid, the steps that led there stay.
+   */
+  async function accept(next: ResearchView, opened: string | null = null, saves = false) {
     const nextBeside = opened === next.revisionId ? null : opened;
     // Read the saved grid first, so a failed read leaves the whole draft as it was.
     const saved = await savedTableOf(projectId, next, nextBeside);
+    if (saves && saved) edits.load((now) => rebaseSteps(now, table, saved));
     // The steps lead back to tables and plans of the revision before.
-    tableEdits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
+    else edits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
     forgetHandoff(projectId);
     setView(next); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
@@ -599,14 +617,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           : dirty ? chartTableEntry ? tt(survivalEntry ? "survivalDraft" : "countDraft")
             : entry === "table" ? tt("tableDraft") : text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
         {view?.revisionId && <Chip label={text("Revision ", "版本 ") + view.revisionId.slice(0, 8)} />}
-        <Button disabled={busy || !view?.canUndo || dirty} onClick={() => void run(async () =>
-          await accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
-          {text("Undo research change", "撤销研究修改")}
-        </Button>
-        <Button disabled={busy || !view?.canRedo || dirty} onClick={() => void run(async () =>
-          await accept(await researchApi.history(projectId, "redo", view!.revisionId!)))}>
-          {text("Redo", "重做")}
-        </Button>
+        {task === "data" && <Box onKeyDown={edits.onKeyDown}><EditHistoryButtons compact history={edits} disabled={busy} /></Box>}
         <Button onClick={() => setDetailsOpen(true)}>{text("Save and computation details", "保存与计算详情")}</Button>
         {previewRunning && <Button onClick={() => { previewAbort.current?.abort(); setCancelled(true); }}>{text("Cancel preparation preview", "取消数据准备预览")}</Button>}
         {(dirty || preview) && <Button disabled={busy || !view} onClick={() => { setLeaveFor(null); setDiscardOpen(true); }}>
@@ -620,6 +631,16 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           <Typography>{text("Applied revision", "已应用版本")}: {view?.revisionId ?? text("None", "暂无")}</Typography>
           <Typography>{text("Draft", "草稿")}: {preview ? text("Preview only; apply to save", "仅预览，应用后保存") : dirty ? text("Needs preview", "需要重新预览") : text("No pending preparation changes", "没有待应用的数据准备修改")}</Typography>
           <Typography>{text("Preview cancellation prevents applying its result. Server work may finish. Saved charts, figures and outputs retain their own revisions.", "取消预览会阻止应用其结果，服务端可能继续计算。已保存图表、组合图和输出保留各自的版本。")}</Typography>
+          <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
+            <Button disabled={busy || !view?.canUndo || dirty} onClick={() => void run(async () =>
+              await accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
+              {text("Undo research change", "撤销研究修改")}
+            </Button>
+            <Button disabled={busy || !view?.canRedo || dirty} onClick={() => void run(async () =>
+              await accept(await researchApi.history(projectId, "redo", view!.revisionId!)))}>
+              {text("Redo", "重做")}
+            </Button>
+          </Stack>
           {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
           {detailsOpen && <SourceDataTools />}
         </Stack>
@@ -641,9 +662,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         </DialogActions>
       </Dialog>
       </Box>
-      <Box role="tabpanel" id="research-region-data" aria-labelledby="research-tab-data" hidden={task !== "data"}>
+      <Box role="tabpanel" id="research-region-data" aria-labelledby="research-tab-data" onKeyDown={edits.onKeyDown} hidden={task !== "data"}>
       <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:900px)": { gridTemplateColumns: "minmax(300px,376px) minmax(0,1fr)" } }}>
-      {active && task === "data" && <Box component="fieldset" disabled={busy} onFocusCapture={() => setSide("table")}
+      {active && task === "data" && <Box component="fieldset" disabled={busy}
         // With a scroll of its own it has to be reached by the keys, also while its controls are disabled.
         tabIndex={0} aria-label={text("Data table and preparation", "数据表与准备")}
         sx={{ m: 0, p: 0, border: 0, minWidth: 0, "@media (min-width:900px)": ownScroll }}>
@@ -675,13 +696,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 }}>
                 {holdings.map(({ name, revisionId }) => <ToggleButton key={name} value={revisionId} sx={{ minHeight: 44, px: 2 }}>{tt(`kept.${name}`)}</ToggleButton>)}
               </ToggleButtonGroup>}
-              {entry === "files" && (tableEdits.can.undo || tableEdits.can.redo) && <EditHistoryButtons history={tableEdits} disabled={busy} />}
               {entry === "table" ? <>
-                <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} history={tableEdits} disabled={busy}
-                  measurement={<TextField size="small" label={tt("measurement")} value={chartEditor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
-                    // Its undo is the chart's, though it stands with the table.
-                    onFocus={() => setSide("chart")} onChange={(event) => chartEditor.change({ valueTitle: event.target.value || null })} />}
-                  onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
+                <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} disabled={busy}
+                  measurement={<TextField size="small" label={tt("measurement")} value={editor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
+                    onChange={(event) => editor.change({ valueTitle: event.target.value || null })} />}
+                  onChange={(next, label) => { edits.record({ ...work, table: next }, label); changeTable(next); }} />
                 {!preview && droppedNotice}
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}
                 {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
@@ -798,7 +817,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               disabled={entry === "table" ? !tableHasValues(table.cells) || !table.replicates : !plan.mapping.value || (!files.length && !view?.data)}>
               {text("Preview preparation", "预览数据准备")}</Button>
             <Button variant="contained" disabled={!preview}
-              onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision)), "saving")}>
+              onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision), null, entry === "table"), "saving")}>
               {text("Apply preview and save revision", "应用预览并保存版本")}
             </Button>
           </Stack>
@@ -810,8 +829,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           onCaptured={() => setChartGeneration((value) => value + 1)} />
           : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />}
       </Paper>}
-      {openedTasks.has("data") && view && <Box hidden={chartTableEntry} onFocusCapture={() => setSide("chart")} sx={{ minWidth: 0 }}>
-        <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={chartEditor}
+      {openedTasks.has("data") && view && <Box hidden={chartTableEntry} sx={{ minWidth: 0 }}>
+        <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={editor}
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={saveTable}
           mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.
@@ -826,7 +845,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       {preview && droppedNotice}
       {preview && tableNotice && <Alert severity="info" role="status">{tt(tableNotice)}</Alert>}
       {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Button variant="contained" disabled={busy} onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview.token, preview.expectedRevision)), "saving")}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
+        <Button variant="contained" disabled={busy} onClick={() => void run(async () => accept(await researchApi.apply(projectId, preview.token, preview.expectedRevision), null, entry === "table"), "saving")}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>
         <Button disabled={busy} onClick={() => selectTask("data")}>{text("Review field mapping", "返回检查字段映射")}</Button>
       </Stack>}
       {active && task === "quality" && data && <>

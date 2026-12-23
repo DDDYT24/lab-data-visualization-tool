@@ -8,7 +8,6 @@ import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "r
 import { InfoTip } from "@/components/common/info-tip";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type ExcludedCell, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
-import { EditHistoryButtons, type EditHistory } from "./use-edit-history";
 import { useRefusalText } from "./use-refusal-text";
 
 export type TableDraft = Omit<TableOptions, "replicates"> & {
@@ -144,12 +143,12 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, history, disabled = false, pasted, measurement }: {
+export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
   /** The field that names what was measured, which is the chart's. */
   measurement?: ReactNode;
-  value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; history: EditHistory; disabled?: boolean;
+  value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
   const refusalText = useRefusalText();
@@ -226,7 +225,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
   }
 
   return (
-    <Stack spacing={2} onKeyDown={history.onKeyDown}>
+    <Stack spacing={2}>
       <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
         <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
           onChange={(_, next: TableType | null) => {
@@ -323,7 +322,6 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           setStatus({ kind: "cleared", after: next, count: 0 });
           set({ cells: next, struck: undefined, excluded: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
-        <EditHistoryButtons compact history={history} disabled={disabled} />
       </Stack>
       {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
         {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}

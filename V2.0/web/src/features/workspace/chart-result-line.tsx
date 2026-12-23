@@ -85,7 +85,7 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
     : spec.summary !== "none" ? summaries[spec.summary]?.label[language] ?? spec.summary : layers[spec.kind as string]?.title[language] ?? spec.kind;
   // An old p must not stand beside a new table. What holds no p only steps back, as the figure does.
   const hidden = !current && compares;
-  return <Stack direction="row" data-testid="chart-result" sx={{ alignItems: "flex-start", gap: 1, minHeight: 40 }}>
+  return <Stack direction="row" data-testid="chart-result" sx={{ alignItems: "baseline", gap: 1, minHeight: 40 }}>
     <Stack direction="row" useFlexGap role="status" aria-busy={computing} sx={{ flex: 1, minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25, py: 1, fontVariantNumeric: "tabular-nums" }}>
       {!hidden && <Stack direction="row" useFlexGap data-testid="chart-result-text" sx={{ minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25,
         opacity: current ? 1 : 0.4, transition: "opacity 180ms ease", transitionDelay: current ? "0ms" : "200ms", ...still }}>

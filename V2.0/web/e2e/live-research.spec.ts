@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { openFiles, unlock } from "./support/live";
+import { changeRevision, openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires an isolated local API.");
 test("research preview, sample counts, exclusions and revision history survive reopening", async ({ page }, testInfo) => {
@@ -42,9 +42,9 @@ test("research preview, sample counts, exclusions and revision history survive r
   await expect(research.getByTestId("research-counts")).toContainText("Independent units: 6");
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.getByRole("button", { name: "Undo research change", exact: true }).click();
+  await changeRevision(page, "Undo research change");
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 0");
-  await research.getByRole("button", { name: "Redo", exact: true }).click();
+  await changeRevision(page, "Redo");
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 1");
   // A mapping change is a research revision too, so the same history undoes and redoes it.
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
@@ -56,11 +56,11 @@ test("research preview, sample counts, exclusions and revision history survive r
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(repeat).toHaveValue("");
-  await research.getByRole("button", { name: "Undo research change", exact: true }).click();
+  await changeRevision(page, "Undo research change");
   await expect(repeat).toHaveValue("repeat");
-  await research.getByRole("button", { name: "Redo", exact: true }).click();
+  await changeRevision(page, "Redo");
   await expect(repeat).toHaveValue("");
-  await research.getByRole("button", { name: "Undo research change", exact: true }).click();
+  await changeRevision(page, "Undo research change");
   await expect(repeat).toHaveValue("repeat");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Research workspace", exact: true })).toBeVisible();

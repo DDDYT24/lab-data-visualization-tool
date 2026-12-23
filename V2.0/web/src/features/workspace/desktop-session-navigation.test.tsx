@@ -9,7 +9,7 @@ import type { PreflightReport } from '@/lib/api/research-figure-api';
 import en from '@/messages/en.json';
 import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
 import {ResearchChartWorkspace} from './research-chart-workspace';
-import {useChartSettings} from './use-chart-settings';
+import {WithChartEditor} from './chart-editor-fixture';
 
 const apiState=vi.hoisted(()=>({list:vi.fn<() => Promise<ChartHistory>>(),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;}),preflight:vi.fn<() => Promise<PreflightReport>>()}));
 vi.mock('@/lib/api/research-chart-api', async (original) => {
@@ -28,8 +28,7 @@ function Editor({revision,project}:{revision:string;project:string}){
  return <><output>{title}</output><button id="edit" onClick={()=>setTitle('UNSAVED title')}>Edit</button></>;
 }
 function Charts({project,revision}:{project:string;revision:string}){
- const editor=useChartSettings({revisionId:revision,active:true,answersPage:true});
- return <ResearchChartWorkspace projectId={project} editor={editor} revisionId={revision} pending={false}/>;
+ return <WithChartEditor>{editor=><ResearchChartWorkspace projectId={project} editor={editor} revisionId={revision} pending={false}/>}</WithChartEditor>;
 }
 function Scene({actual=false}:{actual?:boolean}){
  const [open,setOpen]=useState(true),[revision,setRevision]=useState('r1'),[project,setProject]=useState('p1');
@@ -138,7 +137,7 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
   expect(click).toHaveBeenCalledOnce();
 });
 
-it("keeps the undo steps of the settings in a checkpoint", async () => {
+it("takes over the undo steps that a checkpoint of 2.6 kept with the settings", async () => {
   await setup(true);
   await act(async () => container.querySelector<HTMLElement>('[data-part="title"]')!.click());
   const input = () => container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
@@ -148,6 +147,10 @@ it("keeps the undo steps of the settings in a checkpoint", async () => {
   });
   await save();
   const checkpoint = JSON.parse(JSON.stringify(captured));
+  const { value } = checkpoint.entries["chart:p1"];
+  expect(value).not.toHaveProperty("history");
+  // Its steps are whole settings, and stood beside those of the table.
+  value.history = { undo: [{ label: { key: "title" }, patch: { ...value, title: "" }, size: 900 }], redo: [] };
   await act(async () => root!.unmount()); container.remove();
   await setup(true, checkpoint);
   await act(async () => container.querySelector<HTMLElement>('[data-part="title"]')!.click());
