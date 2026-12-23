@@ -674,7 +674,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
     }
     let visible = get_state(app).visible.load(Ordering::SeqCst);
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-        .title("LabViz Desktop Preview")
+        .title("LabViz")
         .inner_size(1280.0, 900.0)
         .min_inner_size(820.0, 620.0)
         .zoom_hotkeys_enabled(true)
@@ -798,7 +798,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
         let _ = startup.destroy();
     }
     if let Some(tray) = app.tray_by_id("desktop") {
-        let _ = tray.set_tooltip(Some("LabViz Desktop Preview"));
+        let _ = tray.set_tooltip(Some("LabViz"));
     }
     if visible {
         let _ = window.set_focus();
@@ -1154,7 +1154,7 @@ fn main() {
             ))?;
             TrayIconBuilder::with_id("desktop")
                 .icon(icon)
-                .tooltip("LabViz Desktop Preview")
+                .tooltip("LabViz")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| {

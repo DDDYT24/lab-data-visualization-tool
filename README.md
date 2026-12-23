@@ -80,10 +80,10 @@ Everything runs locally. No account, database server or online service is needed
 Download the setup file and `SHA256SUMS.txt` from [Releases](https://github.com/DDDYT24/lab-data-visualization-tool/releases) and check the hash first:
 
 ```powershell
-Get-FileHash .\LabViz-Desktop-2.6.0-Private-Setup.exe -Algorithm SHA256
+Get-FileHash .\LabViz-2.6.0-Setup.exe -Algorithm SHA256
 ```
 
-I bring my own Python, Node.js, scientific libraries and fonts, and open in my own window. Start **LabViz Desktop Preview** from the Start menu. Closing the window saves a checkpoint, and the next start returns to the same workspace. Uninstalling keeps your data.
+I bring my own Python, Node.js, scientific libraries and fonts, and open in my own window. Start **LabViz** from the Start menu. Closing the window saves a checkpoint, and the next start returns to the same workspace. Uninstalling keeps your data.
 
 Installing over V2.5.0 keeps that version and a snapshot of your data from before the upgrade. The [V2.6 notes](V2.0/RELEASE_NOTES_V2.6.md) give the steps back.
 

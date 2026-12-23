@@ -80,10 +80,10 @@
 从 [Releases](https://github.com/DDDYT24/lab-data-visualization-tool/releases) 下载安装程序和 `SHA256SUMS.txt`，先核对哈希：
 
 ```powershell
-Get-FileHash .\LabViz-Desktop-2.6.0-Private-Setup.exe -Algorithm SHA256
+Get-FileHash .\LabViz-2.6.0-Setup.exe -Algorithm SHA256
 ```
 
-我自带 Python、Node.js、科研依赖和字体，在自己的窗口里运行。从开始菜单打开 **LabViz Desktop Preview**。关闭窗口时我会保存检查点，下次打开回到同一个工作区。卸载时默认保留你的资料。
+我自带 Python、Node.js、科研依赖和字体，在自己的窗口里运行。从开始菜单打开 **LabViz**。关闭窗口时我会保存检查点，下次打开回到同一个工作区。卸载时默认保留你的资料。
 
 覆盖 V2.5.0 安装时会保留旧版程序和升级前的资料快照，退回步骤见 [V2.6 发布说明](V2.0/RELEASE_NOTES_V2.6.md)。
 
