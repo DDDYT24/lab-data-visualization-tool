@@ -16,7 +16,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await unit.fill("mV");
   await page.getByRole("tab", { name: "Quality", exact: true }).click();
   await expect(unit).toHaveCount(0);
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(unit).toBeVisible();
   await expect(unit).toHaveValue("mV");
 
@@ -47,7 +47,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await research.getByRole("button", { name: "Apply preview and save revision", exact: true }).click();
   await expect(research.getByRole("alert").filter({ hasText: "Injected apply failure" })).toBeVisible();
   expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).toBeNull();
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await research.getByRole("button", { name: "Reload saved status", exact: true }).click();
   await expect(value).toHaveValue("v");
   await expect(research.getByRole("button", { name: "Discard preparation draft", exact: true })).toBeVisible();

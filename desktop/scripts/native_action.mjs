@@ -27,7 +27,7 @@ if (action === 'home') {
   const research = page.getByRole('button', { name: 'Research workspace', exact: true });
   await expect(research).toBeVisible();
   await research.click();
-  await page.getByRole('tab', { name: 'Analysis', exact: true }).click();
+  await page.getByRole('tab', { name: 'Data and chart', exact: true }).click();
   const charts = page.getByTestId('research-charts');
   await charts.getByRole('combobox', { name: 'Saved charts', exact: true }).click();
   await page.getByRole('option', { name: /D1 Raw/ }).last().click();

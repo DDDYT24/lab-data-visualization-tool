@@ -30,9 +30,9 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
   await expect(research.getByTestId("research-counts")).toContainText("Observations: 16");
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
 
   // Without factor B or x the picker offers no two-factor, repeated or association test.
   const picker = charts.getByTestId("chart-test");
@@ -43,7 +43,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await page.getByRole("option", { name: "Welch's t-test", exact: true }).click();
   await expect(picker.getByRole("button", { name: "What this test assumes", exact: true })).toBeVisible();
   await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Tested chart");
-  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
 
   const results = charts.getByTestId("chart-test-results");
@@ -86,16 +86,16 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
   await page.goto(`/workspace/${projectId}`);
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const picker = charts.getByTestId("chart-test");
   await picker.getByRole("combobox").first().click();
   await expect(page.getByRole("option", { name: "Mixed model (REML)", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "Repeated-measures ANOVA", exact: true }).click();
   await picker.getByRole("combobox", { name: "Comparisons", exact: true }).click();
   await page.getByRole("option", { name: /each/ }).first().click();
-  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await charts.getByRole("button", { name: "Save chart" }).click();
 
   const results = charts.getByTestId("chart-test-results");
   await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
@@ -119,9 +119,9 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
   await page.goto(`/workspace/${projectId}`);
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  const generate = charts.getByRole("button", { name: "Generate and save chart" });
+  const generate = charts.getByRole("button", { name: "Save chart" });
   await expect(generate).toBeEnabled();
   const choose = async (label: string, option: string) => {
     await charts.getByRole("combobox", { name: label, exact: true }).click();

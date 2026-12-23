@@ -26,8 +26,8 @@ test("cells copied from a spreadsheet are pasted on the home screen and become a
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
   expect(await cells(page)).toEqual([["WT", "KO"], ["1.2", "2.1"], ["1.4", "2.6"], ["1.1", "2.4"]]);
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
-  await page.getByRole("button", { name: "Generate and save chart", exact: true }).click();
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   await expect(page.getByTestId("research-charts").getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
 
   // The chart is the project's picture on the home screen, and the way back to it.
@@ -38,7 +38,7 @@ test("cells copied from a spreadsheet are pasted on the home screen and become a
   ]);
   await expect(own.locator("img")).toHaveJSProperty("naturalWidth", 480);
   await own.click();
-  await expect(page.getByRole("tab", { name: "Analysis", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Data and chart", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test("a pasted table that cannot be saved yet arrives whole, with the reason", async ({ page, expectConsoleError }) => {
@@ -171,7 +171,7 @@ test("a chosen file is the file used: Excel, text and Prism open without being a
   await expect(research.getByTestId("research-prism-status")).toContainText("Three groups");
 });
 
-for (const [example, tab] of [["Three groups and a control test (synthetic example)", "Analysis"], ["Six panels for a journal page (synthetic example)", "Figures"]]) {
+for (const [example, tab] of [["Three groups and a control test (synthetic example)", "Data and chart"], ["Six panels for a journal page (synthetic example)", "Figures"]]) {
   test(`one click opens the finished example "${example}" as a project of one's own`, async ({ page }) => {
     test.setTimeout(120_000);
     await unlock(page);

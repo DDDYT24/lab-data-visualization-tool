@@ -33,8 +33,8 @@ try{
     check('exact-frozen-format-and-long-unicode-file-'+extension,{bytes:bytes.length,pathLength:target.length,nativeSaveDialogTested:false});
   }
   const project=exports[0].href.match(/\/projects\/([^/]+)/)[1];
-  await page.goto(origin+`/workspace/${project}?workspace=research&researchTask=analysis`);
-  await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+  await page.goto(origin+`/workspace/${project}?workspace=research&researchTask=data`);
+  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
   const closeDrawer=page.getByRole('button',{name:'Return to active task',exact:true});if(await closeDrawer.isVisible())await closeDrawer.click();
   const preview=page.getByRole('button',{name:'Preview PDF',exact:true});await preview.waitFor();await preview.focus();
   const sourcePdfResponse=page.waitForResponse(response=>{

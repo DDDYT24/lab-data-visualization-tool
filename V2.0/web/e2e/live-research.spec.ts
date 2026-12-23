@@ -22,7 +22,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   }
   await page.getByRole("tab", { name: "Quality", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(research.getByRole("combobox", { name: "Measurement value", exact: true })).toHaveValue("value");
   await research.getByRole("combobox", { name: "Analysis unit", exact: true }).click();
   await page.getByRole("option", { name: "Independent experimental unit", exact: true }).click();
@@ -36,7 +36,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 0");
   await research.getByRole("textbox", { name: "Exclusion reason", exact: true }).fill("Instrument log identifies this reading as invalid.");
   await research.getByRole("button", { name: "Exclude selected observation", exact: true }).click();
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 1");
   await expect(research.getByTestId("research-counts")).toContainText("Independent units: 6");
@@ -47,14 +47,14 @@ test("research preview, sample counts, exclusions and revision history survive r
   await research.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 1");
   // A mapping change is a research revision too, so the same history undoes and redoes it.
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const repeat = research.getByRole("combobox", { name: "Technical repeat", exact: true });
   await repeat.fill("");
   await repeat.press("Tab");
   await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
   await research.getByRole("button", { name: "Apply preview and save revision" }).click();
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(repeat).toHaveValue("");
   await research.getByRole("button", { name: "Undo research change", exact: true }).click();
   await expect(repeat).toHaveValue("repeat");
@@ -67,7 +67,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await page.getByRole("tab", { name: "Quality", exact: true }).click();
   await expect(research.getByTestId("research-counts")).toContainText("Excluded: 1");
   await page.screenshot({ path: testInfo.outputPath("research-desktop.png"), fullPage: true });
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(research.getByRole("button", { name: "Preview preparation" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

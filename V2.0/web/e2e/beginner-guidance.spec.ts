@@ -53,7 +53,7 @@ test("guides a first-time user from a surface CSV to export without developer te
 
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文" }).click();
-  await expect(page.getByRole("tab", { name: "数据", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "拟合模型" })).toBeVisible();
   await page.getByLabel("语言").click();
   await page.getByRole("option", { name: "English" }).click();

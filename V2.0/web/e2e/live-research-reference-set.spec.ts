@@ -43,7 +43,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   if (zh) {
     await page.getByLabel("Language", { exact: true }).click();
     await page.getByRole("option", { name: "中文", exact: true }).click();
-    await expect(research.getByRole("tab", { name: "数据", exact: true })).toBeVisible();
+    await expect(research.getByRole("tab", { name: "数据与图", exact: true })).toBeVisible();
   }
 
   await expect(research.getByText(new RegExp(t("\\d+ source rows", "\\d+ 原始行")))).toBeVisible();
@@ -63,7 +63,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   }
   await research.getByRole("button", { name: t("Preview preparation", "预览数据准备"), exact: true }).click();
   await research.getByRole("button", { name: t("Apply preview and save revision", "应用预览并保存版本"), exact: true }).click();
-  await page.getByRole("tab", { name: t("Analysis", "分析"), exact: true }).click();
+  await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await select(page, charts, t("Chart family", "图表类型"), t("XY", "XY 图"));
   return charts;
@@ -118,7 +118,7 @@ for (const locale of ["en", "zh"] as const) {
           await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
           if (reference.id === "R13") await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
         }
-        await charts.getByRole("button", { name: t("Generate and save chart", "生成并保存图表"), exact: true }).click();
+        await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
         const figure = charts.getByRole("img", { name: title, exact: true });
         await expect(figure.locator("canvas").first()).toBeVisible();
         const shot = `e2e/test-results/reference-set/${reference.id}-${locale}-${width}`;
@@ -183,7 +183,7 @@ for (const locale of ["en", "zh"] as const) {
     const charts = await openReference(page, reference, zh, t, true);
     await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
     await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
-    await charts.getByRole("button", { name: t("Generate and save chart", "生成并保存图表"), exact: true }).click();
+    await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
     const comparison = charts.getByTestId("chart-test-results");
     const row = comparison.getByRole("row").filter({ hasText: t("Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验") });
     const key = fitKeys.cases.find((item) => item.case === "R13 per-unit EC50 ratio")!;
