@@ -108,6 +108,7 @@ from .processing import (
     build_quality_report,
     classic_plan,
     default_chart_spec,
+    formula_free,
     load_dataframe,
     sample_csv_bytes,
     validate_upload,
@@ -691,6 +692,17 @@ def create_app(
             content={"code": exc.code, "message": str(exc)},
         )
 
+    @app.exception_handler(UnicodeEncodeError)
+    async def half_character_handler(_request: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        # JSON can carry half of a character outside the basic plane, as a cut emoji leaves in a
+        # spreadsheet cell. No text that holds one can be stored or drawn.
+        if exc.reason != "surrogates not allowed":
+            raise exc
+        return JSONResponse(
+            status_code=422,
+            content={"code": "invalid-text", "message": "The text holds half of a character."},
+        )
+
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
         _request: Request, exc: RequestValidationError
@@ -1003,6 +1015,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectSession:
         project = _require_project_access(repository, project_id, user, guest_token)
+        prefetch()
         return _project_session(repository, project)
 
     @app.get(f"{API_PREFIX}/jobs/{{job_id}}", response_model=ProcessingJob)
@@ -1370,6 +1383,8 @@ def create_app(
                     ),
                 )
             )
+        # The start screen is up; the libraries load before a project is picked.
+        prefetch()
         return ProjectList(
             projects=projects,
             storage_contract_version=LOCAL_STORAGE_CONTRACT_VERSION if local else None,
@@ -1937,7 +1952,7 @@ def create_app(
     ) -> Response:
         project = _require_imported_project(repository, project_id, user, guest_token)
         cleaned = repository.load_cleaned_dataframe(project_id)
-        payload = cleaned.to_csv(index=False).encode("utf-8-sig")
+        payload = formula_free(cleaned).to_csv(index=False).encode("utf-8-sig")
         title = str(project["title"])
         filename = f"{title}-cleaned.csv"
         return Response(

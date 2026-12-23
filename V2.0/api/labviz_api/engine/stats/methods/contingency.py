@@ -7,13 +7,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy import stats
 
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .base import Inputs, Method, Outcome
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 # 2026-12-03, Windows, SciPy 1.18.0: three runs of exhaustive permutations (batch=2048)
 # on n x n identity tables, which give the maximum of n! distinct fixed-margin tables.

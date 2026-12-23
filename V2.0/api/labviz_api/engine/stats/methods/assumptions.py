@@ -8,10 +8,16 @@ Shapiro-Wilk on each sample a test reads (SciPy and R both port Royston's algori
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import stats
+
+from ....scientific_imports import scientific_module
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 
 def normality(values: list[float]) -> dict[str, float] | None:

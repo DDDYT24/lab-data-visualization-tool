@@ -459,7 +459,7 @@ def test_fit_refusals(model: nonlinear.Model, rows: str, code: str) -> None:
 def test_optimizer_refusals(
     monkeypatch: pytest.MonkeyPatch, solved: SimpleNamespace, code: str
 ) -> None:
-    monkeypatch.setattr(nonlinear, "least_squares", lambda *a, **kw: solved)
+    monkeypatch.setattr("scipy.optimize.least_squares", lambda *a, **kw: solved)
     with pytest.raises(PreparationError) as error:
         reference("R15")
     assert error.value.code == code

@@ -17,18 +17,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import linalg, optimize, stats
 
 from ....cancellation import checkpoint
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import level_pairs, t_comparisons
 from .base import Inputs, Level, Method, Outcome, require_residual_variance
 from .factorial import designed
+
+if TYPE_CHECKING:
+    from scipy import linalg, optimize, stats
+else:
+    linalg = scientific_module("scipy.linalg")
+    optimize = scientific_module("scipy.optimize")
+    stats = scientific_module("scipy.stats")
 
 Array = NDArray[Any]
 #: Where the criterion is first looked at: the variance of units over the residual one. Units that

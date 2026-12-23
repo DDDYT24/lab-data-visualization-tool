@@ -1043,6 +1043,7 @@
     "figure-preview-unavailable": "PDF figures cannot be previewed. Download the file instead.",
     "idempotency-key-reused": "This upload does not match an earlier request. Choose the file again.",
     "invalid-contract-response": "The API returned data in a form this version does not read.",
+    "invalid-text": "The text holds a broken character. Type or paste it again.",
     "job-not-found": "This processing job does not exist or has expired.",
     "local-access-denied": "The local launcher could not unlock this session.",
     "local-gallery-unavailable": "Local figure history is unavailable.",

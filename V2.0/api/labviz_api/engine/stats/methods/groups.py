@@ -12,16 +12,23 @@ from __future__ import annotations
 import math
 from functools import cache
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import optimize, special, stats
 
 from ....cancellation import checkpoint
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import adjust
 from .base import Inputs, Method, Outcome, effectively_constant, require_residual_variance
+
+if TYPE_CHECKING:
+    from scipy import optimize, special, stats
+else:
+    optimize = scientific_module("scipy.optimize")
+    special = scientific_module("scipy.special")
+    stats = scientific_module("scipy.stats")
 
 
 def _omnibus(name: str, statistic: float, df: list[float], p: float) -> Outcome:
