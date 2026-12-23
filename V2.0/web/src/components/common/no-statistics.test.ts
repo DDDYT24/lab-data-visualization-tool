@@ -47,8 +47,9 @@ const ALLOWED: Record<string, RegExp[]> = {
   // Whether the pointer is on a mark, and how long a retry waits.
   "domain/figure-point-hit.ts": [/\(mark\.cx \* 1000 - x\) \*\* 2 \+ \(mark\.cy \* 1000 - y\) \*\* 2 <= radius \*\* 2/g],
   "features/workspace/use-workspace-project.ts": [/500 \* 2 \*\* attempt/g],
-  "features/workspace/research-chart-settings.tsx": [
-    /\bsecond, bandwidth, scale\b/g, /change\(\{ bandwidth: e\.target\.value \}\)/g, /value=\{bandwidth\}/g,
+  "features/workspace/chart-parts.ts": [/\(ax - bx\) \*\* 2 \+ \(ay - by\) \*\* 2/g],
+  "features/workspace/chart-details.tsx": [
+    /\bseed, bandwidth, scale\b/g, /change\(\{ bandwidth: event\.target\.value \}\)/g, /value=\{bandwidth\}/g,
   ],
 };
 

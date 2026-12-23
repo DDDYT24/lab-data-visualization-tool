@@ -13,6 +13,9 @@ export const chartPalette = [
   "#137C8B",
 ] as const;
 
+/** Marks what is chosen on a figure, whose paper is white in both themes. */
+export const paperAccent = "#1565c0";
+
 export const neutralDarkPalette = {
   background: "#212121",
   border: "#424242",

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { densePointThreshold } from "../src/domain/chart-render-contract";
 import { sampleBrowserMemory } from "./phase5-memory";
 import { expect, test } from "./fixtures";
-import { QUICK_PLOT } from "./support/live";
+import { QUICK_PLOT, titleChart } from "./support/live";
 
 // The live launcher opts in with a local marker. The restart harness keeps its env opt-in.
 const localOutputDir = resolve("../outputs/v23-phase5");
@@ -173,7 +173,7 @@ for (const [rows, mixed] of [[10000, false], [100000, false], [100000, true]] as
       await page.getByRole("button", { name: "Research workspace", exact: true }).click();
       await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
       const chartRegion = page.getByTestId("research-charts");
-      await chartRegion.getByRole("textbox", { name: "Chart title", exact: true }).fill("Large raw points");
+      await titleChart(chartRegion, "Large raw points");
       const generateButton = chartRegion.getByRole("button", { name: "Save chart", exact: true });
       await expect(generateButton).toBeEnabled();
       await generateButton.evaluate((element) => element.addEventListener("click", () => {

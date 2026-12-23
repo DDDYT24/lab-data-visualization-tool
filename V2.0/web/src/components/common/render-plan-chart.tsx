@@ -6,7 +6,7 @@ import { Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableContain
 import type { EChartsType } from "echarts";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { RenderPlan } from "@/domain/render-plan";
 
@@ -31,16 +31,19 @@ export function zoomedWindow(view: ZoomWindow, step: number): ZoomWindow {
   return { start: middle - half, end: middle + half };
 }
 
-export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, showParameterTables = true }: {
+export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, showParameterTables = true, over }: {
   label: string; onSelect: (observationIds: string[]) => void; plan: RenderPlan; selected: readonly string[];
   showParameterTables?: boolean;
   /** A CSS font list; the chart's own default without it. */
   fontFamily?: string;
+  /** What lies on the drawing, given the chart that drew it. */
+  over?: (chart: EChartsType) => ReactNode;
 }) {
   const t = useTranslations("common");
   const zh = useLocale().startsWith("zh");
   const instance = useRef<EChartsType | null>(null);
   const shown = useRef({ plan, onSelect });
+  const [ready, setReady] = useState<EChartsType | null>(null);
   const [view, setView] = useState<ZoomWindow>(FULL_VIEW);
   useEffect(() => { shown.current = { plan, onSelect }; }, [plan, onSelect]);
   const zoomed = view.start > 0 || view.end < 100;
@@ -63,24 +66,27 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
   const apply = (next: ZoomWindow) => instance.current?.dispatchAction({
     type: "dataZoom", batch: PLAN_ZOOM_IDS.map((dataZoomId) => ({ dataZoomId, ...next })),
   });
-  const onChartReady = (chart: EChartsType) => { instance.current = chart; };
+  const onChartReady = (chart: EChartsType) => { instance.current = chart; setReady(chart); };
   return <Stack spacing={1}>
-    <Box
-      aria-label={labelText(label)}
-      data-plan-hash={plan.planHash}
-      data-testid="render-plan-chart"
-      role="img"
-      sx={{ bgcolor: "white", minHeight: HEIGHT, touchAction: "pan-y", width: "100%" }}
-    >
-      <ReactECharts
-        notMerge={false}
-        replaceMerge={OF_THE_PLAN}
-        onChartReady={onChartReady}
-        onEvents={events}
-        option={option}
-        opts={RENDERER}
-        style={{ height: HEIGHT, width: "100%" }}
-      />
+    <Box sx={{ position: "relative" }}>
+      <Box
+        aria-label={labelText(label)}
+        data-plan-hash={plan.planHash}
+        data-testid="render-plan-chart"
+        role="img"
+        sx={{ bgcolor: "white", minHeight: HEIGHT, touchAction: "pan-y", width: "100%" }}
+      >
+        <ReactECharts
+          notMerge={false}
+          replaceMerge={OF_THE_PLAN}
+          onChartReady={onChartReady}
+          onEvents={events}
+          option={option}
+          opts={RENDERER}
+          style={{ height: HEIGHT, width: "100%" }}
+        />
+      </Box>
+      {ready && over?.(ready)}
     </Box>
     <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
       <Button onClick={() => apply(zoomedWindow(view, -ZOOM_STEP))} size="small">{t("zoomIn")}</Button>

@@ -89,6 +89,7 @@ try {
     expect(selectedChart).toBeTruthy();
     await selectedOption.click();
     await expect.poll(()=>charts.getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
+    await charts.locator('[data-part="title"]').click();
     await charts.getByRole('textbox',{name:'Chart title',exact:true}).fill('D3 unsaved chart');
     await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const sources=page.getByRole('button',{name:'Data sources',exact:true});
@@ -139,6 +140,8 @@ try {
     await page.getByRole('button',{name:'Redo: title',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).toHaveValue('D3 final unsaved title');
     await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
+    const titleRow=page.getByTestId('research-charts').locator('[data-part="title"]');
+    if(await titleRow.isVisible())await titleRow.click();
     await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toHaveValue('D3 unsaved chart');
     await expect.poll(()=>page.getByTestId('research-charts').getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();

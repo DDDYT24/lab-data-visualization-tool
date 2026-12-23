@@ -678,6 +678,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
               {entry === "files" && (tableEdits.can.undo || tableEdits.can.redo) && <EditHistoryButtons history={tableEdits} disabled={busy} />}
               {entry === "table" ? <>
                 <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} history={tableEdits} disabled={busy}
+                  measurement={<TextField size="small" label={tt("measurement")} value={chartEditor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
+                    // Its undo is the chart's, though it stands with the table.
+                    onFocus={() => setSide("chart")} onChange={(event) => chartEditor.change({ valueTitle: event.target.value || null })} />}
                   onChange={(next, label) => { tableEdits.record({ table: next, around }, label); changeTable(next); }} />
                 {!preview && droppedNotice}
                 {tableProblem && <Alert severity="error" data-testid="research-table-problem">{refusalText(tableProblem)}</Alert>}

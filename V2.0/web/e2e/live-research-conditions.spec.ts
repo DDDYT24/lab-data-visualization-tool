@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openFiles, unlock } from "./support/live";
+import { openFiles, openPart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -32,6 +32,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       await page.getByRole("option", { name: "中文", exact: true }).click();
     }
     const charts = page.getByTestId("research-charts");
+    await openPart(charts, "xAxis");
     await charts.getByRole("checkbox", { name: t("+ / − table under the axis", "轴下 + / − 条件表") }).check();
     const table = charts.getByRole("table", { name: t("Conditions", "条件表") });
     const generate = charts.getByRole("button", { name: t("Save chart", "保存图表") });

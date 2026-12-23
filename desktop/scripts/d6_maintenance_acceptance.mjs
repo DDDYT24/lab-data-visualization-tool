@@ -38,6 +38,7 @@ try{
  await expect(page.getByTestId('research-charts').locator('input').first()).toBeAttached({timeout:60000});
  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
  const drawerReturn=page.getByRole('button',{name:'Return to active task',exact:true});if(await drawerReturn.isVisible())await drawerReturn.click();
+ await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
  await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
  await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();

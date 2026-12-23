@@ -29,3 +29,22 @@ export async function openEmptyTable(page: Page) {
   await expect(research.getByText(/^(Saved state|已保存状态)$/)).toBeVisible();
   return research;
 }
+
+/** Opens the settings of a part of the figure from their list, as `title`, `curve` or `group:Drug`; null shows those of the whole figure. */
+export async function openPart(charts: Locator, part: string | null) {
+  const back = charts.getByRole("button", { name: /^(All settings|全部设置)$/ });
+  if (await back.isVisible()) await back.click();
+  if (part) await charts.locator(`[data-part="${part}"]`).click();
+}
+
+/** Titles the chart and goes back to the settings of the whole figure. */
+export async function titleChart(charts: Locator, title: string) {
+  await openPart(charts, "title");
+  await charts.getByRole("textbox", { name: /^(Chart title|图表标题)$/ }).fill(title);
+  await openPart(charts, null);
+}
+
+export async function chooseTest(charts: Locator, name: string) {
+  await openPart(charts, null);
+  await charts.getByTestId("chart-test").getByRole("radio", { name, exact: true }).check();
+}

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { QUICK_PLOT, unlock } from "./support/live";
+import { QUICK_PLOT, titleChart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -39,7 +39,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   for (const [family, title] of [["Grouped raw points", "Raw layout"], ["Violin distribution", "Distribution layout"]]) {
     await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
     await page.getByRole("option", { name: family, exact: true }).click();
-    await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(title);
+    await titleChart(charts, title);
     await charts.getByRole("button", { name: "Save chart" }).click();
     await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     await expect(charts.getByRole("img", { name: title, exact: true })).toBeVisible();

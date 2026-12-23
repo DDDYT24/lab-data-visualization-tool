@@ -64,6 +64,7 @@ try{
  },{timeout:60000});
  const returnToTask=page.getByRole('button',{name:'Return to active task',exact:true});if(await returnToTask.isVisible())await returnToTask.click();
  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
+ await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:60000});
  const title=page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true});
  await expect(title).toBeEnabled({timeout:60000});await title.fill('D7 retained during cache maintenance');
  await page.getByRole('button',{name:'Save and computation details',exact:true}).click();

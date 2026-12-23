@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openFiles, unlock } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -36,13 +36,15 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
 
   // Without factor B or x the picker offers no two-factor, repeated or association test.
   const picker = charts.getByTestId("chart-test");
-  await picker.getByRole("combobox").first().click();
-  await expect(page.getByRole("option", { name: "Welch's t-test", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Two-way ANOVA", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: "Pearson correlation", exact: true })).toHaveCount(0);
-  await page.getByRole("option", { name: "Welch's t-test", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "None", exact: true })).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Welch's t-test", exact: true })).toBeVisible();
+  await picker.getByRole("button", { name: "Other tests", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeVisible();
+  await expect(picker.getByRole("radio", { name: "Two-way ANOVA", exact: true })).toHaveCount(0);
+  await expect(picker.getByRole("radio", { name: "Pearson correlation", exact: true })).toHaveCount(0);
+  await chooseTest(charts, "Welch's t-test");
   await expect(picker.getByRole("button", { name: "What this test assumes", exact: true })).toBeVisible();
-  await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Tested chart");
+  await titleChart(charts, "Tested chart");
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
@@ -130,7 +132,8 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
     await page.getByRole("option", { name: option, exact: true }).click();
   };
   await choose("Chart family", "Grouped strip");
-  await choose("Statistical test", "Repeated-measures ANOVA");
+  await chooseTest(charts, "Repeated-measures ANOVA");
+  await openPart(charts, "test");
   await choose("Comparisons", "Each level with the first");
   await generate.click();
   const results = charts.getByTestId("chart-test-results");

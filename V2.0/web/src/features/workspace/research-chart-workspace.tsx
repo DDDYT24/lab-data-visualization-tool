@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Alert, Box, Button, Chip, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -17,6 +17,8 @@ import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, Scient
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { ChartPartLayer } from "./chart-part-layer";
+import type { ChartPart } from "./chart-parts";
 import { ChartPreflight } from "./chart-preflight";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
@@ -48,8 +50,8 @@ type Opened = {
   drawn?: DrawnChart["chart"];
 };
 
-/** Whether settings ask for the same chart; the fit parameters are shown or hidden without being part of it. */
-const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue({ ...a, showFitParameters: null }, { ...b, showFitParameters: null });
+/** Whether settings ask for the same chart: whether its fit parameters are shown, or which control is named without use, is no part of it. */
+const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null, control: null })) as [object, object]);
 /** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
 const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
@@ -77,6 +79,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<{ tableSaved?: boolean; cause: unknown } | null>(null);
   const [saveAsked, setSaveAsked] = useState(false);
+  // The part of the figure whose settings are open, and the one pointed at in the figure or in its list.
+  const [part, setPart] = useState<ChartPart | null>(null);
+  const [hovered, setHovered] = useState<ChartPart | null>(null);
   // What the unsaved table offers the settings, as the server last read it.
   const [read, setRead] = useState<DrawnChart["data"] | null>(null);
   const [recoveredDraft] = useState(() => desktopDraftValue(`chart:${projectId}`) as { selectedChartId?: string | null; selectedChartOffset?: number } | undefined);
@@ -206,6 +211,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const shownSpec = (drawn?.chart.spec ?? savedSpec) as ScientificChartSpec | undefined;
   const shownChart = drawn?.chart ?? chart;
   const plan = drawn ? drawn.plan : opened?.plan;
+  const partNames = useMemo(() => ({ groups: shownChart?.groups.map(({ label }) => label) ?? [],
+    levels: (shownSpec?.categoryStyles ?? []).flatMap(({ group }) => group ?? []) }), [shownChart, shownSpec]);
   const upToDate = unchanged || draft.current;
   const outdated = !upToDate && !busy;
   const computing = draft.drawing || draft.pending;
@@ -269,7 +276,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         {/* A drawing that is not of the table and settings any more steps back when the next takes long. */}
         <Box sx={{ opacity: outdated ? 0.4 : 1, transition: "opacity 180ms ease", transitionDelay: outdated ? "200ms" : "0ms", ...reducible }}>
           {!active ? null : plan && shownSpec ? <RenderPlanChart label={nameOf(shownSpec)} onSelect={selectObservations} plan={plan}
-            selected={selected} showParameterTables={!shownSpec.fit || fitInPlan} />
+            selected={selected} showParameterTables={!shownSpec.fit || fitInPlan}
+            over={(canvas) => <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={setPart} />} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>
               {interactive(chart) && <Alert severity="warning" role="status">{t("Interactive view unavailable; showing the saved image.", "交互视图暂不可用，显示已保存的图片。")}</Alert>}
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
@@ -330,7 +338,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         <Stack spacing={2}>
           <EditHistoryButtons compact history={edits} disabled={busy} />
-          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language} />
+          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
+            drawn={shownSpec} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
         </Stack>
       </Box>
     </Paper>

@@ -10,7 +10,7 @@ import { edit, emptyStack, pushEdit, takeEdit, type EditLabel, type EditStack } 
 
 const isTextEntry = (element: EventTarget | null) => element instanceof HTMLElement && (element.isContentEditable
   || element instanceof HTMLTextAreaElement
-  || (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "range", "file"].includes(element.type)));
+  || (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "range", "file", "color"].includes(element.type)));
 /** Fields that keep the browser's own undo while they are edited; a pick leaves a combobox with nothing typed to undo. */
 const undoesItself = (element: EventTarget | null) => isTextEntry(element)
   && !(element instanceof HTMLInputElement && element.role === "combobox" && !element.value);
