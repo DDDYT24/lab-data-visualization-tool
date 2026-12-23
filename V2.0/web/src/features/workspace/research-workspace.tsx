@@ -510,7 +510,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }
   // Kept out of the state here, so that a drawing does not render this whole screen again.
   const [columnNumbers] = useState(columnNumbersStore);
-  const gridColumns = view?.data?.columns;
+  // A saved chart names the columns of the grid as the revision's plan does; the revision's own are those after its steps.
+  const gridColumns = useMemo(() => {
+    const read = (view?.data?.plan as PreparationPlan | undefined)?.steps[0];
+    if (read?.kind !== "table_to_long") return undefined;
+    const { rowField, blocks } = read as { rowField?: string | null; blocks: { columns: string[] }[] };
+    return [...(rowField ? [rowField] : []), ...blocks.flatMap(({ columns }) => columns)];
+  }, [view]);
   const showColumnNumbers = useCallback<NonNullable<ComponentProps<typeof ResearchChartWorkspace>["onColumns"]>>((found) => {
     const names = found?.columns ?? gridColumns;
     columnNumbers.setState(found && names ? { current: found.current, numbers: new Map(found.numbers.map((item) => [names.indexOf(item.column), item])) } : null, true);

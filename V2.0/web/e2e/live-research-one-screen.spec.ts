@@ -65,6 +65,7 @@ test("the line under the figure gives the saved analysis, the excluded values an
   await expect(foot).toHaveText([/Mean\s*821.3\s*655.8\s*328.3/, /n\s*8\s*8\s*8/]);
 
   await saveChart(charts);
+  await expect(foot).toHaveText([/Mean\s*821.3\s*655.8\s*328.3/, /n\s*8\s*8\s*8/]);
   const { charts: [{ id }] } = await (await page.request.get(`${api(page)}/charts`)).json();
   const { analysis } = await (await page.request.get(`${api(page)}/charts/${id}`)).json();
   const { statistic, df, p } = analysis.result;
@@ -157,4 +158,5 @@ test("steps of the table and of the settings are undone in their order, also aft
   await expect.poll(() => hash(charts)).toBe(saved);
   await expect(cellOf(page, 2, 1)).toHaveText("600");
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("table-foot").getByRole("row").last()).toHaveText(/n\s*8\s*8\s*8/);
 });
