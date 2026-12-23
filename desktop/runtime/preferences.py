@@ -7,7 +7,9 @@ import json
 import os
 import ctypes
 from ctypes import wintypes
+import io
 import secrets
+import struct
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +27,12 @@ FIELDS = {
 }
 CLIPBOARD_BODY_LIMIT = 262144
 CLIPBOARD_TEXT_LIMIT = 131072
+# A figure at 300 dpi is well under 1 MB; the decoded picture is what needs the memory.
+CLIPBOARD_IMAGE_LIMIT = 16 * 1024 * 1024
+CLIPBOARD_IMAGE_PIXELS = 32_000_000
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_END = b"\0\0\0\0IEND\xaeB`\x82"
+CF_UNICODETEXT, CF_DIB = 13, 8
 
 
 def clipboard_bytes(text: str) -> bytes:
@@ -34,6 +42,40 @@ def clipboard_bytes(text: str) -> bytes:
     if len(encoded) > CLIPBOARD_TEXT_LIMIT:
         raise ValueError("Clipboard text exceeds the supported size")
     return encoded
+
+
+def clipboard_bitmap(png: bytes) -> bytes:
+    """The picture of a whole, single PNG as a CF_DIB: 24 bits, on white, at its own resolution.
+
+    Programs that do not know the "PNG" format take this one; without transparency none of them
+    can show it on black.
+    """
+    if not isinstance(png, bytes) or not png.startswith(PNG_SIGNATURE) or not png.endswith(PNG_END):
+        raise ValueError("Clipboard image is not a PNG")
+    if png[12:16] != b"IHDR":
+        raise ValueError("Clipboard image is not a PNG")
+    width, height = struct.unpack(">II", png[16:24])
+    if not 0 < width * height <= CLIPBOARD_IMAGE_PIXELS:
+        raise ValueError("Clipboard image exceeds the supported size")
+    # Loaded only when a figure is copied: the controller stays small while it waits.
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(png), formats=("PNG",)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(png), formats=("PNG",)) as image:
+            if getattr(image, "n_frames", 1) != 1:
+                raise ValueError("Clipboard image has several frames")
+            dpi = image.info.get("dpi", (96, 96))
+            picture = image.convert("RGBA")
+    except (OSError, SyntaxError, struct.error, Image.DecompressionBombError) as error:
+        raise ValueError("Clipboard image cannot be read") from error
+    ground = Image.new("RGB", picture.size, "white")
+    ground.paste(picture, mask=picture)
+    # Rows run from the bottom up, each filled to four bytes.
+    pixels = ground.tobytes("raw", "BGR", (width * 3 + 3) & ~3, -1)
+    per_metre = [round(value / 0.0254) for value in dpi]
+    return struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), *per_metre, 0, 0) + pixels
 
 
 class WindowsClipboard:
@@ -50,6 +92,7 @@ class WindowsClipboard:
             ("EmptyClipboard", [], wintypes.BOOL),
             ("SetClipboardData", [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE),
             ("GetClipboardData", [wintypes.UINT], wintypes.HANDLE),
+            ("RegisterClipboardFormatW", [wintypes.LPCWSTR], wintypes.UINT),
         ):
             function = getattr(self.user, name)
             function.argtypes, function.restype = arguments, result
@@ -64,46 +107,66 @@ class WindowsClipboard:
             function.argtypes, function.restype = arguments, result
 
     def write(self, encoded: bytes) -> bool:
+        return self.write_formats([(CF_UNICODETEXT, encoded)])
+
+    def write_image(self, png: bytes, bitmap: bytes) -> bool:
+        registered = self.user.RegisterClipboardFormatW("PNG")
+        # The best format comes first: programs take the first one they know.
+        return bool(registered) and self.write_formats([(registered, png), (CF_DIB, bitmap)])
+
+    def write_formats(self, formats: list[tuple[int, bytes]]) -> bool:
         # A message-only window supplies a real owner without displaying UI.
         # OpenClipboard(NULL) followed by EmptyClipboard cannot SetClipboardData.
         owner = self.user.CreateWindowExW(0, "STATIC", "", 0, 0, 0, 0, 0,
             wintypes.HWND(-3), None, None, None)
         if not owner:
             return False
-        handle, opened, transferred, copied = None, False, False, False
+        # Handles the clipboard has not taken over yet.
+        own, opened, copied = [], False, False
         try:
-            handle = self.kernel.GlobalAlloc(0x42, len(encoded))
-            pointer = self.kernel.GlobalLock(handle) if handle else None
-            if not pointer:
-                return False
-            try:
-                ctypes.memmove(pointer, encoded, len(encoded))
-            finally:
-                self.kernel.GlobalUnlock(handle)
+            # All the memory is ready before the clipboard is touched.
+            for _, encoded in formats:
+                handle = self.kernel.GlobalAlloc(0x42, len(encoded))
+                if handle:
+                    own.append(handle)
+                pointer = self.kernel.GlobalLock(handle) if handle else None
+                if not pointer:
+                    return False
+                try:
+                    ctypes.memmove(pointer, encoded, len(encoded))
+                finally:
+                    self.kernel.GlobalUnlock(handle)
             # Failure to acquire the clipboard must leave its existing data intact.
             if not self.user.OpenClipboard(owner):
                 return False
             opened = True
-            if not self.user.EmptyClipboard() or not self.user.SetClipboardData(13, handle):
+            if not self.user.EmptyClipboard():
                 return False
-            transferred = True
-            observed = self.user.GetClipboardData(13)
-            if not observed or self.kernel.GlobalSize(observed) < len(encoded):
-                return False
-            pointer = self.kernel.GlobalLock(observed)
-            if not pointer:
-                return False
-            try:
-                copied = ctypes.string_at(pointer, len(encoded)) == encoded
-            finally:
-                self.kernel.GlobalUnlock(observed)
+            for kind, _ in formats:
+                if not self.user.SetClipboardData(kind, own[0]):
+                    return False
+                own.pop(0)
+            copied = all(self.holds(kind, encoded) for kind, encoded in formats)
         finally:
             if opened and not self.user.CloseClipboard():
                 copied = False
-            if handle and not transferred:
+            for handle in own:
                 self.kernel.GlobalFree(handle)
             self.user.DestroyWindow(owner)
         return copied
+
+    def holds(self, kind: int, encoded: bytes) -> bool:
+        """Whether the open clipboard gives back exactly these bytes."""
+        observed = self.user.GetClipboardData(kind)
+        if not observed or self.kernel.GlobalSize(observed) < len(encoded):
+            return False
+        pointer = self.kernel.GlobalLock(observed)
+        if not pointer:
+            return False
+        try:
+            return ctypes.string_at(pointer, len(encoded)) == encoded
+        finally:
+            self.kernel.GlobalUnlock(observed)
 
 
 def write_clipboard_text(text: str) -> bool:
@@ -111,6 +174,31 @@ def write_clipboard_text(text: str) -> bool:
     if os.name != "nt":
         return False
     return WindowsClipboard().write(encoded)
+
+
+def write_clipboard_image(png: bytes, bitmap: bytes) -> bool:
+    if os.name != "nt":
+        return False
+    return WindowsClipboard().write_image(png, bitmap)
+
+
+def copy_text(body: bytes) -> bool:
+    value = json.loads(body)
+    if not isinstance(value, dict) or set(value) != {"text"}:
+        raise ValueError("Unknown clipboard request fields")
+    clipboard_bytes(value["text"])
+    return write_clipboard_text(value["text"])
+
+
+def copy_image(body: bytes) -> bool:
+    return write_clipboard_image(body, clipboard_bitmap(body))
+
+
+# What each clipboard address takes: the type of the body, its limit, seconds to send it, and what copies it.
+CLIPBOARD = {
+    "/clipboard/write": ("application/json", CLIPBOARD_BODY_LIMIT, 2, copy_text),
+    "/clipboard/image": ("image/png", CLIPBOARD_IMAGE_LIMIT, 10, copy_image),
+}
 
 
 def windows_language() -> str:
@@ -196,7 +284,7 @@ class Preferences:
                 self.wfile.write(body)
 
             def do_OPTIONS(self) -> None:
-                self.respond(200 if (self.path in ("/preferences", "/clipboard/write") or self.path.startswith(('/session/', '/maintenance/', '/workbook-links'))) and self.headers_for_origin() else 403, {})
+                self.respond(200 if (self.path == "/preferences" or self.path in CLIPBOARD or self.path.startswith(('/session/', '/maintenance/', '/workbook-links'))) and self.headers_for_origin() else 403, {})
 
             def linked_workbooks(self) -> bool:
                 if not (service.workbook_links and self.path.startswith('/workbook-links') and self.headers_for_origin() and hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token)):
@@ -233,31 +321,28 @@ class Preferences:
                 self.respond(403, {'saved':False})
 
             def do_POST(self) -> None:
-                if self.path == '/clipboard/write':
+                if self.path in CLIPBOARD:
                     if not self.headers_for_origin() or not hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
                         self.deny_post()
                         return
-                    self.connection.settimeout(2)
+                    kind, limit, seconds, copy = CLIPBOARD[self.path]
+                    self.connection.settimeout(seconds)
                     try:
                         count = int(self.headers.get('Content-Length', '0'))
-                        if not 0 < count <= CLIPBOARD_BODY_LIMIT:
+                        if not 0 < count <= limit:
                             if count > 0:
                                 try:
-                                    self.rfile.read(min(count, CLIPBOARD_BODY_LIMIT * 2))
+                                    self.rfile.read(min(count, limit * 2))
                                 except OSError:
                                     pass
                             self.respond(413, {'copied': False, 'verified': False})
                             return
-                        if self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/json':
-                            raise ValueError('Clipboard requests require JSON')
+                        if self.headers.get('Content-Type', '').split(';')[0].strip().lower() != kind:
+                            raise ValueError('Unexpected clipboard content type')
                         body = self.rfile.read(count)
                         if len(body) != count:
                             raise ValueError('Incomplete clipboard request')
-                        value = json.loads(body)
-                        if not isinstance(value, dict) or set(value) != {'text'}:
-                            raise ValueError('Unknown clipboard request fields')
-                        clipboard_bytes(value['text'])
-                        copied = write_clipboard_text(value['text'])
+                        copied = copy(body)
                         self.respond(200 if copied else 409, {'copied': copied, 'verified': copied})
                     except (ValueError, TypeError, OSError):
                         self.respond(400, {'copied': False, 'verified': False})

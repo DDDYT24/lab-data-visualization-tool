@@ -1,0 +1,75 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Alert, Box, Button, CircularProgress } from "@mui/material";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+
+import { copyImage } from "@/features/help/copy-image";
+import { unseen } from "@/features/home/styles";
+import { researchChartApi } from "@/lib/api/research-chart-api";
+import { saveBlob } from "./tiff-download";
+import { useRefusalText } from "./use-refusal-text";
+
+/** How long the tick stands. */
+const DONE_MS = 2000;
+
+type State = { phase: "idle" | "copying" | "done" } | { phase: "refused"; picture: Blob } | { phase: "failed"; cause: unknown };
+
+/** A saved chart, or the draft on the screen (a `ChartDraftInput` as JSON). */
+export type FigureSource = { chart: string } | { draft: string };
+
+/**
+ * Copies the figure as the server draws it for a slide, saving nothing. What went wrong is said
+ * below the row the button stands in.
+ */
+export function CopyFigure({ projectId, source }: { projectId: string; source: FigureSource | null }) {
+  const t = useTranslations("researchChart");
+  const refusalText = useRefusalText();
+  const [state, setState] = useState<State>({ phase: "idle" });
+  const { phase } = state;
+  // A session of its own: a copy and the drafts of the editor do not end each other.
+  const [session] = useState(() => crypto.randomUUID());
+  const sequence = useRef(0);
+  const drawing = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (drawing.current) void researchChartApi.cancelDraft(projectId, session, sequence.current).catch(() => { /* It ends by itself, only later. */ });
+    };
+  }, [projectId, session]);
+  useEffect(() => {
+    if (phase !== "done") return;
+    const timer = setTimeout(() => setState({ phase: "idle" }), DONE_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  async function copy() {
+    if (phase === "copying" || !source) return;
+    setState({ phase: "copying" });
+    drawing.current = "draft" in source;
+    const picture = "chart" in source ? researchChartApi.picture(projectId, source.chart)
+      : researchChartApi.draftPicture(projectId, session, ++sequence.current, source.draft);
+    const next: State = await copyImage(picture).then(async (copied) => copied ? { phase: "done" } as const : { phase: "refused", picture: await picture } as const,
+      (cause: unknown) => ({ phase: "failed", cause }) as const);
+    drawing.current = false;
+    if (mounted.current) setState(next);
+  }
+
+  return <>
+    <Button variant="outlined" disabled={!source} aria-busy={phase === "copying"} onClick={() => void copy()}
+      startIcon={phase === "copying" ? <CircularProgress size={18} color="inherit" aria-hidden />
+        : phase === "done" ? <CheckRoundedIcon sx={{ "@keyframes labviz-tick": { from: { opacity: 0, transform: "scale(0.5)" } },
+          animation: "labviz-tick 220ms cubic-bezier(0.34, 1.56, 0.64, 1)", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} />
+          : <ContentCopyRoundedIcon />}>{t("copyFigure")}</Button>
+    <Box component="span" role="status" sx={unseen}>{phase === "copying" ? t("copying") : phase === "done" ? t("copied") : ""}</Box>
+    {state.phase === "refused" && <Alert severity="warning" onClose={() => setState({ phase: "idle" })} sx={{ order: 1, flexBasis: "100%" }}
+      action={<Button color="inherit" size="small" onClick={() => { saveBlob(state.picture, "figure.png"); setState({ phase: "idle" }); }}>{t("downloadFigure")}</Button>}>
+      {t("copyRefused")}</Alert>}
+    {state.phase === "failed" && <Alert severity="error" onClose={() => setState({ phase: "idle" })} sx={{ order: 1, flexBasis: "100%" }}>
+      {t("notCopied", { reason: refusalText(state.cause) })}</Alert>}
+  </>;
+}

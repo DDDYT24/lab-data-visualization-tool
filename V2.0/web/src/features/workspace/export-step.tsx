@@ -28,7 +28,7 @@ import type { ChartSpec } from "@/domain/chart-spec";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { StepLayout } from "./step-layout";
-import { defaultTiffDpi, saveTiff, TiffDpiField, validTiffDpi } from "./tiff-download";
+import { defaultTiffDpi, saveBlob, TiffDpiField, validTiffDpi } from "./tiff-download";
 import { useRefusalText } from "./use-refusal-text";
 import { CloudProjectActions } from "./cloud-project-actions";
 import { GenerationProgress } from "./generation-progress";
@@ -67,7 +67,7 @@ export function ExportStep({ onBack, active = true }: { onBack: () => void; acti
       projectId: string; chart: ChartSpec; key: string; dpi?: number; operationId: string;
     }) => {
       if (dpi !== undefined) {
-        saveTiff(await labvizApi.requestTiff(projectId, chart, dpi, operationId), "chart.tiff");
+        saveBlob(await labvizApi.requestTiff(projectId, chart, dpi, operationId), "chart.tiff");
         return null;
       }
       return labvizApi.requestExport(projectId, chart, undefined, operationId);

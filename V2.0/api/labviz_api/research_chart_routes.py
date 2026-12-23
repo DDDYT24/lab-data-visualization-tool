@@ -140,6 +140,34 @@ def register_chart_routes(
             headers={"Cache-Control": "private, no-store", "Server-Timing": timings},
         )
 
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts/png")
+    def draft_picture(
+        project_id: str,
+        body: ChartDraftRequest,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """The PNG saving this table and this chart would give, to copy it; nothing is stored.
+
+        A session of its own keeps it from ending the drafts of the editor. A newer picture of the
+        same session ends this one, which is then answered without content.
+        """
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        drawn = drafts.picture(project_id, session, sequence, body)
+        if drawn is None:
+            return Response(status_code=204)
+        picture, result_sha = drawn
+        return Response(
+            picture,
+            media_type="image/png",
+            headers={"Cache-Control": "private, no-store", "X-LabViz-Result-SHA256": result_sha},
+        )
+
     @app.post("/api/v1/projects/{project_id}/research/chart-drafts/cancel")
     def cancel_draft(
         project_id: str,

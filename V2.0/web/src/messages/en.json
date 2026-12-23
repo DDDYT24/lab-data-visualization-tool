@@ -1068,6 +1068,12 @@
   },
   "researchChart": {
     "newChart": "New chart",
+    "copyFigure": "Copy figure",
+    "copying": "Copying the figure",
+    "copied": "Figure copied",
+    "copyRefused": "The clipboard did not take the figure. Download it instead.",
+    "downloadFigure": "Download PNG",
+    "notCopied": "The figure was not copied: {reason}",
     "saveChart": "Save chart",
     "saving": "Saving…",
     "computing": "Computing…",

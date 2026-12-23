@@ -18,6 +18,7 @@ import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
+import { CopyFigure } from "./copy-figure";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartTestResults, ChartXYResults, TestNotices } from "./research-chart-results";
@@ -257,6 +258,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         </TextField>
         {shownChart && <Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} />}
         {!live && !unchanged && <Button variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
+        <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
         <Button variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{busy && saveAsked ? text("saving") : text("saveChart")}</Button>
       </Stack>
       {unapplied && <Alert severity="info">{t(

@@ -9,11 +9,13 @@ import sqlite3
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from scipy import stats
 from test_figure_draft import tmp_files
 from test_research_api import project, settings, unlock
@@ -413,6 +415,47 @@ def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
     assert struck["chart"]["excluded"] == 1 and (2, 2) not in points(struck)
     lost = bench.draft(table={**TABLE, "excluded": [SPILLED, {**SPILLED, "row": 9}]})
     assert lost["exclusionNotice"] == {"code": "exclusions-unplaced", "cells": [[9, 2]]}
+
+
+def picture(bench: Workbench, sequence: int = 1, **body: Any) -> Any:
+    query = {"session": "copy", "sequence": sequence}
+    path = f"{bench.url}/chart-drafts/png"
+    return bench.client.post(path, params=query, json={"spec": {}, **body})
+
+
+@pytest.mark.parametrize("name", ["R06", "R13", "R12"])
+def test_a_copied_figure_is_the_one_that_would_be_saved(bench: Workbench, name: str) -> None:
+    table, specs = TABLES[name]
+    before = bench.stored()
+    copied = picture(bench, table=table, spec=specs[0])
+    assert bench.stored() == before
+    assert (copied.status_code, copied.headers["content-type"]) == (200, "image/png")
+    assert "no-store" in copied.headers["cache-control"]
+
+    revision = bench.save(table)
+    view, _, _ = bench.chart(revision, specs[0])
+    saved = bench.client.get(f"{bench.url}/charts/{view['id']}/artifact/png")
+    assert copied.content == saved.content
+    assert copied.headers["x-labviz-result-sha256"] == view["resultSha256"]
+    # At slide size: 8 inches at 300 dpi, on white.
+    with Image.open(BytesIO(copied.content)) as image:
+        assert image.size[0] == 2400 and round(image.info["dpi"][0]) == 300
+        assert image.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 255)
+    assert picture(bench, 2, revisionId=revision, spec=specs[0]).content == saved.content
+
+
+def test_a_picture_that_cannot_be_drawn_is_refused_and_an_older_one_ends(bench: Workbench) -> None:
+    refused = picture(bench, table=TABLE, spec=test_of("student_t"))
+    assert refused.status_code >= 400 and refused.json()["code"]
+    assert picture(bench, 5, table=TABLE).status_code == 200
+    overtaken = picture(bench, 4, table=TABLE)
+    assert (overtaken.status_code, overtaken.content) == (204, b"")
+    assert bench.client.post(
+        f"{bench.url}/chart-drafts/cancel", params={"session": "copy", "sequence": 9}
+    ).json() == {"status": "cancelled"}
+    assert picture(bench, 9, table=TABLE).status_code == 204
+    # The editor's own drafts are another session.
+    assert bench.draft(table=TABLE)["chart"]["observations"] == 16
 
 
 def test_the_counts_of_a_chart_say_what_its_values_stand_for(shared: Workbench) -> None:

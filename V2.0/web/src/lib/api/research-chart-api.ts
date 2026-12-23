@@ -44,6 +44,16 @@ export const researchChartApi = {
   cancelDraft(projectId: string, session: string, sequence: number) {
     return request(`${draftPath(projectId)}/cancel?session=${session}&sequence=${sequence}`, cancelResponseSchema, { method: "POST", keepalive: true });
   },
+  /** The PNG saving it now would give, at slide size; `input` as for `draft`. Nothing is stored. */
+  draftPicture(projectId: string, session: string, sequence: number, input: string) {
+    return requestBlob(`${draftPath(projectId)}/png?session=${session}&sequence=${sequence}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: input,
+    });
+  },
+  /** The stored PNG of a saved chart. */
+  picture(projectId: string, id: string) {
+    return requestBlob(path(projectId) + `/${encodeURIComponent(id)}/artifact/png`);
+  },
   tiff(projectId: string, id: string, dpi: number) {
     return requestBlob(path(projectId) + `/${encodeURIComponent(id)}/artifact/tiff?download=true&dpi=${dpi}`);
   },

@@ -11,6 +11,7 @@ from pydantic_core import from_json
 from .cancellation import Cancelled, LatestDrafts, checkpoint, stopped_by
 from .plan_notes import marked_plan
 from .refusals import PreparationError
+from .research_chart_render import draw_plan
 from .research_chart_store import result_view
 from .research_charts import (
     ScientificChartSpec,
@@ -160,30 +161,14 @@ class ChartDrafts(LatestDrafts):
         try:
             with self.turn(project_id, session, sequence) as token, stopped_by(token):
                 times.append(perf_counter())
-                notices: dict[str, Any] = {}
-                if request.table is not None:
-                    prepared, notices = read_draft_table(request.table, project_id)
-                else:
-                    prepared = self._applied(project_id, request.revision_id)
+                prepared, notices = self._read(project_id, request)
                 checkpoint()
                 data = {"mapping": prepared["plan"]["mapping"], **listed_labels(prepared)}
                 times.append(perf_counter())
-                spec = new_chart_spec(prepared, request.spec)
-                asked = (
-                    project_id,
-                    request.revision_id,
-                    request.table,
-                    spec.model_dump(exclude=LOOKS),
-                )
-                last = self._compared
-                known = last[1] if last is not None and last[0] == asked else None
-                compare = compare or known is not None
-                result = compute_chart(prepared, spec, compare=compare, analysis=known)
-                if spec.test is not None and "analysis" in result:
-                    self._compared = (asked, result["analysis"])
+                result, pending = self._computed(project_id, request, prepared, compare=compare)
                 times.append(perf_counter())
                 view = {
-                    "pending": not compare and comparison_follows(spec),
+                    "pending": pending,
                     "plan": marked_plan(result),
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc") if name in result},
@@ -203,6 +188,54 @@ class ChartDrafts(LatestDrafts):
         spent = zip(("wait", "read", "compute", "plan"), times, times[1:], strict=False)
         timings = ", ".join(f"{name};dur={(end - at) * 1000:.2f}" for name, at, end in spent)
         return {"sequence": sequence, "superseded": False, **view}, timings
+
+    def picture(
+        self, project_id: str, session: str, sequence: int, request: ChartDraftRequest
+    ) -> tuple[bytes, str] | None:
+        """The PNG a save would store of this chart and the hash of its result; None once a newer
+        picture was asked for."""
+        try:
+            with self.turn(project_id, session, sequence) as token, stopped_by(token):
+                prepared, _ = self._read(project_id, request)
+                checkpoint()
+                result, _ = self._computed(project_id, request, prepared, compare=True)
+                plan = marked_plan(result)
+                checkpoint()
+                return draw_plan(plan, formats=("png",))["png"], result["resultSha256"]
+        except Cancelled:
+            return None
+
+    def _read(
+        self, project_id: str, request: ChartDraftRequest
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The data of a draft, and the notices about its table."""
+        if request.table is not None:
+            return read_draft_table(request.table, project_id)
+        return self._applied(project_id, request.revision_id), {}
+
+    def _computed(
+        self,
+        project_id: str,
+        request: ChartDraftRequest,
+        prepared: dict[str, Any],
+        *,
+        compare: bool,
+    ) -> tuple[dict[str, Any], bool]:
+        """The chart's result, and whether its comparison is still to come."""
+        spec = new_chart_spec(prepared, request.spec)
+        asked = (
+            project_id,
+            request.revision_id,
+            request.table,
+            spec.model_dump(exclude=LOOKS),
+        )
+        last = self._compared
+        known = last[1] if last is not None and last[0] == asked else None
+        compare = compare or known is not None
+        result = compute_chart(prepared, spec, compare=compare, analysis=known)
+        if spec.test is not None and "analysis" in result:
+            self._compared = (asked, result["analysis"])
+        return result, not compare and comparison_follows(spec)
 
     def _applied(self, project_id: str, revision_id: str | None) -> dict[str, Any]:
         """The applied revision, the only one a chart can be saved of."""

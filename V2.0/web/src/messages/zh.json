@@ -1068,6 +1068,12 @@
   },
   "researchChart": {
     "newChart": "新建图表",
+    "copyFigure": "复制图",
+    "copying": "正在复制图",
+    "copied": "图已复制",
+    "copyRefused": "剪贴板没有接受这张图，可以改为下载。",
+    "downloadFigure": "下载 PNG",
+    "notCopied": "图未复制：{reason}",
     "saveChart": "保存图表",
     "saving": "正在保存…",
     "computing": "正在计算…",
