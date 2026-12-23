@@ -390,6 +390,8 @@ class PlanGeometry(ResearchModel):
     histogram: str | None
     quantile: str | None
     decimation: str | None
+    # How texts, legend and names are kept apart. Absent: placed as before 2.7.
+    layout: str | None = Field(default_factory=lambda: None, exclude_if=lambda value: value is None)
 
 
 class PlanRendering(ResearchModel):
@@ -494,7 +496,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             tables.extend(table for table in other["parameterTables"] if table not in tables)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
-            if merged["geometry"][rule] is None:
+            if merged["geometry"].get(rule) is None:
                 merged["geometry"][rule] = value
         merged["disclosures"].extend(
             line for line in plan["disclosures"] if line not in merged["disclosures"]
@@ -717,6 +719,8 @@ def build_research_plan(
     }
     if geometry["jitter"] and spec.get("jitterMethod"):
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
+    if plain:
+        geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,

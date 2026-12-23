@@ -9,6 +9,7 @@ from typing import Any, Literal, Self
 from pydantic import Field
 
 from .engine.stats.methods import METHODS, Inputs
+from .plan_names import LAYOUT
 from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain
 from .refusals import PreparationError
 from .render_plan import CONTRACT, plan_hash
@@ -152,6 +153,8 @@ def survival_chart(request: SurvivalChartRequest) -> dict[str, Any]:
             "contract": "chart-render-v2",
             "axis": AXIS_NICE_RULE,
             **dict.fromkeys(("jitter", "density", "histogram", "quantile", "decimation")),
+            # As with the palette: what was stored before 2.7 keeps its look.
+            **({"layout": LAYOUT} if request.palette is not None else {}),
         },
         "rendering": {"pointRendering": "vector", "rasterizePoints": False},
         "panels": [

@@ -612,6 +612,35 @@ def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True
             axis.text(tick["value"], y, str(count), ha="center", va="center", fontsize=8)
 
 
+def lay_out_as_before(
+    figure: Any, ax: Any, plan: dict[str, Any], table_axis: Any, renderer: Any
+) -> None:
+    """The layout of charts saved before 2.7, which keep their look."""
+    panel = plan["panels"][0]
+    if panel["axes"]["x"]["scale"] == "category":
+        wrap_categories(ax, renderer)
+        for text in ax.get_xticklabels():
+            prepare_label(text)
+    counted = plan["source"]["kind"] == "contingency"
+    if counted:
+        fit_counts(ax, panel, renderer)
+    clear_bracket_title(ax, panel.get("notes", []), renderer)
+    if (counted and drop_legend(ax, renderer)) or panel.get("conditions"):
+        # The line under the chart keeps its place; the plot makes the room.
+        lowest = figure.texts[-1].get_window_extent(renderer).y1
+        short = lowest + renderer.points_to_pixels(4) - axis_text_bottom(ax, renderer)
+        if short > 0:
+            bottom = figure.subplotpars.bottom + short / figure.bbox.height
+            figure.subplots_adjust(bottom=min(bottom, figure.subplotpars.top - 0.2))
+    fit_text_margins(figure, [ax])
+    if counted:
+        fit_counts(ax, panel, renderer)
+    wrap_results(ax, panel.get("notes", []), renderer)
+    if table_axis is not None and not panel.get("riskTable"):
+        fit_parameter_table(table_axis, renderer)
+        fit_legend(ax, renderer)
+
+
 def render_chart(result: dict[str, Any]) -> dict[str, bytes]:
     return draw_plan(marked_plan(result))
 
@@ -635,6 +664,7 @@ def draw_plan(
 
     with RENDER_LOCK:
         panel = plan["panels"][0]
+        clear = "layout" in plan["geometry"]
         risk = panel.get("riskTable")
         table_rows = len(risk["rows"]) + 1 if risk else table_lines(panel)
         table_height = TABLE_ROW_INCHES * table_rows
@@ -652,7 +682,7 @@ def draw_plan(
         ax.set_xticks(
             [tick["value"] for tick in x_axis["ticks"]],
             category_labels(panel),
-            rotation=30 if len(x_axis["ticks"]) > 4 else 0,
+            rotation=30 if len(x_axis["ticks"]) > 4 and not clear else 0,
         )
         if conditions := panel.get("conditions"):
             draw_condition_names(ax, conditions)
@@ -736,7 +766,7 @@ def draw_plan(
                 _draw_panel_table(figure.add_subplot(cells[1]), panel, measured=styled_legend)
             return {}
         height = figure.get_figheight()
-        figure.text(
+        footer = figure.text(
             0.1, 0.11 / height if table_rows else 0.02, "\n".join(plan["disclosures"]), fontsize=8
         )
         widest = max(len(tick["label"]) for tick in y_axis["ticks"])
@@ -776,28 +806,12 @@ def draw_plan(
                 text.set_fontfamily([info[0], "sans-serif"])
         canvas: Any = FigureCanvasAgg(figure)
         renderer = canvas.get_renderer()
-        if x_axis["scale"] == "category":
-            wrap_categories(ax, renderer)
-            for text in ax.get_xticklabels():
-                prepare_label(text)
-        counted = plan["source"]["kind"] == "contingency"
-        if counted:
-            fit_counts(ax, panel, renderer)
-        clear_bracket_title(ax, panel.get("notes", []), renderer)
-        if (counted and drop_legend(ax, renderer)) or panel.get("conditions"):
-            # The line under the chart keeps its place; the plot makes the room.
-            lowest = figure.texts[-1].get_window_extent(renderer).y1
-            short = lowest + renderer.points_to_pixels(4) - axis_text_bottom(ax, renderer)
-            if short > 0:
-                bottom = figure.subplotpars.bottom + short / figure.bbox.height
-                figure.subplots_adjust(bottom=min(bottom, figure.subplotpars.top - 0.2))
-        fit_text_margins(figure, [ax])
-        if counted:
-            fit_counts(ax, panel, renderer)
-        wrap_results(ax, panel.get("notes", []), renderer)
-        if table_axis is not None and not risk:
-            fit_parameter_table(table_axis, renderer)
-            fit_legend(ax, renderer)
+        if clear:
+            from .clear_layout import lay_out_chart
+
+            lay_out_chart(figure, ax, plan, footer, table_axis, renderer)
+        else:
+            lay_out_as_before(figure, ax, plan, table_axis, renderer)
         artifacts = {}
         with rc_context(VECTOR_TEXT):
             # Render from native marks before vector formats freeze dense point layers at 300 dpi.

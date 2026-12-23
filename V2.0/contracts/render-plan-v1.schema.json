@@ -930,6 +930,17 @@
             }
           ],
           "title": "Decimation"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Layout"
         }
       },
       "required": [
