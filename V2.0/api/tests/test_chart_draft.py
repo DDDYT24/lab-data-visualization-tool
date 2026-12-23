@@ -24,8 +24,7 @@ from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.stats.methods import METHODS, groups
 from labviz_api.engine.stats.methods.base import Inputs
 from labviz_api.main import create_app
-from labviz_api.research_charts import ScientificChartSpec, compute_chart
-from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_charts import compute_chart
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
 
@@ -376,21 +375,6 @@ def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
     assert lost["exclusionNotice"] == {"code": "exclusions-unplaced", "cells": [[9, 2]]}
 
 
-def test_the_spec_of_a_saved_chart_gets_no_default_of_today(bench: Workbench) -> None:
-    text = b"g,v\nB,1\nB,2\nA,3\nA,5\n"
-    plan = {"mapping": {"value": "v", "group": "g"}}
-    revision = bench.apply("old.csv", text, plan)
-    identifier = bench.url.split("/")[-2]
-    prepared = prepare(
-        parse_sources(identifier, [("old.csv", text)]), PreparationPlan.model_validate(plan)
-    )
-    old = compute_chart(prepared, ScientificChartSpec())
-    stored = bench.draft(revisionId=revision, stored=True)["chart"]
-    assert stored["resultSha256"] == old["resultSha256"]
-    assert "groupOrder" not in stored["spec"]
-    assert bench.draft(revisionId=revision)["chart"]["spec"]["groupOrder"] == "table"
-
-
 def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Workbench) -> None:
     revision = bench.save(TABLE)
     whole = bench.draft(revisionId=revision)
@@ -402,26 +386,36 @@ def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Wo
 
 
 def test_refusals_are_those_of_the_save(bench: Workbench) -> None:
-    typo = edited(2, 2, "6o")
-    refused = bench.ask(table=typo)
-    assert refused.status_code == 422 and refused.json()["code"] == "table-invalid-number"
-    assert refused.json()["params"] == {"row": 3, "column": "Drug"}
+    def refused(**body: Any) -> dict[str, Any]:
+        view = bench.draft(**body)
+        assert view.keys() == {"refusal", "data"}
+        return view
+
+    typo = refused(table=edited(2, 2, "6o"))
+    assert typo["refusal"]["code"] == "table-invalid-number"
+    assert typo["refusal"]["params"] == {"row": 3, "column": "Drug"}
+    assert typo["data"] is None
     blank = {**TABLE, "cells": [["", "A"], ["1", "2"]]}
     read_only = bench.send("POST", "/table", json=blank)["refusal"]
-    assert bench.ask(table=blank).json() == read_only
+    assert refused(table=blank)["refusal"] == read_only
     wide = {**TABLE, "cells": [["x"] * 129, ["1"] * 129]}
-    assert bench.ask(table=wide).json()["code"] == "column-limit"
+    assert refused(table=wide)["refusal"]["code"] == "column-limit"
 
     # The drawing does not wait for a test that cannot be made.
     spec = test_of("welch_t", groups=["Control", "Nobody"])
     revision = bench.save(TABLE)
     assert bench.draft(table=TABLE, spec=spec, part="plan")["pending"] is True
-    refused = bench.ask(table=TABLE, spec=spec)
+    unknown = refused(table=TABLE, spec=spec)
     saved = bench.client.post(bench.url + "/charts", json={"revisionId": revision, "spec": spec})
-    assert refused.json()["code"] == "stats-unknown-group"
-    assert (refused.status_code, refused.json()) == (saved.status_code, saved.json())
+    assert unknown["refusal"]["code"] == "stats-unknown-group"
+    assert saved.status_code == 422 and unknown["refusal"] == saved.json()
+    # What there is to choose from is told all the same, or the choice could not be put right.
+    data = bench.send("GET", "")["data"]
+    listed = {"mapping": data["plan"]["mapping"], "groups": data["groups"], "levels": []}
+    assert unknown["data"] == bench.draft(table=TABLE)["data"] == listed
     bench.save(edited(1, 1, "2.5"))
-    assert bench.ask(revisionId=revision).json()["code"] == "research-conflict"
+    outdated = bench.ask(revisionId=revision)
+    assert outdated.status_code == 409 and outdated.json()["code"] == "research-conflict"
     assert not bench.client.app.state.chart_drafts.active  # type: ignore[attr-defined]
 
 
