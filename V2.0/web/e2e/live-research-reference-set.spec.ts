@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openFiles, openPart, titleChart, unlock } from "./support/live";
+import { openFiles, openPart, titleChart, unlock, openResults } from "./support/live";
 
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
@@ -29,6 +29,8 @@ const cases = [
 
 type Reference = typeof cases[number];
 type Translate = (en: string, zh: string) => string;
+/** Why the EC50s were not compared, said under the figure. */
+const notCompared = (charts: Locator) => charts.locator('.MuiAlert-root[role="status"]').filter({ hasText: "EC50" });
 
 async function select(page: Page, section: Locator, label: string, value: string) {
   await section.getByRole("combobox", { name: label, exact: true }).click();
@@ -127,6 +129,9 @@ for (const locale of ["en", "zh"] as const) {
         await expect(figure.locator("canvas").first()).toBeVisible();
         const shot = `e2e/test-results/reference-set/${reference.id}-${locale}-${width}`;
         if (reference.id === "R12") {
+          // On a phone the settings of an open part lie over what is below the figure.
+          await openPart(charts, null);
+          await openResults(charts);
           await charts.getByRole("button", { name: auc, exact: true }).click();
           const table = charts.getByRole("table", { name: auc, exact: true });
           const units = aucKeys.cases.find((key) => key.case === "R12 zero")!.units!;
@@ -139,11 +144,15 @@ for (const locale of ["en", "zh"] as const) {
           await captureTable(table, `${shot}-auc`);
         } else {
           const toggle = charts.getByRole("checkbox", { name: t("Show fit parameters", "显示拟合参数"), exact: true });
+          await openPart(charts, null);
+          await openResults(charts);
+          await openPart(charts, "curve");
           const table = charts.getByRole("table", { name: t("Fit parameters", "拟合参数"), exact: true });
           await expect(table).toBeVisible();
           await toggle.uncheck();
           await expect(table).toHaveCount(0);
           await toggle.check();
+          await openPart(charts, null);
           await expect(table.getByRole("columnheader").last()).toHaveText(t("95% CI", "95% 置信区间"));
           for (const name of reference.keys) {
             const { parameters } = fitKeys.cases.find((key) => key.case === name)!;
@@ -151,9 +160,9 @@ for (const locale of ["en", "zh"] as const) {
           }
           if (reference.id === "R13") {
             const comparison = charts.getByTestId("chart-test-results");
-            await expect(comparison.getByRole("status")).toContainText(t(
+            await expect(notCompared(charts)).toContainText(t(
               "some or all observations lack experimental unit IDs", "部分或全部观测未声明实验单位"));
-            await expect(comparison.getByRole("status")).toContainText(t("at least two units per group", "每组至少两个单位"));
+            await expect(notCompared(charts)).toContainText(t("at least two units per group", "每组至少两个单位"));
             await expect(comparison.getByRole("columnheader", { name: "P", exact: true })).toHaveCount(0);
             for (const name of reference.keys) {
               const ec50 = fitKeys.cases.find((key) => key.case === name)!.parameters!.find((row) => row.name === "EC50")!;
@@ -190,6 +199,7 @@ for (const locale of ["en", "zh"] as const) {
     await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
     await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();
     await expect(charts.getByTestId("chart-state")).toHaveText(t("Saved", "已保存"));
+    await openResults(charts);
     const comparison = charts.getByTestId("chart-test-results");
     const row = comparison.getByRole("row").filter({ hasText: t("Welch t-test on per-unit log10 EC50", "按实验单位的 log10 EC50 进行 Welch t 检验") });
     const key = fitKeys.cases.find((item) => item.case === "R13 per-unit EC50 ratio")!;
@@ -201,7 +211,7 @@ for (const locale of ["en", "zh"] as const) {
       expect(Math.abs(shown! / expected! - 1)).toBeLessThan(3e-3);
     }
     await expect(cells.nth(5)).toHaveText("Compound A 3 · Compound B 3");
-    await expect(comparison.getByRole("status")).toHaveCount(0);
+    await expect(notCompared(charts)).toHaveCount(0);
     await comparison.screenshot({ path: `e2e/test-results/reference-set/R13-units-${locale}.png`, animations: "disabled" });
   });
 }

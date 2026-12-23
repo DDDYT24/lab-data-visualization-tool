@@ -90,6 +90,10 @@ export const scientificChartSchema = chartHeader.extend({
   /** The styles somebody chose; the spec names one for every label. */
   chosenStyles: z.array(z.object({ group: z.string().nullable(), color: z.string(), marker: z.enum(["o", "s", "^", "D", "v"]) })),
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
+  /** What the values of each group count as, from the least to the most of its places; `n` is null where they are no independent units. Charts saved before 2.7 have none. */
+  counts: z.array(z.object({ n: z.tuple([z.number(), z.number()]).nullable(), readings: z.tuple([z.number(), z.number()]) })).optional(),
+  /** By source column, how many of its values the chart holds and their mean; null for normalised ones, absent before 2.7. */
+  columnNumbers: z.array(z.object({ column: z.string(), n: z.number(), mean: z.number() })).nullish(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
   // Charts saved without a test or a normalisation, V2.4's included, have none.
   analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
@@ -132,11 +136,13 @@ const drawnChartSchema = z.object({
   pending: z.boolean(),
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
-    spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
+    spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
     analysis: true, normalisation: true, marksFit: true, densityMethods: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
   columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),
+  /** The first of the excluded values, their cells as in `cells`. */
+  excludedCells: z.array(z.object({ cell: z.tuple([z.number(), z.number(), z.number()]), text: z.string(), reason: z.string() })),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
   /** What the settings can name. */
   data: chartDataSchema,

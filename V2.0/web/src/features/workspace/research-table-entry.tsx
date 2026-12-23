@@ -3,12 +3,12 @@
 import { Alert, Box, Button, ButtonBase, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type ExcludedCell, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
-import { EditHistoryButtons, type EditHistory } from "./use-edit-history";
+import { FOOT_ROW, TableFoot, TableFootContext, type ColumnNumbersStore } from "./table-foot";
 import { useRefusalText } from "./use-refusal-text";
 
 export type TableDraft = Omit<TableOptions, "replicates"> & {
@@ -25,6 +25,7 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
 type Translate = ReturnType<typeof useTranslations<"researchTable">>;
 
 const PAGE = 100;
+const withFoot = { footer: TableFoot };
 /** Rows the API reads below the header (its `LIMITS["aggregateRows"]`). */
 export const MAX_ROWS = 100_000;
 export const letter = (index: number): string =>
@@ -144,12 +145,14 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, history, disabled = false, pasted, measurement }: {
+export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, numbers }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
   /** The field that names what was measured, which is the chart's. */
   measurement?: ReactNode;
-  value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; history: EditHistory; disabled?: boolean;
+  /** What the figure says of the columns, for the foot of the table; without it there is none. */
+  numbers?: ColumnNumbersStore;
+  value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
   const refusalText = useRefusalText();
@@ -160,6 +163,9 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
+  const paged = cells.length > PAGE;
+  const units = value.replicates === "experimental_units";
+  const foot = useMemo(() => numbers ? { store: numbers, units, paged } : null, [numbers, units, paged]);
   const rows: GridValidRowModel[] = cells.map((row, index) => ({
     id: index, ...Object.fromEntries(Array.from({ length: width }, (_, column) => [`c${column}`, row[column] ?? ""])),
   }));
@@ -226,7 +232,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
   }
 
   return (
-    <Stack spacing={2} onKeyDown={history.onKeyDown}>
+    <Stack spacing={2}>
       <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
         <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
           onChange={(_, next: TableType | null) => {
@@ -268,10 +274,10 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           event.preventDefault();
           paste(text, target);
         }}
-        sx={{ height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (cells.length > PAGE ? 52 : 0), 460), width: "100%",
+        sx={{ height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (paged ? 52 : 0) + (foot ? 2 * FOOT_ROW + 1 : 0), 460), width: "100%",
           "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
           "& .labviz-struck": { textDecoration: "line-through", color: "text.secondary" } }}>
-        <DataGrid
+        <TableFootContext value={foot}><DataGrid
           aria-label={t("grid")}
           rows={rows}
           columns={columns}
@@ -279,7 +285,8 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           columnHeaderHeight={40}
           disableColumnMenu
           disableRowSelectionOnClick
-          hideFooter={cells.length <= PAGE}
+          hideFooter={!paged && !foot}
+          slots={foot ? withFoot : undefined}
           paginationModel={page}
           onPaginationModelChange={setPage}
           pageSizeOptions={[PAGE]}
@@ -296,7 +303,7 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
             if (column !== undefined) set({ cells: next }, { key: "cell", on: `${letter(column)}${Number(row.id) + 1}` });
             return row;
           }}
-        />
+        /></TableFootContext>
       </Box>
       {shown && (shown.kind === "row-limit"
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
@@ -323,7 +330,6 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           setStatus({ kind: "cleared", after: next, count: 0 });
           set({ cells: next, struck: undefined, excluded: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
-        <EditHistoryButtons compact history={history} disabled={disabled} />
       </Stack>
       {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
         {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}

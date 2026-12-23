@@ -2,7 +2,10 @@
 
 import { LabelMarkup, labelText } from "./label-markup";
 
-import { Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import ZoomInRoundedIcon from "@mui/icons-material/ZoomInRounded";
+import ZoomOutMapRoundedIcon from "@mui/icons-material/ZoomOutMapRounded";
+import ZoomOutRoundedIcon from "@mui/icons-material/ZoomOutRounded";
+import { Box, IconButton, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import type { EChartsType } from "echarts";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
@@ -88,10 +91,14 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
       </Box>
       {ready && over?.(ready)}
     </Box>
-    <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
-      <Button onClick={() => apply(zoomedWindow(view, -ZOOM_STEP))} size="small">{t("zoomIn")}</Button>
-      <Button disabled={!zoomed} onClick={() => apply(zoomedWindow(view, ZOOM_STEP))} size="small">{t("zoomOut")}</Button>
-      <Button disabled={!zoomed} onClick={() => apply(FULL_VIEW)} size="small">{t("resetView")}</Button>
+    {/* One line with what the drawing discloses, so that the result below stays in view. */}
+    <Stack direction="row" sx={{ gap: 0.5, alignItems: "flex-start" }}>
+      <Stack sx={{ flex: 1, minWidth: 0, pt: 0.75 }}>
+        {plan.disclosures.map((text) => <Typography key={text} variant="caption"><LabelMarkup label={text} /></Typography>)}
+      </Stack>
+      <IconButton size="small" aria-label={t("zoomIn")} title={t("zoomIn")} onClick={() => apply(zoomedWindow(view, -ZOOM_STEP))}><ZoomInRoundedIcon fontSize="small" /></IconButton>
+      <IconButton size="small" aria-label={t("zoomOut")} title={t("zoomOut")} disabled={!zoomed} onClick={() => apply(zoomedWindow(view, ZOOM_STEP))}><ZoomOutRoundedIcon fontSize="small" /></IconButton>
+      <IconButton size="small" aria-label={t("resetView")} title={t("resetView")} disabled={!zoomed} onClick={() => apply(FULL_VIEW)}><ZoomOutMapRoundedIcon fontSize="small" /></IconButton>
     </Stack>
     {showParameterTables && plan.panels.flatMap((panel) => (panel.parameterTables ?? []).map((table, index) => (
       <TableContainer key={`${panel.id}:${index}`}>
@@ -110,6 +117,5 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
         </Table>
       </TableContainer>
     )))}
-    {plan.disclosures.map((text) => <Typography key={text} variant="caption"><LabelMarkup label={text} /></Typography>)}
   </Stack>;
 }

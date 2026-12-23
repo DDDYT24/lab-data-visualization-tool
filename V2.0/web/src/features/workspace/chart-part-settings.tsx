@@ -10,7 +10,7 @@ import { focusRing, moves, still } from "@/features/home/styles";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
 import { ChartTestOptions, ChartXYSettings, ResearchLabelField, type ChartTestProps } from "./research-chart-test";
-import type { ChartEditor } from "./use-chart-settings";
+import type { ChartEditor } from "./chart-editor";
 
 export type ChartSettingsProps = {
   editor: ChartEditor; choices: ChartChoices; data: ChartData; showFit: boolean; language: "en" | "zh";

@@ -24,6 +24,29 @@ export function formatP(p: number) {
   return p < 0.0001 ? "< 0.0001" : `= ${formatPValue(p)}`;
 }
 
+/** "2, 21": the degrees of freedom of a statistic. */
+export function formatDf(df: number | number[] | null | undefined) {
+  if (df === null || df === undefined) return "—";
+  return (Array.isArray(df) ? df : [df]).map(formatNumber).join(", ");
+}
+
+/** "(95% CI 71.7 to 259.3)", an open side as infinite; empty without an interval. */
+export function formatInterval(lower: number | null, upper: number | null, level: number, language: Language) {
+  if (lower === null && upper === null) return "";
+  const to = language === "zh" ? " 至 " : " to ";
+  const confidence = `${Number((level * 100).toPrecision(4))}% CI`;
+  return `(${confidence} ${lower === null ? "−∞" : formatNumber(lower)}${to}${upper === null ? "∞" : formatNumber(upper)})`;
+}
+
+/** What an analysis found, for a line of text: "F(2, 21) = 90.8, p < 0.0001", one for each effect it tested. */
+export function resultTexts(analysis: Analysis, names: FactorNames, language: Language): { term: string | null; text: string }[] {
+  const { statistic, p, df, effects } = analysis.result;
+  const text = (of: { name: string; value: number }, freedom: typeof df, found: number) =>
+    `${of.name}${freedom === null ? "" : `(${formatDf(freedom)})`} = ${formatNumber(of.value)}${language === "zh" ? "，" : ", "}p ${formatP(found)}`;
+  if (statistic && p !== null) return [{ term: null, text: text(statistic, df, p) }];
+  return (effects ?? []).map((effect) => ({ term: termName(effect.term, analysis, names, language), text: text(effect.statistic, effect.df, effect.p) }));
+}
+
 /** A space between Chinese and Latin text or digits, as Chinese typesetting puts it. */
 function spaced(text: string) {
   return text.replace(/([一-鿿])([A-Za-z0-9(])/g, "$1 $2").replace(/([A-Za-z0-9)%])([一-鿿])/g, "$1 $2");

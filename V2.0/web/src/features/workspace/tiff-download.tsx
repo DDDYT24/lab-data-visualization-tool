@@ -20,7 +20,7 @@ export function TiffDpiField({ value, onChange, disabled }: {
     onChange={event => onChange(event.target.value)} />;
 }
 
-export function saveTiff(blob: Blob, filename: string) {
+export function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -40,7 +40,7 @@ export function TiffDownload({ load, filename, disabled }: {
   const download = async () => {
     setPending(true);
     setError(undefined);
-    try { saveTiff(await load(Number(dpi)), filename); }
+    try { saveBlob(await load(Number(dpi)), filename); }
     catch (cause) { setError(cause); }
     finally { setPending(false); }
   };

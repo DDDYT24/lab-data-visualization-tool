@@ -10,6 +10,7 @@ from uuid import uuid4
 from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
+from .engine.layers.counts import column_numbers, group_counts
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
 from .research_charts import chosen_styles
@@ -201,6 +202,9 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
         "sources": result["sources"],
         "observations": len(result["points"]),
         "excluded": len(result["excluded"]),
+        # Beside each group, what its values count as; charts saved before 2.7 may have none.
+        "counts": group_counts(result),
+        "columnNumbers": column_numbers(result),
         # The chart's test (P13); charts saved without one, V2.4's included, have none.
         "analysis": result.get("analysis"),
         # What each value was divided by, when the chart normalises to a control.

@@ -15,7 +15,7 @@ import zh from "@/messages/zh.json";
 import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
-import { useChartSettings } from "./use-chart-settings";
+import { WithChartEditor } from "./chart-editor-fixture";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
   RenderPlanChart: ({ plan, onSelect }: { plan: { planHash: string }; onSelect: (ids: string[]) => void }) =>
@@ -30,8 +30,7 @@ let queryClient: QueryClient;
 type ChartsProps = Omit<Parameters<typeof ResearchChartWorkspace>[0], "editor">;
 /** The charts with the settings that the workspace holds for them. */
 function Charts(props: ChartsProps) {
-  const editor = useChartSettings({ revisionId: props.revisionId, active: true, answersPage: true });
-  return <ResearchChartWorkspace {...props} editor={editor} />;
+  return <WithChartEditor>{(editor) => <ResearchChartWorkspace {...props} editor={editor} />}</WithChartEditor>;
 }
 
 async function render(locale: "en" | "zh" = "en", fitGroupCount = 2, extra: Partial<ChartsProps> = {}, Wrapper?: typeof Fragment | typeof DesktopSession) {
@@ -76,6 +75,10 @@ const checkbox = (label: string) => Array.from(container.querySelectorAll("label
   .find((el) => el.textContent === label)?.querySelector("input");
 
 const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => (el.getAttribute("aria-label") ?? el.textContent) === name);
+
+/** The line under the figure, and what it opens to. */
+const line = () => container.querySelector('[data-testid="chart-result"]')!;
+const openResults = () => act(async () => line().querySelector<HTMLButtonElement>('button[aria-controls]')!.click());
 
 /** Opens the settings of a part of the figure from the list of them, or goes back to the whole figure. */
 async function open(part: string | null) {
@@ -447,7 +450,7 @@ it("takes each level moved as its own step, and the keys act on them from its ha
   expect(listed("Order of day")).toEqual(["Day 0", "Day 7", "Day 21"]);
 });
 
-it("starts the steps again, and says so, when the research revision changes", async () => {
+it("keeps the settings and their steps when the table is saved as another revision", async () => {
   emptyHistory();
   await render();
   await chooseTest("Pearson correlation");
@@ -457,11 +460,9 @@ it("starts the steps again, and says so, when the research revision changes", as
     </NextIntlClientProvider>
   </QueryClientProvider>));
   await show("next");
-  expect(buttonNamed("Undo edit")!.disabled).toBe(true);
-  expect(container.textContent).toContain(en.editHistory.restarted);
   expect(chosenTest()).toBe("Pearson correlation");
-  await chooseTest("Spearman correlation");
-  expect(container.textContent).not.toContain(en.editHistory.restarted);
+  await act(async () => buttonNamed("Undo: statistical test")!.click());
+  expect(chosenTest()).toBe("None");
 });
 
 it("withholds EC50 comparison for three 4PL groups", async () => {
@@ -494,9 +495,13 @@ it.each([
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 44,
     excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   await render(locale);
+  // Why two curves were not compared stands in the first view.
+  expect(container.textContent).toContain(reason);
+  await openResults();
   const results = container.querySelector('[data-testid="chart-test-results"]')!;
-  expect(results.querySelector('[role="status"]')?.textContent).toContain(reason);
-  expect(results.querySelector('[role="status"]')?.textContent).toContain(needed);
+  const notice = container.querySelector('.MuiAlert-root[role="status"]')?.textContent;
+  expect(notice).toContain(reason);
+  expect(notice).toContain(needed);
   expect(Array.from(results.querySelectorAll("tbody tr"), (row) => Array.from(row.children, (cell) => cell.textContent)))
     .toEqual([["Control", "0.08", "[0.06, 0.1]", "24"], ["Drug", "0.6", "[0.4, 0.8]", "20"]]);
   expect(Array.from(results.querySelectorAll("th"), (cell) => cell.textContent)).not.toContain("P");
@@ -552,6 +557,8 @@ it.each([
     } })
     : Response.json({ code: "unavailable" }, { status: 404 }));
   await render(locale);
+  expect(line().textContent).toContain(pooled ? "F(1, 8) = 3，p = 0.040" : "t(4) = 3, p = 0.040");
+  await openResults();
   expect(container.querySelector('[data-testid="chart-test-results"] h3')?.textContent)
     .toBe(pooled ? "EC50 比较" : "EC50 comparison");
   expect(container.textContent).toContain(pooled ? "额外平方和 F 检验" : "Welch t-test on per-unit log10 EC50");
@@ -630,6 +637,7 @@ describe("the figure on the screen and what is saved", () => {
     });
     const details = vi.spyOn(researchChartApi, "details");
     await render("en", 2); await settle();
+    await openResults();
     const table = () => container.querySelector('table[aria-label="Fit parameters"]');
     const before = table();
     expect(before?.textContent).toContain("slope");
@@ -665,17 +673,25 @@ describe("the figure on the screen and what is saved", () => {
     }));
     await render(); await settle();
     await act(async () => answers[0]!({ chart: { analysis: analysis(0.0123) } }));
+    expect(line().textContent).toContain("Welch's t-test");
+    expect(line().textContent).toContain("t(4) = 3, p = 0.012");
+    expect(line().textContent).toContain("n = 3, 3");
+    await openResults();
     const results = () => container.querySelector<HTMLElement>('[data-testid="chart-test-results"]')!;
     expect(results().textContent).toContain("0.012");
     expect(getComputedStyle(results().parentElement!).visibility).toBe("visible");
     await title("Next"); await settle();
     expect(getComputedStyle(results().parentElement!).visibility).toBe("hidden");
-    expect(container.textContent).toContain("Computing…");
+    expect(line().textContent).toContain("Computing…");
+    expect(line().textContent).not.toContain("p =");
     await act(async () => answers[1]!({ pending: true })); await settle();
     // The new drawing is there; its comparison is not.
     expect(drawing()).toBe("of:Next");
     expect(getComputedStyle(results().parentElement!).visibility).toBe("hidden");
+    expect(line().textContent).toContain("Computing…");
+    expect(line().textContent).not.toContain("p =");
     await act(async () => answers[2]!({ chart: { analysis: analysis(0.4567) } }));
+    expect(line().textContent).toContain("p = 0.46");
     expect(results().textContent).toContain("0.46");
     expect(results().textContent).not.toContain("0.012");
     expect(getComputedStyle(results().parentElement!).visibility).toBe("visible");
@@ -724,6 +740,39 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Redraw")!.disabled).toBe(true);
   });
 
+  it("says what is drawn and its n where nothing is tested, and which values are left out", async () => {
+    emptyHistory();
+    let answer: object = {};
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+      const drawn = drawnChart(input);
+      return { ...drawn, columns: ["Control", "Drug"], excludedCells: [{ cell: [0, 3, 1], text: "0.51", reason: "spilled" }],
+        chart: { ...drawn.chart, spec: { ...(drawn.chart.spec as object), kind: "bar_points", summary: "mean_sd" }, observations: 11, ...answer } } as never;
+    });
+    const drawnWith = async (chart: object, name: string) => { answer = chart; await title(name); await settle(); return line().querySelector('[data-testid="chart-result-text"]')!.textContent; };
+    const units = (...n: number[]) => n.map((count) => ({ n: [count, count], readings: [count, count] }));
+    await render(); await settle();
+    expect(await drawnWith({ counts: units(6, 5) }, "a")).toBe("Mean ± SDn = 6, 5");
+    expect(await drawnWith({ counts: [{ n: [3, 4], readings: [6, 8] }] }, "b")).toBe("Mean ± SDn = 3–4 (11 readings)");
+    // Readings that share a unit are not independent, so no n is claimed.
+    expect(await drawnWith({ counts: [{ n: null, readings: [11, 11] }] }, "c")).toBe("Mean ± SD11 readings");
+    expect(await drawnWith({}, "d")).toBe("Mean ± SD11 values");
+    expect(await drawnWith({ counts: units(6, 5), excluded: 1 }, "e")).toBe("Mean ± SDn = 6, 51 excluded");
+    await act(async () => buttonNamed("1 excluded")!.click());
+    expect(document.querySelector('ul[aria-label="Excluded values"]')!.textContent).toBe("Drug, row 4 · 0.51 · spilled");
+  });
+
+  it("asks a saved chart for its excluded values when they are looked at", async () => {
+    emptyHistory();
+    const chart = { ...saved("first", { kind: "grouped_strip", title: "First", locale: "en", summary: "none", jitterSeed: "s" }), excluded: 1 } as ScientificChart;
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart] });
+    const get = vi.spyOn(researchChartApi, "get").mockImplementation(async (_, __, offset) => offset === 6
+      ? { ...chart, offset, rows: [{ lineage: [{ sourceId: "s", row: 4, column: "Drug" }], reportedText: "0.51", exclusionReason: "spilled" }] } as unknown as ScientificChart : chart);
+    await render(); await settle();
+    expect(get).toHaveBeenCalledOnce();
+    await act(async () => buttonNamed("1 excluded")!.click()); await settle();
+    expect(document.querySelector('ul[aria-label="Excluded values"]')!.textContent).toBe("Drug, row 4 · 0.51 · spilled");
+  });
+
   it("opens a saved chart as it was saved, with its settings, and draws a new one from any change", async () => {
     emptyHistory();
     const first = saved("first", { kind: "bar_points", title: "First", locale: "en", summary: "mean_sem", summaryUnit: "sample", jitterSeed: "s" });
@@ -738,6 +787,7 @@ describe("the figure on the screen and what is saved", () => {
     await open(null);
     expect(state()).toBe("Saved");
     expect(researchChartApi.draft).not.toHaveBeenCalled();
+    await openResults();
     expect(container.querySelector("a[download]")).not.toBeNull();
     await title("Changed"); await settle();
     expect(state()).toBe("Not saved");

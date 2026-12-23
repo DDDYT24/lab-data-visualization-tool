@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, titleChart, unlock } from "./support/live";
+import { chooseTest, openPart, titleChart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -26,6 +26,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   const charts = page.getByTestId("research-charts");
   const figure = charts.getByTestId("render-plan-chart");
   await expect(figure.locator("canvas").first()).toBeVisible();
+  await openResults(charts);
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
   const hash = () => figure.getAttribute("data-plan-hash");
   const pasted = await hash();
@@ -35,6 +36,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await page.keyboard.type("650");
   await page.keyboard.press("Enter");
   await expect.poll(hash).not.toBe(pasted);
+  await openResults(charts);
   await expect(charts.getByText(/^Vehicle .*=777 /)).toBeVisible();
 
   // What cannot be read keeps the figure and says which cell it is.
@@ -50,6 +52,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await expect(charts.getByTestId("chart-refusal")).toHaveCount(0);
 
   await chooseTest(charts, "One-way ANOVA");
+  await openResults(charts);
   await expect(charts.getByTestId("chart-test-results")).toContainText("One-way ANOVA");
 
   const created = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/research/charts"));
@@ -67,6 +70,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await page.reload();
   await expect.poll(hash).toBe(last);
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await openResults(charts);
   await expect(charts.getByText(saved.resultSha256.slice(0, 12))).toBeVisible();
   await expect(cell).toHaveText("650");
   await expect(charts.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeChecked();
@@ -77,6 +81,7 @@ test("a chart that cannot be saved leaves the draft as it was", async ({ page, e
   await pasteAtHome(page);
   const charts = page.getByTestId("research-charts");
   const save = charts.getByRole("button", { name: "Save chart", exact: true });
+  await openResults(charts);
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
   await titleChart(charts, "Kept");
   await page.route("**/research/charts", (route) => route.request().method() === "POST"

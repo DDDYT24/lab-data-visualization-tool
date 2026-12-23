@@ -16,16 +16,15 @@ const undoesItself = (element: EventTarget | null) => isTextEntry(element)
   && !(element instanceof HTMLInputElement && element.role === "combobox" && !element.value);
 
 /**
- * The undo stack of one editing surface (a figure draft, a chart's settings, the table grid).
+ * The undo stack of one editing surface (a figure draft, or a table with the settings of its chart).
  * `diff` gives what leads from one state to another, or null when they are the same; `apply`
  * follows it. Ctrl+Z and Ctrl+Y act on the surface that has the focus, or on the active one
  * when nothing has it. `reaches` leaves out the steps that cannot be taken from what is shown.
- * Of two surfaces side by side, the one with `answersPage` takes the keys while nothing has the focus.
  * `interrupt` stops an edit that is still on its way, and says whether there was one: undo takes
  * back that one.
  */
-export function useEditHistory<T, P>({ value, restore, diff, apply, active, answersPage = true, reaches = () => true, interrupt = () => false }: {
-  value: T; restore: (next: T) => void; active: boolean; answersPage?: boolean;
+export function useEditHistory<T, P>({ value, restore, diff, apply, active, reaches = () => true, interrupt = () => false }: {
+  value: T; restore: (next: T) => void; active: boolean;
   diff: (from: T, to: T) => P | null; apply: (from: T, patch: P) => T;
   reaches?: (patch: P) => boolean;
   interrupt?: () => boolean;
@@ -65,7 +64,7 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active, answ
     step(from);
   }
   const latest = useRef(onKeyDown);
-  useEffect(() => { latest.current = answersPage ? onKeyDown : () => {}; });
+  useEffect(() => { latest.current = onKeyDown; });
   useEffect(() => {
     // A button that is disabled by its own click leaves the focus on the page.
     const listen = (event: KeyboardEvent) => { if (event.target === document.body) latest.current(event); };

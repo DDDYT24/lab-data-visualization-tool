@@ -34,6 +34,14 @@ export function takeEdit<P>(stack: EditStack<P>, from: "undo" | "redo", back: Ed
   return from === "undo" ? { undo: left, redo: right } : { undo: right, redo: left };
 }
 
+/** Two histories of separate things as one: the steps of `last` are taken first. */
+export function joinEdits<P>(first: EditStack<P>, last: EditStack<P>): EditStack<P> {
+  const undo = [...first.undo, ...last.undo], redo = [...first.redo, ...last.redo];
+  let size = stackSize({ undo, redo });
+  while (size > MAX_HISTORY && undo.length + redo.length > 1) size -= (undo.length ? undo : redo).shift()!.size;
+  return { undo, redo };
+}
+
 /**
  * Whether two drafts hold the same. A desktop checkpoint gives back its objects with their keys
  * in another order, and null for a field that was left out.

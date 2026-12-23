@@ -16,7 +16,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { copyText } from "@/features/help/copy-text";
 import { methods, summaries } from "@/domain/capabilities";
 import {
-  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,
+  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatDf, formatInterval, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,
   termName,
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
@@ -165,17 +165,14 @@ function compared(level: Level, language: Language) {
   return /\s/.test(text) ? `(${text})` : text;
 }
 
-function dfText(df: number | number[] | null | undefined) {
-  if (df === null || df === undefined) return "—";
-  return (Array.isArray(df) ? df : [df]).map(formatNumber).join(", ");
+/** What a row of comparisons compares: "Control − Drug", after the level it was made at. */
+export function contrastName({ groups, at }: { groups: [Level, Level]; at?: Level }, language: Language) {
+  const contrast = `${compared(groups[0], language)} − ${compared(groups[1], language)}`;
+  return at === undefined ? contrast : `${formatLevel(at, language)}: ${contrast}`;
 }
 
-function intervalText(lower: number | null, upper: number | null, level: number, language: Language) {
-  if (lower === null && upper === null) return "";
-  const to = language === "zh" ? " 至 " : " to ";
-  const confidence = `${Number((level * 100).toPrecision(4))}% CI`;
-  return ` (${confidence} ${lower === null ? "−∞" : formatNumber(lower)}${to}${upper === null ? "∞" : formatNumber(upper)})`;
-}
+const estimateText = (value: number, lower: number | null, upper: number | null, level: number, language: Language) =>
+  [formatNumber(value), formatInterval(lower, upper, level, language)].filter(Boolean).join(" ");
 
 /** The stored test of a saved chart: its numbers, its comparisons, the checks and the sentence. */
 export type Comparison = { pair: [Level, Level]; at: Level };
@@ -192,9 +189,28 @@ function sameComparison(a: Comparison | null, b: Comparison | null) {
   return !!a && !!b && a.at === b.at && a.pair[0] === b.pair[0] && a.pair[1] === b.pair[1];
 }
 
+/** What a reader has to know before trusting the numbers of a test. */
+export function TestNotices({ analysis, language }: { analysis: Analysis; language: Language }) {
+  const t = (en: string, zh: string) => (language === "zh" ? zh : en);
+  const { missing } = analysis.result;
+  return <>
+    {analysis.repeats && <Alert severity="warning" role="status">{t(
+      `The test counts ${analysis.repeats.observations} values from ${analysis.repeats.units} experimental units toward n.`,
+      `检验将来自 ${analysis.repeats.units} 个实验单位的 ${analysis.repeats.observations} 个值计入 n。`)}</Alert>}
+    {analysis.method === "mixed_model" && analysis.parameters.method === "repeated_anova" && <Alert severity="info" role="status" data-testid="chart-test-mixed">{t(
+      "Some units have no reading at some levels, so a mixed model was fitted.", "部分单位在某些水平没有读数，因此改用混合模型。")}</Alert>}
+    {missing?.dropOut && <Alert severity="warning" role="status" data-testid="chart-test-drop-out">{t(
+      `${missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
+      `${missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
+    {analysis.ec50NotCompared && <Alert severity="info" role="status">{notComparedText(analysis.ec50NotCompared, language)}</Alert>}
+  </>;
+}
+
 const focusOutline = { outline: "2px solid", outlineOffset: -2, outlineColor: "primary.main" };
 
-export function ChartTestResults({ analysis, normalisation, spec, names, language, canSelect, onSelect, selection }: {
+export function ChartTestResults({ analysis, normalisation, spec, names, language, canSelect, onSelect, selection, noticesShown = false }: {
+  /** The notices stand elsewhere on the screen. */
+  noticesShown?: boolean;
   analysis: Analysis; normalisation: Normalisation | null | undefined; names: FactorNames; language: Language;
   canSelect?: (comparison: Comparison) => boolean; onSelect?: (comparison: Comparison) => void; selection?: Comparison | null;
   spec: { pairTimes: string[]; normalise?: { control: string; scale: "fold" | "percent" } | null };
@@ -276,15 +292,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
   };
   return <Stack spacing={1.5} data-testid="chart-test-results">
     <Typography component="h3" variant="h6">{ec50 ? t("EC50 comparison", "EC50 比较") : t("Statistics", "统计检验")}</Typography>
-    {analysis.repeats && <Alert severity="warning" role="status">{t(
-      `The test counts ${analysis.repeats.observations} values from ${analysis.repeats.units} experimental units toward n.`,
-      `检验将来自 ${analysis.repeats.units} 个实验单位的 ${analysis.repeats.observations} 个值计入 n。`)}</Alert>}
-    {analysis.method === "mixed_model" && analysis.parameters.method === "repeated_anova" && <Alert severity="info" role="status" data-testid="chart-test-mixed">{t(
-      "Some units have no reading at some levels, so a mixed model was fitted.", "部分单位在某些水平没有读数，因此改用混合模型。")}</Alert>}
-    {result.missing?.dropOut && <Alert severity="warning" role="status" data-testid="chart-test-drop-out">{t(
-      `${result.missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
-      `${result.missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
-    {analysis.ec50NotCompared && <Alert severity="info" role="status">{notComparedText(analysis.ec50NotCompared, language)}</Alert>}
+    {!noticesShown && <TestNotices analysis={analysis} language={language} />}
     {result.curveEc50s ? <TableContainer tabIndex={0}>
       <Table size="small" aria-label={t("EC50 of each curve", "各曲线的 EC50")} sx={{ "& td": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>
@@ -307,15 +315,15 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
           {single && result.statistic && result.p !== null && <TableRow selected={sameComparison(current, primaryComparison)}>
             <TableCell>{comparisonButton(primaryComparison, label)}</TableCell>
             <TableCell>{result.statistic.name} = {formatNumber(result.statistic.value)}</TableCell>
-            <TableCell>{dfText(result.df)}</TableCell>
+            <TableCell>{formatDf(result.df)}</TableCell>
             <TableCell>{formatPValue(result.p)}{result.exact !== null && ` (${result.exact ? t("exact", "精确") : t("approximate", "近似")})`}</TableCell>
-            <TableCell>{estimate ? `${estimateName(estimate.name, language)} ${formatNumber(estimate.value)}${intervalText(estimate.lower, estimate.upper, estimate.level, language)}` : "—"}</TableCell>
+            <TableCell>{estimate ? `${estimateName(estimate.name, language)} ${estimateText(estimate.value, estimate.lower, estimate.upper, estimate.level, language)}` : "—"}</TableCell>
             <TableCell>{sizes}</TableCell>
           </TableRow>}
           {result.effects?.map((effect) => <TableRow key={effect.term}>
             <TableCell>{termName(effect.term, analysis, names, language)}</TableCell>
             <TableCell>F = {formatNumber(effect.statistic.value)}</TableCell>
-            <TableCell>{dfText(effect.df)}{effect.epsilon !== null && effect.epsilon !== undefined && ` (ε = ${formatNumber(effect.epsilon)})`}</TableCell>
+            <TableCell>{formatDf(effect.df)}{effect.epsilon !== null && effect.epsilon !== undefined && ` (ε = ${formatNumber(effect.epsilon)})`}</TableCell>
             <TableCell>{formatPValue(effect.p)}</TableCell>
           </TableRow>)}
         </TableBody>
@@ -338,12 +346,11 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
           </TableRow></TableHead>
           <TableBody>{comparisons.rows.map((row, index) => {
             const choice = choices[index] ?? null;
-            const contrast = `${compared(row.groups[0], language)} − ${compared(row.groups[1], language)}`;
-            const label = row.at === undefined ? contrast : `${formatLevel(row.at, language)}: ${contrast}`;
+            const label = contrastName(row, language);
             return <TableRow key={index} {...(grid && choice
               ? gridRowProps(choice, index) : { selected: sameComparison(current, choice) })}>
               <TableCell>{grid ? label : comparisonButton(choice, label)}</TableCell>
-              <TableCell>{row.estimate === null ? "—" : `${formatNumber(row.estimate)}${intervalText(row.lower, row.upper, analysis.parameters.confidence, language)}`}</TableCell>
+              <TableCell>{row.estimate === null ? "—" : estimateText(row.estimate, row.lower, row.upper, analysis.parameters.confidence, language)}</TableCell>
               {statistics && <TableCell>{row.statistic === null ? "—" : formatNumber(row.statistic)}{row.df !== undefined && ` (df ${formatNumber(row.df)})`}</TableCell>}
               <TableCell>{formatPValue(row.p)}</TableCell>
               {row.pUnadjusted !== null && <TableCell>{formatPValue(row.pUnadjusted)}</TableCell>}
@@ -360,7 +367,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
             : t("not computed", "未计算")}
         </Typography>)}
         {checks.brownForsythe && <Typography variant="body2" color="text.secondary">
-          Brown-Forsythe: F({dfText(checks.brownForsythe.df)}) = {formatNumber(checks.brownForsythe.statistic)}, P {formatP(checks.brownForsythe.p)}
+          Brown-Forsythe: F({formatDf(checks.brownForsythe.df)}) = {formatNumber(checks.brownForsythe.statistic)}, P {formatP(checks.brownForsythe.p)}
         </Typography>}
       </Box>
       <InfoTip label={t("About the assumption checks", "关于前提检验")}>{t(

@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
-import { emptyStack, type EditLabel } from "@/domain/edit-history";
+import type { EditLabel } from "@/domain/edit-history";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
 import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
@@ -32,7 +32,6 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
 let edited: EditLabel | undefined;
-const noHistory = { stack: emptyStack<never>(), can: { undo: false, redo: false }, restarted: false, undo() {}, redo() {}, onKeyDown() {} };
 let workspaceQueries: QueryClient | undefined;
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
@@ -50,7 +49,7 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} onChange={(changed, label) => { value = changed; edited = label; }} history={noHistory} />
+      <ResearchTableEntry value={value} onChange={(changed, label) => { value = changed; edited = label; }} />
     </NextIntlClientProvider>,
   ));
 }
@@ -967,11 +966,144 @@ describe("a Prism file", () => {
     // A server undo leads to other data, which the steps before do not belong to.
     await act(async () => button("Add row")!.click());
     await act(async () => button("Preview preparation")!.click());
-    await act(async () => button("Undo research change")!.click());
+    await act(async () => button("Save and computation details")!.click());
+    await act(async () => Array.from(document.querySelectorAll("button")).find((item) => item.textContent === "Undo research change")!.click());
     await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data and chart")!.click());
     expect(button("Undo edit")!.disabled).toBe(true);
     expect(container.textContent).toContain(en.editHistory.restarted);
   }, 15_000);
+
+  describe("one history for the table and the settings of its chart", () => {
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const measurement = () => container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
+    const name = (text: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(measurement(), text);
+      measurement().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const press = (key: string, on: Element = document.body) => act(async () => {
+      on.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    const undoes = () => Array.from(container.querySelectorAll("button")).map((item) => item.getAttribute("aria-label") ?? "").filter((label) => /^Undo[: ]/.test(label));
+
+    it("takes the steps back and forth in the order they were made, whichever side they were on", async () => {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      await renderWorkspace("en", savedView);
+      await chartCanBeSaved();
+      await paste("9.5", { row: 1, field: "c0" });
+      await name("Dose");
+      await paste("3.5", { row: 1, field: "c1" });
+      // One pair of buttons, which names the last step.
+      expect(undoes()).toEqual(["Undo: paste at B2"]);
+      await press("z");
+      expect([grid()!.includes("9.5"), measurement().value, grid()!.includes("8.25")]).toEqual([true, "Dose", true]);
+      expect(undoes()).toEqual(["Undo: name of the measurement"]);
+      await press("z", container.querySelector('[data-testid="research-charts"]')!);
+      expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, ""]);
+      await press("z", container.querySelector('[role="grid"]')!);
+      expect(grid()).toContain("7.25");
+      expect(button("Undo edit")!.disabled).toBe(true);
+      for (let step = 0; step < 3; step++) await press("y");
+      expect([grid()!.includes("9.5"), measurement().value, grid()!.includes("3.5")]).toEqual([true, "Dose", true]);
+      // A field that is typed in keeps the browser's own undo.
+      await press("z", measurement());
+      expect(measurement().value).toBe("Dose");
+    }, 15_000);
+
+    it("shows under each column what the server says of it, and only while it is of this table", async () => {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      await renderWorkspace("en", savedView);
+      vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+        const view = drawnChart(input);
+        return { ...view, columns: ["Control", "Treated"], chart: { ...view.chart, columnNumbers: [{ column: "Treated", n: 3, mean: 8.123456 }, { column: "Control", n: 4, mean: -7.5 }] } };
+      });
+      const foot = () => Array.from(container.querySelectorAll('[data-testid="table-foot"] tr')).map((row) => Array.from(row.children, (cell) => cell.textContent));
+      await paste("9.5", { row: 1, field: "c0" });
+      await vi.waitFor(async () => {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+        expect(foot()).toEqual([["Mean", "−7.5", "8.123"], ["n", "4", "3"]]);
+      }, { timeout: 10_000 });
+      // The rows of other tables are not those the chart counts by column.
+      await act(async () => button("Grouped").click());
+      expect(foot()).toEqual([]);
+    }, 15_000);
+
+    it("goes back to the state before a save, also when saving tidied the table", async () => {
+      const tidied = [["Control", "Treated"], ["9.5", "8.25"]];
+      const read = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+      vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(tidied));
+      vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: "saved-revision", data: savedView.data! } as never);
+      vi.spyOn(researchApi, "apply").mockResolvedValue({ ...savedView, revisionId: "next" });
+      const create = vi.spyOn(researchChartApi, "create").mockRejectedValue(new Error("The chart is not of interest here."));
+      await renderWorkspace("en", savedView);
+      await paste("5.5", { row: 1, field: "c1" });
+      await paste(" 9.5\t8.25\n\t", { row: 1, field: "c0" });
+      await name("Dose");
+      read.mockResolvedValue({ table: draft(tidied) });
+      await chartCanBeSaved();
+      await act(async () => button("Save chart").click());
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      expect(button("Discard preparation draft")).toBeUndefined();
+      expect(container.textContent).not.toContain(en.editHistory.restarted);
+      // The setting first: the table stays the saved one.
+      await act(async () => button("Undo: name of the measurement")!.click());
+      expect(measurement().value).toBe("");
+      expect(button("Discard preparation draft")).toBeUndefined();
+      // Then the table, which is a draft again.
+      await act(async () => button("Undo: paste at A2")!.click());
+      expect([grid()!.includes("7.25"), grid()!.includes("5.5")]).toEqual([true, true]);
+      expect(button("Discard preparation draft")).toBeDefined();
+      await act(async () => button("Undo: paste at B2")!.click());
+      expect(grid()).toContain("8.25");
+      for (let step = 0; step < 3; step++) await press("y");
+      expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, "Dose"]);
+      expect(button("Discard preparation draft")).toBeUndefined();
+    }, 20_000);
+
+    it("reads the two histories of an earlier desktop draft as one", async () => {
+      let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+        if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
+        captured = JSON.parse(String(options!.body));
+        return Response.json({ checkpointId: "one", saved: true });
+      });
+      const desktop = (profileId: string, initial: unknown) => Object.assign(window, {
+        labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+      const again = async (profileId: string, initial: unknown) => {
+        await act(async () => root!.unmount()); container.remove();
+        desktop(profileId, initial);
+        await renderWorkspace("en", savedView);
+        await vi.waitFor(() => expect(button("Undo: name of the measurement")).toBeDefined(), { timeout: 15_000 });
+      };
+      try {
+        vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+        desktop("two-first", null);
+        await renderWorkspace("en", savedView);
+        await paste("9.5", { row: 1, field: "c0" });
+        await name("Dose");
+        await vi.waitFor(async () => { await act(async () => { await window.labvizDesktopCheckpoint!("one"); }); expect(captured).not.toBeNull(); });
+        // Now one history, with the table.
+        const entries = captured!.entries, table = entries["research:empty-project"]!.value, chart = entries["chart:empty-project"]!.value;
+        expect(chart).not.toHaveProperty("history");
+        const { undo: [cell, setting] } = table.history as { undo: { label: { key: string }; patch: Record<string, unknown> }[] };
+        expect([cell!.label.key, setting!.label.key]).toEqual(["paste", "valueTitle"]);
+        // As 2.5, 2.6 and the first builds of 2.7 wrote them.
+        const { settings, ...patch } = cell!.patch;
+        expect(settings).toBeNull();
+        table.history = { undo: [{ ...cell, patch }], redo: [] };
+        chart.history = { undo: [{ ...setting, patch: setting!.patch.settings }], redo: [] };
+        await again("two-second", { ...captured!, profileId: "two-second" });
+        expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, "Dose"]);
+        await press("z");
+        expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, ""]);
+        await act(async () => button("Undo: paste at A2")!.click());
+        expect(grid()).toContain("7.25");
+        await press("y"); await press("y");
+        expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, "Dose"]);
+      } finally {
+        Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+      }
+    }, 30_000);
+  });
 
   it("shows the struck values of a saved table and sends them again after an edit", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } });

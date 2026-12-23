@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openFiles, openPart, titleChart, unlock } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -49,6 +49,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
 
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
   const table = results.getByRole("table", { name: "Test results", exact: true });
   await expect(table.getByRole("row")).toHaveCount(2);
@@ -101,9 +102,11 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
 
+  // What a reader has to know of the test stands under the figure, also while the results are closed.
+  await expect(charts.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
+  await expect(charts.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
-  await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
-  await expect(results.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
   await expect(results.getByRole("table", { name: "Test results", exact: true }).getByRole("row")).toHaveCount(4);
   await expect(results.getByTestId("methods-sentence")).toContainText("with 6 of 144 readings missing; the groups were compared at each level on the fitted model");
   if (shots) await results.screenshot({ path: `${shots}/mixed-model.png` });
@@ -136,6 +139,7 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   await openPart(charts, "test");
   await choose("Comparisons", "Each level with the first");
   await generate.click();
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
   const compared = results.getByRole("grid").or(results.getByRole("table", { name: "Comparisons", exact: true }));
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 7\) − \(Day 0\)/, /Drug: \(Day 14\) − \(Day 0\)/]);

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, unlock } from "./support/live";
+import { chooseTest, openPart, unlock, openResults } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -41,6 +41,7 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
   const names = async () => (await groups.allInnerTexts()).map((text) => text.replace(/\s*Control$/, "").trim());
   expect(await names()).toEqual(["Vehicle", "Drug 1", "Drug 10"]);
   await chooseTest(charts, "One-way ANOVA, Tukey-Kramer");
+  await openResults(charts);
   await expect(charts.getByRole("table", { name: "Comparisons", exact: true })).toBeVisible();
   const compared = await differences(charts);
   expect(compared).toHaveLength(3);
@@ -102,6 +103,7 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
   await expect.poll(() => hashOf(charts)).toBe(last);
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   expect(await names()).toEqual(["Drug 1", "Vehicle", "Drug 10"]);
+  await openResults(charts);
   expect(await differences(charts)).toEqual(compared);
   // The colour chosen is still the group's own choice.
   await openPart(charts, null);
@@ -119,6 +121,7 @@ test("the comparisons of the test are marked on the figure, in the preview as in
   await expect(partOf(charts, "Statistical test")).toHaveCount(1);
   const marks = charts.getByRole("group", { name: "Marks on the figure", exact: true });
   await expect(marks.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await openResults(charts);
   await expect(charts.getByRole("table", { name: "Comparisons", exact: true })).toBeVisible();
   // Another label needs no other comparison, so the brackets never leave the figure.
   await redrawn(charts, () => charts.getByRole("button", { name: "Stars", exact: true }).click());

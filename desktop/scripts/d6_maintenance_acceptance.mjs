@@ -38,15 +38,17 @@ try{
  await expect(page.getByTestId('research-charts').locator('input').first()).toBeAttached({timeout:60000});
  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
  const drawerReturn=page.getByRole('button',{name:'Return to active task',exact:true});if(await drawerReturn.isVisible())await drawerReturn.click();
- await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
- await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
- await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
+ // The files of a saved chart, before a change of its title makes it an unsaved one.
+ await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();
  const iframe=page.getByTitle('Saved PDF preview',{exact:true});await expect(iframe).toBeVisible();
  const pdfUrl=await iframe.getAttribute('src');const pdf=await page.request.get(new URL(pdfUrl,connection.origin).toString());
  expect(pdf.headers()['content-type']).toContain('application/pdf');expect((await pdf.body()).subarray(0,4).toString()).toBe('%PDF');
  await page.getByRole('button',{name:'Return to workspace',exact:true}).click();
  check('bounded-inline-frozen-pdf-url-and-bytes',{nativeRenderingAccepted:false});
+ await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
+ await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
+ await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
  await page.getByRole('button',{name:'Save and computation details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific();const oldCycle=read('services.json').cycle;

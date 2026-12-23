@@ -48,3 +48,20 @@ export async function chooseTest(charts: Locator, name: string) {
   await openPart(charts, null);
   await charts.getByTestId("chart-test").getByRole("radio", { name, exact: true }).check();
 }
+
+/** Opens the line under a chart to its tables, its numbers and, once saved, its files. */
+export async function openResults(charts: Locator) {
+  const button = charts.getByTestId("chart-result").getByRole("button", { name: /^(Results|结果)/ });
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+}
+
+/** Undoes or redoes an applied revision in the details, and goes back to the task. */
+export async function changeRevision(page: Page, name: "Undo research change" | "Redo") {
+  await page.getByRole("button", { name: "Save and computation details", exact: true }).click();
+  const details = page.locator(".MuiDrawer-paper").filter({ has: page.getByRole("heading", { name: "Save and computation details", exact: true }) });
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/research/history") && response.ok()),
+    details.getByRole("button", { name, exact: true }).click(),
+  ]);
+  await details.getByRole("button", { name: "Return to active task", exact: true }).click();
+}

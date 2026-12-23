@@ -7,13 +7,15 @@ import hashlib
 import json
 import sqlite3
 import threading
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from scipy import stats
 from test_figure_draft import tmp_files
 from test_research_api import project, settings, unlock
@@ -400,12 +402,98 @@ def test_an_excluded_value_stays_excluded(bench: Workbench) -> None:
     ):
         draft = bench.draft(table={**table, "excluded": [{**SPILLED, "row": row}]})
         assert draft["chart"]["excluded"] == 1 and "exclusionNotice" not in draft
+        # The number in the line under the figure opens to the cell and the reason.
+        (left_out,) = draft["excludedCells"]
+        assert left_out == {
+            "cell": [0, row, 2],
+            "text": table["cells"][row][2],
+            "reason": "spilled",
+        }
         assert (row, 2) not in points(draft)
         assert len(points(draft)) == 4 * (len(table["cells"]) - 1) - 1
     struck = bench.draft(table={**TABLE, "struck": [[2, 2]]})
     assert struck["chart"]["excluded"] == 1 and (2, 2) not in points(struck)
     lost = bench.draft(table={**TABLE, "excluded": [SPILLED, {**SPILLED, "row": 9}]})
     assert lost["exclusionNotice"] == {"code": "exclusions-unplaced", "cells": [[9, 2]]}
+
+
+def picture(bench: Workbench, sequence: int = 1, **body: Any) -> Any:
+    query: dict[str, str | int] = {"session": "copy", "sequence": sequence}
+    path = f"{bench.url}/chart-drafts/png"
+    return bench.client.post(path, params=query, json={"spec": {}, **body})
+
+
+@pytest.mark.parametrize("name", ["R06", "R13", "R12"])
+def test_a_copied_figure_is_the_one_that_would_be_saved(bench: Workbench, name: str) -> None:
+    table, specs = TABLES[name]
+    before = bench.stored()
+    copied = picture(bench, table=table, spec=specs[0])
+    assert bench.stored() == before
+    assert (copied.status_code, copied.headers["content-type"]) == (200, "image/png")
+    assert "no-store" in copied.headers["cache-control"]
+
+    revision = bench.save(table)
+    view, _, _ = bench.chart(revision, specs[0])
+    saved = bench.client.get(f"{bench.url}/charts/{view['id']}/artifact/png")
+    assert copied.content == saved.content
+    assert copied.headers["x-labviz-result-sha256"] == view["resultSha256"]
+    # At slide size: 8 inches at 300 dpi, on white.
+    with Image.open(BytesIO(copied.content)) as image:
+        assert image.size[0] == 2400 and round(image.info["dpi"][0]) == 300
+        assert image.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 255)
+    assert picture(bench, 2, revisionId=revision, spec=specs[0]).content == saved.content
+
+
+def test_a_picture_that_cannot_be_drawn_is_refused_and_an_older_one_ends(bench: Workbench) -> None:
+    refused = picture(bench, table=TABLE, spec=test_of("student_t"))
+    assert refused.status_code >= 400 and refused.json()["code"]
+    assert picture(bench, 5, table=TABLE).status_code == 200
+    overtaken = picture(bench, 4, table=TABLE)
+    assert (overtaken.status_code, overtaken.content) == (204, b"")
+    assert bench.client.post(
+        f"{bench.url}/chart-drafts/cancel", params={"session": "copy", "sequence": 9}
+    ).json() == {"status": "cancelled"}
+    assert picture(bench, 9, table=TABLE).status_code == 204
+    # The editor's own drafts are another session.
+    assert bench.draft(table=TABLE)["chart"]["observations"] == 16
+
+
+def test_the_counts_of_a_chart_say_what_its_values_stand_for(shared: Workbench) -> None:
+    def counts(name: str, **spec: Any) -> Any:
+        table, _ = TABLES[name]
+        return shared.draft(table=table, spec=spec)["chart"]["counts"]
+
+    values = Counter(row["treatment"] for row in read("R06"))
+    assert counts("R06") == [{"n": [n, n], "readings": [n, n]} for n in values.values()]
+    # Repeats of a unit are no n, and readings that share a unit have none.
+    repeated = counts("R10")
+    assert all(group["n"][0] < group["readings"][0] for group in repeated)
+    assert [group["n"] for group in counts("R10", summaryUnit="observation")] == [None, None]
+    # The cells of a factor chart stand together under their group.
+    assert all(
+        group["n"] and group["n"][0] <= group["n"][1] for group in counts("R09", kind="factor_bar")
+    )
+
+
+def test_the_foot_of_the_table_counts_the_values_of_its_columns(bench: Workbench) -> None:
+    table = {**TABLE, "excluded": [SPILLED]}
+    draft = bench.draft(table=table)
+    # A second column of a group has a blank header, and still is a column of its own.
+    assert len(draft["columns"]) == len(CELLS[0])
+    kept = {
+        name: [float(line[at]) for row, line in enumerate(CELLS) if row and (row, at) != (2, 2)]
+        for at, name in enumerate(draft["columns"])
+    }
+    assert draft["chart"]["columnNumbers"] == [
+        {"column": name, "n": len(values), "mean": pytest.approx(sum(values) / len(values))}
+        for name, values in kept.items()
+    ]
+    # A saved chart says the same.
+    saved, _, _ = bench.chart(bench.save(table), {})
+    assert saved["columnNumbers"] == draft["chart"]["columnNumbers"]
+    # Fold changes are not the values of the columns.
+    control = {"normalise": {"control": CELLS[0][0], "scale": "fold"}}
+    assert bench.draft(table=table, spec=control)["chart"]["columnNumbers"] is None
 
 
 def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Workbench) -> None:
