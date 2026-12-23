@@ -7,14 +7,14 @@ import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
-import { letter, newTableDraft, orNone, renamedGroup, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { researchApi } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 
 import { chartEditor } from "./chart-editor";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
-import { stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
+import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 import { useEditHistory } from "./use-edit-history";
 import { useWorkbooks } from "./use-workbooks";
 import { startOf } from "./workspace-store";
@@ -420,7 +420,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const cancelPreview = () => { previewAbort.current?.abort(); setCancelled(true); };
   /** Take the table as edited; the step is one of the history, with what the chart has chosen for a group that is renamed. */
   function editTable(next: TableDraft, label: Parameters<typeof edits.record>[1]) {
-    const renamed = renamedGroup(table, next);
+    const renamed = renamedSince(work, edits.stack.undo, next);
     const state = { ...work, table: renamed?.table ?? next, settings: renamed ? withRenamedGroup(settings, renamed.from, renamed.to) : settings };
     edits.record(state, label);
     changeTable(state.table); setSettings(state.settings);

@@ -1,7 +1,7 @@
 import { storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
-import { sameValue } from "@/domain/edit-history";
+import { sameValue, type Edit } from "@/domain/edit-history";
 import type { PreparationPlan } from "@/domain/research-preparation";
-import type { TableDraft } from "@/domain/table-draft";
+import { renamedGroup, sameBody, type TableDraft } from "@/domain/table-draft";
 import { patchTable, tablePatch, type TablePatch } from "@/domain/table-patch";
 
 /** What a table is prepared with, beside its cells. */
@@ -42,3 +42,21 @@ export const takeStep = (from: WorkState, step: WorkStep): WorkState => ({
  */
 export const stepReaches = (step: WorkStep, entry: Around["entry"]) => (entry === "table" || step.around !== null || step.cells === null)
   && (!step.unit || step.unit.entry === entry);
+
+/**
+ * The group that `next` gives another name. One name can take several edits (a header emptied and
+ * then typed, a name that stands over each column of its group), so the edits of headers alone just
+ * before are counted in, back to where anything was chosen for the chart: it was chosen for the
+ * groups as they were then.
+ */
+export function renamedSince(work: WorkState, undo: Edit<WorkStep>[], next: TableDraft) {
+  let before = work;
+  for (let at = undo.length - 1; sameBody(before.table, next); at -= 1) {
+    const renamed = renamedGroup(before.table, next);
+    if (renamed) return renamed;
+    const step = undo[at]?.patch;
+    if (!step?.cells || step.around || step.settings || step.unit) return null;
+    before = takeStep(before, step);
+  }
+  return null;
+}

@@ -1170,6 +1170,10 @@ describe("a Prism file", () => {
       expect(button("Undo edit")!.disabled).toBe(true);
       await press("y");
       await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("KO")));
+      // Emptied first, and named by the next edit.
+      await paste(" ", { row: 0, field: "c1" });
+      await paste("Mutant", { row: 0, field: "c1" });
+      await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("Mutant")));
     }, 15_000);
 
     it("goes back to the state before a save, also when saving tidied the table", async () => {
