@@ -11,7 +11,7 @@ import { analysisMethodLabel, comparisonName, methodLabel, resultTexts, type Fac
 import type { Analysis } from "@/domain/research-analysis";
 import type { DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { focusRing, moves, still } from "@/features/home/styles";
+import { focusRing, moves, still } from "@/components/common/styles";
 import { useRefusalText } from "./use-refusal-text";
 
 /** More groups than this are told by the least and the most of them. */

@@ -42,7 +42,7 @@ for (const width of [1440, 390]) {
       await board.getByRole("spinbutton", { name: "Width (mm)", exact: true }).fill("500");
       await board.getByRole("spinbutton", { name: "Height (mm)", exact: true }).fill("450");
       const saved = page.waitForResponse((r) => r.url().endsWith("/figure-boards?deferArtifacts=true"));
-      await board.getByRole("button", { name: "Save new layout revision" }).click();
+      await page.getByRole("button", { name: "Save new layout revision" }).click();
       const response = await saved;
       expect(response.status()).toBe(202);
       const { id } = await response.json();

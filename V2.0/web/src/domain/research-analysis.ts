@@ -17,6 +17,7 @@ const comparisonRow = z.object({
   statistic: z.number().nullable(),
   df: z.number().optional(),
   p: z.number(),
+  pText: z.string().optional(),
   pUnadjusted: z.number().nullable(),
 });
 
@@ -25,6 +26,7 @@ const effect = z.object({
   statistic,
   df: z.array(z.number()),
   p: z.number(),
+  pText: z.string().optional(),
   epsilon: z.number().nullable().optional(),
   dfUncorrected: z.array(z.number()).optional(),
   pUncorrected: z.number().optional(),
@@ -80,6 +82,8 @@ export const analysisSchema = z.object({
     statistic: statistic.nullable(),
     df: z.union([z.number(), z.array(z.number()), z.null()]),
     p: z.number().nullable(),
+    // "p = 0.0006", as the brackets on the figure say it. The analysis of a figure's panel comes without.
+    pText: z.string().optional(),
     exact: z.boolean().nullable(),
     estimate: z.object({
       name: z.string(), value: z.number(), lower: z.number().nullable(), upper: z.number().nullable(), level: z.number(),

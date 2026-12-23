@@ -77,16 +77,12 @@
     }
   },
   "app": {
-    "cloudPreview": "本地预览",
     "home": "首页",
-    "newAnalysis": "新建分析",
     "help": "帮助",
     "history": "历史",
     "language": "语言",
     "primaryNavigation": "主导航",
-    "navWorkspace": "工作台",
     "navProjects": "项目",
-    "navDocs": "文档",
     "navAbout": "关于",
     "signIn": "登录",
     "signOut": "退出登录",
@@ -183,6 +179,8 @@
     "drawing": "正在绘制：{title}"
   },
   "workspace": {
+    "backToQuickPlot": "返回快速出图",
+    "researchWorkspace": "研究工作台",
     "projectName": "项目名称",
     "project": "未命名实验",
     "back": "上一步",
@@ -1109,6 +1107,8 @@
     "unknown-quality-finding": "数据检查结果已经更新。请重新打开这一步，再确认处理方式。"
   },
   "researchChart": {
+    "savedHere": "此图已保存在本机。",
+    "notSavedHere": "目前是草稿，尚未存为图表。",
     "newChart": "新建图表",
     "copyFigure": "复制图",
     "copying": "正在复制图",
@@ -1288,13 +1288,19 @@
     "aboutPointLayer": "关于点层导出",
     "pointLayerTip": "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。",
     "examples": "示例与字段映射说明",
-    "examplesText": "下载合成示例，在来源中选择文件；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。"
+    "examplesText": "下载合成示例，在“文件”中选择它；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。"
   },
   "researchLabels": {
     "formattingHelp": "{field}的标签格式",
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "setup": "表格设置",
+    "details": "项目详情",
+    "closeDetails": "关闭详情",
+    "openDetails": "查看详情",
+    "withheld": "数据中有 {count} 项问题，暂不计算汇总。",
+    "stepsButton": "准备步骤（{count}）",
     "columnNumbers": "每列的均值与 n",
     "footMean": "均值",
     "footValues": "数值",

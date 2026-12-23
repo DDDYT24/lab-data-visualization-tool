@@ -7,11 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import en from "@/messages/en.json";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { copyImage } from "@/features/help/copy-image";
+import { copyImage } from "@/lib/copy-image";
 import { CopyFigure, type FigureSource } from "./copy-figure";
 import { saveBlob } from "./tiff-download";
 
-vi.mock("@/features/help/copy-image", () => ({ copyImage: vi.fn() }));
+vi.mock("@/lib/copy-image", () => ({ copyImage: vi.fn() }));
 vi.mock("./tiff-download", () => ({ saveBlob: vi.fn() }));
 
 const picture = new Blob(["png"], { type: "image/png" });

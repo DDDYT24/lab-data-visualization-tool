@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Box, ButtonBase, Collapse, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 
-import { focusRing, moves } from "@/features/home/styles";
+import { focusRing, moves } from "@/components/common/styles";
 
 /** What is rarely needed, behind its name. It begins open where something in it is in use. */
 export function Fold({ label, open: used = false, children }: { label: string; open?: boolean; children: ReactNode }) {

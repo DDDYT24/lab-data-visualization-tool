@@ -28,7 +28,8 @@ a:not(.MuiButton-root) {
   text-decoration: none;
 }
 
-button,
+/* The buttons of the theme bring their own type, which this would override: it is in no layer. */
+button:not(.MuiButton-root, .MuiToggleButton-root, .MuiTab-root),
 input,
 select,
 textarea {

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openFiles, openPart, titleChart, unlock, openResults } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -27,12 +27,12 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
     await research.getByRole("combobox", { name: label, exact: true }).fill(field);
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");
   }
-  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
-  await expect(research.getByTestId("research-counts")).toContainText("Observations: 16");
-  await research.getByRole("button", { name: "Apply preview and save revision" }).click();
+  await previewPreparation(page);
+  await expect(page.getByTestId("research-counts")).toContainText("Observations: 16");
+  await applyPreparation(page);
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
 
   // Without factor B or x the picker offers no two-factor, repeated or association test.
   const picker = charts.getByTestId("chart-test");
@@ -45,8 +45,8 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   await chooseTest(charts, "Welch's t-test");
   await expect(picker.getByRole("button", { name: "What this test assumes", exact: true })).toBeVisible();
   await titleChart(charts, "Tested chart");
-  await charts.getByRole("button", { name: "Save chart" }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart" }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
 
   await openResults(charts);
@@ -92,15 +92,15 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await page.goto(`/workspace/${projectId}`);
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const picker = charts.getByTestId("chart-test");
   await expect(picker.getByRole("radio", { name: "Mixed model (REML)", exact: true })).toBeVisible();
   await chooseTest(charts, "Repeated-measures ANOVA");
   await openPart(charts, "test");
   await charts.getByRole("combobox", { name: "Comparisons", exact: true }).click();
   await page.getByRole("option", { name: /each/ }).first().click();
-  await charts.getByRole("button", { name: "Save chart" }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart" }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
 
   // What a reader has to know of the test stands under the figure, also while the results are closed.
   await expect(charts.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
@@ -128,7 +128,7 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   await page.goto(`/workspace/${projectId}`);
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  const generate = charts.getByRole("button", { name: "Save chart" });
+  const generate = page.getByRole("button", { name: "Save chart" });
   await expect(generate).toBeEnabled();
   const choose = async (label: string, option: string) => {
     await charts.getByRole("combobox", { name: label, exact: true }).click();

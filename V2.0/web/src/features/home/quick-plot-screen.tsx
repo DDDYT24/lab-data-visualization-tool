@@ -15,9 +15,8 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { alpha, useTheme } from "@mui/material/styles";
+import { useTheme } from "@mui/material/styles";
 import { useTranslations } from "next-intl";
-import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -39,7 +38,6 @@ type HomeError =
 export function QuickPlotScreen() {
   const t = useTranslations("home");
   const door = useTranslations("frontDoor");
-  const overview = useInterfaceMode().mode === "overview";
   const theme = useTheme();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -123,29 +121,25 @@ export function QuickPlotScreen() {
       <Box
         sx={{
           bgcolor: "background.default",
-          backgroundImage: overview ? "none" : `radial-gradient(ellipse at 50% 48%, ${alpha(
-            theme.palette.mode === "dark" ? theme.palette.common.white : theme.palette.primary.main,
-            theme.palette.mode === "dark" ? 0.025 : 0.045,
-          )} 0%, transparent 58%)`,
           display: "flex",
-          minHeight: { md: "calc(100svh - 72px)" },
+          minHeight: { md: "calc(100svh - 52px)" },
         }}
       >
         <Container
-          maxWidth="lg"
+          maxWidth={false}
           sx={{
             display: "flex",
             flex: 1,
             flexDirection: "column",
-            py: overview ? { xs: 4, md: 4 } : { xs: 5, sm: 6, md: 3.5 },
-            ...(overview && { maxWidth: "1440px !important" }),
+            maxWidth: 1440,
+            py: 4,
           }}
         >
           <Stack
             spacing={{ xs: 1.5, md: 2 }}
             sx={{
               alignItems: "center",
-              mb: overview ? 3 : { xs: 4, md: 4.5 },
+              mb: 3,
               textAlign: "center",
             }}
           >
@@ -185,11 +179,8 @@ export function QuickPlotScreen() {
               bgcolor: "background.paper",
               border: 1,
               borderColor: dragActive ? "primary.main" : "divider",
-              borderRadius: overview ? "18px" : 4,
-              boxShadow: overview ? (theme.palette.mode === "light" ? "0 12px 34px rgba(24,27,30,.045)" : "none") : `0 20px 52px ${alpha(
-                theme.palette.mode === "dark" ? theme.palette.common.black : theme.palette.primary.main,
-                theme.palette.mode === "dark" ? 0.28 : 0.07,
-              )}`,
+              borderRadius: "18px",
+              boxShadow: theme.palette.mode === "light" ? "0 12px 34px rgba(24,27,30,.045)" : "none",
               maxWidth: 760,
               p: { xs: 1.25, sm: 2 },
               transition: "border-color 160ms ease, box-shadow 160ms ease",
@@ -203,9 +194,9 @@ export function QuickPlotScreen() {
                 bgcolor: dragActive ? "primary.light" : "transparent",
                 border: "1.5px dashed",
                 borderColor: dragActive ? "primary.main" : "divider",
-                borderRadius: overview ? "12px" : 3,
+                borderRadius: "12px",
                 px: { xs: 1.5, sm: 3 },
-                py: overview ? { xs: 2.5, sm: 3 } : { xs: 3.5, sm: 4.5 },
+                py: { xs: 2.5, sm: 3 },
                 textAlign: "center",
                 transition: "background-color 160ms ease, border-color 160ms ease",
               }}
@@ -241,7 +232,7 @@ export function QuickPlotScreen() {
                 <Button
                   onClick={() => inputRef.current?.click()}
                   size="large"
-                  sx={{ borderRadius: overview ? "11px" : 2.5, minWidth: 184, py: 1.25 }}
+                  sx={{ borderRadius: "11px", minWidth: 184, py: 1.25 }}
                   variant="contained"
                 >
                   {t("browse")}

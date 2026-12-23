@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Tooltip, Typography } from "@mui/material";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layers } from "@/domain/capabilities";
@@ -12,18 +12,20 @@ import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
+import { letter } from "@/domain/table-draft";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { InBar } from "./bar-places";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
 import { CopyFigure } from "./copy-figure";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
-import { ownScroll } from "./own-scroll";
+import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartTestResults, ChartXYResults, TestNotices } from "./research-chart-results";
 import { ResearchChartSettings } from "./research-chart-settings";
-import { letter } from "./research-table-entry";
+import type { ChartOrigin } from "./research-revisions";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
 import type { ChartEditor } from "./chart-editor";
@@ -56,10 +58,12 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
-  onSaved, onColumns, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
+  onSaved, onColumns, onChart, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
-  /** Told what the figure says of the columns of the table: their names in its order, and their numbers. */
-  onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; current: boolean } | null) => void;
+  /** Told what the figure says of the table: the names of its columns in its order, their numbers, and the colours of its groups. */
+  onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; colors: Map<string, string>; current: boolean } | null) => void;
+  /** Told which saved chart is on the screen. */
+  onChart?: (chart: ChartOrigin | null) => void;
   /** The table as edited since the revision; null while the revision is what is on the screen. */
   table?: DraftTable | null; values?: number;
   /** Saves that table and gives its revision; null when it could not be saved, which it says itself. */
@@ -230,8 +234,15 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const fitInPlan = showFit && shownSpec?.locale === language && !!plan?.panels.some((panel) => panel.parameterTables?.length);
 
   // Those of a saved chart are of the table only while its revision is the one in the grid.
-  const columnNumbers = drawn || opened?.revisionId === revisionId && chart?.revisionId === revisionId ? shownChart?.columnNumbers ?? null : null;
-  useEffect(() => { onColumns?.(columnNumbers && { columns: drawn?.columns, numbers: columnNumbers, current: upToDate }); }, [onColumns, columnNumbers, drawn, upToDate]);
+  const ofTable = drawn || opened?.revisionId === revisionId && chart?.revisionId === revisionId ? shownChart : null;
+  useEffect(() => {
+    onColumns?.(ofTable ? { columns: drawn?.columns, numbers: ofTable.columnNumbers ?? [], current: upToDate,
+      colors: new Map(((ofTable.spec as ScientificChartSpec).categoryStyles ?? []).flatMap(({ group, color }) => group && color ? [[group, color] as const] : [])) } : null);
+  }, [onColumns, ofTable, drawn, upToDate]);
+  const savedChart = unchanged ? chart : null;
+  useEffect(() => {
+    onChart?.(savedChart && { seed: (savedChart.spec as ScientificChartSpec).jitterSeed, sha256: savedChart.resultSha256, revisionId: savedChart.revisionId });
+  }, [onChart, savedChart]);
 
   const figure = drawn ? "draft" : chart?.id ?? "";
   const selected = selection?.of === figure ? selection.ids : [];
@@ -247,24 +258,16 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
 
   return <Box data-testid="research-charts" sx={{ display: "grid", gap: 2, alignItems: "start", minWidth: 0, gridTemplateColumns: "minmax(0,1fr)",
     "@media (min-width:1200px)": { gridTemplateColumns: "minmax(0,1fr) 288px" } }}>
+    {/* Left of undo and details: what comes and goes here moves no button from under the pointer. */}
+    {active && <InBar place="state">
+      {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
+      {!live && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
+    </InBar>}
+    {active && <InBar place="actions">
+      <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
+      <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{busy && saveAsked ? text("saving") : text("saveChart")}</Button>
+    </InBar>}
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
-      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
-        <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} sx={{ flex: "1 1 180px", minWidth: 0 }}
-          disabled={busy || !history.charts.length} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
-          // The chart that is open can be chosen again, to leave the changes made since.
-          slotProps={{ select: { onClose: (event) => {
-            const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
-            if (id && id === chart?.id && !unchanged) void openChart(id);
-          } } }}>
-          {!history.charts.length && <MenuItem value="">{t("No saved charts", "暂无图表")}</MenuItem>}
-          {!!history.charts.length && <MenuItem value="new">{text("newChart")}</MenuItem>}
-          {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
-        </TextField>
-        {shownChart && <Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} />}
-        {!live && !unchanged && <Button variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
-        <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
-        <Button variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{busy && saveAsked ? text("saving") : text("saveChart")}</Button>
-      </Stack>
       {unapplied && <Alert severity="info">{t(
         "Apply your research preparation before creating a chart. Existing charts keep their original revision.",
         "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
@@ -328,15 +331,26 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Box>}
     </Stack>
     <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
-      <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
+      {/* Positioned, so that what stands absolutely in it scrolls with it and does not make the page higher. */}
+      <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ position: "relative", p: 1.5, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
         <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+          {history.charts.length > 0 && <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} fullWidth sx={{ mb: 1.5 }}
+            disabled={busy} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
+            // The chart that is open can be chosen again, to leave the changes made since.
+            slotProps={{ select: { onClose: (event) => {
+              const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
+              if (id && id === chart?.id && !unchanged) void openChart(id);
+            } } }}>
+            <MenuItem value="new">{text("newChart")}</MenuItem>
+            {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
+          </TextField>}
           <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
             drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
         </Box>
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}
       {compared?.analysis && !(draft.error && !unchanged) && hasComparisons(compared.analysis) && <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("comparisons")} data-testid="chart-comparisons"
-        sx={{ display: "none", p: 2, minWidth: 0, "@media (min-width:1200px)": { display: "block", flex: "none", maxHeight: "calc((100vh - 72px) * 0.36)", overflowY: "auto", scrollbarWidth: "thin" }, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
+        sx={{ display: "none", position: "relative", p: 2, minWidth: 0, "@media (min-width:1200px)": { display: "block", flex: "none", maxHeight: `calc(${COLUMN_HEIGHT} * 0.36)`, overflowY: "auto", scrollbarWidth: "thin" }, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
         <ChartComparisons analysis={compared.analysis} language={language} />
       </Paper>}
     </Stack>

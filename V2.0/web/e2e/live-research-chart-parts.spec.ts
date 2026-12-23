@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, unlock, openResults } from "./support/live";
+import { chooseTest, openPart, unlock, openResults, openSetup } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -55,6 +55,8 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
   await expect(charts.getByRole("textbox", { name: "Name of the measurement", exact: true })).toBeFocused();
   await redrawn(charts, () => page.keyboard.type("Volume"));
   // The place beside the table is the same setting.
+  await expect(page.getByTestId("table-setup")).toContainText("Volume");
+  await openSetup(page);
   await expect(page.getByRole("textbox", { name: "Measurement", exact: true })).toHaveValue("Volume");
   // A group by its name under the axis, and its colour.
   await clickPart(page, charts, "Group Drug 1", 0.98);
@@ -93,15 +95,15 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
   await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
   expect(await differences(charts)).toEqual(compared);
 
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   const project = new URL(page.url()).pathname.split("/").at(-1);
   const { charts: [saved] } = await (await page.request.get(`/api/v1/projects/${project}/research/charts`)).json();
   expect(saved.spec).toMatchObject({ title: "Tumour volume", valueTitle: "Volume", summary: "mean_sem", groupOrder: ["Drug 1", "Vehicle", "Drug 10"] });
   const last = await hashOf(charts);
   await page.reload();
   await expect.poll(() => hashOf(charts)).toBe(last);
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   expect(await names()).toEqual(["Drug 1", "Vehicle", "Drug 10"]);
   await openResults(charts);
   expect(await differences(charts)).toEqual(compared);
@@ -133,8 +135,8 @@ test("the comparisons of the test are marked on the figure, in the preview as in
   await openPart(charts, null);
   await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
   const shown = await hashOf(charts);
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   expect(await hashOf(charts)).toBe(shown);
   const base = `/api/v1/projects/${new URL(page.url()).pathname.split("/").at(-1)}/research/charts`;
   const { charts: [saved] } = await (await page.request.get(base)).json();
@@ -151,8 +153,8 @@ test("the comparisons of the test are marked on the figure, in the preview as in
 test("a chart of an earlier version keeps its order, colours and numbers when its title changes", async ({ page }) => {
   await paste(page);
   const charts = page.getByTestId("research-charts");
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   const base = `/api/v1/projects/${new URL(page.url()).pathname.split("/").at(-1)}/research`;
   const { charts: [now] } = await (await page.request.get(`${base}/charts`)).json();
   // As V2.5 stored it: none of the choices that came later is made.
@@ -172,8 +174,8 @@ test("a chart of an earlier version keeps its order, colours and numbers when it
   await expect(charts.getByRole("list", { name: "Order of groups", exact: true }).getByRole("listitem")).toHaveText([/^Drug 1/, /^Drug 10/, /^Vehicle/]);
   const compared = await differences(charts);
   await redrawn(charts, async () => { await openPart(charts, "title"); await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Renamed"); });
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   expect(await differences(charts)).toEqual(compared);
   const { charts: [renamed] } = await (await page.request.get(`${base}/charts`)).json();
   expect(renamed.spec.title).toBe("Renamed");

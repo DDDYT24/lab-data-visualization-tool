@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, titleChart, unlock, openResults } from "./support/live";
+import { chooseTest, openPart, titleChart, unlock, openResults, openDetails, closeDetails, details } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -46,7 +46,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await page.keyboard.press("Enter");
   await expect(charts.getByTestId("chart-refusal")).toContainText("Row 2, Vehicle: enter a number");
   expect(await hash()).toBe(edited);
-  await expect(charts.getByRole("button", { name: "Save chart", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save chart", exact: true })).toBeDisabled();
   await cell.click();
   await page.keyboard.press("ControlOrMeta+Z");
   await expect(charts.getByTestId("chart-refusal")).toHaveCount(0);
@@ -56,9 +56,9 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await expect(charts.getByTestId("chart-test-results")).toContainText("One-way ANOVA");
 
   const created = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/research/charts"));
-  await charts.getByRole("button", { name: "Save chart", exact: true }).dblclick();
+  await page.getByRole("button", { name: "Save chart", exact: true }).dblclick();
   const saved = await (await created).json();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   expect(saved.resultSha256).toBe(drafts.at(-1)!.resultSha256);
   expect(drafts.at(-1)!.pending).toBe(false);
   const project = new URL(page.url()).pathname.split("/").at(-1);
@@ -69,9 +69,10 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   const last = await hash();
   await page.reload();
   await expect.poll(hash).toBe(last);
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
-  await openResults(charts);
-  await expect(charts.getByText(saved.resultSha256.slice(0, 12))).toBeVisible();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+  await openDetails(page);
+  await expect(details(page).getByTestId("chart-origin")).toContainText(saved.resultSha256.slice(0, 12));
+  await closeDetails(page);
   await expect(cell).toHaveText("650");
   await expect(charts.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeChecked();
 });
@@ -80,7 +81,7 @@ test("a chart that cannot be saved leaves the draft as it was", async ({ page, e
   expectConsoleError(/500/);
   await pasteAtHome(page);
   const charts = page.getByTestId("research-charts");
-  const save = charts.getByRole("button", { name: "Save chart", exact: true });
+  const save = page.getByRole("button", { name: "Save chart", exact: true });
   await openResults(charts);
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
   await titleChart(charts, "Kept");
@@ -90,10 +91,10 @@ test("a chart that cannot be saved leaves the draft as it was", async ({ page, e
   await expect(charts.getByRole("alert")).toContainText("The disk is full.");
   await openPart(charts, "title");
   await expect(charts.getByRole("textbox", { name: "Chart title", exact: true })).toHaveValue("Kept");
-  await expect(charts.getByTestId("chart-state")).toHaveText("Not saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Not saved");
   await page.unroute("**/research/charts");
   await save.click();
-  await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
 });
 
 test("on a phone the table, the figure and the settings follow each other without a sideways scroll", async ({ page }) => {

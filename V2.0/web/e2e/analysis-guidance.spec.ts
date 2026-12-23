@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures";
 
 import { installMockApi } from "./support/mock-api";
+import { fromMenu } from "./support/live";
 
 test("exposes analysis method, evidence, and deferred-method disclosures", async ({
   page,
@@ -32,8 +33,7 @@ test("exposes analysis method, evidence, and deferred-method disclosures", async
     return latest?.fitting;
   }).toMatchObject({ confidenceMethod: "bootstrap", model: "linear" });
 
-  await page.getByLabel("Language").click();
-  await page.getByRole("option", { name: "中文" }).click();
+  await fromMenu(page, "中文");
   await expect(page.getByText(/样本量 n=4/)).toBeVisible();
   await page.getByRole("button", { name: "拟合假设与限制", exact: true }).hover();
   await expect(

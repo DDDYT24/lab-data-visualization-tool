@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { titleChart, unlock } from "./support/live";
+import { applyPreparation, closeDetails, details, fromMenu, openDetails, previewPreparation, status, titleChart, unlock } from "./support/live";
 import { installMockApi } from "./support/mock-api";
 
 async function visitSettled(page: Page, url: string) {
@@ -23,9 +23,12 @@ async function expectFitsPage(page: Page, width: number) {
   expect(overflow.scroll, JSON.stringify(overflow)).toBeLessThanOrEqual(width + 1);
 }
 
-test("overview uses actual project summaries, survives mode changes and handles empty/error states", async ({ page, browserName, expectConsoleError }, testInfo) => {
+test("one interface: project summaries, a profile that chose the older one, and empty and error states", async ({ page, browserName, expectConsoleError }, testInfo) => {
   page.setDefaultTimeout(10_000);
   await installMockApi(page, { authenticated: true });
+  // A profile of 2.6 keeps the interface it chose; the desktop refuses a profile whose keys changed.
+  await page.addInitScript(() => localStorage.setItem("labviz:v23:interface-mode:v1", "classic"));
+  const kept = () => page.evaluate(() => localStorage.getItem("labviz:v23:interface-mode:v1"));
   await visitSettled(page, "/?ui=overview");
   await expect(page.getByRole("grid", { name: "New table", exact: true })).toBeVisible();
   const recent = page.getByTestId("recent-projects");
@@ -33,23 +36,18 @@ test("overview uses actual project summaries, survives mode changes and handles 
   await expect(recent).toContainText("Thermal response");
   await expect(recent).toContainText("Jan 2, 2030");
   await expect(recent.getByRole("img")).toHaveCount(0);
-  await page.getByRole("button", { name: "Switch to classic interface", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-labviz-interface", "classic");
-  await expect(recent.getByTestId("recent-project")).toHaveCount(1);
-  await reloadSettled(page);
-  await expect(page.locator("html")).toHaveAttribute("data-labviz-interface", "classic");
-  await page.getByRole("button", { name: "Switch to overview A interface", exact: true }).click();
-  await reloadSettled(page);
-  await expect(recent).toBeVisible();
+  await expect(page.getByRole("button", { name: /interface/i })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  expect(await kept()).toBe("classic");
   for (const width of [1440, 1280, 1024, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await expectFitsPage(page, width);
     await page.screenshot({ path: testInfo.outputPath(`overview-home-${width}.png`), fullPage: true });
   }
   await page.getByRole("button", { name: "Open navigation and account menu", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Quick plot", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menuitem", { name: "Quick plot", exact: true })).not.toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).not.toBeVisible();
   await expect(page.getByRole("menu", { includeHidden: true })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -69,12 +67,9 @@ test("overview uses actual project summaries, survives mode changes and handles 
   await expect(page.locator("main").getByRole("alert")).toContainText("Research data are read from Excel (.xlsx), CSV, TSV or TXT files.");
   await expect(page).toHaveURL(/\/(\?ui=overview)?$/);
   await visitSettled(page, "/settings");
-  await page.getByRole("combobox", { name: "Interface mode", exact: true }).click();
-  await page.getByRole("option", { name: "Classic", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-labviz-interface", "classic");
-  await page.getByRole("combobox", { name: "Interface mode", exact: true }).click();
-  await page.getByRole("option", { name: "Overview A", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-labviz-interface", "overview");
+  await expect(page.getByRole("combobox", { name: "Appearance", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Interface mode", exact: true })).toHaveCount(0);
+  expect(await kept()).toBe("classic");
   await page.screenshot({ path: testInfo.outputPath("overview-settings.png"), fullPage: true });
   await page.unroute("**/api/v1/projects");
   await visitSettled(page, "/history");
@@ -91,18 +86,18 @@ test("overview uses actual project summaries, survives mode changes and handles 
   await expect(page.locator("main").getByRole("heading", { level: 1 })).toBeVisible();
 });
 
-test("overview preserves research drafts, real counts, saved figures and exports across modes", async ({ page, browserName, expectConsoleError }, testInfo) => {
+test("drafts, real counts, saved figures and exports are kept from task to task", async ({ page, browserName, expectConsoleError }, testInfo) => {
   // WebKit takes about two minutes for the whole path.
   test.setTimeout(240_000);
   page.setDefaultTimeout(10_000);
   test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
   const writes: string[] = [];
   page.on("request", (request) => { if (request.method() === "POST") writes.push(new URL(request.url()).pathname); });
-  await unlock(page, "/?ui=overview&workspace=quick");
+  await unlock(page, "/?workspace=quick");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('input[type="file"]').setInputFiles({ name: "overview-research.csv", mimeType: "text/csv", buffer: Buffer.from("sample,value,unit\ns1,1,mV\ns2,2,mV\ns3,3,mV\n") });
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("navigation", { name: "Primary navigation", exact: true }).getByRole("link", { name: "Research workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await research.getByRole("button", { name: /^Use the file just imported:/ }).click();
   await expect(research.getByText(/3 source rows/)).toBeVisible();
@@ -112,24 +107,21 @@ test("overview preserves research drafts, real counts, saved figures and exports
     await research.getByRole("combobox", { name: label, exact: true }).fill(field);
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");
   }
-  await page.getByRole("button", { name: "Switch to classic interface", exact: true }).click();
-  await expect(research.getByRole("combobox", { name: "Measurement value", exact: true })).toHaveValue("value");
-  await page.getByRole("button", { name: "Switch to overview A interface", exact: true }).click();
-  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
-  const contents = research.getByTestId("overview-project-contents");
-  await expect(contents).toContainText("Independent units: 3");
-  await expect(contents).toContainText("Observations: 3");
-  await expect(contents).toContainText("Unsaved preview");
-  await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-  await expect(contents).not.toContainText("Unsaved preview");
-  await expect(contents).toContainText("overview-research.csv");
+  await previewPreparation(page);
+  // A preview opens the details, which say what it holds.
+  await expect(details(page).getByTestId("research-counts")).toContainText("Independent units: 3");
+  await expect(details(page).getByTestId("research-counts")).toContainText("Observations: 3");
+  await expect(details(page).getByTestId("preview-waiting")).toContainText("Preview — not applied");
+  await applyPreparation(page);
+  await expect(status(page)).toHaveText("Saved state");
+  await expect(page.getByTestId("project-source")).toHaveText("overview-research.csv");
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await titleChart(charts, "Overview measured values");
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview measured values", exact: true })).toBeVisible();
   await titleChart(charts, "Overview alternate values");
-  await charts.getByRole("button", { name: "Save chart", exact: true }).click();
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview alternate values", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   const board = page.getByTestId("figure-workspace");
@@ -147,9 +139,8 @@ test("overview preserves research drafts, real counts, saved figures and exports
     await expect(board.getByRole("combobox", { name: label, exact: true })).toBeVisible();
   };
   const editorToggle = board.getByRole("button", { name: /Edit draft and panel layout/ });
-  await expect(editorToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(editorToggle).toHaveAttribute("aria-expanded", "true");
   await expect(board.getByRole("heading", { name: "No saved preview yet", exact: true })).toBeVisible();
-  await editorToggle.click();
   const title = board.getByRole("textbox", { name: "Figure title", exact: true });
   await title.fill("Overview draft preserved");
   await chooseLayoutOption("Chart for panel A", /Overview measured values/);
@@ -157,18 +148,14 @@ test("overview preserves research drafts, real counts, saved figures and exports
   for (const label of "BCD") {
     await chooseLayoutOption(`Chart for panel ${label}`, /Overview measured values/);
   }
-  await page.getByRole("button", { name: "Switch to classic interface", exact: true }).click();
-  await expect(title).toHaveValue("Overview draft preserved");
-  await page.getByRole("button", { name: "Switch to overview A interface", exact: true }).click();
-  await expect(title).toHaveValue("Overview draft preserved");
-  await page.getByRole("navigation", { name: "Primary navigation", exact: true }).getByRole("link", { name: "Quick plot", exact: true }).click();
+  await fromMenu(page, "Back to quick plot");
   await expect(page.getByRole("heading", { name: "Confirm your data", exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "Primary navigation", exact: true }).getByRole("link", { name: "Research workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   await expect(title).toHaveValue("Overview draft preserved");
   await page.route("**/research/figure-boards/*/interaction?**", (route) => route.fulfill({ status: 503,
     json: { error: { code: "ui-test-source-failed", message: "Synthetic source lookup failure" } } }), { times: 1 });
   if (browserName !== "firefox") expectConsoleError(/503/);
-  await board.getByRole("button", { name: "Save new layout revision", exact: true }).click();
+  await page.getByRole("button", { name: "Save new layout revision", exact: true }).click();
   await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
   await board.getByRole("button", { name: "Retry source lookup", exact: true }).click();
   await expect(board.getByTestId("figure-inspector").getByRole("status")).toContainText("Matching panel rows: 12");
@@ -185,8 +172,6 @@ test("overview preserves research drafts, real counts, saved figures and exports
     const bytes = await file.body();
     expect(format === "PDF" ? bytes.subarray(0, 4).toString() === "%PDF" : bytes.subarray(1, 4).toString() === "PNG").toBe(true);
   }
-  await page.getByRole("button", { name: "Switch to classic interface", exact: true }).click();
-  await page.getByRole("button", { name: "Switch to overview A interface", exact: true }).click();
   expect(await (await page.request.get((await download.getAttribute("href"))!)).text()).toBe(savedSvg);
   // Draft disclosure and workflow switches must preserve both source selection and saved bytes.
   const dockToggle = board.getByRole("button", { name: /Linked source rows/ });
@@ -207,7 +192,9 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await expect(panelInspector).toContainText("Source chart: Overview alternate values");
   await editorToggle.click();
   await expect(title).not.toBeVisible();
-  await page.getByRole("tab", { name: "Quality", exact: true }).click();
+  await openDetails(page);
+  await closeDetails(page);
+  await page.getByRole("tab", { name: "Outputs", exact: true }).click();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   await expect(mark).toHaveValue(selectedMark);
   await editorToggle.click();
@@ -218,9 +205,9 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await expect(title).not.toBeVisible();
   await dockToggle.click();
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  const stickyStatus = page.getByTestId("figure-status-sticky");
-  await expect(stickyStatus).toBeInViewport();
-  expect((await stickyStatus.boundingBox())!.y).toBeLessThan(120);
+  // The state of the figure stays in view with the bar.
+  await expect(page.getByTestId("figure-status")).toBeInViewport();
+  expect((await page.getByTestId("figure-status").boundingBox())!.y).toBeLessThan(120);
   // Actual DOM order follows the visual canvas -> source dock -> editor order.
   expect(await page.evaluate(() => !!(document.querySelector('[data-testid="figure-inspector"]')!
     .compareDocumentPosition(document.querySelector('[data-testid="figure-draft-editor"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
@@ -232,7 +219,7 @@ test("overview preserves research drafts, real counts, saved figures and exports
     await route.fulfill({ status: 503, json: { error: { code: "ui-test-save-failed", message: "Synthetic save failure" } } });
   }, { times: 1 });
   if (browserName !== "firefox") expectConsoleError(/503/);
-  await board.getByRole("button", { name: "Save new layout revision", exact: true }).click();
+  await page.getByRole("button", { name: "Save new layout revision", exact: true }).click();
   await expect(board.getByTestId("figure-save-state")).toHaveText("Save failed — draft retained");
   await expect(title).toHaveValue("Overview revision after retry");
   expect(await (await page.request.get((await download.getAttribute("href"))!)).text()).toBe(savedSvg);
@@ -247,19 +234,17 @@ test("overview preserves research drafts, real counts, saved figures and exports
     else await route.fulfill({ response });
   });
   const committed = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/research/figure-boards?deferArtifacts=true"));
-  await board.getByRole("button", { name: "Save new layout revision", exact: true }).click();
+  await page.getByRole("button", { name: "Save new layout revision", exact: true }).click();
   heldId = (await (await committed).json()).id;
-  await expect(board.getByTestId("figure-status")).toContainText("Generating");
+  await expect(page.getByTestId("figure-status")).toContainText("Generating");
   await expect(board.getByTestId("figure-preview-revision")).toContainText("Previous saved preview");
   await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
   await expect(download).toHaveCount(0);
   await expect(board.getByRole("button", { name: "Download figure SVG", exact: true })).toBeDisabled();
-  await expect(page.getByTestId("figure-status-compact").first()).toContainText("Generating");
-  await expect(page.getByTestId("overview-project-contents").getByTestId("figure-status-compact")).toContainText("Generating");
   await board.getByRole("button", { name: /^Panel A ·/ }).click();
   await expect(panelInspector).toContainText("Source chart: Overview measured values");
   heldState = "failed";
-  await expect(board.getByTestId("figure-status")).toContainText("Generation failed");
+  await expect(page.getByTestId("figure-status")).toContainText("Generation failed");
   let releaseRetry!: () => void;
   const retryGate = new Promise<void>((resolve) => { releaseRetry = resolve; });
   await page.route("**/research/figure-boards/*/retry", async (route) => {
@@ -271,9 +256,9 @@ test("overview preserves research drafts, real counts, saved figures and exports
   }, { times: 1 });
   holdGeneration = false;
   await board.getByRole("button", { name: "Retry figure generation", exact: true }).click();
-  await expect(board.getByTestId("figure-status")).toContainText("Retrying");
+  await expect(page.getByTestId("figure-status")).toContainText("Retrying");
   releaseRetry();
-  await expect(board.getByTestId("figure-status")).toContainText("Files ready");
+  await expect(page.getByTestId("figure-status")).toContainText("Files ready");
   await expect(panelInspector).toContainText("Source chart: Overview alternate values");
   await expect(download).toBeVisible();
   await editorToggle.click();
@@ -306,7 +291,7 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const mode of ["light", "dark"]) {
     if (mode === "dark") {
-      await page.getByRole("button", { name: "Switch to dark theme", exact: true }).click();
+      await fromMenu(page, "Switch to dark theme");
       // The pointer still rests on the toggle, so its tooltip fades in; axe would measure
       // the half-transparent frame as a contrast failure.
       await page.mouse.move(0, 0);
@@ -326,10 +311,7 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await expect(page.getByTestId("figure-inspector").getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
   expect(historyLoads).toHaveLength(1);
   page.off("request", countHistory);
-  await expect(editorToggle).toHaveAttribute("aria-expanded", "false");
-  await editorToggle.click();
   await expect(title).toHaveValue("Overview revision after retry");
-  await editorToggle.click();
   let releaseCharts!: () => void;
   let chartsStarted!: () => void;
   const chartsGate = new Promise<void>((resolve) => { releaseCharts = resolve; });
@@ -351,15 +333,12 @@ test("overview preserves research drafts, real counts, saved figures and exports
   expect(staleDetails).toEqual([]);
   page.off("request", countDetails);
   await page.unroute(chartListPattern);
-  await page.getByLabel("Language").click();
-  await page.getByRole("option", { name: "中文", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "图表", exact: true })).toHaveAttribute("aria-selected", "true");
+  await fromMenu(page, "中文");
+  await expect(page.getByRole("tab", { name: "组合图", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: testInfo.outputPath("overview-figure-zh-dark.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "项目内容", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "项目内容", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "返回当前任务", exact: true }).click();
-  await expect(page.getByRole("button", { name: "返回当前任务", exact: true })).not.toBeVisible();
+  await openDetails(page);
+  await closeDetails(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("overview-figure-zh-mobile.png"), fullPage: true });
   await page.goto("/");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { APIResponse, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { unlock, openResults } from "./support/live";
+import { unlock, openResults, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -172,8 +172,7 @@ for (const locale of ["en", "zh"] as const) {
       await page.goto(workspace);
       await page.getByRole("button", { name: "Research workspace", exact: true }).click();
       if (locale === "zh") {
-        await page.getByLabel("Language", { exact: true }).click();
-        await page.getByRole("option", { name: "中文", exact: true }).click();
+        await fromMenu(page, "中文");
       }
 
       await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
@@ -212,7 +211,7 @@ for (const locale of ["en", "zh"] as const) {
       await download(png, pngFile);
       expect((await readFile(pngFile)).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
 
-      await page.getByRole("tab", { name: t("Figures", "图表"), exact: true }).click();
+      await page.getByRole("tab", { name: t("Figures", "组合图"), exact: true }).click();
       const board = page.getByTestId("figure-workspace");
       const image = board.getByRole("img", { name: t("Saved composed figure", "已保存组合图"), exact: true });
       await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -271,7 +270,7 @@ for (const locale of ["en", "zh"] as const) {
         }
       }
 
-      await page.getByRole("button", { name: t("Back to quick plot", "返回快速出图"), exact: true }).click();
+      await fromMenu(page, t("Back to quick plot", "返回快速出图"));
       await page.goto(`${workspace}?step=export`);
       const main = page.getByRole("main");
       await expect(main.getByRole("heading", { name: t("Prepare publication export", "准备论文图导出"), exact: true })).toBeVisible();

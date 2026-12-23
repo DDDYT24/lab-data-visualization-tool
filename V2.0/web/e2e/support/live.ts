@@ -26,7 +26,7 @@ export async function openEmptyTable(page: Page) {
   await page.getByRole("button", { name: /^(Empty table|空白表格)$/ }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByTestId("research-table-grid")).toBeVisible();
-  await expect(research.getByText(/^(Saved state|已保存状态)$/)).toBeVisible();
+  await expect(status(page)).toHaveText(/^(Saved state|已保存状态)$/);
   return research;
 }
 
@@ -55,13 +55,59 @@ export async function openResults(charts: Locator) {
   if (await button.getAttribute("aria-expanded") !== "true") await button.click();
 }
 
+/** Opens the choices made once for a table (file or table, type, replicates, unit), folded into a line when it has values. */
+export async function openSetup(page: Page) {
+  const fold = page.getByTestId("table-setup");
+  if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+}
+
+/** What the bar says of the data: saved, a draft, or at work. */
+export const status = (page: Page) => page.getByTestId("research-status");
+
+/** The one place for findings, preparation steps, revisions and storage. */
+export const details = (page: Page) => page.getByRole("dialog", { name: /^(Project details|项目详情)$/ });
+
+export async function openDetails(page: Page) {
+  if (await details(page).isVisible()) return;
+  await page.getByRole("banner").getByRole("button", { name: /^(Project details|项目详情)$/ }).click();
+  await expect(details(page)).toBeVisible();
+}
+
+export async function closeDetails(page: Page) {
+  if (!await details(page).isVisible()) return;
+  await details(page).getByRole("button", { name: /^(Close details|关闭详情)$/ }).click();
+  await expect(details(page)).toBeHidden();
+}
+
+/** The button that prepares the data without saving them: beside the roles of a file, in the details for a table. */
+export async function previewPreparation(page: Page) {
+  const name = /^(Preview preparation|预览数据准备)$/;
+  const beside = page.getByTestId("research-workspace").getByRole("button", { name });
+  if (!await details(page).isVisible() && await beside.count()) return beside.click();
+  await openDetails(page);
+  await details(page).getByRole("button", { name }).click();
+}
+
+/** Saves what the preview shows; the details, which hold it, close then. */
+export async function applyPreparation(page: Page) {
+  await details(page).getByRole("button", { name: /^(Apply preview and save revision|应用预览并保存版本)$/ }).click();
+  await expect(details(page)).toBeHidden();
+}
+
+/** Takes an item of the bar's menu: another language, the other theme, the quick plot. */
+export async function fromMenu(page: Page, name: string) {
+  await page.getByRole("banner").getByRole("button", { name: /^(Open navigation and account menu|打开导航和账户菜单)$/ }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+  // The menu fades out over the page; a role query no longer finds it by then.
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+}
+
 /** Undoes or redoes an applied revision in the details, and goes back to the task. */
 export async function changeRevision(page: Page, name: "Undo research change" | "Redo") {
-  await page.getByRole("button", { name: "Save and computation details", exact: true }).click();
-  const details = page.locator(".MuiDrawer-paper").filter({ has: page.getByRole("heading", { name: "Save and computation details", exact: true }) });
+  await openDetails(page);
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/research/history") && response.ok()),
-    details.getByRole("button", { name, exact: true }).click(),
+    details(page).getByRole("button", { name, exact: true }).click(),
   ]);
-  await details.getByRole("button", { name: "Return to active task", exact: true }).click();
+  await closeDetails(page);
 }

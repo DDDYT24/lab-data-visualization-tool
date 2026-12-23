@@ -1,137 +1,21 @@
 "use client";
 
-import { Alert, Box, Button, ButtonBase, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import { Alert, Box, Button, ButtonBase, Collapse, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
+import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
-import { tableReplicates, tableTypes, type ExcludedCell, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
-import { FOOT_ROW, TableFoot, TableFootContext, type ColumnNumbersStore } from "./table-foot";
+import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
+import { clipboardCells, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { FOOT_ROW, HeadName, TableFigureContext, TableFoot, type TableFigureStore } from "./table-foot";
 import { useRefusalText } from "./use-refusal-text";
-
-export type TableDraft = Omit<TableOptions, "replicates"> & {
-  cells: string[][]; batchLabel: string;
-  /** Empty for a table opened from Prism, which does not say, until the user chooses. */
-  replicates: TableOptions["replicates"] | "";
-  /** Cells struck out in Prism, with the text they hold now. A draft of 2.6 kept the text of the file: an edited one was no longer struck out. */
-  struck?: { row: number; column: number; text: string }[];
-  struckReason?: string;
-  /** Values left out by hand; they stay with their cell, whatever it holds. */
-  excluded?: ExcludedCell[];
-  origin?: PrismOrigin;
-};
-type Translate = ReturnType<typeof useTranslations<"researchTable">>;
 
 const PAGE = 100;
 const withFoot = { footer: TableFoot };
-/** Rows the API reads below the header (its `LIMITS["aggregateRows"]`). */
-export const MAX_ROWS = 100_000;
-export const letter = (index: number): string =>
-  (index >= 26 ? letter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
-
-/** A header row naming the parts of the type, and empty rows to type into. */
-export function templateTable(tableType: TableType, t: Translate): string[][] {
-  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")], survival: [] }[tableType];
-  const header = tableType === "survival" ? ["time", "event", "group"] : [...rowColumn, t("templateGroupA"), t("templateGroupB")];
-  return [header, ...Array.from({ length: 5 }, () => header.map(() => ""))];
-}
-
-export function newTableDraft(t: Translate): TableDraft & TableOptions {
-  return {
-    tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
-    batchLabel: t("defaultBatch"), cells: templateTable("column", t),
-  };
-}
-
-/** True when the table holds a value below its header row. */
-export const tableHasValues = (cells: string[][]) => cells.slice(1).some((row) => row.some((cell) => cell.trim()));
-
-/**
- * The cells of a range copied from a spreadsheet: tab-separated rows, a cell quoted when it
- * holds a tab, a line break or a quote (Excel, LibreOffice and Google Sheets copy it so).
- */
-export function clipboardCells(text: string): string[][] {
-  const rows: string[][] = [[]];
-  let cell = "";
-  let quoted = false;
-  for (let at = 0; at < text.length; at += 1) {
-    const char = text[at];
-    if (quoted) {
-      if (char === '"' && text[at + 1] === '"') { cell += '"'; at += 1; }
-      else if (char === '"') quoted = false;
-      else cell += char;
-    } else if (char === '"' && cell === "") quoted = true;
-    else if (char === "\t") { rows.at(-1)!.push(cell); cell = ""; }
-    else if (char === "\n" || char === "\r") {
-      if (char === "\r" && text[at + 1] === "\n") at += 1;
-      rows.at(-1)!.push(cell); cell = ""; rows.push([]);
-    } else cell += char;
-  }
-  rows.at(-1)!.push(cell);
-  // A copied range ends with a line break.
-  if (rows.length > 1 && rows.at(-1)!.join("") === "") rows.pop();
-  return rows;
-}
-
-/** The cells with `block` written from (row, column), the grid grown to hold it. */
-export function pasteInto(cells: string[][], block: string[][], row: number, column: number): string[][] {
-  const width = Math.max(0, ...cells.map((line) => line.length), ...block.map((line) => column + line.length));
-  return Array.from({ length: Math.max(cells.length, row + block.length) }, (_, at) =>
-    Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
-}
-
-type Cell = { row: number; column: number };
-/** A table without marks has no list, so one whose last mark is gone is as it was before the first. */
-export const orNone = <T,>(marks: T[] | undefined) => (marks?.length ? marks : undefined);
-
-/** The marks after a row is put in at `at` (`by` 1) or the row there is taken out (`by` -1), with its marks. */
-export const moveRows = <T extends Cell>(marks: T[] | undefined, at: number, by: 1 | -1): T[] | undefined =>
-  orNone(marks?.filter(({ row }) => by === 1 || row !== at).map((mark) => (mark.row >= at ? { ...mark, row: mark.row + by } : mark)));
-
-/** What a column is called: a header left blank, or that repeats the one to its left, continues that one, as the API names it. */
-function heading([header]: string[][], column: number): string {
-  let first = column;
-  while (first > 0 && (!header[first]?.trim() || header[first].trim() === header[first - 1]?.trim())) first -= 1;
-  const name = header[first]?.trim() ?? "";
-  return first === column ? name : `${name} (${column - first + 1})`;
-}
-
-/**
- * Whether a cell is certainly the same one after a range was pasted at (row, column). A range
- * copied from a spreadsheet can have rows or columns the table had not, and does not say so:
- * where it covers the cell, only a row and a heading that read as before are the same.
- */
-export function sameAfterPaste(before: string[][], after: string[][], block: string[][], row: number, column: number) {
-  return (cell: Cell) => block[cell.row - row]?.[cell.column - column] === undefined
-    || (heading(before, cell.column) === heading(after, cell.column)
-      && after[cell.row].every((text, at) => text === (before[cell.row]?.[at] ?? "")));
-}
-
-export const strikes = (cells: string[][], struck: number[][]) =>
-  struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
-
-/** The cells that are struck out: those with the text of their mark. */
-export const struckCells = ({ cells, struck }: TableDraft) =>
-  // A desktop checkpoint gives back null for a field left out.
-  (struck ?? []).filter(({ row, column, text }) => cells[row]?.[column] === text);
-
-/**
- * The cells without the groups and outcomes that have no count left once the struck ones are
- * gone, which the API leaves out as well.
- */
-export function countsLeft(cells: string[][], struck: number[][] | undefined): string[][] {
-  if (!struck) return cells;
-  const out = new Set(struck.map(([row, column]) => `${row}:${column}`));
-  const holds = (row: number, column: number) => Boolean(row && column && cells[row][column]?.trim() && !out.has(`${row}:${column}`));
-  const columns = cells[0].map((_, column) => column).filter((column) => !column || cells.some((_, row) => holds(row, column)));
-  return cells.filter((line, row) => !row || line.some((_, column) => holds(row, column))).map((line) => columns.map((column) => line[column]));
-}
-
-/** Whether a pasted table seems to have no row of names. */
-export const numericFirstRow = (cells: string[][]) => cells[0].every(
-  (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
 
 type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean; dropped?: number } | { kind: "row-limit"; after: string[][] };
 
@@ -145,13 +29,15 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, numbers }: {
+export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, figure, foot = false }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
-  /** The field that names what was measured, which is the chart's. */
-  measurement?: ReactNode;
-  /** What the figure says of the columns, for the foot of the table; without it there is none. */
-  numbers?: ColumnNumbersStore;
+  /** The field that names what was measured, which is the chart's, and what it holds. */
+  measurement?: ReactNode; measured?: string;
+  /** What stands before and after the choices of the table in their fold. */
+  source?: ReactNode; more?: ReactNode;
+  /** What the figure says of the groups and columns; `foot` shows their numbers below the table. */
+  figure: TableFigureStore; foot?: boolean;
   value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
@@ -159,13 +45,17 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   const [page, setPage] = useState({ page: 0, pageSize: PAGE });
   const [status, setStatus] = useState<Status | null>(() => pasted
     ? { kind: "pasted", after: pasted, count: pasted.flat().length, numericHeader: numericFirstRow(pasted) } : null);
+  // Null until the user opens or closes it: it is open while the table is empty.
+  const [setupChosen, setSetupChosen] = useState<boolean | null>(null);
+  const setupId = useId();
   const [rowMenu, setRowMenu] = useState<{ row: number; anchor: HTMLElement } | null>(null);
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
   const paged = cells.length > PAGE;
   const units = value.replicates === "experimental_units";
-  const foot = useMemo(() => numbers ? { store: numbers, units, paged } : null, [numbers, units, paged]);
+  const setupOpen = !value.replicates || (setupChosen ?? !tableHasValues(cells));
+  const told = useMemo(() => ({ store: figure, units, paged }), [figure, units, paged]);
   const rows: GridValidRowModel[] = cells.map((row, index) => ({
     id: index, ...Object.fromEntries(Array.from({ length: width }, (_, column) => [`c${column}`, row[column] ?? ""])),
   }));
@@ -178,6 +68,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
       } },
     ...Array.from({ length: width }, (_, column): GridColDef => ({
       field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 88,
+      renderCell: ({ id, value: shownCell }) => id === 0 ? <HeadName name={String(shownCell)} /> : shownCell,
     })),
   ];
   function set(next: Partial<TableDraft>, label: EditLabel) {
@@ -227,43 +118,69 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     const same = count > 1 ? sameAfterPaste(cells, next, block, row, column) : () => true;
     const excluded = value.excluded?.filter(same), struckLeft = value.struck?.filter(same);
     const dropped = (value.excluded?.length ?? 0) - (excluded?.length ?? 0) + struckCells(value).filter((cell) => !same(cell)).length;
+    // The table is there: from now on the room is for it.
+    if (count > 1 && untouched) setSetupChosen(false);
     if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader, dropped });
     set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
   }
 
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-        <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
-          onChange={(_, next: TableType | null) => {
-            if (!next) return;
-            const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
-            // An untouched grid follows the type; one with values keeps them.
-            set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
-          }}>
-          {tableTypes.map((type) => <ToggleButton key={type} value={type} sx={{ minHeight: 44, px: 0.75, fontSize: "0.8125rem" }}>{t(`type.${type}`)}</ToggleButton>)}
-        </ToggleButtonGroup>
-        <InfoTip label={t("typeTipLabel")}>
-          <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("typeTip")}</Box>
-        </InfoTip>
-      </Stack>
-      {measurementTable && <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-        <TextField select size="small" fullWidth label={t("replicates")} value={value.replicates} disabled={disabled}
-          required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
-          onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
-          {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
-            .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
-        </TextField>
-        <InfoTip label={t("replicatesTipLabel")}>
-          <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("replicatesTip")}</Box>
-        </InfoTip>
-      </Stack>}
-      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
-        {measurement}
-        <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
-          slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />
-      </Box>}
+    <Stack spacing={1} sx={{ minHeight: 0, "@media (min-width:900px)": { flex: "1 1 auto" } }}>
+      <Box sx={{ flex: "none" }}>
+        <ButtonBase disableRipple data-testid="table-setup" aria-expanded={setupOpen} aria-controls={setupId} disabled={!value.replicates} onClick={() => setSetupChosen(!setupOpen)}
+          sx={{ width: 1, minHeight: 36, px: 1, gap: 1, justifyContent: "space-between", borderRadius: "8px", transition: "background-color 150ms", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": focusRing }}>
+          <Typography component="span" variant="body2" noWrap sx={{ minWidth: 0 }}>
+            <Box component="span" sx={unseen}>{t("setup")}: </Box><Box component="span" sx={{ fontWeight: 600 }}>{t(`type.${value.tableType}`)}</Box>
+            {measurementTable && [value.replicates && t(`replicate.${value.replicates}`), [measured, value.unit !== "unspecified" && `(${value.unit})`].filter(Boolean).join(" ")].filter(Boolean).map((part) => ` · ${part}`)}
+          </Typography>
+          <ExpandMoreRoundedIcon fontSize="small" sx={{ flex: "none", color: "text.secondary", transform: setupOpen ? "rotate(180deg)" : "none", transition: moves, ...still, "@media (prefers-reduced-motion: reduce)": { transition: "none" } }} />
+        </ButtonBase>
+        <Collapse id={setupId} in={setupOpen} timeout={220} unmountOnExit role="group" aria-label={t("setup")} sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
+          <Stack spacing={1.5} sx={{ pt: 1, pb: 0.5 }}>
+            {source}
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+              <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
+                onChange={(_, next: TableType | null) => {
+                  if (!next) return;
+                  const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
+                  // An untouched grid follows the type; one with values keeps them.
+                  set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
+                }}>
+                {tableTypes.map((type) => <ToggleButton key={type} value={type} sx={{ minHeight: 44, px: 0.75, fontSize: "0.8125rem" }}>{t(`type.${type}`)}</ToggleButton>)}
+              </ToggleButtonGroup>
+              <InfoTip label={t("typeTipLabel")}>
+                <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("typeTip")}</Box>
+              </InfoTip>
+            </Stack>
+            {measurementTable && <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+              <TextField select size="small" fullWidth label={t("replicates")} value={value.replicates} disabled={disabled}
+                required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
+                onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
+                {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
+                  .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
+              </TextField>
+              <InfoTip label={t("replicatesTipLabel")}>
+                <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("replicatesTip")}</Box>
+              </InfoTip>
+            </Stack>}
+            {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
+              {measurement}
+              <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
+                slotProps={{ htmlInput: { maxLength: 64 } }}
+                onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />
+            </Box>}
+            {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
+              {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}
+                slotProps={{ htmlInput: { maxLength: 64 } }}
+                onChange={(event) => set({ xUnit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "xUnit" })} />}
+              <TextField size="small" label={t("batchLabel")} value={value.batchLabel} disabled={disabled}
+                slotProps={{ htmlInput: { maxLength: 128 } }}
+                onChange={(event) => set({ batchLabel: event.target.value }, { key: "batchLabel" })} />
+            </Box>}
+            {more}
+          </Stack>
+        </Collapse>
+      </Box>
       <Box data-testid="research-table-grid"
         onPaste={(event) => {
           // A cell being edited takes the text itself.
@@ -274,10 +191,12 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           event.preventDefault();
           paste(text, target);
         }}
-        sx={{ height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (paged ? 52 : 0) + (foot ? 2 * FOOT_ROW + 1 : 0), 460), width: "100%",
-          "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
-          "& .labviz-struck": { textDecoration: "line-through", color: "text.secondary" } }}>
-        <TableFootContext value={foot}><DataGrid
+        sx={{ display: "flex", flexDirection: "column", height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (paged ? 52 : 0) + (foot ? 2 * FOOT_ROW + 1 : 0), 460), width: "100%",
+          "& .MuiDataGrid-root": { border: 0 }, "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
+          "& .labviz-struck": { textDecoration: "line-through", color: "text.secondary" },
+          // Beside the figure it takes the room its column has.
+          "@media (min-width:900px)": { flex: "1 1 0", minHeight: 220, height: "auto" } }}>
+        <TableFigureContext value={told}><DataGrid
           aria-label={t("grid")}
           rows={rows}
           columns={columns}
@@ -300,10 +219,14 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
               : line);
             const column = Array.from({ length: width }, (_, at) => at).find((at) => (cells[row.id as number]?.[at] ?? "") !== next[row.id as number]![at]);
             // Leaving a cell's editor without a change is no edit.
-            if (column !== undefined) set({ cells: next }, { key: "cell", on: `${letter(column)}${Number(row.id) + 1}` });
+            if (column !== undefined) {
+              // The first value typed does not close the fold above, which would move the grid.
+              setSetupChosen(setupOpen);
+              set({ cells: next }, { key: "cell", on: `${letter(column)}${Number(row.id) + 1}` });
+            }
             return row;
           }}
-        /></TableFootContext>
+        /></TableFigureContext>
       </Box>
       {shown && (shown.kind === "row-limit"
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
@@ -322,7 +245,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           rowMenu.row > 0 && <MenuItem key="delete" onClick={() => changeRow(rowMenu.row, -1)}>{t("deleteRow")}</MenuItem>,
         ]}
       </Menu>
-      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <Stack direction="row" useFlexGap sx={{ flex: "none", flexWrap: "wrap", alignItems: "center", "& .MuiButton-root": { px: 1.25, minHeight: 36 } }}>
         <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length + 1, width) }, { key: "addRow" })}>{t("addRow")}</Button>
         {value.tableType !== "survival" && <Button disabled={disabled} onClick={() => set({ cells: resize(cells.length, width + 1) }, { key: "addColumn" })}>{t("addColumn")}</Button>}
         <Button disabled={disabled} onClick={() => {
@@ -331,14 +254,6 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           set({ cells: next, struck: undefined, excluded: undefined }, { key: "clear" });
         }}>{t("clear")}</Button>
       </Stack>
-      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
-        {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}
-          slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => set({ xUnit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "xUnit" })} />}
-        <TextField size="small" label={t("batchLabel")} value={value.batchLabel} disabled={disabled}
-          slotProps={{ htmlInput: { maxLength: 128 } }}
-          onChange={(event) => set({ batchLabel: event.target.value }, { key: "batchLabel" })} />
-      </Box>}
     </Stack>
   );
 }

@@ -30,7 +30,7 @@ export function SavedChartExports({ projectId, chart: { id }, active }: { projec
   </Stack>;
 }
 
-/** What a saved chart was made of: its pairs, its seed and hash, and its source rows page by page. */
+/** What a saved chart was made of: its pairs, and its source rows page by page. */
 export function SavedChartSource({ chart, active, busy, selected, onPage }: {
   chart: ScientificChart; active: boolean; busy: boolean; selected: string[]; onPage: (offset: number) => Promise<void>;
 }) {
@@ -45,7 +45,6 @@ export function SavedChartSource({ chart, active, busy, selected, onPage }: {
         <TableCell>{pair.second}</TableCell><TableCell>{pair.delta}</TableCell>
       </TableRow>)}</TableBody>
     </Table></TableContainer>}
-    <Typography variant="body2">{t("Seed", "种子")}: {spec.jitterSeed} · SHA256 {chart.resultSha256.slice(0, 12)}</Typography>
     <Typography component="h3" variant="h6">{t("Chart source data", "图表来源数据")}</Typography>
     <ChartSourceTable rows={active ? chart.rows : []} sources={chart.sources} selected={selected} t={t} />
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>

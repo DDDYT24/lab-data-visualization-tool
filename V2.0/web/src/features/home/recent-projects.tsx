@@ -8,10 +8,10 @@ import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 
 import type { ProjectSummary } from "@/domain/api-contract";
-import { projectHref } from "@/features/workspace/research-navigation";
+import { projectHref } from "@/lib/research-navigation";
 import { labvizApi } from "@/lib/api/labviz-api";
 
-import { focusRing, moves, still } from "./styles";
+import { focusRing, moves, still } from "@/components/common/styles";
 
 const SHOWN = 4;
 

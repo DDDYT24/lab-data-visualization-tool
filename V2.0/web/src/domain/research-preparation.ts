@@ -69,6 +69,15 @@ export type ResearchView = z.infer<typeof researchViewSchema>;
 export type ResearchPreview = z.infer<typeof researchPreviewSchema>;
 
 
+export const emptyPlan: PreparationPlan = {
+  mapping: { value: "", defaultUnit: "unspecified" }, steps: [], exclusions: [],
+  analysisUnit: "observation", validatePairs: false, pairTimes: [],
+};
+/** Where a table starts: its cells are independent units until the user says otherwise. */
+export const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_unit" };
+/** Whether a step reads the grid, which is shown as the table and not as a step. */
+export const isGridStep = (step: Record<string, unknown>) => step.kind === "table_to_long" || step.kind === "chart_table";
+
 export const researchPageSchema = z.object({
   kind: z.enum(["observations", "samples"]), offset: z.number(), total: z.number(),
   observations: researchDataSchema.shape.observations,

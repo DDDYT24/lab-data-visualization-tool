@@ -11,6 +11,7 @@ from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers.counts import column_numbers, group_counts
+from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
 from .research_charts import chosen_styles
@@ -191,6 +192,24 @@ def chart_observations(result: dict[str, Any]) -> list[dict[str, Any]]:
     return [*(p["observation"] for p in result["points"]), *result["excluded"]]
 
 
+def told_analysis(analysis: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An analysis with each p of its test as the brackets of the figure say it. The stored one,
+    whose hash is the chart's, stays as it is."""
+    if analysis is None:
+        return None
+
+    def told(part: dict[str, Any]) -> dict[str, Any]:
+        return part if part.get("p") is None else part | {"pText": bracket_label(part["p"], "p")}
+
+    result = told(analysis["result"])
+    if result.get("comparisons"):
+        rows = [told(row) for row in result["comparisons"]["rows"]]
+        result = result | {"comparisons": result["comparisons"] | {"rows": rows}}
+    if result.get("effects"):
+        result = result | {"effects": [told(effect) for effect in result["effects"]]}
+    return analysis | {"result": result}
+
+
 def result_view(result: dict[str, Any]) -> dict[str, Any]:
     """What a chart's result says beside its source rows; a chart that is not saved has it too."""
     return {
@@ -206,7 +225,7 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
         "counts": group_counts(result),
         "columnNumbers": column_numbers(result),
         # The chart's test (P13); charts saved without one, V2.4's included, have none.
-        "analysis": result.get("analysis"),
+        "analysis": told_analysis(result.get("analysis")),
         # What each value was divided by, when the chart normalises to a control.
         "normalisation": result.get("normalisation"),
         # The most of its comparisons that can be marked; charts without marks have none.

@@ -26,8 +26,9 @@ if (action === 'draft') {
   // A first start speaks the language of Windows; the names below are English.
   await page.request.post(services.webUrl + '/api/locale', {data: {locale:'en'}});
   await page.goto(services.webUrl + '/');
+  // A profile of 2.6 has the interface it chose. There is one interface now; the key stays in the profile.
+  await page.evaluate(() => localStorage.setItem('labviz:v23:interface-mode:v1', 'overview'));
   await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
-  await page.getByRole('button', { name: 'Switch to overview A interface', exact: true }).click();
   await page.request.post(services.webUrl + '/api/locale', {data: {locale:'zh'}});
   await page.reload();
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(trial, 'profile/preferences.json'))).locale).toBe('zh');

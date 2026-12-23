@@ -77,16 +77,12 @@
     }
   },
   "app": {
-    "cloudPreview": "Local preview",
     "home": "Home",
-    "newAnalysis": "New analysis",
     "help": "Help",
     "history": "History",
     "language": "Language",
     "primaryNavigation": "Primary navigation",
-    "navWorkspace": "Workspace",
     "navProjects": "Projects",
-    "navDocs": "Docs",
     "navAbout": "About",
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -183,6 +179,8 @@
     "drawing": "Drawing {title}"
   },
   "workspace": {
+    "backToQuickPlot": "Back to quick plot",
+    "researchWorkspace": "Research workspace",
     "projectName": "Project name",
     "project": "Untitled experiment",
     "back": "Back",
@@ -1109,6 +1107,8 @@
     "unknown-quality-finding": "The findings about your data have changed since. Open this step again and choose once more."
   },
   "researchChart": {
+    "savedHere": "This chart is saved on this computer.",
+    "notSavedHere": "Kept as a draft; not a saved chart yet.",
     "newChart": "New chart",
     "copyFigure": "Copy figure",
     "copying": "Copying the figure",
@@ -1288,13 +1288,19 @@
     "aboutPointLayer": "About the point layer",
     "pointLayerTip": "Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.",
     "examples": "Examples and mapping guide",
-    "examplesText": "Download a synthetic example, choose it in Sources, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2."
+    "examplesText": "Download a synthetic example, choose it under Files, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2."
   },
   "researchLabels": {
     "formattingHelp": "Label formatting for {field}",
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "setup": "Table settings",
+    "details": "Project details",
+    "closeDetails": "Close details",
+    "openDetails": "Open details",
+    "withheld": "{count, plural, one {A finding in the data keeps} other {# findings in the data keep}} the summary from being computed.",
+    "stepsButton": "Preparation steps ({count})",
     "columnNumbers": "Mean and n of each column",
     "footMean": "Mean",
     "footValues": "Values",

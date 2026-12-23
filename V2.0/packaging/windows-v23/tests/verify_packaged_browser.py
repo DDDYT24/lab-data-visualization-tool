@@ -49,7 +49,6 @@ def main():
         **os.environ,
         "PLAYWRIGHT_BASE_URL": record["webUrl"],
         "LABVIZ_E2E_LIVE": "1",
-        "LABVIZ_E2E_INTERFACE_MODE": "classic",
         "LABVIZ_E2E_LOCAL_ACCESS_KEY": local_key(profile / "access.dpapi"),
         "PLAYWRIGHT_JSON_OUTPUT_NAME": str(output / "browser.json"),
         "NEXT_TELEMETRY_DISABLED": "1",
@@ -64,7 +63,7 @@ def main():
         "live-research-reuse.spec.ts",
         "live-local-history.spec.ts",
         "live-samples.spec.ts",
-        "overview-interface.spec.ts",
+        "one-interface.spec.ts",
     ]
     command = [
         str(node),

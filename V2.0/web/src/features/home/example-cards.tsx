@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ExampleProject } from "@/domain/api-contract";
 import { labvizApi } from "@/lib/api/labviz-api";
 
-import { focusRing, moves, still } from "./styles";
+import { focusRing, moves, still } from "@/components/common/styles";
 import { Drawing, paper } from "./recent-projects";
 
 export type Drawn = { slug: string; progress: number };

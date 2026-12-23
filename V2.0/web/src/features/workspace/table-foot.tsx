@@ -9,19 +9,31 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import { formatNumber } from "@/domain/methods-sentence";
 import type { ScientificChart } from "@/domain/research-charts";
 
-/** The numbers under the columns of the table, by the index of the column; null when the figure has none of this table. */
-type ColumnNumbers = { numbers: Map<number, NonNullable<ScientificChart["columnNumbers"]>[number]>; current: boolean } | null;
-/** Kept beside the screen's state: the figure tells them after each drawing, and only the foot has to follow. */
-export type ColumnNumbersStore = StoreApi<ColumnNumbers>;
-export const columnNumbersStore = (): ColumnNumbersStore => createStore<ColumnNumbers>(() => null);
+/**
+ * What the figure says of the table: the numbers under its columns, by the index of the column, and
+ * the colours the server gave its groups, by their names. Null when it is not drawn from this table.
+ */
+type TableFigure = { numbers: Map<number, NonNullable<ScientificChart["columnNumbers"]>[number]>; colors: Map<string, string>; current: boolean } | null;
+/** Kept beside the screen's state: the figure tells it after each drawing, and only head and foot have to follow. */
+export type TableFigureStore = StoreApi<TableFigure>;
+export const tableFigureStore = (): TableFigureStore => createStore<TableFigure>(() => null);
 
-/** What the foot of a grid says; `paged` when the grid has more than one page. */
-export const TableFootContext = createContext<{ store: ColumnNumbersStore; units: boolean; paged: boolean } | null>(null);
+/** What the head and the foot of a grid say; `paged` when the grid has more than one page. */
+export const TableFigureContext = createContext<{ store: TableFigureStore; units: boolean; paged: boolean } | null>(null);
+
+/** A name in the first row of the table, with the colour its group has in the figure. */
+export function HeadName({ name }: { name: string }) {
+  const color = useStore(useContext(TableFigureContext)!.store, (found) => found?.colors.get(name.trim()));
+  return <>
+    {color && <Box component="span" aria-hidden data-testid="head-color" sx={{ display: "inline-block", width: 10, height: 10, mr: 0.75, borderRadius: "3px", bgcolor: color, transition: "background-color 180ms", "@media (prefers-reduced-motion: reduce)": { transition: "none" } }} />}
+    {name}
+  </>;
+}
 export const FOOT_ROW = 28;
 
 /** The mean and the n of each column, as the server counted them, in line with the columns: a fixed table is as wide as those. */
 export function TableFoot() {
-  const { store, units, paged } = useContext(TableFootContext)!;
+  const { store, units, paged } = useContext(TableFigureContext)!;
   const t = useTranslations("researchTable");
   const api = useGridApiContext();
   const columns = useGridSelector(api, gridVisibleColumnDefinitionsSelector);

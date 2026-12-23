@@ -6,7 +6,7 @@ import DragIndicatorRoundedIcon from "@mui/icons-material/DragIndicatorRounded";
 import { useTranslations } from "next-intl";
 
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
-import { focusRing, moves, spring, still, unseen } from "@/features/home/styles";
+import { focusRing, moves, spring, still, unseen } from "@/components/common/styles";
 
 const ROW = 40;
 /** Pixels the pointer travels before a press is a drag. */

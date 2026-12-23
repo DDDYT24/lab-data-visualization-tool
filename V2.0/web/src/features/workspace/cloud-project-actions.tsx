@@ -22,7 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { EmailCodeDialog } from "@/features/auth/email-code-dialog";
+import { EmailCodeDialog } from "@/components/layout/email-code-dialog";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { ProjectDescriptionEditor } from "./project-description-editor";

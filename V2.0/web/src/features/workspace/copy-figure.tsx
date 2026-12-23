@@ -6,8 +6,8 @@ import { Alert, Box, Button, CircularProgress } from "@mui/material";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 
-import { copyImage } from "@/features/help/copy-image";
-import { unseen } from "@/features/home/styles";
+import { copyImage } from "@/lib/copy-image";
+import { unseen } from "@/components/common/styles";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { saveBlob } from "./tiff-download";
 import { useRefusalText } from "./use-refusal-text";
@@ -22,7 +22,7 @@ export type FigureSource = { chart: string } | { draft: string };
 
 /**
  * Copies the figure as the server draws it for a slide, saving nothing. What went wrong is said
- * below the row the button stands in.
+ * below the bar the button stands in.
  */
 export function CopyFigure({ projectId, source }: { projectId: string; source: FigureSource | null }) {
   const t = useTranslations("researchChart");
@@ -61,16 +61,19 @@ export function CopyFigure({ projectId, source }: { projectId: string; source: F
   }
 
   return <>
-    <Button variant="outlined" disabled={!source} aria-busy={phase === "copying"} onClick={() => void copy()}
+    <Button size="small" variant="outlined" disabled={!source} aria-busy={phase === "copying"} onClick={() => void copy()}
       startIcon={phase === "copying" ? <CircularProgress size={18} color="inherit" aria-hidden />
         : phase === "done" ? <CheckRoundedIcon sx={{ "@keyframes labviz-tick": { from: { opacity: 0, transform: "scale(0.5)" } },
           animation: "labviz-tick 220ms cubic-bezier(0.34, 1.56, 0.64, 1)", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} />
           : <ContentCopyRoundedIcon />}>{t("copyFigure")}</Button>
     <Box component="span" role="status" sx={unseen}>{phase === "copying" ? t("copying") : phase === "done" ? t("copied") : ""}</Box>
-    {state.phase === "refused" && <Alert severity="warning" onClose={() => setState({ phase: "idle" })} sx={{ order: 1, flexBasis: "100%" }}
+    {/* Under the bar the button stands in, at its end: the bar keeps its height. */}
+    {(state.phase === "refused" || state.phase === "failed") && <Box sx={{ position: "absolute", top: "100%", right: 16, mt: 0.5, width: "min(440px, calc(100vw - 32px))", borderRadius: "10px", bgcolor: "background.paper", boxShadow: 6 }}>
+    {state.phase === "refused" && <Alert severity="warning" onClose={() => setState({ phase: "idle" })}
       action={<Button color="inherit" size="small" onClick={() => { saveBlob(state.picture, "figure.png"); setState({ phase: "idle" }); }}>{t("downloadFigure")}</Button>}>
       {t("copyRefused")}</Alert>}
-    {state.phase === "failed" && <Alert severity="error" onClose={() => setState({ phase: "idle" })} sx={{ order: 1, flexBasis: "100%" }}>
+    {state.phase === "failed" && <Alert severity="error" onClose={() => setState({ phase: "idle" })}>
       {t("notCopied", { reason: refusalText(state.cause) })}</Alert>}
+    </Box>}
   </>;
 }

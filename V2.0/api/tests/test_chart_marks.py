@@ -21,6 +21,7 @@ from labviz_api.figure_spec import (
 from labviz_api.plan_notes import STAR_LEGEND, bracket_label, marked_plan
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_chart_render import draw_plan
+from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_figure_render import adjusted, panel_marks, render_board
 from labviz_api.research_figure_sources import scientific_source
@@ -68,6 +69,18 @@ def test_a_new_chart_marks_every_comparison_with_the_p_values_of_its_test() -> N
     }
     assert {(tuple(note["x"]), note["label"]) for note in notes} == expected
     assert len(notes) == 3 and result["marksFit"] == "all"
+
+
+def test_the_screen_is_told_each_p_as_the_figure_marks_it() -> None:
+    result = new_chart(DATA, test=TUKEY)
+    stored = json.dumps(result["analysis"])
+    told = told_analysis(result["analysis"])
+    assert told is not None and told["result"]["pText"] == "p < 0.0001"
+    assert {note["label"] for note in brackets(marked_plan(result))} == {
+        row["pText"] for row in told["result"]["comparisons"]["rows"]
+    }
+    # What is stored, and hashed, holds numbers only.
+    assert json.dumps(result["analysis"]) == stored and "pText" not in stored
 
 
 def test_a_stored_chart_has_no_marks_and_the_same_plan() -> None:
