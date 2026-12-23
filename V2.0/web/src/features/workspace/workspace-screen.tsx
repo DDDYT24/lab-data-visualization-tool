@@ -205,7 +205,7 @@ export function WorkspaceScreen({
   return <BarPlaces bar={({ tabs, state, actions }) => <AppHeader
     menu={both ? [{ label: t(researchMode ? "backToQuickPlot" : "researchWorkspace"), onClick: () => switchWorkspace(!researchMode) }] : []}>
     <Box sx={{ order: 1, flex: "1 1 60px", minWidth: 0, maxWidth: "max-content" }}><ProjectTitle fallback={file?.name ?? initialProjectId ?? ""} /></Box>
-    <Box ref={tabs} sx={{ order: { xs: 4, lg: 2 }, display: "flex", alignItems: "center", gap: 1.5, minWidth: 0, flex: { xs: "1 1 auto", lg: "0 10 auto" } }} />
+    <Box ref={tabs} sx={{ order: { xs: 4, lg: 2 }, display: "flex", alignItems: "center", gap: 1.5, minWidth: 0, flex: { xs: "1 1 auto", lg: "0 10 auto" }, "&:empty": { display: "none" } }} />
     {/* Takes the free room of the row, so that what follows stands at its end. */}
     <Box ref={state} sx={{ order: 2, ml: "auto", display: "flex", alignItems: "center", gap: 0.5, minWidth: 0, flex: "0 1 auto" }} />
     <Box ref={actions} sx={{ order: { xs: 5, lg: 3 }, display: "flex", alignItems: "center", gap: 1, flex: "none" }}>
