@@ -16,8 +16,8 @@ from typing import Any, Literal, cast
 from .clear_layout import BRACKET_LINE
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
+from .panel_texts import CONDITION_NAMES, COUNT_LABEL
 from .plan_axes import mark_values
-from .research_chart_render import CONDITION_NAMES, COUNT_LABEL
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -460,19 +460,19 @@ def text_overlap(
         active = [other for other in active if other[4].x1 > bounds.x0]
         for other, other_role, other_label, other_box, other_bounds, other_id in active:
             roles = {role, other_role}
-            code = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
+            check = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
             if (
                 other_id == group_id
                 or roles == {"bracket"}
-                or {(code, panel), (code, other)} <= overlaps.keys()
+                or {(check, panel), (check, other)} <= overlaps.keys()
                 or not bounds.overlaps(other_bounds)
                 or not box.intersects_path(other_box, filled="bracket" not in roles)
             ):
                 continue
             for name in (panel, other):
-                if (code, name) not in overlaps:
-                    overlaps[code, name] = finding(
-                        code,
+                if (check, name) not in overlaps:
+                    overlaps[check, name] = finding(
+                        check,
                         name,
                         panels=[other, panel],
                         roles=[other_role, role],

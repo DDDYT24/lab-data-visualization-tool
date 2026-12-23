@@ -67,7 +67,10 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # From a plan to a file, and what is measured on the drawing.
     "render": (
         "classic_chart_render",
+        "clear_layout",
         "label_markup",
+        "panel_texts",
+        "plan_names",
         "preflight",
         "render_fonts",
         "render_plan_draw",

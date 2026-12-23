@@ -594,6 +594,8 @@ def test_with_the_footer_the_layout_is_unchanged(
     saved: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, base, ids = saved
+    # As with the charts saved before new figures were laid out by what their texts need.
+    monkeypatch.setattr("labviz_api.research_figure_render.drawn_today", lambda source: False)
     body = figure(ids, "ABCD", layout={"rows": 2, "cols": 2}, provenanceOnFigure=True)
     layout = drawn_layout(monkeypatch, client, base, body)
     assert layout["bottom"] == pytest.approx(BOTTOM[2])

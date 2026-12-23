@@ -22,6 +22,7 @@ from typing import Any, cast
 from . import __version__
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
+from .clear_layout import BoardPanel, lay_out_board
 from .engine.layers import LAYERS
 from .engine.stats import error_label, summary_label
 from .figure_spec import (
@@ -40,6 +41,16 @@ from .figure_spec import (
 )
 from .label_markup import prepare_label
 from .models import ChartSpec
+from .panel_texts import (
+    CONDITION_NAMES,
+    FOOTER_PAD_POINTS,
+    drop_footer,
+    drop_legend,
+    fit_counts,
+    fit_parameter_table,
+    thin_y_ticks,
+    wrap_results,
+)
 from .plan_axes import apply_axis_controls
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_names import LAYOUT, runs_em
@@ -62,27 +73,19 @@ from .render_plan import build_research_plan, merge_axis, merge_layers, plan_byt
 from .render_plan_draw import NOTE, NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
-    CONDITION_NAMES,
-    FOOTER_PAD_POINTS,
     VECTOR_TEXT,
     cached_pdf_fonts,
     clear_bracket_title,
     draw_parameter_tables,
     draw_plan,
-    drop_footer,
-    drop_legend,
     embed_cached_svg_font,
-    fit_counts,
     fit_legend,
-    fit_parameter_table,
     fit_text_margins,
     layout_fit_panel,
     place_legend,
     rasterize_points,
     table_lines,
-    thin_y_ticks,
     wrap_categories,
-    wrap_results,
 )
 from .research_figure_moves import edge_elements, movable_parts
 from .research_styles import figure_category_styles
@@ -768,9 +771,7 @@ def render_board(
         footers: list[tuple[Any, Any]] = []
         named_errors = False
         # A figure with a new chart in it is a new one: figures saved before have none.
-        clear = isinstance(board, FigureSpec) and any(
-            drawn_today(source) for stack in layered for source in stack
-        )
+        clear = any(drawn_today(source) for stack in layered for source in stack)
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             if cancellation is not None:
                 cancellation.check()
@@ -1118,8 +1119,6 @@ def render_board(
         if not isinstance(board, FigureSpec) or any("scientific" not in s for s in sources):
             figure.draw_without_rendering()
         if clear:
-            from .clear_layout import BoardPanel, lay_out_board
-
             if spec.fit_table == "below":
                 figure.set_size_inches(*drawn_inches(spec, plans))
             lay_out_board(

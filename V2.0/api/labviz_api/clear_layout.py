@@ -10,13 +10,8 @@ from __future__ import annotations
 import itertools
 from typing import Any, NamedTuple
 
-from matplotlib.transforms import Bbox
-
 from .label_markup import clean_label, prepare_label
-from .plan_names import caption_lines, category_names, flat_lines, words_of
-from .render_contract import GEOMETRY
-from .render_plan_draw import NOTE, NOTE_LABEL
-from .research_chart_render import (
+from .panel_texts import (
     CONDITION_NAMES,
     axis_text_bottom,
     category_labels,
@@ -27,6 +22,9 @@ from .research_chart_render import (
     thin_y_ticks,
     wrap_results,
 )
+from .plan_names import caption_lines, category_names, flat_lines, words_of
+from .render_contract import GEOMETRY
+from .render_plan_draw import NOTE, NOTE_LABEL
 
 # Between two things stacked on each other, and between the outermost text and the page.
 GAP_POINTS = 6.0
@@ -47,7 +45,8 @@ def wrapped(text: str, points: float, size: float) -> str:
             *(GEOMETRY["layout"]["names"]["latinEm"] * len(word[0][1]) for word in words_of(line)),
             1,
         )
-        lines += flat_lines(line, room) or [line]
+        broken = flat_lines(line, room) or []
+        lines += broken if len(broken) > 1 else [line]
     return "\n".join(lines)
 
 
@@ -138,11 +137,10 @@ def legend_above(ax: Any, room: float, renderer: Any) -> None:
     drawn([wrapped(name, points - 4 * smaller, smaller) for name in names], 1, smaller)
 
 
-def stack_above(ax: Any, legend: Any, renderer: Any, beside: Any = None, start: float = 0) -> float:
+def stack_above(ax: Any, legend: Any, renderer: Any, beside: Any = None) -> float:
     """Put the legend and then the title above everything that stands out of the plot.
 
-    `beside` is a panel's letter, level with the title and `start` pixels from the plot.
-    Returns the height taken, in pixels.
+    `beside` is a panel's letter, level with the title. Returns the height taken, in pixels.
     """
     from matplotlib.transforms import offset_copy
 
@@ -160,7 +158,7 @@ def stack_above(ax: Any, legend: Any, renderer: Any, beside: Any = None, start: 
         ax._set_title_offset_trans(level)
         height = ax.title.get_window_extent(renderer).y1 - ax.bbox.y1
     if beside is not None:
-        beside.xyann = (start / point, level)
+        beside.xyann = (0, level)
         height = max(height, beside.get_window_extent(renderer).y1 - ax.bbox.y1)
     return float(height)
 
@@ -221,6 +219,8 @@ PLOT_SHARE = (0.55, 0.5)
 TEXT_SIZES = (8.0, 7.0, SMALLEST_POINTS)
 TABLE_ROW_POINTS = (10.0, 7.0)
 SMALLEST_NOTE_POINTS = 5.0
+# What a fit table inside its panel takes at most from the plot above it.
+TABLE_SHARE = 0.6
 BRACKET_LINE = "bracket-line-"
 
 
@@ -297,9 +297,22 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
 
     Returns what they need around the panel's cell, in pixels: left, right, below, above.
     """
+    from matplotlib.transforms import Bbox
+
     ax, point = panel.ax, renderer.points_to_pixels(1)
     drawn = panel.plan["panels"][0] if panel.plan else {}
     counted = panel.plan is not None and panel.plan["source"]["kind"] == "contingency"
+    slot = ax.get_subplotspec().get_position(ax.figure)
+    table_height = 0.0
+    if panel.table is not None:
+        # In a page made taller for its tables their rows keep their height.
+        rows = TABLE_ROW_POINTS[not panel.table_below and size < 8]
+        table_height = panel.table.get_ylim()[1] * rows * point + GAP_POINTS * point
+        if not panel.table_below:
+            # The table takes its room from its own plot, and none from the panels beside it.
+            taken = min(table_height / ax.figure.bbox.height, TABLE_SHARE * slot.height)
+            slot = Bbox([(slot.x0, slot.y0 + taken), (slot.x1, slot.y1)])
+            ax.set_position(slot)
     ax.tick_params(labelsize=size)
     ax.xaxis.label.set_fontsize(size)
     ax.yaxis.label.set_fontsize(size)
@@ -319,28 +332,30 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     else:
         fit_notes(ax, drawn.get("notes", []), size, point)
     ax.title.set_fontsize(size + 1)
-    relabel(ax.title, wrapped(panel.title, ax.bbox.width / point, size + 1))
+    room = ax.bbox.width
     if panel.letter is not None:
+        # The title stays centred, clear of the letter on its left.
         panel.letter.set_fontsize(size + 1)
-    above = stack_above(ax, None if counted else ax.get_legend(), renderer, panel.letter, -beside)
+        room -= 2 * (panel.letter.get_window_extent(renderer).width + GAP_POINTS * point)
+    relabel(ax.title, wrapped(panel.title, room / point, size + 1))
+    above = stack_above(ax, None if counted else ax.get_legend(), renderer, panel.letter)
     if panel.footer is not None:
         small = min(8.0, max(SMALLEST_POINTS, size - 2))
         panel.footer.set_fontsize(small)
         panel.footer.set_text(wrapped(panel.provenance, (ax.bbox.width + beside) / point, small))
         drop_footer(ax, panel.footer, renderer)
-    slot = ax.get_subplotspec().get_topmost_subplotspec().get_position(ax.figure)
     slot = slot.transformed(ax.figure.transFigure)
     outer = Bbox.union(drawn_boxes(panel, renderer))
     below = slot.y0 - outer.y0
     if panel.table is not None:
-        # In a page made taller for its tables their rows keep their height.
-        rows = TABLE_ROW_POINTS[not panel.table_below and size < 8]
-        height = panel.table.get_ylim()[1] * rows * point
-        below += height + GAP_POINTS * point
-        place = Bbox.from_bounds(
-            outer.x0, slot.y0 - below, ax.bbox.x1 - outer.x0, height
-        ).transformed(ax.figure.transFigure.inverted())
-        panel.table.set_position(place)
+        place = Bbox.from_extents(
+            outer.x0,
+            outer.y0 - table_height,
+            ax.bbox.x1,
+            outer.y0 - GAP_POINTS * point,
+        )
+        panel.table.set_position(place.transformed(ax.figure.transFigure.inverted()))
+        below += table_height * panel.table_below
         fit_parameter_table(panel.table, renderer)
         cells = [text for text in panel.table.texts if text.get_gid()]
         for text in panel.table.texts:
@@ -379,9 +394,11 @@ def shared_out(
         default=0.0,
     )
     around = first + last + gap * (count - 1)
-    # A page too small for its text keeps some plot; the check reports what then overlaps.
+    # A page too small for its text keeps some plot and what is first, its titles or its y axes.
+    # The check reports what then stands outside the page or overlaps.
     cells = max(length - around, 0.15 * length)
-    whole = around + cells
+    last = max(edges[1], last - (around + cells - length))
+    whole = first + last + gap * (count - 1) + cells
     return first / whole, 1 - last / whole, gap * count / cells
 
 
@@ -404,7 +421,7 @@ def lay_out_board(
         (left, right), (top, bottom) = panel.columns, panel.rows
         width = page.width / grid.ncols * (right - left + 1)
         height = page.height / grid.nrows * (bottom - top + 1)
-        plot = panel.ax.bbox
+        plot = panel.ax.get_subplotspec().get_position(figure).transformed(figure.transFigure)
         return bool(plot.width >= PLOT_SHARE[0] * width and plot.height >= PLOT_SHARE[1] * height)
 
     for smaller in (size, *(smaller for smaller in TEXT_SIZES if smaller < size)):
