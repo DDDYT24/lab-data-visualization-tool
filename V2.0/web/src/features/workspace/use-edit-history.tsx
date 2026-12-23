@@ -11,6 +11,7 @@ import { edit, emptyStack, pushEdit, takeEdit, type EditLabel, type EditStack } 
 const isTextEntry = (element: EventTarget | null) => element instanceof HTMLElement && (element.isContentEditable
   || element instanceof HTMLTextAreaElement
   || (element instanceof HTMLInputElement && !["checkbox", "radio", "button", "range", "file", "color"].includes(element.type)));
+const isColour = (element: EventTarget | null): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === "color";
 /** Fields that keep the browser's own undo while they are edited; a pick leaves a combobox with nothing typed to undo. */
 const undoesItself = (element: EventTarget | null) => isTextEntry(element)
   && !(element instanceof HTMLInputElement && element.role === "combobox" && !element.value);
@@ -39,9 +40,10 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active, reac
     const patch = diff(next, value);
     if (patch === null) return;
     setRestarted(false);
-    const focused = !picked && isTextEntry(document.activeElement) ? document.activeElement : null;
+    const field = document.activeElement;
+    const focused = !picked && (isTextEntry(field) || isColour(field)) ? field : null;
     const last = stack.undo.at(-1)?.label;
-    // Text typed into one field without leaving it is one step.
+    // Text typed into one field without leaving it is one step, and so are the colours a pointer passes in one picker.
     const continues = focused !== null && typed.current === focused && last?.key === label.key && last.on === label.on;
     typed.current = focused;
     setStack(continues ? { undo: stack.undo, redo: [] } : pushEdit(stack, edit(label, patch)));
@@ -69,9 +71,16 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active, reac
     // A button that is disabled by its own click leaves the focus on the page.
     const listen = (event: KeyboardEvent) => { if (event.target === document.body) latest.current(event); };
     const leave = () => { typed.current = null; };
+    // The browser's `change` of a colour comes when its picker is closed; the field keeps the focus.
+    const picked = (event: Event) => { if (isColour(event.target)) leave(); };
     document.addEventListener("keydown", listen);
     document.addEventListener("focusout", leave);
-    return () => { document.removeEventListener("keydown", listen); document.removeEventListener("focusout", leave); };
+    document.addEventListener("change", picked);
+    return () => {
+      document.removeEventListener("keydown", listen);
+      document.removeEventListener("focusout", leave);
+      document.removeEventListener("change", picked);
+    };
   }, []);
   return {
     stack, restarted, record, onKeyDown, can: { undo: !!reached("undo"), redo: !!reached("redo") },
