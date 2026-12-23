@@ -6,8 +6,8 @@ import { useTranslations } from "next-intl";
 
 import type { Distance, DrawnFigure, FigurePart } from "@/domain/research-figure-board";
 import { LabVizApiError } from "@/lib/api/labviz-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { paperAccent } from "@/theme/theme";
-import { useRefusalText } from "./use-refusal-text";
 
 /** A part thinner than this on the screen is still easy to point at. */
 const MIN_TARGET = 24;

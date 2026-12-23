@@ -16,7 +16,7 @@ import { formatNumber } from "@/domain/methods-sentence";
 import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];

@@ -13,6 +13,7 @@ import type { ChartOrigin } from "@/domain/research-charts";
 import { fittedGroupCount, PASTED_TABLE, type PreparationPlan } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { rememberResearchNavigation, researchTaskFromQuery, asksForDetails, type ResearchTask } from "@/lib/research-navigation";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { InBar } from "./bar-places";
 import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
@@ -23,7 +24,6 @@ import { ResearchTablePanel } from "./research-table-panel";
 import { useWording } from "./research-words";
 import { tableFigureStore } from "./table-foot";
 import { EditHistoryButtons } from "./use-edit-history";
-import { useRefusalText } from "./use-refusal-text";
 import { useResearchDetails } from "./use-research-details";
 import { useResearchProject } from "./use-research-project";
 

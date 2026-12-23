@@ -4,11 +4,11 @@ import {createRoot, type Root} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {DesktopSession, useDesktopDraft, forgetDesktopProject} from '@/components/layout/desktop-session';
 import type { ChartHistory } from '@/domain/research-charts';
 import type { PreflightReport } from '@/domain/preflight-report';
 import en from '@/messages/en.json';
 import { WithBar } from "./bar-fixture";
-import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
 import {ResearchChartWorkspace} from './research-chart-workspace';
 import {WithChartEditor} from './chart-editor-fixture';
 

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import type { PrismFile, PrismTable } from "@/domain/research-preparation";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 /** Opens one data table of a Prism file; a file with one readable table needs no choice. */
 export function ResearchPrismImport({ read, onOpen, disabled, offered }: {

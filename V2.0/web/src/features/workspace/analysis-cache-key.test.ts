@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { defaultChartSpec, type ChartSpec } from "@/domain/chart-spec";
+import type { IssueAction } from "@/lib/workspace-store";
 
 import { analysisCacheKey, planAppearanceKey } from "./analysis-cache-key";
-import type { IssueAction } from "./workspace-store";
 
 const noDecisions: Record<string, IssueAction> = {};
 

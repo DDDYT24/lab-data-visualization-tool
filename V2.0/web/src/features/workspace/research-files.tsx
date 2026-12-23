@@ -4,13 +4,13 @@ import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 
+import { RESEARCH_FILES } from "@/components/common/use-workbooks";
 import { shownUnit, unspecifiedUnit } from "@/domain/research-preparation";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { newRoles, roles, useWording } from "./research-words";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
-import { RESEARCH_FILES } from "./use-workbooks";
-import { useWorkspaceStore } from "./workspace-store";
 
 /** The files of a project and what their columns hold. */
 export function ResearchFiles({ project, details: { form, change } }: { project: ResearchProject; details: ResearchDetails }) {

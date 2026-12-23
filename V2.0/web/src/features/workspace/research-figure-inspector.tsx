@@ -7,16 +7,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { unseen } from "@/components/common/styles";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { figureMarkAt } from "@/domain/figure-point-hit";
 import type { FigureFont } from "@/domain/figure-spec";
 import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
-import { useDesktopDraft } from "./desktop-session";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
-import { useRefusalText } from "./use-refusal-text";
 
 const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
   rows: FigureInteraction["rows"]; selected: boolean; choose: (next: { row?: string; mark?: string }) => void;

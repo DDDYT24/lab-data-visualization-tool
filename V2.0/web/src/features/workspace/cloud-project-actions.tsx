@@ -24,9 +24,9 @@ import { useState } from "react";
 
 import { EmailCodeDialog } from "@/components/layout/email-code-dialog";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { ProjectDescriptionEditor } from "./project-description-editor";
-import { useWorkspaceStore } from "./workspace-store";
 
 export function CloudProjectActions() {
   const t = useTranslations("cloudActions");

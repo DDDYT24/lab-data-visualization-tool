@@ -3,6 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useWorkbooks } from "@/components/common/use-workbooks";
+import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
 import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
@@ -11,13 +13,11 @@ import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, ty
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { researchApi } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
+import { startOf } from "@/lib/workspace-store";
 
 import { chartEditor } from "./chart-editor";
-import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 import { useEditHistory } from "./use-edit-history";
-import { useWorkbooks } from "./use-workbooks";
-import { startOf } from "./workspace-store";
 
 const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 // The type matters too: in a grouped or XY table the first column holds no observations.

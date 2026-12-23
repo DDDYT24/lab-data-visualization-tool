@@ -7,12 +7,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { PROJECT_DESCRIPTION_MAX_UTF8_BYTES } from "@/domain/api-contract";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
-
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore } from "./workspace-store";
-import { useDesktopDraft } from "./desktop-session";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 function utf8Length(value: string) {
   return new TextEncoder().encode(value).byteLength;

@@ -18,16 +18,16 @@ import { useEffect, useRef, useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { AppHeader, BAR_HEIGHT } from "@/components/layout/app-header";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "@/lib/research-navigation";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { type WorkflowStep, useWorkspaceStore } from "@/lib/workspace-store";
 
 import { BarPlaces } from "./bar-places";
 import { ProjectTitle } from "./project-title";
-import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceProject } from "./use-workspace-project";
 import { WorkflowStepper } from "./workflow-stepper";
 import { getWorkspaceLoadingCopy } from "./workspace-loading-state";
-import { type WorkflowStep, useWorkspaceStore } from "./workspace-store";
-import { useDesktopDraft } from "./desktop-session";
 
 const ImportStep = dynamic(() => import("./import-step").then((module) => module.ImportStep));
 const InspectStep = dynamic(() => import("./inspect-step").then((module) => module.InspectStep));

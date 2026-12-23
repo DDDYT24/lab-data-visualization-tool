@@ -12,7 +12,7 @@ import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { countsLeft } from "@/domain/table-draft";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];

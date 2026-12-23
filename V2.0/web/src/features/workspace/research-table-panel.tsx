@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { isGridStep, type PreparationPlan } from "@/domain/research-preparation";
 import { tableHasValues } from "@/domain/table-draft";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { ResearchFiles } from "./research-files";
 import { PreviewPreparation } from "./research-preparation-steps";
@@ -13,7 +14,6 @@ import { ExclusionsDropped } from "./research-quality";
 import { ResearchTableEntry } from "./research-table-entry";
 import { useWording } from "./research-words";
 import type { TableFigureStore } from "./table-foot";
-import { useRefusalText } from "./use-refusal-text";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
 

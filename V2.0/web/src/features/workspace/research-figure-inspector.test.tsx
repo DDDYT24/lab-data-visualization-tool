@@ -9,8 +9,8 @@ import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
-vi.mock("./use-refusal-text", () => ({ useRefusalText: () => String }));
-vi.mock("./desktop-session", () => ({ useDesktopDraft: () => {} }));
+vi.mock("@/lib/use-refusal-text", () => ({ useRefusalText: () => String }));
+vi.mock("@/components/layout/desktop-session", () => ({ useDesktopDraft: () => {} }));
 vi.mock("./desktop-pdf-preview", () => ({ DesktopPdfPreview: () => null }));
 vi.mock("./tiff-download", () => ({ TiffDownload: () => null }));
 vi.mock("./figure-preflight-panel", () => ({ FigurePreflightPanel: () => <p>Report ready</p> }));

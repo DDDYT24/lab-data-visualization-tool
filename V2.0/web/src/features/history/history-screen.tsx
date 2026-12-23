@@ -1,6 +1,5 @@
 "use client";
 
-import { forgetDesktopProject } from "../workspace/desktop-session";
 import { forgetHandoff } from "@/lib/handoff";
 
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
@@ -46,9 +45,10 @@ import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
+import { forgetDesktopProject } from "@/components/layout/desktop-session";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
-import { useRefusalText } from "../workspace/use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

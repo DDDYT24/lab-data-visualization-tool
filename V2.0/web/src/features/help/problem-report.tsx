@@ -14,11 +14,11 @@ import { InfoTip } from "@/components/common/info-tip";
 import { focusRing } from "@/components/common/styles";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { APP_VERSION } from "@/lib/app-version";
+import { copyText } from "@/lib/copy-text";
 import { pageProblems, problemSchema, type Problem } from "@/lib/problem-log";
 import { REPOSITORY, useUpdates } from "@/lib/updates";
 import { loadUserPreferences } from "@/lib/user-preferences";
 
-import { copyText } from "./copy-text";
 import { problemReport } from "./problem-report-text";
 
 /** The program chooses the form; nothing of the report is in the address. */

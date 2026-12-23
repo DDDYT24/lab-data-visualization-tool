@@ -14,8 +14,7 @@ import { useTranslations } from "next-intl";
 
 import type { PreviewColumn } from "@/domain/api-contract";
 import type { ChartSpec } from "@/domain/chart-spec";
-
-import { useWorkspaceStore } from "./workspace-store";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 /** How the chart is computed: the fit, its interval and the error bars. */
 export function ChartMethodPanel({ numericColumns }: { numericColumns: PreviewColumn[] }) {

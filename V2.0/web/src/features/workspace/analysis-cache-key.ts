@@ -1,6 +1,5 @@
 import type { ChartSpec } from "@/domain/chart-spec";
-
-import type { IssueAction } from "./workspace-store";
+import type { IssueAction } from "@/lib/workspace-store";
 
 /**
  * The chart-analysis cache key, built only from fields the API actually reads.

@@ -26,13 +26,13 @@ import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ChartCanvas } from "@/components/common/chart-canvas";
 import type { ChartSpec } from "@/domain/chart-spec";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { StepLayout } from "./step-layout";
 import { defaultTiffDpi, saveBlob, TiffDpiField, validTiffDpi } from "./tiff-download";
-import { useRefusalText } from "./use-refusal-text";
 import { CloudProjectActions } from "./cloud-project-actions";
 import { GenerationProgress } from "./generation-progress";
-import { useWorkspaceStore } from "./workspace-store";
 
 export function ExportStep({ onBack, active = true }: { onBack: () => void; active?: boolean }) {
   const t = useTranslations("export");

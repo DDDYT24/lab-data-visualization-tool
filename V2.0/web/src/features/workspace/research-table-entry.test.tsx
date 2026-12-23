@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
+import { DesktopSession } from "@/components/layout/desktop-session";
 import type { EditLabel } from "@/domain/edit-history";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
 import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
@@ -21,11 +22,10 @@ import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 import { tableFigureStore } from "./table-foot";
 import { ResearchTableEntry } from "./research-table-entry";
-import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
-import { useWorkspaceStore } from "./workspace-store";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
   RenderPlanChart: ({ label }: { label: string }) => <div data-testid="count-chart-preview">{label}</div>,

@@ -1,5 +1,4 @@
 "use client";
-import { useDesktopDraft } from "./desktop-session";
 
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
@@ -23,10 +22,11 @@ import { useState } from "react";
 
 import { DataPreviewTable } from "@/components/common/data-preview-table";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
-import { formatBytes } from "@/features/import-data/file-policy";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
+import { formatBytes } from "@/lib/file-policy";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { StepLayout } from "./step-layout";
-import { useWorkspaceStore } from "./workspace-store";
 
 export function ImportStep({
   onContinue,

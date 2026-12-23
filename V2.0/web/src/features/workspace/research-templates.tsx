@@ -5,12 +5,12 @@ import { useTranslations } from "next-intl";
 import { Alert, Box, Button, Collapse, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 
 import { InfoTip } from "@/components/common/info-tip";
+import { RESEARCH_FILES, useWorkbooks } from "@/components/common/use-workbooks";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { researchApi } from "@/lib/api/research-api";
 import { researchReuseApi as api, type ReplacementPreview, type TemplateRecord } from "@/lib/api/research-reuse-api";
-import { useDesktopDraft } from "./desktop-session";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { TemplateDifference } from "./template-difference";
-import { useRefusalText } from "./use-refusal-text";
-import { RESEARCH_FILES, useWorkbooks } from "./use-workbooks";
 
 /** The new file for one of the template's tables, and what it calls the old columns. */
 type NewTable = { file: File; columns: string[]; fields: Record<string, string> };

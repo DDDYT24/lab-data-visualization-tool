@@ -9,8 +9,8 @@ import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import { copyImage } from "@/lib/copy-image";
 import { unseen } from "@/components/common/styles";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { saveBlob } from "./tiff-download";
-import { useRefusalText } from "./use-refusal-text";
 
 /** How long the tick stands. */
 const DONE_MS = 2000;

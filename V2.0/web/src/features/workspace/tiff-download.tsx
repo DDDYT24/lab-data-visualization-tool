@@ -3,7 +3,7 @@
 import { Alert, Button, TextField } from "@mui/material";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 export const defaultTiffDpi = "600";
 export const validTiffDpi = (value: string) =>

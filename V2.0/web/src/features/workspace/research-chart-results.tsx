@@ -9,7 +9,7 @@ import {
 } from "@mui/material";
 
 import { InfoTip } from "@/components/common/info-tip";
-import { copyText } from "@/features/help/copy-text";
+import { copyText } from "@/lib/copy-text";
 import { methods } from "@/domain/capabilities";
 import {
   adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatDf, formatInterval, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,

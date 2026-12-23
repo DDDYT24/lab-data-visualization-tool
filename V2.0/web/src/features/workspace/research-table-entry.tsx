@@ -11,8 +11,8 @@ import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
 import { clipboardCells, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { FOOT_ROW, HeadName, TableFigureContext, TableFoot, type TableFigureStore } from "./table-foot";
-import { useRefusalText } from "./use-refusal-text";
 
 const PAGE = 100;
 const withFoot = { footer: TableFoot };

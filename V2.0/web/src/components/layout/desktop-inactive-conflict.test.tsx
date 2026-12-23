@@ -3,7 +3,7 @@ import React, {act, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {expect, it, vi} from 'vitest';
-import {DesktopSession, useDesktopDraft} from '../src/features/workspace/desktop-session';
+import {DesktopSession, useDesktopDraft} from './desktop-session';
 
 (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 

@@ -17,8 +17,7 @@ import { useTranslations } from "next-intl";
 
 import type { PreviewColumn } from "@/domain/api-contract";
 import { updateDefaultChartTitle, type ChartSpec } from "@/domain/chart-spec";
-
-import { useWorkspaceStore } from "./workspace-store";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 export const seriesColors = ["#2563EB", "#0F766E", "#D97706", "#7C3AED", "#DC2626"];
 const chartTypes: ChartSpec["type"][] = [

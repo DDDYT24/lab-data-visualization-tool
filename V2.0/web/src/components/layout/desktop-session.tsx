@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
-import { useWorkspaceStore } from "./workspace-store";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 import { useLocale } from "next-intl";
 
 type Base = Partial<Record<"project" | "research" | "figure", string | null>>;

@@ -27,12 +27,12 @@ import type { Distance, FigureBoard, FigureBoardHistory, FigurePart, FigureSourc
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { unseen } from "@/components/common/styles";
-import { useDesktopDraft, desktopDraftBase } from "./desktop-session";
+import { useDesktopDraft, desktopDraftBase } from "@/components/layout/desktop-session";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 import { HoldPlace } from "./hold-place";
 import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { useDraftRender } from "./use-draft-render";
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore } from "./workspace-store";
 
 /** The field that sets a part of the figure, by its `data-figure-field`. */
 function fieldOf(part: FigurePart): string {

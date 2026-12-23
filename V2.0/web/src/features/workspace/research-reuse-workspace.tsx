@@ -5,14 +5,14 @@ import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "./tiff-download";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import type { FigureBoardSpec } from "@/domain/figure-board-spec";
 import type { FigureBoardHistory } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
-import { useDesktopDraft } from "./desktop-session";
 import { ReproductionBundle } from "./reproduction-bundle";
 import { ResearchTemplates } from "./research-templates";
-import { useRefusalText } from "./use-refusal-text";
 import { researchReuseApi as api, type OutputPreview, type OutputNotes, type SavedOutput } from "@/lib/api/research-reuse-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKey, onApplied }: {
   projectId: string; revision: string | null; pending: boolean; refreshKey: number; onApplied: () => Promise<void>;

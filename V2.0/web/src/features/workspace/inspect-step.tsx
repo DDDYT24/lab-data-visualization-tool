@@ -1,5 +1,4 @@
 "use client";
-import { useDesktopDraft } from "./desktop-session";
 
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
@@ -37,11 +36,12 @@ import { useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore, type IssueAction } from "@/lib/workspace-store";
 
 import { StepLayout } from "./step-layout";
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore, type IssueAction } from "./workspace-store";
 
 export function InspectStep({ onBack, onContinue, active = true }: { onBack: () => void; onContinue: () => void; active?: boolean }) {
   const t = useTranslations("inspect");

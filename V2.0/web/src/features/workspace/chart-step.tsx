@@ -25,6 +25,8 @@ import { DataPreviewTable } from "@/components/common/data-preview-table";
 import { InfoTip } from "@/components/common/info-tip";
 import type { ChartAnalysis } from "@/domain/api-contract";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { analysisCacheKey, planAppearanceKey } from "./analysis-cache-key";
 import { ChartAppearancePanel } from "./chart-appearance-panel";
@@ -32,8 +34,6 @@ import { ChartDataPanel, seriesColors, surfaceSetup } from "./chart-data-panel";
 import { ChartMethodPanel } from "./chart-method-panel";
 import { RunsNotice } from "./runs-notice";
 import { StepLayout } from "./step-layout";
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore } from "./workspace-store";
 
 // Data and method edits change what is computed; appearance edits only redraw the plan.
 const sections = ["data", "method", "appearance"] as const;

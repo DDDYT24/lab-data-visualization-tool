@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Tooltip, Typography } from "@mui/material";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
+import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
 import { layers } from "@/domain/capabilities";
 import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
@@ -15,13 +16,13 @@ import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { InBar } from "./bar-places";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
 import { CopyFigure } from "./copy-figure";
-import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartXYResults } from "./chart-numbers";
 import { ChartTestResults, TestNotices } from "./research-chart-results";
@@ -29,7 +30,6 @@ import { ResearchChartSettings } from "./research-chart-settings";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
 import type { ChartEditor } from "./chart-editor";
-import { useRefusalText } from "./use-refusal-text";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
 export const LIVE_VALUES = 10_000;

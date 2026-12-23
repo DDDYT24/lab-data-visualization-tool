@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DesktopSession } from "@/components/layout/desktop-session";
 import { newChartSettings, withRenamedGroup } from "@/domain/chart-settings";
 import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
@@ -13,7 +14,6 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { WithBar } from "./bar-fixture";
-import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
 import { ResearchChartWorkspace } from "./research-chart-workspace";
 import type { ChartEditor } from "./chart-editor";

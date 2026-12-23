@@ -4,10 +4,10 @@ import { Alert, Button, Divider, Stack, TextField, Typography } from "@mui/mater
 import { useLocale } from "next-intl";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { request } from "@/lib/api/labviz-api";
-import { useDesktopDraft } from "./desktop-session";
+import { useRefusalText } from "@/lib/use-refusal-text";
 import { DesktopDataTools } from "./desktop-data-tools";
-import { useRefusalText } from "./use-refusal-text";
 
 const schema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false), reason: z.string() }),

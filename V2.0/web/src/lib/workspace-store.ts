@@ -10,7 +10,7 @@ import type {
 } from "@/domain/api-contract";
 import { defaultChartSpec, updateDefaultChartTitle, type ChartSpec } from "@/domain/chart-spec";
 import { repairSingleValueChart } from "@/domain/single-value-chart";
-import { chartWithUserPreferences } from "@/lib/user-preferences";
+import { chartWithUserPreferences } from "./user-preferences";
 
 export const workflowSteps = ["import", "inspect", "chart", "export"] as const;
 export type WorkflowStep = (typeof workflowSteps)[number];

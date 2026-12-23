@@ -14,8 +14,7 @@ import {
 import { useTranslations } from "next-intl";
 
 import type { ChartSpec } from "@/domain/chart-spec";
-
-import { useWorkspaceStore } from "./workspace-store";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 /**
  * How the chart looks. None of these change what is computed: the API draws a new plan from the

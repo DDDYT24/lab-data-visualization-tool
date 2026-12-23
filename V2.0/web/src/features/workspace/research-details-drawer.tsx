@@ -5,6 +5,7 @@ import { Alert, Box, Button, Drawer, IconButton, Stack, Typography } from "@mui/
 import { useTranslations } from "next-intl";
 
 import type { ChartOrigin } from "@/domain/research-charts";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { PreviewPreparation, ResearchPreparationSteps } from "./research-preparation-steps";
 import { ResearchProjectList } from "./research-project-list";
@@ -13,7 +14,6 @@ import { ResearchRevisions } from "./research-revisions";
 import { useWording } from "./research-words";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
-import { useRefusalText } from "./use-refusal-text";
 
 /** Everything about the data that is looked up rather than worked on: how they were prepared, what was found in them, and what is saved. */
 export function ResearchDetailsDrawer({ project, details, open, chart, onClose, onDiscard }: {

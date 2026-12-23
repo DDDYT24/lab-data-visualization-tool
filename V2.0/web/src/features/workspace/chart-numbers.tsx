@@ -14,7 +14,7 @@ import { summaries } from "@/domain/capabilities";
 import { formatLevel, formatNumber, type Language } from "@/domain/methods-sentence";
 import type { chartDetailsSchema, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 type FitsAndAreas = z.infer<typeof chartDetailsSchema>["result"];
 

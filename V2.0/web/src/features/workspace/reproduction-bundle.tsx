@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Typography } from "@mui/material";
 
 import { researchReuseApi as api, type SavedOutput } from "@/lib/api/research-reuse-api";
-import { useRefusalText } from "./use-refusal-text";
+import { useRefusalText } from "@/lib/use-refusal-text";
 
 /** Saves a figure with its complete data tables, after saying that they are included. */
 export function ReproductionBundle({ projectId, board, disabled, onSaved }: {
