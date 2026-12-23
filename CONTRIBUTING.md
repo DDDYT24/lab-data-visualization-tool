@@ -131,7 +131,7 @@ python -m scripts.export_render_plan_schema
   cell is not a number, the refusal names the row and the column; the row is the number shown at the
   left of the grid (the header is row 1).
 - **Verification:** run `python -m pytest tests/test_research_tables.py` in `V2.0/api` and
-  `npx vitest run src/features/workspace/research-workspace.test.tsx` in `V2.0/web`. The live
+  `npx vitest run src/features/workspace/research-workspace.test.tsx table-charts` in `V2.0/web`. The live
   end-to-end specs are `e2e/live-research-tables.spec.ts` and `e2e/live-research-statistics.spec.ts`
   (CI job `live-charts`). After changing the preparation plan, the research contract or a refusal
   code, generate again in `V2.0/api`:
