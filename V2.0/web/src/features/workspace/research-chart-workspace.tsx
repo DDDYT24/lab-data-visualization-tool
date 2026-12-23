@@ -43,6 +43,8 @@ type Opened = {
   chart: ScientificChart; settings: ChartSettings | null; revisionId: string | null;
   /** Null when it has none a browser can hold; the frozen picture is shown then. */
   plan?: RenderPlan | null;
+  /** The drawing it was saved from: its numbers stay on the screen without being fetched again. */
+  drawn?: DrawnChart["chart"];
 };
 
 /** Whether settings ask for the same chart; the fit parameters are shown or hidden without being part of it. */
@@ -176,9 +178,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       try { created = await researchChartApi.create(projectId, revision, spec!); }
       catch (cause) { setError({ tableSaved: table !== null, cause }); return; }
       initialSelection.current = created.id;
-      setOpened({ chart: created, settings, revisionId: revision, plan: drawn?.chart.resultSha256 === created.resultSha256 ? drawn.plan : undefined });
+      const same = drawn?.chart.resultSha256 === created.resultSha256 ? drawn : null;
+      setOpened({ chart: created, settings, revisionId: revision, plan: same?.plan, drawn: same?.chart });
+      setHistory((old) => ({ charts: [created, ...old.charts] }));
       draft.clear(); onSaved?.();
-      setHistory(await researchChartApi.list(projectId));
     });
   }
   // A click between a change and its drawing saves once that is there, so what is saved was seen.
@@ -279,7 +282,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
         </Typography>
         <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
-        {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart}
+        {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart ?? opened?.drawn}
           showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
       </Stack>}
       {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>

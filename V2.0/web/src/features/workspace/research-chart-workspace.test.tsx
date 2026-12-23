@@ -522,6 +522,25 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
   });
 
+  it("keeps the fitted numbers it has drawn when the chart is saved", async () => {
+    const fit = { kind: "scatter_fit", title: "Fit", locale: "en", jitterSeed: "s", fit: { model: "linear" } };
+    const fits = { confidence: 0.95, curves: [{ group: "Drug", parameters: [{ name: "slope", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] }] };
+    emptyHistory().mockImplementation(async () => ({ ...saved("new", fit), hasPlan: true, resultSha256: "of:" }));
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+      const drawn = drawnChart(input);
+      return { ...drawn, chart: { ...drawn.chart, spec: fit, fits } } as never;
+    });
+    const details = vi.spyOn(researchChartApi, "details");
+    await render("en", 2); await settle();
+    const table = () => container.querySelector('table[aria-label="Fit parameters"]');
+    const before = table();
+    expect(before?.textContent).toContain("slope");
+    await generate(); await settle();
+    expect(state()).toBe("Saved");
+    expect(table()).toBe(before);
+    expect(details).not.toHaveBeenCalled();
+  });
+
   it("saves no chart when its table could not be saved, and keeps the draft", async () => {
     const create = emptyHistory();
     await render("en", 2, { table, saveTable: async () => null, values: 2 });
