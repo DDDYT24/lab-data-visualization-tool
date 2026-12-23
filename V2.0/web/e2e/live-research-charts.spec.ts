@@ -281,7 +281,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("img", { name: "Raw saved", exact: true })).toBeVisible();
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文", exact: true }).click();
-  await expect(charts.getByRole("heading", { name: "科学图表", exact: true })).toBeVisible();
+  await expect(charts.getByRole("heading", { name: "图表来源数据", exact: true })).toBeVisible();
   await charts.getByRole("textbox", { name: "图表标题", exact: true }).fill("研究原始点图");
   await charts.getByRole("button", { name: "保存图表", exact: true }).click();
   const chinese = charts.getByRole("img", { name: "研究原始点图", exact: true });
@@ -298,18 +298,15 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("");
   // A refusal is worded in the reader's language, also when the settings are refused before any data.
-  expectConsoleError(/422/);
   await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
   await page.getByRole("option", { name: "配对变化图", exact: true }).click();
   await charts.getByRole("textbox", { name: "第一个时间点", exact: true }).fill("第一周");
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");
-  await charts.getByRole("button", { name: "保存图表", exact: true }).click();
-  const refused = charts.getByRole("alert").filter({ hasText: "图表暂不可用" });
-  await expect(refused).toHaveText("图表暂不可用：请填写两个不同的时间点。");
-  expectConsoleError(/422/);
+  const refused = charts.getByTestId("chart-refusal");
+  await expect(refused).toContainText("未绘制：请填写两个不同的时间点。");
+  await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第二周");
-  await charts.getByRole("button", { name: "保存图表", exact: true }).click();
-  await expect(refused).toHaveText("图表暂不可用：请筛选到所选的两个时间点。");
+  await expect(refused).toHaveText("未绘制：请筛选到所选的两个时间点。");
   await refused.screenshot({ path: testInfo.outputPath("chart-refused-zh.png") });
   // A saved chart whose plan the API refuses shows its saved image and says so.
   expectConsoleError(/422/);
