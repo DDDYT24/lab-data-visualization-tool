@@ -4,7 +4,7 @@ import { Autocomplete, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack,
 import { useTranslations } from "next-intl";
 
 import { summaries } from "@/domain/capabilities";
-import { changedTest, namedControl, normalisedTo, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
+import { changedTest, namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
 import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/components/common/styles";
 import { ChartConditions } from "./chart-conditions";
@@ -43,7 +43,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
         onChange={(_, checked) => change({ normalise: checked ? { control: choices.control ?? "", scale: "fold" } : null }, true)} />} />
       {normalise && <>
         <Autocomplete size="small" freeSolo options={groups} value={normalise.control} fullWidth
-          onInputChange={(_, control) => change(normalisedTo(settings, control))}
+          onInputChange={(_, control) => change({ normalise: { ...normalise, control } })}
           renderInput={(params) => <TextField {...params} label={t("controlGroup")} />} />
         <TextField size="small" select label={t("scale")} value={normalise.scale}
           onChange={(event) => change({ normalise: { ...normalise, scale: event.target.value as Normalise["scale"] } }, true)}>
@@ -88,7 +88,8 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
     case "level": return <Stack spacing={2} sx={{ alignItems: "flex-start" }}>
       {(part.kind === "level" || !choices.coloursLevels) && <Colour name={part.name} drawn={drawn?.categoryStyles} chosen={settings.styles}
         onChange={(styles, picked) => change({ styles }, picked)} />}
-      {part.kind === "group" && groups.length > 1 && (part.name === choices.control ? <Typography variant="body2" color="text.secondary">{t("control")}</Typography>
+      {/* Where the values are normalised to another group, naming it once more joins the two. */}
+      {part.kind === "group" && groups.length > 1 && (part.name === choices.control && (!normalise || normalise.control.trim() === part.name) ? <Typography variant="body2" color="text.secondary">{t("control")}</Typography>
         : <Button size="small" variant="outlined" onClick={() => change(namedControl(settings, part.name), true)}>{t("useAsControl")}</Button>)}
     </Stack>;
   }

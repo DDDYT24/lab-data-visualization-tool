@@ -7,6 +7,9 @@ from typing import Any
 
 from .engine.layers import LAYERS
 
+#: What a header keeps for the chart itself; a panel of a figure is told the rest.
+HEADER_ONLY = {"xSignature", "ySignature", "spec", "firstPage", "firstPageVersion"}
+
 
 def install_headers(connection: Any) -> None:
     connection.execute("""

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { newChartSettings } from "@/domain/chart-settings";
+import { newChartSettings, withRenamedGroup } from "@/domain/chart-settings";
 import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
 import { LabVizApiError } from "@/lib/api/labviz-api";
@@ -363,7 +363,7 @@ it("chooses a test of three groups with its comparisons at once, against the con
   await act(async () => buttonNamed("Use as control")!.click());
   await generate();
   expect(create.mock.lastCall?.[2]).toMatchObject({ test: { control: "Low" }, groupOrder: "table" });
-  // Normalising goes by the same control.
+  // Normalising begins with the same control.
   await open("yAxis");
   await act(async () => checkbox("Normalise to a control")!.click());
   await generate();
@@ -587,6 +587,39 @@ it.each([
   expect(container.textContent).toContain("−12.5");
 });
 
+it("changes the group of the normalisation and the control of the test each alone, and both by one action", async () => {
+  const create = emptyHistory();
+  const groups = ["Untreated", "Vehicle", "Drug"];
+  await render("en", 2, { groups });
+  await chooseTest("One-way ANOVA, Dunnett");
+  await open("yAxis");
+  await act(async () => checkbox("Normalise to a control")!.click());
+  const type = async (label: string, text: string) => {
+    const field = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === label)!;
+    const input = document.getElementById(field.htmlFor) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const sent = async () => { await generate(); const spec = create.mock.lastCall![2]; return [spec.normalise!.control, spec.test!.control]; };
+  const noted = async () => { await open(null); return Array.from(container.querySelectorAll('ul[aria-label="Order of groups"] li'), (row) => row.textContent).filter((text) => text!.endsWith("Control")); };
+  expect(await sent()).toEqual(["Untreated", "Untreated"]);
+  await type("Control group", "Vehicle");
+  expect(await sent()).toEqual(["Vehicle", "Untreated"]);
+  expect(await noted()).toEqual(["UntreatedControl"]);
+  await open("test");
+  await type("Control", "Drug");
+  expect(await sent()).toEqual(["Vehicle", "Drug"]);
+  expect(await noted()).toEqual(["DrugControl"]);
+  // The control of the test can still be made that of the normalisation too.
+  await open(null);
+  await act(async () => Array.from(container.querySelectorAll<HTMLElement>('ul[aria-label="Order of groups"] li button')).find((el) => el.textContent!.startsWith("Drug"))!.click());
+  await act(async () => buttonNamed("Use as control")!.click());
+  expect(await sent()).toEqual(["Drug", "Drug"]);
+  expect(buttonNamed("Use as control")).toBeUndefined();
+}, 15_000);
+
 describe("the figure on the screen and what is saved", () => {
   const table: DraftTable = { tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "unspecified", rowHeader: "X",
     cells: [["Control", "Drug"], ["1", "2"]], steps: [], analysisUnit: "experimental_unit", batchLabel: "Plate" };
@@ -669,6 +702,35 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
     expect(saveTable).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a small table while another tab is shown", 2, true], ["a large table that was not redrawn", 20_000, false], ["a large table while another tab is shown", 20_000, true],
+  ])("waits for the comparison of %s before it saves", async (_, values, leaves) => {
+    const refusal = { code: "stats-too-few", message: "Too few values.", params: {} };
+    for (const refused of [true, false]) {
+      const create = emptyHistory();
+      create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+      const saveTable = vi.fn(async () => "next");
+      let answer!: () => void;
+      vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => (part === "plan" ? drawnChart(input, { pending: true })
+        : new Promise((resolve) => { answer = () => resolve(refused ? { superseded: false, sequence: 1, refusal, data: null } as never : drawnChart(input)); })));
+      const cancel = vi.spyOn(researchChartApi, "cancelDraft").mockResolvedValue({ status: "cancelled" } as never);
+      await render("en", 2, { table, saveTable, values }); await settle();
+      await act(async () => buttonNamed("Save chart")!.click()); await settle();
+      if (leaves) { await show("en", 2, { table, saveTable, values, active: false }); await settle(); }
+      expect(saveTable).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+      await act(async () => answer()); await settle();
+      expect(saveTable).toHaveBeenCalledTimes(refused ? 0 : 1);
+      expect(create).toHaveBeenCalledTimes(refused ? 0 : 1);
+      if (leaves) { await show("en", 2, refused ? { table, saveTable, values } : { revisionId: "next" }); await settle(); }
+      // A small table is asked about again when it is looked at again.
+      if (refused) { await act(async () => answer()); await settle(); }
+      expect(buttonNamed("Saving…")).toBeUndefined();
+      expect(!!container.querySelector('[data-testid="chart-refusal"]')).toBe(refused);
+      if (refused) { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); }
+    }
   });
 
   it("saves no chart when its table could not be saved, and keeps the draft", async () => {
@@ -762,6 +824,72 @@ describe("the figure on the screen and what is saved", () => {
     await act(async () => buttonNamed("Redraw")!.click()); await settle();
     expect(drawing()).toBe("of:Large");
     expect(buttonNamed("Redraw")!.disabled).toBe(true);
+  });
+
+  /** Answers as the API does: with the groups of the table that was sent, after `ready`. */
+  const readsTable = (ready: () => Promise<void> = async () => {}) => vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+    await ready();
+    return { ...drawnChart(input), data: { mapping: {}, groups: JSON.parse(input).table.cells[0], levels: [] } };
+  });
+  const chosenFor = (name: string) => ({
+    groupOrder: [name, "Control"], marks: { show: "control", label: "p", control: name }, categoryStyles: [{ group: name, color: "#c00000", marker: "o" }],
+    conditions: { groups: ["Control", name], rows: [{ label: "LPS", groups: [name] }] },
+  });
+  const chooseFor = (name: string) => act(async () => shared.change({ kind: "bar_points", control: name, groupOrder: [name, "Control"], marks: { show: "control", label: "p" },
+    styles: [{ group: name, color: "#c00000", marker: "o" }], conditions: { groups: ["Control", name], rows: [{ label: "LPS", groups: [name] }] } }, true));
+  const renamed: DraftTable = { ...table, cells: [["Control", "KO"], ["1", "2"]] };
+
+  it.each([2, 20_000])("saves what the settings show after a header was renamed, of %d values", async (values) => {
+    const create = emptyHistory();
+    create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+    let arrive = () => {};
+    readsTable();
+    await render("en", 2, { table, saveTable: async () => "next", values }); await settle();
+    await chooseFor("Drug"); await settle();
+    if (values > 2) { await act(async () => buttonNamed("Redraw")!.click()); await settle(); }
+    readsTable(() => new Promise((resolve) => { arrive = resolve; }));
+    await act(async () => shared.change(withRenamedGroup(shared.settings, "Drug", "KO"), true));
+    await show("en", 2, { table: renamed, saveTable: async () => "next", values });
+    await act(async () => buttonNamed("Save chart")!.click());
+    for (let turn = 0; turn < 3; turn += 1) { await settle(); await act(async () => arrive()); }
+    await settle();
+    expect(create).toHaveBeenCalledExactlyOnceWith("project", "next", expect.objectContaining(chosenFor("KO")));
+  });
+
+  it("redraws a large table with what was chosen for its groups by one click", async () => {
+    emptyHistory(); readsTable();
+    await render("en", 2, { table, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle();
+    await chooseFor("KO");
+    await show("en", 2, { table: renamed, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle(); await settle();
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4])).toMatchObject({ table: { cells: renamed.cells }, spec: chosenFor("KO") });
+    expect(buttonNamed("Redraw")!.disabled).toBe(true);
+    // Another change is again drawn only when it is asked for.
+    const calls = vi.mocked(researchChartApi.draft).mock.calls.length;
+    await title("Next"); await settle();
+    expect(researchChartApi.draft).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([503, 429])("leaves a way on when the comparison of more than ten thousand values fails with %d", async (status) => {
+    const create = emptyHistory();
+    create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+    const saveTable = vi.fn(async () => "next");
+    let failing = true;
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => {
+      if (part === "plan") return drawnChart(input, { pending: true });
+      if (failing) throw new LabVizApiError("Not now.", status);
+      return drawnChart(input);
+    });
+    await render("en", 2, { table, saveTable, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle();
+    expect(drawing()).toBe("of:");
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toContain("No result: ");
+    failing = false;
+    await act(async () => buttonNamed("Retry")!.click()); await settle();
+    expect(container.querySelector('[data-testid="chart-refusal"]')).toBeNull();
+    await generate();
+    expect(create).toHaveBeenCalledOnce();
   });
 
   it("says what is drawn and its n where nothing is tested, and which values are left out", async () => {

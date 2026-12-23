@@ -36,7 +36,7 @@ from .research_figure_board import (
 )
 from .research_figure_render import check_figure, check_layers, render_board
 from .research_figure_sources import source
-from .research_panel_headers import remember_header, source_header
+from .research_panel_headers import HEADER_ONLY, remember_header, source_header
 from .research_store import ResearchStore
 
 LOGGER = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ class FigureJobs:
                             **{
                                 key: value
                                 for key, value in header.items()
-                                if key not in {"xSignature", "ySignature", "spec", "firstPage"}
+                                if key not in HEADER_ONLY
                             },
                             "label": placed[index].label,
                             "chartId": chart_id,

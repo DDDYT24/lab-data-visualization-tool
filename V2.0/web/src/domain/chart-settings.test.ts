@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { changedTest, chartChoices, namedControl, newChartSettings, normalisedTo, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
+import { changedTest, chartChoices, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -90,28 +90,47 @@ it("marks the comparisons a chart can show, and no comparison in a chart from be
   expect(chartChoices({ ...old, marks: { show: "all", label: "p" } }, data, "en").spec).toMatchObject({ marks: { show: "all", label: "p", control: null } });
 });
 
-it("has one control for the list, the test, the normalisation and the marks: the one named last", () => {
+it("has one control for the list, the test and the marks, and a choice of its own for the normalisation", () => {
   const data = { mapping: {}, groups: ["A", "B", "C"], levels: [] };
   const compared = (comparisons: "tukey" | "dunnett") => ({ ...defaultTest("one_way_anova"), comparisons });
   let settings: ChartSettings = { ...newChartSettings(), kind: "bar_points", marks: { show: "control", label: "p" } };
-  const agrees = (control: string) => {
+  const take = (part: Partial<ChartSettings>) => { settings = { ...settings, ...part }; };
+  const normalised = (control: string) => take({ normalise: { control, scale: "fold" } });
+  const agrees = (control: string, normalisedTo: string) => {
     const { control: listed, spec } = chartChoices(settings, data, "en");
     expect(listed).toBe(control);
-    expect(spec!.marks!.control).toBe(control);
-    if (settings.normalise) expect(spec!.normalise!.control).toBe(control);
+    if (settings.control) expect(spec!.marks!.control).toBe(control);
     if (settings.test?.comparisons === "dunnett") expect(spec!.test!.control).toBe(control);
+    expect(spec!.normalise!.control).toBe(normalisedTo);
   };
-  const take = (part: Partial<ChartSettings>) => { settings = { ...settings, ...part }; };
-  take(changedTest(settings, compared("tukey"), "A")); take(namedControl(settings, "B")); agrees("B");
-  take({ normalise: { control: "B", scale: "fold" } }); take(normalisedTo(settings, "A")); agrees("A");
-  // A test chosen now compares with it, and naming another beside the test names it for all.
-  take(changedTest(settings, compared("dunnett"), chartChoices(settings, data, "en").control)); agrees("A");
-  take(changedTest(settings, { ...settings.test!, control: "C" }, "A")); agrees("C");
-  // A field emptied to type another name takes the name from nothing else.
-  take(normalisedTo(settings, "")); expect(settings.control).toBe("C");
-  take(normalisedTo(settings, "B")); agrees("B");
+  // Nothing is named: the first group, whatever the values are normalised to.
+  take(changedTest(settings, compared("tukey"), "A")); normalised("B"); agrees("A", "B");
+  // One action names it for all of them.
+  take(namedControl(settings, "B")); agrees("B", "B");
+  normalised("C"); agrees("B", "C");
+  // A test chosen now compares with it; another named beside the test leaves the normalisation.
+  take(changedTest(settings, compared("dunnett"), chartChoices(settings, data, "en").control)); agrees("B", "C");
+  take(changedTest(settings, { ...settings.test!, control: "A" }, "B")); agrees("A", "C");
+  normalised("B"); agrees("A", "B");
+  take(changedTest(settings, compared("tukey"), "A")); agrees("A", "B");
+  // A field that was emptied compares with the first group again.
+  take(changedTest(settings, compared("dunnett"), "C")); take(changedTest(settings, { ...settings.test!, control: null }, "C"));
+  expect(chartChoices(settings, data, "en")).toMatchObject({ control: "A", spec: { test: { control: null }, marks: { control: null } } });
+  take(namedControl(settings, "C")); agrees("C", "C");
   // A control that left the data is none.
-  expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "C"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
+  expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "B"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
+});
+
+it("opens a chart of 2.5 with another group for the test than for the normalisation, and keeps both while one is changed", () => {
+  const data = { mapping: {}, groups: ["Untreated", "Vehicle", "Drug"], levels: [] };
+  const dunnett = { ...defaultTest("one_way_anova"), comparisons: "dunnett" as const, control: "Vehicle" };
+  const old = settingsOfChart(saved({ ...v25, normalise: { control: "Untreated", scale: "fold" }, test: dunnett }, [], data.groups));
+  const of = (settings: ChartSettings) => { const { spec, control } = chartChoices(settings, data, "en"); return [spec!.normalise!.control, spec!.test!.control, control]; };
+  expect(of(old)).toEqual(["Untreated", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, ...changedTest(old, { ...dunnett, control: "Drug" }, "Vehicle") })).toEqual(["Untreated", "Drug", "Drug"]);
+  expect(of({ ...old, ...changedTest(old, { ...dunnett, confidence: 0.99 }, "Vehicle") })).toEqual(["Untreated", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, normalise: { control: "Drug", scale: "fold" } })).toEqual(["Drug", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, ...namedControl(old, "Drug") })).toEqual(["Drug", "Drug", "Drug"]);
 });
 
 it("takes all that was chosen for a group along to its new name, and nothing of one that is gone", () => {

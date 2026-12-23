@@ -83,14 +83,75 @@ def test_a_chart_goes_on_with_what_was_chosen(store: tuple[Path, TestClient], ur
     assert all(row in after[table] for table in SAVED for row in before[table])
 
 
+def header_of(root: Path, chart: str, change: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What is kept of a chart beside its result, after ``change`` was written into it."""
+    with closing(sqlite3.connect(root / "labviz.db")) as connection, connection:
+        found = connection.execute(
+            "SELECT header_json FROM research_panel_headers WHERE id=?", (chart,)
+        ).fetchone()
+        header: dict[str, Any] = json.loads(found[0]) | (change or {})
+        connection.execute(
+            "UPDATE research_panel_headers SET header_json=? WHERE id=?",
+            (json.dumps(header), chart),
+        )
+    return header
+
+
+def test_a_page_kept_with_a_chart_is_one_2_5_can_read(store: tuple[Path, TestClient]) -> None:
+    """2.5 answers `firstPage` as it stands with the names of the chart, whoever wrote it."""
+    root, api = store
+    url, old = next(
+        (url, old)
+        for url in GOES_ON
+        if (old := api.get(url).json())["revisionId"]
+        == api.get(url.partition("/charts/")[0]).json()["revisionId"]
+    )
+    base = url.partition("/charts/")[0]
+    body = {"revisionId": old["revisionId"], "spec": GOES_ON[url]}
+    new = api.post(f"{base}/charts", json=body).json()
+    header = header_of(root, new["id"])
+    assert header["firstPageVersion"] == CHART_VIEW_VERSION
+    assert set(header_of(root, old["id"])) == set(header) - {"firstPageVersion"}
+    own = {name: new[name] for name in ("id", "revisionId", "createdAt", "hasPlan")}
+    assert header["firstPage"] | own == new
+    assert set(header_of(root, old["id"])["firstPage"]) <= set(header["firstPage"])
+
+    # This version reads it only as its own; every other is built from the result.
+    page = {**header["firstPage"], "totalRows": -1}
+    for version, rows_told in (
+        (CHART_VIEW_VERSION, -1),
+        (CHART_VIEW_VERSION + 1, new["totalRows"]),
+    ):
+        header_of(root, new["id"], {"firstPage": page, "firstPageVersion": version})
+        assert api.get(f"{base}/charts/{new['id']}").json()["totalRows"] == rows_told
+
+    # A figure is told nothing of it.
+    body = {"panelChartIds": [new["id"], old["id"]]}
+    board = api.post(f"{base}/figure-boards?deferArtifacts=true", json=body)
+    assert board.status_code == 202, board.text
+    told, before = board.json()["panels"]
+    assert set(told) == set(before)
+
+
+def names(value: Any, above: str = "") -> Iterator[str]:
+    """Every field of an answer, with those it stands in."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield above + key
+            yield from names(inner, f"{above}{key}.")
+    elif isinstance(value, list):
+        for inner in value:
+            yield from names(inner, above)
+
+
 def test_another_view_of_a_chart_has_another_version(store: tuple[Path, TestClient]) -> None:
     """The first page kept with a chart is read by its version: one that lacks a field the web
-    requires would close every chart saved until then."""
+    requires, at any depth, would close every chart saved until then."""
     _, api = store
-    fields = {
-        1: "analysis chosenStyles columnNumbers counts createdAt densityMethods excluded groups "
-        "hasPlan id marksFit normalisation observations offset pairCount pairs resultSha256 "
-        "revisionId rows sources spec totalRows"
-    }
-    view = api.get(next(iter(GOES_ON))).json()
-    assert " ".join(sorted(view)) == fields[CHART_VIEW_VERSION], "Raise CHART_VIEW_VERSION too"
+    recorded = json.loads((FIXTURE / "view-fields.json").read_text(encoding="utf-8"))
+    fields = {name for url in GOES_ON for name in names(api.get(url).json())}
+    # The spec is the chart's own, whatever the version of the view.
+    told = sorted(name for name in fields if not name.startswith("spec."))
+    assert told == recorded.get(str(CHART_VIEW_VERSION)), (
+        "Raise CHART_VIEW_VERSION and record its fields beside the others in view-fields.json"
+    )

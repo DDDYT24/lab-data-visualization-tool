@@ -16,6 +16,11 @@ it("finds the group whose header was given another name", () => {
   // A saved table names them after the group.
   expect(renamed(["A", "A (2)", "A (3)", "B"], ["KO", "A (2)", "A (3)", "B"])).toEqual(["A", "KO", ["KO", "KO (2)", "KO (3)", "B"]]);
   expect(renamed(["Day", "A", "B", "C"], ["Day", "KO", "B", "C"], "grouped")).toEqual(["A", "KO", ["Day", "KO", "B", "C"]]);
+  // Its columns, each with its name, can be named in one paste.
+  expect(renamed(["A", "A", "B", "C"], ["KO", "KO", "B", "C"])).toEqual(["A", "KO", ["KO", "KO", "B", "C"]]);
+  // A line break pasted into a header is a space to the API.
+  expect(renamed(["A", "B", "C", "D"], ["KO\nmouse", "B", "C", "D"])).toEqual(["A", "KO mouse", ["KO\nmouse", "B", "C", "D"]]);
+  expect(renamed(["KO\r\nmouse", "B", "C", "D"], ["WT", "B", "C", "D"])).toEqual(["KO mouse", "WT", ["WT", "B", "C", "D"]]);
 });
 
 it.each<[string, string[], string[], TableDraft["tableType"]?]>([
@@ -27,6 +32,8 @@ it.each<[string, string[], string[], TableDraft["tableType"]?]>([
   ["a header that was empty", ["A", "", "C", "D"], ["A", "B", "C", "D"]],
   ["two headers at once", ["A", "B", "C", "D"], ["X", "Y", "C", "D"]],
   ["the name of the rows", ["Day", "A", "B", "C"], ["Week", "A", "B", "C"], "grouped"],
+  ["the columns of two groups", ["A", "A", "B", "C"], ["A", "KO", "KO", "C"]],
+  ["a line break in the place of a space", ["KO mouse", "B", "C", "D"], ["KO\nmouse", "B", "C", "D"]],
   ["the same name in other spaces", ["A", "B", "C", "D"], ["A ", "B", "C", "D"]],
 ])("sees no rename in %s", (_, before, after, type) => { expect(renamed(before, after, type)).toBeNull(); });
 
