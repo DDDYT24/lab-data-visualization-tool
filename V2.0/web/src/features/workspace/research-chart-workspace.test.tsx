@@ -764,6 +764,27 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Redraw")!.disabled).toBe(true);
   });
 
+  it.each([503, 429])("leaves a way on when the comparison of more than ten thousand values fails with %d", async (status) => {
+    const create = emptyHistory();
+    create.mockImplementation(async (_, revisionId, spec) => saved("new", spec, revisionId));
+    const saveTable = vi.fn(async () => "next");
+    let failing = true;
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => {
+      if (part === "plan") return drawnChart(input, { pending: true });
+      if (failing) throw new LabVizApiError("Not now.", status);
+      return drawnChart(input);
+    });
+    await render("en", 2, { table, saveTable, values: 20_000 }); await settle();
+    await act(async () => buttonNamed("Redraw")!.click()); await settle();
+    expect(drawing()).toBe("of:");
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toContain("No result: ");
+    failing = false;
+    await act(async () => buttonNamed("Retry")!.click()); await settle();
+    expect(container.querySelector('[data-testid="chart-refusal"]')).toBeNull();
+    await generate();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it("says what is drawn and its n where nothing is tested, and which values are left out", async () => {
     emptyHistory();
     let answer: object = {};

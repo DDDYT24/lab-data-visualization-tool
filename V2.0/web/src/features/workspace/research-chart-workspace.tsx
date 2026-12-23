@@ -273,7 +273,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
       {error && <Alert severity="error">{error.tableSaved ? text("tableSavedOnly", { reason: refusalText(error.cause) })
         : <>{t("Chart unavailable: ", "图表暂不可用：")}{refusalText(error.cause)}</>}</Alert>}
-      {!!draft.error && <Alert severity="error" data-testid="chart-refusal" action={!live || isRefusal(draft.error) ? undefined
+      {!!draft.error && <Alert severity="error" data-testid="chart-refusal" action={isRefusal(draft.error) ? undefined
         : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
         {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>}
       {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
