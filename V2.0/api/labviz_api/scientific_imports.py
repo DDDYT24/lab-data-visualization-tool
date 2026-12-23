@@ -53,7 +53,7 @@ _prefetched: set[str] = set()
 
 
 def prefetch(names: tuple[str, ...] = FIT_MODULES) -> None:
-    """Import calculation modules in the background once a project is open.
+    """Import calculation modules in the background once the start screen or a project is open.
 
     The import is still deferred past startup, but it is done before someone asks for an
     interval instead of while they wait for it.

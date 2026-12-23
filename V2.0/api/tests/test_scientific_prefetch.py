@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from test_research_api import project, settings, unlock
 
-from labviz_api import scientific_imports
+from labviz_api import main, scientific_imports
 
 
 @pytest.fixture
@@ -43,3 +49,36 @@ def test_server_mode_leaves_imports_to_first_use(
     join_prefetch()
 
     assert imported == []
+
+
+def test_the_desktop_service_starts_without_the_calculation_libraries(tmp_path: Path) -> None:
+    """Loading them took a third of the start; ``prefetch`` gets them later."""
+    heavy = ("scipy", "openpyxl", "matplotlib")
+    code = f"import sys, labviz_api.main; print([n for n in {heavy} if n in sys.modules])"
+    loaded = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parents[1],
+        env={
+            **os.environ,
+            "LABVIZ_DESKTOP_MODE": "1",
+            "LABVIZ_DATABASE_PATH": str(tmp_path / "labviz.db"),
+            "LABVIZ_OBJECT_STORAGE_ROOT": str(tmp_path / "objects"),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout.strip() == "[]"
+
+
+def test_the_start_screen_or_an_opened_project_loads_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    with TestClient(main.create_app(settings(tmp_path))) as client:
+        unlock(client)
+        opened = project(client)
+        monkeypatch.setattr(main, "prefetch", lambda: calls.append("prefetch"))
+        for path in ("/api/v1/projects", f"/api/v1/projects/{opened}"):
+            assert client.get(path).status_code == 200
+            assert calls.pop() == "prefetch"

@@ -13,10 +13,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from openpyxl import Workbook
-from openpyxl.cell import WriteOnlyCell
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.writer.excel import ExcelWriter
 from pydantic import Field
 
 from .artifacts import MEDIA_TYPES, remember
@@ -448,6 +444,11 @@ def sheet_name(label: str, used: set[str]) -> str:
 
 
 def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
+    # openpyxl takes a quarter of a second to load, so it is imported where it is used: the
+    # service starts without it.
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
     row = []
     for value in values:
         if isinstance(value, (dict, list)):
@@ -494,6 +495,8 @@ def plot_rows(marks: list[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
 
 
 def workbook_bytes(workbook: Any, created_at: str) -> bytes:
+    from openpyxl.writer.excel import ExcelWriter
+
     # Fix metadata and member times so the preview and frozen file have the same digest.
     timestamp = datetime.fromisoformat(created_at).replace(tzinfo=None)
     workbook.properties.created = workbook.properties.modified = timestamp
@@ -511,6 +514,8 @@ def workbook_bytes(workbook: Any, created_at: str) -> bytes:
 def materialize(
     store: ResearchStore, project_id: str, board_id: str, tiff_dpi: int | None = DEFAULT_TIFF_DPI
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
+    from openpyxl import Workbook
+
     board = read_board(store, project_id, board_id)
     artifacts = artifact_row(store, project_id, board_id)
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}

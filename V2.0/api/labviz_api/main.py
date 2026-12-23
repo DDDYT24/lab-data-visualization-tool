@@ -1013,6 +1013,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectSession:
         project = _require_project_access(repository, project_id, user, guest_token)
+        prefetch()
         return _project_session(repository, project)
 
     @app.get(f"{API_PREFIX}/jobs/{{job_id}}", response_model=ProcessingJob)
@@ -1380,6 +1381,8 @@ def create_app(
                     ),
                 )
             )
+        # The start screen is up; the libraries load before a project is picked.
+        prefetch()
         return ProjectList(
             projects=projects,
             storage_contract_version=LOCAL_STORAGE_CONTRACT_VERSION if local else None,

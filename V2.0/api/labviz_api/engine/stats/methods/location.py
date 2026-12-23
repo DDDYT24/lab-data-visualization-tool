@@ -9,14 +9,18 @@ from __future__ import annotations
 
 from math import sqrt
 from statistics import fmean, variance
-from typing import Any
-
-from scipy import stats
+from typing import TYPE_CHECKING, Any
 
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .base import Inputs, Method, Outcome, effectively_constant, outcome
 from .ranks import RankTest, rank_sum, signed_rank
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 
 def _interval(result: Any, confidence: float) -> tuple[float | None, float | None]:
