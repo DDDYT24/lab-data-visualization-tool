@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openFiles, openPart, unlock } from "./support/live";
+import { openFiles, openPart, openResults, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -48,6 +48,9 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     const drawn = charts.getByTestId("render-plan-chart");
     await expect(drawn.locator("canvas").first()).toBeVisible();
     if (shots) { await page.waitForTimeout(500); await drawn.screenshot({ path: `${shots}/conditions-${width}-2.png` }); }
+    // Below 1200 px the open part is a sheet over the line.
+    await openPart(charts, null);
+    await openResults(charts);
     const downloaded = page.waitForEvent("download");
     await charts.getByRole("link", { name: /SVG/ }).first().click();
     const svg = await readFile((await (await downloaded).path())!, "utf8");

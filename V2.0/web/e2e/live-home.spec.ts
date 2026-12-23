@@ -6,8 +6,8 @@ import { openEmptyTable, openFiles, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
-const cells = (page: Page) => page.getByTestId("research-table-grid").getByRole("row")
-  .evaluateAll((rows) => rows.slice(1).map((row) => [...row.querySelectorAll('[data-field^="c"]')].map((cell) => cell.textContent)));
+const cells = (page: Page) => page.getByTestId("research-table-grid").locator('[role="row"][data-id]')
+  .evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('[data-field^="c"]')].map((cell) => cell.textContent)));
 
 async function paste(page: Page, text: string) {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);

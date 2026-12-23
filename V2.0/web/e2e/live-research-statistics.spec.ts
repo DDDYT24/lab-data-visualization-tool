@@ -102,10 +102,11 @@ test("repeated measures with readings missing give the mixed model and say so", 
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
 
+  // What a reader has to know of the test stands under the figure, also while the results are closed.
+  await expect(charts.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
+  await expect(charts.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
   await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
-  await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
-  await expect(results.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
   await expect(results.getByRole("table", { name: "Test results", exact: true }).getByRole("row")).toHaveCount(4);
   await expect(results.getByTestId("methods-sentence")).toContainText("with 6 of 144 readings missing; the groups were compared at each level on the fitted model");
   if (shots) await results.screenshot({ path: `${shots}/mixed-model.png` });

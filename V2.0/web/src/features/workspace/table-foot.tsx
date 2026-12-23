@@ -10,7 +10,7 @@ import { formatNumber } from "@/domain/methods-sentence";
 import type { ScientificChart } from "@/domain/research-charts";
 
 /** The numbers under the columns of the table, by the index of the column; null when the figure has none of this table. */
-export type ColumnNumbers = { numbers: Map<number, NonNullable<ScientificChart["columnNumbers"]>[number]>; current: boolean } | null;
+type ColumnNumbers = { numbers: Map<number, NonNullable<ScientificChart["columnNumbers"]>[number]>; current: boolean } | null;
 /** Kept beside the screen's state: the figure tells them after each drawing, and only the foot has to follow. */
 export type ColumnNumbersStore = StoreApi<ColumnNumbers>;
 export const columnNumbersStore = (): ColumnNumbersStore => createStore<ColumnNumbers>(() => null);

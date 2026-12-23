@@ -59,7 +59,9 @@ export async function openResults(charts: Locator) {
 export async function changeRevision(page: Page, name: "Undo research change" | "Redo") {
   await page.getByRole("button", { name: "Save and computation details", exact: true }).click();
   const details = page.locator(".MuiDrawer-paper").filter({ has: page.getByRole("heading", { name: "Save and computation details", exact: true }) });
-  await details.getByRole("button", { name, exact: true }).click();
-  await expect(details.getByRole("alert")).toHaveCount(0);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/research/history") && response.ok()),
+    details.getByRole("button", { name, exact: true }).click(),
+  ]);
   await details.getByRole("button", { name: "Return to active task", exact: true }).click();
 }

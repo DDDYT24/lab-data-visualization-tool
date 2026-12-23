@@ -82,7 +82,7 @@ test("the line under the figure gives the saved analysis, the excluded values an
   await page.getByRole("button", { name: "Exclude selected observation", exact: true }).click();
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await expect(charts.getByTestId("chart-computing")).toHaveText("Computing…");
-  await expect(line(charts)).toHaveCount(0);
+  await expect(line(charts)).toHaveText(/^One-way ANOVA, Tukey-Kramer\s*Computing…$/);
   await expect(charts.getByTestId("chart-comparisons")).toBeHidden();
   release();
   await expect(line(charts)).toContainText("n = 8, 7, 8");
