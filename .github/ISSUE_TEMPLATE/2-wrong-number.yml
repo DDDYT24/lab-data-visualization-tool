@@ -7,6 +7,8 @@ body:
       value: |
         **This page is public. Do not attach unpublished or personal data.** Change the numbers until they are made up and the difference is still there.
         **此页面是公开的。请不要附上未发表的数据或个人信息。** 请把数字改成编造的，只要差别仍然存在即可。
+
+        Known differences from GraphPad Prism are listed under [How LabViz computes its statistics](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/docs/STATISTICS.md). / 与 GraphPad Prism 的已知差异见[LabViz 如何计算统计结果](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/docs/STATISTICS.zh-CN.md)。
   - type: input
     id: version
     attributes:
