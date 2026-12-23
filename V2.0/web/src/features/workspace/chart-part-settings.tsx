@@ -9,7 +9,8 @@ import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/re
 import { focusRing, moves, still } from "@/components/common/styles";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
-import { ChartTestOptions, ChartXYSettings, ResearchLabelField, type ChartTestProps } from "./research-chart-test";
+import { ChartTestOptions, ChartXYSettings, type ChartTestProps } from "./research-chart-test";
+import { ResearchLabelField } from "./research-label-field";
 import type { ChartEditor } from "./chart-editor";
 
 export type ChartSettingsProps = {

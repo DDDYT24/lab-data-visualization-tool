@@ -4,10 +4,12 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { Alert, Box, Button, Drawer, IconButton, Stack, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 
+import type { ChartOrigin } from "@/domain/research-charts";
+
 import { PreviewPreparation, ResearchPreparationSteps } from "./research-preparation-steps";
 import { ResearchProjectList } from "./research-project-list";
 import { ResearchQuality } from "./research-quality";
-import { ResearchRevisions, type ChartOrigin } from "./research-revisions";
+import { ResearchRevisions } from "./research-revisions";
 import { useWording } from "./research-words";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";

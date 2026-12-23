@@ -14,7 +14,7 @@ import { GenerationProgress } from "./generation-progress";
 import { figureFilesReady, figureWorkspaceState } from "./figure-workspace-state";
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { LegendField, ResearchFigurePanelEditor } from "./research-figure-panel-editor";
-import { ResearchLabelField } from "./research-chart-test";
+import { ResearchLabelField } from "./research-label-field";
 import {
   chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, samePlace, storedDraft, withChart, withCount, withMove,
   type DraftProblem, type FigureDraft, type PanelDraft,

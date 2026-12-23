@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 
 import { segments, unseen } from "@/components/common/styles";
+import type { ChartOrigin } from "@/domain/research-charts";
 import { fittedGroupCount, PASTED_TABLE, type PreparationPlan } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { rememberResearchNavigation, researchTaskFromQuery, asksForDetails, type ResearchTask } from "@/lib/research-navigation";
@@ -17,7 +18,6 @@ import { InBar } from "./bar-places";
 import { COLUMN_HEIGHT, ownScroll } from "./own-scroll";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchDetailsDrawer } from "./research-details-drawer";
-import type { ChartOrigin } from "./research-revisions";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 import { ResearchTablePanel } from "./research-table-panel";
 import { useWording } from "./research-words";

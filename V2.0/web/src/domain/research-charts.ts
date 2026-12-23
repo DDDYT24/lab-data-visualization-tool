@@ -160,3 +160,6 @@ export const chartDraftSchema = z.union([
 export type DrawnChart = z.infer<typeof drawnChartSchema>;
 export type ScientificChart = z.infer<typeof scientificChartSchema>;
 export type ChartHistory = z.infer<typeof chartHistorySchema>;
+
+/** What a chart was made from, by which it can be made again. */
+export type ChartOrigin = { seed: string; sha256: string; revisionId: string };

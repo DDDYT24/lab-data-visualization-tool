@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Autocomplete, Box, Checkbox, FormControlLabel, InputAdornment, MenuItem, Radio, RadioGroup, Stack, TextField, Typography, type TextFieldProps,
+  Autocomplete, Box, Checkbox, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography,
 } from "@mui/material";
 import { useTranslations } from "next-intl";
 
@@ -134,20 +134,6 @@ export function ChartTestOptions(props: ChartTestProps) {
       {family !== "repeated" && <MenuItem value="observation">{t("observations")}</MenuItem>}
     </TextField>}
   </Stack>;
-}
-
-export function ResearchLabelField({ label, ...field }: Pick<TextFieldProps, "size" | "value" | "onChange" | "disabled" | "error"> & {
-  label: string; "data-figure-field"?: string;
-}) {
-  const t = useTranslations("researchLabels");
-  return <TextField {...field} label={label} slotProps={{
-    htmlInput: { maxLength: 160 },
-    input: { endAdornment: <InputAdornment position="end">
-      <InfoTip label={t("formattingHelp", { field: label })}>
-        {t("formattingExamples", { subscript: "H_{2}O", superscript: "mm^{2}", italics: "*E. coli*" })}
-      </InfoTip>
-    </InputAdornment> },
-  }} />;
 }
 
 export function ChartXYSettings({ model, onModel, groupCount, testSelected, compareEc50, onCompareEc50, auc, canEnableAuc, onAuc }: {

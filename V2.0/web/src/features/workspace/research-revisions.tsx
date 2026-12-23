@@ -5,14 +5,12 @@ import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 
 import { InfoTip } from "@/components/common/info-tip";
+import type { ChartOrigin } from "@/domain/research-charts";
 
 import { useWording } from "./research-words";
 import type { ResearchProject } from "./use-research-project";
 
 const SourceDataTools = dynamic(() => import("./source-data-tools").then((module) => module.SourceDataTools));
-
-/** What a chart was made from, by which it can be made again. */
-export type ChartOrigin = { seed: string; sha256: string; revisionId: string };
 
 /** The saved revisions of the data, the way back to them, and where they are kept. */
 export function ResearchRevisions({ project: { view, preview, dirty, busy, stepRevision }, chart, onDiscard }: {
