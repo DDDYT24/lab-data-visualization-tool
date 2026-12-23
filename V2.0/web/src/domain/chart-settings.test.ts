@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 
-import { chartChoices, newChartSettings, settingsOfSpec, storedChartSettings, type ChartSettings } from "./chart-settings";
-import type { ScientificChartSpec } from "./research-charts";
+import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartSettings } from "./chart-settings";
+import { defaultTest } from "./research-analysis";
+import type { CategoryStyle } from "./research-charts";
 
 /** Settings as 2.6 stored them: without an order of the groups, and with the summary it began with. */
 const older = (part: Partial<ChartSettings> = {}): Partial<ChartSettings> => (
@@ -31,9 +32,52 @@ it("goes on from a saved chart: its settings ask for the same chart again", () =
     conditions: { groups: ["Control", "Drug"], rows: [{ label: "LPS", groups: ["Drug"] }] },
   };
   const { spec } = chartChoices(chosen, data, "en");
-  const again = settingsOfSpec(spec as ScientificChartSpec);
-  expect(again).toEqual(chosen);
-  expect(chartChoices(again, data, "en").spec).toEqual(spec);
+  // What the server writes into a new chart comes back with it.
+  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "" };
+  const again = settingsOfChart(saved(filled));
+  expect(again).toEqual({ ...chosen, valueTitle: "", base: expect.anything() });
+  expect(chartChoices(again, data, "en").spec).toEqual(filled);
+});
+
+/** A saved chart as the API answers it: what it has not is left out, and every label has a style. */
+const saved = (spec: object, chosenStyles: CategoryStyle[] = [], groups = ["Control", "Drug"]) => ({
+  spec: Object.fromEntries(Object.entries({ ...spec, categoryStyles: groups.map((group) => ({ group, color: "#1768ac", marker: "o" })) }).filter(([, value]) => value !== null)),
+  groups: groups.map((label) => ({ label })), chosenStyles,
+}) as unknown as Parameters<typeof settingsOfChart>[0];
+const v25 = { schemaVersion: 1, kind: "bar_points", title: "Old", locale: "en", jitterSeed: "s", jitterWidth: 0.2, showPoints: true, summary: "mean", summaryUnit: "sample",
+  pairTimes: [], bandwidth: null, densityScale: "equal_width", pointRendering: "auto" };
+const red: CategoryStyle = { group: "Drug", color: "#c00000", marker: "s" };
+
+it("keeps what the version of a saved chart left open, and what no control holds", () => {
+  const data = { mapping: {}, groups: ["Drug", "Control"], levels: [] };
+  const opened = settingsOfChart(saved(v25, [red]));
+  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null };
+  expect(chartChoices({ ...opened, title: "New" }, data, "en").spec).toEqual({ ...v25, ...absent, title: "New", categoryStyles: [red], test: null, normalise: null });
+  // In a new chart nothing is said about them, so the server gives them today's defaults.
+  const fresh = chartChoices(newChartSettings(), data, "en").spec!;
+  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary"]) expect(fresh).not.toHaveProperty(key);
+  const xy = { ...v25, kind: "xy", fit: { model: "four_parameter_logistic", confidence: 0.99, compareEc50: false }, auc: { baseline: "value", value: 3 } };
+  expect(chartChoices({ ...settingsOfChart(saved(xy)), title: "New" }, { ...data, mapping: { x: "dose" } }, "en").spec)
+    .toMatchObject({ fit: xy.fit, auc: xy.auc });
+});
+
+it("compares the groups of a saved chart as before when they are drawn in another order", () => {
+  const data = { mapping: {}, groups: ["Vehicle", "Drug 1"], levels: [] };
+  const old = settingsOfChart(saved({ ...v25, test: defaultTest("welch_t") }, [], ["Drug 1", "Vehicle"]));
+  expect(chartChoices(old, data, "en").spec).not.toHaveProperty("comparisonOrder");
+  const order = ["Vehicle", "Drug 1"];
+  expect(chartChoices({ ...old, groupOrder: order }, data, "en").spec).toMatchObject({ groupOrder: order, comparisonOrder: ["Drug 1", "Vehicle"] });
+  // Two groups named by hand say the direction themselves.
+  expect(chartChoices({ ...old, groupOrder: order, test: { ...old.test!, groups: order } }, data, "en").spec).not.toHaveProperty("comparisonOrder");
+  const later = settingsOfChart(saved({ ...v25, groupOrder: "table", comparisonOrder: ["Drug 1", "Vehicle"] }));
+  expect(chartChoices({ ...later, groupOrder: order }, data, "en").spec).toMatchObject({ comparisonOrder: ["Drug 1", "Vehicle"] });
+});
+
+it("leaves the measurement to the server again when its name is cleared", () => {
+  const data = { mapping: {}, groups: ["Control"], levels: [] };
+  const named = settingsOfChart(saved({ ...v25, valueTitle: "Weight" }));
+  expect(chartChoices(named, data, "en").spec).toMatchObject({ valueTitle: "Weight" });
+  expect(chartChoices({ ...named, valueTitle: null }, data, "en").spec).not.toHaveProperty("valueTitle");
 });
 
 it("has no spec while a setting is missing", () => {

@@ -1067,6 +1067,7 @@
     "sample-not-found": "这个示例不存在。"
   },
   "researchChart": {
+    "newChart": "新建图表",
     "saveChart": "保存图表",
     "saving": "正在保存…",
     "computing": "正在计算…",
@@ -1270,6 +1271,9 @@
       "moveLayer": "面板 {on} 的图层顺序",
       "movePanel": "移动面板 {on}",
       "duplicatePanel": "复制面板 {on}",
+      "newChart": "新建图表",
+      "valueTitle": "测量名称",
+      "styles": "颜色",
       "openChart": "打开已保存图表",
       "openLayout": "打开已保存布局",
       "discardDraft": "放弃草稿",

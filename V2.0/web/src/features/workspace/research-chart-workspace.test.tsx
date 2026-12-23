@@ -398,7 +398,7 @@ it.each([
   });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 44,
-    excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+    excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   await render(locale);
   const results = container.querySelector('[data-testid="chart-test-results"]')!;
   expect(results.querySelector('[role="status"]')?.textContent).toContain(reason);
@@ -445,7 +445,7 @@ it.each([
   });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 6,
-    excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+    excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => String(url).endsWith("/artifact/json")
     ? Response.json({ chartId: "saved", revisionId: "revision", result: {
       fits: { confidence: 0.95, curves: [
@@ -492,7 +492,7 @@ describe("the figure on the screen and what is saved", () => {
     result: { statistic: { name: "t", value: 3 }, df: 4, p, exact: null, estimate: null },
   });
   const saved = (id: string, spec: object, revisionId = "revision") => ({ id, revisionId, createdAt: "now", spec, resultSha256: `sha-${id}`, hasPlan: false,
-    observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
+    observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
   const title = async (text: string) => {
     const field = container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
     await act(async () => {
@@ -634,6 +634,8 @@ describe("the figure on the screen and what is saved", () => {
     expect(state()).toBe("Not saved");
     expect(drawing()).toBe("of:Changed");
     expect(container.querySelector("a[download]")).toBeNull();
+    // What its version left open, and what no control holds, goes with the change.
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec).toMatchObject({ title: "Changed", palette: null, groupOrder: null, jitterMethod: null });
     // Taking the change back leads to the saved chart again, and opening one can be taken back too.
     await act(async () => buttonNamed("Undo: title")!.click()); await settle();
     expect(state()).toBe("Saved");
@@ -643,5 +645,10 @@ describe("the figure on the screen and what is saved", () => {
     await act(async () => buttonNamed("Undo: open saved chart")!.click()); await settle();
     expect(shown()).toContain("Bar with points");
     expect(state()).toBe("Not saved");
+    // A new chart has today's defaults.
+    await select("Saved charts", "New chart"); await settle();
+    const { spec } = JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]);
+    expect(spec).toMatchObject({ kind: "grouped_strip", title: "", groupOrder: "table" });
+    expect(spec).not.toHaveProperty("palette");
   });
 });

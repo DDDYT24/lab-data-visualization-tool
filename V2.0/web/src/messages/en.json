@@ -1067,6 +1067,7 @@
     "sample-not-found": "This example does not exist."
   },
   "researchChart": {
+    "newChart": "New chart",
     "saveChart": "Save chart",
     "saving": "Saving…",
     "computing": "Computing…",
@@ -1270,6 +1271,9 @@
       "moveLayer": "order of layers in panel {on}",
       "movePanel": "move panel {on}",
       "duplicatePanel": "duplicate panel {on}",
+      "newChart": "new chart",
+      "valueTitle": "name of the measurement",
+      "styles": "colours",
       "openChart": "open saved chart",
       "openLayout": "open saved layout",
       "discardDraft": "discard draft",

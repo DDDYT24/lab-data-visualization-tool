@@ -9,7 +9,7 @@ import {
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layers } from "@/domain/capabilities";
-import { chartChoices, newChartSettings, settingsOfSpec, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
+import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
@@ -128,7 +128,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       initialSelection.current = saved?.id; setHistory(list);
       if (!saved) return;
       // Settings nobody touched become those of the chart that is opened with the project.
-      const own = settingsOfSpec(saved.spec as ScientificChartSpec);
+      const own = settingsOfChart(saved);
       const untouched = !latest.current.stack.undo.length && sameValue(latest.current.settings, newChartSettings());
       if (untouched) setSettings(own);
       setOpened((old) => old?.chart.id === saved.id ? { ...old, chart: saved } : { chart: saved, settings: untouched ? own : null, revisionId });
@@ -156,11 +156,17 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   }
   const openChart = (id: string) => run(async () => {
     const saved = await researchChartApi.get(projectId, id);
-    const own = settingsOfSpec(saved.spec as ScientificChartSpec);
+    const own = settingsOfChart(saved);
     initialSelection.current = id;
-    editor.replace(own, { key: "openChart" }, true);
+    editor.change(own, true);
     setOpened({ chart: saved, settings: own, revisionId }); draft.clear();
   });
+  /** Leaves the open chart, whose choices any change of it goes on from, for today's defaults. */
+  function newChart() {
+    initialSelection.current = null;
+    editor.change(newChartSettings(), true);
+    setOpened(null); draft.clear();
+  }
   const turnPage = (offset: number) => run(async () => {
     const page = await researchChartApi.get(projectId, chart!.id, offset);
     setOpened((old) => old && { ...old, chart: page });
@@ -230,13 +236,14 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     <Stack component="section" aria-label={text("figure")} spacing={1.5} sx={{ minWidth: 0 }}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
         <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} sx={{ flex: "1 1 180px", minWidth: 0 }}
-          disabled={busy || !history.charts.length} onChange={(e) => void openChart(e.target.value)}
+          disabled={busy || !history.charts.length} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
           // The chart that is open can be chosen again, to leave the changes made since.
           slotProps={{ select: { onClose: (event) => {
             const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
             if (id && id === chart?.id && !unchanged) void openChart(id);
           } } }}>
           {!history.charts.length && <MenuItem value="">{t("No saved charts", "暂无图表")}</MenuItem>}
+          {!!history.charts.length && <MenuItem value="new">{text("newChart")}</MenuItem>}
           {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
         </TextField>
         {shownChart && <Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} />}

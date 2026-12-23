@@ -11,11 +11,13 @@ export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum a
 
 export type Condition = { label: string; groups: string[] };
 export type ConditionTable = { groups: string[]; rows: Condition[] };
+/** `group` is a level of factor B in a chart coloured by levels. */
+export type CategoryStyle = { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" };
 export type ScientificChartSpec = {
   schemaVersion: 1; kind: LayerKind; title: string; locale: "en" | "zh";
   jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | SummaryKey;
   summaryUnit: "observation" | "sample" | "experimental_unit"; pairTimes: string[];
-  categoryStyles?: { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" }[];
+  categoryStyles?: CategoryStyle[];
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
@@ -29,12 +31,20 @@ export type ScientificChartSpec = {
   palette?: "distinct_12";
   /** The groups as they are compared: a difference is the earlier minus the later. The server fills it. */
   comparisonOrder?: (string | null)[];
+  /** What was measured, the y axis title; charts saved before 2.7 have none and show the unit or the column's name. */
+  valueTitle?: string;
+  /** Where a composed figure names the error bars, and how a point is placed; charts saved before 2.7 have neither. */
+  errorLabel?: "below_axis"; jitterMethod?: "group_position";
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
 };
-/** What a new chart is asked for: the server fills the summary and its unit when they are left out. */
-export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit">
-  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">>;
+type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod";
+/**
+ * What a new chart is asked for: the server gives what is left out today's default. Null keeps
+ * what a chart means that was saved before the field existed.
+ */
+export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit" | Later>
+  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">> & { [Field in Later]?: ScientificChartSpec[Field] | null };
 
 // The paged chart response omits these fields. Read them from the frozen JSON
 // artifact only when the user opens the results.
@@ -71,6 +81,8 @@ const summaryFields = {
   interval: z.tuple([z.number(), z.number()]).optional(),
 };
 export const scientificChartSchema = chartHeader.extend({
+  /** The styles somebody chose; the spec names one for every label. */
+  chosenStyles: z.array(z.object({ group: z.string().nullable(), color: z.string(), marker: z.enum(["o", "s", "^", "D", "v"]) })),
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
   // Charts saved without a test or a normalisation, V2.4's included, have none.
@@ -112,7 +124,7 @@ const drawnChartSchema = z.object({
   pending: z.boolean(),
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
-    spec: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
+    spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
     analysis: true, normalisation: true, densityMethods: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
