@@ -82,6 +82,18 @@ def flat_lines(name: str, room: float) -> list[str] | None:
     return [markup(line) for line in lines]
 
 
+def caption_lines(caption: str, room: float) -> list[str]:
+    """The key of the stars on lines no wider than `room`, broken only between two of its levels."""
+    lines: list[str] = []
+    for level in caption.split("   "):
+        longer = f"{lines[-1]}   {level}" if lines else level
+        if lines and run_em(("plain", longer)) <= room:
+            lines[-1] = longer
+        else:
+            lines.append(level)
+    return lines
+
+
 def slanted(label: str, index: int) -> str:
     """A label on one line; a very long name ends in the number of its group."""
     name, *counts = label.split("\n")

@@ -19,6 +19,7 @@ import json
 from time import perf_counter
 from typing import Any, cast
 
+from . import __version__
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
 from .engine.layers import LAYERS
@@ -41,7 +42,9 @@ from .label_markup import prepare_label
 from .models import ChartSpec
 from .plan_axes import apply_axis_controls
 from .plan_classic import SERIES_KINDS, build_classic_plan
+from .plan_names import LAYOUT, runs_em
 from .plan_notes import (
+    BRACKET_DROP,
     BRACKET_STEP,
     MARK_STEP,
     apply_notes,
@@ -56,7 +59,7 @@ from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, cjk_font_properties
 from .render_plan import build_research_plan, merge_axis, merge_layers, plan_bytes, plan_hash
-from .render_plan_draw import NOTE_LABEL, draw_notes, layer_lift
+from .render_plan_draw import NOTE, NOTE_LABEL, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
     CONDITION_NAMES,
@@ -143,6 +146,8 @@ SMALLEST_FOOTER_POINTS = 6.0
 # A fit table drawn below its panel: each row (8 pt text and its rule) and the gap above it.
 ROW_POINTS = 10.0
 TABLE_PAD_POINTS = 8.0
+# The smallest text of a fit table (`fit_parameter_table`).
+SMALLEST_TABLE_POINTS = 5.0
 # The width of a draft's image, as wide as a saved figure's screen preview.
 DRAFT_PIXELS = 1400
 
@@ -244,13 +249,58 @@ def panel_rows(spec: FigureSpec) -> list[tuple[int, int]]:
     return [(row, row + tall - 1) for row, _, tall, _ in panel_cells(spec)]
 
 
+def folded_tables(
+    spec: FigureSpec, plan: dict[str, Any] | None, columns: int
+) -> list[dict[str, Any]]:
+    """A panel's fit tables as they are drawn over that many layout columns.
+
+    Where a new figure is too narrow for four columns, a group's name stands once above its rows.
+    """
+    tables: list[dict[str, Any]] = (plan or {"panels": [{}]})["panels"][0].get(
+        "parameterTables"
+    ) or []
+    if plan is None or "layout" not in plan["geometry"]:
+        return tables
+    points = figure_inches(spec)[0] * 72 / spec.layout.cols * columns
+    folded = []
+    for table in tables:
+        rows = [table["columns"], *table["rows"]]
+        width = sum(max(runs_em([("plain", row[i])]) for row in rows) for i in range(4))
+        if width * SMALLEST_TABLE_POINTS + 2 * TABLE_PAD_POINTS <= points:
+            folded.append(table)
+            continue
+        lines: list[list[str]] = []
+        for group, *cells in table["rows"]:
+            if [group, "", "", ""] not in lines:
+                lines.append([group, "", "", ""])
+            lines.append(["  " + cells[0], "", *cells[1:]])
+        header = [table["columns"][1], "", *table["columns"][2:]]
+        folded.append({**table, "columns": header, "rows": lines})
+    return folded
+
+
+def bracket_step(spec: FigureSpec, tall: int, count: int, step: float) -> float:
+    """How far apart the brackets of a new figure stand, so that a label fits between two.
+
+    In drops of a bracket's feet. The height of the plot is not known yet: half its cell is taken.
+    The stack is kept to two thirds of the plot, whatever its labels need.
+    """
+    cell = figure_inches(spec)[1] * 72 * tall / spec.layout.rows
+    label: float = (
+        1.2 * min(NOTE["fontSize"], spec.font_size, max(6.0, 0.06 * cell)) + 2 * NOTE["labelGap"]
+    )
+    most = (0.65 / BRACKET_DROP - BRACKET_STEP) / max(1, count - 1)
+    # The feet of the upper bracket reach down by one drop.
+    return max(step, min(most, 1 + label / (0.5 * cell * BRACKET_DROP)))
+
+
 def added_heights(spec: FigureSpec, plans: list[dict[str, Any] | None]) -> list[float]:
     """Inches each layout row gains for fit tables drawn below its panels."""
     added = [0.0] * spec.layout.rows
     if spec.fit_table != "below":
         return added
-    for (_, last), plan in zip(panel_rows(spec), plans, strict=True):
-        rows = table_lines((plan or {"panels": [{}]})["panels"][0])
+    for (_, last), plan, cell in zip(panel_rows(spec), plans, panel_cells(spec), strict=True):
+        rows = table_lines({"parameterTables": folded_tables(spec, plan, cell[3])})
         if rows:
             added[last] = max(added[last], (rows * ROW_POINTS + TABLE_PAD_POINTS) / 72)
     return added
@@ -411,6 +461,19 @@ def position_result_notes(
     ]
 
 
+def drawn_today(source: dict[str, Any]) -> bool:
+    """Whether a chart was made with the layout rule of new drawings."""
+    if "countChart" in source:
+        return "layout" in source["countChart"]["plan"]["geometry"]
+    return bool(source.get("scientific", {}).get("spec", {}).get("wording") == "plain")
+
+
+def with_layout(plan: dict[str, Any], clear: bool) -> dict[str, Any]:
+    """The plan with the layout rule of its figure, which holds for every panel."""
+    geometry = {name: rule for name, rule in plan["geometry"].items() if name != "layout"}
+    return {**plan, "geometry": {**geometry, **({"layout": LAYOUT} if clear else {})}}
+
+
 def panel_marks(panel: FigurePanel, charts: dict[str, Any]) -> list[BoundBracket]:
     """The brackets a panel takes over from a chart in it: from the lowest layer that has some,
     and none where the panel has a bracket on a result itself, so no comparison is marked twice."""
@@ -426,11 +489,12 @@ def panel_brackets(
     charts: dict[str, Any],
     marks: list[BoundBracket],
     automatic: dict[int, float] | None = None,
+    step: float | None = None,
 ) -> list[dict[str, Any]]:
     """The notes of the marks taken over, then those of the panel's annotations, which keep their
     place at the end and in `automatic`."""
     together = panel.model_copy(update={"annotations": [*panel.annotations, *marks]})
-    step = MARK_STEP if marks else BRACKET_STEP
+    step = step or (MARK_STEP if marks else BRACKET_STEP)
     notes = resolve_brackets(plan, together, charts, automatic, step)
     count = len(panel.annotations)
     return notes[count:] + notes[:count]
@@ -443,6 +507,7 @@ def adjusted(
     automatic: dict[int, float] | None = None,
     own: tuple[str, ...] = ("x", "y"),
     marks: list[BoundBracket] | None = None,
+    step: float | None = None,
 ) -> dict[str, Any] | None:
     """The panel's plan with its axis controls, annotations and the marks taken over applied."""
     if not (controlled(panel, "x") or controlled(panel, "y") or panel.annotations or marks):
@@ -458,13 +523,18 @@ def adjusted(
     plan = apply_axis_controls(plan, [panel.axes.model_dump(by_alias=True)], saved=True)
     try:
         notes = (
-            panel_brackets(plan, panel, charts or {}, marks or [], automatic)
+            panel_brackets(plan, panel, charts or {}, marks or [], automatic, step)
             if marks or any(isinstance(note, BoundBracket) for note in panel.annotations)
             else [note.model_dump() for note in panel.annotations]
         )
     except PreparationError as error:
-        # The limits chosen for this axis count for more than marks nobody placed here.
-        if not marks or error.code != "annotation-outside":
+        if error.code != "annotation-outside":
+            raise
+        if step:
+            # Within the limits chosen for this axis, brackets may have to stand closer.
+            return adjusted(unadjusted, panel, charts, automatic, own, marks)
+        # Those limits count for more than marks nobody placed here.
+        if not marks:
             raise
         return adjusted(unadjusted, panel, charts, automatic, own)
     plotted = plan["panels"][0]
@@ -687,6 +757,7 @@ def render_board(
             int, tuple[dict[str, Any], list[BoundBracket], list[dict[str, Any]]]
         ] = {}
         automatic: list[dict[int, float]] = [{} for _ in range(count)]
+        steps: list[float | None] = [None] * count
         shared = {"shared_x": ("x",), "shared_y": ("y",), "shared_xy": ("x", "y")}.get(
             spec.axis_mode, ()
         )
@@ -696,6 +767,10 @@ def render_board(
         without_table: list[Any] = []
         footers: list[tuple[Any, Any]] = []
         named_errors = False
+        # A figure with a new chart in it is a new one: figures saved before have none.
+        clear = isinstance(board, FigureSpec) and any(
+            drawn_today(source) for stack in layered for source in stack
+        )
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             if cancellation is not None:
                 cancellation.check()
@@ -746,14 +821,18 @@ def render_board(
                             name, _, index = mark["id"].partition(":")
                             if mark["kind"] == "polyline" and name in {"xy-fit", "xy-mean"}:
                                 mark["lineStyle"] = monochrome_lines[line_groups[int(index)]]
-                planned = merge_layers(layer_plans)
-                drawn = adjusted(planned, placed, charts, automatic[i], own, marks)
+                planned = with_layout(merge_layers(layer_plans), clear)
+                if clear and has_bound:
+                    stacked = len(marks) + len(placed.annotations)
+                    base = MARK_STEP if marks else BRACKET_STEP
+                    steps[i] = bracket_step(spec, panel_cells(spec)[i][2], stacked, base)
+                drawn = adjusted(planned, placed, charts, automatic[i], own, marks, steps[i])
                 assert drawn is not None
                 charted = [layer["scientific"]["spec"] for layer in layered[i]]
                 named = name_errors(drawn, charted)
                 named_errors = named_errors or named
                 plans[i] = drawn
-                if spec.fit_table != "panel" and "parameterTables" in drawn["panels"][0]:
+                if (clear or spec.fit_table != "panel") and "parameterTables" in drawn["panels"][0]:
                     body = dict(drawn["panels"][0])
                     fitted = body.pop("parameterTables")
                     drawn = {**drawn, "panels": [body]}
@@ -762,6 +841,8 @@ def render_board(
                         plans[i] = drawn
                     else:
                         tables[i] = figure.add_axes((0, 0, 1, 0.1))
+                        if clear:
+                            fitted = folded_tables(spec, plans[i], panel_cells(spec)[i][3])
                         draw_parameter_tables(tables[i], fitted, measured=True)
                 if has_bound and spec.axis_mode in {"shared_y", "shared_xy"}:
                     generated = planned["panels"][0].get("notes", [])
@@ -785,7 +866,8 @@ def render_board(
                             {**item, "color": palette[j % len(palette)]}
                             for j, item in enumerate(body[part])
                         ]
-                plans[i] = adjusted({**counted, "panels": [body]}, placed, charts, own=own)
+                counted = with_layout({**counted, "panels": [body]}, clear)
+                plans[i] = adjusted(counted, placed, charts, own=own)
                 draw_plan(
                     cast(dict[str, Any], plans[i]),
                     target_figure=figure,
@@ -966,7 +1048,7 @@ def render_board(
                     plan = plans[index]
                     assert plan is not None
                     merge_axis(plan, "y", low, high)
-                    panel_brackets(plan, spec.panels[index], charts, marks)
+                    panel_brackets(plan, spec.panels[index], charts, marks, None, steps[index])
                     required.append(plan["panels"][0]["axes"]["y"]["domain"][1])
                 high = max(required)
             for ax, plan in zip(axes, plans, strict=True):
@@ -985,7 +1067,9 @@ def render_board(
         for index, (charts, marks, generated) in shared_brackets.items():
             plan = plans[index]
             assert plan is not None
-            notes = panel_brackets(plan, spec.panels[index], charts, marks, automatic[index])
+            notes = panel_brackets(
+                plan, spec.panels[index], charts, marks, automatic[index], steps[index]
+            )
             generated = position_result_notes(plan["panels"][0], generated)
             plan = apply_notes(plan, [generated + notes])
             plans[index] = plan
@@ -1026,15 +1110,44 @@ def render_board(
             else:
                 # A chosen font draws what it can; Chinese glyphs fall back to the CJK font.
                 text.set_fontfamily([*chosen, *([info[0]] if info else []), generic])
+        letters = {text.axes: text for text in journal_labels}
         # Transform coordinates after axis sharing/layout, using the same Figure as the exports.
         agg: Any = FigureCanvasAgg(figure)
         # Tight bounds resolve the axes' layout without visiting every data artist.
         # Keep the established layout pass for mixed and v1 boards.
         if not isinstance(board, FigureSpec) or any("scientific" not in s for s in sources):
             figure.draw_without_rendering()
-        if not spec.provenance_on_figure:
+        if clear:
+            from .clear_layout import BoardPanel, lay_out_board
+
+            if spec.fit_table == "below":
+                figure.set_size_inches(*drawn_inches(spec, plans))
+            lay_out_board(
+                figure,
+                [
+                    BoardPanel(
+                        ax=ax,
+                        plan=plan,
+                        columns=(column, column + wide - 1),
+                        rows=(row, row + tall - 1),
+                        letter=letters.get(ax),
+                        footer=dict(footers).get(ax),
+                        table=tables.get(i),
+                        table_below=spec.fit_table == "below",
+                        title=ax.get_title(),
+                        provenance=dict(footers)[ax].get_text() if footers else "",
+                    )
+                    for i, (ax, plan, (row, column, tall, wide)) in enumerate(
+                        zip(axes, plans, panel_cells(spec), strict=True)
+                    )
+                ],
+                spec.font_size,
+                spec.layout.gutter / PLAIN_GUTTER,
+                agg.get_renderer(),
+            )
+        elif not spec.provenance_on_figure:
             fit_footer_space(figure, axes, rows, footer=False)
-        if isinstance(board, FigureSpec):
+        if isinstance(board, FigureSpec) and not clear:
             renderer = agg.get_renderer()
             below_legend = False
             for ax, plan in zip(axes, plans, strict=True):
@@ -1084,7 +1197,8 @@ def render_board(
                     )
                     layout_fit_panel(parent, extra, renderer, dict(footers).get(parent))
         if tables:
-            extend_for_tables(figure, spec, axes, plans, tables, agg)
+            if not clear:
+                extend_for_tables(figure, spec, axes, plans, tables, agg)
             width, taller = figure.get_size_inches()
             check_raster_size(width, taller, tiff_dpi or canvas.dpi)
         legends = [ax.get_legend() for ax in axes]
@@ -1116,7 +1230,7 @@ def render_board(
                 spec,
                 plans,
                 automatic,
-                figure_inches(spec),
+                tuple(figure.get_size_inches()) if clear else figure_inches(spec),
                 renderer,
             )
             boxes = {(e["kind"], e["panel"], e["index"]): e["box"] for e in elements}
@@ -1142,6 +1256,7 @@ def render_board(
                 artifacts["plan:" + label] = plan_bytes(plan)
         scene: dict[str, Any] = {
             "schemaVersion": 3,
+            "labvizVersion": __version__,
             "panels": [],
             "marks": [],
             "rowSets": {},

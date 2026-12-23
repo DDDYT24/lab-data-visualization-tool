@@ -230,7 +230,9 @@ def wrap_categories(ax: Any, renderer: Any) -> None:
             text.set_fontsize(ticks[0].get_fontsize())
 
 
-def fit_counts(ax: Any, panel: dict[str, Any], renderer: Any) -> None:
+def fit_counts(
+    ax: Any, panel: dict[str, Any], renderer: Any, largest: float = NOTE["fontSize"]
+) -> None:
     """Keep the counts over each bar within its group's width, so that none is cut or run together.
 
     They are drawn down to 7 pt on one line, then on further lines rising from the bar.
@@ -255,7 +257,7 @@ def fit_counts(ax: Any, panel: dict[str, Any], renderer: Any) -> None:
     def width(line: str) -> float:
         return float(renderer.get_text_width_height_descent(line, font, False)[0])
 
-    size = float(NOTE["fontSize"])
+    size = min(float(NOTE["fontSize"]), largest)
     font.set_size(size)
     tops = panel["marks"][-1]["y1"]
     labels = {i: notes[i]["text"] for i in texts}
@@ -754,7 +756,7 @@ def draw_plan(
         ax.set_ylim(*y_axis["domain"])
         draw_notes(ax, panel.get("notes", []), layer_lift(panel["marks"]))
         if target_axis is not None:
-            if table_rows and (slot := ax.get_subplotspec()) is not None:
+            if table_rows and not clear and (slot := ax.get_subplotspec()) is not None:
                 # Keep the chart and its table inside the figure panel's allotted cell.
                 fraction = (
                     min(0.68, table_height / (table_height + 0.9))

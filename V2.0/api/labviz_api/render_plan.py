@@ -37,6 +37,8 @@ DENSE_POINT_THRESHOLD = GEOMETRY["points"]["denseThreshold"]
 # Layers of one panel: how many, and how far each higher one is lifted in draw depth.
 LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
+# Room above the values for a result written across the plot, as a share of their range.
+RESULT_ROOM = 0.2
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 Marker = Literal["o", "s", "^", "D", "v", "|"]
@@ -612,6 +614,7 @@ def build_research_plan(
             raise PreparationError(
                 "chart-axis-range", "These values are too extreme to plot."
             ) from exc
+    plain = spec.get("wording") == "plain"
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
         field = "factorB" if "factorLevels" in result else "group"
@@ -643,8 +646,10 @@ def build_research_plan(
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
     else:
-        domain, y_ticks = nice_axis(min(y_values), max(y_values))
-    plain = spec.get("wording") == "plain"
+        low, high = min(y_values), max(y_values)
+        # A result written across the top of a new chart has that room to itself.
+        room = RESULT_ROOM * (high - low) if plain and drawn.result_text is not None else 0.0
+        domain, y_ticks = nice_axis(low, high + room)
     if plain:
         disclosures = plain_disclosures(result)
     else:
