@@ -54,7 +54,7 @@ test("one interface: project summaries, a profile that chose the older one, and 
   expect(axe.violations).toEqual([]);
   await page.route("**/api/v1/projects", (route) => route.fulfill({ json: { apiVersion: "v1", projects: [] } }));
   await reloadSettled(page);
-  await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(5);
+  await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(6);
   await expect(recent).toHaveCount(0);
   await page.route("**/api/v1/projects", (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Test unavailable" } } }));
   if (browserName !== "firefox") expectConsoleError(/503/);
