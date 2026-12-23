@@ -45,6 +45,8 @@ MAX_TABLE_COLUMNS = 500
 #: A full table of the largest upload: a digit and a comma for each cell. Rows that leave cells out
 #: could ask for thousands of times as many.
 MAX_TABLE_CELLS = 25_000_000
+#: The groups a chart of a file can draw apart.
+MAX_CLASSIC_GROUPS = 12
 MAX_GRID_CANDIDATE_COLUMNS = 12
 MIN_GRID_COVERAGE = 0.8
 #: What a spreadsheet runs when it opens a CSV file; after a sign only what calls or refers.
@@ -73,7 +75,9 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
         raise ProcessingError("The uploaded file is empty.", "empty-file")
     if len(payload) > max_upload_bytes:
         limit_mb = max_upload_bytes // (1024 * 1024)
-        raise ProcessingError(f"The website accepts files up to {limit_mb} MB.", "file-too-large")
+        raise ProcessingError(
+            f"The website accepts files up to {limit_mb} MB.", "file-too-large", limit=limit_mb
+        )
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ProcessingError("Choose an XLSX, CSV, TSV, TXT, or JSON file.", "unsupported-format")
@@ -149,6 +153,7 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
         raise ProcessingError(
             f"Column names must be unique after trimming: {', '.join(sorted(duplicates))}",
             "duplicate-columns",
+            columns=", ".join(sorted(duplicates)),
         )
 
 
@@ -160,7 +165,9 @@ def _json_table(payload: bytes) -> Any:
         if len(item) != len(pairs):
             # JSON readers keep the last value of a repeated name and drop the others.
             name = Counter(name for name, _ in pairs).most_common(1)[0][0]
-            raise ProcessingError(f"A record names '{name:.100}' twice.", "duplicate-columns")
+            raise ProcessingError(
+                f"A record names '{name:.100}' twice.", "duplicate-columns", columns=f"{name:.100}"
+            )
         return item
 
     parsed = json.loads(payload.decode("utf-8-sig"), object_pairs_hook=once)
@@ -216,6 +223,7 @@ def _plain_columns(frame: pd.DataFrame) -> pd.DataFrame:
                 raise ProcessingError(
                     f"'{column!s:.100}' holds lists or records instead of single values.",
                     "nested-values",
+                    column=f"{column!s:.100}",
                 )
             if len(values) and all(type(value) in (int, float) for value in values):
                 frame[column] = series.astype("float64")
@@ -267,6 +275,7 @@ def load_dataframe(
                 raise ProcessingError(
                     f"The workbook has no worksheet named '{sheet_name}'.",
                     "sheet-not-found",
+                    sheet=sheet_name,
                 )
             sheet = workbook.book[sheet_name]
             _bound_rows(sheet)
@@ -279,6 +288,7 @@ def load_dataframe(
                         f"{cell} is a formula without a saved value. Open the workbook in Excel, "
                         "save it and choose it again.",
                         "formula-without-value",
+                        cell=cell,
                     )
         if suffix == ".txt" and not frame.index.equals(pd.RangeIndex(len(frame))):
             raise _uneven_rows()
@@ -290,7 +300,9 @@ def load_dataframe(
         ) from exc
     except Exception as exc:
         raise ProcessingError(
-            f"Could not read '{Path(filename).name}' as tabular data.", "unreadable-file"
+            f"Could not read '{Path(filename).name}' as tabular data.",
+            "unreadable-file",
+            file=Path(filename).name,
         ) from exc
 
     if frame.columns.empty:
@@ -307,6 +319,7 @@ def load_dataframe(
         raise ProcessingError(
             f"Column names must be unique after trimming: {', '.join(sorted(duplicates))}",
             "duplicate-columns",
+            columns=", ".join(sorted(duplicates)),
         )
     frame.columns = column_names
     return _plain_columns(frame), sheet_name, available_sheets, header_row
@@ -666,6 +679,7 @@ def build_quality_report(
         raise ProcessingError(
             f"Valid ranges require existing numeric columns: {', '.join(invalid)}",
             "invalid-quality-rule",
+            columns=", ".join(invalid),
         )
 
     for column in frame.select_dtypes(include="number").columns:
@@ -1143,7 +1157,10 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
     missing = sorted(field for field in fields if field not in frame.columns)
     if missing:
         raise ProcessingError(
-            f"Chart fields are missing: {', '.join(missing)}", "invalid-chart-fields"
+            f"Chart fields are missing: {', '.join(missing)}",
+            "invalid-chart-fields",
+            reason="missing",
+            where=", ".join(missing),
         )
 
     if chart.group_field and chart.type not in {"line", "scatter", "bar"}:
@@ -1158,6 +1175,8 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
         raise ProcessingError(
             "The X field must be different from every response field.",
             "invalid-chart-fields",
+            reason="repeated",
+            where=chart.x_axis.field,
         )
 
     numeric_fields = [item.field for item in chart.series]
@@ -1169,16 +1188,22 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
                 raise ProcessingError(
                     f"3D surface panel {panel} needs separate Y and Z fields.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             if len(panel_fields) > 2:
                 raise ProcessingError(
                     f"3D surface panel {panel} accepts exactly one Y field and one Z field.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             if panel_fields[0] == panel_fields[1]:
                 raise ProcessingError(
                     "3D surface Y and Z fields must be different.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
     if chart.fitting.model != "none" or chart.uncertainty.mode != "none":
         numeric_fields.append(chart.x_axis.field)
@@ -1443,7 +1468,7 @@ def _grouped_frames(frame: pd.DataFrame, chart: ChartSpec) -> list[tuple[Any, pd
         return [(None, frame)]
     complete_groups = frame[chart.group_field].dropna()
     group_values = sorted(complete_groups.unique().tolist(), key=lambda value: str(value))
-    if len(group_values) > 12:
+    if len(group_values) > MAX_CLASSIC_GROUPS:
         raise ProcessingError(
             "The selected grouping field has more than 12 groups. Filter or combine groups first.",
             "too-many-groups",
@@ -1466,6 +1491,7 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
             disclosures: list[dict[str, Any]] = []
             fit_warnings: list[str] = []
             uncertainty_warnings: list[str] = []
+            refusals: list[dict[str, Any]] = []
             if chart.type in {"line", "scatter", "bar"}:
                 try:
                     fit, fit_warnings, residual_diagnostic, disclosures = _fit_analysis(
@@ -1473,12 +1499,14 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     )
                 except ProcessingError as exc:
                     fit_warnings = [str(exc)]
+                    refusals.append(exc.body())
                 try:
                     uncertainty, uncertainty_warnings = _uncertainty_analysis(
                         series_frame, x_field, series.field, chart
                     )
                 except ProcessingError as exc:
                     uncertainty_warnings = [str(exc)]
+                    refusals.append(exc.body())
             if not disclosures:
                 complete_count = 0
                 if x_field in series_frame.columns and series.field in series_frame.columns:
@@ -1519,6 +1547,7 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     "residualDiagnostic": residual_diagnostic,
                     "disclosures": disclosures,
                     "warnings": [*fit_warnings, *uncertainty_warnings],
+                    **({"refusals": refusals} if refusals else {}),
                 }
             )
     return {
@@ -1708,6 +1737,7 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "3D surface fields contain "
             f"{diagnostic['nonFinitePoints']} non-finite point(s); fix or remove those rows.",
             "surface-invalid-values",
+            count=diagnostic["nonFinitePoints"],
         )
     if status == "insufficient-points":
         return ProcessingError(
@@ -1725,12 +1755,14 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "The selected X/Y coordinates contain "
             f"{diagnostic['duplicateCoordinateRows']} duplicate row(s); keep one Z value per pair.",
             "surface-duplicate-coordinates",
+            count=diagnostic["duplicateCoordinateRows"],
         )
     if status == "missing-grid":
         return ProcessingError(
             "The selected X/Y coordinates are missing "
             f"{diagnostic['missingGridCells']} grid cell(s); provide a complete rectangular grid.",
             "surface-missing-grid",
+            count=diagnostic["missingGridCells"],
         )
     if status == "irregular-grid":
         return ProcessingError(
@@ -1738,7 +1770,12 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "or a scatter plot.",
             "surface-irregular-grid",
         )
-    return ProcessingError("The selected 3D points do not span a surface.", "invalid-chart-fields")
+    return ProcessingError(
+        "The selected 3D points do not span a surface.",
+        "invalid-chart-fields",
+        reason="other",
+        where="",
+    )
 
 
 def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
@@ -1806,6 +1843,8 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
                 raise ProcessingError(
                     "Each correlation heatmap needs at least two numeric series.",
                     "invalid-chart-fields",
+                    reason="heatmap",
+                    where=panel,
                 )
             correlation = frame[fields].corr().to_numpy(dtype=float)
             heatmaps.append(
@@ -1825,6 +1864,8 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
                 raise ProcessingError(
                     "Each 3D surface needs Y and Z series in addition to the X field.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             y_field, z_field = items[0].field, items[1].field
             _numeric(frame, [chart.x_axis.field, y_field, z_field])

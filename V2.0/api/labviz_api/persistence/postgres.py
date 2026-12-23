@@ -334,12 +334,14 @@ def _api_job(
     progress: float,
     message: str,
     error_code: str | None = None,
+    error_params: dict[str, str | int] | None = None,
 ) -> dict[str, Any]:
     return {
         "stage": stage,
         "progress": progress,
         "message": message,
         "errorCode": error_code,
+        **({"errorParams": error_params} if error_params else {}),
         "updatedAt": iso_at(_now()),
     }
 
@@ -1129,6 +1131,7 @@ class PostgresProjectStore:
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
     ) -> None:
         try:
             with self._uow() as uow:
@@ -1153,6 +1156,7 @@ class PostgresProjectStore:
                         progress=progress,
                         message=message,
                         error_code=error_code,
+                        error_params=error_params,
                     ),
                 }
                 if stage != "queued" and run.started_at is None:
@@ -1173,6 +1177,7 @@ class PostgresProjectStore:
             "progress": float(job.get("progress", 0)),
             "message": str(job.get("message", "")),
             "error_code": job.get("errorCode"),
+            "error_params": job.get("errorParams"),
         }
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:

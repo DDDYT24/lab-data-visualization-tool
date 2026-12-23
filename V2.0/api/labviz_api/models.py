@@ -115,6 +115,10 @@ class ProcessingJob(VersionedModel):
     progress: float = Field(ge=0, le=100)
     message: str
     error_code: str | None = None
+    #: The values the browser's text for the code needs.
+    error_params: dict[str, str | int] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ExperimentInput(ContractModel):
@@ -610,6 +614,10 @@ class SeriesAnalysis(ContractModel):
     residual_diagnostic: ResidualDiagnostic | None = None
     disclosures: list[AnalysisDisclosure] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    #: Why there is no fit or error bar: code, values and the message that `warnings` holds too.
+    refusals: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class HistogramBin(ContractModel):

@@ -1,4 +1,4 @@
-"""Every reason the research API refuses a request, and what each one carries.
+"""Every reason the API refuses a file, a table or a request, and what each one carries.
 
 The browser shows a refusal by its code in the user's language. `contracts/capabilities-v1.json`
 carries the codes to it, and a test fails while a code has no text in zh.json or en.json.
@@ -225,6 +225,44 @@ RefusalCode = Literal[
     "workbook-header",
     "workbook-unreadable",
     "workbook-unsafe",
+    # The import, cleaning, fits and export of a file's chart (`ProcessingError`).
+    "cjk-font-unavailable",
+    "duplicate-columns",
+    "empty-chart-data",
+    "empty-file",
+    "empty-table",
+    "empty-workbook",
+    "figure-too-large",
+    "file-too-large",
+    "fit-not-suitable",
+    "formula-without-value",
+    "invalid-chart-fields",
+    "invalid-fit-method",
+    "invalid-group-field",
+    "invalid-interval",
+    "invalid-quality-rule",
+    "invalid-text-encoding",
+    "nested-values",
+    "robust-interval-unsupported",
+    "robust-not-converged",
+    "sheet-not-found",
+    "surface-collinear",
+    "surface-duplicate-coordinates",
+    "surface-insufficient-points",
+    "surface-invalid-values",
+    "surface-irregular-grid",
+    "surface-missing-grid",
+    "too-many-cells",
+    "too-many-columns",
+    "too-many-groups",
+    "uneven-rows",
+    "unreadable-file",
+    "unreadable-workbook",
+    "unsafe-workbook",
+    "unsupported-format",
+    "unsupported-interval-method",
+    "unsupported-interval-model",
+    "unsupported-robust-model",
 ]
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
@@ -259,7 +297,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-duplicate-block": ("block",),
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
-    "table-repeated-level": ("row", "level"),
+    "table-repeated-level": ("file", "files", "row", "level"),
     "table-row-label": ("row",),
     "table-unread-column": ("column",),
     "prism-table-type": ("type",),
@@ -267,6 +305,19 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "template-unit": ("expected", "found"),
     "workbook-formula": ("cell",),
     "workbook-header": ("row",),
+    "duplicate-columns": ("columns",),
+    "file-too-large": ("limit",),
+    # `reason` picks the sentence, `where` names the columns or the number of the panel.
+    "fit-not-suitable": ("reason",),
+    "formula-without-value": ("cell",),
+    "invalid-chart-fields": ("reason", "where"),
+    "invalid-quality-rule": ("columns",),
+    "nested-values": ("column",),
+    "sheet-not-found": ("sheet",),
+    "surface-duplicate-coordinates": ("count",),
+    "surface-invalid-values": ("count",),
+    "surface-missing-grid": ("count",),
+    "unreadable-file": ("file",),
 }
 
 DEFAULT_STATUS = 422

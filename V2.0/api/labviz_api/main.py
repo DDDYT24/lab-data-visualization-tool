@@ -151,10 +151,17 @@ THUMBNAIL_WIDTH = 480
 
 
 class ApiProblem(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        params: dict[str, str | int] | None = None,
+    ) -> None:
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.params = params
 
 
 def _model_json(value: Any) -> dict[str, Any]:
@@ -218,6 +225,7 @@ def _job_from_row(row: dict[str, Any]) -> ProcessingJob:
         progress=row["progress"],
         message=row["message"],
         error_code=row["error_code"],
+        error_params=row["error_params"],
     )
 
 
@@ -301,6 +309,7 @@ def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[s
             422,
             job["error_code"] or "processing-failed",
             job["message"],
+            job["error_params"],
         )
     ready = project.get("ready")
     if _without_file(project):
@@ -497,6 +506,7 @@ def _process_project(
             progress=100,
             message=str(exc),
             error_code=exc.code,
+            error_params=exc.params,
         )
     except Exception:
         LOGGER.exception("Unexpected processing failure for project %s", project_id)
@@ -667,7 +677,8 @@ def create_app(
     async def api_problem_handler(_request: Request, exc: ApiProblem) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message},
+            content={"code": exc.code, "message": exc.message}
+            | ({"params": exc.params} if exc.params else {}),
         )
 
     @app.exception_handler(AuthError)
@@ -833,7 +844,7 @@ def create_app(
         try:
             validate_upload(payload, filename, current_settings.max_upload_bytes)
         except ProcessingError as exc:
-            raise ApiProblem(422, exc.code, str(exc)) from exc
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
         experiment_input = _experiment_input(
             filename=filename,
             title=experiment_title,
@@ -1238,7 +1249,7 @@ def create_app(
         try:
             quality = build_quality_report(project_id, frame, ranges)
         except ProcessingError as exc:
-            raise ApiProblem(422, exc.code, str(exc)) from exc
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
         repository.save_quality_report(
             project_id,
             quality,
@@ -1803,9 +1814,10 @@ def create_app(
             return render_chart(
                 frame, chart, provenance=provenance, tiff_dpi=resolution, cancellation=token
             )
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
+        except ProcessingError as exc:
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
+        except ValidationError as exc:
+            raise ApiProblem(422, "invalid-chart", str(exc)) from exc
 
     @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/operations/{{operation_id}}/cancel")
     def cancel_export(
@@ -1916,9 +1928,10 @@ def create_app(
             frame = repository.load_chart_dataframe(project_id)
             analysis = analyses.analysis(project_id, frame, body.chart)
             plan = classic_plan(frame, body.chart, analysis, detail="preview")
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
+        except ProcessingError as exc:
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
+        except ValidationError as exc:
+            raise ApiProblem(422, "invalid-chart", str(exc)) from exc
         return ChartAnalysis(
             project_id=project_id,
             series=analysis["series"],

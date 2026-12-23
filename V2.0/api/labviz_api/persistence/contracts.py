@@ -68,6 +68,7 @@ class ProjectStore(ProjectReader, Protocol):
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
     ) -> None: ...
 
     def get_job(self, job_id: str) -> dict[str, Any] | None: ...

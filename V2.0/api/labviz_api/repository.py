@@ -51,6 +51,23 @@ def saved_mode(source_json: str, mode: str) -> str:
     return mode if json.loads(source_json).get("kind", "file") == "file" else TABLE_MODE
 
 
+def error_text(code: str | None, params: Mapping[str, str | int] | None) -> str | None:
+    """The code of a failed job for its column, with the values its text needs when it has any.
+
+    The message keeps a column of its own, so an earlier version, which shows a code it does not
+    know by the message, still reads the job.
+    """
+    return json.dumps({"code": code, "params": params}, ensure_ascii=False) if params else code
+
+
+def job_row(row: sqlite3.Row) -> dict[str, Any]:
+    job = {**row, "error_params": None}
+    if (job["error_code"] or "").startswith("{"):
+        stored = json.loads(job["error_code"])
+        job |= {"error_code": stored["code"], "error_params": stored["params"]}
+    return job
+
+
 class ProjectRepository:
     """Small SQLite repository suitable for the local V2 development service."""
 
@@ -559,6 +576,7 @@ class ProjectRepository:
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
     ) -> None:
         updated_at = iso_now()
         with self._connect() as connection:
@@ -591,7 +609,14 @@ class ProjectRepository:
                 SET stage = ?, progress = ?, message = ?, error_code = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (stage, progress, message, error_code, updated_at, job_id),
+                (
+                    stage,
+                    progress,
+                    message,
+                    error_text(error_code, error_params),
+                    updated_at,
+                    job_id,
+                ),
             )
 
     def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int:
@@ -707,7 +732,7 @@ class ProjectRepository:
         self.cleanup_expired()
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        return dict(row) if row else None
+        return job_row(row) if row else None
 
     def get_job_for_project(self, project_id: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
@@ -715,7 +740,7 @@ class ProjectRepository:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE project_id = ?", (project_id,)
             ).fetchone()
-        return dict(row) if row else None
+        return job_row(row) if row else None
 
     def complete_project(
         self,
