@@ -219,6 +219,8 @@ PLOT_SHARE = (0.55, 0.5)
 TEXT_SIZES = (8.0, 7.0, SMALLEST_POINTS)
 TABLE_ROW_POINTS = (10.0, 7.0)
 SMALLEST_NOTE_POINTS = 5.0
+# The width of a journal's page, 183 mm.
+JOURNAL_POINTS = 183 / 25.4 * 72
 # What a fit table inside its panel takes at most from the plot above it.
 TABLE_SHARE = 0.6
 BRACKET_LINE = "bracket-line-"
@@ -412,6 +414,9 @@ def lay_out_board(
     """
     point = renderer.points_to_pixels(1)
     page, edge = figure.bbox, EDGE_POINTS * point
+    # A page wider than a journal's has room to spare. Its panels stand further apart, so that
+    # the edge between two can also be taken hold of in the small picture of a phone.
+    gap = edge + 0.1 * max(0.0, page.width - JOURNAL_POINTS * point)
     title = figure._suptitle
     heading = title.get_text()
     grid = panels[0].ax.get_subplotspec().get_topmost_subplotspec().get_gridspec()
@@ -428,15 +433,18 @@ def lay_out_board(
         title.set_fontsize(smaller + 3)
         relabel(title, wrapped(heading, (page.width - 2 * edge) / point, smaller + 3))
         title.set(y=1 - edge / page.height, verticalalignment="top")
-        over = title.get_window_extent(renderer).height + GAP_POINTS * point if heading else 0.0
+        # On a page with room the title stands apart from the first panels' own, also to be hit by
+        # a finger on the small picture of a phone.
+        apart = max(GAP_POINTS * point, 0.03 * page.height)
+        over = title.get_window_extent(renderer).height + apart if heading else 0.0
         for _ in range(3):
             needs = [write_panel(panel, smaller, renderer) for panel in panels]
             lefts, rights, belows, aboves = (list(side) for side in zip(*needs, strict=True))
             left, right, wspace = shared_out(
-                page.width, columns, lefts, rights, grid.ncols, (edge, edge), gutter * edge
+                page.width, columns, lefts, rights, grid.ncols, (edge, edge), gutter * gap
             )
             top, bottom, hspace = shared_out(
-                page.height, rows, aboves, belows, grid.nrows, (edge + over, edge), gutter * edge
+                page.height, rows, aboves, belows, grid.nrows, (edge + over, edge), gutter * gap
             )
             figure.subplots_adjust(
                 left=left, right=right, bottom=1 - bottom, top=1 - top, wspace=wspace, hspace=hspace

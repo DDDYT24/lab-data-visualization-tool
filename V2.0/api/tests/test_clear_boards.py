@@ -173,3 +173,21 @@ def test_the_layout_of_a_figure_follows_its_charts() -> None:
 
     assert rules([old, old]) == [None, None]
     assert rules([old, chart("three")]) == ["clear-text-v1"] * 2
+
+
+def test_the_edge_between_two_panels_can_be_hit_on_a_phone() -> None:
+    """There the figure is 325 px wide, and every part is a target of at least 24 px."""
+    spec = figure(2, 183, canvas={"sizePreset": "double_column"})
+    _, scene = render_board([chart("three"), chart("factor")], spec, draft=True)
+    scale = 325 / scene["width"]
+
+    def middle(kind: str, panel: str | None, side: int) -> float:
+        (box,) = [
+            part["box"]
+            for part in scene["elements"]
+            if (part["kind"], part["panel"]) == (kind, panel)
+        ]
+        return float((box[side] + box[side + 2] / 2) * (scene["width"], scene["height"])[side])
+
+    edge = middle("yAxis", "B", 0) - middle("columnEdge", None, 0)
+    assert edge * scale > 12
