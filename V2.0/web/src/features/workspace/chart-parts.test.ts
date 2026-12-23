@@ -45,6 +45,19 @@ describe("the parts of a drawn chart", () => {
     }
   });
 
+  it("opens the test by a bracket and its label, and keeps a place for a title that is not there", () => {
+    const old = ofKind("bar_points"), [panel] = old.panels;
+    const [low, high] = panel!.axes.y.domain as [number, number], ticks = panel!.axes.x.ticks, y = low + 0.9 * (high - low);
+    const x: [number, number] = [ticks[0]!.value, ticks[1]!.value];
+    const plan = { ...old, panels: [{ ...panel!, title: "", notes: [{ kind: "bracket" as const, x, y, foot: low + 0.88 * (high - low), label: "p = 0.01", labelAt: [(x[0] + x[1]) / 2, y] as [number, number] }] }] };
+    const at = placed(plan), { at: under } = chartParts(plan, { groups: groupsOf(plan), levels: [] }, at);
+    const [middle, line] = at.pixel((x[0] + x[1]) / 2, y);
+    expect(under(middle, line)).toEqual({ kind: "test" });
+    expect(under(middle, line - 8)).toEqual({ kind: "test" });
+    expect(under(250, 27)).toEqual({ kind: "title" });
+    expect(under(330, 27)).toEqual({ kind: "title" });
+  });
+
   it("gives the colours of a two-factor chart to its levels and the columns to its groups", () => {
     const plan = ofKind("factor_strip"), points = plan.panels[0]!.marks.filter((mark) => mark.kind === "points");
     const levels = [...new Set(points.map((mark) => mark.group))], at = placed(plan);

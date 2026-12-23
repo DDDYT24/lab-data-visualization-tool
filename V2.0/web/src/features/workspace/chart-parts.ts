@@ -21,8 +21,12 @@ type Named = { groups: (string | null)[]; levels: string[] };
 
 /** Where the preview draws the title: 15 px from the top, with 5 px of padding round it. */
 const TITLE = { size: 15, top: 13, height: 28 };
+/** The width kept free to click where a chart has no title yet. */
+const NO_TITLE = 180;
 /** The names under a category axis, on one line or slanted (`LONG_AXIS_TICKS` of the preview). */
 const NAMES = 30, SLANTED_NAMES = 46;
+/** What a bracket's label takes above its line. */
+const BRACKET_LABEL = 16;
 /** Pixels around a part that still count as it. */
 const NEAR = 8;
 
@@ -58,7 +62,7 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const namesEnd = plot.bottom + (panel.conditions ? 0 : xAxis.ticks.length > 4 ? SLANTED_NAMES : NAMES);
 
   const outside: DrawnPart[] = [];
-  const titleWidth = textWidth(panel.title, TITLE.size) + 24;
+  const titleWidth = panel.title ? textWidth(panel.title, TITLE.size) + 24 : NO_TITLE;
   outside.push({ part: { kind: "title" }, boxes: [{ left: Math.max(0, (width - titleWidth) / 2), top: TITLE.top, width: Math.min(width, titleWidth), height: TITLE.height }] });
   outside.push({ part: { kind: "yAxis" }, boxes: [{ left: 4, top: plot.top - NEAR, width: plot.left - 6, height: plotBox.height + 2 * NEAR }] });
   if (xKind !== "numeric") {
@@ -94,6 +98,10 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   });
   const curves = panel.marks.filter(isCurve).map((mark) => mark.x.map((x, i) => at(x, mark.y[i]!)));
   const notes = (panel.notes ?? []).flatMap((note): Box[] => {
+    if (note.kind === "bracket") {
+      const [left, y] = at(note.x[0], note.y), [right, foot] = at(note.x[1], note.foot);
+      return seen({ left, top: y - BRACKET_LABEL, width: right - left, height: foot - y + BRACKET_LABEL });
+    }
     if (note.kind !== "text") return [];
     const [x, y] = at(note.x, note.y), half = Math.min(plotBox.width, textWidth(note.text, 12) + 16) / 2;
     return seen({ left: x - half, top: y - 14, width: 2 * half, height: 28 });

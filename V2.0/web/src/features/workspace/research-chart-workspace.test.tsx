@@ -319,6 +319,28 @@ it("fills in a table of conditions for the groups the data hold, and undoes it",
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("conditions");
 });
 
+it("marks the comparisons of the chosen test on the figure as asked", async () => {
+  const create = emptyHistory();
+  await render("en", 3, { groups: ["Vehicle", "Low", "High"], mapping: { experimentalUnit: "mouse" } });
+  const marks = () => Array.from(container.querySelectorAll('[role="group"][aria-label="Marks on the figure"] button'), (el) => [el.textContent, el.getAttribute("aria-pressed")]);
+  expect(marks()).toEqual([]);
+  await chooseTest("One-way ANOVA");
+  expect(marks()).toEqual([]);
+  await chooseTest("One-way ANOVA, Dunnett");
+  expect(marks()).toEqual([["Shown", "true"], ["None", "false"]]);
+  await chooseTest("One-way ANOVA, Tukey-Kramer"); await generate();
+  expect(marks()).toEqual([["All", "true"], ["Control only", "false"], ["None", "false"]]);
+  // Nobody chose anything, so the server writes its defaults.
+  expect(create.mock.lastCall?.[2]).not.toHaveProperty("marks");
+  await act(async () => buttonNamed("Stars")!.click());
+  await act(async () => buttonNamed("Control only")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.marks).toEqual({ show: "control", label: "stars", control: null });
+  await act(async () => buttonNamed("Undo: marks on the figure")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.marks).toMatchObject({ show: "all", label: "stars" });
+});
+
 it("chooses a test of three groups with its comparisons at once, against the control named in the list", async () => {
   const create = emptyHistory();
   const groups = ["Vehicle", "Low", "High"];

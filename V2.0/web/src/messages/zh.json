@@ -1116,6 +1116,19 @@
     "emptyXY": "请显示原始观测点、添加均值汇总或选择拟合模型。"
   },
   "chartSettings": {
+    "addTitle": "添加标题",
+    "countLabels": "组名下显示 n",
+    "marks": {
+      "title": "图上标注",
+      "all": "全部",
+      "control": "只标对照",
+      "none": "不标",
+      "shown": "标出",
+      "label": "标注内容",
+      "p": "p 值",
+      "stars": "星号",
+      "tooMany": "上下最多叠放九条括线。比较更多时，只标与对照的比较，或不标。"
+    },
     "part": {
       "title": "标题",
       "yAxis": "数值轴",
@@ -1395,6 +1408,8 @@
       "points": "原始观测点",
       "test": "统计检验",
       "testOptions": "检验选项",
+      "marks": "图上标注",
+      "countLabels": "组名下的计数",
       "normalise": "归一化",
       "fitModel": "拟合模型",
       "compareEc50": "EC50 比较",

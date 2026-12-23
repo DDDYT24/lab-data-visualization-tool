@@ -3,7 +3,7 @@ import { geometryContract } from "./chart-render-contract";
 import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
 import {
-  fitModels, type CategoryStyle, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChart, type ScientificChartSpec,
+  fitModels, type CategoryStyle, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
 } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
@@ -27,6 +27,8 @@ export type ChartSettings = {
   valueTitle: string | null;
   /** The styles chosen by hand; the other labels take theirs from the server. */
   styles: CategoryStyle[];
+  /** The brackets on the figure, and the counts under the group names; null leaves them to the server, or as the saved chart has them. */
+  marks: Omit<SignificanceMarks, "control"> | null; countLabels: "n" | "none" | null;
   /** The control as named in the list of groups, kept while no test and no normalisation asks for one. */
   control: string | null;
   base: ChartBase | null;
@@ -37,7 +39,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -76,7 +78,9 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     test: spec.test ?? null, normalise: spec.normalise ?? null,
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
-    valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles, base: { spec, groups: chart.groups.map(({ label }) => label) },
+    valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
+    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, control: spec.marks?.control,
+    base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
 }
 
@@ -138,6 +142,12 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   // Compared with the first of the groups in the order they are compared in, unless one is named.
   const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : null) ?? (normalise?.control || null) ?? settings.control
     ?? (from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : groups))[0] ?? null;
+  // What the drawn chart can mark: one comparison, or several of which some are with the control.
+  const compares = chosenTest && !auc && (family === "paired_readings" || family === "two_groups" ? "one" : chosenTest.comparisons === "none" ? null
+    : chosenTest.comparisons === "dunnett" || chosenTest.comparisons === "levels_first" ? "one" : "several");
+  const markable = layer.xAxis === (family === "two_factor" || family === "repeated" ? "groupFactorB" : family === "paired_readings" ? "pairTimes" : "group") ? compares : null;
+  const marks = settings.marks ?? (from ? from.marks : { show: "all", label: "p" } as const) ?? null;
+  const markControl = settings.control ?? (normalise?.control || null);
   const spec: NewChartSpec | null = badBandwidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
@@ -157,11 +167,13 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
-    ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null }),
+    ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null, wording: from.wording ?? null }),
+    ...((from || settings.marks || markControl) && { marks: marks && { ...marks, control: markControl } }),
+    ...((from || settings.countLabels) && { countLabels: settings.countLabels ?? from?.countLabels ?? null }),
   };
   return {
     spec, layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups,
-    coloursLevels, control, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
+    coloursLevels, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
   };
 }
 export type ChartChoices = ReturnType<typeof chartChoices>;

@@ -33,9 +33,10 @@ it("goes on from a saved chart: its settings ask for the same chart again", () =
   };
   const { spec } = chartChoices(chosen, data, "en");
   // What the server writes into a new chart comes back with it.
-  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "" };
+  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "", wording: "plain",
+    marks: { show: "all", label: "p", control: "Control" }, countLabels: "n" };
   const again = settingsOfChart(saved(filled));
-  expect(again).toEqual({ ...chosen, valueTitle: "", base: expect.anything() });
+  expect(again).toEqual({ ...chosen, valueTitle: "", marks: { show: "all", label: "p" }, countLabels: "n", control: "Control", base: expect.anything() });
   expect(chartChoices(again, data, "en").spec).toEqual(filled);
 });
 
@@ -51,11 +52,11 @@ const red: CategoryStyle = { group: "Drug", color: "#c00000", marker: "s" };
 it("keeps what the version of a saved chart left open, and what no control holds", () => {
   const data = { mapping: {}, groups: ["Drug", "Control"], levels: [] };
   const opened = settingsOfChart(saved(v25, [red]));
-  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null };
+  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null, marks: null, countLabels: null, wording: null };
   expect(chartChoices({ ...opened, title: "New" }, data, "en").spec).toEqual({ ...v25, ...absent, title: "New", categoryStyles: [red], test: null, normalise: null });
   // In a new chart nothing is said about them, so the server gives them today's defaults.
   const fresh = chartChoices(newChartSettings(), data, "en").spec!;
-  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary"]) expect(fresh).not.toHaveProperty(key);
+  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary", "marks", "countLabels", "wording"]) expect(fresh).not.toHaveProperty(key);
   const xy = { ...v25, kind: "xy", fit: { model: "four_parameter_logistic", confidence: 0.99, compareEc50: false }, auc: { baseline: "value", value: 3 } };
   expect(chartChoices({ ...settingsOfChart(saved(xy)), title: "New" }, { ...data, mapping: { x: "dose" } }, "en").spec)
     .toMatchObject({ fit: xy.fit, auc: xy.auc });
@@ -71,6 +72,22 @@ it("compares the groups of a saved chart as before when they are drawn in anothe
   expect(chartChoices({ ...old, groupOrder: order, test: { ...old.test!, groups: order } }, data, "en").spec).not.toHaveProperty("comparisonOrder");
   const later = settingsOfChart(saved({ ...v25, groupOrder: "table", comparisonOrder: ["Drug 1", "Vehicle"] }));
   expect(chartChoices({ ...later, groupOrder: order }, data, "en").spec).toMatchObject({ comparisonOrder: ["Drug 1", "Vehicle"] });
+});
+
+it("marks the comparisons a chart can show, and no comparison in a chart from before there were marks", () => {
+  const data = { mapping: {}, groups: ["Vehicle", "Drug 1", "Drug 2"], levels: [] };
+  const tested = (method: Parameters<typeof defaultTest>[0]) => ({ ...newChartSettings(), kind: "bar_points" as const, test: defaultTest(method) });
+  expect(chartChoices(newChartSettings(), data, "en").markable).toBeNull();
+  expect(chartChoices(tested("welch_t"), data, "en").markable).toBe("one");
+  const tukey = { ...tested("one_way_anova"), test: { ...defaultTest("one_way_anova"), comparisons: "tukey" as const } };
+  expect(chartChoices(tukey, data, "en")).toMatchObject({ markable: "several", marks: { show: "all", label: "p" } });
+  expect(chartChoices({ ...tukey, test: { ...tukey.test, comparisons: "none" } }, data, "en").markable).toBeNull();
+  // The control named in the list of groups is the one that is marked.
+  expect(chartChoices({ ...tukey, marks: { show: "control", label: "stars" }, control: "Drug 1" }, data, "en").spec)
+    .toMatchObject({ marks: { show: "control", label: "stars", control: "Drug 1" } });
+  const old = settingsOfChart(saved({ ...v25, test: tukey.test }, [], data.groups));
+  expect(chartChoices(old, data, "en")).toMatchObject({ marks: null, spec: { marks: null } });
+  expect(chartChoices({ ...old, marks: { show: "all", label: "p" } }, data, "en").spec).toMatchObject({ marks: { show: "all", label: "p", control: null } });
 });
 
 it("leaves the measurement to the server again when its name is cleared", () => {
