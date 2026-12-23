@@ -10,7 +10,7 @@ import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, t
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
-import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import type { ChartDraftInput, ChartHistory, DraftTable, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { LabVizApiError } from "@/lib/api/labviz-api";
@@ -33,9 +33,6 @@ import { useRefusalText } from "./use-refusal-text";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
 export const LIVE_VALUES = 10_000;
-
-/** The chart data of an unsaved table, as a draft takes them. */
-export type DraftTable = Extract<ChartDraftInput, { table: unknown }>["table"];
 
 /**
  * A saved chart and what it was opened with. It is shown as it was saved for as long as the

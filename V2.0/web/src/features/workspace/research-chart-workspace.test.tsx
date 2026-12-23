@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { newChartSettings } from "@/domain/chart-settings";
-import { scientificChartSpecSchema, type ScientificChart } from "@/domain/research-charts";
+import { scientificChartSpecSchema, type DraftTable, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -15,7 +15,7 @@ import zh from "@/messages/zh.json";
 import { WithBar } from "./bar-fixture";
 import { DesktopSession } from "./desktop-session";
 import { drawnChart } from "./drawn-chart-fixture";
-import { ResearchChartWorkspace, type DraftTable } from "./research-chart-workspace";
+import { ResearchChartWorkspace } from "./research-chart-workspace";
 import type { ChartEditor } from "./chart-editor";
 import { WithChartEditor } from "./chart-editor-fixture";
 

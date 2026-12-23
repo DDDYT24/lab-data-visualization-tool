@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
+import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { letter, newTableDraft, orNone, renamedGroup, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
@@ -13,7 +14,6 @@ import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 
 import { chartEditor } from "./chart-editor";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
-import type { DraftTable } from "./research-chart-workspace";
 import { stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 import { useEditHistory } from "./use-edit-history";
 import { useWorkbooks } from "./use-workbooks";
