@@ -202,6 +202,18 @@ def test_marks_between_levels_and_of_paired_readings() -> None:
     assert brackets(marked_plan(repeated))
 
 
+def test_the_two_readings_of_a_pair_are_no_repeats() -> None:
+    rows = [f"a{i},{time},{i + (3 + i % 3) * at}" for i in range(8) for at, time in enumerate("xy")]
+    mapping = {"sample": "a", "experimentalUnit": "a", "pair": "a", "time": "t", "value": "v"}
+    data = prepared("\n".join(["a,t,v", *rows]).encode(), mapping)
+    test = {"method": "paired_t"}
+    result = new_chart(data, kind="paired", pairTimes=["x", "y"], test=test)
+    plan = marked_plan(result)
+    assert plan["disclosures"] == ["n = 8"]
+    (mark,) = brackets(plan)
+    assert mark["label"] == bracket_label(result["analysis"]["result"]["p"], "p")
+
+
 def board_of(result: dict[str, Any], *notes: BoundBracket, **panel: Any) -> dict[str, Any]:
     spec = FigureSpec.model_validate(
         {

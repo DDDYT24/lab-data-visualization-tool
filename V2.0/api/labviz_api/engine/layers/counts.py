@@ -19,12 +19,14 @@ def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
     and where the summary is of readings that share a declared one, which are not independent.
     """
     field = UNIT_FIELDS.get(result["spec"]["summaryUnit"])
-    by_level = "factorLevels" in result
+    level = (
+        "factorB" if "factorLevels" in result else "time" if result["spec"]["pairTimes"] else None
+    )
     readings: Counter[tuple[Any, Any]] = Counter()
     units: dict[tuple[Any, Any], set[str | None]] = defaultdict(set)
     for point in result["points"]:
         item = point["observation"]
-        place = (item["group"], item["factorB"] if by_level else None)
+        place = (item["group"], level and item[level])
         readings[place] += 1
         units[place].add(item[field or "experimentalUnit"])
     counts: dict[Any, list[tuple[int | None, int]]] = defaultdict(list)

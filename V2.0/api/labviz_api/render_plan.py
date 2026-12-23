@@ -544,7 +544,7 @@ def plain_disclosures(result: dict[str, Any]) -> list[str]:
     if layer.x_axis in {"pairTimes", "numeric"} and spec.get("countLabels") != "none":
         counts = [count for group in unit_counts(result).values() for count in group]
         text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
-        if len(counts) > 1:
+        if len(result["groups"]) > 1:
             text = f"每组 {text}" if zh else f"{text} per group"
         lines.append(text)
     if excluded := len(result["excluded"]):
