@@ -40,8 +40,9 @@ struct Manifest {
     service_runner_sha256: String,
     maintenance_sha256: String,
     installation_sha256: String,
-    /// Absent before V2.7. Such a runtime does not know the workbook link and is not offered it.
+    // Absent before V2.7. Such a runtime does not know the workbook link and is not offered it.
     workbook_links_sha256: Option<String>,
+    updates_sha256: Option<String>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,9 +147,14 @@ fn verify_runtime(manifest: &Manifest, controller: &Path) -> Result<(), String> 
     {
         return Err("A desktop runtime file has changed".into());
     }
-    if let Some(expected) = &manifest.workbook_links_sha256 {
-        if hash(&controller.with_file_name("workbook_links.py"))? != *expected {
-            return Err("A desktop runtime file has changed".into());
+    for (name, expected) in [
+        ("workbook_links.py", &manifest.workbook_links_sha256),
+        ("updates.py", &manifest.updates_sha256),
+    ] {
+        if let Some(expected) = expected {
+            if hash(&controller.with_file_name(name))? != *expected {
+                return Err("A desktop runtime file has changed".into());
+            }
         }
     }
     Ok(())
@@ -729,7 +735,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
                     .unwrap_or("")
                     .to_ascii_lowercase();
                 let mut dialog = rfd::FileDialog::new().set_file_name(name);
-                if ["png", "svg", "pdf", "csv", "json", "zip"].contains(&extension.as_str()) {
+                if ["png", "svg", "pdf", "csv", "json", "zip", "txt"].contains(&extension.as_str()) {
                     dialog = dialog.add_filter(extension.to_uppercase(), &[extension.as_str()]);
                 }
                 if let Some(selected) = dialog.save_file() {
@@ -1318,23 +1324,28 @@ mod tests {
     }
 
     #[test]
-    fn a_runtime_from_before_the_workbook_link_still_starts() {
+    fn a_runtime_from_before_v27_still_starts() {
         let runtime = Runtime::new("old");
         assert_eq!(runtime.verify(runtime.manifest()), Ok(()));
         let manifest: Manifest = serde_json::from_value(runtime.manifest()).unwrap();
-        assert!(manifest.workbook_links_sha256.is_none());
+        assert!(manifest.workbook_links_sha256.is_none() && manifest.updates_sha256.is_none());
     }
 
     #[test]
-    fn the_file_of_the_workbook_link_is_checked_when_the_manifest_names_it() {
-        let runtime = Runtime::new("new");
-        let mut manifest = runtime.manifest();
-        manifest["workbookLinksSha256"] = json!(format!("{:x}", Sha256::digest("links")));
-        assert!(runtime.verify(manifest.clone()).is_err());
-        fs::write(runtime.0.join("workbook_links.py"), "links").unwrap();
-        assert_eq!(runtime.verify(manifest.clone()), Ok(()));
-        fs::write(runtime.0.join("workbook_links.py"), "changed").unwrap();
-        assert!(runtime.verify(manifest).is_err());
+    fn the_files_new_in_v27_are_checked_when_the_manifest_names_them() {
+        for (file, key) in [
+            ("workbook_links.py", "workbookLinksSha256"),
+            ("updates.py", "updatesSha256"),
+        ] {
+            let runtime = Runtime::new(key);
+            let mut manifest = runtime.manifest();
+            manifest[key] = json!(format!("{:x}", Sha256::digest("new")));
+            assert!(runtime.verify(manifest.clone()).is_err());
+            fs::write(runtime.0.join(file), "new").unwrap();
+            assert_eq!(runtime.verify(manifest.clone()), Ok(()));
+            fs::write(runtime.0.join(file), "changed").unwrap();
+            assert!(runtime.verify(manifest).is_err());
+        }
     }
 
     #[test]

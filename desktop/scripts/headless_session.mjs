@@ -35,7 +35,9 @@ for(const [name,key] of [['controller.py','controllerSha256'],['preferences.py',
 }
 // As the native window does: a runtime from before the workbook link is not offered the dialog.
 const workbookDialog=!!manifest.workbookLinksSha256;
-if(workbookDialog&&createHash('sha256').update(fs.readFileSync(path.join(bundle,'runtime/workbook_links.py'))).digest('hex')!==manifest.workbookLinksSha256)throw new Error('Runtime hash differs: workbook_links.py');
+for(const [name,key] of [['workbook_links.py','workbookLinksSha256'],['updates.py','updatesSha256']]) {
+  if(manifest[key]&&createHash('sha256').update(fs.readFileSync(path.join(bundle,'runtime',name))).digest('hex')!==manifest[key])throw new Error('Runtime hash differs: '+name);
+}
 const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port));});});
 const write=(name,value)=>{const target=path.join(trial,name);fs.writeFileSync(target+'.new',JSON.stringify(value,null,2));fs.renameSync(target+'.new',target);};
 const id=randomUUID().replaceAll('-','');

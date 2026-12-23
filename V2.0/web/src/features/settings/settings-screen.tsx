@@ -19,9 +19,10 @@ import {
   Typography,
 } from "@mui/material";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { InfoTip } from "@/components/common/info-tip";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 
 import {
@@ -30,14 +31,17 @@ import {
   saveUserPreferences,
   type UserPreferences,
 } from "@/lib/user-preferences";
+import { UpdateError, useUpdates } from "@/lib/updates";
 
 type SettingsRowProps = {
   title: string;
-  description: string;
+  description?: string;
+  /** Detail behind an icon, where the title says enough. */
+  info?: string;
   control: ReactNode;
 };
 
-function SettingsRow({ title, description, control }: SettingsRowProps) {
+function SettingsRow({ title, description, info, control }: SettingsRowProps) {
   return (
     <Stack
       direction={{ xs: "column", sm: "row" }}
@@ -49,16 +53,31 @@ function SettingsRow({ title, description, control }: SettingsRowProps) {
       }}
     >
       <Box sx={{ maxWidth: 620 }}>
-        <Typography sx={{ fontWeight: 700 }} variant="body2">
-          {title}
+        <Typography component="div" sx={{ fontWeight: 700 }} variant="body2">
+          {title}{info && <InfoTip label={title}>{info}</InfoTip>}
         </Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
+        {description && <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
           {description}
-        </Typography>
+        </Typography>}
       </Box>
       <Box sx={{ flex: "0 0 auto", minWidth: { sm: 220 } }}>{control}</Box>
     </Stack>
   );
+}
+
+function UpdateSetting() {
+  const t = useTranslations("settings");
+  const locale = useLocale();
+  const { available, status, automatic } = useUpdates();
+  if (!available || !status) return null;
+  return <>
+    <Divider />
+    <SettingsRow title={t("updatesTitle")} info={t("updatesDetail")} control={
+      <FormControlLabel label={t("enable")} control={<Switch checked={automatic.isPending ? automatic.variables : status.automatic} disabled={automatic.isPending}
+        onChange={(event) => automatic.mutate(event.target.checked)} slotProps={{ input: { "aria-label": t("updatesTitle") } }} />} />
+    } />
+    {automatic.error instanceof UpdateError && <Alert severity="error" sx={{ mb: 2 }}>{automatic.error.words?.[locale === "zh" ? "zh" : "en"] ?? t("updatesFailed")}</Alert>}
+  </>;
 }
 
 export function SettingsScreen() {
@@ -291,6 +310,7 @@ export function SettingsScreen() {
           description={t("retentionDescription")}
           title={t("retentionTitle")}
         />
+        <UpdateSetting />
       </Paper>
 
       <Alert severity={saved ? "success" : "info"}>

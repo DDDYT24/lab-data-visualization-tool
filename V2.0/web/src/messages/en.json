@@ -89,12 +89,23 @@
     "settings": "Settings",
     "menu": "Open navigation and account menu",
     "switchToLightTheme": "Switch to light theme",
-    "switchToDarkTheme": "Switch to dark theme"
+    "switchToDarkTheme": "Switch to dark theme",
+    "newVersion": "LabViz {version} is available"
   },
   "about": {
     "title": "About LabViz",
     "loading": "Loading the local product guide…",
-    "loadFailed": "The product guide could not be loaded. Try refreshing this page."
+    "loadFailed": "The product guide could not be loaded. Try refreshing this page.",
+    "version": "Version {version}",
+    "allVersions": "All versions",
+    "checkForUpdates": "Check for updates",
+    "checking": "Checking…",
+    "upToDate": "LabViz is up to date.",
+    "newer": "LabViz {version} is available, published {date}.",
+    "openRelease": "Open the release page",
+    "updateAbout": "What the update check sends",
+    "updateDetail": "LabViz asks GitHub for the list of its versions. Nothing about you, your computer, your version or your data is sent. Nothing is downloaded or installed.",
+    "updateFailed": "The update check did not finish. Try again."
   },
   "auth": {
     "title": "Sign in with email",
@@ -721,7 +732,10 @@
     "retentionTitle": "Local retention details",
     "retentionDescription": "Original uploads are not kept as original files. Processed data from real imports is retained locally; teaching examples and prepared export downloads are temporary. Deleting a local project removes its stored data.",
     "saved": "Defaults saved in this browser and ready for the next figure.",
-    "defaultsNote": "These browser defaults are applied when you start a new figure."
+    "defaultsNote": "These browser defaults are applied when you start a new figure.",
+    "updatesTitle": "Check for updates automatically",
+    "updatesDetail": "Asks GitHub for the list of LabViz versions after a start and once a day. Nothing about you, your computer, your version or your data is sent. Nothing is downloaded or installed.",
+    "updatesFailed": "The setting was not saved. Try again."
   },
   "shared": {
     "loadingTitle": "Loading shared chart",

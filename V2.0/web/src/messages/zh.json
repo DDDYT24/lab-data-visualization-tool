@@ -89,12 +89,23 @@
     "settings": "设置",
     "menu": "打开导航和账户菜单",
     "switchToLightTheme": "切换到浅色主题",
-    "switchToDarkTheme": "切换到暗色主题"
+    "switchToDarkTheme": "切换到暗色主题",
+    "newVersion": "LabViz {version} 已发布"
   },
   "about": {
     "title": "关于 LabViz",
     "loading": "正在载入本地产品介绍…",
-    "loadFailed": "无法载入产品介绍，请刷新页面后重试。"
+    "loadFailed": "无法载入产品介绍，请刷新页面后重试。",
+    "version": "版本 {version}",
+    "allVersions": "所有版本",
+    "checkForUpdates": "检查更新",
+    "checking": "正在检查…",
+    "upToDate": "LabViz 已是最新版本。",
+    "newer": "LabViz {version} 已发布（{date}）。",
+    "openRelease": "打开发布页面",
+    "updateAbout": "检查更新会发送什么",
+    "updateDetail": "LabViz 向 GitHub 查询版本列表，不发送任何关于你、你的电脑、当前版本或数据的信息，也不会下载或安装任何内容。",
+    "updateFailed": "检查更新未完成，请重试。"
   },
   "auth": {
     "title": "使用邮箱登录",
@@ -721,7 +732,10 @@
     "retentionTitle": "本地保留策略",
     "retentionDescription": "原始上传文件不会作为原文件保存。真实导入的处理结果保留在本机；教学示例和已准备的导出下载是临时的。删除本地项目会删除其已存数据。",
     "saved": "默认值已保存在此浏览器中，将用于下一张图表。",
-    "defaultsNote": "这些浏览器默认值会在新建图表时应用。"
+    "defaultsNote": "这些浏览器默认值会在新建图表时应用。",
+    "updatesTitle": "自动检查更新",
+    "updatesDetail": "启动后以及每天一次向 GitHub 查询 LabViz 版本列表，不发送任何关于你、你的电脑、当前版本或数据的信息，也不会下载或安装任何内容。",
+    "updatesFailed": "设置未保存，请重试。"
   },
   "shared": {
     "loadingTitle": "正在载入分享图表",

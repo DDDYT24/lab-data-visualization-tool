@@ -77,6 +77,18 @@ def test_web_client_defaults_to_relative_api_and_has_no_telemetry_hooks() -> Non
         assert marker not in api_client.lower()
 
 
+def test_only_the_update_check_of_the_desktop_program_asks_github() -> None:
+    named = subprocess.run(
+        ["git", "grep", "--untracked", "-l", "api.github.com", "--", "V2.0/api/labviz_api"]
+        + ["V2.0/web/src", "desktop/runtime", "desktop/host/src"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.split()
+    assert named == ["desktop/runtime/updates.py"]
+
+
 def test_public_markdown_has_no_internal_tool_or_model_references() -> None:
     forbidden_tokens = (
         "".join(chr(value) for value in (99, 111, 100, 101, 120)),

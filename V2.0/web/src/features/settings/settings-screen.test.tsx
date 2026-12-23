@@ -7,6 +7,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createTheme, ThemeProvider } from "@mui/material/styles";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { SettingsScreen } from "./settings-screen";
 import { defaultUserPreferences } from "@/lib/user-preferences";
@@ -40,7 +41,7 @@ it("hydrates Settings from defaults before applying stored browser preferences",
   const tree = createElement(
     ThemeProvider,
     { theme },
-    createElement(SettingsScreen),
+    createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SettingsScreen)),
   );
   const serverMarkup = renderToString(tree);
   window.localStorage.setItem(

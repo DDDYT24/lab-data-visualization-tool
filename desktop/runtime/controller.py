@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -24,6 +25,7 @@ from preferences import Preferences
 from process_job import OwnedJob
 from session import Session
 from maintenance import DATA_EPOCH, Maintenance
+from updates import UpdateCheck
 from workbook_links import Dialog, WorkbookLinks
 
 APP_ID = "55B46BB7-101E-46DC-951A-3DE7E402EDD0"
@@ -245,6 +247,11 @@ def stop_services(child, ready, profile, job, logs, reason):
     return receipt
 
 
+def program_version(payload: Path) -> str:
+    source = (payload / "V2.0/api/labviz_api/__init__.py").read_text(encoding="utf-8")
+    return re.search(r'^__version__ = "([^"]+)"', source, re.M).group(1)
+
+
 def quiet_clock_resumed(previous, now):
     """A scheduler/system pause never supplies evidence of quiet user time."""
     return previous is not None and (now < previous or now - previous > 5)
@@ -391,6 +398,8 @@ def main() -> None:
     hidden, stopping, downloads = False, False, set()
     exit_request, exit_notice = ExitRequest(), None
     idle_seconds = min(1800, max(1, int(config.get("idleSeconds", 45))))
+    # Kept while the services sleep, so that waking up asks nothing again.
+    updates = UpdateCheck(owner / "session/update-check.json", program_version(payload))
     cycle = 0
     while not stopping:
         maintenance.reopen_suspension()
@@ -471,10 +480,12 @@ def main() -> None:
                 preferences.session = session
                 preferences.maintenance = maintenance
                 preferences.workbook_links = links
+                preferences.updates = updates
                 descriptor = {
                     **preferences.descriptor(),
                     "session": session.descriptor(),
                     "workbookLinks": {"canChoose": dialog is not None},
+                    "updates": True,
                 }
                 route = session.initial["route"] if session.initial else "/"
                 if session.initial:
