@@ -20,7 +20,7 @@ export function ResearchDetailsDrawer({ project, details, open, chart, onClose, 
   const text = useWording();
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
-  const { error, preview, busy, view, chartTableEntry, previewRunning, cancelPreview, applyPreview } = project;
+  const { error, preview, busy, view, chartTableEntry, previewRunning, cancelPreview, applyPreview, reload } = project;
   return <Drawer anchor="right" open={open} onClose={onClose} transitionDuration={{ enter: 260, exit: 200 }}
     slotProps={{ paper: { role: "dialog", "aria-label": tt("details"), "aria-modal": true, sx: { width: "min(1080px, 100vw)", maxWidth: "100vw" } } }}>
     <Stack direction="row" sx={{ position: "sticky", top: 0, zIndex: 3, alignItems: "center", gap: 1, px: 2, py: 1, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider" }}>
@@ -29,7 +29,7 @@ export function ResearchDetailsDrawer({ project, details, open, chart, onClose, 
     </Stack>
     <Stack spacing={2} sx={{ p: 2 }}>
       {/* The page behind says it too, but is covered while this is open. */}
-      {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
+      {!!error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void reload()}>{text("Reload saved status", "刷新已保存状态")}</Button>}>{refusalText(error)}</Alert>}
       {preview && <Alert severity="info" data-testid="preview-waiting" sx={{ "& .MuiAlert-action": { alignItems: "center", pt: 0 } }} action={<>
         <Button color="inherit" disabled={busy} onClick={onClose}>{text("Review field mapping", "返回检查字段映射")}</Button>
         <Button variant="contained" disabled={busy} onClick={() => void applyPreview()}>{text("Apply preview and save revision", "应用预览并保存版本")}</Button>

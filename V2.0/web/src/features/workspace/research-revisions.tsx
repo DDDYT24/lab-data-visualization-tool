@@ -1,13 +1,12 @@
 "use client";
 
-import { Alert, Button, Stack, Typography } from "@mui/material";
+import { Button, Stack, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 
 import { InfoTip } from "@/components/common/info-tip";
 
 import { useWording } from "./research-words";
-import { useRefusalText } from "./use-refusal-text";
 import type { ResearchProject } from "./use-research-project";
 
 const SourceDataTools = dynamic(() => import("./source-data-tools").then((module) => module.SourceDataTools));
@@ -16,7 +15,7 @@ const SourceDataTools = dynamic(() => import("./source-data-tools").then((module
 export type ChartOrigin = { seed: string; sha256: string; revisionId: string };
 
 /** The saved revisions of the data, the way back to them, and where they are kept. */
-export function ResearchRevisions({ project: { view, preview, dirty, busy, error, stepRevision, reload }, chart, onDiscard }: {
+export function ResearchRevisions({ project: { view, preview, dirty, busy, stepRevision }, chart, onDiscard }: {
   project: ResearchProject;
   /** The saved chart on the screen. */
   chart: ChartOrigin | null;
@@ -24,7 +23,6 @@ export function ResearchRevisions({ project: { view, preview, dirty, busy, error
 }) {
   const tt = useTranslations("researchTable");
   const text = useWording();
-  const refusalText = useRefusalText();
   return <Stack spacing={1.5} sx={{ overflowWrap: "anywhere" }}>
     <Typography component="h3" variant="h6">{text("Revisions and storage", "版本与存储")}</Typography>
     <Typography>{text("Applied revision", "已应用版本")}: {view?.revisionId ?? text("None", "暂无")}</Typography>
@@ -39,7 +37,6 @@ export function ResearchRevisions({ project: { view, preview, dirty, busy, error
       </Button>
       {(dirty || preview) && <Button color="error" disabled={busy || !view} onClick={onDiscard}>{tt("discardDraftButton")}</Button>}
     </Stack>
-    {!!error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void reload()}>{text("Reload saved status", "刷新已保存状态")}</Button>}>{refusalText(error)}</Alert>}
     {chart && <Typography variant="body2" data-testid="chart-origin">{text("Saved chart", "已保存图表")}: {text("Seed", "种子")} {chart.seed} · SHA256 {chart.sha256.slice(0, 12)} · {text("Revision", "版本")} {chart.revisionId.slice(0, 8)}</Typography>}
     <SourceDataTools />
   </Stack>;
