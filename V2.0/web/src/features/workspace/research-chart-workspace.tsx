@@ -258,9 +258,12 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
 
   return <Box data-testid="research-charts" sx={{ display: "grid", gap: 2, alignItems: "start", minWidth: 0, gridTemplateColumns: "minmax(0,1fr)",
     "@media (min-width:1200px)": { gridTemplateColumns: "minmax(0,1fr) 288px" } }}>
-    {active && <InBar place="actions">
+    {/* Left of undo and details: what comes and goes here moves no button from under the pointer. */}
+    {active && <InBar place="state">
       {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
       {!live && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
+    </InBar>}
+    {active && <InBar place="actions">
       <CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} />
       <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{busy && saveAsked ? text("saving") : text("saveChart")}</Button>
     </InBar>}

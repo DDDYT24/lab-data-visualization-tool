@@ -52,6 +52,16 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     await setup.press("Enter");
     await expect(page.getByRole("combobox", { name: "Replicate columns" })).toHaveCount(0);
     expect(await page.evaluate((key) => localStorage.getItem(key), INTERFACE)).toBe("classic");
+
+    // What is told of the chart comes after the buttons are there, and moves none of them from under the pointer.
+    await page.reload();
+    const buttons = ["Project details", "Copy figure", "Save chart"].map((name) => bar.getByRole("button", { name, exact: true }));
+    const places = () => Promise.all(buttons.map(async (button) => (await button.boundingBox())!.x));
+    await expect(buttons[0]!).toBeVisible();
+    const first = await places();
+    await expect(bar.getByTestId("chart-state")).toBeVisible();
+    await expect(charts.getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
+    expect(await places()).toEqual(first);
   });
 }
 
