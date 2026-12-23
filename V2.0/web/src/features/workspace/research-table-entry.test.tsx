@@ -13,6 +13,7 @@ import { researchApi } from "@/lib/api/research-api";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { forgetHandoff, handedOver, handOver } from "@/lib/handoff";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { WithBar } from "./bar-fixture";
@@ -774,6 +775,30 @@ describe("a Prism file", () => {
     expect(struck()).toEqual([]);
     await act(async () => button("Undo: clear table")!.click());
     expect(struck()).toEqual(["90"]);
+  }, 15_000);
+
+  it("keeps the files that were handed over when a step back leads to them", async () => {
+    vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
+    const files = [new File(["value\n1\n"], "study.csv")];
+    handOver("empty-project", { files });
+    try {
+      await renderWorkspace("en");
+      await vi.waitFor(() => expect(container.textContent).toContain("study.csv"));
+      const unit = () => Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((el) => (el.getAttribute("aria-labelledby") ?? "").split(" ").some((id) => document.getElementById(id)?.textContent === "Analysis unit"))!;
+      await act(async () => unit().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+      await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent!.startsWith("Independent"))!.click());
+      await act(async () => button("Undo: analysis unit")!.click());
+      expect(handedOver("empty-project")).toEqual({ files });
+      await open(prismTable("Viability"));
+      expect(handedOver("empty-project")).toHaveProperty("table");
+      await act(async () => button("Undo: open Prism file")!.click());
+      expect(handedOver("empty-project")).toEqual({ files });
+      // Leaving and coming back opens them again.
+      await act(async () => root!.unmount()); container.remove();
+      await renderWorkspace("en");
+      await vi.waitFor(() => expect(container.textContent).toContain("study.csv"));
+      expect(container.querySelector('[data-testid="research-table-grid"]')).toBeNull();
+    } finally { forgetHandoff("empty-project"); }
   }, 15_000);
 
   /** The applied table with its two values listed, as the details show them. */

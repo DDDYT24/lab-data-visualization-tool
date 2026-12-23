@@ -80,6 +80,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   // What the home screen was given: a Prism file still to be read, or the cells pasted there.
   const [offeredPrism, setOfferedPrism] = useState<File>();
   const [pasted, setPasted] = useState<string[][]>();
+  // The files handed over or chosen last. A step back to the files keeps these again, not the table.
+  const lastFiles = useRef<File[]>([]);
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
   // The observations listed are not of the table in the grid, so none can be excluded there.
   const [excludeRefused, setExcludeRefused] = useState(false);
@@ -142,6 +144,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }
   function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
+    lastFiles.current = chosen;
     updateHandoff(projectId, { files: chosen });
     void run(async () => {
       const tables = await workbooks.asTables(chosen, otherRow);
@@ -175,6 +178,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (empty || kept) { setEntry("table"); setPlan(tablePlan); }
       setLastApplied({ entry: saved || empty ? "table" : "files", table: saved, plan: (result.data?.plan as PreparationPlan | undefined) ?? (empty ? tablePlan : emptyPlan) });
       if (given && "files" in given) {
+        lastFiles.current = given.files;
         if (given.files.length === 1 && PRISM_FILE.test(given.files[0].name)) setOfferedPrism(given.files[0]);
         else offered = given.files;
       }
@@ -205,6 +209,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setEntry(nextEntry); setParked(nextParked); setFiles(nextFiles); setPlan(nextPlan);
     setDirty(!isApplied(nextEntry, next, nextFiles, nextPlan));
     setTableNotice(undefined);
+    if (nextEntry === "files" && lastFiles.current.length) updateHandoff(projectId, { files: lastFiles.current });
   }
   /** Whether a draft is what was last applied, so it needs no preview. */
   function isApplied(nextEntry: Around["entry"], { cells, ...settings }: TableDraft, nextFiles: File[], nextPlan: PreparationPlan) {
