@@ -46,6 +46,8 @@ function focusField(name: string): boolean {
   return !!target && document.activeElement === target;
 }
 
+/** A chart of a counts or survival table, which belongs to no research revision. */
+const fromTable = (kind?: string) => kind === "contingency" || kind === "survival";
 const unsaved = (draft: FigureDraft, saved: FigureBoard | null) => !saved || !sameDraft(draft, draftFromSpec(saved.spec));
 
 type FigureState = { draft: FigureDraft; saved: FigureBoard | null };
@@ -298,7 +300,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     "text-empty": t("a text annotation needs text", "文字标注不能为空"),
   };
   const names: Record<string, string> = {
-    line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"), contingency: t("Counts", "计数图"),
+    line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"), contingency: t("Counts", "计数图"), survival: t("Survival", "生存曲线"),
     ...Object.fromEntries(layerKinds.map((kind) => [kind, layers[kind].short[language]])),
   };
   const chartTitle = (id: string) => {
@@ -316,7 +318,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   // A count chart is drawn from its own table and belongs to no research revision.
   const sameRevision = selectedIds.every((id) => {
     const chart = chartOf(id);
-    return chart?.spec.kind === "contingency" || chart?.revisionId === currentRevision;
+    return fromTable(chart?.spec.kind) || chart?.revisionId === currentRevision;
   });
   const inspectingPreview = inspectorSource === "preview" && !!readyPreview;
   const inspectedIds = inspectingPreview ? chartIdsOf(readyPreview.spec) : selectedIds;
@@ -355,7 +357,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       <Typography sx={{ overflowWrap: "anywhere" }}>{t("Source chart", "来源图表")}: {inspected?.spec.title || (inspected ? names[inspected.spec.kind] : "—")}</Typography>
       <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>{inspected?.id}</Typography>
       {inspectedMetadata && <Typography variant="caption">{t("Observations", "观测")}: {inspectedMetadata.observations} · {t("Independent units", "独立单位")}: {inspectedMetadata.independentUnits ?? t("Undetermined", "未确定")}</Typography>}
-      {inspected?.spec.kind !== "contingency" && <Typography sx={{ overflowWrap: "anywhere" }}>{t("Bound revision", "绑定版本")}: {inspected?.revisionId ?? "—"}</Typography>}<Typography>{t("Changing a binding never modifies the saved source chart.", "调整绑定不会修改已保存的来源图表。")}</Typography></>}
+      {!fromTable(inspected?.spec.kind) && <Typography sx={{ overflowWrap: "anywhere" }}>{t("Bound revision", "绑定版本")}: {inspected?.revisionId ?? "—"}</Typography>}<Typography>{t("Changing a binding never modifies the saved source chart.", "调整绑定不会修改已保存的来源图表。")}</Typography></>}
     {inspectorTab === "method" && <><Typography>{t("Chart method", "图表方法")}: {inspected ? names[inspected.spec.kind] : "—"}. {t("Parameters belong to the saved chart. Make a new chart to change them.", "参数属于已保存图表，修改方法请生成新图表。")}</Typography>{onSelectAnalysis && <Button onClick={() => { setInspectorOpen(false); onSelectAnalysis(); }}>{t("Open data and chart", "前往数据与图")}</Button>}</>}
     {inspectorTab === "appearance" && inspected?.legacy && !inspectingPreview
       && <><Typography>{t("Captured panels keep the axes they were captured with.", "捕获的面板保留捕获时的坐标轴。")}</Typography>
@@ -606,7 +608,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
                   sx={{ width: "100%", height: "auto", bgcolor: "white" }} />}
                 {chart.legacy && (!saved?.composed || dirty) && <Typography>{t("Captured chart; save to preview the figure.", "已捕获的图表；保存后预览组合图。")}</Typography> }
                 <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                  {scaled ? t("Own axis settings", "自定坐标轴") : t("Independent axes", "独立坐标轴")}{layered ? ` · ${layered} ${t("layers", "个图层")}` : ""}{noted ? ` · ${noted} ${t(noted === 1 ? "annotation" : "annotations", "个标注")}` : ""}{chart.spec.kind === "contingency" ? "" : ` · ${t("research revision", "研究版本")}: ${chart.revisionId.slice(0, 8)}`}
+                  {scaled ? t("Own axis settings", "自定坐标轴") : t("Independent axes", "独立坐标轴")}{layered ? ` · ${layered} ${t("layers", "个图层")}` : ""}{noted ? ` · ${noted} ${t(noted === 1 ? "annotation" : "annotations", "个标注")}` : ""}{fromTable(chart.spec.kind) ? "" : ` · ${t("research revision", "研究版本")}: ${chart.revisionId.slice(0, 8)}`}
                 </Typography>
                 {metadata && <Typography variant="caption">
                   {t("Observations", "观测")}: {metadata.observations} · {t("Independent units", "独立单位")}: {metadata.independentUnits ?? "?"} · {metadata.unit}

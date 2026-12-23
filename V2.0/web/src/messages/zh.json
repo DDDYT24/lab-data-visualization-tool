@@ -1403,7 +1403,7 @@
     "survivalMethod": "Kaplan–Meier 生存曲线",
     "survivalMethodNote": "Kaplan–Meier 曲线默认显示 95% log-log 置信区间带。",
     "survivalGroup": "分组",
-    "survivalTest": "对数秩检验 χ²({df}) = {statistic}，p {p}。",
+    "survivalTest": "对数秩检验 χ²({df}) = {statistic}，{p}。",
     "countStyle": "图表样式",
     "countStyles": {
       "stacked": "堆叠柱",

@@ -6,7 +6,7 @@ import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { cancelResponseSchema } from "@/domain/api-contract";
 import { request, requestBlob } from "./labviz-api";
-import type { CountChartInput } from "./research-api";
+import type { CountChartInput, SurvivalChartInput } from "./research-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
 export const preflightReportSchema = z.object({
@@ -35,6 +35,11 @@ export const researchFigureApi = {
   captureCounts(id: string, input: CountChartInput) {
     return request(`/projects/${encodeURIComponent(id)}/research/figure-sources/counts`, z.object({ id: z.string() }), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+    });
+  },
+  captureSurvival(id: string, input: SurvivalChartInput) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-sources/survival`, z.object({ id: z.string() }), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, tableType: "survival" }),
     });
   },
   tiff(id: string, board: string, dpi: number) {
