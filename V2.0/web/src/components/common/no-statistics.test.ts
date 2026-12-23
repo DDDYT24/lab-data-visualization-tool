@@ -17,9 +17,9 @@ const FORBIDDEN: [string, RegExp][] = [
 ];
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const sources = ["components/common", "features/workspace", "domain"].flatMap((folder) => readdirSync(root + folder)
+const sources = ["components", "features/workspace", "domain", "lib"].flatMap((folder) => readdirSync(root + folder, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
-  .map((name) => `${folder}/${name}`));
+  .map((name) => `${folder}/${name.replaceAll("\\", "/")}`));
 
 // Names of things the API computes and drawing arithmetic, as they read once their text is gone.
 const ALLOWED: Record<string, RegExp[]> = {
@@ -82,7 +82,7 @@ const SUM = "sum, the start of a mean";
 const ORDER = "numeric sort, the start of an order statistic";
 const POWER = "power, exponential, logarithm or root";
 
-describe("no statistics in the chart components, the workspace or the domain", () => {
+describe("no statistics in the components, the workspace, the domain or lib", () => {
   it.each(sources)("%s computes no statistic", (name) => {
     expect(statisticsIn(readFileSync(root + name, "utf8"), name)).toEqual([]);
   });
