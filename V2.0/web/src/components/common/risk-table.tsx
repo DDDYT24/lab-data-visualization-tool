@@ -17,7 +17,11 @@ export function RiskTable({ plan }: { plan: RenderPlan }) {
         {ticks.map((tick) => <TableCell key={tick.value} scope="col" align="right"><LabelMarkup label={tick.label} /></TableCell>)}
       </TableRow></TableHead>
       <TableBody>{riskTable.rows.map((row) => <TableRow key={row.group}>
-        <TableCell component="th" scope="row" sx={{ color: row.color, whiteSpace: "nowrap" }}><LabelMarkup label={row.group} /></TableCell>
+        <TableCell component="th" scope="row" sx={{ whiteSpace: "nowrap" }}>
+          {/* The colour of the curve beside the name: as text it is too pale to read on a light or a dark page. */}
+          <Box component="span" aria-hidden sx={{ display: "inline-block", width: 14, height: 3, mr: 1, verticalAlign: "middle", bgcolor: row.color }} />
+          <LabelMarkup label={row.group} />
+        </TableCell>
         {row.counts.map((count, index) => <TableCell key={ticks[index]?.value} align="right">{count}</TableCell>)}
       </TableRow>)}</TableBody>
     </Table>

@@ -28,6 +28,7 @@ const projectExamples = [
   ["dose-response", "analysis", "Dose-response with EC50 (synthetic example)", "剂量反应与 EC50（合成示例）"],
   ["time-course", "analysis", "Time course of two groups (synthetic example)", "两组时间过程（合成示例）"],
   ["counts", "figures", "Response counts (synthetic example)", "缓解情况计数（合成示例）"],
+  ["survival", "figures", "Survival of three groups (synthetic example)", "三组生存曲线（合成示例）"],
   ["six-panels", "figures", "Six panels for a journal page (synthetic example)", "期刊版面的六联图（合成示例）"],
 ].map(([slug, view, en, zh]) => ({ slug, view, title: { en, zh }, synthetic: true }));
 

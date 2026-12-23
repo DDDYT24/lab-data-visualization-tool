@@ -74,8 +74,8 @@ test("an example says how far its drawing is, and why it stopped", async ({ page
   await page.goto("/");
   const examples = page.getByRole("region", { name: "Examples" });
   await expect(examples).toContainText("Synthetic data");
-  await expect(examples.getByRole("button")).toHaveCount(5);
-  await expect(examples.locator("img")).toHaveCount(5);
+  await expect(examples.getByRole("button")).toHaveCount(6);
+  await expect(examples.locator("img")).toHaveCount(6);
   await examples.getByRole("button", { name: "Six panels for a journal page (synthetic example)" }).click();
   await expect(examples.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
   await expect(examples.getByRole("button").first()).toBeDisabled();
