@@ -24,6 +24,9 @@ export function formatP(p: number) {
   return p < 0.0001 ? "< 0.0001" : `= ${formatPValue(p)}`;
 }
 
+/** "p = 0.0006" as the server words it, or worded here where it sent the number alone. */
+export const pWords = ({ p, pText }: { p: number; pText?: string }) => pText ?? `p ${formatP(p)}`;
+
 /** "2, 21": the degrees of freedom of a statistic. */
 export function formatDf(df: number | number[] | null | undefined) {
   if (df === null || df === undefined) return "—";
@@ -40,11 +43,11 @@ export function formatInterval(lower: number | null, upper: number | null, level
 
 /** What an analysis found, for a line of text: "F(2, 21) = 90.8, p < 0.0001", one for each effect it tested. */
 export function resultTexts(analysis: Analysis, names: FactorNames, language: Language): { term: string | null; text: string }[] {
-  const { statistic, p, df, effects } = analysis.result;
-  const text = (of: { name: string; value: number }, freedom: typeof df, found: number) =>
-    `${of.name}${freedom === null ? "" : `(${formatDf(freedom)})`} = ${formatNumber(of.value)}${language === "zh" ? "，" : ", "}p ${formatP(found)}`;
-  if (statistic && p !== null) return [{ term: null, text: text(statistic, df, p) }];
-  return (effects ?? []).map((effect) => ({ term: termName(effect.term, analysis, names, language), text: text(effect.statistic, effect.df, effect.p) }));
+  const { statistic, p, pText, df, effects } = analysis.result;
+  const text = (of: { name: string; value: number }, freedom: typeof df, found: { p: number; pText?: string }) =>
+    `${of.name}${freedom === null ? "" : `(${formatDf(freedom)})`} = ${formatNumber(of.value)}${language === "zh" ? "，" : ", "}${pWords(found)}`;
+  if (statistic && p !== null) return [{ term: null, text: text(statistic, df, { p, pText }) }];
+  return (effects ?? []).map((effect) => ({ term: termName(effect.term, analysis, names, language), text: text(effect.statistic, effect.df, effect) }));
 }
 
 /** A space between Chinese and Latin text or digits, as Chinese typesetting puts it. */

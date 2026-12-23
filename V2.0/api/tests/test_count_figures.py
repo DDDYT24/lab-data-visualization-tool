@@ -100,7 +100,9 @@ def test_a_count_chart_is_captured_saved_exported_and_refused_as_a_template(
         refused = client.post(base + "/figure-sources/counts", json={"cells": [["a"]]})
         assert refused.json()["code"] == "contingency-empty"
         (listed,) = client.get(base + "/figure-sources").json()["charts"]
-        assert (listed["spec"]["kind"], listed["spec"]["title"]) == ("contingency", "Stacked bars")
+        # Named by what it counts: two count charts of one project can be told apart.
+        title = "Alive / Dead (Control, Drug)"
+        assert (listed["spec"]["kind"], listed["spec"]["title"]) == ("contingency", title)
         saved = client.post(base + "/figure-boards", json=figure([captured.json()["id"]], "A"))
         assert saved.status_code == 200, saved.text
         shown = client.get(base + "/figure-boards/" + saved.json()["id"]).json()

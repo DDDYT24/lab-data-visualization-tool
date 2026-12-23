@@ -161,6 +161,17 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
     }
 
 
+def table_name(table: dict[str, Any], *, percent: bool) -> str:
+    """What tells a captured count chart from the others in the list of a figure's charts."""
+
+    def named(labels: list[str], between: str) -> str:
+        more = f" +{len(labels) - 3}" if len(labels) > 3 else ""
+        return between.join(labels[:3]) + more
+
+    outcomes = named(table["outcomes"], " / ") + (", %" if percent else "")
+    return f"{outcomes} ({named(table['groups'], ', ')})"
+
+
 def count_source(request: CountChartRequest) -> dict[str, Any]:
     """Freeze a count chart as a figure panel. Its rows are the table's cells, not observations."""
     chart = count_chart(request)
@@ -196,7 +207,7 @@ def count_source(request: CountChartRequest) -> dict[str, Any]:
     digest = plan_hash(chart)
     return {
         "kind": "contingency",
-        "title": panel["title"],
+        "title": table_name(table, percent=request.style == "percent_stacked"),
         "countChart": {"request": request.model_dump(), **chart},
         "revisionId": f"counts:{digest[:12]}",
         "unit": "%" if request.style == "percent_stacked" else "count",
