@@ -157,6 +157,8 @@ class ShutdownTests(unittest.TestCase):
             with self.subTest(forced=forced), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder).resolve(); owner = root / 'owner'; payload = root / 'payload'
                 payload.mkdir(); owner.mkdir()
+                service = payload / 'V2.0/api/labviz_api'; service.mkdir(parents=True)
+                (service / '__init__.py').write_text('__version__ = "2.7.0"\n')
                 (payload / 'candidate-build.json').write_text(json.dumps({'appId': controller.APP_ID, 'candidateId': 'c' * 64, 'dataEpoch': controller.DATA_EPOCH}))
                 (owner / 'desktop-profile.json').write_text(json.dumps({'format': 'labviz-desktop-profile-v1', 'appId': controller.DESKTOP_ID, 'root': str(owner)}))
                 logs = owner / 'appdata/LabVizV23/logs'; logs.mkdir(parents=True)

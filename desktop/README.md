@@ -1,4 +1,4 @@
-# Windows desktop preview
+# Windows desktop program
 
 2026-10-28 第二部分原生阶段暂停：CSV／XLSX／TSV与中文长路径打开、六格式原生保存已有实测。PDF预览及跨项目状态防护已作源码修复，156项前端测试通过；最新暂存为 `outputs/desktop-d06/p2final28/bundle`，尚无匹配新Setup。按用户要求停止，当前从[阶段记录与暂停点](PART2_NATIVE_PROGRESS_20261028.md)继续，第二部分未整体验收。
 

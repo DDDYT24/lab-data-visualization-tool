@@ -91,12 +91,23 @@
     "settings": "设置",
     "menu": "打开导航和账户菜单",
     "switchToLightTheme": "切换到浅色主题",
-    "switchToDarkTheme": "切换到暗色主题"
+    "switchToDarkTheme": "切换到暗色主题",
+    "newVersion": "LabViz {version} 已发布"
   },
   "about": {
     "title": "关于 LabViz",
     "loading": "正在载入本地产品介绍…",
-    "loadFailed": "无法载入产品介绍，请刷新页面后重试。"
+    "loadFailed": "无法载入产品介绍，请刷新页面后重试。",
+    "version": "版本 {version}",
+    "allVersions": "所有版本",
+    "checkForUpdates": "检查更新",
+    "checking": "正在检查…",
+    "upToDate": "LabViz 已是最新版本。",
+    "newer": "LabViz {version} 已发布（{date}）。",
+    "openRelease": "打开发布页面",
+    "updateAbout": "检查更新会发送什么",
+    "updateDetail": "LabViz 向 GitHub 查询版本列表，不发送任何关于你、你的电脑、当前版本或数据的信息，也不会下载或安装任何内容。",
+    "updateFailed": "检查更新未完成，请重试。"
   },
   "auth": {
     "title": "使用邮箱登录",
@@ -723,7 +734,10 @@
     "retentionTitle": "本地保留策略",
     "retentionDescription": "原始上传文件不会作为原文件保存。真实导入的处理结果保留在本机；教学示例和已准备的导出下载是临时的。删除本地项目会删除其已存数据。",
     "saved": "默认值已保存在此浏览器中，将用于下一张图表。",
-    "defaultsNote": "这些浏览器默认值会在新建图表时应用。"
+    "defaultsNote": "这些浏览器默认值会在新建图表时应用。",
+    "updatesTitle": "自动检查更新",
+    "updatesDetail": "启动后以及每天一次向 GitHub 查询 LabViz 版本列表，不发送任何关于你、你的电脑、当前版本或数据的信息，也不会下载或安装任何内容。",
+    "updatesFailed": "设置未保存，请重试。"
   },
   "shared": {
     "loadingTitle": "正在载入分享图表",
@@ -769,33 +783,47 @@
       "inspect": "“保留”不等于“删除”：排除会影响分析和图表，删除还会影响清洗副本。",
       "chart": "定量图表使用数值型 X/Y/Z 字段；3D 曲面必须是规则的完整矩形网格。",
       "export": "大多数论文使用 300 DPI；期刊或线条细节有要求时再使用 600 DPI。",
-      "privacy": "反馈在本机生成，不包含原始数据行、图表数值、文件名、邮箱或项目 ID。"
+      "privacy": "问题报告在本机生成，不含数据、名称、文件名、路径或邮箱地址。"
     },
     "resetTips": "再次显示已关闭的小提示",
     "tipsReset": "下次进入决定环节时，小提示会再次出现。",
     "dismissTip": "关闭提示",
     "browseExamples": "浏览示例数据",
-    "feedbackTitle": "本地反馈中心",
-    "feedbackDescription": "无需账户即可生成隐私安全的诊断说明。你可以离线复制或保存，也可以在阅读外部网站提示后，再打开预填的 GitHub issue。",
-    "feedbackCategory": "反馈类型",
-    "feedbackCategories": {
-      "bug": "错误",
-      "usability": "使用体验",
-      "scientific": "科研方法",
-      "feature": "功能建议"
-    },
-    "feedbackDescriptionLabel": "发生了什么，或什么功能会有帮助？",
-    "feedbackDescriptionPlaceholder": "请描述问题或想法，不要粘贴实验数据行或私人标识符。",
-    "feedbackPrivacy": "仅包含应用版本、操作系统/浏览器类别、泛化的页面名称、反馈类型和你的描述。",
-    "feedbackPreview": "诊断预览",
-    "copyFeedback": "复制诊断信息",
-    "saveFeedback": "保存诊断信息",
-    "openIssue": "打开 GitHub issue",
-    "copiedFeedback": "诊断信息已复制到剪贴板。",
-    "savedFeedback": "已请求下载。请在保存对话框中选择位置，保存诊断 JSON 文件。",
-    "copyFeedbackFailed": "无法访问剪贴板，请选中上方诊断文本手动复制。",
-    "externalWarning": "GitHub 是外部网站。打开前请检查诊断文字。继续吗？",
-    "feedbackIssueTitle": "LabViz 反馈"
+    "reportTitle": "报告问题",
+    "reportAbout": "报告包含什么",
+    "reportDetail": "内容就是下方的全部文字，绝不包含数据，项目、样本、列或文件的名称，路径，你的姓名或邮箱。LabViz 不会发送它：请保存或复制，再添加到 GitHub 上的表单（该页面是公开的）。",
+    "reportText": "报告全文",
+    "reportCopy": "复制",
+    "reportSave": "保存为文件",
+    "reportOpen": "打开 GitHub 表单",
+    "reportCopied": "已复制。",
+    "reportCopyFailed": "无法使用剪贴板，请选中上方文字后手动复制。",
+    "reportPreparing": "正在生成报告…",
+    "report": {
+      "heading": "LabViz 问题报告",
+      "created": "生成时间",
+      "version": "LabViz 版本",
+      "desktop": "桌面程序",
+      "browser": "浏览器中",
+      "system": "系统",
+      "unknown": "未知",
+      "language": "语言",
+      "scale": "显示缩放",
+      "settings": "设置",
+      "appearance": "颜色主题",
+      "figureLanguage": "图表文字",
+      "fontFamily": "字体",
+      "sizePreset": "图表尺寸",
+      "unit": "单位",
+      "dpi": "DPI",
+      "grayscalePreview": "黑白预览",
+      "updates": "自动检查更新",
+      "on": "开",
+      "off": "关",
+      "errors": "最近的错误（UTC 时间、代码、HTTP 状态、程序中的位置）",
+      "none": "无",
+      "silent": "本地服务没有应答，此处缺少它的错误。"
+    }
   },
   "common": {
     "row": "行号",

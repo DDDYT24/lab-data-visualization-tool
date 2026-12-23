@@ -31,6 +31,29 @@
     "maximumLinks": 100,
     "refusals": ["workbook-dialog-open", "workbook-dialog-unavailable", "workbook-incomplete", "workbook-link-limit", "workbook-link-not-saved", "workbook-link-unknown", "workbook-links-damaged", "workbook-locked", "workbook-not-found", "workbook-project-unknown", "workbook-request", "workbook-too-large", "workbook-type", "workbook-unreadable"]
   },
+  "updateCheck": {
+    "since": "optional: absent from the runtime manifest and the transport before V2.7",
+    "manifestField": "updatesSha256",
+    "transportField": "labvizDesktopTransport.updates",
+    "address": "https://api.github.com/repos/DDDYT24/lab-data-visualization-tool/releases?per_page=20",
+    "headers": ["Accept", "Accept-Encoding", "Connection", "Host", "User-Agent"],
+    "request": "one GET, the same for every user and version; on a click, or with the setting on once after a start and then once a day",
+    "setting": "profileRoot/session/update-check.json, off by default",
+    "answer": "untrusted: at most maximumAnswerBytes and deadlineSeconds, no redirect; version, date and a link made from the version are all that is used",
+    "maximumAnswerBytes": 2097152,
+    "deadlineSeconds": 20,
+    "transport": "loopback-exact-origin-with-random-token",
+    "routes": ["GET /updates", "POST /updates/check", "POST /updates/automatic"],
+    "outcomes": ["current", "failed", "newer"],
+    "refusals": ["update-answer", "update-request", "update-setting-not-saved", "update-unreachable"]
+  },
+  "problemReport": {
+    "since": "optional: a runtime before V2.7 answers 403",
+    "route": "GET /problems",
+    "entry": ["time", "code", "status", "place", "count"],
+    "codes": ["desktop-request", "service-failed", "sleep-blocked"],
+    "holds": "codes, times and parts of the program; never a message, a path or an address"
+  },
   "automaticSuspension": false,
   "unsavedDraftRecovery": false,
   "hostPrivateCommitBudgetMiB": 32

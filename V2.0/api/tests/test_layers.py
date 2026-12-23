@@ -123,6 +123,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "installed_lifecycle",
         "installed_server",
         "main",
+        "problem_log",
         "research_chart_routes",
         "research_figure_routes",
         "research_reuse_routes",

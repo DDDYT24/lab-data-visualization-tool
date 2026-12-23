@@ -30,11 +30,11 @@ This figure was exported by LabViz from the bundled synthetic regular-grid X/Y/Z
 
 ## Local storage and privacy
 
-LabViz runs its web interface and processing API on this computer. A normal local workflow does not require sign-in, an email service, cloud storage, or an internet connection. The original uploaded file is not retained as an original project attachment; processed project data and metadata are stored in the local LabViz profile. Figure snapshots remain on this computer until you delete them or delete their project. Back up the local LabViz data directory before reinstalling or moving to another computer.
+LabViz runs its web interface and processing API on this computer. A normal local workflow does not require sign-in, an email service, cloud storage, or an internet connection. The one request LabViz makes to the internet is the check for a newer version, which runs when you click it or turn it on in the settings; it sends nothing about you or your data. The original uploaded file is not retained as an original project attachment; processed project data and metadata are stored in the local LabViz profile. Figure snapshots remain on this computer until you delete them or delete their project. Back up the local LabViz data directory before reinstalling or moving to another computer.
 
 ## Current limits
 
-LabViz V2.2.0 is a Windows local release for one ordinary Windows profile. Two-account isolation is untested. Cloud collaboration remains deferred. It does not provide cross-device sync, public sharing, team accounts, or Google/Microsoft login. Quality findings are prompts for review, not automatic scientific conclusions. Statistical tools have method-specific assumptions, and a 3D surface requires a suitable complete grid; inspect diagnostics and the exported result before publication.
+LabViz is a Windows program for one ordinary Windows profile. Two-account isolation is untested. Cloud collaboration remains deferred. It does not provide cross-device sync, public sharing, team accounts, or Google/Microsoft login. Quality findings are prompts for review, not automatic scientific conclusions. Statistical tools have method-specific assumptions, and a 3D surface requires a suitable complete grid; inspect diagnostics and the exported result before publication.
 
 ## Feedback
 

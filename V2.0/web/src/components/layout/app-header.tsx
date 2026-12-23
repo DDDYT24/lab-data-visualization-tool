@@ -11,7 +11,7 @@ import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import TranslateRoundedIcon from "@mui/icons-material/TranslateRounded";
-import { Box, Button, Divider, IconButton, ListItemIcon, Menu, MenuItem, Tooltip } from "@mui/material";
+import { Badge, Box, Button, Divider, IconButton, ListItemIcon, Menu, MenuItem, Tooltip } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -22,6 +22,7 @@ import { useState, type ReactNode } from "react";
 import { focusRing, moves, still } from "@/components/common/styles";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { forgetUnsaved } from "@/lib/handoff";
+import { useUpdates } from "@/lib/updates";
 import { loadUserPreferences, saveUserPreferences } from "@/lib/user-preferences";
 
 import { EmailCodeDialog } from "./email-code-dialog";
@@ -77,6 +78,8 @@ export function AppHeader({ children, menu }: {
   const themeIcon = dark ? <Brightness7RoundedIcon fontSize="small" /> : <Brightness4RoundedIcon fontSize="small" />;
   const toggleTheme = () => saveUserPreferences({ ...loadUserPreferences(), appearance: dark ? "light" : "dark" });
   const own = children !== undefined;
+  const { status: updates } = useUpdates();
+  const newer = updates?.automatic && updates.result?.outcome === "newer" ? updates.result.version : null;
   const accountLabel = user?.email ?? t("signIn");
 
   return <>
@@ -105,8 +108,8 @@ export function AppHeader({ children, menu }: {
         {!authQuery.isPending && !localUser && <Tooltip title={accountLabel}><IconButton aria-label={accountLabel} sx={{ width: 36, height: 36, display: { xs: "none", sm: "inline-flex" } }}
           onClick={(event) => (user ? setMenuAnchor(event.currentTarget) : setSignInOpen(true))}><AccountCircleOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
       </>}
-      <IconButton aria-label={t("menu")} aria-haspopup="menu" aria-expanded={menuAnchor !== null} onClick={(event) => setMenuAnchor(event.currentTarget)}
-        sx={{ width: 36, height: 36, flex: "none", ...(own && { order: { xs: 3, lg: 9 } }) }}><MenuRoundedIcon fontSize="small" /></IconButton>
+      <IconButton aria-label={newer ? `${t("menu")}, ${t("newVersion", { version: newer })}` : t("menu")} aria-haspopup="menu" aria-expanded={menuAnchor !== null} onClick={(event) => setMenuAnchor(event.currentTarget)}
+        sx={{ width: 36, height: 36, flex: "none", ...(own && { order: { xs: 3, lg: 9 } }) }}><Badge color="success" variant="dot" invisible={!newer}><MenuRoundedIcon fontSize="small" /></Badge></IconButton>
     </Box>
     {!localUser ? <EmailCodeDialog onClose={() => setSignInOpen(false)} open={signInOpen} /> : null}
     <Menu anchorEl={menuAnchor} onClose={close} open={Boolean(menuAnchor)} transitionDuration={180}>
@@ -118,7 +121,7 @@ export function AppHeader({ children, menu }: {
       {own && <Divider />}
       <MenuItem component={Link} href="/history" prefetch={false} onClick={close}><ListItemIcon><HistoryRoundedIcon fontSize="small" /></ListItemIcon>{t("history")}</MenuItem>
       <MenuItem component={Link} href="/help" prefetch={false} onClick={close}><ListItemIcon><HelpOutlineRoundedIcon fontSize="small" /></ListItemIcon>{t("help")}</MenuItem>
-      <MenuItem component={Link} href="/about" prefetch={false} onClick={close}><ListItemIcon><InfoOutlinedIcon fontSize="small" /></ListItemIcon>{t("navAbout")}</MenuItem>
+      <MenuItem component={Link} href="/about" prefetch={false} onClick={close}><ListItemIcon><Badge color="success" variant="dot" invisible={!newer}><InfoOutlinedIcon fontSize="small" /></Badge></ListItemIcon>{newer ? t("newVersion", { version: newer }) : t("navAbout")}</MenuItem>
       <MenuItem component={Link} href="/settings" prefetch={false} onClick={close}><ListItemIcon><SettingsOutlinedIcon fontSize="small" /></ListItemIcon>{t("settings")}</MenuItem>
       {!localUser && <Divider />}
       {localUser ? null : user ? <MenuItem disabled={logoutMutation.isPending} onClick={() => logoutMutation.mutate()}>
