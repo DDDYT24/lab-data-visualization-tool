@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { newChartSettings } from "@/domain/chart-settings";
 import { scientificChartSpecSchema, type ScientificChart } from "@/domain/research-charts";
 import { analysisSchema } from "@/domain/research-analysis";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
@@ -573,6 +574,16 @@ describe("the figure on the screen and what is saved", () => {
     expect(drawing()).toBe("of:");
     expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toContain("Not drawn: ");
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
+  });
+
+  it("offers to ask again after a failure, not after a refusal", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Enter two timepoints.", 422, "of-the-settings"));
+    await render(); await settle();
+    expect(container.querySelector('[data-testid="chart-refusal"]')?.textContent).toBe("Not drawn: Enter two timepoints.");
+    vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Service stopped.", 503));
+    await title("Next"); await settle();
+    expect(buttonNamed("Retry")).toBeDefined();
   });
 
   it("asks before it draws more than ten thousand values", async () => {

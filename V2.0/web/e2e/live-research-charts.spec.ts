@@ -298,12 +298,13 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("");
   // A refusal is worded in the reader's language, also when the settings are refused before any data.
+  expectConsoleError(/422/);
   await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
   await page.getByRole("option", { name: "配对变化图", exact: true }).click();
   await charts.getByRole("textbox", { name: "第一个时间点", exact: true }).fill("第一周");
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");
   const refused = charts.getByTestId("chart-refusal");
-  await expect(refused).toContainText("未绘制：请填写两个不同的时间点。");
+  await expect(refused).toHaveText("未绘制：请填写两个不同的时间点。");
   await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第二周");
   await expect(refused).toHaveText("未绘制：请筛选到所选的两个时间点。");

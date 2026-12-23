@@ -15,6 +15,7 @@ import { sameValue } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { ChartPreflight } from "./chart-preflight";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
@@ -46,6 +47,8 @@ type Opened = {
 
 /** Whether settings ask for the same chart; the fit parameters are shown or hidden without being part of it. */
 const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue({ ...a, showFitParameters: null }, { ...b, showFitParameters: null });
+/** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
+const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
@@ -242,7 +245,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
       {error && <Alert severity="error">{error.tableSaved ? text("tableSavedOnly", { reason: refusalText(error.cause) })
         : <>{t("Chart unavailable: ", "图表暂不可用：")}{refusalText(error.cause)}</>}</Alert>}
-      {!!draft.error && <Alert severity="error" data-testid="chart-refusal" action={!live || !(draft.error instanceof Error) ? undefined
+      {!!draft.error && <Alert severity="error" data-testid="chart-refusal" action={!live || isRefusal(draft.error) ? undefined
         : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
         {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>}
       {unchanged && chart!.revisionId !== revisionId && <Alert severity="info" action={revisionId && !pending
