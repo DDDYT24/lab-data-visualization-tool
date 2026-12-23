@@ -55,7 +55,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
     case "xAxis": return takes("pairTimes") ? <Stack spacing={2}>
       <TextField size="small" label={t("firstTime")} value={settings.first} onChange={(event) => change({ first: event.target.value })} />
       <TextField size="small" label={t("secondTime")} value={settings.second} onChange={(event) => change({ second: event.target.value })} />
-    </Stack> : <Stack spacing={2}>
+    </Stack> : <Stack spacing={2} useFlexGap>
       <FormControlLabel label={t("countLabels")} control={<Checkbox checked={(settings.countLabels ?? settings.base?.spec.countLabels) !== "none"}
         // A chart of an earlier version goes back to its own words.
         onChange={(_, shown) => change({ countLabels: !shown ? "none" : settings.base && !settings.base.spec.countLabels ? null : "n" }, true)} />} />

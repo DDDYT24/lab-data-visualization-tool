@@ -93,7 +93,7 @@ export function ChartPartLayer({ chart, plan, groups, levels, part, hovered, onH
         // Light enough to read the marks through it.
         backgroundColor: "rgba(21, 101, 192, 0.04)", transition: "opacity 150ms", animation: `${appear} 200ms ${spring}`, ...still,
         // A title that is not there yet is asked for in its place.
-        ...(item.part.kind === "title" && !plan.panels[0]!.title && { display: "grid", placeItems: "center", fontSize: 13, color: paperAccent, "&::after": { content: JSON.stringify(t("addTitle")) } }) }} />))}
+        ...(item.part.kind === "title" && !plan.panels[0]!.title && { opacity: 0.9, display: "grid", placeItems: "center", fontSize: 13, color: paperAccent, "&::after": { content: JSON.stringify(t("addTitle")) } }) }} />))}
     {drawn?.parts.map((item) => <ButtonBase key={partKey(item.part)} disableRipple style={union(item)} aria-pressed={samePart(item.part, part)}
       aria-label={"name" in item.part ? t(`partNamed.${item.part.kind}`, { name: labelText(item.part.name) }) : t(`part.${item.part.kind}`)}
       onClick={() => onPart(item.part)}
