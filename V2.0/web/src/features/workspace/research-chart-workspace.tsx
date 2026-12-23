@@ -328,7 +328,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Box>}
     </Stack>
     <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
-      <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 1.5, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
+      {/* Positioned, so that what stands absolutely in it scrolls with it and does not make the page higher. */}
+      <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ position: "relative", p: 1.5, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
         <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
           {history.charts.length > 0 && <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} fullWidth sx={{ mb: 1.5 }}
             disabled={busy} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
@@ -346,7 +347,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}
       {compared?.analysis && !(draft.error && !unchanged) && hasComparisons(compared.analysis) && <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("comparisons")} data-testid="chart-comparisons"
-        sx={{ display: "none", p: 2, minWidth: 0, "@media (min-width:1200px)": { display: "block", flex: "none", maxHeight: `calc(${COLUMN_HEIGHT} * 0.36)`, overflowY: "auto", scrollbarWidth: "thin" }, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
+        sx={{ display: "none", position: "relative", p: 2, minWidth: 0, "@media (min-width:1200px)": { display: "block", flex: "none", maxHeight: `calc(${COLUMN_HEIGHT} * 0.36)`, overflowY: "auto", scrollbarWidth: "thin" }, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
         <ChartComparisons analysis={compared.analysis} language={language} />
       </Paper>}
     </Stack>
