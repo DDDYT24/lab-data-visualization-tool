@@ -359,7 +359,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>{inspected?.id}</Typography>
       {inspectedMetadata && <Typography variant="caption">{t("Observations", "观测")}: {inspectedMetadata.observations} · {t("Independent units", "独立单位")}: {inspectedMetadata.independentUnits ?? t("Undetermined", "未确定")}</Typography>}
       {inspected?.spec.kind !== "contingency" && <Typography sx={{ overflowWrap: "anywhere" }}>{t("Bound revision", "绑定版本")}: {inspected?.revisionId ?? "—"}</Typography>}<Typography>{t("Changing a binding never modifies the saved source chart.", "调整绑定不会修改已保存的来源图表。")}</Typography></>}
-    {inspectorTab === "method" && <><Typography>{t("Chart method", "图表方法")}: {inspected ? names[inspected.spec.kind] : "—"}. {t("Parameters belong to the saved chart. Create a new chart in Analysis to change them.", "参数属于已保存图表，修改方法请在分析任务中生成新图表。")}</Typography>{onSelectAnalysis && <Button onClick={() => { setInspectorOpen(false); onSelectAnalysis(); }}>{t("Open Analysis to create a new version", "前往分析任务生成新版本")}</Button>}</>}
+    {inspectorTab === "method" && <><Typography>{t("Chart method", "图表方法")}: {inspected ? names[inspected.spec.kind] : "—"}. {t("Parameters belong to the saved chart. Make a new chart to change them.", "参数属于已保存图表，修改方法请生成新图表。")}</Typography>{onSelectAnalysis && <Button onClick={() => { setInspectorOpen(false); onSelectAnalysis(); }}>{t("Open data and chart", "前往数据与图")}</Button>}</>}
     {inspectorTab === "appearance" && inspected?.legacy && !inspectingPreview
       && <><Typography>{t("Captured panels keep the axes they were captured with.", "捕获的面板保留捕获时的坐标轴。")}</Typography>
         {hasLegend(inspectedIndex) && <LegendField panel={panels[inspectedIndex]!} disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />}</>}
@@ -417,7 +417,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         <Typography component="h3" variant="h6">{t("No saved preview yet", "尚无已保存预览")}</Typography>
         <Typography color="text.secondary">{t("Choose saved charts in the draft editor, then save a layout. The preview appears when generation completes.", "在草稿编辑区选择已保存图表并保存布局，生成完成后显示预览。")}</Typography>
         <Button onClick={() => setEditOpen(true)}>{t("Open draft editor", "打开草稿编辑区")}</Button>
-        {!catalog.charts.length && onSelectAnalysis && <Button onClick={onSelectAnalysis}>{t("Open Analysis to create a new version", "前往分析任务生成新版本")}</Button>}
+        {!catalog.charts.length && onSelectAnalysis && <Button onClick={onSelectAnalysis}>{t("Open data and chart", "前往数据与图")}</Button>}
       </Paper>}
       {previewBoard && <>
         {overview && <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }} aria-label={t("Saved panels", "已保存面板")}>
@@ -461,8 +461,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         </Stack>
       </HoldPlace>
       {!catalog.charts.length && <Typography>{t(
-        "Generate a scientific chart in Analysis to start a layout.",
-        "先在分析任务中生成并保存科学图表，再选择面板。")}</Typography>}
+        "Save a chart in Data and chart to start a layout.",
+        "先在数据与图中保存图表，再选择面板。")}</Typography>}
       {quickPlot && <Accordion>
         <AccordionSummary>{t("Capture from Quick plot (optional)", "从快速出图捕获（可选）")}</AccordionSummary>
         <AccordionDetails><Stack spacing={2}>

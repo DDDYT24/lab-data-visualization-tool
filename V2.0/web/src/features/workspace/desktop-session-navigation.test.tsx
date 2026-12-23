@@ -9,11 +9,13 @@ import type { PreflightReport } from '@/lib/api/research-figure-api';
 import en from '@/messages/en.json';
 import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
 import {ResearchChartWorkspace} from './research-chart-workspace';
+import {useChartSettings} from './use-chart-settings';
 
 const apiState=vi.hoisted(()=>({list:vi.fn<() => Promise<ChartHistory>>(),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;}),preflight:vi.fn<() => Promise<PreflightReport>>()}));
 vi.mock('@/lib/api/research-chart-api', async (original) => {
  const { researchChartApi } = await original<typeof import('@/lib/api/research-chart-api')>();
- return { researchChartApi: { ...researchChartApi, list: apiState.list, get: apiState.get, preflight: apiState.preflight } };
+ return { researchChartApi: { ...researchChartApi, list: apiState.list, get: apiState.get, preflight: apiState.preflight,
+  draft: async () => ({ superseded: true, sequence: 0 }) } };
 });
 type Entry={base:{research:string};value:{title:string}};
 let root:Root|undefined,container:HTMLDivElement,captured:{entries:Record<string,Entry>};
@@ -25,9 +27,13 @@ function Editor({revision,project}:{revision:string;project:string}){
  useDesktopDraft('chart:'+project,project,{research:revision},{title},d=>setTitle(d.title));
  return <><output>{title}</output><button id="edit" onClick={()=>setTitle('UNSAVED title')}>Edit</button></>;
 }
+function Charts({project,revision}:{project:string;revision:string}){
+ const editor=useChartSettings({revisionId:revision,active:true,answersPage:true});
+ return <ResearchChartWorkspace projectId={project} editor={editor} revisionId={revision} pending={false}/>;
+}
 function Scene({actual=false}:{actual?:boolean}){
  const [open,setOpen]=useState(true),[revision,setRevision]=useState('r1'),[project,setProject]=useState('p1');
- return <><button id="navigate" onClick={()=>setOpen(!open)}>Navigate</button><button id="switch" onClick={()=>setProject(project==='p1'?'p2':'p1')}>Switch</button><button id="revision" onClick={()=>setRevision('r2')}>Revision</button>{open?(actual?<ResearchChartWorkspace key={project} projectId={project} revisionId={revision} pending={false}/>:<Editor key={project} project={project} revision={revision}/>):<p>Home</p>}</>;
+ return <><button id="navigate" onClick={()=>setOpen(!open)}>Navigate</button><button id="switch" onClick={()=>setProject(project==='p1'?'p2':'p1')}>Switch</button><button id="revision" onClick={()=>setRevision('r2')}>Revision</button>{open?(actual?<Charts key={project} project={project} revision={revision}/>:<Editor key={project} project={project} revision={revision}/>):<p>Home</p>}</>;
 }
 async function setup(actual=false,initial:Record<string,unknown>|null=null){
  const profileId='navigation-test-'+(++profileSequence);
@@ -140,7 +146,7 @@ it("keeps the undo steps of the settings in a checkpoint", async () => {
   await act(async () => root!.unmount()); container.remove();
   await setup(true, checkpoint);
   expect(input().value).toBe("Dose");
-  await act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === "Undo: title")!.click());
+  await act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.getAttribute("aria-label") === "Undo: title")!.click());
   expect(input().value).toBe("");
 });
 
@@ -159,7 +165,7 @@ it.each([
   expect(selections).toContain(label);
   if (kind.startsWith("factor_")) {
     expect(container.textContent).toContain("Map factor B");
-    const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Generate and save chart");
+    const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Save chart");
     expect(generate?.disabled).toBe(true);
   }
 });

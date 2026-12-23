@@ -18,22 +18,29 @@ const drawn = {
   chart: { spec: {}, resultSha256: "a", groups: [], sources: [], observations: 1, excluded: 0, analysis: null, normalisation: null, densityMethods: [] },
   columns: ["Control"], cells: { a: [0, 1, 0] },
   exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0]] },
+  data: { mapping: { group: "group", factorB: null }, groups: ["Control"], levels: [] },
 };
 
 it("asks for a chart that is not saved and reads what is still to come", async () => {
   const fetch = vi.fn(async () => Response.json(drawn));
   vi.stubGlobal("fetch", fetch);
   const stop = new AbortController().signal;
-  await expect(researchChartApi.draft("p/a", "s", 7, "plan", input, stop)).resolves.toMatchObject({
+  await expect(researchChartApi.draft("p/a", "s", 7, "plan", JSON.stringify(input), stop)).resolves.toMatchObject({
     pending: true, cells: { a: [0, 1, 0] }, exclusionNotice: { cells: [[9, 0]] },
   });
   expect(fetch).toHaveBeenCalledWith("/api/v1/projects/p%2Fa/research/chart-drafts?session=s&sequence=7&part=plan",
     expect.objectContaining({ method: "POST", body: JSON.stringify(input) }));
 });
 
+it("reads a refusal with what the settings can still name", async () => {
+  const refused = { sequence: 7, superseded: false, refusal: { code: "table-value", message: "No number", params: { cell: "B3" } }, data: drawn.data };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(refused)));
+  await expect(researchChartApi.draft("p", "s", 7, "plan", JSON.stringify(input))).resolves.toEqual(refused);
+});
+
 it("reads an overtaken draft, and ends the drafts of an editor", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sequence: 6, superseded: true })));
-  await expect(researchChartApi.draft("p", "s", 6, "results", input)).resolves.toEqual({ sequence: 6, superseded: true });
+  await expect(researchChartApi.draft("p", "s", 6, "results", JSON.stringify(input))).resolves.toEqual({ sequence: 6, superseded: true });
   const fetch = vi.fn(async () => Response.json({ status: "cancelled" }));
   vi.stubGlobal("fetch", fetch);
   await expect(researchChartApi.cancelDraft("p", "s", 7)).resolves.toEqual({ status: "cancelled" });

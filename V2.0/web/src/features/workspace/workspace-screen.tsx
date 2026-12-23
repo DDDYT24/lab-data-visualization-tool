@@ -23,7 +23,7 @@ import { WorkflowStepper } from "@/components/common/workflow-stepper";
 import { ProjectTitle } from "./project-title";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
-import { rememberResearchNavigation, workspaceModeEvent, type ResearchTask } from "./research-navigation";
+import { rememberResearchNavigation, researchTaskFromQuery, workspaceModeEvent, type ResearchTask } from "./research-navigation";
 import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceProject } from "./use-workspace-project";
 import { getWorkspaceLoadingCopy } from "./workspace-loading-state";
@@ -77,7 +77,7 @@ export function WorkspaceScreen({
   useDesktopDraft(`navigation:${projectId ?? "new"}`, projectId, {}, {
     researchTask, researchMode, researchOpened, quickPlotOpened,
   }, draft => {
-    setResearchTask(draft.researchTask); setResearchMode(draft.researchMode);
+    setResearchTask(researchTaskFromQuery(draft.researchTask)); setResearchMode(draft.researchMode);
     // Mount the selected mode first. DesktopSession retains the other mode's
     // drafts until it is opened, including across another idle checkpoint.
     setResearchOpened(draft.researchMode); setQuickPlotOpened(!draft.researchMode);
@@ -215,7 +215,8 @@ export function WorkspaceScreen({
         sx={{
           border: 0,
           minHeight: "calc(100vh - 64px)",
-          overflow: overview ? "clip" : "hidden",
+          // Not "hidden", which would hold the sticky columns.
+          overflow: "clip",
         }}
       >
         <Stack
@@ -226,8 +227,8 @@ export function WorkspaceScreen({
             borderBottom: 1,
             borderColor: "divider",
             justifyContent: "space-between",
-            px: { xs: 2, md: 3 },
-            py: 2,
+            px: { xs: 2, md: researchMode ? 2 : 3 },
+            py: researchMode ? 1 : 2,
           }}
         >
           <Box sx={{ minWidth: 0 }}>
@@ -288,7 +289,7 @@ export function WorkspaceScreen({
             sx={{
               bgcolor: "background.default",
               minWidth: 0,
-              p: { xs: 2, md: overview ? 2 : 3 },
+              p: { xs: 2, md: overview || researchMode ? 2 : 3 },
             }}
           >
             {quickPlotOpened && !withoutFile && <Box hidden={researchMode}>{workspaceContent}</Box>}

@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
-import { rememberResearchNavigation, type ResearchTask } from "./research-navigation";
+import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "./research-navigation";
 import { forgetHandoff, handedOver, updateHandoff } from "./handoff";
 import { ResearchProjectList } from "./research-project-list";
 import { FigureStatus } from "./figure-status";
@@ -28,6 +28,9 @@ import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import { patchTable, tablePatch, type TablePatch } from "@/domain/table-patch";
 import { letter, ResearchTableEntry, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { ownScroll } from "./own-scroll";
+import type { DraftTable } from "./research-chart-workspace";
+import { useChartSettings } from "./use-chart-settings";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
 
@@ -155,8 +158,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const [pageOffsets, setPageOffsets] = useState<Partial<Record<"samples" | "observations", number>>>({});
   // Opening a Prism file also replaces what surrounds the table, so its step holds that too.
   const around: Around = { entry, parked, files, plan };
+  // The table and the chart's settings are side by side, each with its own steps: the keys go to the one last used.
+  const [side, setSide] = useState<"table" | "chart">("table");
+  const chartTableEntry = entry === "table" && (table.tableType === "contingency" || table.tableType === "survival");
   const tableEdits = useEditHistory({
-    value: { table, around }, restore: showTable, active: active && task === "data" && !busy,
+    value: { table, around }, restore: showTable, active: active && task === "data" && !busy, answersPage: side === "table" || chartTableEntry,
     // The files entry shows no table, so only the opening of a Prism file leads to or from it.
     reaches: (step: TableStep) => entry === "table" || step.around !== null,
     diff(from: TableState, to: TableState): TableStep | null {
@@ -166,6 +172,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     },
     apply: (from, step: TableStep) => ({ table: step.cells ? patchTable(from.table, step.cells) : from.table, around: step.around ?? from.around }),
   });
+  const chartEditor = useChartSettings({ revisionId: view?.revisionId ?? null, active: active && task === "data" && !busy && !chartTableEntry, answersPage: side === "chart" });
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     task, expandedSections, openedTasks: [...openedTasks], rawValues, rowSearch, plan, files, columns, sourceRows,
     // A preview is not restored, so what it showed needs one again and is not saved.
@@ -176,7 +183,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   }, draft => {
     // Recreate the active editor first. Other drafts remain in DesktopSession
     // and hydrate when their tab is opened, without replaying hidden queries.
-    setTask(draft.task); setOpenedTasks(new Set([draft.task])); setExpandedSections(draft.expandedSections);
+    const restored = researchTaskFromQuery(draft.task);
+    setTask(restored); setOpenedTasks(new Set([restored])); setExpandedSections(draft.expandedSections);
     setRawValues(draft.rawValues); setRowSearch(draft.rowSearch); setPlan(draft.plan); setFiles(draft.files);
     setColumns(draft.columns); setSourceRows(draft.sourceRows); setDirty(draft.dirty); setKind(draft.kind);
     // Drafts saved before tables existed have none.
@@ -282,7 +290,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   function changeTable(next: TableDraft) {
     setCancelled(false);
-    setTable(next); setPreview(null); setDirty(true); setExclusionsDropped(0); setExcludeRefused(false);
+    setTable(next); setPreview(null); setDirty(true); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
     updateHandoff(projectId, { table: next, refusal: null, pasted: false });
   }
   /** Show what a step of the history leads to. */
@@ -290,7 +298,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     changeTable(next);
     setEntry(nextEntry); setParked(nextParked); setFiles(nextFiles); setPlan(nextPlan);
     setDirty(!isApplied(nextEntry, next, nextFiles, nextPlan));
-    setTableProblem(null); setTableNotice(undefined);
+    setTableNotice(undefined);
   }
   /** Whether a draft is what was last applied, so it needs no preview. */
   function isApplied(nextEntry: Around["entry"], { cells, ...settings }: TableDraft, nextFiles: File[], nextPlan: PreparationPlan) {
@@ -330,70 +338,100 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     showTable(state);
     setPrismOpened({ origin: next.origin, notes: opened.notes });
   }
-  function previewPreparation(saveChartTable = false) {
-    const replicates = table.replicates;
-    if (entry === "table" && !replicates && !saveChartTable) return;
+  /** What the API reads beside the cells. A blank row header is named in the user's language. */
+  const tableInput = useMemo(() => ({
+    // A counts or survival table has no replicates; the choice is sent but not used.
+    tableType: table.tableType, replicates: table.replicates || "experimental_units" as const, unit: table.unit, xUnit: table.xUnit,
+    rowHeader: tt(table.tableType === "xy" ? "templateX" : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB"),
+    origin: table.origin, ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
+    ...(table.excluded && { excluded: table.excluded }),
+  }), [table, struck, tt]);
+  const batchLabel = table.batchLabel.trim() || tt("defaultBatch");
+  const { analysisUnit } = plan;
+  /** The table as edited since the revision, which the chart is drawn from; saving it gives the same numbers. */
+  const draftTable = useMemo((): DraftTable | null => {
+    if (entry !== "table" || !(dirty || preview) || !table.replicates || !tableHasValues(table.cells)) return null;
+    const { tableType } = tableInput;
+    if (tableType === "contingency" || tableType === "survival") return null;
+    return { ...tableInput, tableType, cells: table.cells, steps: plan.steps.filter((step) => !isGridStep(step)), analysisUnit, batchLabel };
+  }, [entry, dirty, preview, table, tableInput, plan.steps, analysisUnit, batchLabel]);
+
+  /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
+  async function readTable() {
+    const read = await researchApi.table(projectId, tableInput, table.cells);
+    setTableProblem(read.refusal);
+    setTableNotice(read.notice);
+    let tidy: TableDraft | null = null, unplaced = 0;
+    if (read.cells.length) {
+      // Told once; then only those the API could place are left.
+      const lost = new Set(read.exclusionNotice?.cells.map(String));
+      const placed = table.excluded?.filter(({ row, column }) => !lost.has(String([row, column])));
+      // A mark goes by the text of its cell, which the API may have tidied.
+      const retold = struck && struckCells({ ...table, cells: read.cells }).length < struck.length && strikes(read.cells, struck);
+      tidy = { ...table, cells: read.cells, ...(retold && { struck: retold }), ...(lost.size && { excluded: orNone(placed) }) };
+      // Values a later step made have exclusions too, but no cell in the grid that could keep them.
+      const saved = lastApplied.entry === "table" && lastApplied.table && sameValue(plan.exclusions, lastApplied.plan.exclusions) ? lastApplied.table : null;
+      const cellless = saved ? plan.exclusions.length - (saved.excluded?.length ?? 0) - struckCells(saved).length : 0;
+      unplaced = lost.size + Math.max(0, cellless);
+    }
+    const found = chartTableEntry ? read.source : read.table && "plan" in read.table ? read.table : null;
+    if (!found) return { tidy, unplaced, source: null };
+    const readPlan = found.plan as PreparationPlan;
+    return { tidy, unplaced, source: {
+      plan: chartTableEntry ? readPlan : {
+        ...readPlan,
+        // The user's own steps follow the table's step. Pairing needs pair and time columns,
+        // which a table has not, so it stays off.
+        steps: [...readPlan.steps, ...plan.steps.filter((step) => !isGridStep(step))],
+        analysisUnit,
+      },
+      files: [new File([found.text], found.name, { type: "text/tab-separated-values" })],
+    } };
+  }
+  /** The preview of a plan; null when the user cancelled it. */
+  async function prepare(nextPlan: PreparationPlan, nextFiles: File[], batch?: string) {
+    const controller = new AbortController(); previewAbort.current = controller;
+    setPreviewRunning(true); setCancelled(false);
+    try {
+      const result = await researchApi.preview(projectId, nextPlan, nextFiles, view?.revisionId ?? null, controller.signal, batch);
+      return controller.signal.aborted ? null : result;
+    } catch (cause) {
+      if (!controller.signal.aborted) throw cause;
+      return null;
+    } finally { previewAbort.current = null; setPreviewRunning(false); }
+  }
+  function previewPreparation() {
+    if (entry === "table" && !table.replicates) return;
     setExclusionsDropped(0);
     setTableNotice(undefined);
     void run(async () => {
-      let nextPlan = plan, nextFiles = files, batchLabel: string | undefined;
-      let unplaced = 0;
+      let next = { plan, files };
       if (entry === "table") {
-        // A blank row header is named in the user's language.
-        const rowHeader = tt(table.tableType === "xy" ? "templateX"
-          : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB");
-        // A counts or survival table has no replicates; the choice is sent but not used.
-        const read = await researchApi.table(projectId, { tableType: table.tableType, replicates: replicates || "experimental_units",
-          unit: table.unit, xUnit: table.xUnit, rowHeader, origin: table.origin,
-          ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
-          ...(table.excluded && { excluded: table.excluded }) }, table.cells);
-        setTableProblem(read.refusal);
-        setTableNotice(read.notice);
-        if (read.cells.length) {
-          // Told once; then only those the API could place are left.
-          const lost = new Set(read.exclusionNotice?.cells.map(String));
-          const placed = table.excluded?.filter(({ row, column }) => !lost.has(String([row, column])));
-          // A mark goes by the text of its cell, which the API may have tidied.
-          const retold = struck && struckCells({ ...table, cells: read.cells }).length < struck.length && strikes(read.cells, struck);
-          const tidy = { ...table, cells: read.cells, ...(retold && { struck: retold }), ...(lost.size && { excluded: orNone(placed) }) };
-          // Values a later step made have exclusions too, but no cell in the grid that could keep them.
-          const saved = lastApplied.entry === "table" && lastApplied.table && sameValue(plan.exclusions, lastApplied.plan.exclusions) ? lastApplied.table : null;
-          const cellless = saved ? plan.exclusions.length - (saved.excluded?.length ?? 0) - struckCells(saved).length : 0;
-          unplaced = lost.size + Math.max(0, cellless); setExclusionsDropped(unplaced);
-          tableEdits.record({ table: tidy, around }, { key: "tidy" });
-          setTable(tidy);
-        }
-        const source = saveChartTable ? read.source : read.table && "plan" in read.table ? read.table : null;
+        const { tidy, unplaced, source } = await readTable();
+        setExclusionsDropped(unplaced);
+        if (tidy) { tableEdits.record({ table: tidy, around }, { key: "tidy" }); setTable(tidy); }
         if (!source) return;
-        const readPlan = source.plan as PreparationPlan;
-        nextPlan = saveChartTable ? readPlan : {
-          ...readPlan,
-          // The user's own steps follow the table's step. Pairing needs pair and time columns,
-          // which a table has not, so it stays off.
-          steps: [...readPlan.steps, ...plan.steps.filter((step) => !isGridStep(step))],
-          analysisUnit: plan.analysisUnit,
-        };
-        nextFiles = [new File([source.text], source.name, { type: "text/tab-separated-values" })];
-        batchLabel = table.batchLabel.trim() || tt("defaultBatch");
+        next = source;
       }
-      const controller = new AbortController(); previewAbort.current = controller;
-      setPreviewRunning(true); setCancelled(false);
-      try {
-        const result = await researchApi.preview(projectId, nextPlan, nextFiles, view?.revisionId ?? null, controller.signal, batchLabel);
-        if (!controller.signal.aborted) {
-          if (saveChartTable) {
-            setPreviewRunning(false);
-            const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
-            await accept(next, next.tables?.find((item) => item.tableType === table.tableType)?.revisionId);
-            setExclusionsDropped(unplaced);
-            return;
-          }
-          setPlan(nextPlan); setFiles(nextFiles);
-          setPreview(result); selectTask("quality"); setDirty(false);
-        }
-      } catch (cause) { if (!controller.signal.aborted) throw cause; }
-      finally { previewAbort.current = null; setPreviewRunning(false); }
-    }, saveChartTable ? "saving" : "computing");
+      const result = await prepare(next.plan, next.files, entry === "table" ? batchLabel : undefined);
+      if (!result) return;
+      setPlan(next.plan); setFiles(next.files);
+      setPreview(result); selectTask("quality"); setDirty(false);
+    }, "computing");
+  }
+  /** Save the grid as a revision in one step, and give its id; the draft is untouched when that fails. */
+  async function saveTable() {
+    let revision: string | null = null;
+    await run(async () => {
+      const { source, unplaced } = await readTable();
+      const result = source && await prepare(source.plan, source.files, batchLabel);
+      if (!result) return;
+      const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
+      await accept(next, chartTableEntry ? next.tables?.find((item) => item.tableType === table.tableType)?.revisionId : undefined);
+      setExclusionsDropped(unplaced);
+      revision = next.revisionId;
+    }, "saving");
+    return revision;
   }
   const sourceName = (name: string) => name === PASTED_TABLE ? tt("pastedTable") : name;
 
@@ -511,7 +549,6 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   const countEntry = entry === "table" && table.tableType === "contingency";
   const survivalEntry = entry === "table" && table.tableType === "survival";
-  const chartTableEntry = countEntry || survivalEntry;
   const appliedChartTable = (view?.data?.plan as PreparationPlan | undefined)?.steps[0]?.kind === "chart_table";
   /** What the project holds that opens here: the measurements, and the tables kept beside them. */
   const holdings = [
@@ -519,26 +556,30 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
   ];
   const droppedNotice = exclusionsDropped > 0 && <Alert severity="warning" data-testid="research-exclusions-dropped">{tt("exclusionsDropped", { count: exclusionsDropped })}</Alert>;
+  // What the chart is drawn from, counted as the user would: each value of the grid, or of the revision.
+  const chartValues = draftTable ? draftTable.cells.slice(1).flat().filter((cell) => cell.trim()).length : view?.data?.summary.observations ?? 0;
   const preparationSteps = plan.steps.filter((step) => entry === "files" || !isGridStep(step));
+  const projectsButton = <Button aria-expanded={projectsOpen} onClick={() => setProjectsOpen(true)} sx={{ alignSelf: "flex-start", ...(task !== "data" && { "@media (min-width:1400px)": { display: "none" } }) }}>{overview ? text("Project contents", "项目内容") : text("Project list", "项目列表")}</Button>;
   return (
     <Stack spacing={2} data-testid="research-workspace" sx={{ minWidth: 0, "& .MuiButton-root": { minHeight: 44 }, "@media (prefers-reduced-motion: reduce)": { "& *, & *::before, & *::after": { transition: "none !important", animation: "none !important" } } }}>
-      <Typography component={overview ? "h2" : "h1"} variant="h5" sx={overview ? { position: "absolute", width: "1px", height: "1px", m: "-1px", p: 0, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" } : undefined}>{text("Research workspace", "研究工作台")}</Typography>
       <Paper variant="outlined" sx={{ position: "sticky", top: 0, zIndex: 2, bgcolor: "background.paper", ...(overview && { borderRadius: 0, borderWidth: "0 0 1px" }) }}>
+        <Typography component={overview ? "h2" : "h1"} variant="h5" sx={{ position: "absolute", width: "1px", height: "1px", m: "-1px", p: 0, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>{text("Research workspace", "研究工作台")}</Typography>
         <Tabs value={task} onChange={(_, value: ResearchTask) => selectTask(value)} variant="scrollable" scrollButtons="auto" aria-label={text("Research tasks", "研究任务")} sx={overview ? { "& .MuiTabs-list": { justifyContent: { sm: "center" } } } : undefined}>
-          {[["data", "Data", "数据"], ["quality", "Quality", "质量"], ["analysis", "Analysis", "分析"], ["figures", "Figures", "图表"], ["outputs", "Outputs", "输出"]].map(([id,en,cn]) =>
+          {[["data", "Data and chart", "数据与图"], ["quality", "Quality", "质量"], ["figures", "Figures", "图表"], ["outputs", "Outputs", "输出"]].map(([id,en,cn]) =>
             <Tab key={id} value={id} id={`research-tab-${id}`} aria-controls={`research-region-${id}`} label={text(en,cn)} />)}
         </Tabs>
         {overview && task === "figures" && figureState && <Box data-testid="figure-status-sticky" sx={{ px: 1.5, pb: 1 }}><FigureStatus state={figureState} compact /></Box>}
       </Paper>
-      <Button aria-expanded={projectsOpen} onClick={() => setProjectsOpen(true)} sx={{ "@media (min-width:1400px)": { display: "none" } }}>{overview ? text("Project contents", "项目内容") : text("Project list", "项目列表")}</Button>
+      {/* The overview's figures hide the row below, which holds this button otherwise. */}
+      {((overview && task === "figures") || (view && !view.supported)) && projectsButton}
       <Drawer slotProps={{ paper: { role: "dialog", "aria-label": text("Project contents", "项目内容"), "aria-modal": true } }} open={projectsOpen} onClose={() => setProjectsOpen(false)}>
         <Stack spacing={2} sx={{ width: 280, p: 2 }}>
           <Button onClick={() => setProjectsOpen(false)}>{text("Return to active task", "返回当前任务")}</Button>
           {overview ? <OverviewProjectContents data={data ?? null} revisionId={view?.revisionId ?? null} preview={Boolean(preview)} figureState={figureState} onSelectTask={(next) => { selectTask(next); setProjectsOpen(false); }} /> : <ResearchProjectList projectId={projectId} />}
         </Stack>
       </Drawer>
-      <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 2, alignItems: "start", "@media (min-width:1400px)": { gridTemplateColumns: `${projectsCollapsed ? "64px" : overview ? "220px" : "180px"} minmax(0,1fr)` } }}>
-        <Paper component="aside" variant="outlined" aria-label={overview ? text("Project contents", "项目内容") : text("Project list", "项目列表")} sx={{ p: 1, position: "sticky", top: overview ? 104 : 56, display: "none", "@media (min-width:1400px)": { display: "block" } }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 2, alignItems: "start", ...(task !== "data" && { "@media (min-width:1400px)": { gridTemplateColumns: `${projectsCollapsed ? "64px" : overview ? "220px" : "180px"} minmax(0,1fr)` } }) }}>
+        <Paper component="aside" variant="outlined" aria-label={overview ? text("Project contents", "项目内容") : text("Project list", "项目列表")} sx={{ p: 1, position: "sticky", top: overview ? 104 : 56, display: "none", ...(task !== "data" && { "@media (min-width:1400px)": { display: "block" } }) }}>
           <Button aria-expanded={!projectsCollapsed} onClick={() => setProjectsCollapsed(!projectsCollapsed)}>{projectsCollapsed ? text("Open", "展开") : text("Collapse", "收起")}</Button>
           {!projectsCollapsed && (overview ? <OverviewProjectContents data={data ?? null} revisionId={view?.revisionId ?? null} preview={Boolean(preview)} figureState={figureState} onSelectTask={selectTask} /> : <ResearchProjectList projectId={projectId} />)}
         </Paper>
@@ -552,10 +593,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         {text("Research preparation currently requires the local SQLite profile.", "研究数据准备目前适用于本地 SQLite 版本。")}
       </Alert> : <>
       <Box hidden={overview && task === "figures"}>
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
+        {projectsButton}
         <Chip role="status" label={cancelled ? text("Preview cancelled — draft retained", "已取消预览：已保留草稿") : error ? text("Save or computation failed — draft retained", "保存或计算失败：已保留草稿") : busy ? operation === "saving" ? text("Saving locally…", "正在保存到本地…") : operation === "computing" ? text("Computing…", "正在计算…") : text("Loading…", "正在加载…") : preview ? text("Preview — not applied", "预览：尚未应用")
           : dirty ? chartTableEntry ? tt(survivalEntry ? "survivalDraft" : "countDraft")
-            : text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
+            : entry === "table" ? tt("tableDraft") : text("Changes need preview", "修改后请重新预览") : text("Saved state", "已保存状态")} />
         {view?.revisionId && <Chip label={text("Revision ", "版本 ") + view.revisionId.slice(0, 8)} />}
         <Button disabled={busy || !view?.canUndo || dirty} onClick={() => void run(async () =>
           await accept(await researchApi.history(projectId, "undo", view!.revisionId!)))}>
@@ -565,8 +607,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           await accept(await researchApi.history(projectId, "redo", view!.revisionId!)))}>
           {text("Redo", "重做")}
         </Button>
+        <Button onClick={() => setDetailsOpen(true)}>{text("Save and computation details", "保存与计算详情")}</Button>
+        {previewRunning && <Button onClick={() => { previewAbort.current?.abort(); setCancelled(true); }}>{text("Cancel preparation preview", "取消数据准备预览")}</Button>}
+        {(dirty || preview) && <Button disabled={busy || !view} onClick={() => { setLeaveFor(null); setDiscardOpen(true); }}>
+          {tt("discardDraftButton")}
+        </Button>}
       </Stack>
-      <Button onClick={() => setDetailsOpen(true)}>{text("Save and computation details", "保存与计算详情")}</Button>
       <Drawer anchor="right" open={detailsOpen} onClose={() => setDetailsOpen(false)}>
         <Stack spacing={2} sx={{ width: "min(360px, 90vw)", p: 2, overflowWrap: "anywhere" }}>
           <Button onClick={() => setDetailsOpen(false)}>{text("Return to active task", "返回当前任务")}</Button>
@@ -578,11 +624,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           {detailsOpen && <SourceDataTools />}
         </Stack>
       </Drawer>
-      {previewRunning && <Button onClick={() => { previewAbort.current?.abort(); setCancelled(true); }}>{text("Cancel preparation preview", "取消数据准备预览")}</Button>}
       {cancelled && <Typography variant="caption">{text("No data revision was applied. Server processing may finish its discarded preview.", "未应用数据版本。服务端可能继续完成已放弃的预览计算。")}</Typography>}
-      {(dirty || preview) && <Button disabled={busy || !view} onClick={() => { setLeaveFor(null); setDiscardOpen(true); }}>
-        {tt("discardDraftButton")}
-      </Button>}
       <Dialog open={discardOpen} onClose={() => setDiscardOpen(false)} aria-labelledby="discard-research-title"
         aria-describedby="discard-research-loss">
         <DialogTitle id="discard-research-title">{tt("discardDraftTitle")}</DialogTitle>
@@ -600,11 +642,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </Dialog>
       </Box>
       <Box role="tabpanel" id="research-region-data" aria-labelledby="research-tab-data" hidden={task !== "data"}>
-      {active && task === "data" && <Box component="fieldset" disabled={busy} sx={{ m: 0, p: 0, border: 0, minWidth: 0 }}>
+      <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:900px)": { gridTemplateColumns: "minmax(300px,376px) minmax(0,1fr)" } }}>
+      {active && task === "data" && <Box component="fieldset" disabled={busy} onFocusCapture={() => setSide("table")}
+        sx={{ m: 0, p: 0, border: 0, minWidth: 0, "@media (min-width:900px)": ownScroll }}>
         <Stack spacing={2}>
-          <Paper variant="outlined" sx={{ p: 2 }}>
+          <Paper component="section" variant="outlined" aria-label={text("Sources and field roles", "数据来源与字段含义")} sx={{ p: 1.5 }}>
             <Stack spacing={2}>
-              <Typography component="h2" variant="h6">{text("1. Sources and field roles", "1. 数据来源与字段含义")}</Typography>
               <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
               <ToggleButtonGroup exclusive size="small" value={entry} aria-label={tt("source")}
                 onChange={(_, next: "files" | "table" | null) => { if (next) chooseEntry(next); }}>
@@ -639,13 +682,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
                   {survivalEntry ? tt("prismStruckSubjects", { count: new Set(struck.map(([row]) => row)).size })
                     : tt("prismStruckCounts", { count: struck.length })}</Alert>}
-                {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
-                  onCaptured={() => setChartGeneration((value) => value + 1)} />
-                  : survivalEntry ? <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />
-                  : null}
                 {chartTableEntry && <Button variant="contained" sx={{ alignSelf: "flex-start" }}
                   disabled={busy || !dirty || !tableHasValues(table.cells)}
-                  onClick={() => previewPreparation(true)}>
+                  onClick={() => void saveTable()}>
                   {tt("saveTable")}
                 </Button>}
               </> : <>
@@ -676,13 +715,13 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
                 {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
               </Typography>
               {workbooks.notices(files)}
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
                 {roles.slice(0, 6).map(roleInput)}
               </Box>
               <Accordion expanded={expandedSections.metadata ?? false} onChange={(_, value) => setExpandedSections((old) => ({ ...old, metadata: value }))}>
                 <AccordionSummary>{text("More metadata, limits and experimental records", "分组、配对、检出限与实验记录")}</AccordionSummary>
                 <AccordionDetails>
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" }, gap: 2 }}>
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
                     {roles.slice(6).map(roleInput)}
                     {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
                     <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
@@ -704,7 +743,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           </Paper>
           {!chartTableEntry && <>
           <Accordion expanded={expandedSections.preparation ?? false} onChange={(_, value) => setExpandedSections((old) => ({ ...old, preparation: value }))}>
-            <AccordionSummary>{text("2. Preparation steps and explicit pairing", "2. 数据准备步骤与显式配对")}</AccordionSummary>
+            <AccordionSummary>{text("Preparation steps and explicit pairing", "数据准备步骤与显式配对")}</AccordionSummary>
             <AccordionDetails>
               <Stack spacing={2}>
                 {/* In table mode the table's own step is the grid above. */}
@@ -761,10 +800,23 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           </>}
         </Stack>
       </Box>}
+      {active && task === "data" && chartTableEntry && <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
+        {countEntry ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
+          onCaptured={() => setChartGeneration((value) => value + 1)} />
+          : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy} />}
+      </Paper>}
+      {openedTasks.has("data") && view && <Box hidden={chartTableEntry} onFocusCapture={() => setSide("chart")} sx={{ minWidth: 0 }}>
+        <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={chartEditor}
+          revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={saveTable}
+          mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
+          pending={(dirty || preview !== null) && !draftTable} unapplied={entry === "files" && (dirty || preview !== null)}
+          onSaved={() => setChartGeneration((value) => value + 1)} />
+      </Box>}
+      </Box>
       </Box>
       <Box role="tabpanel" id="research-region-quality" aria-labelledby="research-tab-quality" hidden={task !== "quality"}>
       <Stack spacing={2}>
-      {!data && <Alert severity="info">{text("Apply or preview data in the Data task to inspect quality.", "请先在数据任务中预览或应用数据，再检查质量。")}</Alert>}
+      {!data && <Alert severity="info">{text("Preview or save data in Data and chart to inspect quality.", "请先在数据与图中预览或保存数据，再检查质量。")}</Alert>}
       {preview && droppedNotice}
       {preview && tableNotice && <Alert severity="info" role="status">{tt(tableNotice)}</Alert>}
       {preview && <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
@@ -866,15 +918,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </>}
       </Stack></Box>
       </>}
-      <Box role="tabpanel" id="research-region-analysis" aria-labelledby="research-tab-analysis" hidden={task !== "analysis"}>
-      {openedTasks.has("analysis") && view?.supported && <ResearchChartWorkspace active={active && task === "analysis"} refreshKey={reuseGeneration} projectId={projectId}
-        revisionId={appliedChartTable ? null : view.revisionId}
-        mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
-        pending={busy || (dirty && !chartTableEntry) || preview !== null} onSaved={() => setChartGeneration((value) => value + 1)} />}
-      </Box>
       <Box role="tabpanel" id="research-region-figures" aria-labelledby="research-tab-figures" hidden={task !== "figures"}>
       {openedTasks.has("figures") && view?.supported && <ResearchFigureWorkspace active={active && task === "figures"} projectId={projectId} currentRevision={view.revisionId}
-        onStateChange={setFigureState} onSelectAnalysis={() => selectTask("analysis")} refreshKey={chartGeneration} onSaved={() => setFigureGeneration((n) => n + 1)} />}
+        onStateChange={setFigureState} onSelectAnalysis={() => selectTask("data")} refreshKey={chartGeneration} onSaved={() => setFigureGeneration((n) => n + 1)} />}
       </Box>
       <Box role="tabpanel" id="research-region-outputs" aria-labelledby="research-tab-outputs" hidden={task !== "outputs"}>
       {openedTasks.has("outputs") && view?.supported && <ResearchReuseWorkspace projectId={projectId} revision={view.revisionId}

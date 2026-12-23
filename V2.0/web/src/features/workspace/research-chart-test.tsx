@@ -27,7 +27,7 @@ const sided: MethodFamily[] = ["one_sample", "two_groups", "paired_readings", "a
 function GroupField({ label, groups, value, onChange }: {
   label: string; groups: string[]; value: string | null; onChange: (value: string | null) => void;
 }) {
-  return <Autocomplete freeSolo options={groups} value={value ?? ""} sx={{ minWidth: 180, flex: 1 }}
+  return <Autocomplete size="small" freeSolo options={groups} value={value ?? ""}
     onInputChange={(_, next) => onChange(next.trim() ? next : null)}
     renderInput={(params) => <TextField {...params} label={label} />} />;
 }
@@ -56,7 +56,7 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, mu, 
   };
   return <Stack spacing={2} data-testid="chart-test">
     <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-      <TextField select fullWidth disabled={disabled} label={t("Statistical test", "统计检验")} value={value?.method ?? "none"}
+      <TextField size="small" select fullWidth disabled={disabled} label={t("Statistical test", "统计检验")} value={value?.method ?? "none"}
         onChange={(event) => {
           const next = event.target.value === "none" ? null : defaultTest(event.target.value as MethodKey, mapping);
           onChange(next && auc ? { ...next, unit: "experimental_unit" } : next, { text: null, cleared: false });
@@ -68,14 +68,14 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, mu, 
         {method.assumes[language]}{method.note ? `${language === "zh" ? "" : " "}${method.note[language]}` : ""}
       </InfoTip>}
     </Stack>
-    {value && family && <Stack direction={{ xs: "column", sm: "row" }} spacing={1} useFlexGap sx={{ flexWrap: "wrap", rowGap: 2 }}>
+    {value && family && <Stack spacing={2}>
       {(family === "one_sample" || family === "paired_readings" || family === "association") &&
         <GroupField label={t("Group", "分组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 1)} />}
       {family === "two_groups" && <>
         <GroupField label={t("First group", "第一组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 2)} />
         <GroupField label={t("Second group", "第二组")} groups={groups} value={groupsOf(1)} onChange={(group) => setGroup(1, group, 2)} />
       </>}
-      {family === "one_sample" && <TextField label={t("Compared with", "比较值")} type="number" value={mu.text ?? String(value.mu)} sx={{ minWidth: 140 }}
+      {family === "one_sample" && <TextField size="small" label={t("Compared with", "比较值")} type="number" value={mu.text ?? String(value.mu)}
         error={mu.text !== null && !Number.isFinite(Number(mu.text))}
         onChange={(event) => {
           const text = event.target.value;
@@ -83,27 +83,27 @@ export function ChartTestSettings({ kind, mapping, groups, language, value, mu, 
           onChange(text.trim() !== "" && Number.isFinite(Number(text)) ? { ...value, mu: Number(text) } : value,
             { text, cleared: text === "" && !event.target.validity.badInput });
         }} slotProps={{ htmlInput: { step: "any" } }} />}
-      {method.followUps.length > 1 && <TextField select label={t("Comparisons", "多重比较")} value={value.comparisons} sx={{ minWidth: 200 }}
+      {method.followUps.length > 1 && <TextField size="small" select label={t("Comparisons", "多重比较")} value={value.comparisons}
         onChange={(event) => update({ comparisons: event.target.value as Comparisons })}>
         {method.followUps.map((key) => <MenuItem key={key} value={key}>{key === "none" ? t("None", "无") : comparisonName(key, language)}</MenuItem>)}
       </TextField>}
       {value.comparisons === "dunnett" && <GroupField label={t("Control", "对照组")} groups={groups} value={value.control}
         onChange={(control) => update({ control })} />}
-      {adjusted.includes(value.comparisons) && <TextField select label={t("Adjustment", "校正方法")} value={value.adjustment} sx={{ minWidth: 180 }}
+      {adjusted.includes(value.comparisons) && <TextField size="small" select label={t("Adjustment", "校正方法")} value={value.adjustment}
         onChange={(event) => update({ adjustment: event.target.value as TestSpec["adjustment"] })}>
         {(["holm", "sidak", "bonferroni", "bh"] as const).map((key) => <MenuItem key={key} value={key}>{adjustmentName(key, language)}</MenuItem>)}
       </TextField>}
-      {sided.includes(family) && <TextField select label={t("Sides", "检验方向")} value={value.alternative} sx={{ minWidth: 150 }}
+      {sided.includes(family) && <TextField size="small" select label={t("Sides", "检验方向")} value={value.alternative}
         onChange={(event) => update({ alternative: event.target.value as TestSpec["alternative"] })}>
         <MenuItem value="two-sided">{t("Two-sided", "双侧")}</MenuItem>
         <MenuItem value="greater">{t("Greater", "大于")}</MenuItem>
         <MenuItem value="less">{t("Less", "小于")}</MenuItem>
       </TextField>}
-      <TextField select label={t("Confidence", "置信水平")} value={value.confidence} sx={{ minWidth: 120 }}
+      <TextField size="small" select label={t("Confidence", "置信水平")} value={value.confidence}
         onChange={(event) => update({ confidence: Number(event.target.value) })}>
         {([[0.9, "90%"], [0.95, "95%"], [0.99, "99%"]] as const).map(([level, text]) => <MenuItem key={level} value={level}>{text}</MenuItem>)}
       </TextField>
-      {!auc && family !== "paired_readings" && <TextField select label={t("n counts", "n 的单位")} value={value.unit} sx={{ minWidth: 200 }}
+      {!auc && family !== "paired_readings" && <TextField size="small" select label={t("n counts", "n 的单位")} value={value.unit}
         onChange={(event) => update({ unit: event.target.value as TestSpec["unit"] })}>
         <MenuItem value="experimental_unit">{t("Independent units", "独立实验单位")}</MenuItem>
         {/* A sample holds one level of factor B, so it cannot be followed over factor B. */}
@@ -137,7 +137,7 @@ export function ChartXYSettings({ model, onModel, groupCount, testSelected, comp
   const t = useTranslations("researchChart");
   return <Stack spacing={1}>
     <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-      <TextField select fullWidth label={t("fitModel")} value={model ?? "none"}
+      <TextField size="small" select fullWidth label={t("fitModel")} value={model ?? "none"}
         onChange={(event) => onModel(event.target.value === "none" ? null : event.target.value as FitModel)}>
         <MenuItem value="none">{t("none")}</MenuItem>
         {fitModels.map((key) => <MenuItem key={key} value={key}>{t(`models.${key}`)}</MenuItem>)}

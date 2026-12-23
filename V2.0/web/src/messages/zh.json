@@ -1067,6 +1067,20 @@
     "sample-not-found": "这个示例不存在。"
   },
   "researchChart": {
+    "saveChart": "保存图表",
+    "saving": "正在保存…",
+    "computing": "正在计算…",
+    "redraw": "重新绘制",
+    "notSaved": "未保存",
+    "saved": "已保存",
+    "figureHere": "图会显示在这里。",
+    "useCurrentData": "用当前数据绘制",
+    "tableSavedOnly": "表格已保存，图表未保存：{reason}",
+    "notDrawn": "未绘制：{reason}",
+    "resultsNotComputed": "没有结果：{reason}",
+    "pointCell": "{column}，第 {row} 行",
+    "figure": "图",
+    "settings": "图表设置",
     "fitModel": "拟合模型",
     "none": "无",
     "models": {
@@ -1125,6 +1139,7 @@
       "xError": "不使用 X 的误差。"
     },
     "cancel": "取消",
+    "tableDraft": "有未保存的修改",
     "saveTable": "保存表格",
     "kept": {
       "label": "项目中已保存的数据",
@@ -1255,6 +1270,7 @@
       "moveLayer": "面板 {on} 的图层顺序",
       "movePanel": "移动面板 {on}",
       "duplicatePanel": "复制面板 {on}",
+      "openChart": "打开已保存图表",
       "openLayout": "打开已保存布局",
       "discardDraft": "放弃草稿",
       "kind": "图表类型",

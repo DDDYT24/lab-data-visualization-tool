@@ -16,6 +16,8 @@ const HEIGHT = 440;
 const ZOOM_STEP = 25;
 const RENDERER = { renderer: "canvas" } as const;
 const FULL_VIEW = { start: 0, end: 100 };
+/** All that a plan says. The zoom is not among it and stays when another plan is drawn. */
+const OF_THE_PLAN = ["title", "legend", "grid", "xAxis", "yAxis", "visualMap", "series"];
 const ReactECharts = dynamic(() => import("echarts-for-react"), {
   ssr: false,
   loading: () => <Skeleton height={HEIGHT} variant="rounded" />,
@@ -38,26 +40,26 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
   const t = useTranslations("common");
   const zh = useLocale().startsWith("zh");
   const instance = useRef<EChartsType | null>(null);
-  const select = useRef(onSelect);
+  const shown = useRef({ plan, onSelect });
   const [view, setView] = useState<ZoomWindow>(FULL_VIEW);
-  useEffect(() => { select.current = onSelect; }, [onSelect]);
+  useEffect(() => { shown.current = { plan, onSelect }; }, [plan, onSelect]);
   const zoomed = view.start > 0 || view.end < 100;
-  const option = useMemo(
-    () => buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh) }),
-    [fontFamily, plan, selected, zh, zoomed],
-  );
-  // echarts-for-react rebuilds the chart when these handlers change identity.
+  const option = useMemo(() => {
+    const drawn = buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh) });
+    // Named for its plan, a mark of another plan replaces it whole instead of being merged with it.
+    return { ...drawn, series: drawn.series.map((series) => "id" in series ? { ...series, id: `${plan.planHash}:${series.id}` } : series) };
+  }, [fontFamily, plan, selected, zh, zoomed]);
   const events = useMemo(() => ({
     click: (params: { seriesIndex: number; dataIndex: number }) => {
-      const ids = planSelection(plan, params.seriesIndex, params.dataIndex);
-      if (ids.length) select.current(ids);
+      const ids = planSelection(shown.current.plan, params.seriesIndex, params.dataIndex);
+      if (ids.length) shown.current.onSelect(ids);
     },
     datazoom: () => {
       const zooms = (instance.current?.getOption().dataZoom ?? []) as Partial<ZoomWindow>[];
       const zoom = zooms.find((item) => (item.start ?? 0) > 0 || (item.end ?? 100) < 100);
       setView({ start: zoom?.start ?? 0, end: zoom?.end ?? 100 });
     },
-  }), [plan]);
+  }), []);
   const apply = (next: ZoomWindow) => instance.current?.dispatchAction({
     type: "dataZoom", batch: PLAN_ZOOM_IDS.map((dataZoomId) => ({ dataZoomId, ...next })),
   });
@@ -72,6 +74,7 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
     >
       <ReactECharts
         notMerge={false}
+        replaceMerge={OF_THE_PLAN}
         onChartReady={onChartReady}
         onEvents={events}
         option={option}

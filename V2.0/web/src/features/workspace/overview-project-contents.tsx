@@ -27,7 +27,7 @@ export function OverviewProjectContents({ data, revisionId, preview, figureState
       {data.samples.slice(0, 6).map((sample) => <Typography key={sample.id} variant="caption" sx={{ pl: 1, borderLeft: "2px solid", borderColor: "secondary.main", overflowWrap: "anywhere" }}>{sample.label}{sample.group ? ` · ${sample.group}` : ""}</Typography>)}
       {data.summary.samples > 6 && <Typography variant="caption" color="text.secondary">{text("First six loaded sample records", "仅列出已加载的前六个样本")}</Typography>}
     </> : <Typography variant="caption" color="text.secondary">{text("Prepare data to see declared samples.", "准备数据后显示已声明的样本。")}</Typography>}
-    <Button onClick={() => onSelectTask("data")}>{text("Open sample data", "查看样本数据")}</Button>
+    <Button onClick={() => onSelectTask("data")}>{text("Open data and chart", "查看数据与图")}</Button>
     <Divider />
     <Typography variant="subtitle2">{text("Saved data revision", "已保存数据修订")}</Typography>
     <Typography variant="caption" title={revisionId ?? undefined} sx={{ overflowWrap: "anywhere" }}>{revisionId?.slice(0, 12) ?? text("No saved research revision", "尚无已保存研究修订")}</Typography>
@@ -39,7 +39,6 @@ export function OverviewProjectContents({ data, revisionId, preview, figureState
       : <Typography variant="caption" color="text.secondary">{text("No transformation steps", "未添加转换步骤")}</Typography>}
     <Button onClick={() => onSelectTask("quality")}>{text("Quality and exclusions", "质量与排除记录")}</Button>
     <Divider />
-    <Button onClick={() => onSelectTask("analysis")}>{text("Scientific charts", "科学图表")}</Button>
     {figureState && <>
       <Typography variant="subtitle2">{text("Current figure revision", "当前组合图修订")}</Typography>
       <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>{figureState.savedId?.slice(0, 12) ?? text("No saved figure revision", "尚无已保存组合图修订")}</Typography>

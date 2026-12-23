@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Box, Button, Stack, Typography } from "@mui/material";
+import { Box, Button, IconButton, Stack, Typography } from "@mui/material";
 import RedoRoundedIcon from "@mui/icons-material/RedoRounded";
 import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import { useTranslations } from "next-intl";
@@ -20,11 +20,12 @@ const undoesItself = (element: EventTarget | null) => isTextEntry(element)
  * `diff` gives what leads from one state to another, or null when they are the same; `apply`
  * follows it. Ctrl+Z and Ctrl+Y act on the surface that has the focus, or on the active one
  * when nothing has it. `reaches` leaves out the steps that cannot be taken from what is shown.
+ * Of two surfaces side by side, the one with `answersPage` takes the keys while nothing has the focus.
  * `interrupt` stops an edit that is still on its way, and says whether there was one: undo takes
  * back that one.
  */
-export function useEditHistory<T, P>({ value, restore, diff, apply, active, reaches = () => true, interrupt = () => false }: {
-  value: T; restore: (next: T) => void; active: boolean;
+export function useEditHistory<T, P>({ value, restore, diff, apply, active, answersPage = true, reaches = () => true, interrupt = () => false }: {
+  value: T; restore: (next: T) => void; active: boolean; answersPage?: boolean;
   diff: (from: T, to: T) => P | null; apply: (from: T, patch: P) => T;
   reaches?: (patch: P) => boolean;
   interrupt?: () => boolean;
@@ -64,7 +65,7 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active, reac
     step(from);
   }
   const latest = useRef(onKeyDown);
-  useEffect(() => { latest.current = onKeyDown; });
+  useEffect(() => { latest.current = answersPage ? onKeyDown : () => {}; });
   useEffect(() => {
     // A button that is disabled by its own click leaves the focus on the page.
     const listen = (event: KeyboardEvent) => { if (event.target === document.body) latest.current(event); };
@@ -86,20 +87,23 @@ export function useEditHistory<T, P>({ value, restore, diff, apply, active, reac
 
 export type EditHistory = Pick<ReturnType<typeof useEditHistory>, "stack" | "can" | "restarted" | "undo" | "redo" | "onKeyDown">;
 
-/** Undo and redo, each naming the step it takes. */
-export function EditHistoryButtons({ history, disabled }: { history: EditHistory; disabled: boolean }) {
+/** Undo and redo, each naming the step it takes; `compact` ones in their tooltip. */
+export function EditHistoryButtons({ history, disabled, compact = false }: { history: EditHistory; disabled: boolean; compact?: boolean }) {
   const t = useTranslations("editHistory");
   const name = (direction: "undo" | "redo") => {
     const label = history.can[direction] ? history.stack[direction].at(-1)!.label : undefined;
     return label ? t(`${direction}Step`, { step: t(`step.${label.key}` as "undo", { on: label.on ?? "" }) }) : t(direction);
   };
   // One line each however long the names are: what lies below must not move with each step.
-  const button = (direction: "undo" | "redo") => <Button startIcon={direction === "undo" ? <UndoRoundedIcon /> : <RedoRoundedIcon />} title={name(direction)}
+  const icons = { undo: <UndoRoundedIcon />, redo: <RedoRoundedIcon /> };
+  const button = (direction: "undo" | "redo") => compact ? <IconButton title={name(direction)} aria-label={name(direction)}
+    disabled={disabled || !history.can[direction]} onClick={history[direction]}>{icons[direction]}</IconButton>
+    : <Button startIcon={icons[direction]} title={name(direction)}
     disabled={disabled || !history.can[direction]} onClick={history[direction]} sx={{ minWidth: 0, maxWidth: "100%" }}>
     <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name(direction)}</Box>
   </Button>;
   return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center", minWidth: 0 }}>
-    <Stack direction={{ xs: "column", sm: "row" }} useFlexGap sx={{ gap: { xs: 0, sm: 1 }, minWidth: 0, alignItems: "flex-start" }}>{button("undo")}{button("redo")}</Stack>
+    <Stack direction={{ xs: compact ? "row" : "column", sm: "row" }} useFlexGap sx={{ gap: { xs: 0, sm: 1 }, minWidth: 0, alignItems: "flex-start" }}>{button("undo")}{button("redo")}</Stack>
     {history.restarted && <Typography variant="caption" role="status">{t("restarted")}</Typography>}
   </Stack>;
 }
