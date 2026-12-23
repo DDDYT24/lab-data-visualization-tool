@@ -4,7 +4,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { buildPlanOption, planText } from "../src/components/common/render-plan-option";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
-import { openFiles, unlock } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -97,9 +97,8 @@ async function openXY(page: Page, csv: string, rowCount: number) {
 
 test("XY uses mapped numeric coordinates and saves a Pearson overlay", async ({ page }) => {
   const charts = await openXY(page, "sample,dose,value\na,10,4\nb,10,8\nc,2,1\nd,2,3\n", 4);
-  await charts.getByRole("combobox", { name: "Statistical test", exact: true }).click();
-  await page.getByRole("option", { name: "Pearson correlation", exact: true }).click();
-  await charts.getByRole("textbox", { name: "Chart title" }).fill("XY fit");
+  await chooseTest(charts, "Pearson correlation");
+  await titleChart(charts, "XY fit");
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   const figure = charts.getByRole("img", { name: "XY fit", exact: true });
@@ -124,7 +123,7 @@ test("a saved nonlinear XY plan draws its curve, legend and parameter table", as
     const data = request.postDataJSON();
     return route.continue({ postData: { ...data, spec: { ...data.spec, fit: { model: "one_phase_decay" } } } });
   });
-  await charts.getByRole("textbox", { name: "Chart title" }).fill("Decaying response");
+  await titleChart(charts, "Decaying response");
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   const figure = charts.getByRole("img", { name: "Decaying response", exact: true });
@@ -172,12 +171,15 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
     await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
   };
   for (const [index, family] of ["Box with points", "Bar with points", "Grouped strip", "Grouped bar"].entries()) {
+    // A click on a point opened the settings of its group.
+    await openPart(charts, null);
     await select("Chart family", family);
     if (family === "Grouped bar") {
-      await select("Statistical test", "Two-way ANOVA");
+      await chooseTest(charts, "Two-way ANOVA");
+      await openPart(charts, "test");
       await select("Comparisons", "Within each group");
     }
-    await charts.getByRole("textbox", { name: "Chart title" }).fill(family);
+    await titleChart(charts, family);
     await charts.getByRole("button", { name: "Save chart" }).click();
     await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     const img = charts.getByRole("img", { name: family, exact: true });
@@ -251,9 +253,10 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const titles = ["Raw saved", "Paired saved", "Violin saved"];
   for (const [index, family] of ["Grouped raw points", "Paired change", "Violin distribution"].entries()) {
+    await openPart(charts, null);
     await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
     await page.getByRole("option", { name: family, exact: true }).click();
-    await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(titles[index]);
+    await titleChart(charts, titles[index]);
     await charts.getByRole("button", { name: "Save chart" }).click();
     await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
     const img = charts.getByRole("img", { name: titles[index], exact: true });
@@ -286,7 +289,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文", exact: true }).click();
   await expect(charts.getByRole("heading", { name: "图表来源数据", exact: true })).toBeVisible();
-  await charts.getByRole("textbox", { name: "图表标题", exact: true }).fill("研究原始点图");
+  await titleChart(charts, "研究原始点图");
   await charts.getByRole("button", { name: "保存图表", exact: true }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("已保存");
   const chinese = charts.getByRole("img", { name: "研究原始点图", exact: true });
@@ -298,6 +301,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   // A bandwidth the API cannot use is marked and not sent.
   await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
   await page.getByRole("option", { name: "小提琴分布图", exact: true }).click();
+  await charts.getByRole("button", { name: "细节", exact: true }).click();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("-1");
   await expect(charts.getByText("必须大于零", { exact: true })).toBeVisible();
   await expect(charts.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
@@ -306,6 +310,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   expectConsoleError(/422/);
   await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
   await page.getByRole("option", { name: "配对变化图", exact: true }).click();
+  await openPart(charts, "xAxis");
   await charts.getByRole("textbox", { name: "第一个时间点", exact: true }).fill("第一周");
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");
   const refused = charts.getByTestId("chart-refusal");

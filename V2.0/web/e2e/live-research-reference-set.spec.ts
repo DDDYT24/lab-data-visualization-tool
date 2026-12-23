@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openFiles, unlock } from "./support/live";
+import { openFiles, openPart, titleChart, unlock } from "./support/live";
 
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
@@ -109,12 +109,15 @@ for (const locale of ["en", "zh"] as const) {
         await page.setViewportSize({ width, height: 1000 });
         const charts = await openReference(page, reference, zh, t);
         const title = `${reference.id} · ${reference.csv.replaceAll("_", " ")}`;
-        await charts.getByRole("textbox", { name: t("Chart title", "图表标题"), exact: true }).fill(title);
+        await titleChart(charts, title);
         const auc = t("Area under the curve (AUC)", "曲线下面积（AUC）");
         if (reference.id === "R12") {
+          await openPart(charts, "summary");
           await select(page, charts, t("Summary mark", "汇总标记"), t("Mean ± SEM", "均值 ± 标准误"));
+          await openPart(charts, "curve");
           await charts.getByRole("checkbox", { name: t("Area under the curve (AUC) by experimental unit", "按实验单位计算曲线下面积（AUC）"), exact: true }).check();
         } else {
+          await openPart(charts, "curve");
           await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
           if (reference.id === "R13") await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
         }
@@ -182,6 +185,7 @@ for (const locale of ["en", "zh"] as const) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const reference = cases[1];
     const charts = await openReference(page, reference, zh, t, true);
+    await openPart(charts, "curve");
     await select(page, charts, t("Fit model", "拟合模型"), reference.model[zh ? 1 : 0]);
     await charts.getByRole("checkbox", { name: t("Compare EC50", "比较 EC50"), exact: true }).check();
     await charts.getByRole("button", { name: t("Save chart", "保存图表"), exact: true }).click();

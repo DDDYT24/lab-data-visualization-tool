@@ -148,7 +148,11 @@ it("keeps an applied table and its charts while a count draft is open", async ()
   await act(async () => button("Counts").click());
   await paste("Outcome\tFirst\tSecond\nAlive\t2\t3\nDead\t1\t2");
   expect(grid()).toContain("Alive");
-  // The place of the figure is the count chart's meanwhile.
+  // The place of the figure is the count chart's meanwhile. Its module is loaded on demand.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[data-testid="research-charts"]')).not.toBeNull();
+  }, { timeout: 10_000 });
   expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).not.toBeNull();
   await act(async () => button("Discard preparation draft").click());
   const discard = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))

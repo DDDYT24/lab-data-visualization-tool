@@ -140,10 +140,14 @@ try {
     }
 
     const families = mode === 'large' ? [['Grouped raw points', 'D1 Large raw']] : [['Grouped raw points', 'D1 Raw'], ['Paired change', 'D1 Paired'], ['Violin distribution', 'D1 Violin']];
+    // The settings of one part of the figure take the place of the list of them.
+    const allSettings = charts.getByRole('button', { name: 'All settings', exact: true });
     for (const [family, title] of families) {
       phase('chart-generation');
+      if (await allSettings.isVisible()) await allSettings.click();
       await charts.getByRole('combobox', { name: 'Chart family', exact: true }).click();
       await page.getByRole('option', { name: family, exact: true }).click();
+      await charts.locator('[data-part="title"]').click();
       await charts.getByRole('textbox', { name: 'Chart title', exact: true }).fill(title);
       const started = Date.now();
       await charts.getByRole('button', { name: 'Save chart', exact: true }).click();

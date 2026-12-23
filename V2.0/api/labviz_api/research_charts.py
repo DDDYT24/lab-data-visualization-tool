@@ -132,7 +132,8 @@ class ScientificChartSpec(ResearchModel):
     #: The colours of the labels without a chosen style, by the order they are drawn in; charts
     #: without it take one of `COLORS` by the name of the label.
     palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
-    #: The y axis title of values without a unit; charts without it show the name of the column.
+    #: What was measured, the y axis title, with the unit behind it; charts without it show the
+    #: unit, or the name of the column where there is none.
     value_title: str | None = Field(
         default=None, max_length=160, exclude_if=lambda value: value is None
     )
@@ -339,6 +340,8 @@ def _compute_chart(
     ):
         # Names the y axis. Results with a unit, and those saved before, keep their hashes.
         result["valueField"] = column if spec.value_title is None else spec.value_title
+    elif spec.value_title:
+        result["valueField"] = f"{spec.value_title} ({result['unit']})"
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]
@@ -482,9 +485,9 @@ def result_fingerprint(result: dict[str, Any]) -> str:
     return hashlib.sha256(to_json(payload, ensure_ascii=False, round_trip=True)).hexdigest()
 
 
-def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
-    """The choices a saved result was computed from, without the styles that were filled in."""
-    styles = result.get("categoryStyleOverrides")
+def chosen_styles(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The styles somebody chose, without those that were filled in for the other labels."""
+    styles: list[dict[str, Any]] | None = result.get("categoryStyleOverrides")
     if styles is None:
         filled = result["spec"]["categoryStyles"]
         own = filled_styles([style["group"] for style in filled], {}, distinct_colors(result))
@@ -494,7 +497,14 @@ def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
             if filled == own
             else [style for style in filled if style != category_style(style["group"])]
         )
-    return ScientificChartSpec.model_validate({**result["spec"], "categoryStyles": styles})
+    return styles
+
+
+def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
+    """The choices a saved result was computed from, without the styles that were filled in."""
+    return ScientificChartSpec.model_validate(
+        {**result["spec"], "categoryStyles": chosen_styles(result)}
+    )
 
 
 def compute_chart(

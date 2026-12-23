@@ -1,30 +1,22 @@
 "use client";
 
-import { Autocomplete, Checkbox, FormControlLabel, InputAdornment, ListSubheader, MenuItem, Stack, TextField, type TextFieldProps } from "@mui/material";
+import {
+  Autocomplete, Box, Checkbox, FormControlLabel, InputAdornment, MenuItem, Radio, RadioGroup, Stack, TextField, Typography, type TextFieldProps,
+} from "@mui/material";
 import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/common/info-tip";
-import { methods, type Comparisons, type LayerKind, type MethodFamily, type MethodKey } from "@/domain/capabilities";
-import { defaultTest, methodsFor, type TestSpec } from "@/domain/research-analysis";
+import { methods, type Comparisons, type LayerKind, type MethodFamily } from "@/domain/capabilities";
+import { defaultTest, testsOffered, type TestChoice, type TestSection, type TestSpec } from "@/domain/research-analysis";
 import type { MuInput } from "@/domain/chart-settings";
 import { adjustmentName, comparisonName, type Language } from "@/domain/methods-sentence";
 import { fitModels, type FitModel } from "@/domain/research-charts";
+import { Fold } from "./fold";
 
-const familyNames: Record<MethodFamily, Record<Language, string>> = {
-  one_sample: { en: "One sample", zh: "单样本" },
-  two_groups: { en: "Two groups", zh: "两组" },
-  paired_readings: { en: "Paired readings", zh: "配对读数" },
-  groups: { en: "Three or more groups", zh: "三组及以上" },
-  two_factor: { en: "Two factors", zh: "双因素" },
-  repeated: { en: "Repeated measures", zh: "重复测量" },
-  association: { en: "Association", zh: "相关" },
-  contingency: { en: "Contingency", zh: "列联检验" },
-  survival: { en: "Survival", zh: "生存分析" },
-};
 const adjusted: Comparisons[] = ["dunn", "within_group", "per_time", "levels_first", "levels_all"];
 const sided: MethodFamily[] = ["one_sample", "two_groups", "paired_readings", "association"];
 
-function GroupField({ label, groups, value, onChange }: {
+export function GroupField({ label, groups, value, onChange }: {
   label: string; groups: string[]; value: string | null; onChange: (value: string | null) => void;
 }) {
   return <Autocomplete size="small" freeSolo options={groups} value={value ?? ""}
@@ -32,85 +24,117 @@ function GroupField({ label, groups, value, onChange }: {
     renderInput={(params) => <TextField {...params} label={label} />} />;
 }
 
-/** The test a new chart carries: only the methods its kind and the mapped design allow. */
-export function ChartTestSettings({ kind, mapping, groups, language, value, mu, onChange, auc = false, disabled = false }: {
-  kind: LayerKind; mapping: Record<string, string | null> | undefined; groups: string[];
-  language: Language; value: TestSpec | null; mu: MuInput; onChange: (value: TestSpec | null, mu: MuInput) => void;
-  auc?: boolean; disabled?: boolean;
+export type ChartTestProps = {
+  kind: LayerKind; mapping: Record<string, string | null> | undefined; groups: string[]; language: Language; auc: boolean;
+  value: TestSpec | null; mu: MuInput; onChange: (value: TestSpec | null, mu: MuInput, picked: boolean) => void;
+};
+
+/** What the chosen test assumes, or why none can be chosen. */
+export function ChartTestTip({ value, language, disabled }: Pick<ChartTestProps, "value" | "language"> & { disabled: boolean }) {
+  const t = useTranslations("chartSettings");
+  if (!value) return disabled && <InfoTip label={t("part.test")}>{t("compareEc50First")}</InfoTip>;
+  const { assumes, note } = methods[value.method];
+  return <InfoTip label={t("assumes")}>{assumes[language]}{note ? `${language === "zh" ? "" : " "}${note[language]}` : ""}</InfoTip>;
+}
+
+const choiceKey = ({ method, comparisons }: TestChoice) => `${method}:${comparisons}`;
+
+/** The tests the data allow, each with the comparisons after it, chosen by one action. None is chosen beforehand. */
+export function ChartTestChoice({ kind, mapping, groups, language, auc, value, onChange, control, disabled }: ChartTestProps & {
+  control: string | null; disabled: boolean;
 }) {
-  const t = (en: string, zh: string) => (language === "zh" ? zh : en);
-  const available = methodsFor(kind, mapping, auc);
-  const method = value ? methods[value.method] : undefined;
-  const family = method?.family;
-  const update = (change: Partial<TestSpec>) => value && onChange({ ...value, ...change }, mu);
-  const items = available.flatMap((key, index) => {
-    const own = methods[key].family;
-    const heading = index === 0 || methods[available[index - 1]!].family !== own
-      ? [<ListSubheader key={`family-${own}`}>{familyNames[own][language]}</ListSubheader>] : [];
-    return [...heading, <MenuItem key={key} value={key}>{methods[key].label[language]}</MenuItem>];
-  });
-  const groupsOf = (index: number) => value?.groups[index] ?? null;
-  const setGroup = (index: number, group: string | null, size: number) => {
+  const t = useTranslations("chartSettings");
+  const { fitting, others } = testsOffered(kind, mapping, groups.length, auc);
+  const nameOf = ({ method, comparisons }: TestChoice) => comparisons === "none" ? methods[method].label[language]
+    : t("testAndFollowUp", { test: methods[method].label[language], followUp: comparisonName(comparisons, language) });
+  const all = [...fitting, ...others].flatMap(({ choices }) => choices);
+  // A follow-up that is no choice of its own stands with its test.
+  const chosen = value && (all.find((item) => item.method === value.method && item.comparisons === value.comparisons) ?? all.find((item) => item.method === value.method));
+  function choose(key: string) {
+    const next = all.find((item) => choiceKey(item) === key);
+    if (!next) { onChange(null, { text: null, cleared: false }, true); return; }
+    // Another comparison after the same test keeps what was set for it.
+    const test = value?.method === next.method ? value : { ...defaultTest(next.method, mapping), ...(auc && { unit: "experimental_unit" as const }) };
+    onChange({ ...test, comparisons: next.comparisons, control: next.comparisons === "dunnett" ? control : null }, { text: null, cleared: false }, true);
+  }
+  const row = (key: string, label: string) => <FormControlLabel key={key} value={key} disabled={disabled} label={label} control={<Radio size="small" sx={{ p: 0.5, mr: 0.5 }} />}
+    sx={{ display: "flex", m: 0, px: 0.25, minHeight: 30, "@media (pointer: coarse)": { minHeight: 40 }, borderRadius: 1, transition: "background-color 150ms",
+      "&:hover": { bgcolor: disabled ? undefined : "action.hover" }, "& .MuiFormControlLabel-label": { typography: "body2" } }} />;
+  const sectionsOf = (sections: TestSection[], named: boolean) => sections.map(({ of, choices }) => <Box key={of} role="group" aria-label={t(`section.${of}`)}>
+    {named && <Typography variant="body2" color="text.secondary" sx={{ pt: 0.75, pl: 0.75 }}>{t(`section.${of}`)}</Typography>}
+    {choices.map((choice) => row(choiceKey(choice), nameOf(chosen === choice && value ? value : choice)))}
+  </Box>);
+  return <RadioGroup aria-label={t("part.test")} value={chosen ? choiceKey(chosen) : "none"} onChange={(_, key) => choose(key)}>
+    {row("none", t("none"))}
+    {sectionsOf(fitting, fitting.length > 1)}
+    {others.length > 0 && <Fold label={t("otherTests")} open={others.some(({ choices }) => choices.includes(chosen!))}>{sectionsOf(others, true)}</Fold>}
+  </RadioGroup>;
+}
+
+/** What a test has to be told before it can be computed: the groups, or the value to compare with. */
+export function ChartTestNeeds({ groups, value, mu, onChange }: ChartTestProps) {
+  const t = useTranslations("chartSettings");
+  if (!value) return null;
+  const { family } = methods[value.method];
+  const groupsOf = (index: number) => value.groups[index] ?? null;
+  const field = (index: number, size: number, label: string) => <GroupField label={label} groups={groups} value={groupsOf(index)} onChange={(group) => {
     const next = Array.from({ length: size }, (_, i) => (i === index ? group : groupsOf(i)));
-    update({ groups: next.every((item) => item === null) ? [] : next });
-  };
-  return <Stack spacing={2} data-testid="chart-test">
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-      <TextField size="small" select fullWidth disabled={disabled} label={t("Statistical test", "统计检验")} value={value?.method ?? "none"}
-        onChange={(event) => {
-          const next = event.target.value === "none" ? null : defaultTest(event.target.value as MethodKey, mapping);
-          onChange(next && auc ? { ...next, unit: "experimental_unit" } : next, { text: null, cleared: false });
-        }}>
-        <MenuItem value="none">{t("None", "无")}</MenuItem>
-        {items}
-      </TextField>
-      {method && <InfoTip label={t("What this test assumes", "此检验的前提")}>
-        {method.assumes[language]}{method.note ? `${language === "zh" ? "" : " "}${method.note[language]}` : ""}
-      </InfoTip>}
-    </Stack>
-    {value && family && <Stack spacing={2}>
-      {(family === "one_sample" || family === "paired_readings" || family === "association") &&
-        <GroupField label={t("Group", "分组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 1)} />}
-      {family === "two_groups" && <>
-        <GroupField label={t("First group", "第一组")} groups={groups} value={groupsOf(0)} onChange={(group) => setGroup(0, group, 2)} />
-        <GroupField label={t("Second group", "第二组")} groups={groups} value={groupsOf(1)} onChange={(group) => setGroup(1, group, 2)} />
-      </>}
-      {family === "one_sample" && <TextField size="small" label={t("Compared with", "比较值")} type="number" value={mu.text ?? String(value.mu)}
-        error={mu.text !== null && !Number.isFinite(Number(mu.text))}
-        onChange={(event) => {
-          const text = event.target.value;
-          // The text is kept while it is typed; the value follows when it reads as a number.
-          onChange(text.trim() !== "" && Number.isFinite(Number(text)) ? { ...value, mu: Number(text) } : value,
-            { text, cleared: text === "" && !event.target.validity.badInput });
-        }} slotProps={{ htmlInput: { step: "any" } }} />}
-      {method.followUps.length > 1 && <TextField size="small" select label={t("Comparisons", "多重比较")} value={value.comparisons}
-        onChange={(event) => update({ comparisons: event.target.value as Comparisons })}>
-        {method.followUps.map((key) => <MenuItem key={key} value={key}>{key === "none" ? t("None", "无") : comparisonName(key, language)}</MenuItem>)}
-      </TextField>}
-      {value.comparisons === "dunnett" && <GroupField label={t("Control", "对照组")} groups={groups} value={value.control}
-        onChange={(control) => update({ control })} />}
-      {adjusted.includes(value.comparisons) && <TextField size="small" select label={t("Adjustment", "校正方法")} value={value.adjustment}
-        onChange={(event) => update({ adjustment: event.target.value as TestSpec["adjustment"] })}>
-        {(["holm", "sidak", "bonferroni", "bh"] as const).map((key) => <MenuItem key={key} value={key}>{adjustmentName(key, language)}</MenuItem>)}
-      </TextField>}
-      {sided.includes(family) && <TextField size="small" select label={t("Sides", "检验方向")} value={value.alternative}
-        onChange={(event) => update({ alternative: event.target.value as TestSpec["alternative"] })}>
-        <MenuItem value="two-sided">{t("Two-sided", "双侧")}</MenuItem>
-        <MenuItem value="greater">{t("Greater", "大于")}</MenuItem>
-        <MenuItem value="less">{t("Less", "小于")}</MenuItem>
-      </TextField>}
-      <TextField size="small" select label={t("Confidence", "置信水平")} value={value.confidence}
-        onChange={(event) => update({ confidence: Number(event.target.value) })}>
-        {([[0.9, "90%"], [0.95, "95%"], [0.99, "99%"]] as const).map(([level, text]) => <MenuItem key={level} value={level}>{text}</MenuItem>)}
-      </TextField>
-      {!auc && family !== "paired_readings" && <TextField size="small" select label={t("n counts", "n 的单位")} value={value.unit}
-        onChange={(event) => update({ unit: event.target.value as TestSpec["unit"] })}>
-        <MenuItem value="experimental_unit">{t("Independent units", "独立实验单位")}</MenuItem>
-        {/* A sample holds one level of factor B, so it cannot be followed over factor B. */}
-        {!(family === "repeated" && mapping?.factorB) && <MenuItem value="sample">{t("Samples", "样本")}</MenuItem>}
-        {family !== "repeated" && <MenuItem value="observation">{t("Observations", "观测值")}</MenuItem>}
-      </TextField>}
-    </Stack>}
+    onChange({ ...value, groups: next.every((item) => item === null) ? [] : next }, mu, false);
+  }} />;
+  // Data of one group, or of exactly two for a test of two, leave nothing to name.
+  const single = ["one_sample", "paired_readings", "association"].includes(family) && (groups.length > 1 || value.groups.length > 0);
+  const pair = family === "two_groups" && (groups.length !== 2 || value.groups.length > 0);
+  if (!single && !pair && family !== "one_sample") return null;
+  return <Stack spacing={2}>
+    {single && field(0, 1, t("group"))}
+    {pair && <>{field(0, 2, t("firstGroup"))}{field(1, 2, t("secondGroup"))}</>}
+    {family === "one_sample" && <TextField size="small" label={t("comparedWith")} type="number" value={mu.text ?? String(value.mu)}
+      error={mu.text !== null && !Number.isFinite(Number(mu.text))}
+      onChange={(event) => {
+        const text = event.target.value;
+        // The text is kept while it is typed; the value follows when it reads as a number.
+        onChange(text.trim() !== "" && Number.isFinite(Number(text)) ? { ...value, mu: Number(text) } : value,
+          { text, cleared: text === "" && !event.target.validity.badInput }, false);
+      }} slotProps={{ htmlInput: { step: "any" } }} />}
+  </Stack>;
+}
+
+/** The options of the chosen test. */
+export function ChartTestOptions(props: ChartTestProps) {
+  const { mapping, groups, language, auc, value, mu, onChange } = props;
+  const t = useTranslations("chartSettings");
+  if (!value) return null;
+  const { family, followUps } = methods[value.method];
+  const update = (change: Partial<TestSpec>, picked = false) => onChange({ ...value, ...change }, mu, picked);
+  return <Stack spacing={2}>
+    <ChartTestNeeds {...props} />
+    {followUps.length > 1 && <TextField size="small" select label={t("comparisons")} value={value.comparisons}
+      onChange={(event) => update({ comparisons: event.target.value as Comparisons }, true)}>
+      {followUps.map((key) => <MenuItem key={key} value={key}>{key === "none" ? t("none") : comparisonName(key, language)}</MenuItem>)}
+    </TextField>}
+    {value.comparisons === "dunnett" && <GroupField label={t("control")} groups={groups} value={value.control}
+      onChange={(control) => update({ control })} />}
+    {adjusted.includes(value.comparisons) && <TextField size="small" select label={t("adjustment")} value={value.adjustment}
+      onChange={(event) => update({ adjustment: event.target.value as TestSpec["adjustment"] }, true)}>
+      {(["holm", "sidak", "bonferroni", "bh"] as const).map((key) => <MenuItem key={key} value={key}>{adjustmentName(key, language)}</MenuItem>)}
+    </TextField>}
+    {sided.includes(family) && <TextField size="small" select label={t("sides")} value={value.alternative}
+      onChange={(event) => update({ alternative: event.target.value as TestSpec["alternative"] }, true)}>
+      <MenuItem value="two-sided">{t("twoSided")}</MenuItem>
+      <MenuItem value="greater">{t("greater")}</MenuItem>
+      <MenuItem value="less">{t("less")}</MenuItem>
+    </TextField>}
+    <TextField size="small" select label={t("confidence")} value={value.confidence}
+      onChange={(event) => update({ confidence: Number(event.target.value) }, true)}>
+      {([[0.9, "90%"], [0.95, "95%"], [0.99, "99%"]] as const).map(([level, text]) => <MenuItem key={level} value={level}>{text}</MenuItem>)}
+    </TextField>
+    {!auc && family !== "paired_readings" && <TextField size="small" select label={t("nCounts")} value={value.unit}
+      onChange={(event) => update({ unit: event.target.value as TestSpec["unit"] }, true)}>
+      <MenuItem value="experimental_unit">{t("units")}</MenuItem>
+      {/* A sample holds one level of factor B, so it cannot be followed over factor B. */}
+      {!(family === "repeated" && mapping?.factorB) && <MenuItem value="sample">{t("samples")}</MenuItem>}
+      {family !== "repeated" && <MenuItem value="observation">{t("observations")}</MenuItem>}
+    </TextField>}
   </Stack>;
 }
 

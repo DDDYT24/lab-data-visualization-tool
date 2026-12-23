@@ -1,13 +1,21 @@
 import { layerKinds, layers, methods, summaryKeys } from "./capabilities";
 import { geometryContract } from "./chart-render-contract";
-import type { EditLabel } from "./edit-history";
+import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
-import { fitModels, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChartSpec } from "./research-charts";
+import {
+  fitModels, type CategoryStyle, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChart, type ScientificChartSpec,
+} from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
 /** The compared value as it is typed ("-", "1."), and whether it was cleared, which leaves the test out. */
 export type MuInput = { text: string | null; cleared: boolean };
-/** What the controls above a new chart hold, whatever its kind uses of them. */
+/** The saved chart the settings go on from: what no control holds stays as it was there. */
+export type ChartBase = {
+  spec: ScientificChartSpec;
+  /** Its groups as drawn, which before 2.7 is also how they were compared. */
+  groups: (string | null)[];
+};
+/** What the controls of a chart hold, whatever its kind uses of them. */
 export type ChartSettings = {
   pointRendering: "auto" | "vector" | "raster"; kind: ScientificChartSpec["kind"]; title: string; seed: string;
   /** Null leaves the choice to the server, which knows what the data declare. */
@@ -15,6 +23,13 @@ export type ChartSettings = {
   bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean; test: TestSpec | null; mu: MuInput;
   normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; showFitParameters: boolean | null;
   aucEnabled: boolean; groupOrder: string[]; levelOrder: string[]; conditions: ConditionTable;
+  /** What was measured, as the y axis says it; null leaves it to the server. */
+  valueTitle: string | null;
+  /** The styles chosen by hand; the other labels take theirs from the server. */
+  styles: CategoryStyle[];
+  /** The control as named in the list of groups, kept while no test and no normalisation asks for one. */
+  control: string | null;
+  base: ChartBase | null;
 };
 
 export const newChartSettings = (): ChartSettings => ({
@@ -22,6 +37,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
+  valueTitle: null, styles: [], control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -39,6 +55,9 @@ export function storedChartSettings(stored: Partial<ChartSettings>): ChartSettin
 
 /** The name of an edit of the settings, from what it changed. */
 export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): EditLabel {
+  if (before.base !== after.base) return { key: after.base ? "openChart" : "newChart" };
+  // Naming the control reaches the test and the normalisation too.
+  if (before.control !== after.control) return { key: "control" };
   if (before.test?.method !== after.test?.method) return { key: "test" };
   if (before.test !== after.test || before.mu !== after.mu) return { key: "testOptions" };
   const key = (Object.keys(after) as (keyof ChartSettings)[]).find((name) => JSON.stringify(before[name]) !== JSON.stringify(after[name]));
@@ -46,18 +65,25 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
 }
 
 /** The settings a saved chart was made with, to go on from it; its schema lets a field at its default be left out. */
-export function settingsOfSpec(spec: Partial<ScientificChartSpec>): ChartSettings {
+export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" | "chosenStyles">): ChartSettings {
+  const spec = chart.spec as ScientificChartSpec;
   const order = (given: string | string[] | undefined) => (Array.isArray(given) ? given : []);
   return storedChartSettings({
     kind: spec.kind, title: spec.title, pointRendering: spec.pointRendering, seed: spec.jitterSeed,
-    summary: spec.summary, summaryUnit: spec.summaryUnit,
+    summary: spec.summary ?? "none", summaryUnit: spec.summaryUnit ?? "experimental_unit",
     first: spec.pairTimes?.[0], second: spec.pairTimes?.[1],
     bandwidth: spec.bandwidth ? String(spec.bandwidth) : "", scale: spec.densityScale, points: spec.showPoints,
     test: spec.test ?? null, normalise: spec.normalise ?? null,
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
+    valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles, base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
 }
+
+/** The control named once: also that of the test and the normalisation that have one. */
+export const namedControl = ({ test, normalise }: ChartSettings, control: string): Partial<ChartSettings> => ({
+  control, ...(test?.comparisons === "dunnett" && { test: { ...test, control } }), ...(normalise && { normalise: { ...normalise, control } }),
+});
 
 /** What the data of a chart offer its settings. */
 export type ChartData = {
@@ -97,10 +123,25 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const auc = numericX && aucEnabled && canEnableAuc;
   const emptyXY = numericX && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
+  const from = settings.base?.spec;
+  /** An order nobody set: the table's, or none in a chart that goes on from one without the field. */
+  const groupOrder = orderedGroups.length ? orderedGroups : from && !from.groupOrder ? null : "table";
+  const levelOrder = orderedLevels.length ? orderedLevels : from && !from.levelOrder ? null : mapping?.factorB || from ? "natural" : undefined;
+  // Ordering the groups of a chart turns no difference around. Another choice of groups decides anew.
+  const compared = groupOrder && (!chosenTest?.groups.length || sameValue(chosenTest.groups, from?.test?.groups))
+    ? from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : undefined) : undefined;
+  // As they are drawn: a chart from before 2.7 or 2.6 without an order keeps that of its labels.
+  const inOrder = (first: (string | null)[], all: string[]) => [...first.filter((name): name is string => name !== null && all.includes(name)), ...all.filter((name) => !first.includes(name))];
+  const listedGroups = inOrder(groupOrder ? orderedGroups : settings.base!.groups, groups);
+  const coloursLevels = layer.roles.includes("factorB");
+  const listedLevels = inOrder(levelOrder !== null || !coloursLevels ? orderedLevels : from!.categoryStyles?.map(({ group }) => group) ?? [], levels);
+  // Compared with the first of the groups in the order they are compared in, unless one is named.
+  const control = (chosenTest?.comparisons === "dunnett" ? chosenTest.control : null) ?? (normalise?.control || null) ?? settings.control
+    ?? (from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : groups))[0] ?? null;
   const spec: NewChartSpec | null = badBandwidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
-    jitterWidth: geometryContract.jitter.defaultWidth,
+    jitterWidth: from?.jitterWidth ?? geometryContract.jitter.defaultWidth,
     showPoints: takes("showPoints") ? points : true,
     ...(!takes("summary") ? { summary: "none" as const } : chosenSummary && { summary: chosenSummary }),
     ...(summaryUnit && { summaryUnit }),
@@ -108,16 +149,19 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
     densityScale: settings.scale, pointRendering: settings.pointRendering,
     test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
-    ...(fit && { fit }), ...(auc && { auc: { baseline: "zero" } as const }),
+    ...(fit && { fit: { ...(from?.fit?.confidence && { confidence: from.fit.confidence }), ...fit } }),
+    ...(auc && { auc: from?.auc ?? { baseline: "zero" } as const }),
     ...(listsConditions && { conditions: { groups: groups.filter((group) => conditions.groups.includes(group)), rows: conditions.rows.map((row) => ({
       label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
     })) } }),
-    groupOrder: orderedGroups.length ? orderedGroups : "table",
-    ...(mapping?.factorB && { levelOrder: orderedLevels.length ? orderedLevels : "natural" as const }),
+    ...(settings.styles.length && { categoryStyles: settings.styles }),
+    groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
+    ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
+    ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null }),
   };
   return {
-    spec, layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, orderedLevels, orderedGroups,
-    fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
+    spec, layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups,
+    coloursLevels, control, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
   };
 }
 export type ChartChoices = ReturnType<typeof chartChoices>;

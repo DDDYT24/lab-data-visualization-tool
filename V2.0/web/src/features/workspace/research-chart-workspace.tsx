@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Alert, Box, Button, Chip, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -9,7 +9,7 @@ import {
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { layers } from "@/domain/capabilities";
-import { chartChoices, newChartSettings, settingsOfSpec, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
+import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
@@ -17,12 +17,15 @@ import type { ChartDraftInput, ChartHistory, DrawnChart, ScientificChart, Scient
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { ChartPartLayer } from "./chart-part-layer";
+import type { ChartPart } from "./chart-parts";
 import { ChartPreflight } from "./chart-preflight";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartSourceTable, ChartTestResults, ChartXYResults } from "./research-chart-results";
 import { ResearchChartSettings } from "./research-chart-settings";
+import { letter } from "./research-table-entry";
 import { TiffDownload } from "./tiff-download";
 import { useChartDraft } from "./use-chart-draft";
 import type { ChartEditor } from "./use-chart-settings";
@@ -47,8 +50,8 @@ type Opened = {
   drawn?: DrawnChart["chart"];
 };
 
-/** Whether settings ask for the same chart; the fit parameters are shown or hidden without being part of it. */
-const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue({ ...a, showFitParameters: null }, { ...b, showFitParameters: null });
+/** Whether settings ask for the same chart: whether its fit parameters are shown, or which control is named without use, is no part of it. */
+const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null, control: null })) as [object, object]);
 /** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
 const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
@@ -76,6 +79,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<{ tableSaved?: boolean; cause: unknown } | null>(null);
   const [saveAsked, setSaveAsked] = useState(false);
+  // The part of the figure whose settings are open, and the one pointed at in the figure or in its list.
+  const [part, setPart] = useState<ChartPart | null>(null);
+  const [hovered, setHovered] = useState<ChartPart | null>(null);
   // What the unsaved table offers the settings, as the server last read it.
   const [read, setRead] = useState<DrawnChart["data"] | null>(null);
   const [recoveredDraft] = useState(() => desktopDraftValue(`chart:${projectId}`) as { selectedChartId?: string | null; selectedChartOffset?: number } | undefined);
@@ -128,7 +134,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       initialSelection.current = saved?.id; setHistory(list);
       if (!saved) return;
       // Settings nobody touched become those of the chart that is opened with the project.
-      const own = settingsOfSpec(saved.spec as ScientificChartSpec);
+      const own = settingsOfChart(saved);
       const untouched = !latest.current.stack.undo.length && sameValue(latest.current.settings, newChartSettings());
       if (untouched) setSettings(own);
       setOpened((old) => old?.chart.id === saved.id ? { ...old, chart: saved } : { chart: saved, settings: untouched ? own : null, revisionId });
@@ -156,11 +162,17 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   }
   const openChart = (id: string) => run(async () => {
     const saved = await researchChartApi.get(projectId, id);
-    const own = settingsOfSpec(saved.spec as ScientificChartSpec);
+    const own = settingsOfChart(saved);
     initialSelection.current = id;
-    editor.replace(own, { key: "openChart" }, true);
+    editor.change(own, true);
     setOpened({ chart: saved, settings: own, revisionId }); draft.clear();
   });
+  /** Leaves the open chart, whose choices any change of it goes on from, for today's defaults. */
+  function newChart() {
+    initialSelection.current = null;
+    editor.change(newChartSettings(), true);
+    setOpened(null); draft.clear();
+  }
   const turnPage = (offset: number) => run(async () => {
     const page = await researchChartApi.get(projectId, chart!.id, offset);
     setOpened((old) => old && { ...old, chart: page });
@@ -199,6 +211,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const shownSpec = (drawn?.chart.spec ?? savedSpec) as ScientificChartSpec | undefined;
   const shownChart = drawn?.chart ?? chart;
   const plan = drawn ? drawn.plan : opened?.plan;
+  const partNames = useMemo(() => ({ groups: shownChart?.groups.map(({ label }) => label) ?? [],
+    levels: (shownSpec?.categoryStyles ?? []).flatMap(({ group }) => group ?? []) }), [shownChart, shownSpec]);
   const upToDate = unchanged || draft.current;
   const outdated = !upToDate && !busy;
   const computing = draft.drawing || draft.pending;
@@ -230,13 +244,14 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     <Stack component="section" aria-label={text("figure")} spacing={1.5} sx={{ minWidth: 0 }}>
       <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center" }}>
         <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} sx={{ flex: "1 1 180px", minWidth: 0 }}
-          disabled={busy || !history.charts.length} onChange={(e) => void openChart(e.target.value)}
+          disabled={busy || !history.charts.length} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
           // The chart that is open can be chosen again, to leave the changes made since.
           slotProps={{ select: { onClose: (event) => {
             const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
             if (id && id === chart?.id && !unchanged) void openChart(id);
           } } }}>
           {!history.charts.length && <MenuItem value="">{t("No saved charts", "暂无图表")}</MenuItem>}
+          {!!history.charts.length && <MenuItem value="new">{text("newChart")}</MenuItem>}
           {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
         </TextField>
         {shownChart && <Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} />}
@@ -251,6 +266,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {!!draft.error && <Alert severity="error" data-testid="chart-refusal" action={!live || isRefusal(draft.error) ? undefined
         : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
         {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>}
+      {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
+      {!!drawn?.exclusionNotice && <Alert severity="warning" data-testid="chart-exclusions-unplaced">
+        {text("exclusionsUnplaced", { cells: drawn.exclusionNotice.cells.map(([row, column]) => `${letter(column)}${row + 1}`).join(", ") })}</Alert>}
       {unchanged && chart!.revisionId !== revisionId && <Alert severity="info" action={revisionId && !pending
         ? <Button color="inherit" size="small" onClick={() => setOpened({ ...opened, settings: null })}>{text("useCurrentData")}</Button> : undefined}>
         {t("Historical chart: its data differ from the current research revision.", "历史图表：其数据版本与当前研究版本不同。")}</Alert>}
@@ -258,7 +276,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         {/* A drawing that is not of the table and settings any more steps back when the next takes long. */}
         <Box sx={{ opacity: outdated ? 0.4 : 1, transition: "opacity 180ms ease", transitionDelay: outdated ? "200ms" : "0ms", ...reducible }}>
           {!active ? null : plan && shownSpec ? <RenderPlanChart label={nameOf(shownSpec)} onSelect={selectObservations} plan={plan}
-            selected={selected} showParameterTables={!shownSpec.fit || fitInPlan} />
+            selected={selected} showParameterTables={!shownSpec.fit || fitInPlan}
+            over={(canvas) => <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={setPart} />} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>
               {interactive(chart) && <Alert severity="warning" role="status">{t("Interactive view unavailable; showing the saved image.", "交互视图暂不可用，显示已保存的图片。")}</Alert>}
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
@@ -319,7 +338,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         <Stack spacing={2}>
           <EditHistoryButtons compact history={edits} disabled={busy} />
-          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language} />
+          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
+            drawn={shownSpec} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
         </Stack>
       </Box>
     </Paper>

@@ -59,9 +59,10 @@ it('preserves a draft and checkpoint across normal editor unmount and return',as
  await new Promise(r=>setTimeout(r,260));await save();expect(captured.entries[key].value.title).toBe('UNSAVED title');
 });
 it('restores the actual scientific chart title after navigation',async()=>{
- await setup(true);const input=container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
+ await setup(true);await act(async()=>container.querySelector<HTMLElement>('[data-part="title"]')!.click());const input=container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'Actual unsaved title');input.dispatchEvent(new Event('input',{bubbles:true}));});
  await click('#navigate');await click('#navigate');
+ await act(async()=>container.querySelector<HTMLElement>('[data-part="title"]')!.click());
  expect(container.querySelector<HTMLInputElement>('input[maxlength="160"]')!.value).toBe('Actual unsaved title');
  await new Promise(r=>setTimeout(r,260));await save();expect(captured.entries[key].value.title).toBe('Actual unsaved title');
 });
@@ -90,6 +91,7 @@ it('reloads saved chart pagination from the service instead of serializing resul
  apiState.get.mockResolvedValue({id:chartId,revisionId:'r1',spec:{kind:'grouped_strip',title:'Saved offset',pairTimes:[],jitterSeed:'test',summary:'none',summaryUnit:'experimental_unit'},observations:300,excluded:0,groups:[],densityMethods:[],rows:[],sources:[],pairs:[],hasPlan:false,pairCount:0,offset:100,totalRows:300,resultSha256:'0123456789abcdef'});
  await setup(true,{format:'labviz-desktop-checkpoint-v1',route:'/workspace/p1',checkpointId:'old',entries:{'chart:p1':{version:1,projectId:'p1',base:{research:'r1'},value:{pointRendering:'auto',kind:'grouped_strip',title:'Unsaved offset',seed:'test',summary:'none',summaryUnit:'experimental_unit',first:'before',second:'after',bandwidth:'',scale:'equal_width',points:true,selectedChartId:chartId,selectedChartOffset:100}}}});
  expect(apiState.get).toHaveBeenCalledWith('p1',chartId,100);
+ await act(async()=>container.querySelector<HTMLElement>('[data-part="title"]')!.click());
  expect(container.querySelector<HTMLInputElement>('input[maxlength="160"]')!.value).toBe('Unsaved offset');
  await new Promise(r=>setTimeout(r,260));await save();
  expect(captured.entries[key].value).not.toHaveProperty('rows');
@@ -136,6 +138,7 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
 
 it("keeps the undo steps of the settings in a checkpoint", async () => {
   await setup(true);
+  await act(async () => container.querySelector<HTMLElement>('[data-part="title"]')!.click());
   const input = () => container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "Dose");
@@ -145,6 +148,7 @@ it("keeps the undo steps of the settings in a checkpoint", async () => {
   const checkpoint = JSON.parse(JSON.stringify(captured));
   await act(async () => root!.unmount()); container.remove();
   await setup(true, checkpoint);
+  await act(async () => container.querySelector<HTMLElement>('[data-part="title"]')!.click());
   expect(input().value).toBe("Dose");
   await act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.getAttribute("aria-label") === "Undo: title")!.click());
   expect(input().value).toBe("");
@@ -162,10 +166,11 @@ it.each([
     entries: { [key]: { version: 1, projectId: "p1", base: { research: "r1" }, value } } });
   const selections = Array.from(container.querySelectorAll('[role="combobox"]'), (node) => node.textContent);
   expect(selections).toContain(family);
-  expect(selections).toContain(label);
   if (kind.startsWith("factor_")) {
     expect(container.textContent).toContain("Map factor B");
     const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Save chart");
     expect(generate?.disabled).toBe(true);
   }
+  await act(async () => container.querySelector<HTMLElement>('[data-part="summary"]')!.click());
+  expect(Array.from(container.querySelectorAll('[role="combobox"]'), (node) => node.textContent)).toContain(label);
 });

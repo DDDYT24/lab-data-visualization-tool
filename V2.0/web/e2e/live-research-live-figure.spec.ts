@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { unlock } from "./support/live";
+import { chooseTest, openPart, titleChart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -49,8 +49,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await page.keyboard.press("ControlOrMeta+Z");
   await expect(charts.getByTestId("chart-refusal")).toHaveCount(0);
 
-  await charts.getByRole("combobox", { name: "Statistical test", exact: true }).click();
-  await page.getByRole("option", { name: "One-way ANOVA", exact: true }).click();
+  await chooseTest(charts, "One-way ANOVA");
   await expect(charts.getByTestId("chart-test-results")).toContainText("One-way ANOVA");
 
   const created = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/research/charts"));
@@ -70,7 +69,7 @@ test("the figure follows the table and the settings, and is saved as it is seen"
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByText(saved.resultSha256.slice(0, 12))).toBeVisible();
   await expect(cell).toHaveText("650");
-  await expect(charts.getByRole("combobox", { name: "Statistical test", exact: true })).toHaveText("One-way ANOVA");
+  await expect(charts.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeChecked();
 });
 
 test("a chart that cannot be saved leaves the draft as it was", async ({ page, expectConsoleError }) => {
@@ -79,11 +78,12 @@ test("a chart that cannot be saved leaves the draft as it was", async ({ page, e
   const charts = page.getByTestId("research-charts");
   const save = charts.getByRole("button", { name: "Save chart", exact: true });
   await expect(charts.getByTestId("chart-counts")).toContainText("Observations: 12");
-  await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Kept");
+  await titleChart(charts, "Kept");
   await page.route("**/research/charts", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 500, json: { code: "internal", message: "The disk is full." } }) : route.continue());
   await save.click();
   await expect(charts.getByRole("alert")).toContainText("The disk is full.");
+  await openPart(charts, "title");
   await expect(charts.getByRole("textbox", { name: "Chart title", exact: true })).toHaveValue("Kept");
   await expect(charts.getByTestId("chart-state")).toHaveText("Not saved");
   await page.unroute("**/research/charts");

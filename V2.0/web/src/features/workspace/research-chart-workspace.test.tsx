@@ -77,6 +77,30 @@ const checkbox = (label: string) => Array.from(container.querySelectorAll("label
 
 const buttonNamed = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => (el.getAttribute("aria-label") ?? el.textContent) === name);
 
+/** Opens the settings of a part of the figure from the list of them, or goes back to the whole figure. */
+async function open(part: string | null) {
+  const back = Array.from(container.querySelectorAll("button")).find((el) => ["All settings", "全部设置"].includes(el.textContent!));
+  if (back) await act(async () => back.click());
+  if (!part) return;
+  const row = container.querySelector<HTMLElement>(`[data-part="${part}"]`);
+  expect(row, part).not.toBeNull();
+  await act(async () => row!.click());
+}
+async function chooseTest(name: string) {
+  await open(null);
+  const choice = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="chart-test"] label')).find((el) => el.textContent === name);
+  if (!choice) {
+    await act(async () => buttonNamed("Other tests")!.click());
+    return chooseTest(name);
+  }
+  await act(async () => choice.querySelector("input")!.click());
+}
+const chosenTest = () => container.querySelector<HTMLInputElement>('[data-testid="chart-test"] input:checked')?.closest("label")?.textContent;
+const listed = (label: string) => Array.from(container.querySelectorAll(`ul[aria-label="${label}"] li`), (row) => row.textContent!.replace(/Control$/, ""));
+const moveRow = (name: string, key: "ArrowUp" | "ArrowDown") => act(async () => {
+  buttonNamed(`Move ${name}`)!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+});
+
 async function generate() {
   await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false));
   await act(async () => buttonNamed("Save chart")!.click());
@@ -97,7 +121,7 @@ function emptyHistory() {
 it("omits a one-sample comparison after the reference value is cleared", async () => {
   const create = emptyHistory();
   await render();
-  await select("Statistical test", "One-sample t-test");
+  await chooseTest("One-sample t-test");
   const input = container.querySelector<HTMLInputElement>('input[type="number"]')!;
   const replaceValue = async (value: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -122,6 +146,7 @@ it.each([
 ] as const)("keeps label formatting examples in a tooltip in %s", async (locale, label, description) => {
   emptyHistory();
   await render(locale);
+  await open("title");
   const tip = Array.from(container.querySelectorAll("button"))
     .find((item) => item.getAttribute("aria-label") === label);
   expect(tip).toBeDefined();
@@ -140,6 +165,7 @@ it("offers the API fit models and saves the selected nonlinear model", async () 
   const create = emptyHistory();
   await render();
   await select("Chart family", "XY");
+  await open("curve");
   for (const label of ["4-parameter logistic (4PL)", "One-phase decay", "One-phase growth", "Michaelis–Menten"]) {
     await select("Fit model", label);
   }
@@ -153,10 +179,13 @@ it("can compare EC50 for two 4PL groups and leaves other tests out of the reques
   const create = emptyHistory();
   await render();
   await select("Chart family", "XY");
+  await open("curve");
   await select("Fit model", "4-parameter logistic (4PL)");
-  await select("Statistical test", "Pearson correlation");
+  await chooseTest("Pearson correlation");
+  await open("curve");
   expect(checkbox("Compare EC50")?.disabled).toBe(true);
-  await select("Statistical test", "None");
+  await chooseTest("None");
+  await open("curve");
   await act(async () => checkbox("Compare EC50")!.click());
   await generate();
   expect(create.mock.lastCall?.[2]).toMatchObject({ fit: { model: "four_parameter_logistic", compareEc50: true }, test: null });
@@ -169,24 +198,22 @@ it("can compare EC50 for two 4PL groups and leaves other tests out of the reques
 it("orders the levels the data hold, for charts and tests that set factor B out", async () => {
   const create = emptyHistory();
   const mapping = { group: "arm", experimentalUnit: "mouse", factorB: "day" };
-  const orderField = () => Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of day");
   const shown = (levels: string[]) => act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <Charts projectId="project" revisionId="revision" pending={false} mapping={mapping} levels={levels} />
     </NextIntlClientProvider>
   </QueryClientProvider>));
   await render("en", 2, { mapping, levels: ["Day 0", "Day 21"] });
-  expect(orderField()).toBeUndefined();
+  expect(listed("Order of day")).toEqual([]);
   await select("Chart family", "Grouped strip");
-  const input = document.getElementById(orderField()!.htmlFor) as HTMLInputElement;
-  await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
-  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === "Day 21")!;
-  await act(async () => option.click());
   await generate();
-  expect(create.mock.lastCall?.[2]?.levelOrder).toEqual(["Day 21"]);
-  // Other data: the level chosen before is gone, so the order is natural again.
+  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
+  await moveRow("Day 21", "ArrowUp");
+  await generate();
+  expect(create.mock.lastCall?.[2]?.levelOrder).toEqual(["Day 21", "Day 0"]);
+  // Other data: the levels ordered before are gone, so the order is natural again.
   await shown(["Low", "High"]);
-  expect(container.textContent).not.toContain("Day 21");
+  expect(listed("Order of day")).toEqual(["Low", "High"]);
   await generate();
   expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
 });
@@ -198,6 +225,7 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
   await generate();
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summaryUnit");
+  await open("summary");
   await select("Summary mark", "Mean ± SEM");
   await select("Summary unit", "Sample");
   await generate();
@@ -206,6 +234,7 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
   await generate();
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
   // Points on a numeric axis have no default summary.
+  await open(null);
   await select("Chart family", "XY");
   await generate();
   expect(create.mock.lastCall?.[2]?.summary).toBe("none");
@@ -243,19 +272,19 @@ it("draws the groups as the table has them until an order is chosen", async () =
   await render("en", 2, { groups });
   await generate();
   expect(create.mock.lastCall?.[2]?.groupOrder).toBe("table");
-  const field = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of groups")!;
-  const input = document.getElementById(field.htmlFor) as HTMLInputElement;
-  await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
-  const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
-  expect(options.map((el) => el.textContent)).toEqual(groups);
-  await act(async () => options[2]!.click());
+  expect(listed("Order of groups")).toEqual(groups);
+  await moveRow("Drug 10", "ArrowUp");
+  expect(listed("Order of groups")).toEqual(["Vehicle", "Drug 10", "Drug 1"]);
+  expect(container.querySelector('ul[aria-label="Order of groups"] + [role="status"]')?.textContent).toBe("Drug 10: 2 of 3");
+  await moveRow("Drug 10", "ArrowUp"); await moveRow("Drug 10", "ArrowUp");
   await generate();
-  expect(create.mock.lastCall?.[2]?.groupOrder).toEqual(["Drug 10"]);
+  expect(create.mock.lastCall?.[2]?.groupOrder).toEqual(["Drug 10", "Vehicle", "Drug 1"]);
 });
 
 it("fills in a table of conditions for the groups the data hold, and undoes it", async () => {
   const create = emptyHistory();
   await render("en", 2);
+  await open("xAxis");
   await act(async () => checkbox("+ / − table under the axis")!.click());
   // A row without a name cannot be drawn.
   expect(buttonNamed("Save chart")!.disabled).toBe(true);
@@ -284,9 +313,53 @@ it("fills in a table of conditions for the groups the data hold, and undoes it",
   await generate();
   expect(create.mock.lastCall?.[2].conditions).toEqual({ groups: ["Control", "Drug", "Third"], rows: [{ label: "LPS", groups: [] }] });
   // An XY chart has no groups under its axis.
+  await open(null);
   await select("Chart family", "XY");
   await generate();
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("conditions");
+});
+
+it("chooses a test of three groups with its comparisons at once, against the control named in the list", async () => {
+  const create = emptyHistory();
+  const groups = ["Vehicle", "Low", "High"];
+  await render("en", 3, { groups, mapping: { experimentalUnit: "mouse" } });
+  expect(chosenTest()).toBe("None");
+  const offered = () => Array.from(container.querySelectorAll('[data-testid="chart-test"] label'), (el) => el.textContent);
+  expect(offered()).toEqual(["None", "One-way ANOVA", "Welch's ANOVA", "Kruskal-Wallis test",
+    "One-way ANOVA, Tukey-Kramer", "Welch's ANOVA, Games-Howell", "Kruskal-Wallis test, Dunn", "One-way ANOVA, Dunnett"]);
+  await chooseTest("One-way ANOVA, Dunnett"); await generate();
+  // The first of the table, as the list says, until another is named.
+  expect(create.mock.lastCall?.[2]?.test).toMatchObject({ method: "one_way_anova", comparisons: "dunnett", control: "Vehicle" });
+  await act(async () => Array.from(container.querySelectorAll<HTMLElement>('ul[aria-label="Order of groups"] li button')).find((el) => el.textContent === "Low")!.click());
+  await act(async () => buttonNamed("Use as control")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]).toMatchObject({ test: { control: "Low" }, groupOrder: "table" });
+  // Normalising goes by the same control.
+  await open("yAxis");
+  await act(async () => checkbox("Normalise to a control")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.normalise).toEqual({ control: "Low", scale: "fold" });
+  await act(async () => buttonNamed("Undo: normalisation")!.click());
+  await act(async () => buttonNamed("Undo: control")!.click());
+  await generate();
+  expect(create.mock.lastCall?.[2]?.test).toMatchObject({ control: "Vehicle" });
+});
+
+it("goes from a part back to where it was opened from", async () => {
+  emptyHistory();
+  await render();
+  const row = container.querySelector<HTMLElement>('[data-part="title"]')!;
+  row.focus();
+  await act(async () => row.click());
+  expect(document.activeElement).toBe(container.querySelector('input[maxlength="160"]'));
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(document.activeElement).toBe(container.querySelector('[data-part="title"]'));
+  await open("xAxis");
+  expect(document.activeElement?.textContent).toBe("Group axis");
+  // A part that another kind of chart does not have leads back to all settings.
+  await open("summary"); await open(null);
+  await select("Chart family", "Paired change");
+  expect(container.querySelector('[data-part="summary"]')).toBeNull();
 });
 
 const press = (target: Element, key: string, shiftKey = false) => act(async () => {
@@ -298,7 +371,8 @@ it("undoes and redoes chart settings by button and keyboard, each step named, an
   await render();
   const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
   expect(buttonNamed("Undo edit")!.disabled).toBe(true);
-  await select("Statistical test", "Pearson correlation");
+  await chooseTest("Pearson correlation");
+  await open("test");
   await select("Confidence", "99%");
   await generate();
   expect(buttonNamed("Undo: test options")!.disabled).toBe(false);
@@ -306,17 +380,19 @@ it("undoes and redoes chart settings by button and keyboard, each step named, an
   expect(shown()).toContain("95%");
   // The button clicked is disabled or renamed; the keys act on the page as well as on a control.
   await press(document.body, "z");
-  expect(shown()).not.toContain("Pearson correlation");
+  // Without a test the options of one are left.
+  expect(chosenTest()).toBe("None");
   expect(buttonNamed("Undo edit")!.disabled).toBe(true);
   const family = container.querySelector('[role="combobox"]')!;
   await press(family, "y");
   await press(family, "Z", true);
-  expect(shown()).toEqual(expect.arrayContaining(["Pearson correlation", "99%"]));
+  expect(chosenTest() ?? shown()).toEqual(expect.arrayContaining(["99%"]));
 });
 
 it("takes the text typed into one field as one step and leaves the keys to the field", async () => {
   emptyHistory();
   await render();
+  await open("title");
   const title = container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
   const type = (text: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, text);
@@ -336,28 +412,23 @@ it("takes the text typed into one field as one step and leaves the keys to the f
   expect(title.value).toBe("Dose A");
 });
 
-it("takes each level picked as its own step, and the keys act on them while nothing is typed", async () => {
+it("takes each level moved as its own step, and the keys act on them from its handle", async () => {
   emptyHistory();
   await render("en", 2, { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, levels: ["Day 0", "Day 7", "Day 21"] });
   await select("Chart family", "Grouped strip");
-  const label = Array.from(container.querySelectorAll("label")).find((el) => el.textContent === "Order of day")!;
-  const input = document.getElementById(label.htmlFor) as HTMLInputElement;
-  const picked = () => Array.from(container.querySelectorAll(".MuiAutocomplete-tag, .MuiChip-label"), (el) => el.textContent).filter((text, at, all) => text?.startsWith("Day") && all.indexOf(text) === at);
-  for (const level of ["Day 21", "Day 0"]) {
-    await act(async () => { input.focus(); input.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); input.click(); });
-    await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === level)!.click());
-  }
-  expect(picked()).toEqual(["Day 21", "Day 0"]);
-  await press(input, "z");
-  expect(picked()).toEqual(["Day 21"]);
-  await press(input, "z");
-  expect(picked()).toEqual([]);
+  await moveRow("Day 21", "ArrowUp"); await moveRow("Day 0", "ArrowDown");
+  expect(listed("Order of day")).toEqual(["Day 21", "Day 0", "Day 7"]);
+  const handle = () => buttonNamed("Move Day 21")!;
+  await press(handle(), "z");
+  expect(listed("Order of day")).toEqual(["Day 0", "Day 21", "Day 7"]);
+  await press(handle(), "z");
+  expect(listed("Order of day")).toEqual(["Day 0", "Day 7", "Day 21"]);
 });
 
 it("starts the steps again, and says so, when the research revision changes", async () => {
   emptyHistory();
   await render();
-  await select("Statistical test", "Pearson correlation");
+  await chooseTest("Pearson correlation");
   const show = (revisionId: string) => act(async () => root.render(<QueryClientProvider client={queryClient}>
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <Charts projectId="project" revisionId={revisionId} pending={false} mapping={{ x: "Dose", experimentalUnit: "Animal" }} />
@@ -366,8 +437,8 @@ it("starts the steps again, and says so, when the research revision changes", as
   await show("next");
   expect(buttonNamed("Undo edit")!.disabled).toBe(true);
   expect(container.textContent).toContain(en.editHistory.restarted);
-  expect(Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent)).toContain("Pearson correlation");
-  await select("Statistical test", "Spearman correlation");
+  expect(chosenTest()).toBe("Pearson correlation");
+  await chooseTest("Spearman correlation");
   expect(container.textContent).not.toContain(en.editHistory.restarted);
 });
 
@@ -375,6 +446,7 @@ it("withholds EC50 comparison for three 4PL groups", async () => {
   emptyHistory();
   await render("en", 3);
   await select("Chart family", "XY");
+  await open("curve");
   await select("Fit model", "4-parameter logistic (4PL)");
   expect(checkbox("Compare EC50")).toBeUndefined();
 });
@@ -398,7 +470,7 @@ it.each([
   });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 44,
-    excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+    excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   await render(locale);
   const results = container.querySelector('[data-testid="chart-test-results"]')!;
   expect(results.querySelector('[role="status"]')?.textContent).toContain(reason);
@@ -413,12 +485,14 @@ it("requests AUC for XY using the existing spec and drops it when switching char
   const create = emptyHistory();
   await render();
   await select("Chart family", "XY");
+  await open("curve");
   expect(checkbox("Area under the curve (AUC) by experimental unit")).toBeDefined();
   await act(async () => checkbox("Area under the curve (AUC) by experimental unit")!.click());
   await generate();
   const spec = create.mock.lastCall?.[2];
   expect(spec).toMatchObject({ kind: "xy", auc: { baseline: "zero" } });
   expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
+  await open(null);
   await select("Chart family", "Grouped raw points");
   await generate();
   expect(create.mock.lastCall?.[2]?.auc).toBeUndefined();
@@ -445,7 +519,7 @@ it.each([
   });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 6,
-    excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis });
+    excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => String(url).endsWith("/artifact/json")
     ? Response.json({ chartId: "saved", revisionId: "revision", result: {
       fits: { confidence: 0.95, curves: [
@@ -460,6 +534,7 @@ it.each([
     .toBe(pooled ? "EC50 比较" : "EC50 comparison");
   expect(container.textContent).toContain(pooled ? "额外平方和 F 检验" : "Welch t-test on per-unit log10 EC50");
   expect(container.textContent).toContain(pooled ? "每组至少需要两个实验单位" : "Geometric mean EC50 ratio 2 (95% CI 1.3 to 2.9)");
+  await open("curve");
   expect(checkbox(showFit)).toBeDefined();
   await act(async () => checkbox(showFit)!.click());
   // Showing them is no change of the chart.
@@ -492,8 +567,9 @@ describe("the figure on the screen and what is saved", () => {
     result: { statistic: { name: "t", value: 3 }, df: 4, p, exact: null, estimate: null },
   });
   const saved = (id: string, spec: object, revisionId = "revision") => ({ id, revisionId, createdAt: "now", spec, resultSha256: `sha-${id}`, hasPlan: false,
-    observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
+    observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
   const title = async (text: string) => {
+    if (!container.querySelector('input[maxlength="160"]')) await open("title");
     const field = container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
@@ -595,6 +671,14 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
   });
 
+  it("names the exclusions that found no value in their cell", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => (
+      { ...drawnChart(input), exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0], [2, 1]] } }));
+    await render("en", 2, { table, values: 2 }); await settle();
+    expect(container.querySelector('[data-testid="chart-exclusions-unplaced"]')?.textContent).toContain("A10, B3");
+  });
+
   it("offers to ask again after a failure, not after a refusal", async () => {
     emptyHistory();
     vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("Enter two timepoints.", 422, "of-the-settings"));
@@ -626,7 +710,10 @@ describe("the figure on the screen and what is saved", () => {
     vi.spyOn(researchChartApi, "get").mockImplementation(async (_, id) => (id === "first" ? first : second));
     await render(); await settle();
     const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
-    expect(shown()).toEqual(expect.arrayContaining(["Bar with points", "Mean ± SEM", "Sample"]));
+    expect(shown()).toContain("Bar with points");
+    await open("summary");
+    expect(shown()).toEqual(expect.arrayContaining(["Mean ± SEM", "Sample"]));
+    await open(null);
     expect(state()).toBe("Saved");
     expect(researchChartApi.draft).not.toHaveBeenCalled();
     expect(container.querySelector("a[download]")).not.toBeNull();
@@ -634,14 +721,22 @@ describe("the figure on the screen and what is saved", () => {
     expect(state()).toBe("Not saved");
     expect(drawing()).toBe("of:Changed");
     expect(container.querySelector("a[download]")).toBeNull();
+    // What its version left open, and what no control holds, goes with the change.
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec).toMatchObject({ title: "Changed", palette: null, groupOrder: null, jitterMethod: null });
     // Taking the change back leads to the saved chart again, and opening one can be taken back too.
     await act(async () => buttonNamed("Undo: title")!.click()); await settle();
     expect(state()).toBe("Saved");
+    await open(null);
     await select("Saved charts", "Second · second"); await settle();
     expect(state()).toBe("Saved");
     expect(shown()).toContain("Grouped raw points");
     await act(async () => buttonNamed("Undo: open saved chart")!.click()); await settle();
     expect(shown()).toContain("Bar with points");
     expect(state()).toBe("Not saved");
+    // A new chart has today's defaults.
+    await select("Saved charts", "New chart"); await settle();
+    const { spec } = JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]);
+    expect(spec).toMatchObject({ kind: "grouped_strip", title: "", groupOrder: "table" });
+    expect(spec).not.toHaveProperty("palette");
   });
 });

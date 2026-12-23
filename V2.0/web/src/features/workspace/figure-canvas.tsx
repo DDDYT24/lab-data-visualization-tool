@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 
 import type { Distance, DrawnFigure, FigurePart } from "@/domain/research-figure-board";
 import { LabVizApiError } from "@/lib/api/labviz-api";
+import { paperAccent } from "@/theme/theme";
 import { useRefusalText } from "./use-refusal-text";
 
 /** A part thinner than this on the screen is still easy to point at. */
@@ -15,7 +16,6 @@ const DRAG_START = 4;
 /** Pixels an arrow key moves a part, and with Shift; the part is dropped once the keys rest. */
 const NUDGE = 1, LONG_NUDGE = 10, NUDGE_REST = 450;
 const ARROWS: Record<string, Distance> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-const ACCENT = "#1565c0";
 const percent = (share: number) => `${share * 100}%`;
 const keyOf = (part: FigurePart) => `${part.kind}:${part.panel}:${part.index}`;
 export const samePart = (a: FigurePart | null, b: FigurePart) => !!a && keyOf(a) === keyOf(b);
@@ -180,13 +180,13 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
               "@media (prefers-reduced-motion: reduce)": { transition: "none" },
               // The image is white in both themes.
               ...(edge ? {
-                "&::after": { content: '""', position: "absolute", borderRadius: 1, bgcolor: own ? ACCENT : "transparent", transition: "background-color 120ms",
+                "&::after": { content: '""', position: "absolute", borderRadius: 1, bgcolor: own ? paperAccent : "transparent", transition: "background-color 120ms",
                   ...(across ? { width: 2, top: 0, bottom: 0 } : { height: 2, left: 0, right: 0 }) },
-                "&:hover::after, &.Mui-focusVisible::after": { bgcolor: ACCENT },
+                "&:hover::after, &.Mui-focusVisible::after": { bgcolor: paperAccent },
               } : {
                 "&:hover": { outlineColor: "rgba(21, 101, 192, 0.45)", bgcolor: "rgba(21, 101, 192, 0.05)" },
-                "&.Mui-focusVisible, &[aria-pressed=true]": { outlineColor: ACCENT },
-                ...(own && own.state !== "back" && { outlineColor: ACCENT }),
+                "&.Mui-focusVisible, &[aria-pressed=true]": { outlineColor: paperAccent },
+                ...(own && own.state !== "back" && { outlineColor: paperAccent }),
               }) }} />;
         })}
       </Box>}

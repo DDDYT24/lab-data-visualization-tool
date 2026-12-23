@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { layers, methodKeys, methods, type Comparisons, type LayerKind, type MethodKey } from "./capabilities";
+import { layers, methodKeys, methods, type Comparisons, type LayerKind, type MethodFamily, type MethodKey } from "./capabilities";
 
 // A chart's statistical test as the API stores it with the result (P13). The browser shows these
 // numbers and computes none.
@@ -145,6 +145,40 @@ export function methodsFor(kind: LayerKind, mapping: Record<string, string | nul
     if (family === "association") return !!mapping?.x;
     return true;
   });
+}
+
+/** The families a design asks for, from its mapping and the number of its groups; every other allowed one stays on offer. */
+function fittingFamilies(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined, groups: number, auc: boolean): MethodFamily[] {
+  if (layers[kind].xAxis === "pairTimes") return ["paired_readings"];
+  if (!auc && layers[kind].xAxis === "numeric") return ["association", "repeated"];
+  if (!auc && mapping?.factorB) return ["two_factor", "repeated"];
+  const between: MethodFamily = groups === 1 ? "one_sample" : groups === 2 ? "two_groups" : "groups";
+  return !auc && mapping?.x ? [between, "repeated"] : [between];
+}
+
+export type TestChoice = { method: MethodKey; comparisons: Comparisons };
+/** Choices under the question they answer: a family, or for three or more groups what is compared after the test. */
+export type TestSection = { of: MethodFamily | "overall" | "everyPair" | "withControl"; choices: TestChoice[] };
+
+/** The tests on offer, those that fit the design first. */
+export function testsOffered(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined, groups: number, auc = false) {
+  const available = methodsFor(kind, mapping, auc);
+  const fitting = fittingFamilies(kind, mapping, groups, auc);
+  const sections = (keys: MethodKey[]) => {
+    const found: TestSection[] = [];
+    const add = (of: TestSection["of"], choice: TestChoice) => {
+      const section = found.find((item) => item.of === of);
+      if (section) section.choices.push(choice); else found.push({ of, choices: [choice] });
+    };
+    for (const method of keys) {
+      const { family, followUps } = methods[method];
+      // Which groups to compare is the choice between these; what else a test can add is among its options.
+      if (family !== "groups") add(family, { method, comparisons: "none" });
+      else for (const comparisons of followUps) add(comparisons === "none" ? "overall" : comparisons === "dunnett" ? "withControl" : "everyPair", { method, comparisons });
+    }
+    return found;
+  };
+  return { fitting: sections(available.filter((key) => fitting.includes(methods[key].family))), others: sections(available.filter((key) => !fitting.includes(methods[key].family))) };
 }
 
 /** A new test counts the units the revision declares: experimental units, else samples, else observations. */

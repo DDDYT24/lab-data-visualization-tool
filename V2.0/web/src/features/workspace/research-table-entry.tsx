@@ -3,7 +3,7 @@
 import { Alert, Box, Button, ButtonBase, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import type { EditLabel } from "@/domain/edit-history";
@@ -144,9 +144,11 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, history, disabled = false, pasted }: {
+export function ResearchTableEntry({ value, onChange, history, disabled = false, pasted, measurement }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
+  /** The field that names what was measured, which is the chart's. */
+  measurement?: ReactNode;
   value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; history: EditHistory; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
@@ -250,6 +252,12 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
           <Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t("replicatesTip")}</Box>
         </InfoTip>
       </Stack>}
+      {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
+        {measurement}
+        <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
+          slotProps={{ htmlInput: { maxLength: 64 } }}
+          onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />
+      </Box>}
       <Box data-testid="research-table-grid"
         onPaste={(event) => {
           // A cell being edited takes the text itself.
@@ -318,9 +326,6 @@ export function ResearchTableEntry({ value, onChange, history, disabled = false,
         <EditHistoryButtons compact history={history} disabled={disabled} />
       </Stack>
       {measurementTable && <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))", gap: 2 }}>
-        <TextField size="small" label={t("unit")} value={value.unit === "unspecified" ? "" : value.unit} disabled={disabled}
-          slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => set({ unit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "unit" })} />
         {value.tableType === "xy" && <TextField size="small" label={t("xUnit")} value={value.xUnit === "unspecified" ? "" : value.xUnit} disabled={disabled}
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => set({ xUnit: event.target.value.trim() ? event.target.value : "unspecified" }, { key: "xUnit" })} />}

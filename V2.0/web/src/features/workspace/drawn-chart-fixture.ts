@@ -8,7 +8,7 @@ export function drawnChart(input: string, change: { p?: number; pending?: boolea
   const hash = change.hash ?? `of:${spec.title}`;
   return {
     superseded: false, sequence: 1, pending: change.pending ?? false, plan: { ...plan, planHash: hash },
-    chart: { spec, resultSha256: hash, groups: [], sources: [], observations: 6, excluded: 0, analysis: null, normalisation: null, densityMethods: [], fits: null, auc: null },
+    chart: { spec, chosenStyles: [], resultSha256: hash, groups: [], sources: [], observations: 6, excluded: 0, analysis: null, normalisation: null, densityMethods: [], fits: null, auc: null },
     columns: ["Control"], cells: { first: [0, 1, 0] }, data: { mapping: {}, groups: [], levels: [] },
   } as unknown as DrawnChart;
 }

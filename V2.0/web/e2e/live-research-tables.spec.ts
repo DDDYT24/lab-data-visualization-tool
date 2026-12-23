@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, unlock } from "./support/live";
+import { openEmptyTable, openPart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -222,6 +222,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
 
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
+  await openPart(charts, "summary");
   const summary = charts.getByRole("combobox", { name: "Summary mark", exact: true });
   await summary.click();
   await page.getByRole("option", { name: "Mean ± SD", exact: true }).click();

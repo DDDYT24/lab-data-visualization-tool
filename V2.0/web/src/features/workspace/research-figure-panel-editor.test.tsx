@@ -78,7 +78,7 @@ it("opens bracket details and selects only plotted comparisons with the keyboard
     cells: ["Drug", "Vehicle"].map((label) => ({ label, summary: null, summaryN: null })),
   }));
   vi.mocked(researchChartApi.get).mockResolvedValue({ id: "chart", revisionId: "revision", createdAt: "",
-    spec: { kind: "factor_strip", pairTimes: [] }, analysis, groups, observations: 2, excluded: 0,
+    spec: { kind: "factor_strip", pairTimes: [] }, analysis, groups, chosenStyles: [], observations: 2, excluded: 0,
     rows: [row("A"), row("B")], sources: [{ id: "source", name: "measurements.csv", sha256: "digest", bytes: 10 }],
     pairs: [], densityMethods: [], offset: 0, totalRows: 2, pairCount: 0, hasPlan: false, resultSha256: "hash",
   });

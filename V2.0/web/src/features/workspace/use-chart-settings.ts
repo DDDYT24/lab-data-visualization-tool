@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { chartSettingsEdit, newChartSettings, storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
-import { sameValue, type EditLabel } from "@/domain/edit-history";
+import { sameValue } from "@/domain/edit-history";
 import { useEditHistory } from "./use-edit-history";
 
 /** The settings of the chart on the screen, beside the table it is drawn from, and their undo steps. */
@@ -15,14 +15,11 @@ export function useChartSettings({ revisionId, active, answersPage }: { revision
   // The steps name groups, levels and tests of the revision they were made on.
   const [editedRevision, setEditedRevision] = useState(revisionId);
   if (editedRevision !== revisionId) { setEditedRevision(revisionId); edits.restart(true); }
-  function replace(next: ChartSettings, label: EditLabel, picked = false) {
-    edits.record(next, label, picked); setSettings(next);
-  }
   return {
-    settings, setSettings, edits, replace,
+    settings, setSettings, edits,
     change(part: Partial<ChartSettings>, picked = false) {
       const next = { ...settings, ...part };
-      replace(next, chartSettingsEdit(settings, next), picked);
+      edits.record(next, chartSettingsEdit(settings, next), picked); setSettings(next);
     },
   };
 }

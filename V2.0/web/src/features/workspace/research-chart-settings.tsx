@@ -1,158 +1,149 @@
 "use client";
 
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { keyframes } from "@emotion/react";
+import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslations } from "next-intl";
-import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography,
-} from "@mui/material";
 
-import { InfoTip } from "@/components/common/info-tip";
-import { layerKinds, layers, summaries } from "@/domain/capabilities";
-import type { ChartChoices, ChartData, Normalise } from "@/domain/chart-settings";
+import { LabelMarkup, labelText } from "@/components/common/label-markup";
+import { layerKinds, layers } from "@/domain/capabilities";
 import type { ScientificChartSpec } from "@/domain/research-charts";
-import { ChartConditions } from "./chart-conditions";
-import { ChartTestSettings, ChartXYSettings, ResearchLabelField } from "./research-chart-test";
-import type { ChartEditor } from "./use-chart-settings";
+import { focusRing, moves, spring, still } from "@/features/home/styles";
+import { ChartDetails } from "./chart-details";
+import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
+import { partKey, samePart, type ChartPart } from "./chart-parts";
+import { OrderList } from "./order-list";
+import { ChartTestChoice, ChartTestNeeds, ChartTestTip } from "./research-chart-test";
 
-function downloadExample(example: ScientificChartSpec["kind"]) {
-  const twoFactors = layers[example].roles.includes("factorB");
-  const xyExample = layers[example].xAxis === "numeric";
-  const rows = ["sample,group,repeat,value,unit,time,pair" + (twoFactors ? ",factorB" : xyExample ? ",x" : "")];
-  for (let s = 1; s <= (twoFactors ? 12 : 6); s++) {
-    if (layers[example].options.includes("pairTimes")) {
-      rows.push(`s${s},A,1,${s},mV,before,p${s}`, `s${s},A,1,${s + 2},mV,after,p${s}`);
-    } else if (twoFactors) {
-      rows.push(`s${s},${s <= 6 ? "A" : "B"},1,${s},mV,baseline,,${s % 2 ? "2" : "10"}`);
-    } else if (xyExample) {
-      rows.push(`s${s},A,1,${s + s % 2},mV,baseline,,${Math.ceil(s / 2)}`);
-    } else {
-      for (let r = 1; r <= 3; r++) rows.push(`s${s},A,${r},${s + r - 2},mV,baseline,`);
+type Props = ChartSettingsProps & {
+  /** The part that is open; without one the settings of the whole figure are shown. */
+  part: ChartPart | null; onPart: (part: ChartPart | null) => void;
+  hovered: ChartPart | null; onHover: (part: ChartPart | null) => void;
+};
+
+const enter = (from: string) => ({ animation: `${keyframes({ from: { opacity: 0, transform: `translateX(${from})` } })} 220ms ${spring}`, ...still });
+const forwards = enter("14px"), backwards = enter("-14px");
+/** Where the column stands below the figure, an open part lies over the foot of the window, so that what it changes stays in view. */
+const sheet = { "@media (max-width:1199.95px)": { position: "fixed", zIndex: "appBar", right: 8, bottom: 8, width: "min(420px, calc(100vw - 16px))", maxHeight: "50vh", overflowY: "auto",
+  p: 2, bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 2, boxShadow: 8 } };
+
+/** The settings of the chart: of the whole figure, or of the part of it that is open. */
+export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, ...props }: Props) {
+  const t = useTranslations("chartSettings");
+  const { choices, data } = props;
+  const section = useRef<HTMLDivElement>(null);
+  /** What had the focus in the figure when a part was opened there, to go back to; a row of the list is found again by its part. */
+  const opener = useRef<HTMLElement | null>(null);
+  const exists = (part: ChartPart) => {
+    switch (part.kind) {
+      case "xAxis": return choices.takes("pairTimes") || (choices.takes("conditions") && data.groups.length > 0);
+      case "summary": return choices.takes("summary");
+      case "curve": return choices.numericX;
+      case "test": return choices.chosenTest !== null;
+      case "group": return data.groups.includes(part.name);
+      case "level": return choices.coloursLevels && data.levels.includes(part.name);
+      default: return true;
     }
-  }
-  const url = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `labviz-${example}-example.csv`;
-  anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const part = asked && exists(asked) ? asked : null;
+  const key = part && partKey(part);
+
+  const back = useRef(false);
+  const last = useRef(key);
+  useEffect(() => {
+    const before = last.current;
+    last.current = key;
+    if (before === key) return;
+    if (key) {
+      const focused = document.activeElement as HTMLElement | null;
+      opener.current = focused === document.body || section.current?.contains(focused) ? null : focused;
+      // A name can be typed at once; anything else begins at the heading.
+      const field = part!.kind === "title" || part!.kind === "yAxis" ? section.current?.querySelector<HTMLElement>("input[type=text]") : null;
+      (field ?? section.current?.querySelector<HTMLElement>("h3"))?.focus();
+    } else if (back.current) {
+      const row = section.current?.querySelector<HTMLElement>(`[data-part="${CSS.escape(before!)}"]`);
+      (opener.current?.isConnected ? opener.current : row)?.focus();
+    }
+    back.current = false;
+  }, [key, part]);
+
+  const close = () => { back.current = true; onPart(null); };
+  return <Box ref={section} onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && part && !event.defaultPrevented) close(); }}>
+    {part ? <Stack key={key} spacing={2} data-testid="chart-part" sx={{ ...forwards, ...sheet }}>
+      <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={close} sx={{ alignSelf: "flex-start", ml: -1 }}>{t("back")}</Button>
+      <Typography component="h3" variant="subtitle1" tabIndex={-1} sx={{ fontWeight: 600, outline: 0, overflowWrap: "anywhere" }}>
+        {"name" in part ? <LabelMarkup label={part.name} /> : t(`part.${part.kind}`)}</Typography>
+      <ChartPartSettings part={part} {...props} />
+    </Stack> : <Box sx={backwards}><Overview {...props} exists={exists} onPart={onPart} hovered={hovered} onHover={onHover} /></Box>}
+  </Box>;
 }
 
-/** Every setting of the chart on the screen. */
-export function ResearchChartSettings({ editor, choices, data, showFit, language }: {
-  editor: ChartEditor; choices: ChartChoices; data: ChartData; showFit: boolean; language: "en" | "zh";
-}) {
-  const t = (en: string, zh: string) => (language === "zh" ? zh : en);
+function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part"> & { exists: (part: ChartPart) => boolean }) {
+  const { editor: { settings, change }, choices, data, language, drawn } = props;
+  const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
-  const { mapping, groups, levels, fitGroupCount: groupCount } = data;
-  const { change } = editor;
-  const { pointRendering, kind, title, seed, summaryUnit, first, second, bandwidth, scale, points, mu, fitModel, normalise, conditions } = editor.settings;
-  const { layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, orderedLevels, orderedGroups,
-    fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed } = choices;
-  return <Stack spacing={2} useFlexGap>
-    <TextField size="small" select label={t("Chart family", "图表类型")} value={kind}
-      onChange={(event) => change({ kind: event.target.value as ScientificChartSpec["kind"] })}>
+  const { kind } = settings;
+  const { layer, chosenSummary } = choices;
+  const lit = (part: ChartPart) => samePart(hovered, part);
+  /** The name of a part that opens its settings, as a heading or a row, and shows where it is in the figure. */
+  const opens = (part: ChartPart & { kind: "title" | "yAxis" | "xAxis" | "summary" | "curve" | "test" }, heading = false, value?: ReactNode) => <ButtonBase disableRipple data-part={partKey(part)}
+    onClick={() => onPart(part)} onPointerEnter={() => onHover(part)} onPointerLeave={() => onHover(null)} onFocus={(event) => { if (event.target.matches(":focus-visible")) onHover(part); }} onBlur={() => onHover(null)}
+    sx={{ width: 1, minHeight: 36, px: 0.75, gap: 1, justifyContent: "flex-start", textAlign: "left", borderRadius: 1, bgcolor: lit(part) ? "action.hover" : "transparent", transition: "background-color 150ms",
+      "& svg": { color: "text.secondary", transition: moves, ...still }, "&:hover svg": { transform: "translateX(2px)" }, "&:focus-visible": focusRing }}>
+    <Typography component="span" variant="body2" noWrap sx={{ flex: "none", ...(heading && { fontWeight: 600 }) }}>{t(`part.${part.kind}`)}</Typography>
+    <Typography component="span" variant="body2" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0, textAlign: "right" }}>{value}</Typography>
+    <ChevronRightRoundedIcon fontSize="small" />
+  </ButtonBase>;
+  const heading = (text: string) => <Typography component="h3" variant="body2" sx={{ fontWeight: 600, px: 0.75, minHeight: 36, display: "flex", alignItems: "center" }}>{text}</Typography>;
+  // The choice of the server is shown where the settings leave it to it, once that has drawn the kind.
+  const summary = chosenSummary ?? (drawn?.kind === kind ? drawn.summary : null);
+  const bars = summary === "mean" || summary === "median" ? "none" : summary;
+  const colourOf = (name: string) => (settings.styles.find(({ group }) => group === name) ?? (drawn?.kind === kind ? drawn : undefined)?.categoryStyles?.find(({ group }) => group === name))?.color;
+  const list = (of: "group" | "level", names: string[], label: string, coloured: boolean, order: (names: string[]) => void) => <OrderList label={label}
+    items={names.map((name) => ({ name, color: coloured ? colourOf(name) : undefined, note: of === "group" && names.length > 1 && name === choices.control ? t("control") : undefined }))}
+    selected={hovered?.kind === of ? hovered.name : undefined} onOrder={order} onOpen={(name) => onPart({ kind: of, name })} onHover={(name) => onHover(name === null ? null : { kind: of, name })} />;
+  const testsClosed = !!choices.fit?.compareEc50;
+  const missing = layer.roles.filter((role) => !data.mapping?.[role]);
+  return <Stack spacing={1.5}>
+    <TextField size="small" select label={t("kind")} value={kind} onChange={(event) => change({ kind: event.target.value as ScientificChartSpec["kind"] }, true)}>
       {layerKinds.map((key) => <MenuItem key={key} value={key}>{layers[key].title[language]}</MenuItem>)}
     </TextField>
-    {takes("pairTimes") && <Alert severity={missingRoles ? "warning" : "info"}>
-      {t("Paired charts require mapped sample, pair and time fields. Summary and density settings are retained for other chart families; they do not apply to paired charts.", "配对图需要映射样本、配对键和时间字段。汇总与密度设置会保留供其他图表类型使用，不应用于配对图。")}
-      <br />{layer.roles.map((key) => `${key}: ${mapping?.[key] || t("unmapped", "未映射")}`).join(" · ")}
-    </Alert>}
-    {missingRoles && layer.roles.includes("factorB") && <Alert severity="warning">
-      {t("Map factor B in the data to draw this chart.", "请先在数据中映射因素 B，再绘制此图。")}
-    </Alert>}
-    {missingRoles && numericX && <Alert severity="warning">
-      {t("Map numeric X in the data to draw this chart.", "请先在数据中映射数值型 X，再绘制此图。")}
-    </Alert>}
-    <ChartTestSettings kind={kind} mapping={mapping} groups={groups} language={language} value={chosenTest} mu={mu}
-      onChange={(next, typed) => change({ test: next, mu: typed })}
-      auc={auc} disabled={fit?.compareEc50} />
-    <ResearchLabelField size="small" label={t("Chart title", "图表标题")} value={title}
-      onChange={(event) => change({ title: event.target.value })} />
-    {takes("pairTimes") ? <Stack spacing={2}>
-      <TextField size="small" label={t("First time label", "第一个时间点")} value={first} onChange={(e) => change({ first: e.target.value })} />
-      <TextField size="small" label={t("Second time label", "第二个时间点")} value={second} onChange={(e) => change({ second: e.target.value })} />
-    </Stack> : <>
-      {!numericX && <TextField size="small" label={t("Jitter seed", "抖动种子")} value={seed} error={badSeed}
-        onChange={(e) => change({ seed: e.target.value })} slotProps={{ htmlInput: { maxLength: 128 } }} />}
-      <TextField size="small" select label={t("Summary mark", "汇总标记")} value={chosenSummary ?? "default"}
-        onChange={(e) => change({ summary: e.target.value === "default" ? null : e.target.value as ScientificChartSpec["summary"] })}>
-        {layer.defaultSummary !== "none" && <MenuItem value="default">{t("Automatic", "自动")}</MenuItem>}
-        {!requiresSummary && <MenuItem value="none">{t("None", "无")}</MenuItem>}{availableSummaries.map((key) =>
-          <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
-      </TextField>
-      {chosenSummary !== "none" && <TextField size="small" select label={t("Summary unit", "汇总单位")} value={summaryUnit ?? "default"}
-        onChange={(e) => change({ summaryUnit: e.target.value === "default" ? null : e.target.value as ScientificChartSpec["summaryUnit"] })}>
-        <MenuItem value="default">{t("Automatic", "自动")}</MenuItem>
-        <MenuItem value="experimental_unit">{t("Independent experimental unit", "独立实验单位")}</MenuItem>
-        <MenuItem value="sample">{t("Sample", "样本")}</MenuItem><MenuItem value="observation">{t("Observation", "观测")}</MenuItem>
-      </TextField>}
-    </>}
-    {numericX && <FormControlLabel
-      control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
-      label={t("Show observed points", "显示原始观测点")} />}
-    {groups.length > 1 && <Autocomplete size="small" multiple filterSelectedOptions options={groups} value={orderedGroups}
-      onChange={(_, next) => change({ groupOrder: next }, true)}
-      renderInput={(params) => <TextField {...params} label={t("Order of groups", "分组顺序")}
-        placeholder={orderedGroups.length ? undefined : t("As in the table", "与表格一致")}
-        slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
-    {ordersLevels && <Autocomplete size="small" multiple filterSelectedOptions options={levels} value={orderedLevels}
-      getOptionLabel={(level) => level} onChange={(_, next) => change({ levelOrder: next }, true)}
-      renderInput={(params) => <TextField {...params} label={t(`Order of ${mapping!.factorB}`, `${mapping!.factorB} 的顺序`)}
-        placeholder={orderedLevels.length ? undefined : t("Natural", "自然顺序")}
-        slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps?.inputLabel, shrink: true } }} />} />}
-    {takes("bandwidth") && <>
-      <TextField size="small" label={t("Bandwidth (blank = Scott)", "带宽（留空使用 Scott）")} type="number" value={bandwidth} error={badBandwidth}
-        helperText={badBandwidth ? t("Greater than zero", "必须大于零") : undefined}
-        onChange={(e) => change({ bandwidth: e.target.value })} slotProps={{ htmlInput: { min: 0, step: "any" } }} />
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-        <TextField size="small" select fullWidth label={t("Density scale", "密度缩放")} value={scale}
-          onChange={(e) => change({ scale: e.target.value as ScientificChartSpec["densityScale"] })}>
-          <MenuItem value="equal_width">{t("Equal maximum width", "等最大宽度")}</MenuItem>
-          <MenuItem value="common_density">{t("Common density scale", "统一密度比例")}</MenuItem>
-        </TextField>
-        <InfoTip label={t("About the density", "关于密度")}>{t(
-        `Density describes observations, including technical repeats. It does not increase independent n. At least ${layer.limits.observationsPerGroup} non-constant readings per group are required.`,
-        `密度描述观测值（包括技术重复），不增加独立样本数。每组至少需要 ${layer.limits.observationsPerGroup} 个非恒定读数。`)}</InfoTip>
+    {missing.length > 0 && <Alert severity="warning">{t("rolesMissing", { roles: missing.map((role) => t(`role.${role}`)).join(language === "zh" ? "、" : ", ") })}</Alert>}
+    {choices.emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
+    <Box data-testid="chart-test">
+      <Stack direction="row" sx={{ alignItems: "center" }}>
+        {choices.chosenTest ? opens({ kind: "test" }, true) : heading(t("part.test"))}
+        <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
       </Stack>
-      <FormControlLabel control={<Checkbox checked={points} onChange={(e) => change({ points: e.target.checked })} />}
-        label={t("Show observed points", "显示原始观测点")} />
-    </>}
-    {takes("conditions") && groups.length > 0 && <ChartConditions table={conditions} groups={groups} language={language}
-      onChange={(next, picked) => change({ conditions: next }, picked)} />}
-    <FormControlLabel control={<Checkbox checked={normalise !== null}
-      onChange={(e) => change({ normalise: e.target.checked ? { control: "", scale: "fold" } : null })} />}
-      label={t("Normalise to a control", "按对照归一化")} />
-    {normalise && <Stack spacing={2}>
-      <Autocomplete size="small" freeSolo options={groups} value={normalise.control} fullWidth
-        onInputChange={(_, control) => change({ normalise: { ...normalise, control } })}
-        renderInput={(params) => <TextField {...params} label={t("Control group", "对照组")} />} />
-      <TextField size="small" select label={t("Scale", "表示方式")} value={normalise.scale}
-        onChange={(e) => change({ normalise: { ...normalise, scale: e.target.value as Normalise["scale"] } })}>
-        <MenuItem value="fold">{t("Fold change", "倍数")}</MenuItem>
-        <MenuItem value="percent">{t("Percent of control", "对照百分比")}</MenuItem>
-      </TextField>
-    </Stack>}
-    {numericX && <ChartXYSettings model={fitModel}
-      onModel={(model) => change({ fitModel: model, compareEc50: false })}
-      groupCount={groupCount} testSelected={chosenTest !== null} compareEc50={fit?.compareEc50 ?? false}
-      onCompareEc50={(next) => change({ compareEc50: next })} auc={auc} canEnableAuc={canEnableAuc} onAuc={(next) => change({ aucEnabled: next })} />}
-    {fit && <FormControlLabel label={xyText("showFitParameters")}
-      control={<Checkbox checked={showFit} onChange={(_, checked) => change({ showFitParameters: checked })} />} />}
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-      <TextField size="small" select fullWidth label={t("Point layer export", "点层导出")} value={pointRendering}
-        onChange={(e) => change({ pointRendering: e.target.value as typeof pointRendering })}>
-        <MenuItem value="auto">{t("Auto (large data hybrid)", "自动（大数据混合导出）")}</MenuItem>
-        <MenuItem value="vector">{t("Force vector (slower for large data)", "强制全矢量（大数据较慢）")}</MenuItem>
-        <MenuItem value="raster">{t("300 dpi point layer", "300 dpi 点层")}</MenuItem>
-      </TextField>
-      <InfoTip label={t("About the point layer", "关于点层导出")}>{t("Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.", "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。")}</InfoTip>
-    </Stack>
-    {emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
-    <Accordion>
-      <AccordionSummary>{t("Examples and mapping guide", "示例与字段映射说明")}</AccordionSummary>
-      <AccordionDetails>
-        <Typography variant="body2">{t(
-          "Download a synthetic example, choose it in Sources, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2.",
-          "下载合成示例，在来源中选择文件；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。")}</Typography>
-        {layerKinds.map((key) => <Button key={key}
-          onClick={() => downloadExample(key)}>{layers[key].title[language]} CSV</Button>)}
-      </AccordionDetails>
-    </Accordion>
+      <ChartTestChoice {...testProps(props)} control={choices.control} disabled={testsClosed} />
+      <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
+    </Box>
+    {choices.takes("summary") && <Box>
+      {opens({ kind: "summary" }, true)}
+      <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("part.summary")} value={bars}
+        // Without its bars a mean stays marked, in a chart that marks one of itself.
+        onChange={(_, next: ScientificChartSpec["summary"] | null) => { if (next) change({ summary: next === "none" && layer.defaultSummary !== "none" ? "mean" : next }, true); }}>
+        {(["none", "mean_sd", "mean_sem", "mean_ci95"] as const).map((key) => <ToggleButton key={key} value={key} sx={{ textTransform: "none", px: 0.5, minHeight: 36 }}>{t(`errorBars.${key}`)}</ToggleButton>)}
+      </ToggleButtonGroup>
+    </Box>}
+    {choices.takes("showPoints") && <FormControlLabel label={t("showPoints")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}
+      control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.points} onChange={(_, points) => change({ points }, true)} />} />}
+    {data.groups.length > 0 && <Box>
+      {heading(t("groupsHeading"))}
+      {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels, (groupOrder) => change({ groupOrder }, true))}
+    </Box>}
+    {(choices.ordersLevels || choices.coloursLevels) && data.levels.length > 0 && <Box>
+      {heading(data.mapping!.factorB!)}
+      {list("level", choices.listedLevels, t("levels", { factor: data.mapping!.factorB! }), choices.coloursLevels, (levelOrder) => change({ levelOrder }, true))}
+    </Box>}
+    <Box>
+      {opens({ kind: "title" }, false, labelText(settings.title))}
+      {opens({ kind: "yAxis" }, false, labelText(settings.valueTitle ?? ""))}
+      {exists({ kind: "xAxis" }) && opens({ kind: "xAxis" })}
+      {exists({ kind: "curve" }) && opens({ kind: "curve" }, false, settings.fitModel && xyText(`models.${settings.fitModel}`))}
+      <ChartDetails editor={props.editor} choices={choices} language={language} />
+    </Box>
   </Stack>;
 }

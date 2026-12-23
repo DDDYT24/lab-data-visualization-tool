@@ -12,6 +12,7 @@ from pydantic_core import to_json
 from .artifacts import MEDIA_TYPES, remember
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
+from .research_charts import chosen_styles
 from .research_panel_headers import install_headers, remember_header, scientific_header
 from .research_store import ResearchStore
 from .storage.base import ObjectIntegrityError
@@ -193,6 +194,8 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
     """What a chart's result says beside its source rows; a chart that is not saved has it too."""
     return {
         "spec": result["spec"],
+        # The spec names a style for every label; these are the ones to go on with.
+        "chosenStyles": chosen_styles(result),
         "resultSha256": result["resultSha256"],
         "groups": result["groups"],
         "sources": result["sources"],

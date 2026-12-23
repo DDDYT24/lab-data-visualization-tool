@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { unlock } from "./support/live";
+import { titleChart, unlock } from "./support/live";
 import { installMockApi } from "./support/mock-api";
 
 async function visitSettled(page: Page, url: string) {
@@ -125,10 +125,10 @@ test("overview preserves research drafts, real counts, saved figures and exports
   await expect(contents).toContainText("overview-research.csv");
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Overview measured values");
+  await titleChart(charts, "Overview measured values");
   await charts.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview measured values", exact: true })).toBeVisible();
-  await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Overview alternate values");
+  await titleChart(charts, "Overview alternate values");
   await charts.getByRole("button", { name: "Save chart", exact: true }).click();
   await expect(charts.getByRole("img", { name: "Overview alternate values", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
