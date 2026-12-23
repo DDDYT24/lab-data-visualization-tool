@@ -127,7 +127,7 @@ for (const motion of ["reduce", "no-preference"] as const) {
     await page.emulateMedia({ reducedMotion: motion });
     await installMockApi(page, { authenticated: true });
     await page.goto("/");
-    await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(5);
+    await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(6);
     const parts = [page.getByTestId("home-dropzone").getByRole("button"), page.getByTestId("recent-project"), page.getByTestId("examples").getByRole("button")];
     for (const part of (await Promise.all(parts.map((found) => found.all()))).flat()) {
       const moved = motion === "reduce" ? expect(part) : expect(part).not;
@@ -152,7 +152,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       await expect(page.getByTestId("recent-project")).toHaveCount(1);
-      await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(5);
+      await expect(page.getByTestId("examples").getByRole("button")).toHaveCount(6);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       expect(violations).toEqual([]);
