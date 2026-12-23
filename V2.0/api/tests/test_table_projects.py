@@ -162,6 +162,9 @@ def walk(
     # Charts and figures.
     chart = ask("POST", "/research/charts", json={"revisionId": current, "spec": {}})
     names["chart_id"] = chart["id"]
+    draft = {"table": COLUMN, "spec": {}}
+    ask("POST", "/research/chart-drafts", params={**editor, "sequence": 1}, json=draft)
+    ask("POST", "/research/chart-drafts/cancel", params={**editor, "sequence": 1})
     ask("GET", "/research/charts")
     for path in ("", "/plan", "/preflight", "/artifact/{format}"):
         ask("GET", "/research/charts/{chart_id}" + path)

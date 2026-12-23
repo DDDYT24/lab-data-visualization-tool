@@ -45,6 +45,8 @@ def raised() -> list[tuple[str, str, set[str]]]:
                     "research_charts.py",
                 }:
                     continue  # the bodies of fail() and reject()
+                if isinstance(code, ast.Subscript) and path.name == "research_chart_draft.py":
+                    continue  # passes on the refusal the table was read with
                 assert isinstance(code, ast.Constant), f"{path.name}:{node.lineno}"
                 where = f"{path.name}:{node.lineno}"
                 found.append((where, str(code.value), {str(key.arg) for key in node.keywords}))
@@ -213,6 +215,8 @@ OTHER_MEANINGS = {
     "web/src/domain/figure-spec.ts": 3,
     "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
     "api/labviz_api/research_tables.py": 4,
+    "api/labviz_api/research_chart_draft.py": 1,
+    "web/src/domain/research-charts.ts": 1,
     "api/labviz_api/prism_files.py": 2,  # the XY table of Prism
     "web/src/domain/research-preparation.ts": 1,
     "web/src/features/workspace/research-table-entry.tsx": 2,
