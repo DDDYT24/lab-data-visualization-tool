@@ -139,6 +139,7 @@ LAYER = Layer(
     compute=compute,
     plan=plan,
     plan_note="Gaussian KDE of observations; density is not additional data.",
+    plain_note=Text("Violin: Gaussian kernel density of the readings", "小提琴：读数的高斯核密度"),
     footer_note="Gaussian KDE of observations; density is not extra data.",
     output_note=Text(
         "Gaussian KDE; density is not additional observations.", "高斯核密度不是额外观测。"

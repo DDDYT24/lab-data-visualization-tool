@@ -279,9 +279,13 @@ def test_a_draft_equals_the_chart_saved_afterwards(shared: Workbench, name: str)
         if not quick["pending"]:
             assert quick == typed
             continue
-        # The figure is there before the comparison: only what states the comparison is not.
+        # The figure is there before the comparison: only what states the comparison is not, and
+        # the brackets that come with it find their room.
         assert quick["chart"]["analysis"] is None and typed["chart"]["analysis"]
-        assert quick["plan"]["panels"] == typed["plan"]["panels"]
+        (awaiting,), (marked,) = quick["plan"]["panels"], typed["plan"]["panels"]
+        assert not [note for note in awaiting.get("notes", []) if note["kind"] == "bracket"]
+        marked = {**marked, "notes": [n for n in marked.get("notes", []) if n["kind"] != "bracket"]}
+        assert {**awaiting, "notes": awaiting.get("notes", [])} == marked
         assert quick["plan"]["planHash"] != typed["plan"]["planHash"]
 
 

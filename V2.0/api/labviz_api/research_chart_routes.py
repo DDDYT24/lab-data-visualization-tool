@@ -12,9 +12,9 @@ from fastapi.responses import Response
 from pydantic_core import to_json
 
 from .cancellation import OPERATION_ID_PATTERN, CancelResponse
+from .plan_notes import marked_plan
 from .preflight import PreflightReport, inspect_chart
 from .refusals import PreparationError
-from .render_plan import build_research_plan
 from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
@@ -246,7 +246,7 @@ def register_chart_routes(
                     if error.code != "chart-plan-missing":
                         raise
                     row = chart_row(active, project_id, chart_id, "json")
-                    plan = build_research_plan(json.loads(row["result_json"]))
+                    plan = marked_plan(json.loads(row["result_json"]))
                 payload = draw_plan(plan, formats=("tiff",), tiff_dpi=resolution)["tiff"]
                 result_sha = plan["source"]["resultSha256"]
         elif format == "json":

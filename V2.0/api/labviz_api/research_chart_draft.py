@@ -9,8 +9,8 @@ from pydantic import Field, model_validator
 from pydantic_core import from_json
 
 from .cancellation import Cancelled, LatestDrafts, checkpoint, stopped_by
+from .plan_notes import marked_plan
 from .refusals import PreparationError
-from .render_plan import build_research_plan
 from .research_chart_store import result_view
 from .research_charts import (
     ScientificChartSpec,
@@ -142,7 +142,7 @@ class ChartDrafts(LatestDrafts):
                 times.append(perf_counter())
                 view = {
                     "pending": not compare and comparison_follows(spec),
-                    "plan": build_research_plan(result),
+                    "plan": marked_plan(result),
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc") if name in result},
                     "data": data,

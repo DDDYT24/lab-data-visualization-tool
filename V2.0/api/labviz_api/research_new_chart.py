@@ -9,8 +9,8 @@ from typing import Any
 
 from pydantic_core import from_json
 
+from .plan_notes import marked_plan
 from .refusals import PreparationError
-from .render_plan import build_research_plan
 from .research_chart_render import draw_plan
 from .research_chart_store import chart_row, chart_view, save_chart
 from .research_charts import ScientificChartSpec, compute_chart, new_chart_spec
@@ -44,7 +44,7 @@ def save_new_chart(
         del prepared
         large = len(result["points"]) > 20_000
         computed = perf_counter()
-        plan = build_research_plan(result)
+        plan = marked_plan(result)
         artifacts = draw_plan(plan)
         rendered = perf_counter()
         identifier = save_chart(active, project_id, revision_id, result, artifacts, plan)

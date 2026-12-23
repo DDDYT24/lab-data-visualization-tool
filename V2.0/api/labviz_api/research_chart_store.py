@@ -205,6 +205,8 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
         "analysis": result.get("analysis"),
         # What each value was divided by, when the chart normalises to a control.
         "normalisation": result.get("normalisation"),
+        # The most of its comparisons that can be marked; charts without marks have none.
+        "marksFit": result.get("marksFit"),
         "densityMethods": [
             {
                 k: v

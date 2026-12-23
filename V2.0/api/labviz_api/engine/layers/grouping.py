@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .base import LayerPlan, PlanContext, Result
+from .counts import count_text, unit_counts
 
 
 def grouped(context: PlanContext) -> LayerPlan:
@@ -17,10 +18,15 @@ def grouped(context: PlanContext) -> LayerPlan:
             "grid": False,
         }
     )
+    spec = context.result["spec"]
+    labels = spec.get("countLabels")
+    counts = unit_counts(context.result) if labels == "n" and context.category_counts else {}
     for group in groups:
         count = "?" if group["independentUnits"] is None else str(group["independentUnits"])
         label = context.name(group["label"])
-        if context.category_counts:
+        if counts:
+            label += "\n" + count_text(counts[group["label"]], spec["locale"])
+        elif labels is None and context.category_counts:
             label += f"\nobs={group['observations']}, units={count}"
         built.x_axis["ticks"].append({"value": float(group["position"]), "label": label})
         cells = group.get("cells", [group])

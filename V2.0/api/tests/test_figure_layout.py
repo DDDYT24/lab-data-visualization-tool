@@ -533,7 +533,7 @@ def test_the_count_line_can_be_left_out(saved: Any) -> None:
         return [tick["label"] for tick in plan["panels"][0]["axes"]["x"]["ticks"]]
 
     counted, plain = ticks(figure(ids, "A")), ticks(figure(ids, "A", categoryCounts=False))
-    assert all("\nobs=" in label for label in counted)
+    assert all("\nn = " in label for label in counted)
     assert plain == [label.split("\n")[0] for label in counted]
 
 

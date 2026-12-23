@@ -33,9 +33,10 @@ from .figure_spec import (
     parse_figure,
 )
 from .models import ChartSpec
+from .plan_notes import marked_plan
 from .processing import ProcessingError
 from .refusals import PreparationError
-from .render_plan import build_research_plan, plan_bytes
+from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
 from .research_charts import ScientificChartSpec, compute_chart, saved_chart_spec
 from .research_dataset import encode_raw
@@ -478,6 +479,8 @@ def renamed_chart(
             compared != recipe.compared_groups or set(compared) != found
         ):
             test["groups"] = compared
+    if marks := chart.get("marks"):
+        marks["control"] = renames.group(marks["control"])
     if table := chart.get("conditions"):
         for part in (table, *table["rows"]):
             part["groups"] = [renames.group(group) for group in part["groups"]]
@@ -714,7 +717,7 @@ def apply_template(
                 revisions[entry["source"]] = (uuid4().hex, parent)
                 parent = revisions[entry["source"]][0]
             revision = revisions[entry["source"]][0]
-            plan = build_research_plan(result)
+            plan = marked_plan(result)
             artifacts = draw_plan(plan)
             charts.append(
                 (

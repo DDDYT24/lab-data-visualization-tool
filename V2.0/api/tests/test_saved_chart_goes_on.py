@@ -15,7 +15,17 @@ DATA = prepared(tumour(), TUMOUR)
 RED = {"group": "Drug 1", "color": "#c00000", "marker": "s"}
 #: What the workspace sends for the fields a chart saved before 2.7 has not.
 AS_BEFORE = dict.fromkeys(
-    ("groupOrder", "levelOrder", "palette", "valueTitle", "errorLabel", "jitterMethod")
+    (
+        "groupOrder",
+        "levelOrder",
+        "palette",
+        "valueTitle",
+        "errorLabel",
+        "jitterMethod",
+        "marks",
+        "countLabels",
+        "wording",
+    )
 )
 
 

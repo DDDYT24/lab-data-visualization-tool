@@ -75,6 +75,8 @@ class Layer:
     compute: Callable[[Result, Groups, ScientificChartSpec], None] = nothing
     # Method disclosures: on the chart, under a figure panel, in an output's methods text.
     plan_note: str | None = None
+    # What its shapes show, under a chart worded for a paper.
+    plain_note: Text | None = None
     footer_note: str | None = None
     output_note: Text | None = None
 
