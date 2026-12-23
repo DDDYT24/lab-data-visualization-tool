@@ -152,7 +152,8 @@ function fittingFamilies(kind: LayerKind, mapping: Record<string, string | null 
   if (layers[kind].xAxis === "pairTimes") return ["paired_readings"];
   if (!auc && layers[kind].xAxis === "numeric") return ["association", "repeated"];
   if (!auc && mapping?.factorB) return ["two_factor", "repeated"];
-  return groups === 1 ? ["one_sample"] : groups === 2 ? ["two_groups"] : ["groups"];
+  const between: MethodFamily = groups === 1 ? "one_sample" : groups === 2 ? "two_groups" : "groups";
+  return !auc && mapping?.x ? [between, "repeated"] : [between];
 }
 
 export type TestChoice = { method: MethodKey; comparisons: Comparisons };

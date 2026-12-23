@@ -29,7 +29,7 @@ describe("the parts of a drawn chart", () => {
     expect(under(x, y)).toEqual({ kind: "group", name: points.group });
     const [middle] = at.pixel(plan.panels[0]!.axes.x.ticks[0]!.value, 0);
     expect(under(middle, 390)).toEqual({ kind: "group", name: groups[0] });
-    expect(under(250, 10)).toEqual({ kind: "title" });
+    expect(under(250, 27)).toEqual({ kind: "title" });
     expect(under(20, 200)).toEqual({ kind: "yAxis" });
     expect(under(250, 430)).toEqual({ kind: "xAxis" });
     expect(under(495, 10)).toBeUndefined();

@@ -93,10 +93,10 @@ test("repeated measures with readings missing give the mixed model and say so", 
   const charts = page.getByTestId("research-charts");
   await expect(charts.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const picker = charts.getByTestId("chart-test");
-  await picker.getByRole("combobox").first().click();
-  await expect(page.getByRole("option", { name: "Mixed model (REML)", exact: true })).toBeVisible();
-  await page.getByRole("option", { name: "Repeated-measures ANOVA", exact: true }).click();
-  await picker.getByRole("combobox", { name: "Comparisons", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "Mixed model (REML)", exact: true })).toBeVisible();
+  await chooseTest(charts, "Repeated-measures ANOVA");
+  await openPart(charts, "test");
+  await charts.getByRole("combobox", { name: "Comparisons", exact: true }).click();
   await page.getByRole("option", { name: /each/ }).first().click();
   await charts.getByRole("button", { name: "Save chart" }).click();
   await expect(charts.getByTestId("chart-state")).toHaveText("Saved");
@@ -142,7 +142,9 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   await expect(results.getByTestId("methods-sentence")).toContainText("each level was compared with Day 0 on each unit's own change");
   if (shots) await charts.screenshot({ path: `${shots}/levels-natural.png` });
 
-  await choose("Order of day", "Day 7");
+  await openPart(charts, null);
+  await charts.getByRole("button", { name: "Move Day 7", exact: true }).press("ArrowUp");
+  await expect(charts.getByRole("list", { name: "Order of day", exact: true }).getByRole("listitem")).toHaveText(["Day 7", "Day 0", "Day 14"]);
   await generate.click();
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 0\) − \(Day 7\)/, /Drug: \(Day 14\) − \(Day 7\)/]);
 });

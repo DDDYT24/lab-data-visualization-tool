@@ -19,7 +19,8 @@ export type Placed = {
 };
 type Named = { groups: (string | null)[]; levels: string[] };
 
-const TITLE = { size: 15, top: 2, height: 28 };
+/** Where the preview draws the title: 15 px from the top, with 5 px of padding round it. */
+const TITLE = { size: 15, top: 13, height: 28 };
 /** The names under a category axis, on one line or slanted (`LONG_AXIS_TICKS` of the preview). */
 const NAMES = 30, SLANTED_NAMES = 46;
 /** Pixels around a part that still count as it. */
