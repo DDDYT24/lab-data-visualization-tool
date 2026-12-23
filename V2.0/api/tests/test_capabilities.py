@@ -231,8 +231,9 @@ OTHER_MEANINGS = {
     "web/src/domain/research-charts.ts": 1,
     "api/labviz_api/prism_files.py": 2,  # the XY table of Prism
     "web/src/domain/research-preparation.ts": 1,
-    "web/src/features/workspace/research-table-entry.tsx": 2,
-    "web/src/features/workspace/research-workspace.tsx": 1,
+    "web/src/domain/table-draft.ts": 1,
+    "web/src/features/workspace/research-table-entry.tsx": 1,
+    "web/src/features/workspace/use-research-project.ts": 1,
     "api/labviz_api/research_contract.py": 2,  # the prospective research-v1 contract
     "api/labviz_api/engine/layers/base.py": 1,  # the first word of a stored axis signature
     "web/src/domain/render-plan.ts": 1,  # the violin mark

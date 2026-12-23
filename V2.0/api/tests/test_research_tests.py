@@ -17,6 +17,7 @@ from labviz_api import research_tests
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
+from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
@@ -788,9 +789,9 @@ def test_saved_xy_results_reopen_and_export_after_pooling_is_refused(
         assert refused.json()["code"] == "stats-xy-pooling"
         assert "Use AUC, filter to one X value" in refused.json()["message"]
         assert client.get(frozen).json()["analysis"] == stored["analysis"]
-        assert (
-            client.get(f"{frozen}/artifact/json").json()["result"]["analysis"] == stored["analysis"]
-        )
+        # The screen is told each p in words as well; the file holds the numbers alone.
+        kept = client.get(f"{frozen}/artifact/json").json()["result"]["analysis"]
+        assert told_analysis(kept) == stored["analysis"]
         assert client.get(f"{frozen}/plan").content == plan.content
         assert client.get(f"{frozen}/artifact/svg").content == svg.content
 
