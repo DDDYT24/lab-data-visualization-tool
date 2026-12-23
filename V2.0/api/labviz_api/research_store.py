@@ -104,8 +104,18 @@ class ResearchStore:
         version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
         return load_raw(connection, self.artifacts, version)
 
-    def prepared(self, connection: sqlite3.Connection, project_id: str, revision_id: str) -> str:
-        """Return a revision's prepared snapshot, rebuilding the cache when it is missing."""
+    def prepared(
+        self,
+        connection: sqlite3.Connection,
+        project_id: str,
+        revision_id: str,
+        *,
+        keep: bool = True,
+    ) -> str:
+        """Return a revision's prepared snapshot, rebuilding the cache when it is missing.
+
+        Without `keep` nothing is written, for a chart that is not saved.
+        """
         row = connection.execute(
             "SELECT p.prepared_json FROM research_prepared p "
             "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
@@ -117,10 +127,11 @@ class ResearchStore:
             self.revision(connection, project_id, revision_id)["plan_json"]
         )
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
-        connection.execute(
-            "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) VALUES (?,?)",
-            (revision_id, text),
-        )
+        if keep:
+            connection.execute(
+                "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) VALUES (?,?)",
+                (revision_id, text),
+            )
         return text
 
     def ensure_prepared(self, project_id: str) -> None:

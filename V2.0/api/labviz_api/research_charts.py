@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
+from .cancellation import checkpoint
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
@@ -258,7 +259,19 @@ def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> Scient
     return spec.model_copy(update={"comparison_order": order, "test": test})
 
 
-def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+def comparison_follows(spec: ScientificChartSpec) -> bool:
+    """Whether the chart is drawn without its comparison, which can take far longer than the rest.
+
+    Only a Pearson correlation is part of the drawing: its line and its label.
+    """
+    if spec.test is not None:
+        return spec.test.method != "pearson"
+    return spec.fit is not None and spec.fit.compare_ec50
+
+
+def _compute_chart(
+    prepared: dict[str, Any], spec: ScientificChartSpec, compare: bool
+) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
             "fit-comparison-kind", "EC50 comparison needs two 4PL curves and no other test."
@@ -286,6 +299,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             prepared["observations"], spec.normalise.control, spec.normalise.scale
         )
         prepared = {**prepared, "observations": observations}
+    checkpoint()
     result = build_strip(
         prepared,
         StripSpec(
@@ -296,6 +310,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         order,
         by_level=LAYERS[spec.kind].x_axis == "groupFactorB",
     )
+    checkpoint()
     drawn = {group["label"] for group in result["groups"]}
     if order is not None:
         spec = with_direction(spec, [label for label in table if label in drawn])
@@ -363,7 +378,13 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             group.update(summary=None, summaryN=None)
         else:
             group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
-    layer.compute(result, groups, spec)
+    drawing = spec
+    if spec.fit is not None and spec.fit.compare_ec50 and not compare:
+        drawing = spec.model_copy(
+            update={"fit": spec.fit.model_copy(update={"compare_ec50": False})}
+        )
+    layer.compute(result, groups, drawing)
+    checkpoint()
     areas = None
     if spec.auc is not None:
         areas = unit_areas(groups, spec.auc.baseline, spec.auc.value)
@@ -383,12 +404,13 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         if spec.palette
         else filled_styles(labels, styles, distinct_colors(result))
     )
-    if spec.test is not None:
-        result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
+    test = spec.test if compare or not comparison_follows(spec) else None
+    if test is not None:
+        result["analysis"] = run_test(result, groups, test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
             inputs = set(result["analysis"]["inputObservationIds"])
             members = [item for item in observations if item["id"] in inputs]
-            x, y = _pairs(spec.test, members, summary_values)
+            x, y = _pairs(test, members, summary_values)
             line_x, line_y = regression_line(x, y)
             result["xyRegression"] = {"x": line_x, "y": line_y}
     elif comparison := result.pop("fitComparison", None):
@@ -426,11 +448,12 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     if areas is not None:
         gaps = (
             result["analysis"].get("aucMissingInternalTimes")
-            if spec.test is not None
+            if test is not None
             else missing_internal_times(areas)
         )
         if gaps:
             result["auc"]["missingInternalTimes"] = gaps
+    checkpoint()
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"
@@ -474,9 +497,13 @@ def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
     return ScientificChartSpec.model_validate({**result["spec"], "categoryStyles": styles})
 
 
-def compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+def compute_chart(
+    prepared: dict[str, Any], spec: ScientificChartSpec, *, compare: bool = True
+) -> dict[str, Any]:
+    """The chart's result. Without `compare`, one whose comparison follows (`comparison_follows`)
+    has none yet: that result is only for showing the drawing early, and is never stored."""
     try:
-        return _compute_chart(prepared, spec)
+        return _compute_chart(prepared, spec, compare)
     except PreparationError:
         raise
     except (ArithmeticError, ValueError) as exc:

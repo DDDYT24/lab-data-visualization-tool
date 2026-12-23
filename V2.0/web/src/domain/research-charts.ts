@@ -2,7 +2,8 @@ import { z } from "zod";
 import specJson from "../../../contracts/scientific-chart-v1.schema.json";
 import type { LayerKind, SummaryKey } from "./capabilities";
 import { analysisSchema, normalisationSchema, type TestSpec } from "./research-analysis";
-import { researchDataSchema } from "./research-preparation";
+import { renderPlanSchema } from "./render-plan";
+import { researchDataSchema, researchTableSchema, type PreparationPlan, type TableInput } from "./research-preparation";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
 export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
@@ -93,5 +94,35 @@ export const scientificChartSchema = chartHeader.extend({
     gridSize: z.number(), inputUnit: z.string(), boundaryCorrection: z.string(),
   })),
 });
+
+/** What a chart that is not saved is asked for: a table with what a save adds to it, or the applied revision. */
+export type ChartDraftInput = {
+  spec: NewChartSpec;
+  /** The spec is of a saved chart, and gets no default of today. */
+  stored?: boolean;
+} & ({
+  table: TableInput & {
+    tableType: "column" | "grouped" | "xy"; cells: string[][];
+    /** The user's own steps, without the one that reads the table. */
+    steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
+  };
+} | { revisionId: string });
+export const chartDraftSchema = z.discriminatedUnion("superseded", [
+  z.object({
+    superseded: z.literal(false), sequence: z.number(),
+    /** The comparison is still to come: ask for the results with the same sequence number. */
+    pending: z.boolean(),
+    plan: renderPlanSchema,
+    chart: scientificChartSchema.pick({
+      spec: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true,
+      analysis: true, normalisation: true, densityMethods: true,
+    }).extend(chartDetailsSchema.shape.result.shape),
+    /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
+    columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),
+    notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
+  }),
+  z.object({ superseded: z.literal(true), sequence: z.number() }),
+]);
+export type ChartDraft = z.infer<typeof chartDraftSchema>;
 export type ScientificChart = z.infer<typeof scientificChartSchema>;
 export type ChartHistory = z.infer<typeof chartHistorySchema>;

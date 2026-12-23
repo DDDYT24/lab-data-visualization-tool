@@ -423,6 +423,13 @@ def from_table(plan: dict[str, Any]) -> bool:
     return bool(plan["steps"]) and plan["steps"][0]["kind"] in {"table_to_long", "chart_table"}
 
 
+def table_columns(plan: dict[str, Any]) -> list[str]:
+    """The columns of the grid a measurement table was read from, as the import names them."""
+    step = plan["steps"][0]
+    row_field = [step["rowField"]] if step["rowField"] else []
+    return [*row_field, *(column for block in step["blocks"] for column in block["columns"])]
+
+
 def is_chart_table(plan: dict[str, Any]) -> bool:
     """Whether a revision keeps a counts or survival table, which holds no measurements."""
     return bool(plan["steps"]) and plan["steps"][0]["kind"] == "chart_table"

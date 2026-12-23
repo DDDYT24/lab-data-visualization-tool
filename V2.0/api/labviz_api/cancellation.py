@@ -1,10 +1,12 @@
-"""Cooperative cancellation and process-local tracking for synchronous exports."""
+"""Cooperative cancellation, and process-local tracking of synchronous exports and of drafts."""
 
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from threading import Lock
 from time import monotonic
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 OPERATION_ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
 
@@ -47,6 +49,93 @@ class CancelToken:
             if self._cancelled:
                 raise Cancelled
             self._finished = True
+
+
+_running: ContextVar[CancelToken | None] = ContextVar("running", default=None)
+
+
+@contextmanager
+def stopped_by(token: CancelToken | None) -> Iterator[None]:
+    """Let `token` stop the calculation inside at its next checkpoint."""
+    before = _running.set(token)
+    try:
+        yield
+    finally:
+        _running.reset(before)
+
+
+def checkpoint() -> None:
+    """Called between the steps of a long calculation, which knows nothing of who asked for it."""
+    if (token := _running.get()) is not None:
+        token.check()
+
+
+#: Seconds between looks at whether a waiting draft was overtaken.
+WAIT = 0.1
+#: Editors whose last sequence number is remembered; far more than are open at once.
+MAX_SESSIONS = 256
+
+
+class LatestDrafts:
+    """The drafts of each open editor, one at a time: the newest wins and an older one stops."""
+
+    def __init__(self, execution: Any) -> None:
+        self.execution = execution
+        self.lock = Lock()
+        self.active: dict[tuple[str, str], tuple[int, CancelToken]] = {}
+        # The lowest sequence number of each editor that is still answered.
+        self._first: OrderedDict[tuple[str, str], int] = OrderedDict()
+
+    def _answer_from(self, key: tuple[str, str], sequence: int) -> None:
+        self._first[key] = max(sequence, self._first.get(key, 0))
+        self._first.move_to_end(key)
+        if len(self._first) > MAX_SESSIONS:
+            self._first.popitem(last=False)
+
+    @contextmanager
+    def turn(self, project_id: str, session: str, sequence: int) -> Iterator[CancelToken]:
+        """The turn of one draft among all research work, taken without a place in the job queue.
+
+        Raises `Cancelled` once a newer draft came: before the turn, at a checkpoint or at its end.
+        """
+        key, token = (project_id, session), CancelToken()
+        mine = (sequence, token)
+        with self.lock:
+            if sequence < self._first.get(key, 0):
+                raise Cancelled
+            self._answer_from(key, sequence)
+            if (older := self.active.get(key)) is not None:
+                older[1].cancel()
+            self.active[key] = mine
+        try:
+            # Give the thread back once overtaken: someone who keeps editing during a long export
+            # would otherwise take every one.
+            while not self.execution.acquire(timeout=WAIT):
+                token.check()
+            try:
+                token.check()
+                yield token
+            except Exception:
+                # Why an overtaken draft was refused is no news either.
+                token.check()
+                raise
+            finally:
+                self.execution.release()
+            token.finish()
+        finally:
+            with self.lock:
+                if self.active.get(key) is mine:
+                    del self.active[key]
+
+    def cancel(self, project_id: str, session: str, sequence: int) -> CancelStatus:
+        """End the editor's drafts up to `sequence`, those still on their way included."""
+        key = (project_id, session)
+        with self.lock:
+            self._answer_from(key, sequence + 1)
+            current = self.active.get(key)
+            if current is None or current[0] > sequence:
+                return "cancelled"
+            return "cancelling" if current[1].cancel() else "not-cancellable"
 
 
 class ExportOperations:

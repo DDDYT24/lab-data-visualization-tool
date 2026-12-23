@@ -13,6 +13,7 @@ from scipy.optimize import least_squares
 from scipy.special import expit
 from scipy.stats import t
 
+from ...cancellation import checkpoint
 from ...refusals import PreparationError
 from .numeric import require_finite_pairs
 from .regression import regression_line
@@ -182,6 +183,7 @@ def _parameters(problem: Problem, p: Vector) -> list[tuple[str, float, list[floa
 
 
 def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -> Fit:
+    checkpoint()
     problem = _problem(model, x, y)
     p, residuals, jacobian = _solve(problem.residuals, problem.start, problem.lower, problem.upper)
     _, singular, right = np.linalg.svd(jacobian, full_matrices=False)
