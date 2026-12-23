@@ -23,7 +23,7 @@ import { desktopDraftValue, useDesktopDraft } from "./desktop-session";
 import { ownScroll } from "./own-scroll";
 import { ChartNumbers, ChartTestResults, ChartXYResults, TestNotices } from "./research-chart-results";
 import { ResearchChartSettings } from "./research-chart-settings";
-import { letter } from "./research-table-entry";
+import { letter } from "@/domain/table-draft";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { useChartDraft } from "./use-chart-draft";
 import type { ChartEditor } from "./chart-editor";

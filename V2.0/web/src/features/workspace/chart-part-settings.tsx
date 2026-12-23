@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { summaries } from "@/domain/capabilities";
 import { namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
 import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
-import { focusRing, moves, still } from "@/features/home/styles";
+import { focusRing, moves, still } from "@/components/common/styles";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
 import { ChartTestOptions, ChartXYSettings, ResearchLabelField, type ChartTestProps } from "./research-chart-test";

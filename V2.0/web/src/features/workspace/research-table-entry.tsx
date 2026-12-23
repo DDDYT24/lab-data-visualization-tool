@@ -7,131 +7,13 @@ import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode 
 
 import { InfoTip } from "@/components/common/info-tip";
 import type { EditLabel } from "@/domain/edit-history";
-import { tableReplicates, tableTypes, type ExcludedCell, type PrismOrigin, type TableOptions, type TableType } from "@/domain/research-preparation";
+import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
+import { clipboardCells, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
 import { FOOT_ROW, TableFoot, TableFootContext, type ColumnNumbersStore } from "./table-foot";
 import { useRefusalText } from "./use-refusal-text";
 
-export type TableDraft = Omit<TableOptions, "replicates"> & {
-  cells: string[][]; batchLabel: string;
-  /** Empty for a table opened from Prism, which does not say, until the user chooses. */
-  replicates: TableOptions["replicates"] | "";
-  /** Cells struck out in Prism, with the text they hold now. A draft of 2.6 kept the text of the file: an edited one was no longer struck out. */
-  struck?: { row: number; column: number; text: string }[];
-  struckReason?: string;
-  /** Values left out by hand; they stay with their cell, whatever it holds. */
-  excluded?: ExcludedCell[];
-  origin?: PrismOrigin;
-};
-type Translate = ReturnType<typeof useTranslations<"researchTable">>;
-
 const PAGE = 100;
 const withFoot = { footer: TableFoot };
-/** Rows the API reads below the header (its `LIMITS["aggregateRows"]`). */
-export const MAX_ROWS = 100_000;
-export const letter = (index: number): string =>
-  (index >= 26 ? letter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
-
-/** A header row naming the parts of the type, and empty rows to type into. */
-export function templateTable(tableType: TableType, t: Translate): string[][] {
-  const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")], survival: [] }[tableType];
-  const header = tableType === "survival" ? ["time", "event", "group"] : [...rowColumn, t("templateGroupA"), t("templateGroupB")];
-  return [header, ...Array.from({ length: 5 }, () => header.map(() => ""))];
-}
-
-export function newTableDraft(t: Translate): TableDraft & TableOptions {
-  return {
-    tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
-    batchLabel: t("defaultBatch"), cells: templateTable("column", t),
-  };
-}
-
-/** True when the table holds a value below its header row. */
-export const tableHasValues = (cells: string[][]) => cells.slice(1).some((row) => row.some((cell) => cell.trim()));
-
-/**
- * The cells of a range copied from a spreadsheet: tab-separated rows, a cell quoted when it
- * holds a tab, a line break or a quote (Excel, LibreOffice and Google Sheets copy it so).
- */
-export function clipboardCells(text: string): string[][] {
-  const rows: string[][] = [[]];
-  let cell = "";
-  let quoted = false;
-  for (let at = 0; at < text.length; at += 1) {
-    const char = text[at];
-    if (quoted) {
-      if (char === '"' && text[at + 1] === '"') { cell += '"'; at += 1; }
-      else if (char === '"') quoted = false;
-      else cell += char;
-    } else if (char === '"' && cell === "") quoted = true;
-    else if (char === "\t") { rows.at(-1)!.push(cell); cell = ""; }
-    else if (char === "\n" || char === "\r") {
-      if (char === "\r" && text[at + 1] === "\n") at += 1;
-      rows.at(-1)!.push(cell); cell = ""; rows.push([]);
-    } else cell += char;
-  }
-  rows.at(-1)!.push(cell);
-  // A copied range ends with a line break.
-  if (rows.length > 1 && rows.at(-1)!.join("") === "") rows.pop();
-  return rows;
-}
-
-/** The cells with `block` written from (row, column), the grid grown to hold it. */
-export function pasteInto(cells: string[][], block: string[][], row: number, column: number): string[][] {
-  const width = Math.max(0, ...cells.map((line) => line.length), ...block.map((line) => column + line.length));
-  return Array.from({ length: Math.max(cells.length, row + block.length) }, (_, at) =>
-    Array.from({ length: width }, (_, field) => block[at - row]?.[field - column] ?? cells[at]?.[field] ?? ""));
-}
-
-type Cell = { row: number; column: number };
-/** A table without marks has no list, so one whose last mark is gone is as it was before the first. */
-export const orNone = <T,>(marks: T[] | undefined) => (marks?.length ? marks : undefined);
-
-/** The marks after a row is put in at `at` (`by` 1) or the row there is taken out (`by` -1), with its marks. */
-export const moveRows = <T extends Cell>(marks: T[] | undefined, at: number, by: 1 | -1): T[] | undefined =>
-  orNone(marks?.filter(({ row }) => by === 1 || row !== at).map((mark) => (mark.row >= at ? { ...mark, row: mark.row + by } : mark)));
-
-/** What a column is called: a header left blank, or that repeats the one to its left, continues that one, as the API names it. */
-function heading([header]: string[][], column: number): string {
-  let first = column;
-  while (first > 0 && (!header[first]?.trim() || header[first].trim() === header[first - 1]?.trim())) first -= 1;
-  const name = header[first]?.trim() ?? "";
-  return first === column ? name : `${name} (${column - first + 1})`;
-}
-
-/**
- * Whether a cell is certainly the same one after a range was pasted at (row, column). A range
- * copied from a spreadsheet can have rows or columns the table had not, and does not say so:
- * where it covers the cell, only a row and a heading that read as before are the same.
- */
-export function sameAfterPaste(before: string[][], after: string[][], block: string[][], row: number, column: number) {
-  return (cell: Cell) => block[cell.row - row]?.[cell.column - column] === undefined
-    || (heading(before, cell.column) === heading(after, cell.column)
-      && after[cell.row].every((text, at) => text === (before[cell.row]?.[at] ?? "")));
-}
-
-export const strikes = (cells: string[][], struck: number[][]) =>
-  struck.map(([row, column]) => ({ row, column, text: cells[row][column] }));
-
-/** The cells that are struck out: those with the text of their mark. */
-export const struckCells = ({ cells, struck }: TableDraft) =>
-  // A desktop checkpoint gives back null for a field left out.
-  (struck ?? []).filter(({ row, column, text }) => cells[row]?.[column] === text);
-
-/**
- * The cells without the groups and outcomes that have no count left once the struck ones are
- * gone, which the API leaves out as well.
- */
-export function countsLeft(cells: string[][], struck: number[][] | undefined): string[][] {
-  if (!struck) return cells;
-  const out = new Set(struck.map(([row, column]) => `${row}:${column}`));
-  const holds = (row: number, column: number) => Boolean(row && column && cells[row][column]?.trim() && !out.has(`${row}:${column}`));
-  const columns = cells[0].map((_, column) => column).filter((column) => !column || cells.some((_, row) => holds(row, column)));
-  return cells.filter((line, row) => !row || line.some((_, column) => holds(row, column))).map((line) => columns.map((column) => line[column]));
-}
-
-/** Whether a pasted table seems to have no row of names. */
-export const numericFirstRow = (cells: string[][]) => cells[0].every(
-  (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
 
 type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean; dropped?: number } | { kind: "row-limit"; after: string[][] };
 

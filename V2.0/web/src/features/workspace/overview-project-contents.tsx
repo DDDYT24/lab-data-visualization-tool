@@ -5,7 +5,7 @@ import { useLocale } from "next-intl";
 import type { ResearchView } from "@/domain/research-preparation";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
-import type { ResearchTask } from "./research-navigation";
+import type { ResearchTask } from "@/lib/research-navigation";
 
 export function OverviewProjectContents({ data, revisionId, preview, figureState, onSelectTask }: {
   data: ResearchView["data"]; revisionId: string | null; preview: boolean; figureState?: FigureWorkspaceState | null;

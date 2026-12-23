@@ -5,7 +5,7 @@ import { useLocale } from "next-intl";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import { labvizApi } from "@/lib/api/labviz-api";
 
-import { projectHref } from "./research-navigation";
+import { projectHref } from "@/lib/research-navigation";
 
 export function ResearchProjectList({ projectId }: { projectId: string }) {
   const zh = useLocale().startsWith("zh");

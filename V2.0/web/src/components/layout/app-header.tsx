@@ -29,18 +29,18 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
-import { EmailCodeDialog } from "@/features/auth/email-code-dialog";
+import { EmailCodeDialog } from "./email-code-dialog";
 import {
   loadUserPreferences,
   saveUserPreferences,
-} from "@/features/settings/user-preferences";
+} from "@/lib/user-preferences";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { LanguageSwitcher } from "./language-switcher";
 import { LabvizLogo } from "./labviz-logo";
 import { InterfaceModeToggle, useInterfaceMode } from "./interface-mode";
-import { forgetUnsaved } from "@/features/workspace/handoff";
-import { requestWorkspaceMode } from "@/features/workspace/research-navigation";
+import { forgetUnsaved } from "@/lib/handoff";
+import { requestWorkspaceMode } from "@/lib/research-navigation";
 
 export function AppHeader({ landing = false }: { landing?: boolean }) {
   const t = useTranslations("app");

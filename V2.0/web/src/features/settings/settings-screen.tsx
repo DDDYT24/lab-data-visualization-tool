@@ -30,7 +30,7 @@ import {
   loadUserPreferences,
   saveUserPreferences,
   type UserPreferences,
-} from "./user-preferences";
+} from "@/lib/user-preferences";
 
 type SettingsRowProps = {
   title: string;

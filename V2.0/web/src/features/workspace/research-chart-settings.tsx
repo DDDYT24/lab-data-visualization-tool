@@ -11,7 +11,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
 import { layerKinds, layers } from "@/domain/capabilities";
 import type { MarksShown, ScientificChartSpec } from "@/domain/research-charts";
-import { focusRing, moves, spring, still } from "@/features/home/styles";
+import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
 import { partKey, samePart, type ChartPart } from "./chart-parts";

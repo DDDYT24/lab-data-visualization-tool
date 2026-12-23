@@ -12,8 +12,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps 
 import { fittedGroupCount, PASTED_TABLE, shownUnit, sourceCell, unspecifiedUnit, type PreparationPlan, type PrismTable, type ResearchPage, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 
-import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "./research-navigation";
-import { forgetHandoff, handedOver, updateHandoff } from "./handoff";
+import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "@/lib/research-navigation";
+import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 import { ResearchProjectList } from "./research-project-list";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
@@ -28,7 +28,8 @@ import { EditHistoryButtons, useEditHistory } from "./use-edit-history";
 import { newChartSettings, storedChartSettings, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import { patchTable, rebaseSteps, tablePatch, type TablePatch } from "@/domain/table-patch";
-import { letter, ResearchTableEntry, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { ResearchTableEntry } from "./research-table-entry";
 import { ownScroll } from "./own-scroll";
 import type { DraftTable } from "./research-chart-workspace";
 import { chartEditor } from "./chart-editor";

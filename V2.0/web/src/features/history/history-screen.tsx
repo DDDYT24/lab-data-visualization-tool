@@ -1,7 +1,7 @@
 "use client";
 
 import { forgetDesktopProject } from "../workspace/desktop-session";
-import { forgetHandoff } from "../workspace/handoff";
+import { forgetHandoff } from "@/lib/handoff";
 
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import AutoGraphRoundedIcon from "@mui/icons-material/AutoGraphRounded";
@@ -48,7 +48,7 @@ import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
-import { projectHref } from "../workspace/research-navigation";
+import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "../workspace/use-refusal-text";
 
 function formatBytes(bytes: number): string {

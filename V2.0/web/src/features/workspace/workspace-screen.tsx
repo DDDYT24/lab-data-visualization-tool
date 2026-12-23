@@ -23,7 +23,7 @@ import { WorkflowStepper } from "@/components/common/workflow-stepper";
 import { ProjectTitle } from "./project-title";
 import { FigureStatus } from "./figure-status";
 import type { FigureWorkspaceState } from "./figure-workspace-state";
-import { rememberResearchNavigation, researchTaskFromQuery, workspaceModeEvent, type ResearchTask } from "./research-navigation";
+import { rememberResearchNavigation, researchTaskFromQuery, workspaceModeEvent, type ResearchTask } from "@/lib/research-navigation";
 import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceProject } from "./use-workspace-project";
 import { getWorkspaceLoadingCopy } from "./workspace-loading-state";

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { interfaceModeEvent, interfaceModeKey, loadInterfaceMode, saveInterfaceMode } from "./interface-mode";
-import { defaultUserPreferences, loadUserPreferences, saveUserPreferences } from "./user-preferences";
+import { defaultUserPreferences, loadUserPreferences, saveUserPreferences } from "@/lib/user-preferences";
 
 describe("interface mode compatibility", () => {
   beforeEach(() => window.localStorage.clear());

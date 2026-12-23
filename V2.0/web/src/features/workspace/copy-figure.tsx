@@ -7,7 +7,7 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 
 import { copyImage } from "@/features/help/copy-image";
-import { unseen } from "@/features/home/styles";
+import { unseen } from "@/components/common/styles";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { saveBlob } from "./tiff-download";
 import { useRefusalText } from "./use-refusal-text";

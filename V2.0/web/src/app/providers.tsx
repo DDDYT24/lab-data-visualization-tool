@@ -9,7 +9,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { InterfaceModeContext } from "@/components/layout/interface-mode";
 import { interfaceModeEvent, interfaceModeKey, loadInterfaceMode, parseInterfaceMode, saveInterfaceMode, type InterfaceMode } from "@/features/settings/interface-mode";
 
-import { loadUserPreferences } from "@/features/settings/user-preferences";
+import { loadUserPreferences } from "@/lib/user-preferences";
 import { createLabvizTheme } from "@/theme/theme";
 import { DesktopSession } from "@/features/workspace/desktop-session";
 

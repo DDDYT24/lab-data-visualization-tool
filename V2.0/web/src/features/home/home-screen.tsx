@@ -12,16 +12,16 @@ import { refusals } from "@/domain/capabilities";
 import type { ResearchTable } from "@/domain/research-preparation";
 import { WEB_FILE_LIMIT_BYTES } from "@/features/import-data/file-policy";
 import { forgetDesktopDraft, useDesktopDraft } from "@/features/workspace/desktop-session";
-import { handOver, keepStartCells, useStartCells } from "@/features/workspace/handoff";
-import { researchHref } from "@/features/workspace/research-navigation";
-import { clipboardCells, MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/features/workspace/research-table-entry";
+import { handOver, keepStartCells, useStartCells } from "@/lib/handoff";
+import { researchHref } from "@/lib/research-navigation";
+import { clipboardCells, MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "@/features/workspace/use-refusal-text";
 import { RESEARCH_FILES } from "@/features/workspace/use-workbooks";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { type Drawn, ExampleCards } from "./example-cards";
-import { focusRing, moves, still, unseen } from "./styles";
+import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import { RecentProjects, useRecentProjects } from "./recent-projects";
 import { emptyStart, StartTable, usedCells } from "./start-table";
 

@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
 
 import { SettingsScreen } from "./settings-screen";
-import { defaultUserPreferences } from "./user-preferences";
+import { defaultUserPreferences } from "@/lib/user-preferences";
 
 vi.mock("next-intl", () => ({
   useLocale: () => "en",

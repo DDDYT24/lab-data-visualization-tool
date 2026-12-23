@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { AppShell } from "@/components/layout/app-shell";
-import { researchTaskFromQuery } from "@/features/workspace/research-navigation";
+import { researchTaskFromQuery } from "@/lib/research-navigation";
 import { WorkspaceScreen } from "@/features/workspace/workspace-screen";
 
 export const metadata: Metadata = {

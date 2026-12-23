@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import type { ResearchTable } from "@/domain/research-preparation";
 
-import type { TableDraft } from "./research-table-entry";
+import type { TableDraft } from "@/domain/table-draft";
 
 /** What the home screen was given and the research workspace opens: files, or a table still to be saved. */
 export type Handoff =

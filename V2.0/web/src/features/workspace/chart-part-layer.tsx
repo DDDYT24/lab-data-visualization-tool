@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 
 import { labelText } from "@/components/common/label-markup";
 import { axisPosition, type RenderPlan } from "@/domain/render-plan";
-import { spring, still } from "@/features/home/styles";
+import { spring, still } from "@/components/common/styles";
 import { paperAccent } from "@/theme/theme";
 import { chartParts, partKey, samePart, type ChartPart, type ChartParts, type DrawnPart, type Placed } from "./chart-parts";
 

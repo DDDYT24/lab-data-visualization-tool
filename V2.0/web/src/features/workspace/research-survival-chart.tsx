@@ -13,7 +13,7 @@ import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { InfoTip } from "@/components/common/info-tip";
 import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
-import { tableHasValues } from "./research-table-entry";
+import { tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "./use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
