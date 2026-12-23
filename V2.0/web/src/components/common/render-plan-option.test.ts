@@ -684,9 +684,8 @@ describe("layout of new drawings", () => {
   const drawn = (labels: string[], width: number, title = "", clear = true) => {
     const panel = plan.panels[0]!;
     const x = { ...axis(labels.map((label, index) => [index, label]), "category"), domain: [-0.5, labels.length - 0.5] as [number, number] };
-    const { layout: _, ...geometry } = plan.geometry;
     const option = buildPlanOption({
-      plan: { ...plan, geometry: clear ? { ...geometry, layout: "clear-text-v1" } : geometry, panels: [{ ...panel, title, marks: [], axes: { ...panel.axes, x } }] },
+      plan: { ...plan, geometry: { ...plan.geometry, layout: clear ? "clear-text-v1" : null }, panels: [{ ...panel, title, marks: [], axes: { ...panel.axes, x } }] },
       text, width,
     });
     const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height: 440 });
