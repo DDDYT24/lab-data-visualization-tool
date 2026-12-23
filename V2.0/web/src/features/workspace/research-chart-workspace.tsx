@@ -44,6 +44,8 @@ type Opened = {
   plan?: RenderPlan | null;
 };
 
+/** Whether settings ask for the same chart; the fit parameters are shown or hidden without being part of it. */
+const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue({ ...a, showFitParameters: null }, { ...b, showFitParameters: null });
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
@@ -85,7 +87,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const { spec } = choices;
   // Of a revision the roles are known; what an unsaved table lacks, the answer to its draft says.
   const drawable = !pending && spec !== null && (table !== null || (revisionId !== null && !choices.missingRoles));
-  const unchanged = opened !== null && opened.settings !== null && table === null && opened.revisionId === revisionId && sameValue(settings, opened.settings);
+  const unchanged = opened !== null && opened.settings !== null && table === null && opened.revisionId === revisionId && sameChart(settings, opened.settings);
 
   const input = !active || busy || !drawable || unchanged ? null
     : JSON.stringify((table ? { spec, table } : { spec, revisionId: revisionId! }) satisfies ChartDraftInput);
@@ -225,7 +227,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           disabled={busy || !history.charts.length} onChange={(e) => void openChart(e.target.value)}
           // The chart that is open can be chosen again, to leave the changes made since.
           slotProps={{ select: { onClose: (event) => {
-            const id = (event.currentTarget as HTMLElement).dataset?.value;
+            const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
             if (id && id === chart?.id && !unchanged) void openChart(id);
           } } }}>
           {!history.charts.length && <MenuItem value="">{t("No saved charts", "暂无图表")}</MenuItem>}
@@ -274,14 +276,14 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
         </Typography>
         <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
-        {(shownSpec.fit || shownSpec.auc) && <ChartXYResults key={figure} projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart}
+        {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart}
           showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
       </Stack>}
       {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
         <ChartTestResults analysis={compared.analysis} normalisation={compared.normalisation} spec={compared.spec as ScientificChartSpec} language={language} names={names(compared)} />
       </Box>}
       {unchanged && savedSpec && <>
-        {!!chart!.pairCount && <TableContainer><Table size="small" aria-label={t("Paired changes", "配对变化表")}>
+        {!!chart!.pairCount && <TableContainer tabIndex={0}><Table size="small" aria-label={t("Paired changes", "配对变化表")}>
           <TableHead><TableRow>{[t("Sample", "样本"), savedSpec.pairTimes[0], savedSpec.pairTimes[1],
             t("Second minus first", "第二次减第一次")].map((label, i) => <TableCell key={i}>{label}</TableCell>)}</TableRow></TableHead>
           <TableBody>{active && chart!.pairs.map((pair) => <TableRow key={pair.sampleId}>
@@ -307,7 +309,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         </Stack>
       </>}
     </Stack>
-    <Paper component="section" variant="outlined" aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": ownScroll }}>
+    <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ p: 2, minWidth: 0, "@media (min-width:1200px)": ownScroll }}>
       <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         <Stack spacing={2}>
           <EditHistoryButtons compact history={edits} disabled={busy} />

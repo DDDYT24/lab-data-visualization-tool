@@ -644,9 +644,11 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       <Box role="tabpanel" id="research-region-data" aria-labelledby="research-tab-data" hidden={task !== "data"}>
       <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: "minmax(0,1fr)", "@media (min-width:900px)": { gridTemplateColumns: "minmax(300px,376px) minmax(0,1fr)" } }}>
       {active && task === "data" && <Box component="fieldset" disabled={busy} onFocusCapture={() => setSide("table")}
+        // With a scroll of its own it has to be reached by the keys, also while its controls are disabled.
+        tabIndex={0} aria-label={text("Data table and preparation", "数据表与准备")}
         sx={{ m: 0, p: 0, border: 0, minWidth: 0, "@media (min-width:900px)": ownScroll }}>
         <Stack spacing={2}>
-          <Paper component="section" variant="outlined" aria-label={text("Sources and field roles", "数据来源与字段含义")} sx={{ p: 1.5 }}>
+          <Paper variant="outlined" sx={{ p: 1.5 }}>
             <Stack spacing={2}>
               <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
               <ToggleButtonGroup exclusive size="small" value={entry} aria-label={tt("source")}

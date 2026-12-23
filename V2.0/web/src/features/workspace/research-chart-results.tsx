@@ -52,7 +52,7 @@ export function ChartXYResults({ projectId, chartId, given, showFit, showAuc, la
     : <Typography variant="body2" role="status">{t("loading")}</Typography>;
   return <Stack spacing={1.5}>
     {(showFit || aucOpen) && !found && progress}
-    {showFit && fits && <TableContainer>
+    {showFit && fits && <TableContainer tabIndex={0}>
       <Table size="small" aria-label={t("fitParameters")} sx={{ fontVariantNumeric: "tabular-nums" }}>
         <TableHead><TableRow>
           <TableCell scope="col">{t("group")}</TableCell>
@@ -79,7 +79,7 @@ export function ChartXYResults({ projectId, chartId, given, showFit, showAuc, la
           {!!auc.missingInternalTimes?.length && <Alert severity="warning" role="status">
             {t("aucGaps", { count: auc.missingInternalTimes.length })}
           </Alert>}
-          <TableContainer>
+          <TableContainer tabIndex={0}>
             <Table size="small" aria-label={t("auc")} sx={{ fontVariantNumeric: "tabular-nums" }}>
               <TableHead><TableRow>
                 <TableCell scope="col">{t("group")}</TableCell>
@@ -143,7 +143,7 @@ export function ChartNumbers({ chart, spec, language }: { chart: ScientificChart
 export function ChartSourceTable({ rows, sources, selected = [], t }: {
   rows: ScientificChart["rows"]; sources: ScientificChart["sources"]; selected?: string[]; t: (en: string, zh: string) => string;
 }) {
-  return (<TableContainer><Table size="small" sx={{ minWidth: 760 }} aria-label={t("Chart source data", "图表来源数据")}>
+  return (<TableContainer tabIndex={0}><Table size="small" sx={{ minWidth: 760 }} aria-label={t("Chart source data", "图表来源数据")}>
           <TableHead><TableRow>{[t("Sample / unit", "样本／独立单位"), t("Group / time", "分组／时间"),
             t("Value / reported", "值／原始报告"), t("State / exclusion", "状态／排除"), t("Source cells", "来源单元格")]
             .map((label) => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
@@ -285,7 +285,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
       `${result.missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
       `${result.missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
     {analysis.ec50NotCompared && <Alert severity="info" role="status">{notComparedText(analysis.ec50NotCompared, language)}</Alert>}
-    {result.curveEc50s ? <TableContainer>
+    {result.curveEc50s ? <TableContainer tabIndex={0}>
       <Table size="small" aria-label={t("EC50 of each curve", "各曲线的 EC50")} sx={{ "& td": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>
           {[t("Group", "分组"), "EC50", `${formatNumber(result.curveEc50s[0]!.level * 100)}% ${t("CI", "置信区间")}`, "n"].map((name) => <TableCell key={name}>{name}</TableCell>)}
@@ -297,7 +297,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
           <TableCell>{analysis.groups[index]!.n}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
-    </TableContainer> : <TableContainer>
+    </TableContainer> : <TableContainer tabIndex={0}>
       <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>
           {[single ? t("Test", "检验") : t("Effect", "效应"), t("Statistic", "统计量"), "df", "P",
@@ -329,7 +329,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
         {comparisons.intervalAdjustment && comparisons.intervalAdjustment !== comparisons.adjustment &&
           ` · ${t("intervals: ", "区间：")}${adjustmentName(comparisons.intervalAdjustment, language)}`}
       </Typography>
-      <TableContainer>
+      <TableContainer tabIndex={0}>
         <Table size="small" role={grid ? "grid" : undefined} aria-label={t("Comparisons", "多重比较")} sx={{ minWidth: 640, "& td:not(:nth-of-type(2))": { whiteSpace: "nowrap" } }}>
           <TableHead><TableRow>
             {[t("Comparison", "比较"), t("Difference", "差值"), ...(statistics ? [t("Statistic", "统计量")] : []), t("P (adjusted)", "P（校正后）"),

@@ -461,6 +461,8 @@ it.each([
   expect(container.textContent).toContain(pooled ? "每组至少需要两个实验单位" : "Geometric mean EC50 ratio 2 (95% CI 1.3 to 2.9)");
   expect(checkbox(showFit)).toBeDefined();
   await act(async () => checkbox(showFit)!.click());
+  // Showing them is no change of the chart.
+  expect(container.querySelector('[data-testid="chart-state"]')?.textContent).toBe(pooled ? "已保存" : "Saved");
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
