@@ -14,7 +14,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from test_workbook_files import ROWS, book
 
-from labviz_api import workbook_files
+from labviz_api import workbook_archive, workbook_files
 from labviz_api.processing import ProcessingError, load_dataframe
 from labviz_api.refusals import PreparationError
 from labviz_api.workbook_files import Sheet, read_workbook, sheet_marks
@@ -169,7 +169,7 @@ UNUSUAL: dict[str, Callable[[bytes], bytes]] = {
 def test_unusual_xml_is_scanned_as_it_is_read(
     name: str, size: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(workbook_files, "CHUNK", size)
+    monkeypatch.setattr(workbook_archive, "CHUNK", size)
     payload = rewritten(UNUSUAL[name])
     assert read_workbook("run.xlsx", payload)["text"].startswith("g\tv\r\nWT\t1\r\n\t2")
     assert marks(payload) == (
@@ -192,8 +192,8 @@ def test_many_comments_do_not_slow_the_scan(monkeypatch: pytest.MonkeyPatch) -> 
         started = time.perf_counter()
         sheet_marks(source, Sheet(width=1, filled=[1]))
         assert time.perf_counter() - started < SCAN_SECONDS
-    monkeypatch.setattr(workbook_files, "MAX_MARKS", 10)
-    with pytest.raises(PreparationError, match="too many"):
+    monkeypatch.setattr(workbook_archive, "MAX_MARKS", 10)
+    with pytest.raises(ProcessingError, match="too many"):
         sheet_marks(io.BytesIO(b"<worksheet>" + b"<!---->" * 11), Sheet(width=1, filled=[1]))
 
 
@@ -201,7 +201,7 @@ def test_a_tag_cut_by_the_end_of_a_chunk_is_read(monkeypatch: pytest.MonkeyPatch
     payload = rewritten(lambda xml: xml)
     expected = marks(payload)
     for size in (64, 97, 130):
-        monkeypatch.setattr(workbook_files, "CHUNK", size)
+        monkeypatch.setattr(workbook_archive, "CHUNK", size)
         assert marks(payload) == expected
 
 
@@ -236,7 +236,7 @@ def test_a_document_type_is_refused_before_a_part_is_read(
             if name == part:
                 content = (head + content.decode().split("?>", 1)[-1]).encode(encoding)
             new.writestr(name, content)
-    monkeypatch.setattr(workbook_files, "load_workbook", reader)
+    monkeypatch.setattr("openpyxl.load_workbook", reader)
     with pytest.raises(PreparationError) as refused:
         read_workbook("run.xlsx", stream.getvalue())
     assert refused.value.code == "workbook-unsafe"

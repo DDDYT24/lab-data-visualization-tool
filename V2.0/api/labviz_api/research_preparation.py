@@ -247,6 +247,9 @@ def parse_sources(
         if digest in hashes:
             fail("duplicate-source", "The same source bytes were supplied more than once.")
         hashes.add(digest)
+        if b"\0" in payload:
+            # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter.
+            fail("source-encoding", "Use UTF-8 CSV/TSV files.")
         try:
             text = payload.decode("utf-8-sig")
         except UnicodeDecodeError as exc:

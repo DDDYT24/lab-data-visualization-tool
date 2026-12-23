@@ -87,6 +87,8 @@ class TableRequest(ResearchModel):
 
 def grid(request: TableRequest) -> list[list[str]]:
     """The table as rows of cells, rectangular, without trailing blank rows or columns."""
+    # Half of a character is no text; the app words the error (``half_character_handler``).
+    "".join(map("".join, request.cells)).encode()
     width = 0
     height = 0
     limit = LIMITS["columnsPerFile"]

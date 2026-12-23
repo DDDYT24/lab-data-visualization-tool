@@ -20,6 +20,8 @@ MAX_DEPTH = 64
 MAX_ELEMENTS = 2_000_000
 #: Of all grids together. Short columns are padded, so a small file can ask for large grids.
 MAX_CELLS = 2_000_000
+#: Prism itself stops at 500. Each table takes far more memory than its empty tag in the file.
+MAX_TABLES = 5_000
 CHUNK = 1 << 16
 TABLE_TYPES = {
     "OneWay": "column",
@@ -73,6 +75,8 @@ class Reader:
             fail("prism-unsafe", "The file is nested too deeply or holds too many elements.")
         place = self.path[1:]
         if place in (["Table"], ["HugeTable"]):
+            if len(self.tables) == MAX_TABLES:
+                fail("prism-unsafe", "The file holds too many tables.")
             self.tables.append(Table(attributes))
         elif place[:1] not in (["Table"], ["HugeTable"]):
             return
@@ -196,6 +200,7 @@ def grid_of(table: Table, cells_left: int) -> dict[str, Any]:
     kind = table.attributes.get("TableType", "")
     table_type = TABLE_TYPES.get(kind)
     if table_type is None:
+        kind = kind[:40]
         fail("prism-table-type", f"Prism {kind} tables are not read.", type=kind or "?")
         raise AssertionError  # ``fail`` always raises; this narrows the type.
     # Written only where a cell holds more than one value; a table of plain values has none.

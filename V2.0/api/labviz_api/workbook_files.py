@@ -6,24 +6,20 @@ a space, so line numbers are Excel's row numbers wherever a refusal or an origin
 
 from __future__ import annotations
 
-import codecs
 import csv
 import io
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from itertools import chain
 from typing import IO, Any
 from zipfile import BadZipFile
 
-from openpyxl import load_workbook
-from openpyxl.utils import column_index_from_string, get_column_letter
-
-from .processing import ProcessingError, validate_xlsx_archive
+from .engine.fit.errors import ProcessingError
 from .refusals import PreparationError
 from .research_preparation import LIMITS, fail
 from .research_tables import LINE_BREAK
+from .workbook_archive import MAX_MARKS, ROOT_TAG, markup, validate_xlsx_archive
 
 WIDTH = LIMITS["columnsPerFile"]
 #: What is shown of a sheet to say which row holds the column names.
@@ -32,15 +28,6 @@ TOP_COLUMNS = 8
 TOP_TEXT = 60
 #: Merged ranges and runs of hidden rows a notice names; the others are counted.
 NAMED = 5
-#: Rows and merged ranges of one sheet, and comments, to bound the scan for the first two.
-MAX_MARKS = 2_000_000
-CHUNK = 1 << 20
-#: The first bytes of UTF-16 with a byte order mark, and of a "<" without one.
-UTF_16 = {b"\xff\xfe": "utf-16", b"\xfe\xff": "utf-16", b"<\0": "utf-16-le", b"\0<": "utf-16-be"}
-#: Comments, texts and instructions, in which a "<" is no markup.
-NO_MARKUP = re.compile(rb"<!--|<!\[CDATA\[|<\?")
-NO_MARKUP_ENDS = {b"<!--": b"-->", b"<![CDATA[": b"]]>", b"<?": b"?>"}
-ROOT_TAG = re.compile(rb"<([\w.-]+:)?worksheet[\s>]")
 ATTRIBUTE = re.compile(rb"""\s(r|hidden|ref)\s*=\s*["']([^"'<]*)["']""")
 MERGED_RANGE = re.compile(r"([A-Z]{1,3})([0-9]{1,7}):([A-Z]{1,3})([0-9]{1,7})")
 
@@ -110,6 +97,9 @@ def read_sheet(sheet: Any, formulas: Any, header_row: int | None) -> Sheet:
     after it; those files were refused. A wider row further down is a stray cell, not a table
     below a title, and is refused by its number.
     """
+    # Imported where it is used: the service starts without openpyxl (see ``xlsx_row``).
+    from openpyxl.utils import get_column_letter
+
     stream = io.StringIO()
     writer = csv.writer(stream, delimiter="\t")
     read = Sheet()
@@ -168,53 +158,6 @@ def top_rows(sheet: Any) -> list[dict[str, Any]]:
     return top
 
 
-def markup(source: IO[bytes]) -> Iterator[bytes]:
-    """A sheet's XML in chunks that end between tags, without the parts that are no markup.
-
-    UTF-16 becomes UTF-8. Other encodings are taken to have the tags in ASCII, as UTF-8 has.
-    """
-    start = source.read(CHUNK)
-    codec = next((codec for mark, codec in UTF_16.items() if start.startswith(mark)), None)
-    decoder = codecs.getincrementaldecoder(codec)("replace") if codec else None
-    tail = b""
-    closing = b""
-    skipped = 0
-    for read in chain([start], iter(lambda: source.read(CHUNK), b"")):
-        chunk = tail + (decoder.decode(read).encode() if decoder else read)
-        tail = b""
-        kept = []
-        at = 0
-        # Nearly every chunk has neither, and a single byte is found far faster than the pattern.
-        unusual = b"!" in chunk or b"?" in chunk
-        while closing or unusual:
-            if closing:
-                end = chunk.find(closing, at)
-                if end < 0:
-                    break
-                at, closing = end + len(closing), b""
-            elif opened := NO_MARKUP.search(chunk, at):
-                kept.append(chunk[at : opened.start()])
-                at, closing = opened.end(), NO_MARKUP_ENDS[opened[0]]
-                skipped += 1
-                if skipped > MAX_MARKS:
-                    fail("workbook-unsafe", "The sheet holds too many comments.")
-            else:
-                break
-        rest = chunk[at:]
-        if closing:
-            # The mark that closes it may be cut in two.
-            tail = rest[1 - len(closing) :]
-        else:
-            # So may a tag; no tag looked for is long.
-            opening = rest.rfind(b"<")
-            if opening > rest.rfind(b">"):
-                rest, tail = rest[:opening], rest[opening:]
-                if len(tail) > CHUNK:
-                    tail = b""
-            kept.append(rest)
-        yield b"".join(kept)
-
-
 def marks_of(source: IO[bytes]) -> Iterator[tuple[bytes, dict[bytes, bytes]]]:
     """The name and attributes of every row and merged range of a sheet's XML, as written.
 
@@ -247,6 +190,8 @@ def sheet_marks(source: IO[bytes], read: Sheet) -> dict[str, Any]:
     openpyxl's read-only mode gives neither, so the sheet's XML is gone through once more. What
     is outside the table, and a hidden row without values, takes nothing from or into it.
     """
+    from openpyxl.utils import column_index_from_string
+
     first, last = read.filled[0], read.filled[-1]
     row = 0
     merged: list[tuple[int, int, str]] = []
@@ -289,6 +234,8 @@ def read_workbook(
     Without a ``header_row`` the answer may have none either, and no text: then the user has to
     say which of the ``top`` rows holds the column names.
     """
+    from openpyxl import load_workbook
+
     if len(payload) > LIMITS["singleFileBytes"]:
         fail("single-file-limit", f"{filename}: the file exceeds 50 MiB.", file=filename)
     if not filename.lower().endswith((".xlsx", ".xlsm")):

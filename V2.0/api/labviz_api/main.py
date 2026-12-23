@@ -108,6 +108,7 @@ from .processing import (
     build_quality_report,
     classic_plan,
     default_chart_spec,
+    formula_free,
     load_dataframe,
     sample_csv_bytes,
     validate_upload,
@@ -689,6 +690,15 @@ def create_app(
         return JSONResponse(
             status_code=status_code,
             content={"code": exc.code, "message": str(exc)},
+        )
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def half_character_handler(_request: Request, _exc: UnicodeEncodeError) -> JSONResponse:
+        # JSON can carry half of a character outside the basic plane, as a cut emoji leaves in a
+        # spreadsheet cell. No text that holds one can be stored or drawn.
+        return JSONResponse(
+            status_code=422,
+            content={"code": "invalid-text", "message": "The text holds half of a character."},
         )
 
     @app.exception_handler(RequestValidationError)
@@ -1937,7 +1947,7 @@ def create_app(
     ) -> Response:
         project = _require_imported_project(repository, project_id, user, guest_token)
         cleaned = repository.load_cleaned_dataframe(project_id)
-        payload = cleaned.to_csv(index=False).encode("utf-8-sig")
+        payload = formula_free(cleaned).to_csv(index=False).encode("utf-8-sig")
         title = str(project["title"])
         filename = f"{title}-cleaned.csv"
         return Response(

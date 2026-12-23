@@ -20,13 +20,11 @@ import math
 import re
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from itertools import combinations
 from pathlib import Path
-from typing import IO, Any, Literal, TypedDict, cast
-from xml.parsers import expat
-from zipfile import BadZipFile, ZipFile
+from typing import Any, Literal, TypedDict, cast
 
 from .cleaning_recipe import EXCLUDING_ACTIONS, FrozenRows
 from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
@@ -37,17 +35,20 @@ from .line_runs import GroupRuns, Runs
 from .models import ChartSpec, JsonScalar
 from .plan_classic import SERIES_KINDS, build_classic_plan, envelope_positions
 from .render_contract import GEOMETRY
+from .workbook_archive import MAX_SHEET_ROWS, unsaved_formula, validate_xlsx_archive
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".txt", ".json", ".xlsx"}
 MAX_PREVIEW_ROWS = 200
 MAX_PREVIEW_CELLS = 15_000
 MAX_FINDING_ROW_IDS = 100
-MAX_XLSX_ENTRIES = 5_000
-#: What is read at once of a workbook's part until its first tag.
-XML_HEAD = 8_192
-MAX_XLSX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
+MAX_TABLE_COLUMNS = 500
+#: A full table of the largest upload: a digit and a comma for each cell. Rows that leave cells out
+#: could ask for thousands of times as many.
+MAX_TABLE_CELLS = 25_000_000
 MAX_GRID_CANDIDATE_COLUMNS = 12
 MIN_GRID_COVERAGE = 0.8
+#: What a spreadsheet runs when it opens a CSV file; after a sign only what calls or refers.
+FORMULA = re.compile(r"\s*(?:[=@]|[+-]\s*[\w(].*[(|!])", re.DOTALL)
 UNIT_PATTERN = re.compile(r"^\s*(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$")
 
 
@@ -79,73 +80,37 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
     return suffix
 
 
-class _Declared(Exception):
-    """Whether an XML part declares a document type, as soon as it is known."""
-
-
-def _declares_document_type(part: IO[bytes]) -> bool:
-    """Whether a part has a DOCTYPE, the only place to declare entities that expand.
-
-    It stands before the first tag. The parser is the one openpyxl reads the part with, so what
-    this one does not understand, in whatever encoding, stops that one at the same place.
-    """
-
-    def said(declared: bool) -> Callable[..., None]:
-        def handler(*_: Any) -> None:
-            raise _Declared(declared)
-
-        return handler
-
-    parser = expat.ParserCreate()
-    parser.StartDoctypeDeclHandler = said(True)
-    parser.StartElementHandler = said(False)
-    try:
-        while chunk := part.read(XML_HEAD):
-            parser.Parse(chunk, False)
-        # A long comment can still be waiting for its end.
-        parser.Parse(b"", True)
-    except _Declared as found:
-        return bool(found.args[0])
-    except (expat.ExpatError, LookupError, ValueError):
-        pass
-    return False
-
-
-def validate_xlsx_archive(payload: bytes) -> None:
-    """Refuse a workbook that would take too much to read, before any part of it is parsed."""
-    try:
-        with ZipFile(io.BytesIO(payload)) as archive:
-            members = archive.infolist()
-            if len(members) > MAX_XLSX_ENTRIES:
-                raise ProcessingError(
-                    "The workbook contains too many internal files.", "unsafe-workbook"
-                )
-            total_size = sum(member.file_size for member in members)
-            if total_size > MAX_XLSX_UNCOMPRESSED_BYTES:
-                raise ProcessingError(
-                    "The expanded workbook is too large to process safely.", "unsafe-workbook"
-                )
-            for member in members:
-                try:
-                    with archive.open(member) as part:
-                        declared = _declares_document_type(part)
-                except (BadZipFile, RuntimeError, OSError, EOFError, zlib.error):
-                    # Damaged or protected: reading the workbook says so, if it needs this part.
-                    continue
-                if declared:
-                    raise ProcessingError(
-                        "The workbook declares a document type; Excel writes none.",
-                        "unsafe-workbook",
-                    )
-    except BadZipFile as exc:
+def _check_size(rows: int, columns: int) -> None:
+    """Refuse a table before memory is taken for the cells its rows leave out."""
+    if columns > MAX_TABLE_COLUMNS:
         raise ProcessingError(
-            "The workbook is unreadable or password protected.", "unreadable-workbook"
-        ) from exc
+            "The table contains more than 500 columns. Split it before uploading.",
+            "too-many-columns",
+        )
+    if rows * columns > MAX_TABLE_CELLS:
+        raise ProcessingError(
+            "The table has more than 25 million cells. Split it before uploading.",
+            "too-many-cells",
+        )
+
+
+def _uneven_rows() -> ProcessingError:
+    """pandas takes the first cells of rows longer than the header for the names of the rows and
+    moves every other value one column over."""
+    return ProcessingError(
+        "The rows have more cells than the header. Name every column, row names too, and "
+        "check what separates the columns.",
+        "uneven-rows",
+    )
 
 
 def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) -> None:
     if suffix not in {".csv", ".tsv", ".txt"}:
         return
+    # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter, and pandas ends a
+    # number at a NUL.
+    if b"\0" in payload:
+        raise ProcessingError("The text file is not valid UTF-8 data.", "invalid-text-encoding")
     try:
         text = payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -161,7 +126,8 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
             delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",\t;|").delimiter
         except csv.Error:
             delimiter = "\t" if "\t" in text else ","
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    # Like pandas, without the blank lines.
+    reader = (row for row in csv.reader(io.StringIO(text), delimiter=delimiter) if row)
     header: list[str] | None = None
     for _ in range(header_row):
         try:
@@ -170,6 +136,11 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
             break
     if header is None:
         return
+    first = next(reader, [])
+    _check_size(payload.count(b"\n"), max(len(header), len(first)))
+    # What separates the columns of a .txt file is only guessed here.
+    if suffix != ".txt" and len(first) > len(header):
+        raise _uneven_rows()
     column_names = [
         str(column).strip() or f"Column {index + 1}" for index, column in enumerate(header)
     ]
@@ -179,6 +150,76 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
             f"Column names must be unique after trimming: {', '.join(sorted(duplicates))}",
             "duplicate-columns",
         )
+
+
+def _json_table(payload: bytes) -> Any:
+    """The parsed JSON; its size is checked before pandas fills in what records leave out."""
+
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        item = dict(pairs)
+        if len(item) != len(pairs):
+            # JSON readers keep the last value of a repeated name and drop the others.
+            name = Counter(name for name, _ in pairs).most_common(1)[0][0]
+            raise ProcessingError(f"A record names '{name:.100}' twice.", "duplicate-columns")
+        return item
+
+    parsed = json.loads(payload.decode("utf-8-sig"), object_pairs_hook=once)
+    if isinstance(parsed, list | dict):
+        items = parsed.values() if isinstance(parsed, dict) else parsed
+        names: set[str] = set()
+        longest = 0
+        for item in items:
+            if isinstance(item, dict):
+                names.update(item)
+            elif isinstance(item, list):
+                longest = max(longest, len(item))
+        sides = max(len(names), longest, 1), len(parsed)
+        _check_size(*(sides if isinstance(parsed, dict) else reversed(sides)))
+    return parsed
+
+
+def _bound_rows(sheet: Any) -> None:
+    """Stop reading a worksheet at the size of table that is taken.
+
+    A few bytes can place a value in the last row and column of Excel, and pandas makes every row
+    as wide as the widest.
+    """
+    cells_by_row = sheet._cells_by_row
+
+    def bounded(*args: Any, **kwargs: Any) -> Iterator[tuple[Any, ...]]:
+        width = 1
+        for number, row in enumerate(cells_by_row(*args, **kwargs), 1):
+            for column in range(len(row), width, -1):
+                if row[column - 1].value is not None:
+                    width = column
+                    break
+            if number > MAX_SHEET_ROWS:
+                raise ProcessingError("A sheet has more rows than Excel allows.", "unsafe-workbook")
+            _check_size(number, width)
+            yield row
+
+    sheet._cells_by_row = bounded
+
+
+def _plain_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    """Whole numbers beyond 64 bits as decimal numbers, as a number has one type everywhere.
+
+    They would be stored as another number, or not at all.
+    """
+    for column in frame.columns:
+        series = frame[column]
+        if series.dtype == "uint64":
+            frame[column] = series.astype("float64")
+        elif series.dtype == object:
+            values = series.dropna()
+            if any(isinstance(value, list | dict) for value in values):
+                raise ProcessingError(
+                    f"'{column!s:.100}' holds lists or records instead of single values.",
+                    "nested-values",
+                )
+            if len(values) and all(type(value) in (int, float) for value in values):
+                frame[column] = series.astype("float64")
+    return frame
 
 
 def load_dataframe(
@@ -214,8 +255,7 @@ def load_dataframe(
                 encoding="utf-8-sig",
             )
         elif suffix == ".json":
-            parsed = json.loads(payload.decode("utf-8-sig"))
-            frame = pd.DataFrame(parsed)
+            frame = pd.DataFrame(_json_table(payload))
         else:
             validate_xlsx_archive(payload)
             workbook = pd.ExcelFile(source, engine="openpyxl")
@@ -228,7 +268,20 @@ def load_dataframe(
                     f"The workbook has no worksheet named '{sheet_name}'.",
                     "sheet-not-found",
                 )
+            sheet = workbook.book[sheet_name]
+            _bound_rows(sheet)
             frame = workbook.parse(sheet_name=sheet_name, header=pandas_header)
+            if frame.isna().to_numpy().any():
+                with sheet._get_source() as part:
+                    cell = unsaved_formula(part, header_row)
+                if cell:
+                    raise ProcessingError(
+                        f"{cell} is a formula without a saved value. Open the workbook in Excel, "
+                        "save it and choose it again.",
+                        "formula-without-value",
+                    )
+        if suffix == ".txt" and not frame.index.equals(pd.RangeIndex(len(frame))):
+            raise _uneven_rows()
     except ProcessingError:
         raise
     except UnicodeDecodeError as exc:
@@ -244,11 +297,7 @@ def load_dataframe(
         raise ProcessingError("The file does not contain any columns.", "empty-table")
     if frame.empty:
         raise ProcessingError("The selected table contains no data rows.", "empty-table")
-    if len(frame.columns) > 500:
-        raise ProcessingError(
-            "The table contains more than 500 columns. Split it before uploading.",
-            "too-many-columns",
-        )
+    _check_size(len(frame), len(frame.columns))
 
     column_names = [
         str(column).strip() or f"Column {index + 1}" for index, column in enumerate(frame.columns)
@@ -260,7 +309,7 @@ def load_dataframe(
             "duplicate-columns",
         )
     frame.columns = column_names
-    return frame, sheet_name, available_sheets, header_row
+    return _plain_columns(frame), sheet_name, available_sheets, header_row
 
 
 def _column_label_and_unit(column: str) -> tuple[str, str | None]:
@@ -928,6 +977,22 @@ def default_chart_spec(
             "grayscalePreview": False,
         },
     }
+
+
+def formula_free(frame: pd.DataFrame) -> pd.DataFrame:
+    """The table for a CSV file, in which no text of the source file runs as a formula.
+
+    Such a text gets an apostrophe. Labels that start like one, as the genotype ``+/+``, stay.
+    """
+
+    def plain(value: Any) -> Any:
+        return "'" + value if isinstance(value, str) and FORMULA.match(value) else value
+
+    safe = frame.rename(columns=plain)
+    for column in safe.columns:
+        if _column_kind(safe[column]) == "text":
+            safe[column] = safe[column].map(plain)
+    return safe
 
 
 def serialize_dataframe(frame: pd.DataFrame) -> bytes:

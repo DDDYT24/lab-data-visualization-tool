@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from test_research_api import project, settings, unlock
 
-from labviz_api import processing
+from labviz_api import workbook_archive
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.research_preparation import parse_sources
@@ -131,7 +131,7 @@ def test_what_cannot_be_read_is_refused(name: str, make: Callable[[], bytes], co
 
 
 def test_a_workbook_that_unpacks_too_large_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(processing, "MAX_XLSX_UNCOMPRESSED_BYTES", 1000)
+    monkeypatch.setattr(workbook_archive, "MAX_XLSX_UNCOMPRESSED_BYTES", 1000)
     with pytest.raises(PreparationError) as refused:
         read_workbook("a.xlsx", book(("Data", ROWS)))
     assert refused.value.code == "workbook-unsafe"

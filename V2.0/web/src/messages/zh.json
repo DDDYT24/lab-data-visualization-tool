@@ -1043,6 +1043,7 @@
     "figure-preview-unavailable": "PDF 图不能预览，请下载文件查看。",
     "idempotency-key-reused": "这次上传与之前的上传请求不一致，请重新选择文件。",
     "invalid-contract-response": "处理服务返回的数据格式与此版本不符。",
+    "invalid-text": "文字中含有损坏的字符，请重新输入或粘贴。",
     "job-not-found": "这个处理任务不存在或已过期。",
     "local-access-denied": "本地启动器未能解锁这次会话。",
     "local-gallery-unavailable": "本地已保存的图表不可用。",
