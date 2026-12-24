@@ -117,7 +117,7 @@ async function snapshotText(checkpointId: string, stored: Map<File, unknown> | W
 
 // A program that ends without a word loses what was not on the disk. So the draft is kept while the
 // person works, soon after the first change and not only when they pause. A large draft is written
-// less often, so that writing takes a tenth of the time at most.
+// less often, so that writing takes a fifth of the time at most.
 const KEEP_DELAY = 250;
 const RETRY_DELAY = 1000;
 const RETRY_LIMIT = 30000;
@@ -149,7 +149,7 @@ async function keepNow() {
       await transport("/session/draft", text);
       keptText = text;
     }
-    keepDelay = Math.max(KEEP_DELAY, 10 * (performance.now() - started));
+    keepDelay = Math.max(KEEP_DELAY, 4 * (performance.now() - started));
     if (keepFailure) { keepFailure = null; notify(); }
   } catch (error) {
     // The program may have let go of a file that is in use again.

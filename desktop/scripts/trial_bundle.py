@@ -57,7 +57,7 @@ def main():
         replace(ROOT / 'V2.0' / name, payload / name)
 
     build = trial / 'app/candidate-build.json'
-    epoch = re.search(r'^DATA_EPOCH = (\d+)$', (payload / 'api/labviz_api/installed_profile.py').read_text(encoding='utf-8'), re.M)
+    epoch = re.search(r'^DATA_EPOCH = (\d+)$', (payload / 'api/labviz_api/installed_profile.py').read_text(encoding='utf-8'), re.MULTILINE)
     build.write_text(json.dumps({**json.loads(build.read_text()), 'dataEpoch': int(epoch.group(1))}, indent=2))
     manifest = trial / 'desktop-runtime.json'
     binding = json.loads(manifest.read_text())

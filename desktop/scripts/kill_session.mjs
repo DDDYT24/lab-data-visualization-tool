@@ -1,5 +1,7 @@
 // The work of kill_acceptance.py in one started session: first what is there after the kill, then new work until the next.
 // kill_session.mjs <trial folder> <seed> <round> <focus: any|save|figure|export|checkpoint> [new]
+// The work of long_session.py: everything in turn for so many seconds, and what the page holds after each turn.
+// kill_session.mjs <trial folder> <seed> 0 long <seconds>; afterwards 1 idle, which links a workbook and leaves it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -9,6 +11,7 @@ const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..
 const { chromium, expect: plain } = require('@playwright/test');
 const expect = plain.configure({ timeout: 60000 });
 const [trial, seed, round, focus, fresh] = process.argv.slice(2);
+const until = focus === 'long' ? Date.now() + 1000 * Number(fresh) : Infinity;
 const log = path.join(trial, 'steps.jsonl');
 const note = (event, details = {}) => fs.appendFileSync(log, JSON.stringify({ event, at: Date.now(), round: Number(round), ...details }) + '\n');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -92,8 +95,7 @@ try {
     for (const item of known) Object.assign(files, await saved(item));
     note('found', { project, landed, opened, warning: [...warning, ...later], state: now, files });
   }
-  if (fresh || !project) {
-    await page.goto(origin + '/');
+  async function newProject() {
     await expect(page.getByTestId('home-dropzone')).toBeVisible();
     const rows = [['Vehicle', 'Drug 1', 'Drug 10'], ...Array.from({ length: 8 }, () => [800, 640, 330].map(mean => String(Math.round(mean + 120 * (random() - 0.5)))))];
     // An event of the page, so that the clipboard of this computer is left alone.
@@ -108,7 +110,14 @@ try {
     now = await see('');
     note('step', { project, step: ++step, kind: 'paste', state: now, done: true });
   }
+  if (fresh || !project) { await page.goto(origin + '/'); await newProject(); }
   if (focus === 'none') process.exit(0);
+  if (focus === 'idle') {
+    // The workbook is the one that stands beside this session, as the dialog of Windows would give it.
+    await page.getByRole('button', { name: 'Link workbook', exact: true }).click();
+    await expect(page.getByTestId('linked-workbook')).toBeVisible();
+    process.exit(0);
+  }
   note('work');
 
   /** One edit: `want` is what the draft holds once it is made. */
@@ -151,6 +160,8 @@ try {
       if (await undo.isEnabled()) await edit('undo', null, () => undo.click());
     },
   };
+  // What is saved is compared after a kill only.
+  const proof = async () => focus === 'long' ? {} : saved(project);
   const wait = action => new Promise(done => setTimeout(done, action));
   async function saveChart() {
     await steps.title();
@@ -159,7 +170,7 @@ try {
     note('begin', { kind: 'save' });
     await save.click();
     await expect(page.getByTestId('chart-state')).toHaveText('Saved');
-    note('saved', { kind: 'save', files: await saved(project) });
+    note('saved', { kind: 'save', files: await proof() });
   }
   async function figures(action) {
     await tab('Figures');
@@ -175,7 +186,7 @@ try {
     note('begin', { kind: 'figure' });
     await page.getByRole('button', { name: 'Save new layout revision', exact: true }).click();
     await expect(board.getByTestId('figure-save-state')).toHaveText('Saved locally');
-    note('saved', { kind: 'figure', files: await saved(project) });
+    note('saved', { kind: 'figure', files: await proof() });
   }
   async function freeze() {
     await tab('Outputs');
@@ -187,11 +198,28 @@ try {
     note('begin', { kind: 'export' });
     await reuse.getByRole('button', { name: 'Save frozen output', exact: true }).click();
     await expect(reuse.getByRole('link', { name: /Download research ZIP/ })).toBeVisible();
-    note('saved', { kind: 'export', files: await saved(project) });
+    note('saved', { kind: 'export', files: await proof() });
     await tab('Data and chart');
   }
   const some = async count => { for (let left = count; left > 0; left--) { await steps[pick(['cell', 'cell', 'cell', 'title', 'test', 'order', 'undo'])](); await wait(random() * 400); } };
   const have = async () => Object.keys(await saved(project));
+  if (focus === 'long') {
+    const system = await page.context().newCDPSession(page);
+    for (let turn = 1; Date.now() < until; turn++) {
+      await some(12);
+      const types = charts.getByTestId('chart-types').getByRole('button', { name: /^(Raw points|Box|Violin|Bar with points)$/ });
+      await types.nth(Math.floor(random() * await types.count())).click();
+      await saveChart();
+      if (turn % 3 === 0) await figures(saveFigure);
+      if (turn % 6 === 0) await freeze();
+      // Like a person: the page is never loaded anew, and the next project begins at the start screen.
+      if (turn % 8 === 0) { await page.locator('header a[href="/"]').first().click(); await newProject(); }
+      await system.send('HeapProfiler.collectGarbage');
+      const { usedSize } = await system.send('Runtime.getHeapUsage'), { nodes, documents, jsEventListeners } = await system.send('Memory.getDOMCounters');
+      note('turn', { turn, step, heapMb: Math.round(usedSize / 1e5) / 10, nodes, documents, jsEventListeners });
+    }
+    process.exit(0);
+  }
   for (let turn = 0; ; turn++) {
     await some(2 + Math.floor(random() * 4));
     if (focus === 'save' || (focus === 'any' && turn === 0)) await saveChart();

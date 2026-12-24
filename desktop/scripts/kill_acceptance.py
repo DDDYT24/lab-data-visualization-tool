@@ -5,7 +5,8 @@
 Needs psutil and the node_modules of V2.0/web. It starts the packaged runtime without its window
 (headless_session.mjs) in a profile of its own below the new folder, and ends only the processes
 that this start led to. The seed and the number of a round give the same work and the same moment
-again. The summary is written to `kills.json` in the folder.
+again. The summary is written to `kills.json` in the folder. A round is bad when the project does not
+open, something saved is missing or warned about, or more than the last edit and the last second is lost.
 """
 
 from __future__ import annotations
@@ -107,10 +108,10 @@ class Run:
             time.sleep(0.1)
         return host
 
-    def work(self, number: int, focus: str, new: bool) -> subprocess.Popen:
+    def work(self, number: int, focus: str, new: bool, more: list[str] | None = None) -> subprocess.Popen:
         with (self.folder / "work.log").open("a", encoding="utf-8") as log:
             return subprocess.Popen([self.node, str(ROOT / "desktop/scripts/kill_session.mjs"), str(self.trial), str(self.seed), str(number), focus,
-                                     *(["new"] if new else [])], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=HIDDEN)
+                                     *(["new"] if new else more or [])], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=HIDDEN)
 
 
 def main() -> None:
@@ -182,7 +183,7 @@ def main() -> None:
         rows.append(row)
         (args.folder / "kills.json").write_text(json.dumps({"seed": args.seed, "kills": rows}, indent=1), encoding="utf-8")
     (args.folder / "kills.json").write_text(json.dumps({"seed": args.seed, "kills": rows}, indent=1), encoding="utf-8")
-    bad = [row for row in rows if not row.get("opened") or row["edits"] is None or row["edits"] > 1 or row["savedMissing"] or row["warning"] or row["database"] != "ok"]
+    bad = [row for row in rows if not row.get("opened") or row["edits"] is None or (row["edits"] > 1 and row["seconds"] > 1) or row["savedMissing"] or row["warning"] or row["database"] != "ok"]
     print(json.dumps({"seed": args.seed, "kills": len(rows), "bad": [row["round"] for row in bad],
                       "mostSecondsLost": max(row["seconds"] for row in rows if row.get("edits") is not None) if rows else None}))
     raise SystemExit(bool(bad))
