@@ -296,6 +296,20 @@ def test_an_empty_grid_is_filled_without_a_comparison(linked: Linked) -> None:
     assert [row[0] for row in answer["next"]["cells"]][:2] == ["WT", "5.1"]
 
 
+def test_without_a_chart_the_answer_names_what_one_can_be_made_of(linked: Linked) -> None:
+    answer = linked.grid(XY, edited(XY, r1c1="6"), kind="xy", spec=None)
+    assert answer["result"] is None
+    data = answer["data"]
+    assert (data["groups"], data["mapping"]["x"]) == (["WT", "KO"], "Dose")
+
+
+def test_files_that_were_never_chosen_are_taken_as_they_are(linked: Linked) -> None:
+    empty = {"mapping": {"value": ""}}
+    answer = linked.ask(workbook(LONG), plan=empty, spec=None).json()
+    assert answer["first"] and answer["next"]["name"] == "experiment.xlsx [Data].tsv"
+    assert answer["next"]["plan"]["workbook"]["file"] == "experiment.xlsx"
+
+
 def test_data_that_cannot_be_drawn_say_why_beside_the_changes(linked: Linked) -> None:
     answer = linked.grid(COLUMN, edited(COLUMN, r2c0="broken"))
     assert told(answer) == {"cells"} and answer["result"]["difference"] is None

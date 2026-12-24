@@ -31,7 +31,7 @@ from .research_preparation import (
     transform,
 )
 from .research_reuse import Renames, map_plan, renamed_chart
-from .research_store import ResearchStore
+from .research_store import ResearchStore, listed_labels
 from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import (
     TableRequest,
@@ -97,11 +97,14 @@ class NewVersion:
     text: bytes
     #: The rows from that of the column names on, blank ones included.
     rows: list[list[str]]
+    #: The merged cells and hidden rows, which the text does not show.
+    marks: dict[str, Any]
 
 
 def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) -> NewVersion:
     # A browser may send a path along; only the name is ever kept.
     name = re.split(r"[\\/:]", name)[-1] or "workbook"
+    marks: dict[str, Any] = {}
     source, text = name, payload
     if name.lower().endswith((".xlsx", ".xlsm")):
         try:
@@ -120,6 +123,7 @@ def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) 
             )
         sheet = book["sheet"]
         source, text = f"{name} [{sheet}].tsv", book["text"].encode()
+        marks = {key: book[key] for key in ("merged", "hidden") if key in book}
     else:
         sheet = None
     rows: list[list[str]] = []
@@ -156,6 +160,7 @@ def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) 
         name=source,
         text=text,
         rows=[cells[:width] for cells in rows],
+        marks=marks,
     )
 
 
@@ -418,7 +423,22 @@ def compare_workbook(
         answer = compare_grid(project_id, request, request.table, version)
     else:
         answer = compare_files(store, project_id, request, version, files)
-    return {"workbook": version.origin.model_dump(mode="json", by_alias=True), **answer}
+    origin = version.origin.model_dump(mode="json", by_alias=True)
+    return {"workbook": origin, "marks": version.marks, **answer}
+
+
+def nothing_before(answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer when there are no data yet to compare with."""
+    return {
+        "first": True,
+        "same": False,
+        "changes": None,
+        "exclusions": None,
+        "questions": [],
+        "data": None,
+        "result": None,
+        "next": answer,
+    }
 
 
 def compare_grid(
@@ -433,16 +453,7 @@ def compare_grid(
     chart_table = table.table_type in {"contingency", "survival"}
     steps: list[Any] = list(table.steps) if isinstance(table, DraftTable) else []
     if len(rows) < 2:
-        # There was nothing to compare with.
-        return {
-            "first": True,
-            "same": False,
-            "changes": None,
-            "exclusions": None,
-            "questions": [],
-            "result": None,
-            "next": grid_answer(new_rows, {}, steps, None, chart_table=chart_table),
-        }
+        return nothing_before(grid_answer(new_rows, {}, steps, None, chart_table=chart_table))
     old_line = table.workbook.header_row if table.workbook else 1
     before = grid_table(table, rows, old_line)
     after = grid_table(new, new_rows, version.origin.header_row)
@@ -483,6 +494,9 @@ def compare_grid(
         "changes": describe(before, after, changes, marks),
         "exclusions": exclusions,
         "questions": questions,
+        "data": named_data(lambda: read_draft_table(table, project_id)[0])
+        if isinstance(table, DraftTable) and request.spec is None
+        else None,
         "result": result,
         "next": answer,
     }
@@ -558,6 +572,12 @@ def grid_result(
     return compared(drawn_before, drawn_after, renames)
 
 
+def named_data(read: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
+    """What the settings of a chart can name in the data as they are now, to ask for its result."""
+    prepared, _ = facts_of(read)
+    return prepared and {"mapping": prepared["plan"]["mapping"], **listed_labels(prepared)}
+
+
 def drawn(prepared: dict[str, Any], spec: Callable[[dict[str, Any]], ScientificChartSpec]) -> Any:
     return result_facts(compute_chart(prepared, new_chart_spec(prepared, spec(prepared))))
 
@@ -571,17 +591,16 @@ def compare_files(
 ) -> dict[str, Any]:
     plan = request.plan
     assert plan is not None
+    new_raw = parse_sources(project_id, [(version.name, version.text)])
     if files:
         raw = parse_sources(project_id, files)
     else:
         with store.connect() as connection:
             store.check_head(connection, project_id, request.revision_id)
             if request.revision_id is None:
-                raise PreparationError(
-                    "research-input-required", "Choose source files for the first revision."
-                )
+                plan = plan.model_copy(update={"exclusions": [], "workbook": version.origin})
+                return nothing_before(files_answer(version, plan, {}))
             raw = store.raw(connection, project_id, request.revision_id)
-    new_raw = parse_sources(project_id, [(version.name, version.text)])
     before = source_table(raw, plan)
     # The roles of the new columns are not known yet, and only the old ones are asked for.
     after = source_table(new_raw, PreparationPlan(mapping=plan.mapping))
@@ -610,7 +629,7 @@ def compare_files(
         ]
     spec = request.spec
     result = None
-    if questions or changes.nothing:
+    if questions or changes.nothing or not plan.mapping.value:
         pass
     elif spec is None:
         result = readable(lambda: prepare(new_raw, mapped))
@@ -626,11 +645,21 @@ def compare_files(
         "changes": describe(before, after, changes, marks),
         "exclusions": exclusions,
         "questions": questions,
+        "data": named_data(lambda: prepare(raw, plan))
+        if spec is None and plan.mapping.value
+        else None,
         "result": result,
-        "next": {
-            "name": version.name,
-            "text": version.text.decode("utf-8-sig"),
-            "plan": mapped.model_dump(mode="json", by_alias=True),
-            "groups": {old: new for old, new in renames.groups.items() if old != new},
-        },
+        "next": files_answer(version, mapped, renames.groups),
+    }
+
+
+def files_answer(
+    version: NewVersion, plan: PreparationPlan, groups: dict[str, str]
+) -> dict[str, Any]:
+    """What takes the place of the files and their plan."""
+    return {
+        "name": version.name,
+        "text": version.text.decode("utf-8-sig"),
+        "plan": plan.model_dump(mode="json", by_alias=True),
+        "groups": {old: new for old, new in groups.items() if old != new},
     }
