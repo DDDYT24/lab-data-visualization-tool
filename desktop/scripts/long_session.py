@@ -66,6 +66,9 @@ def main() -> None:
         code = worker.wait(args.minutes * 60 + 900)
         steps = lines(run.trial / "steps.jsonl")
         turns = [item for item in steps if item["event"] == "turn"]
+        time.sleep(2)
+        # The draft of the last edits has to be on the disk however long the session was.
+        result["draftSecondsAfterLastEdit"] = round((run.trial / "profile/session/checkpoint.json").stat().st_mtime - max(item["at"] for item in steps if item["event"] == "step") / 1000, 1)
         if code or len(turns) < 8:
             result["ended"] = steps[-1]
         else:
@@ -95,7 +98,7 @@ def main() -> None:
             kill(tree(host.pid))
         (args.folder / "long.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
         print(json.dumps(result, indent=1))
-    raise SystemExit("ended" in result or result.get("exit") != 0)
+    raise SystemExit("ended" in result or result.get("exit") != 0 or result["draftSecondsAfterLastEdit"] < -1)
 
 
 if __name__ == "__main__":

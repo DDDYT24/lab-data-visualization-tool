@@ -70,10 +70,12 @@ export function WorkspaceScreen({
     selectedFile: desktopStore.selectedFile, currentStep, chartSpec: desktopStore.chartSpec,
     issueActions: desktopStore.issueActions, issueActionPast: desktopStore.issueActionPast,
     issueActionFuture: desktopStore.issueActionFuture,
+    // The quick plot does not say whether it is saved.
+    unsaved: quickPlotOpened && !withoutFile,
     taskReferences: desktopStore.job ? [{kind:'import',id:desktopStore.job.id,stage:desktopStore.job.stage}] : [],
   }, draft => useWorkspaceStore.setState({selectedFile:draft.selectedFile,currentStep:draft.currentStep,chartSpec:draft.chartSpec,issueActions:draft.issueActions,issueActionPast:draft.issueActionPast,issueActionFuture:draft.issueActionFuture}), loadStatus === "ready", uploading || loadStatus === "processing");
   useDesktopDraft(`navigation:${projectId ?? "new"}`, projectId, {}, {
-    researchTask, researchMode, researchOpened, quickPlotOpened,
+    researchTask, researchMode, researchOpened, quickPlotOpened, unsaved: false,
   }, draft => {
     setResearchTask(researchTaskFromQuery(draft.researchTask)); setResearchMode(draft.researchMode);
     // Mount the selected mode first. DesktopSession retains the other mode's

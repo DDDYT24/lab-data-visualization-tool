@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 MAX_FILE = 50 * 1024 * 1024
 MAX_FILES_TOTAL = 100 * 1024 * 1024
 MAX_SNAPSHOT = 16 * 1024 * 1024
+# Unsaved work in 100 projects, the most the API answers for at once, with up to ten screens each.
+MAX_ENTRIES = 1000
 MAX_STAGING = 512 * 1024 * 1024
 MAX_CAPTURE_RESERVE = MAX_FILES_TOTAL
 NAMESPACES = {
@@ -187,7 +189,7 @@ class Session:
         ):
             raise ValueError("Invalid recovery route")
         entries = value["entries"]
-        if not isinstance(entries, dict) or len(entries) > 100:
+        if not isinstance(entries, dict) or len(entries) > MAX_ENTRIES:
             raise ValueError("Too many draft components")
         references = {}
 
@@ -243,7 +245,7 @@ class Session:
             }:
                 raise ValueError("Unknown draft baseline")
             walk(entry["value"])
-        if sum(references.values()) > MAX_FILES_TOTAL or len(references) > 15:
+        if sum(references.values()) > MAX_FILES_TOTAL or len(references) > 100:
             raise ValueError("Staged source files exceed the checkpoint limit")
         if check_bases and projects:
             actual = self.bases(sorted(projects))

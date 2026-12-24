@@ -114,6 +114,7 @@ try {
   if (focus === 'none') process.exit(0);
   if (focus === 'idle') {
     // The workbook is the one that stands beside this session, as the dialog of Windows would give it.
+    await page.getByTestId('table-setup').click();
     await page.getByRole('button', { name: 'Link workbook', exact: true }).click();
     await expect(page.getByTestId('linked-workbook')).toBeVisible();
     process.exit(0);

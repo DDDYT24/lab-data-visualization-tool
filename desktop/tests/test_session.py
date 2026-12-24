@@ -145,6 +145,16 @@ class SessionTests(unittest.TestCase):
         restarted = module.Session(self.root, 'profile', lambda _: self.bases)
         self.assertEqual(restarted.initial['entries']['figure:p1']['value']['title'], 'typed')
 
+    def test_work_in_many_projects_is_kept(self):
+        value = self.draft('draft')
+        for number in range(60):
+            self.bases[f'q{number}'] = {'research': 'r1', 'figure': 'f1', 'project': 'c1'}
+            for name in ('research', 'chart', 'figure', 'navigation'):
+                value['entries'][f'{name}:q{number}'] = {'version': 1, 'projectId': f'q{number}', 'base': {}, 'value': {}}
+        self.assertEqual(self.session.keep(value), {'saved': True})
+        restarted = module.Session(self.root, 'profile', lambda _: self.bases)
+        self.assertEqual(len(restarted.initial['entries']), 241)
+
     def test_a_running_draft_is_kept_beside_a_project_saved_since(self):
         self.bases['p1']['research'] = 'r2'
         self.keep('typed')

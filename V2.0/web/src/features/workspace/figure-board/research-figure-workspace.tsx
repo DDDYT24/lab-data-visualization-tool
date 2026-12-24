@@ -131,7 +131,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   });
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
-    history: edits.stack, dirty, editOpen,
+    history: edits.stack, dirty, unsaved: dirty, editOpen,
   }, stored => {
     setDraft(storedDraft(stored.draft ?? stored)); setCaptureSample(stored.captureSample); setCapturePanel(stored.capturePanel);
     setSelectedPanel(stored.selectedPanel); setInspectorSource(stored.inspectorSource); setPreviewPanel(stored.previewPanel);

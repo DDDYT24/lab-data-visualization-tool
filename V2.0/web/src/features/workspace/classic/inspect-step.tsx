@@ -68,7 +68,7 @@ export function InspectStep({ onBack, onContinue, active = true }: { onBack: () 
   const [rangeMinimum, setRangeMinimum] = useState("");
   const [rangeMaximum, setRangeMaximum] = useState("");
   const desktopRevision = useWorkspaceStore((state) => state.currentRevisionId);
-  useDesktopDraft(`inspect:${projectId ?? "new"}`, projectId, { project: desktopRevision }, { selectedIndex, statusFilter, kindFilter, rangeField, rangeMinimum, rangeMaximum }, draft => {
+  useDesktopDraft(`inspect:${projectId ?? "new"}`, projectId, { project: desktopRevision }, { selectedIndex, statusFilter, kindFilter, rangeField, rangeMinimum, rangeMaximum, unsaved: false }, draft => {
     setSelectedIndex(draft.selectedIndex); setStatusFilter(draft.statusFilter); setKindFilter(draft.kindFilter);
     setRangeField(draft.rangeField); setRangeMinimum(draft.rangeMinimum); setRangeMaximum(draft.rangeMaximum);
   }, !!preview && !!quality);

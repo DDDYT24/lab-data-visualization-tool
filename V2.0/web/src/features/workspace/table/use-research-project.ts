@@ -126,7 +126,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   useDesktopDraft(`research:${projectId}`, projectId, { research: view?.revisionId ?? null }, {
     ...kept, plan, files, columns, sourceRows,
     // A preview is not restored, so what it showed needs one again and is not saved.
-    entry, table, beside, parked, dirty: dirty || preview !== null,
+    entry, table, beside, parked, dirty: dirty || preview !== null, unsaved: dirty || preview !== null,
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
     history: stackSize(edits.stack) > MAX_HISTORY ? null : edits.stack,
   }, draft => {

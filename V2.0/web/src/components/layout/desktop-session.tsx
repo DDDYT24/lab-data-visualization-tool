@@ -99,8 +99,28 @@ function filesIn(value: unknown, found = new Set<File>()) {
   return found;
 }
 
+/**
+ * A screen says in its draft with `unsaved` whether something in it is not saved. A project that was
+ * left with nothing unsaved needs its drafts for undo only, so those of the last few are enough.
+ */
+const SETTLED_KEPT = 3;
+
+function letGoOfSettled() {
+  const left = new Map<string, string[]>();
+  for (const [key, { projectId }] of pending) if (projectId) left.set(projectId, [...left.get(projectId) ?? [], key]);
+  for (const { entry } of records.values()) if (entry.projectId) left.delete(entry.projectId);
+  // A draft that does not say so, as those from before 2.7, may hold unsaved work.
+  const settled = [...left.values()].filter((keys) => keys.every((key) => !issues.has(key) && (pending.get(key)!.value as { unsaved?: boolean } | null)?.unsaved === false));
+  const recent = settled.slice(-SETTLED_KEPT);
+  for (const keys of settled) {
+    // The project has its files already; here they would only take the room of others.
+    if (!recent.includes(keys) || keys.some((key) => filesIn(pending.get(key)!.value).size)) for (const key of keys) pending.delete(key);
+  }
+}
+
 /** The snapshot of now as text. The files go to the desktop program first, those in `stored` only once. */
 async function snapshotText(checkpointId: string, stored: Map<File, unknown> | WeakMap<File, unknown>) {
+  letGoOfSettled();
   const snapshot: Snapshot = {
     format: "labviz-desktop-checkpoint-v1", profileId: window.labvizDesktop!.profileId,
     route: window.location.pathname + window.location.search, checkpointId,

@@ -115,6 +115,26 @@ it("asks a desktop program from before 2.7 for nothing it does not know, and kee
   expect(calls).toEqual(["checkpoint"]); expect(last().value.title).toBe("Given!");
 });
 
+it("lets go of projects left with nothing unsaved but the last ones, and never of unsaved work", async () => {
+  // A draft of an earlier version does not say whether it is saved.
+  const drafts: Record<string, object> = { typed: { unsaved: true }, earlier: {}, imported: { unsaved: false, files: [new File(["x"], "x.csv")] } };
+  function Screen({ id }: { id: string }) {
+    useDesktopDraft(`research:${id}`, id, { research: "r1" }, drafts[id] ?? { unsaved: false }, () => {});
+    useDesktopDraft(`navigation:${id}`, id, {}, { unsaved: false }, () => {});
+    return null;
+  }
+  const visits = ["typed", "earlier", "a", "b", "c", "imported", "d"];
+  function Program() {
+    const [at, setAt] = useState(0);
+    return <><button id="next" onClick={() => setAt(at + 1)} /><Screen key={at} id={visits[at]!} /></>;
+  }
+  await open(<Program />); await wait(300);
+  for (let left = visits.length - 1; left > 0; left--) { await click("next"); await wait(300); }
+  // The files of an import are in its project already.
+  expect(Object.keys(kept.at(-1)!.entries).filter((key) => key.startsWith("research")).sort())
+    .toEqual(["research:b", "research:c", "research:d", "research:earlier", "research:typed"]);
+});
+
 it("does not write over a draft that could not be read before the user lets go of it", async () => {
   const broken = stored("Old");
   Object.assign(broken.entries[KEY]!.value, { file: { __labvizFile: "a".repeat(64), name: "a.csv", size: 4, type: "", lastModified: 0 } });
