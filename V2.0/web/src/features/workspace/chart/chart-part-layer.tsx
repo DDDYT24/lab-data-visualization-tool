@@ -7,7 +7,7 @@ import type { EChartsType } from "echarts";
 import { useTranslations } from "next-intl";
 
 import { labelText } from "@/components/common/label-markup";
-import { axisPosition, type RenderPlan } from "@/domain/render-plan";
+import { axisPosition, onScreen, type RenderPlan, type RenderPlanPanel } from "@/domain/render-plan";
 import { spring, still } from "@/components/common/styles";
 import { paperAccent } from "@/theme/theme";
 import { chartParts, partKey, samePart, type ChartPart, type ChartParts, type Drawn, type DrawnPart, type Placed } from "./chart-parts";
@@ -26,7 +26,8 @@ function textWidth(text: string, size: number) {
 
 /** Where the preview has drawn the plan now, zoom included. */
 function placedNow(chart: EChartsType, plan: RenderPlan): Placed {
-  const { x, y } = plan.panels[0]!.axes;
+  const [panel] = plan.panels as [RenderPlanPanel];
+  const [x, y] = onScreen(panel, panel.axes.x, panel.axes.y);
   const ends = (axis: typeof x) => axis.domain.map((value) => axisPosition(axis.scale, value)) as [number, number];
   const [x0, x1] = ends(x), [y0, y1] = ends(y);
   const from = chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: 0 }, [x0, y0]), to = chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: 0 }, [x1, y1]);
@@ -35,7 +36,10 @@ function placedNow(chart: EChartsType, plan: RenderPlan): Placed {
   return {
     width, height, textWidth,
     plot: { left: grid!.left, top: grid!.top, right: width - grid!.right, bottom: height - grid!.bottom },
-    pixel: (px, py) => [from[0]! + (px - x0) / (x1 - x0) * (to[0]! - from[0]!), from[1]! + (py - y0) / (y1 - y0) * (to[1]! - from[1]!)],
+    pixel: (...place) => {
+      const [px, py] = onScreen(panel, ...place);
+      return [from[0]! + (px - x0) / (x1 - x0) * (to[0]! - from[0]!), from[1]! + (py - y0) / (y1 - y0) * (to[1]! - from[1]!)];
+    },
   };
 }
 

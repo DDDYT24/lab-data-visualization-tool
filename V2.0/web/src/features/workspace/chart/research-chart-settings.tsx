@@ -121,6 +121,10 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     </TextField>
     {missing.length > 0 && <Alert severity="warning">{t("rolesMissing", { roles: missing.map((role) => t(`role.${role}`)).join(language === "zh" ? "、" : ", ") })}</Alert>}
     {choices.emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
+    {choices.takes("orientation") && <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("orientation.title")} value={settings.orientation ?? "vertical"}
+      onChange={(_, next: "vertical" | "horizontal" | null) => { if (next) change({ orientation: next === "vertical" ? null : next }, true); }}>
+      {(["vertical", "horizontal"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`orientation.${key}`)}</ToggleButton>)}
+    </ToggleButtonGroup>}
     <Box data-testid="chart-test">
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {choices.chosenTest ? opens({ kind: "test" }, true) : heading(t("part.test"))}

@@ -7,7 +7,7 @@ import { axisPosition, axisValue } from "@/domain/render-plan";
 
 import type { RenderPlan, RenderPlanMark } from "@/domain/render-plan";
 
-import { categoryNames, labelEm } from "./category-names";
+import { apart, besideNames, categoryNames, labelEm } from "./category-names";
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
@@ -728,5 +728,141 @@ describe("layout of new drawings", () => {
     expect(option.xAxis[0]!.axisLabel).toMatchObject({ rotate: 30 });
     expect(option.grid[0]).toMatchObject({ top: 74, bottom: 72 });
     expect((option.xAxis[0]!.axisLabel as { formatter: (value: number) => string }).formatter(0)).toBe(labels[0]);
+  });
+});
+
+describe("lying charts", () => {
+  type Pair = {
+    upright: RenderPlan; plan: RenderPlan; marks: Record<string, number[][]>;
+    notes: { hline: number; vline: number; rect: number[][]; rectLabel: number[]; text: number[]; bracket: number[][]; bracketLabel: number[] };
+  };
+  const pairs = placement.lying as unknown as Pair[];
+  const named = pairs.map((pair) => [pair.plan.source.kind, pair] as const);
+  const turned = (points: number[][]) => points.map(([x, y]) => [y!, x!]);
+  type Shape = Record<string, number> & { points?: number[][] };
+  type Item = { type: string; shape?: Shape; children?: Item[] };
+  const identity = { coord: (point: number[]) => point, value: () => 0, visual: () => "" };
+  /** Every point a drawn item goes through. */
+  const through = ({ type, shape = {} as Shape, children }: Item): number[][] => {
+    if (children) return children.flatMap(through);
+    if (shape.points) return shape.points;
+    if (type === "rect") return [[shape.x!, shape.y!], [shape.x! + shape.width!, shape.y! + shape.height!], [shape.x!, shape.y! + shape.height!], [shape.x! + shape.width!, shape.y!]];
+    if (type === "line") return [[shape.x1!, shape.y1!], [shape.x2!, shape.y2!]];
+    return [];
+  };
+  const drawnThrough = (series: { type: string; data: unknown[]; renderItem?: unknown }): number[][] => {
+    if (series.type === "lines") return (series.data as { coords: number[][] }[]).flatMap(({ coords }) => coords);
+    if (series.type !== "custom") return series.data as number[][];
+    const draw = series.renderItem as (params: { dataIndex: number }, api: typeof identity) => Item;
+    return series.data.flatMap((_, dataIndex) => through(draw({ dataIndex }, identity)));
+  };
+
+  it.each(named.flatMap(([kind, pair]) => [[kind, "upright", pair] as const, [kind, "lying", pair] as const]))(
+    "draws every mark of a %s chart (%s) where the export has it", (_, way, pair) => {
+      const lying = way === "lying", shown = lying ? pair.plan : pair.upright;
+      const { series } = buildPlanOption({ plan: shown, text });
+      shown.panels[0]!.marks.forEach((mark, index) => {
+        const got = drawnThrough(series[index] as Parameters<typeof drawnThrough>[0]);
+        for (const [x, y] of lying ? pair.marks[mark.id]! : turned(pair.marks[mark.id]!)) {
+          expect(Math.min(...got.map(([gx, gy]) => Math.max(Math.abs(gx! - x!), Math.abs(gy! - y!)))), mark.id).toBeLessThan(1e-9);
+        }
+      });
+      // A point that is marked is marked where it is drawn.
+      const points = shown.panels[0]!.marks.find((mark) => mark.kind === "points")!;
+      if (points.kind !== "points") throw new Error();
+      const marked = buildPlanOption({ plan: shown, text, selected: [points.sourceRefs[1]!] }).series.at(-1) as { data: number[][] };
+      const at = pair.marks[points.id]![1]!;
+      marked.data[0]!.forEach((value, i) => expect(value).toBeCloseTo((lying ? at : turned([at])[0]!)[i]!, 9));
+    });
+
+  it.each(named)("has the values of a %s chart below and its groups from the top down", (_, { plan: lying, upright }) => {
+    const { xAxis: [below], yAxis: [side], grid: [grid], dataZoom } = buildPlanOption({ plan: lying, text });
+    const { x, y } = lying.panels[0]!.axes;
+    expect(below!.name).toBe(y.title);
+    expect(below!.inverse).toBe(false);
+    expect(below!.axisTick.customValues).toHaveLength(y.ticks.length);
+    expect(side!.inverse).toBe(true);
+    expect([side!.min, side!.max]).toEqual([...x.domain].reverse());
+    expect(side!.axisLabel.customValues).toEqual(x.ticks.map(({ value }) => value));
+    expect([below!.splitLine.show, side!.splitLine.show]).toEqual([true, false]);
+    expect(dataZoom.map(({ id }) => id)).toEqual(["zoom-x", "zoom-y"]);
+    expect(Number(grid!.left)).toBeGreaterThan(40);
+    // The same words for the same item.
+    lying.panels[0]!.marks.forEach((_mark, index) => expect(planTooltip(lying, index, 0, text)).toBe(planTooltip(upright, index, 0, text)));
+  });
+
+  it("puts reference lines, a shaded range and a bracket with their labels where the export has them", () => {
+    const { plan: lying, notes: want } = pairs[0]!;
+    const { series } = buildPlanOption({ plan: lying, text });
+    const frame = { x: -100, y: -200, width: 1000, height: 2000 };
+    const over = (series as Series[]).find((item) => String(item.id) === "notes-A")!, under = (series as Series[]).find((item) => String(item.id) === "notes-under-A")!;
+    const draw = (index: number) => over.renderItem({ dataIndex: index, coordSys: frame }, identity).children as unknown as (Item & { x: number; y: number; rotation: number; style: Record<string, number | string> })[];
+    const [limit, limitLabel] = draw(0), [start, startLabel] = draw(1), [windowLabel] = draw(2), [peak] = draw(3), [bracket, label] = draw(4);
+    expect(limit!.shape).toEqual({ x1: want.hline, x2: want.hline, y1: -200, y2: 1800 });
+    expect(limitLabel!.style).toMatchObject({ text: "limit", align: "left", verticalAlign: "top" });
+    expect(start!.shape).toEqual({ x1: -100, x2: 900, y1: want.vline, y2: want.vline });
+    expect(startLabel!.style).toMatchObject({ text: "start", align: "right", verticalAlign: "bottom" });
+    const close = (got: number[], to: number[]) => got.forEach((value, i) => expect(value).toBeCloseTo(to[i]!, 9));
+    // In the corner of the range by the ends of the axes, as the export has it.
+    close([Number(windowLabel!.style.x) + 4, Number(windowLabel!.style.y) + 4], want.rectLabel);
+    expect(windowLabel!.style).toMatchObject({ align: "right", verticalAlign: "bottom" });
+    close([Number(peak!.style.x), Number(peak!.style.y)], want.text);
+    bracket!.shape!.points!.forEach((point, index) => close(point, want.bracket[index]!));
+    // Right of the bracket, read from the top down along it.
+    close([label!.x - 4, label!.y], want.bracketLabel);
+    expect(label!.rotation).toBe(-Math.PI / 2);
+    const shaded = through((under.renderItem as unknown as (params: { dataIndex: number }, api: typeof identity) => Item)({ dataIndex: 0 }, identity));
+    close(shaded[0]!, want.rect[0]!);
+    close(shaded[1]!, want.rect[1]!);
+  });
+
+  it("turns the caps of an error bar with it", () => {
+    const { plan: lying } = pairs[0]!;
+    const index = lying.panels[0]!.marks.findIndex(({ kind }) => kind === "errorbar");
+    const [line, ...caps] = (buildPlanOption({ plan: lying, text }).series[index] as Series).renderItem({ dataIndex: 0 }, identity).children;
+    expect(line.shape.y1).toBe(line.shape.y2);
+    for (const cap of caps) { expect(cap.shape.x1).toBe(cap.shape.x2); expect(cap.shape.y1).toBeLessThan(cap.shape.y2); }
+  });
+
+  it.each(placement.besideNames)("writes the names beside $labels.length rows in $room as the export does", ({ labels, room, pitch, size, written }) => {
+    const names = besideNames(labels, room, pitch, size);
+    expect(names.labels).toEqual(written.labels);
+    expect(names.size).toBeCloseTo(written.size, 9);
+    for (const label of names.labels) expect(labelEm(label) * names.size).toBeLessThanOrEqual(room + 1e-9);
+  });
+
+  it.each(placement.valueLabels)("leaves out the values of $labels that have no room, as the export does", ({ labels, places, size, shown }) => {
+    expect(apart(labels, places, size)).toEqual(shown);
+  });
+
+  it.each([["en", 390], ["en", 760], ["zh", 390], ["zh", 760]] as const)("draws every long name whole at its row (%s, %i px)", (language, width) => {
+    const { plan: lying } = pairs[0]!, panel = lying.panels[0]!;
+    const names = language === "zh" ? ["低剂量化合物甲联合放射治疗四周", "对照组（溶剂处理，每日一次）", "高剂量"] : ["Compound A with an inhibitor of the pathway", "Vehicle control", "High dose"];
+    const x = { ...panel.axes.x, ticks: panel.axes.x.ticks.map((tick, index) => ({ ...tick, label: `${names[index]}\nn = 8` })) };
+    const y = { ...panel.axes.y, ticks: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((value) => ({ value, label: `${value}00000` })) };
+    const option = buildPlanOption({ plan: { ...lying, panels: [{ ...panel, notes: [], axes: { ...panel.axes, x, y } }] }, text, width });
+    const [grid] = option.grid as { left: number; right: number; top: number; bottom: number }[];
+    // The names take their share at most, and the plot keeps the larger part.
+    expect(grid!.left).toBeLessThan(0.35 * width + 30);
+    const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height: 440 });
+    try {
+      chart.setOption(option as EChartsOption);
+      const texts = [...chart.renderToSVGString().matchAll(/<text([^>]*)>([^<]*)<\/text>/g)].map((match) => ({ of: match[1]!, text: match[2]! }));
+      const places = names.map((name) => {
+        // The name is broken over lines; what they say together is all of it.
+        const lines = String(option.yAxis[0]!.axisLabel.formatter(names.indexOf(name))).split("\n");
+        expect(lines.slice(0, -1).join(language === "zh" ? "" : " ")).toBe(name);
+        const drawn = texts.find((item) => item.text === lines[0])!;
+        expect(drawn.of).toContain('text-anchor="end"');
+        const [, left, top] = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(drawn.of)!;
+        expect(Number(left)).toBeLessThan(grid!.left);
+        return Number(top);
+      });
+      expect([...places].sort((a, b) => a - b)).toEqual(places);
+      // Values that have room for their neighbours, and no two on each other.
+      const values = texts.filter((item) => /^\d+00000$/.test(item.text)).map((item) => ({ at: Number(/translate\(([-\d.]+) /.exec(item.of)![1]), wide: labelEm(item.text) * 12 }));
+      expect(values.length).toBeGreaterThan(1);
+      values.slice(1).forEach((item, index) => expect(item.at - values[index]!.at).toBeGreaterThan((item.wide + values[index]!.wide) / 2));
+    } finally { chart.dispose(); }
   });
 });

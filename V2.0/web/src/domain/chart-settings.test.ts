@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
-import { changedTest, chartChoices, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
+import { layerKinds, layers } from "./capabilities";
+import { changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -164,4 +165,19 @@ it("has no spec while a setting is missing", () => {
   expect(chartChoices({ ...newChartSettings(), seed: "" }, data, "en").spec).toBeNull();
   expect(chartChoices({ ...newChartSettings(), normalise: { control: " ", scale: "fold" } }, data, "en").spec).toBeNull();
   expect(chartChoices({ ...newChartSettings(), kind: "xy", points: false }, data, "en")).toMatchObject({ spec: null, emptyXY: true, missingRoles: true });
+});
+
+it("asks for a lying chart only where it was chosen and the kind can lie, and goes on from one", () => {
+  const upright = newChartSettings(), lying = { ...upright, orientation: "horizontal" as const };
+  const data = { mapping: {}, groups: ["A", "B"], levels: [] };
+  const specOf = (settings: ChartSettings) => chartChoices(settings, data, "en").spec!;
+  expect(specOf(upright)).not.toHaveProperty("orientation");
+  const can = layerKinds.filter((kind) => specOf({ ...lying, kind, summary: "mean_sd" }).orientation === "horizontal");
+  expect(can).toEqual(layerKinds.filter((kind) => ["group", "groupFactorB"].includes(layers[kind].xAxis)));
+  expect(chartSettingsEdit(upright, lying)).toEqual({ key: "orientation" });
+  const saved = { spec: { ...specOf(lying), summary: "none", summaryUnit: "sample" }, groups: [{ label: "A" }, { label: "B" }], chosenStyles: [] } as unknown as Parameters<typeof settingsOfChart>[0];
+  const again = settingsOfChart(saved);
+  expect(again.orientation).toBe("horizontal");
+  expect(specOf({ ...again, orientation: null })).not.toHaveProperty("orientation");
+  expect(storedChartSettings({ kind: again.kind }).orientation).toBeNull();
 });

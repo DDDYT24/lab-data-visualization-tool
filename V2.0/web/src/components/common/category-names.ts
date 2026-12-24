@@ -4,13 +4,14 @@ import { parseLabel } from "./label-markup";
 
 // The rule of `plan_names.py`, with the numbers of the shared contract: an export and a preview with
 // the same room for a group write its name alike.
-const { angles, latinEm, lineEm, maxLines, maxSlantedEm, scriptEm, share, smallest, wideEm } = geometryContract.layout.names;
+const { angles, beside, latinEm, lineEm, maxLines, maxSlantedEm, scriptEm, share, smallest, wideEm } = geometryContract.layout.names;
 const FIRST_WIDE = "\u2e80";
 type Run = ReturnType<typeof parseLabel>[number];
 
 const runsEm = (runs: Run[]) => runs.flatMap(({ style, value }) =>
   Array.from(value, (char) => char >= FIRST_WIDE ? wideEm : style === "sub" || style === "sup" ? scriptEm : latinEm),
 ).reduce((width, em) => width + em, 0);
+const plainEm = (value: string) => runsEm([{ style: "plain", value }]);
 /** How wide the longest line of a label is, in sizes of its text. */
 export const labelEm = (label: string) => Math.max(...label.split("\n").map((line) => runsEm(parseLabel(line))));
 
@@ -51,12 +52,12 @@ export function flatLines(name: string, room: number): string[] | null {
 }
 
 /** A label on one line; a very long name ends in the number of its group. */
-function slanted(label: string, index: number) {
+function slanted(label: string, index: number, longest = maxSlantedEm) {
   let [name = "", ...counts] = label.split("\n");
   const runs = parseLabel(name);
-  if (runsEm(runs) > maxSlantedEm) {
+  if (runsEm(runs) > longest) {
     let text = runs.map(({ value }) => value).join("");
-    while (runsEm([{ style: "plain", value: text }]) > maxSlantedEm) text = text.slice(0, -1);
+    while (text && plainEm(text) > longest) text = text.slice(0, -1);
     name = `${text.trimEnd()}… ${index + 1}`;
   }
   counts = counts.length ? [counts.join(" ")] : [];
@@ -70,7 +71,7 @@ export function categoryNames(labels: string[], pitch: number, size: number): { 
     const written = labels.map((label) => {
       const [name = "", ...counts] = label.split("\n");
       const lines = flatLines(name, room);
-      return !lines || lines.length > maxLines || counts.some((count) => runsEm([{ style: "plain", value: count }]) > room)
+      return !lines || lines.length > maxLines || counts.some((count) => plainEm(count) > room)
         ? null : [...lines, ...counts].join("\n");
     });
     if (written.every((label) => label !== null)) return { labels: written, angle: 0, size: size * scale };
@@ -78,5 +79,51 @@ export function categoryNames(labels: string[], pitch: number, size: number): { 
   const [slant, upright] = angles as [number, number];
   const fits = pitch * Math.sin(slant * Math.PI / 180) >= lineEm * size;
   // Upright names closer than their lines are drawn smaller, so that none is left out.
-  return { labels: labels.map(slanted), angle: fits ? slant : upright, size: fits ? size : Math.min(size, pitch / lineEm) };
+  return { labels: labels.map((label, index) => slanted(label, index)), angle: fits ? slant : upright, size: fits ? size : Math.min(size, pitch / lineEm) };
+}
+
+/** What the names left of a lying plot may take of a drawing this wide. */
+export const besideRoom = (width: number) => beside * width;
+
+/** The labels as they are written left of a lying plot, on lines of at most `room`; `pitch` is from group to group. */
+export function besideNames(labels: string[], room: number, pitch: number, size: number): { labels: string[]; size: number } {
+  for (const scale of [1, (1 + smallest) / 2, smallest]) {
+    const wide = room / (size * scale), most = Math.floor(share * pitch / (lineEm * size * scale));
+    // The counts stand under the names where every label has the height for it, else behind them.
+    for (const behind of [false, true]) {
+      const written = labels.map((label) => {
+        const [name = "", ...below] = label.split("\n");
+        const lines = flatLines(name, wide);
+        if (!lines || below.some((count) => plainEm(count) > wide)) return null;
+        const counts = behind ? [] : below;
+        if (behind && below.length) {
+          const last = `${lines.at(-1)} · ${below.join(" ")}`;
+          if (labelEm(last) > wide) return null;
+          lines[lines.length - 1] = last;
+        }
+        return lines.length + counts.length > Math.min(most, maxLines + counts.length) ? null : [...lines, ...counts].join("\n");
+      });
+      if (written.every((label) => label !== null)) return { labels: written, size: size * scale };
+    }
+  }
+  const small = Math.min(smallest * size, pitch / lineEm);
+  return { size: small, labels: labels.map((label, index) => {
+    const [name = "", ...below] = label.split("\n");
+    // The counts and what ends a shortened name, "… 12", take room too.
+    const left = room / small - (below.length ? plainEm(` · ${below.join(" ")}`) : 0);
+    return slanted(label, index, labelEm(name) > left ? left - plainEm(`… ${index + 1}`) : left);
+  }) };
+}
+
+/** Which labels of a value axis along the bottom are written: every one, every second, … A letter's width stays between two. */
+export function apart(labels: string[], places: number[], size: number): number[] {
+  const widths = labels.map((label) => labelEm(label) * size);
+  for (let step = 1; step < labels.length; step += 1) {
+    const shown = labels.map((_, index) => index).filter((index) => index % step === 0);
+    if (shown.slice(1).every((b, index) => {
+      const a = shown[index]!;
+      return Math.abs(places[b]! - places[a]!) >= (widths[a]! + widths[b]!) / 2 + latinEm * size;
+    })) return shown;
+  }
+  return [0];
 }

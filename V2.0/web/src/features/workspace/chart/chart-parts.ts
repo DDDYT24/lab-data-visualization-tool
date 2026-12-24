@@ -15,7 +15,7 @@ export type Placed = {
   width: number; height: number;
   /** The plot, as the grid of the chart's option states it. */
   plot: { left: number; right: number; top: number; bottom: number };
-  /** The pixel of a place on the two axes, in the units they are linear in. */
+  /** The pixel of a place on the plan's x and y axes, in the units they are linear in. */
   pixel: (x: number, y: number) => [number, number];
   textWidth: (text: string, size: number) => number;
 };
@@ -27,7 +27,7 @@ const TITLE = { size: 15, top: 13, height: 28 };
 const NO_TITLE = 180;
 /** The names under a category axis, on one line or slanted (`LONG_AXIS_TICKS` of the preview). */
 const NAMES = 30, SLANTED_NAMES = 46;
-/** What a bracket's label takes above its line. */
+/** What a bracket's label takes beyond its line. */
 const BRACKET_LABEL = 16;
 /** Pixels around a part that still count as it. */
 const NEAR = 8;
@@ -62,13 +62,18 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const named = (mark: RenderPlanMark): ChartPart | null => byLevel
     ? levels.includes(mark.group) ? { kind: "level", name: mark.group } : null
     : groups.includes(mark.group) ? { kind: "group", name: mark.group } : null;
+  /** The names stand left of a lying plot, one beside each row, and the values below. */
+  const lying = panel.orientation === "horizontal";
   const namesEnd = plot.bottom + (panel.conditions ? 0 : xAxis.ticks.length > 4 ? SLANTED_NAMES : NAMES);
 
   const outside: DrawnPart[] = [];
   const titleWidth = panel.title ? textWidth(panel.title, TITLE.size) + 24 : NO_TITLE;
   outside.push({ part: { kind: "title" }, boxes: [{ left: Math.max(0, (width - titleWidth) / 2), top: TITLE.top, width: Math.min(width, titleWidth), height: TITLE.height }] });
-  outside.push({ part: { kind: "yAxis" }, boxes: [{ left: 4, top: plot.top - NEAR, width: plot.left - 6, height: plotBox.height + 2 * NEAR }] });
-  if (xKind !== "numeric") {
+  const below = { top: plot.bottom + 2, height: height - plot.bottom - 4 };
+  outside.push({ part: { kind: "yAxis" }, boxes: [lying ? { ...below, left: plot.left - NEAR, width: plotBox.width + 2 * NEAR }
+    : { left: 4, top: plot.top - NEAR, width: plot.left - 6, height: plotBox.height + 2 * NEAR }] });
+  if (lying) outside.push({ part: { kind: "xAxis" }, boxes: [{ ...below, left: 4, width: plot.left - NEAR - 6 }] });
+  else if (xKind !== "numeric") {
     const top = columns ? namesEnd : plot.bottom + 2, left = panel.conditions ? 4 : plot.left;
     outside.push({ part: { kind: "xAxis" }, boxes: [{ left, top, width: plot.right - left, height: height - top - 2 }] });
   }
@@ -76,6 +81,11 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const column: DrawnPart[] = columns ? xAxis.ticks.flatMap(({ value }, index) => {
     const name = groups[index];
     if (name == null) return [];
+    if (lying) {
+      const [, top] = at(value - 0.5, 0), [, bottom] = at(value + 0.5, 0);
+      return [{ part: { kind: "group" as const, name }, boxes: seen({ left: plot.left, top, width: plotBox.width, height: bottom - top })
+        .map((box) => ({ ...box, left: 4, width: plot.right - 4 })) }];
+    }
     const [left] = at(value - 0.5, 0), [right] = at(value + 0.5, 0);
     return [{ part: { kind: "group" as const, name }, boxes: seen({ left, top: plot.top, width: right - left, height: plotBox.height })
       .map((box) => ({ ...box, height: namesEnd - plot.top })) }];
@@ -104,8 +114,9 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const brackets = (panel.notes ?? []).filter(({ kind }) => kind === "bracket");
   const notes = (panel.notes ?? []).flatMap((note): Box[] => {
     if (note.kind === "bracket") {
-      const [left, y] = at(note.x[0], note.y), [right, foot] = at(note.x[1], note.foot);
-      return seen(drawnAs(`bracket:${brackets.indexOf(note)}`, null, { left, top: y - BRACKET_LABEL, width: right - left, height: foot - y + BRACKET_LABEL }));
+      const line = around([at(note.x[0], note.y), at(note.x[1], note.foot)], 0);
+      return seen(drawnAs(`bracket:${brackets.indexOf(note)}`, null, lying ? { ...line, width: line.width + BRACKET_LABEL }
+        : { ...line, top: line.top - BRACKET_LABEL, height: line.height + BRACKET_LABEL }));
     }
     if (note.kind !== "text") return [];
     const [x, y] = at(note.x, note.y), half = Math.min(plotBox.width, textWidth(note.text, 12) + 16) / 2;
