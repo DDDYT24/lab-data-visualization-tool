@@ -167,7 +167,7 @@ def walk(
     ask("POST", "/research/chart-drafts/cancel", params={**editor, "sequence": 1})
     ask("POST", "/research/chart-drafts/png", params={**editor, "sequence": 2}, json=draft)
     ask("GET", "/research/charts")
-    for path in ("", "/plan", "/preflight", "/artifact/{format}"):
+    for path in ("", "/plan", "/trace", "/preflight", "/artifact/{format}"):
         ask("GET", "/research/charts/{chart_id}" + path)
     ask("POST", "/research/figure-sources")
     ask("POST", "/research/figure-sources/counts", json=counts)

@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .engine.layers import LAYERS
 from .engine.stats.methods.base import WITHIN_GROUPS
 from .plan_notes import bracket_label, chart_marks
 from .research_tables import from_table, table_columns
@@ -172,7 +173,7 @@ def compared(result: dict[str, Any], behind: Callable[..., Any]) -> list[dict[st
                 if set(row["groups"]) == set(note.pair) and row.get("at") == at
             )
             one = told(mark, row["groups"], at, row)
-        if result["spec"]["kind"] == "paired":
+        if LAYERS[result["spec"]["kind"]].x_axis == "pairTimes":
             n, rows = [count(at, None)], behind([at], "time", note.pair)
         elif followed and followed["method"] in WITHIN_GROUPS:
             n = [count(at, level) for level in one["groups"]]
