@@ -70,6 +70,11 @@ def checkpoint() -> None:
         token.check()
 
 
+#: Seconds that other work has to be over before idle work begins, so that it does not slip in
+#: between the parts of an export or two edits.
+QUIET = 0.2
+
+
 class WorkTurn:
     """The one turn all research work shares. What nobody waits for takes it only while it is free,
     and ends at its next checkpoint once anything else asks for it."""
@@ -77,6 +82,7 @@ class WorkTurn:
     def __init__(self) -> None:
         self._lock = Lock()
         self._idle: CancelToken | None = None
+        self._worked = -QUIET
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
         if (idle := self._idle) is not None:
@@ -84,12 +90,14 @@ class WorkTurn:
         return self._lock.acquire(blocking, timeout)
 
     def acquire_idle(self, token: CancelToken) -> bool:
-        if not self._lock.acquire(blocking=False):
+        if monotonic() - self._worked < QUIET or not self._lock.acquire(blocking=False):
             return False
         self._idle = token
         return True
 
     def release(self) -> None:
+        if self._idle is None:
+            self._worked = monotonic()
         self._idle = None
         self._lock.release()
 

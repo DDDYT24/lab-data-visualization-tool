@@ -86,6 +86,7 @@ class ChartDraftRequest(ResearchModel):
 def read_draft_table(table: DraftTable, project_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """The table prepared as a save would prepare it, IDs included, and the notices about it."""
     read = read_pasted(table, project_id)
+    checkpoint()
     if (refusal := read["refusal"]) is not None:
         raise PreparationError(refusal["code"], refusal["message"], **refusal["params"])
     source = read["table"]

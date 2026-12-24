@@ -51,7 +51,7 @@ test("a pasted table is drawn in every type that fits; pointing shows one, a cli
   await page.mouse.move(5, 5);
   await expect(preview(charts)).toHaveCount(0);
   await expect(figure(charts)).toHaveAttribute("data-plan-hash", violin);
-  await page.getByRole("button", { name: "Undo: chart family", exact: true }).click();
+  await page.getByRole("button", { name: "Undo: chart type", exact: true }).click();
   await expect(figure(charts)).toHaveAttribute("data-plan-hash", before);
   await expect(tile(charts, "Raw points")).toHaveAttribute("aria-pressed", "true");
 });

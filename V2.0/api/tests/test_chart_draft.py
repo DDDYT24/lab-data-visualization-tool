@@ -7,6 +7,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import time
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from io import BytesIO
@@ -21,7 +22,14 @@ from test_figure_draft import tmp_files
 from test_research_api import project, settings, unlock
 
 import labviz_api.research_chart_draft as drafts
-from labviz_api.cancellation import MAX_SESSIONS, Cancelled, CancelToken, LatestDrafts, stopped_by
+from labviz_api.cancellation import (
+    MAX_SESSIONS,
+    QUIET,
+    Cancelled,
+    CancelToken,
+    LatestDrafts,
+    stopped_by,
+)
 from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.stats.methods import METHODS, groups
 from labviz_api.engine.stats.methods.base import Inputs
@@ -641,12 +649,16 @@ def test_an_idle_draft_gives_way_to_all_other_work(
     # While other work has the turn it is not begun, and it does not wait.
     with turns.execution:
         assert bench.ask(session="idle", sequence=1, table=TABLE, idle=True).json() == busy
+    # Nor right after it, when more of the same may come.
+    assert bench.ask(session="idle", sequence=1, table=TABLE, idle=True).json() == busy
+    time.sleep(2 * QUIET)
     # The same one can be asked for again, and is the drawing any draft gives.
     again = bench.ask(session="idle", sequence=1, table=TABLE, idle=True).json()
     assert again["superseded"] is False
     assert again["plan"] == bench.draft(table=TABLE)["plan"]
 
     # Work of any kind that comes ends one that runs, at its next step.
+    time.sleep(2 * QUIET)
     held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
     running = in_background(bench, answers, 2, session="idle", idle=True)
     assert held.entered.wait(30)
@@ -683,6 +695,7 @@ def test_an_idle_draft_leaves_the_editor_its_comparison(bench: Workbench) -> Non
     bench.draft(table=TABLE, spec=ANOVA)
     kept = turns._compared
     assert kept is not None
+    time.sleep(2 * QUIET)
     view = bench.ask(session="idle", table=TABLE, spec={**ANOVA, "kind": "bar_points"}, idle=True)
     assert view.json()["chart"]["analysis"] is not None
     assert turns._compared is kept

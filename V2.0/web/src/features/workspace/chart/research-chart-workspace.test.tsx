@@ -1065,7 +1065,7 @@ describe("the strip of chart types", () => {
     expect(preview()).toBeNull();
     expect(shownKind()).toBe("violin");
     expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.test.method).toBe("welch_t");
-    await act(async () => buttonNamed("Undo: chart family")!.click());
+    await act(async () => buttonNamed("Undo: chart type")!.click());
     expect(tile("grouped_strip").getAttribute("aria-pressed")).toBe("true");
     expect(chosenTest()).toBe("Welch's t-test");
   });

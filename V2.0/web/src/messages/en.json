@@ -1512,7 +1512,7 @@
       "openChart": "open saved chart",
       "openLayout": "open saved layout",
       "discardDraft": "discard draft",
-      "kind": "chart family",
+      "kind": "chart type",
       "seed": "jitter seed",
       "summary": "summary mark",
       "summaryUnit": "summary unit",
