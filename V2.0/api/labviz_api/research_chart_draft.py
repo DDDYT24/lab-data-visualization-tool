@@ -30,7 +30,8 @@ from .research_preparation import (
     prepare,
 )
 from .research_store import ResearchStore, listed_labels
-from .research_tables import TableRequest, from_table, read_pasted, table_columns
+from .research_tables import TableRequest, read_pasted
+from .research_trace import trace
 
 #: The settings no test reads: a chart that differs in these alone compares as before.
 LOOKS = {
@@ -102,34 +103,6 @@ def read_draft_table(table: DraftTable, project_id: str) -> tuple[dict[str, Any]
     return prepare(raw, plan), notices
 
 
-#: The excluded values a draft names, as many as a page of a saved chart has rows.
-EXCLUDED_SHOWN = 100
-
-
-def point_cells(prepared: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """Where each point's value stands, as [source, row, column], and the first excluded ones.
-
-    The row counts from the header, 0, as in the table's `excluded`; the column is an index into
-    `columns`, which are those of the grid when the data are a table.
-    """
-    plan = prepared["plan"]
-    names = table_columns(plan) if from_table(plan) else []
-    columns = {name: index for index, name in enumerate(names)}
-    sources = {source["id"]: index for index, source in enumerate(prepared["sources"])}
-
-    def place(item: dict[str, Any]) -> list[int]:
-        cell = item["lineage"][0]
-        column = columns.setdefault(cell["column"], len(columns))
-        return [sources[cell["sourceId"]], cell["row"] - 1, column]
-
-    cells = {point["observation"]["id"]: place(point["observation"]) for point in result["points"]}
-    excluded = [
-        {"cell": place(item), "text": item["reportedText"], "reason": item["exclusionReason"]}
-        for item in result["excluded"][:EXCLUDED_SHOWN]
-    ]
-    return {"columns": list(columns), "cells": cells, "excludedCells": excluded}
-
-
 class ChartDrafts(LatestDrafts):
     """Computes one editor's chart at a time, by the functions that make a saved one."""
 
@@ -173,7 +146,7 @@ class ChartDrafts(LatestDrafts):
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc") if name in result},
                     "data": data,
-                    **point_cells(prepared, result),
+                    **trace(prepared, result),
                     **notices,
                 }
                 times.append(perf_counter())

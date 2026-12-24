@@ -29,6 +29,7 @@ from .research_new_chart import save_new_chart
 from .research_preview import preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
+from .research_trace import trace
 
 
 class CreateScientificChart(ResearchModel):
@@ -207,6 +208,28 @@ def register_chart_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         return Response(
             read_chart_plan(available(), project_id, chart_id),
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.get("/api/v1/projects/{project_id}/research/charts/{chart_id}/trace")
+    def chart_trace(
+        project_id: str,
+        chart_id: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """The cells behind a saved chart's points and results, as a draft names them."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        active = available()
+        row = chart_row(active, project_id, chart_id)
+        result = json.loads(row["result_json"])
+        with active.connect() as connection:
+            revision = active.revision(connection, project_id, row["revision_id"])
+        plan = json.loads(revision["plan_json"])
+        return Response(
+            to_json(trace({"plan": plan, "sources": result["sources"]}, result)),
             media_type="application/json",
             headers={"Cache-Control": "private, no-store"},
         )

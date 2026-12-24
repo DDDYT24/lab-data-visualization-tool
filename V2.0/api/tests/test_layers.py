@@ -60,6 +60,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_survival_chart",
         "research_tables",
         "research_tests",
+        "research_trace",
         "result_difference",
         "workbook_archive",
         "workbook_files",
