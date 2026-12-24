@@ -112,6 +112,15 @@ def test_a_sorted_table(rows: list[list[str]], descending: bool) -> None:
     assert len(marks.found) == 2
 
 
+def test_of_two_columns_in_order_the_one_that_says_more_is_named() -> None:
+    names = ["Animal", "group", "value"]
+    rows = [["a1", "WT", "4.4"], ["a2", "WT", "4.1"], ["b1", "KO", "6.2"], ["b2", "KO", "7.1"]]
+    after = sorted(rows, key=lambda row: float(row[2]), reverse=True)
+    changes = compare_tables(table(rows, names), table(after, names))
+    # The groups stand in order too, but only because their values do.
+    assert (changes.sorted_by, changes.descending) == ("value", True)
+
+
 def test_rows_in_another_order_that_is_no_sorting() -> None:
     changes = compare(BARE, [BARE[i] for i in (3, 0, 4, 1, 2)])
     assert kinds(changes) == {"reordered"} and changes.sorted_by is None

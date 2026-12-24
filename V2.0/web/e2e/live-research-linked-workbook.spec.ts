@@ -24,7 +24,7 @@ stream = io.BytesIO(); book.save(stream); sys.stdout.buffer.write(stream.getvalu
 }
 
 /** Stands in for the desktop program, which follows the file; the page knows it by an id and a name. */
-async function desktop(page: Page, linked: Buffer | null) {
+async function desktop(page: Page, linked: Buffer | null, chosen: Rows = START) {
   let bytes = linked, away = false;
   const taken: string[] = [];
   const sha = () => createHash("sha256").update(bytes!).digest("hex");
@@ -36,10 +36,12 @@ async function desktop(page: Page, linked: Buffer | null) {
   await page.addInitScript(() => {
     Object.defineProperty(window, "labvizDesktopTransport", { configurable: true, value: { url: `${location.origin}/preferences`, token: "stand-in", workbookLinks: { canChoose: true } } });
   });
+  // The project details ask the same program for its backups.
+  await page.route(/\/maintenance\/status/, (route) => route.fulfill({ json: { operation: null, backups: [] } }));
   await page.route(/\/workbook-links/, async (route) => {
     const action = new URL(route.request().url()).pathname.split("/").at(-1);
     if (action === "content") return route.fulfill({ body: bytes!, contentType: "application/octet-stream", headers: { "X-LabViz-SHA256": sha() } });
-    if (action === "choose" || action === "locate") { away = false; bytes ??= workbook(START); return route.fulfill({ json: { link: link() } }); }
+    if (action === "choose" || action === "locate") { away = false; bytes ??= workbook(chosen); return route.fulfill({ json: { link: link() } }); }
     if (action === "take") { taken.push(route.request().postDataJSON().sha256); return route.fulfill({ json: { link: link() } }); }
     if (action === "unlink") { bytes = null; return route.fulfill({ json: { id: "link-1", state: "unlinked" } }); }
     return route.fulfill({ json: { canChoose: true, problem: null, links: bytes ? [link()] : [] } });
@@ -206,4 +208,50 @@ test("an empty table takes a chosen workbook at once, and nothing is offered in 
   await expect(plain.getByTestId("research-table-grid")).toBeVisible();
   await expect(plain.getByRole("button", { name: "Link workbook" })).toHaveCount(0);
   await context.close();
+});
+
+test("a long table is followed on the side of the files, with its roles and exclusions", async ({ page }) => {
+  const rows: Rows = [["animal", "group", "value"], ["a1", "WT", 4.1], ["a2", "WT", 4.4], ["a3", "WT", 3.9], ["b1", "KO", 6.2], ["b2", "KO", 6.8], ["b3", "KO", 7.1]];
+  const file = await desktop(page, null, rows);
+  await unlock(page);
+  await page.getByRole("button", { name: "Empty table", exact: true }).click();
+  const research = page.getByTestId("research-workspace");
+  await research.getByRole("button", { name: "Files", exact: true }).click();
+  await research.getByRole("button", { name: "Link workbook", exact: true }).click();
+  await expect(research.getByText(/assay\.xlsx \[Data\]\.tsv · 6 /)).toBeVisible();
+  await expect.poll(() => file.taken).toHaveLength(1);
+  const projectId = page.url().match(/workspace\/([^/?#]+)/)![1];
+  const base = `/api/v1/projects/${projectId}/research`;
+  // Its roles and an exclusion, as the screen would send them.
+  const plan = { mapping: { sample: "animal", experimentalUnit: "animal", group: "group", value: "value" }, analysisUnit: "experimental_unit",
+    workbook: { file: "assay.xlsx", sheet: "Data", headerRow: 1, sha256: file.sha() } };
+  const text = rows.map((row) => row.join("\t")).join("\n");
+  const applied = async (exclusions: object[], expectedRevision?: string) => {
+    const staged = await page.request.post(base + "/preview", { multipart: { plan: JSON.stringify({ ...plan, exclusions }), ...(expectedRevision && { expectedRevision }),
+      files: { name: "assay.xlsx [Data].tsv", mimeType: "text/tab-separated-values", buffer: Buffer.from(text) } } });
+    expect(staged.ok(), await staged.text()).toBeTruthy();
+    const answer = await page.request.post(base + "/apply", { data: { token: (await staged.json()).token, ...(expectedRevision && { expectedRevision }) } });
+    expect(answer.ok(), await answer.text()).toBeTruthy();
+    return answer.json();
+  };
+  const first = await applied([]);
+  const spilled = first.data.observations.find((item: { value: number }) => item.value === 6.8);
+  await applied([{ observationId: spilled.id, reason: "Spilled" }], first.revisionId);
+  await page.goto(`/workspace/${projectId}`);
+  await expect(research.getByTestId("linked-workbook")).toContainText("assay.xlsx · Data");
+  // Sorted by the value, one cell corrected and one animal more: the animals say which row is which.
+  file.save([["animal", "group", "value"], ["b3", "KO", 7.3], ["b2", "KO", 6.8], ["b1", "KO", 6.2], ["a2", "WT", 4.4], ["a1", "WT", 4.1], ["a3", "WT", 3.9], ["a4", "WT", 3.5]]);
+  const notice = research.getByTestId("workbook-changes");
+  for (const words of ["Sorted by value, descending", "1 cell changed", "7.1 → 7.3", "1 row added at the end", "1 exclusion stays with its value"]) await expect(notice).toContainText(words);
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/files-notice.png` }); }
+  await notice.getByRole("button", { name: "Take over", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Project details" });
+  await expect(details).toBeVisible();
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/files-preview.png` }); }
+  await details.getByRole("button", { name: "Apply preview and save revision", exact: true }).click();
+  await expect(details).toBeHidden();
+  const { data } = await (await page.request.get(base)).json();
+  expect(data.plan.workbook.sha256).toBe(file.sha());
+  expect(data.summary).toMatchObject({ observations: 7, excluded: 1 });
+  expect(data.observations.find((item: { exclusionReason: string | null }) => item.exclusionReason).value).toBe(6.8);
 });

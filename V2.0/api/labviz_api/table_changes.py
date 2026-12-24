@@ -337,7 +337,10 @@ class RowMatch:
 def sorted_column(
     before: Table, after: Table, columns: dict[int, int], rows: dict[int, int]
 ) -> tuple[str | None, bool]:
-    """The column the known rows stand in the order of now, when they did not before."""
+    """The column the known rows stand in the order of now, when they did not before.
+
+    Of several, the one with the fewest equal values says the most about the order.
+    """
 
     def order(values: list[str | float]) -> str | None:
         ranked = [(isinstance(v, str), v.casefold() if isinstance(v, str) else v) for v in values]
@@ -348,11 +351,16 @@ def sorted_column(
         ways = {"up": sorted(ranked, key=_rank), "down": sorted(ranked, key=_rank, reverse=True)}
         return next((way for way, wanted in ways.items() if wanted == ranked), None)
 
+    found = []
     for old, new in sorted(columns.items(), key=lambda pair: pair[1]):
-        way = order([plain(after.rows[at][new]) for at in sorted(rows.values())])
+        values = [plain(after.rows[at][new]) for at in sorted(rows.values())]
+        way = order(values)
         if way and way != order([plain(before.rows[at][old]) for at in sorted(rows)]):
-            return after.names[new], way == "down"
-    return None, False
+            found.append((-len(set(values)), new, way))
+    if not found:
+        return None, False
+    _, column, way = min(found)
+    return after.names[column], way == "down"
 
 
 def _rank(value: tuple[bool, Any]) -> tuple[bool, float, str]:
