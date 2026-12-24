@@ -28,7 +28,7 @@ import { useResearchDetails } from "./table/use-research-details";
 import { useResearchProject } from "./table/use-research-project";
 
 const ResearchChartWorkspace = dynamic(() => import("./chart/research-chart-workspace").then((module) => module.ResearchChartWorkspace));
-const ResearchReuseWorkspace = dynamic(() => import("./outputs/research-reuse-workspace").then((module) => module.ResearchReuseWorkspace));
+const ResearchReuseWorkspace = dynamic(() => import("./reuse/research-reuse-workspace").then((module) => module.ResearchReuseWorkspace));
 const ResearchFigureWorkspace = dynamic(() => import("./figure-board/research-figure-workspace").then((module) => module.ResearchFigureWorkspace));
 
 /** The screen of a project: its table, its chart, its figures and its outputs. */

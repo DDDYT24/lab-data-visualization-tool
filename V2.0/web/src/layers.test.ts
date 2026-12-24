@@ -32,7 +32,7 @@ const LAYERS: Record<string, string[]> = {
     "features/workspace/table",
     "features/workspace/chart",
     "features/workspace/figure-board",
-    "features/workspace/outputs",
+    "features/workspace/reuse",
     // The older flow of four steps, from a file to an export.
     "features/workspace/classic",
     // What several of these subjects use, and nobody else.
@@ -50,7 +50,7 @@ const MAY_IMPORT: Record<string, string[]> = {
   [`${WORKSPACE}/table`]: [SHARED],
   [`${WORKSPACE}/chart`]: [SHARED],
   [`${WORKSPACE}/figure-board`]: [SHARED],
-  [`${WORKSPACE}/outputs`]: [SHARED],
+  [`${WORKSPACE}/reuse`]: [SHARED],
   [`${WORKSPACE}/classic`]: [SHARED],
 };
 

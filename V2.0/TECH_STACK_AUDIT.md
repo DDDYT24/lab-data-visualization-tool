@@ -84,7 +84,7 @@ itself through others. Imports of types and imports in tests count too.
 | app | the routes |
 
 - One feature does not import another. `features/workspace` is the screen of a project and holds its
-  subjects together: `table`, `chart`, `figure-board`, `outputs` and `classic`, the older flow from a
+  subjects together: `table`, `chart`, `figure-board`, `reuse` and `classic`, the older flow from a
   file to an export. A subject imports neither another one nor the screen; what several of them use
   stands in `shared`.
 - The map is data in `web/src/layers.test.ts`, and the test enforces it: a new folder is added there.
