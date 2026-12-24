@@ -32,7 +32,8 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState<"saved" | "applied" | null>(null);
-  useDesktopDraft(`templates:${projectId}`, projectId, { research: revision }, { template, name, tables }, (draft) => {
+  // Under `reuse`, which the desktop of 2.5 knows too: one name it does not know refuses every draft.
+  useDesktopDraft(`reuse:templates:${projectId}`, projectId, { research: revision }, { template, name, tables }, (draft) => {
     setTemplate(draft.template); setName(draft.name); setTables(draft.tables); setCheck(null);
   }, !busy, busy);
   useEffect(() => {

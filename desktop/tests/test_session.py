@@ -1,6 +1,7 @@
 """Failure-oriented tests for durable drafts; no scientific database is written."""
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,6 +115,16 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.session.commit(value)
 
+
+    def test_every_draft_of_the_web_client_has_a_name_that_is_known_here(self):
+        source = SOURCE.parents[2] / 'V2.0/web/src'
+        calls = [(path.name, call) for path in source.rglob('*.ts*') if '.test.' not in path.name
+                 for call in re.findall(r'(?<!function )useDesktopDraft(?:<[^(]*>)?\(\s*([^,]+),', path.read_text(encoding='utf-8'))]
+        self.assertGreater(len(calls), 10)
+        for name, key in calls:
+            text = (source / 'features/home' / name).read_text(encoding='utf-8') if key.isidentifier() else ''
+            written = re.search(rf'const {key} = (.+);', text).group(1) if text else key
+            self.assertIn(re.match(r'["`]([a-z-]+)', written).group(1), module.NAMESPACES, name)
 
     def test_settings_route_can_checkpoint_and_restore(self):
         value = self.draft(); value['route'] = '/settings'
