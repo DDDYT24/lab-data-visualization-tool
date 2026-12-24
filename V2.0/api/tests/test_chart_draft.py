@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from labviz_api.cancellation import (
     Cancelled,
     CancelToken,
     LatestDrafts,
+    WorkTurn,
     stopped_by,
 )
 from labviz_api.engine.layers import LAYERS
@@ -555,6 +556,7 @@ def test_refusals_are_those_of_the_save(bench: Workbench) -> None:
     [
         {},
         {"table": TABLE, "revisionId": "r"},
+        {"chartId": "c", "revisionId": "r"},
         {"table": {**TABLE, "tableType": "contingency"}},
         {"table": {**TABLE, "exclusions": [{"observationId": "x", "reason": "y"}]}},
         {"table": {**TABLE, "steps": [{"kind": "table_to_long"}]}},
@@ -679,6 +681,66 @@ def test_an_idle_draft_gives_way_to_all_other_work(
     assert worked.is_set() and held.finished == []
     assert answers[2].json() == {"sequence": 2, "superseded": True}
     assert not turns.active and not turns.execution.locked()
+
+
+class Between:
+    """A lock before which something happens once work has asked for it, as threads may switch."""
+
+    def __init__(self, lock: Any, happens: Callable[[], None]) -> None:
+        self.lock, self.happens = lock, happens
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> Any:
+        if blocking:
+            self.happens()
+        return self.lock.acquire(blocking, timeout)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.lock, name)
+
+
+def test_idle_work_does_not_slip_in_before_work_that_has_asked_for_the_turn() -> None:
+    turn, late = WorkTurn(), CancelToken()
+    began: list[bool] = []
+    turn._lock = Between(turn._lock, lambda: began.append(turn.acquire_idle(late)))  # type: ignore[assignment]
+    # It has looked for idle work to end and found none; one that asks now has to stay out.
+    assert turn.acquire(timeout=1), "waited for idle work that nobody told to end"
+    assert began == [False]
+    turn.release()
+    # Nor may a second one follow the first, which is told to end and does.
+    turn, first, second = WorkTurn(), CancelToken(), CancelToken()
+    assert turn.acquire_idle(first)
+
+    def ends() -> None:
+        with pytest.raises(Cancelled):
+            first.check()
+        turn.release()
+        began.append(turn.acquire_idle(second))
+
+    turn._lock = Between(turn._lock, ends)  # type: ignore[assignment]
+    assert turn.acquire(timeout=1)
+    assert began == [False, False]
+    turn.release()
+    # Once nothing else works or waits it can begin again.
+    time.sleep(2 * QUIET)
+    assert turn.acquire_idle(second)
+    turn.release()
+
+
+def test_a_saved_chart_can_be_looked_at_in_another_way_with_its_own_data(bench: Workbench) -> None:
+    saved, plan, _ = bench.chart(bench.save(TABLE), ANOVA)
+    other = {**ANOVA, "kind": "bar_points"}
+    then = bench.draft(table=TABLE, spec=other)
+    bench.save(edited(1, 1, "2.5"))
+    assert bench.draft(chartId=saved["id"], spec=ANOVA)["plan"] == plan
+    before = bench.stored()
+    now = bench.draft(chartId=saved["id"], spec=other)
+    assert now["plan"] == then["plan"] and now["data"] == then["data"]
+    # The comparison kept from the one is not taken for that of the other.
+    current = bench.draft(revisionId=bench.send("GET", "")["revisionId"], spec=other)
+    assert current["chart"]["analysis"]["result"] != now["chart"]["analysis"]["result"]
+    assert bench.draft(chartId=saved["id"], spec=other)["chart"] == now["chart"]
+    assert bench.stored() == before
+    assert bench.draft(chartId="unknown")["refusal"]["code"] == "chart-not-found"
 
 
 @pytest.mark.parametrize("kind", [k for k, layer in LAYERS.items() if "factorB" in layer.roles])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sqlite3 import Connection
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -12,7 +13,7 @@ from .cancellation import Cancelled, LatestDrafts, checkpoint, stopped_by
 from .plan_notes import marked_plan
 from .refusals import PreparationError
 from .research_chart_render import draw_plan
-from .research_chart_store import result_view
+from .research_chart_store import chart_row, result_view
 from .research_charts import (
     ScientificChartSpec,
     comparison_follows,
@@ -76,11 +77,13 @@ class ChartDraftRequest(ResearchModel):
     table: DraftTable | None = None
     #: The applied revision, instead of a table.
     revision_id: str | None = None
+    #: A saved chart whose data are drawn, instead: those of its revision, applied or not.
+    chart_id: str | None = None
 
     @model_validator(mode="after")
     def one_source(self) -> ChartDraftRequest:
-        if (self.table is None) == (self.revision_id is None):
-            raise ValueError("Send either a table or a revision.")
+        if sum(given is not None for given in (self.table, self.revision_id, self.chart_id)) != 1:
+            raise ValueError("Send a table, a revision or a saved chart.")
         return self
 
 
@@ -199,6 +202,8 @@ class ChartDrafts(LatestDrafts):
         """The data of a draft, and the notices about its table."""
         if request.table is not None:
             return read_draft_table(request.table, project_id)
+        if request.chart_id is not None:
+            return self._charted(project_id, request.chart_id), {}
         return self._applied(project_id, request.revision_id), {}
 
     def _computed(
@@ -216,6 +221,7 @@ class ChartDrafts(LatestDrafts):
         asked = (
             project_id,
             request.revision_id,
+            request.chart_id,
             request.table,
             spec.model_dump(exclude=LOOKS),
         )
@@ -232,6 +238,17 @@ class ChartDrafts(LatestDrafts):
         with self.store.connect() as connection:
             self.store.check_head(connection, project_id, revision_id)
             assert revision_id is not None
-            text = self.store.prepared(connection, project_id, revision_id, keep=False)
+            return self._snapshot(connection, project_id, revision_id)
+
+    def _charted(self, project_id: str, chart_id: str) -> dict[str, Any]:
+        """The data a saved chart was made of, to look at them in another way."""
+        revision_id = chart_row(self.store, project_id, chart_id, header_only=True)["revision_id"]
+        with self.store.connect() as connection:
+            return self._snapshot(connection, project_id, revision_id)
+
+    def _snapshot(
+        self, connection: Connection, project_id: str, revision_id: str
+    ) -> dict[str, Any]:
+        text = self.store.prepared(connection, project_id, revision_id, keep=False)
         prepared: dict[str, Any] = from_json(text, cache_strings="all", allow_inf_nan=False)
         return prepared
