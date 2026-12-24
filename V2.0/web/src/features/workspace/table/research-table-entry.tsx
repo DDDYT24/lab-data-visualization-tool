@@ -90,6 +90,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     if (changed.cells !== cells) {
       // Changed cells are no longer those of the Prism table.
       changed.origin = undefined;
+      if (changed.workbook) changed.workbook = { ...changed.workbook, edited: true };
       // A struck value that is corrected in its cell stays struck out, as one excluded by hand does.
       const marked = new Set(struckCells(value));
       changed.struck = changed.struck && orNone(changed.struck.flatMap((mark) => {

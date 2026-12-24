@@ -327,29 +327,33 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           names={comparisonNames} language={language} current={!outdated} computing={computing} open={resultsOpen} onOpen={setResultsOpen} panel={resultsId}
           label={text(unchanged ? "resultsAndDownloads" : "results")} />
       </Box>}
-      {active && <ChartTypeStrip {...types.strip} disabled={busy} />}
-      {shownChart && shownSpec && <Box sx={{ minWidth: 0 }}>
-        {analysis && <Stack spacing={1}><TestNotices analysis={analysis} language={language} /></Stack>}
-        <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
-          sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
-          <Stack spacing={2} sx={{ pt: 1, minWidth: 0 }}>
-            {unchanged && <SavedChartExports projectId={projectId} chart={chart!} active={active} />}
-            <Stack spacing={1} sx={{ minWidth: 0, ...(outdated && { visibility: "hidden" }) }}>
-              <Typography variant="body2" data-testid="chart-counts">
-                {t("Observations", "观测")}: {shownChart.observations} · {t("Excluded", "已排除")}: {shownChart.excluded}
-                {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
-              </Typography>
-              <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
-              {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart ?? opened?.drawn}
-                showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
+      {/* One child of the column: what stands under the strip takes no room while there is nothing,
+          and the room of its scroll bar is part of the page's margin. */}
+      <Box sx={{ minWidth: 0 }}>
+        {active && <Box sx={{ mb: -1 }}><ChartTypeStrip {...types.strip} disabled={busy} /></Box>}
+        {shownChart && shownSpec && <>
+          {analysis && <Stack spacing={1} sx={{ "&:not(:empty)": { pt: 2 } }}><TestNotices analysis={analysis} language={language} /></Stack>}
+          <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
+            sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
+            <Stack spacing={2} sx={{ pt: 3, minWidth: 0 }}>
+              {unchanged && <SavedChartExports projectId={projectId} chart={chart!} active={active} />}
+              <Stack spacing={1} sx={{ minWidth: 0, ...(outdated && { visibility: "hidden" }) }}>
+                <Typography variant="body2" data-testid="chart-counts">
+                  {t("Observations", "观测")}: {shownChart.observations} · {t("Excluded", "已排除")}: {shownChart.excluded}
+                  {unchanged && <> · {t("Research revision", "研究版本")}: {chart!.revisionId.slice(0, 8)}</>}
+                </Typography>
+                <ChartNumbers chart={shownChart} spec={shownSpec} language={language} />
+                {(shownSpec.fit || shownSpec.auc) && <ChartXYResults projectId={projectId} chartId={chart?.id ?? ""} given={drawn?.chart ?? opened?.drawn}
+                  showFit={!!shownSpec.fit && showFit && !fitInPlan} showAuc={!!shownSpec.auc} language={language} />}
+              </Stack>
+              {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
+                <ChartTestResults noticesShown analysis={compared.analysis} normalisation={compared.normalisation} spec={compared.spec as ScientificChartSpec} language={language} names={comparisonNames} />
+              </Box>}
+              {unchanged && <SavedChartSource chart={chart!} active={active} busy={busy} selected={selected} onPage={turnPage} />}
             </Stack>
-            {compared?.analysis && !(draft.error && !unchanged) && <Box sx={{ minWidth: 0, ...(!resultsAreCurrent && { visibility: "hidden" }) }}>
-              <ChartTestResults noticesShown analysis={compared.analysis} normalisation={compared.normalisation} spec={compared.spec as ScientificChartSpec} language={language} names={comparisonNames} />
-            </Box>}
-            {unchanged && <SavedChartSource chart={chart!} active={active} busy={busy} selected={selected} onPage={turnPage} />}
-          </Stack>
-        </Collapse>
-      </Box>}
+          </Collapse>
+        </>}
+      </Box>
     </Stack>
     <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
       {/* Positioned, so that what stands absolutely in it scrolls with it and does not make the page higher. */}

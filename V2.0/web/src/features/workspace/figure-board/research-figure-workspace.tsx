@@ -22,7 +22,7 @@ import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-
 import type { RenderPlan } from "@/domain/render-plan";
 import type { Distance, FigureBoard, FigureBoardHistory, FigurePart, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { researchFigureApi } from "@/lib/api/research-figure-api";
+import { researchFigureApi, type FigureRedraw } from "@/lib/api/research-figure-api";
 import { unseen } from "@/components/common/styles";
 import { useDesktopDraft, desktopDraftBase } from "@/components/layout/desktop-session";
 import { InBar } from "@/features/workspace/shared/bar-places";
@@ -53,12 +53,15 @@ const unsaved = (draft: FigureDraft, saved: FigureBoard | null) => !saved || !sa
 type FigureState = { draft: FigureDraft; saved: FigureBoard | null };
 type FigureStep = { draft: FigureDraft; opened?: { board: FigureBoard | null } | null };
 
-export function ResearchFigureWorkspace({ projectId, active = true, currentRevision, refreshKey, onSaved, onSelectAnalysis }: {
-  active?: boolean; projectId: string; currentRevision: string | null; refreshKey: number; onSaved?: () => void; onSelectAnalysis?: () => void;
+export function ResearchFigureWorkspace({ projectId, active = true, currentRevision, saveData, refreshKey, onSaved, onSelectAnalysis }: {
+  active?: boolean; projectId: string; currentRevision: string | null; refreshKey: number;
+  /** Saves the changed table and gives its revision; there while the table has changes this figure does not show. */
+  saveData?: () => Promise<string | null>; onSaved?: () => void; onSelectAnalysis?: () => void;
 }) {
   const wide = useMediaQuery("(min-width:1400px)");
   const figureText = useTranslations("figureAppearance");
   const canvasText = useTranslations("figureCanvas");
+  const redrawText = useTranslations("figureRedraw");
   const generation = useTranslations("generation");
   // Only a project with a file has one.
   const quickPlot = useWorkspaceStore((state) => state.sourceKind) === "file";
@@ -86,8 +89,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState("data");
   const [dirty, setDirty] = useState(false);
+  // What the last redrawing did, told while its draft is the one shown.
+  const [redrawn, setRedrawn] = useState<{ draft: FigureDraft; answer: FigureRedraw } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry" | "cancel">("load");
+  const [operation, setOperation] = useState<"load" | "save" | "capture" | "retry" | "cancel" | "redraw">("load");
   const [cancelRequest, setCancelRequest] = useState<{ id: string; accepted: boolean } | null>(null);
   const generationAction = useRef<HTMLButtonElement>(null);
   const figureHeading = useRef<HTMLHeadingElement>(null);
@@ -226,6 +231,16 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
+  /** The figure on the data as they are now, as a draft; the saved one and its charts stay. */
+  const redraw = () => run(async () => {
+    const revision = saveData ? await saveData() : currentRevision;
+    if (!revision) return;
+    const answer = await researchFigureApi.redraw(projectId, specFromDraft(draft), revision);
+    setCatalog(await researchFigureApi.sources(projectId));
+    const next = answer.redrawn.length ? draftFromSpec(answer.figure) : draft;
+    if (next !== draft) update(next, { key: "redraw" });
+    setRedrawn({ draft: next, answer });
+  }, "redraw");
   const retryFigure = (id: string) => run(async () => {
     const board = await researchFigureApi.retry(projectId, id);
     setCancelRequest(null);
@@ -345,6 +360,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     saving: busy && operation === "save", retrying: busy && operation === "retry", saveFailed: !!error && operation === "save", dirty }),
     [saved, readyPreview, loading, busy, operation, error, dirty]);
   const previewBoard = readyPreview;
+  const drawnFromData = selectedIds.some((id) => !!chartOf(id)?.revisionId && !chartOf(id)?.legacy && !fromTable(chartOf(id)?.spec.kind));
   const inspectorBody = <Stack spacing={2}>
     <Typography component="h3" variant="h6" data-figure-field="panel" tabIndex={-1}>{t("Selected panel", "选中面板")} {PANEL_LABELS[inspectedIndex]}</Typography>
     <Tabs value={inspectorTab} onChange={(_, value: string) => setInspectorTab(value)} variant="fullWidth" aria-label={t("Panel inspector sections", "面板设置分区")}>
@@ -404,6 +420,17 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         {loading ? t("Loading layout…", "正在加载布局…") : busy && operation === "save" ? t("Saving layout…", "正在保存布局…") : busy && operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : busy && operation === "load" ? t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
       </Typography>
       {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
+      {complete && (!sameRevision || (!!saveData && drawnFromData)) && redrawn?.draft !== draft && <Alert severity="info" data-testid="figure-older-data"
+        sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 180px" }, "& .MuiAlert-action": { alignItems: "center", pt: 0, whiteSpace: "nowrap" } }}
+        action={currentRevision && <Button color="inherit" size="small" disabled={blocked} onClick={() => void redraw()}>{redrawText(saveData ? "saveAndRedraw" : "redraw")}</Button>}>
+        {saveData ? redrawText("unsaved") : t(
+          "Some panels use historical data revisions. Saving preserves those exact chart bindings.",
+          "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
+      {redrawn?.draft === draft && <Alert severity={redrawn.answer.kept.length ? "warning" : "success"} role="status" data-testid="figure-redrawn">
+        {redrawn.answer.redrawn.length > 0 && <Box>{redrawText("redrawn", { count: redrawn.answer.redrawn.length, panels: redrawn.answer.redrawn.join(", ") })}</Box>}
+        {redrawn.answer.kept.map(({ panels: labels, refusal }) => <Box key={labels.join()}>
+          {redrawText("kept", { count: labels.length, panels: labels.join(", "), reason: refusal ? refusalText(refusal) : redrawText("otherData") })}</Box>)}
+      </Alert>}
       <Button sx={{ "@media (min-width:1400px)": { display: "none" } }} aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{t("Selected panel settings", "选中面板设置")}</Button>
       <Stack spacing={1} sx={{ order: 1, minWidth: 0 }} data-testid="saved-figure-region">
       {saved && (generating || cancelled) && <Paper variant="outlined" sx={{ p: 1.25 }} data-testid="figure-generation">
@@ -625,9 +652,6 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       {problems.length > 0 && <Alert severity="warning" data-testid="figure-draft-problems">
         {problems.map(({ panel, kind }) => <Typography key={`${panel}:${kind}`} variant="body2">{t(`Panel ${PANEL_LABELS[panel]}`, `面板 ${PANEL_LABELS[panel]}`)}: {problemText[kind]}</Typography>)}
       </Alert>}
-      {complete && !sameRevision && <Alert severity="info">{t(
-        "Some panels use historical data revisions. Saving preserves those exact chart bindings.",
-        "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
           </Stack>
         </AccordionDetails>
       </Accordion>

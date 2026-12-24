@@ -32,6 +32,7 @@ from .research_preparation import (
     StruckCells,
     TableBlock,
     TableStep,
+    WorkbookOrigin,
     fail,
     stable_id,
 )
@@ -83,6 +84,7 @@ class TableRequest(ResearchModel):
         default_factory=list
     )
     origin: PrismOrigin | None = None
+    workbook: WorkbookOrigin | None = None
 
     @model_validator(mode="after")
     def units_have_rows(self) -> TableRequest:
@@ -331,6 +333,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
                 ],
                 # As for measurement tables: the next grid the user saves starts from this plan.
                 analysis_unit="experimental_unit",
+                workbook=request.workbook,
             )
             result["source"] = {
                 "name": PASTED_NAME,
@@ -383,6 +386,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
             for (row, column), reason in reasons.items()
         ],
         analysis_unit="experimental_unit",
+        workbook=request.workbook,
     )
     return {
         "cells": [headers, *body],
@@ -473,6 +477,7 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         name: value
         for name, value in (
             ("origin", steps[0].get("origin")),
+            ("workbook", plan.get("workbook")),
             ("struck", struck),
             ("struckReason", reason if struck else None),
             ("excluded", [item for item in out if item["reason"] != reason]),

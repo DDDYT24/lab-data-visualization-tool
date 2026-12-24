@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openPart, openResults, titleChart, unlock } from "./support/live";
+import { chooseTest, openPart, openResults, takeType, titleChart, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -105,12 +105,9 @@ test("a chart is laid on its side with one setting; its parts, points and bracke
 test("a kind without groups offers no direction, and a figure says that it takes no lying chart yet", async ({ page, expectConsoleError }) => {
   const charts = await paste(page);
   await redrawn(charts, () => direction(charts, "Horizontal").click());
-  const family = charts.getByRole("combobox", { name: "Chart family", exact: true });
-  await family.click();
-  await page.getByRole("option", { name: "Paired change", exact: true }).click();
+  await takeType(charts, "Paired change");
   await expect(charts.getByRole("group", { name: "Direction", exact: true })).toHaveCount(0);
-  await family.click();
-  await page.getByRole("option", { name: "Bar with points", exact: true }).click();
+  await takeType(charts, "Bar with points");
   // The choice was kept for the next kind that can lie.
   await expect(direction(charts, "Horizontal")).toHaveAttribute("aria-pressed", "true");
   await expect(charts.getByTestId("chart-computing")).toHaveCount(0);

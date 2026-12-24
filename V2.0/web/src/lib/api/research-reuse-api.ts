@@ -9,7 +9,7 @@ const templateRecord = z.object({ id: z.string(), name: z.string(), createdAt: z
 const refusal = z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable();
 const sideSchema = z.object({ value: z.number(), lower: z.number().nullable(), upper: z.number().nullable() });
 const headerSchema = z.object({ method: z.string().nullable(), methodVersion: z.string().nullable(), unit: z.string().nullable() });
-const differenceSchema = z.object({
+export const differenceSchema = z.object({
   before: headerSchema, after: headerSchema, methodChanged: z.boolean(), versionChanged: z.boolean(), unitChanged: z.boolean(), total: z.number(),
   rows: z.array(z.object({
     kind: z.enum(["n", "summary", "statistic", "estimate", "p", "fit"]), name: z.string(), group: z.string().nullable(), other: z.string().nullable(),

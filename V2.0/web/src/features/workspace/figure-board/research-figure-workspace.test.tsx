@@ -11,7 +11,7 @@ import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn(), artifact: vi.fn(() => "") } }));
-vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn() } }));
+vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn(), redraw: vi.fn() } }));
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
 vi.mock("./research-figure-panel-editor", () => ({
   ResearchFigurePanelEditor: ({ axes }: { axes: RenderPlan["panels"][number]["axes"] | null }) => <div>{axes?.x.title}</div>,
@@ -207,6 +207,45 @@ it.each([["contingency", "counts:1", false], ["survival", "survival:1", false], 
       expect(container.textContent!.includes("historical data revisions")).toBe(historical);
       expect(container.textContent!.includes("research revision:")).toBe(historical);
       expect(container.textContent).not.toContain("save to preview the figure");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+it.each([["the applied data", false], ["a changed table, saved first", true]] as const)(
+  "redraws a figure on %s as a draft that undo takes back, and names the panel that stays", async (_, changedTable) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const spec = { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["old", "other"] };
+    const board = { id: "board", createdAt: "", composed: true, panels: [], spec };
+    vi.mocked(researchFigureApi.save).mockClear();
+    vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board] });
+    vi.mocked(researchFigureApi.get).mockResolvedValue(board);
+    const chart = (id: string, revisionId: string, title: string) => ({ id, revisionId, createdAt: "", legacy: false, spec: { kind: "xy" as const, title } });
+    const old = [chart("old", changedTable ? "now" : "before", "First"), chart("other", "elsewhere", "Second")];
+    vi.mocked(researchFigureApi.sources).mockResolvedValueOnce({ charts: old }).mockResolvedValue({ charts: [...old, chart("new", "next", "First")] });
+    vi.mocked(researchFigureApi.redraw).mockReset().mockResolvedValue({ figure: { ...spec, panelChartIds: ["new", "other"] },
+      charts: { old: "new" }, redrawn: ["A"], kept: [{ panels: ["B"], title: "Second", refusal: null }] });
+    const saveData = vi.fn(async () => "next");
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const button = (name: string) => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
+    try {
+      await act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision={changedTable ? "now" : "next"}
+        saveData={changedTable ? saveData : undefined} refreshKey={0} /></WithBar>));
+      await act(async () => button(changedTable ? "saveAndRedraw" : "redraw").click());
+      expect(saveData).toHaveBeenCalledTimes(changedTable ? 1 : 0);
+      expect(vi.mocked(researchFigureApi.redraw).mock.lastCall).toEqual(["project", expect.objectContaining({ panelChartIds: ["old", "other"] }), "next"]);
+      expect(container.querySelector('[data-testid="figure-redrawn"]')!.textContent).toContain("redrawn");
+      expect(container.querySelector('[data-testid="figure-redrawn"]')!.textContent).toContain("kept");
+      expect(container.querySelector('[data-testid="figure-save-state"]')!.textContent).toBe("Unsaved layout");
+      // Only a draft: saving is left to the user, and the step can be taken back.
+      expect(researchFigureApi.save).not.toHaveBeenCalled();
+      await act(async () => button("undoStep").click());
+      expect(container.querySelector('[data-testid="figure-save-state"]')!.textContent).toBe("Saved locally");
+      expect(container.querySelector('[data-testid="figure-redrawn"]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
       container.remove();

@@ -26,6 +26,7 @@ import { ResearchTablePanel } from "./table/research-table-panel";
 import { useWording } from "./table/research-words";
 import { tableFigureStore } from "./table/table-foot";
 import { EditHistoryButtons } from "./shared/use-edit-history";
+import { useLinkedWorkbook } from "./table/use-linked-workbook";
 import { useResearchDetails } from "./table/use-research-details";
 import { useResearchProject } from "./table/use-research-project";
 
@@ -66,6 +67,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   });
   const { view, preview, entry, table, struck, parked, chartTableEntry, draftTable, dirty, busy, operation, error, previewRunning, cancelled, edits, editor } = project;
 
+  const workbook = useLinkedWorkbook(project);
   useEffect(() => { onTaskChange?.(task); }, [task, onTaskChange]);
 
   function selectTask(value: ResearchTask) {
@@ -111,7 +113,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     : text("Saved state", "已保存状态");
   // Beside a chart, whether the table is saved is said with it.
   const told = cancelled || !!error || busy || preview !== null || (dirty && (entry === "files" || chartTableEntry));
-  const names = entry === "table" ? table.origin ? [table.origin.file] : []
+  const names = entry === "table" ? [table.origin ?? table.workbook].flatMap((origin) => origin?.file ?? [])
     : (project.files.length ? project.files : view?.data?.sources ?? []).map(({ name }) => name).filter((name) => name !== PASTED_TABLE);
   const source = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
   const withheld = preview ? 0 : view?.data?.summary.withheldReasons.length ?? 0;
@@ -165,7 +167,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // With a scroll of its own it has to be reached by the keys, also while its controls are disabled.
         tabIndex={0} aria-label={text("Data table and files", "数据表与文件")}
         sx={{ m: 0, p: 0, border: 0, minWidth: 0, "@media (min-width:900px)": { ...ownScroll, height: COLUMN_HEIGHT } }}>
-        <ResearchTablePanel project={project} details={details} figure={figure} trace={trace} onLeave={(revision) => { setLeaveFor(revision); setDiscardOpen(true); }}
+        <ResearchTablePanel project={project} workbook={workbook} details={details} figure={figure} trace={trace} onLeave={(revision) => { setLeaveFor(revision); setDiscardOpen(true); }}
           onSteps={() => { details.change({ expandedSections: { ...details.form.expandedSections, preparation: true } }); setDetailsOpen(true); }} />
       </Box>}
       {active && task === "data" && chartTableEntry && <Stack spacing={1} sx={{ minWidth: 0 }}><Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
@@ -187,7 +189,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </>}
       <Box role="tabpanel" id="research-region-figures" aria-labelledby="research-tab-figures" hidden={task !== "figures"}>
       {openedTasks.has("figures") && view?.supported && <ResearchFigureWorkspace active={active && task === "figures"} projectId={projectId} currentRevision={view.revisionId}
-        onSelectAnalysis={() => selectTask("data")} refreshKey={chartGeneration} onSaved={() => setFigureGeneration((n) => n + 1)} />}
+        saveData={draftTable && !busy ? project.saveTable : undefined} onSelectAnalysis={() => selectTask("data")} refreshKey={chartGeneration} onSaved={() => setFigureGeneration((n) => n + 1)} />}
       </Box>
       <Box role="tabpanel" id="research-region-outputs" aria-labelledby="research-tab-outputs" hidden={task !== "outputs"}>
       {openedTasks.has("outputs") && view?.supported && <ResearchReuseWorkspace projectId={projectId} revision={view.revisionId}

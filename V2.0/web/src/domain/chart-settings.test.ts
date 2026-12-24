@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { layerKinds, layers } from "./capabilities";
-import { changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
+import { changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -180,4 +180,14 @@ it("asks for a lying chart only where it was chosen and the kind can lie, and go
   expect(again.orientation).toBe("horizontal");
   expect(specOf({ ...again, orientation: null })).not.toHaveProperty("orientation");
   expect(storedChartSettings({ kind: again.kind }).orientation).toBeNull();
+});
+
+it("renames several groups at once, also two that swap their names", () => {
+  const settings = { ...newChartSettings(), groupOrder: ["WT", "KO", "Third"], control: "WT",
+    styles: [{ group: "WT", color: "#111111", marker: "o" }, { group: "KO", color: "#222222", marker: "s" }] as CategoryStyle[] };
+  const next = withRenamedGroups(settings, { WT: "KO", KO: "WT", Third: "Fourth" });
+  expect(next.groupOrder).toEqual(["KO", "WT", "Fourth"]);
+  expect(next.control).toBe("KO");
+  expect(next.styles.map(({ group, color }) => [group, color])).toEqual([["KO", "#111111"], ["WT", "#222222"]]);
+  expect(withRenamedGroups(settings, {})).toBe(settings);
 });

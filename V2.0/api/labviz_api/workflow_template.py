@@ -52,6 +52,8 @@ def check_legacy_colors(colors: list[dict[str, str | int | None]]) -> None:
 def check_recipe(plan: PreparationPlan) -> None:
     if plan.exclusions:
         raise ValueError("Templates cannot carry row-specific exclusion decisions.")
+    if plan.workbook is not None:
+        raise ValueError("Templates name no workbook.")
 
 
 class TemplatePanel(ResearchModel):

@@ -61,7 +61,7 @@ export function DesktopDataTools() {
   const copyLabel = (value: string | null) => value ? `${t("Restored copy", "恢复副本")} ${value.slice(0, 8)}` : t("Original profile", "原资料");
   return <Stack spacing={2} data-testid="desktop-data-tools">
     <Typography component="h3" variant="subtitle1">{t("Desktop data and drafts", "桌面数据与草稿")}</Typography>
-    <Typography>{t("Backup saves the database, object files, preferences and draft sources. The app saves your edits and briefly restarts local services. Finish uploads, calculations and downloads first.", "备份包含数据库、对象文件、偏好和草稿来源。应用会保存编辑内容并短暂重启本地服务，请先完成上传、计算和下载。")}</Typography>
+    <Typography>{t("Backup saves the database, object files, preferences, draft sources, and the links to your workbooks with their file locations, but not the workbooks. The app saves your edits and briefly restarts local services. Finish uploads, calculations and downloads first.", "备份包含数据库、对象文件、偏好、草稿来源，以及工作簿链接及其文件位置，但不包含工作簿本身。应用会保存编辑内容并短暂重启本地服务，请先完成上传、计算和下载。")}</Typography>
     <Button disabled={busy || waiting} variant="outlined" onClick={() => void submit("backup")}>{t("Back up data and drafts", "备份数据与草稿")}</Button>
     <TextField select label={t("Desktop backup", "桌面备份")} value={backupId} onChange={event => setBackupId(event.target.value)}>
       <MenuItem value="">{t("Choose a backup", "选择备份")}</MenuItem>
