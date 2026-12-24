@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, takeType } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -134,7 +134,7 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
     await charts.getByRole("combobox", { name: label, exact: true }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
   };
-  await choose("Chart family", "Grouped strip");
+  await takeType(charts, "Grouped strip");
   await chooseTest(charts, "Repeated-measures ANOVA");
   await openPart(charts, "test");
   await choose("Comparisons", "Each level with the first");

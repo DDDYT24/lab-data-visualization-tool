@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, fromMenu } from "./support/live";
+import { openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, fromMenu, takeType } from "./support/live";
 
 // Read at run time: the web image builds this folder alone, without the API fixtures.
 type FitParameter = { name: string; estimate: number; se: number; lower: number; upper: number };
@@ -66,7 +66,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   await applyPreparation(page);
   await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await select(page, charts, t("Chart family", "图表类型"), t("XY", "XY 图"));
+  await takeType(charts, t("XY", "XY 图"));
   return charts;
 }
 

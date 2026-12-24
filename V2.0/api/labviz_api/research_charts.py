@@ -224,7 +224,7 @@ def default_summary(
         return "none"
     cells: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for item in observations:
-        level = item["factorB"] if layer.x_axis == "groupFactorB" else None
+        level = item.get("factorB") if layer.x_axis == "groupFactorB" else None
         cells[item["group"], level].append(item)
     try:
         fewest = min((len(summary_values(items, unit)) for items in cells.values()), default=0)

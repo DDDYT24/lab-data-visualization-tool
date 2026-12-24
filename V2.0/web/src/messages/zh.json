@@ -1211,6 +1211,16 @@
     "next": "下一页实验单位",
     "emptyXY": "请显示原始观测点、添加均值汇总或选择拟合模型。"
   },
+  "chartTypes": {
+    "label": "图表类型",
+    "tables": { "contingency": "计数图", "survival": "生存曲线" },
+    "needsRoles": "需要{roles}",
+    "needsTable": {
+      "measured": "需要测量值表格",
+      "contingency": "需要计数表",
+      "survival": "需要生存表"
+    }
+  },
   "chartSettings": {
     "addTitle": "添加标题",
     "countLabels": "组名下显示 n",
@@ -1239,7 +1249,6 @@
     },
     "parts": "图的各部分",
     "back": "全部设置",
-    "kind": "图表类型",
     "rolesMissing": "请先在数据中映射{roles}，再绘制此图。",
     "role": {
       "sample": "样本",

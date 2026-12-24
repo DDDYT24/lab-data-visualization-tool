@@ -70,6 +70,47 @@ def checkpoint() -> None:
         token.check()
 
 
+#: Seconds that other work has to be over before idle work begins, so that it does not slip in
+#: between the parts of an export or two edits.
+QUIET = 0.2
+
+
+class WorkTurn:
+    """The one turn all research work shares. What nobody waits for takes it only while it is free,
+    and ends at its next checkpoint once anything else asks for it."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._idle: CancelToken | None = None
+        self._worked = -QUIET
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if (idle := self._idle) is not None:
+            idle.cancel()
+        return self._lock.acquire(blocking, timeout)
+
+    def acquire_idle(self, token: CancelToken) -> bool:
+        if monotonic() - self._worked < QUIET or not self._lock.acquire(blocking=False):
+            return False
+        self._idle = token
+        return True
+
+    def release(self) -> None:
+        if self._idle is None:
+            self._worked = monotonic()
+        self._idle = None
+        self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def __enter__(self) -> None:
+        self.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
 #: Seconds between looks at whether a waiting draft was overtaken.
 WAIT = 0.1
 #: Editors whose last sequence number is remembered; far more than are open at once.
@@ -93,10 +134,13 @@ class LatestDrafts:
             self._first.popitem(last=False)
 
     @contextmanager
-    def turn(self, project_id: str, session: str, sequence: int) -> Iterator[CancelToken]:
+    def turn(
+        self, project_id: str, session: str, sequence: int, *, idle: bool = False
+    ) -> Iterator[CancelToken]:
         """The turn of one draft among all research work, taken without a place in the job queue.
 
         Raises `Cancelled` once a newer draft came: before the turn, at a checkpoint or at its end.
+        An `idle` one is cancelled too when other work has the turn or asks for it.
         """
         key, token = (project_id, session), CancelToken()
         mine = (sequence, token)
@@ -110,8 +154,12 @@ class LatestDrafts:
         try:
             # Give the thread back once overtaken: someone who keeps editing during a long export
             # would otherwise take every one.
-            while not self.execution.acquire(timeout=WAIT):
-                token.check()
+            if idle:
+                if not self.execution.acquire_idle(token):
+                    raise Cancelled
+            else:
+                while not self.execution.acquire(timeout=WAIT):
+                    token.check()
             try:
                 token.check()
                 yield token

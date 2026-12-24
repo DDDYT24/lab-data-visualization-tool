@@ -170,8 +170,7 @@ it.each([
     first: "before", second: "after", bandwidth: "", scale: "equal_width", points: true, pointRendering: "auto" };
   await setup(true, { format: "labviz-desktop-checkpoint-v1", route: "/workspace/p1", checkpointId: "draft",
     entries: { [key]: { version: 1, projectId: "p1", base: { research: "r1" }, value } } });
-  const selections = Array.from(container.querySelectorAll('[role="combobox"]'), (node) => node.textContent);
-  expect(selections).toContain(family);
+  expect(container.querySelector('[data-testid="chart-types"] [aria-pressed="true"]')?.textContent).toBe(family);
   if (kind.startsWith("factor_")) {
     expect(container.textContent).toContain("Map factor B");
     const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Save chart");

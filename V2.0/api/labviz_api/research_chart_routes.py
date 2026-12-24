@@ -121,6 +121,7 @@ def register_chart_routes(
         session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
         sequence: Annotated[int, Query(ge=0)],
         part: Literal["plan", "results"] = "results",
+        idle: bool = False,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -129,12 +130,15 @@ def register_chart_routes(
 
         `plan` leaves out a comparison that takes longer than the drawing and says so with
         `pending`; the same request with `results` and the same sequence then gives all of it. A
-        newer draft of the same editor ends this one.
+        newer draft of the same editor ends this one. An `idle` one is `superseded` too when any
+        other research work is running or comes: ask again later.
         """
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         assert drafts is not None
-        view, timings = drafts.answer(project_id, session, sequence, body, compare=part != "plan")
+        view, timings = drafts.answer(
+            project_id, session, sequence, body, compare=part != "plan", idle=idle
+        )
         return Response(
             to_json(view),
             media_type="application/json",

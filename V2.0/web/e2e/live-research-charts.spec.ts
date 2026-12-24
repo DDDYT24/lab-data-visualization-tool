@@ -4,7 +4,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { buildPlanOption, planText } from "../src/components/common/render-plan-option";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
-import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, fromMenu } from "./support/live";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, fromMenu, takeType } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -92,8 +92,7 @@ async function openXY(page: Page, csv: string, rowCount: number) {
   await applyPreparation(page);
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
-  await page.getByRole("option", { name: "XY", exact: true }).click();
+  await takeType(charts, "XY");
   return charts;
 }
 
@@ -175,7 +174,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   for (const [index, family] of ["Box with points", "Bar with points", "Grouped strip", "Grouped bar"].entries()) {
     // A click on a point opened the settings of its group.
     await openPart(charts, null);
-    await select("Chart family", family);
+    await takeType(charts, family);
     if (family === "Grouped bar") {
       await chooseTest(charts, "Two-way ANOVA");
       await openPart(charts, "test");
@@ -255,10 +254,9 @@ test("three scientific charts persist and export the same saved data", async ({ 
   const charts = page.getByTestId("research-charts");
   await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const titles = ["Raw saved", "Paired saved", "Violin saved"];
-  for (const [index, family] of ["Grouped raw points", "Paired change", "Violin distribution"].entries()) {
+  for (const [index, family] of ["Raw points", "Paired change", "Violin"].entries()) {
     await openPart(charts, null);
-    await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
-    await page.getByRole("option", { name: family, exact: true }).click();
+    await takeType(charts, family);
     await titleChart(charts, titles[index]);
     await page.getByRole("button", { name: "Save chart" }).click();
     await expect(page.getByTestId("chart-state")).toHaveText("Saved");
@@ -303,8 +301,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await charts.screenshot({ path: testInfo.outputPath("chart-mobile-zh.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
   // A bandwidth the API cannot use is marked and not sent.
-  await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
-  await page.getByRole("option", { name: "小提琴分布图", exact: true }).click();
+  await takeType(charts, "小提琴图");
   await charts.getByRole("button", { name: "细节", exact: true }).click();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("-1");
   await expect(charts.getByText("必须大于零", { exact: true })).toBeVisible();
@@ -312,8 +309,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("");
   // A refusal is worded in the reader's language, also when the settings are refused before any data.
   expectConsoleError(/422/);
-  await charts.getByRole("combobox", { name: "图表类型", exact: true }).click();
-  await page.getByRole("option", { name: "配对变化图", exact: true }).click();
+  await takeType(charts, "配对变化图");
   await openPart(charts, "xAxis");
   await charts.getByRole("textbox", { name: "第一个时间点", exact: true }).fill("第一周");
   await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");

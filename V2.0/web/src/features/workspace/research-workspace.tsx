@@ -18,6 +18,7 @@ import { useRefusalText } from "@/lib/use-refusal-text";
 import { InBar } from "./shared/bar-places";
 import { COLUMN_HEIGHT, ownScroll } from "./shared/own-scroll";
 import { traceStore } from "./shared/trace";
+import { TableChartTypes } from "./chart/chart-type-strip";
 import { ResearchCountChart } from "./chart/research-count-chart";
 import { ResearchDetailsDrawer } from "./table/research-details-drawer";
 import { ResearchSurvivalChart } from "./chart/research-survival-chart";
@@ -167,12 +168,12 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         <ResearchTablePanel project={project} details={details} figure={figure} trace={trace} onLeave={(revision) => { setLeaveFor(revision); setDiscardOpen(true); }}
           onSteps={() => { details.change({ expandedSections: { ...details.form.expandedSections, preparation: true } }); setDetailsOpen(true); }} />
       </Box>}
-      {active && task === "data" && chartTableEntry && <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
+      {active && task === "data" && chartTableEntry && <Stack spacing={1} sx={{ minWidth: 0 }}><Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
         {table.tableType === "contingency" ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
           onCaptured={() => setChartGeneration((value) => value + 1)} />
           : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
             onCaptured={() => setChartGeneration((value) => value + 1)} />}
-      </Paper>}
+      </Paper><TableChartTypes table={table.tableType} /></Stack>}
       {openedTasks.has("data") && view && <Box hidden={chartTableEntry} sx={{ minWidth: 0 }}>
         <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={editor}
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={project.saveTable}
