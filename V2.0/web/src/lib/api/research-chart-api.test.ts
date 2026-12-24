@@ -17,6 +17,7 @@ const drawn = {
   sequence: 7, superseded: false, pending: true, plan: Object.values(plans)[0],
   chart: { spec: {}, chosenStyles: [], resultSha256: "a", groups: [], sources: [], observations: 1, excluded: 0, analysis: null, normalisation: null, densityMethods: [] },
   columns: ["Control"], cells: { a: [0, 1, 0] }, excludedCells: [{ cell: [0, 2, 0], text: "7", reason: "spilled" }],
+  traced: [{ kind: "summary", marks: ["summary:0"], index: null, groups: ["Control"], at: null, n: [1], cells: [[0, 0, 1, 1]], statistic: "mean", unit: "observation", estimate: 1, lower: null, upper: null }],
   exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0]] },
   data: { mapping: { group: "group", factorB: null }, groups: ["Control"], levels: [] },
 };

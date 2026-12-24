@@ -130,7 +130,33 @@ export type ChartDraftInput = { spec: NewChartSpec } & ({ table: DraftTable } | 
 const chartDataSchema = z.object({
   mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
 });
-const drawnChartSchema = z.object({
+const cell = z.tuple([z.number(), z.number(), z.number()]);
+const traced = {
+  /** Ids of the plan's marks, `index` the place in them; `bracket:n` is the plan's bracket n. */
+  marks: z.array(z.string()), index: z.number().nullable(),
+  /** The levels compared, for a comparison within the group `at`. */
+  groups: z.array(z.string().nullable()), at: z.union([z.string(), z.number()]).nullable(),
+  n: z.array(z.number().nullable()),
+  /** The cells behind it: source, column, first and last row. */
+  cells: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+};
+const ends = { lower: z.number().nullable(), upper: z.number().nullable() };
+/** Where a chart's numbers come from. */
+export const chartTraceSchema = z.object({
+  /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
+  columns: z.array(z.string()), cells: z.record(z.string(), cell),
+  /** The first of the excluded values, their cells as in `cells`. */
+  excludedCells: z.array(z.object({ cell, text: z.string(), reason: z.string() })),
+  /** What stands behind each mean, curve and bracket, with the numbers of the stored result. */
+  traced: z.array(z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("summary"), ...traced, statistic: z.string(), unit: z.string(), estimate: z.number(), ...ends }),
+    z.object({ kind: z.literal("curve"), ...traced, level: z.number(), parameters: z.array(z.object({ name: z.string(), estimate: z.number(), ...ends })) }),
+    z.object({ kind: z.literal("comparison"), ...traced, statistic: z.string().nullable(), level: z.number().nullish(), estimate: z.number().nullable(), ...ends, p: z.number().nullable(), pText: z.string().nullable() }),
+  ])),
+});
+export type ChartTrace = z.infer<typeof chartTraceSchema>;
+export type Traced = ChartTrace["traced"][number];
+const drawnChartSchema = chartTraceSchema.extend({
   superseded: z.literal(false), sequence: z.number(),
   /** The comparison is still to come: ask for the results with the same sequence number. */
   pending: z.boolean(),
@@ -139,10 +165,6 @@ const drawnChartSchema = z.object({
     spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
     analysis: true, normalisation: true, marksFit: true, densityMethods: true,
   }).extend(chartDetailsSchema.shape.result.shape),
-  /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
-  columns: z.array(z.string()), cells: z.record(z.string(), z.tuple([z.number(), z.number(), z.number()])),
-  /** The first of the excluded values, their cells as in `cells`. */
-  excludedCells: z.array(z.object({ cell: z.tuple([z.number(), z.number(), z.number()]), text: z.string(), reason: z.string() })),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
   /** What the settings can name. */
   data: chartDataSchema,

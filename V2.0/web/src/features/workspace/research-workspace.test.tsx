@@ -18,6 +18,7 @@ import { WithBar } from "./shared/bar-fixture";
 import { drawnChart } from "./chart/drawn-chart-fixture";
 import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+import { traceStore } from "./shared/trace";
 import { tableFigureStore } from "./table/table-foot";
 import { ResearchTableEntry } from "./table/research-table-entry";
 import { ResearchWorkspace } from "./research-workspace";
@@ -40,6 +41,7 @@ const draft = (cells: string[][], extra: Partial<Omit<TableDraft, "struck"> & Ta
 const template = [["Group A", "Group B"], ...Array.from({ length: 5 }, () => ["", ""])];
 
 const figure = tableFigureStore();
+const trace = traceStore();
 
 async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   value = next;
@@ -48,7 +50,7 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} figure={figure} onChange={(changed, label) => { value = changed; edited = label; }} />
+      <ResearchTableEntry value={value} figure={figure} trace={trace} onChange={(changed, label) => { value = changed; edited = label; }} />
     </NextIntlClientProvider>,
   ));
   await openSetup();

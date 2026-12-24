@@ -1136,6 +1136,15 @@
     "invalid-experiment-metadata": "The experiment details cannot be saved. The experiment and the run name hold at most 200 characters, the replicate and the batch ID at most 100.",
     "unknown-quality-finding": "The findings about your data have changed since. Open this step again and choose once more."
   },
+  "chartTrace": {
+    "points": "Points of the figure",
+    "pointKeys": "Arrow keys go from point to point, Enter goes to its cell in the table, Escape lets go.",
+    "marked": "{count, plural, =0 {No point of these cells} one {# point marked in the figure} other {# points marked in the figure}}",
+    "result": "Result",
+    "interval": "Interval",
+    "range": "{lower} to {upper}",
+    "cells": "Cells"
+  },
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",
     "notSavedHere": "Kept as a draft; not a saved chart yet.",

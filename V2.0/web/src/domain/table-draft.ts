@@ -20,6 +20,9 @@ export const MAX_ROWS = 100_000;
 export const letter = (index: number): string =>
   (index >= 26 ? letter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
 
+/** "B4", as a spreadsheet names a cell; row 0 is the header. */
+export const cellName = (row: number, column: number) => `${letter(column)}${row + 1}`;
+
 /** A header row naming the parts of the type, and empty rows to type into. */
 export function templateTable(tableType: TableType, t: Words): string[][] {
   const rowColumn = { column: [], grouped: [t("templateFactorB")], xy: [t("templateX")], contingency: [t("templateOutcome")], survival: [] }[tableType];

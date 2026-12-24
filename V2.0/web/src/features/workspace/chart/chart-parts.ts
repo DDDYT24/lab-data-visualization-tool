@@ -6,7 +6,9 @@ export type ChartPart = { kind: "title" | "yAxis" | "xAxis" | "summary" | "curve
 export const partKey = (part: ChartPart) => ("name" in part ? `${part.kind}:${part.name}` : part.kind);
 export const samePart = (a: ChartPart | null, b: ChartPart | null) => a === b || (!!a && !!b && partKey(a) === partKey(b));
 
-type Box = { left: number; top: number; width: number; height: number };
+/** A mark of the plan, `index` the place in it where it holds several; `bracket:n` is the plan's bracket n. */
+export type Drawn = { mark: string; index: number | null };
+type Box = { left: number; top: number; width: number; height: number; of?: Drawn };
 export type DrawnPart = { part: ChartPart; boxes: Box[] };
 /** Where the preview put the plan's only panel, in CSS pixels. */
 export type Placed = {
@@ -52,8 +54,9 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const seen = (box: Box): Box[] => {
     const left = Math.max(box.left, plot.left), top = Math.max(box.top, plot.top);
     const right = Math.min(box.left + box.width, plot.right), bottom = Math.min(box.top + box.height, plot.bottom);
-    return right > left && bottom > top ? [{ left, top, width: right - left, height: bottom - top }] : [];
+    return right > left && bottom > top ? [{ ...box, left, top, width: right - left, height: bottom - top }] : [];
   };
+  const drawnAs = (mark: string, index: number | null, box: Box): Box => ({ ...box, of: { mark, index } });
   const byLevel = xKind === "groupFactorB", columns = xKind === "group" || byLevel;
   /** The group or level whose name and colour a mark has. */
   const named = (mark: RenderPlanMark): ChartPart | null => byLevel
@@ -79,49 +82,52 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   }) : [];
 
   const points = panel.marks.flatMap((mark) => {
-    const part = mark.kind === "points" ? named(mark) : null;
-    return part && mark.kind === "points" ? [{ part, at: mark.x.map((x, index) => at(x, mark.y[index]!)), x: mark.x }] : [];
+    return mark.kind === "points" ? [{ part: named(mark), at: mark.x.map((x, index) => at(x, mark.y[index]!)), x: mark.x, y: mark.y, ids: mark.sourceRefs }] : [];
   });
-  const coloured: DrawnPart[] = xKind === "group" ? [] : points.map(({ part, at: places, x }) => {
+  const coloured: DrawnPart[] = xKind === "group" ? [] : points.flatMap(({ part, at: places, x }) => {
+    if (!part) return [];
     // One box for each place on a category axis: a level is drawn in every group.
     const clusters = new Map<number, [number, number][]>();
     places.forEach((place, index) => { const key = xKind === "numeric" ? 0 : Math.round(x[index]!); clusters.set(key, [...(clusters.get(key) ?? []), place]); });
-    return { part, boxes: [...clusters.values()].flatMap((cluster) => seen(around(cluster))) };
+    return [{ part, boxes: [...clusters.values()].flatMap((cluster) => seen(around(cluster))) }];
   });
 
   const summaries = panel.marks.filter(isSummary).flatMap((mark): Box[] => {
-    if (mark.kind === "summary") return seen(around([at(mark.x0, mark.y), at(mark.x1, mark.y)], 4));
-    if (mark.kind === "errorbar") return mark.x.flatMap((x, i) => seen(around([at(x, mark.y[i]! - mark.error[i]!), at(x, mark.y[i]! + mark.error[i]!)], NEAR - 2)));
-    if (mark.kind === "polyline") return mark.id.startsWith("interval:") ? seen(around([at(mark.x[0]!, mark.y[0]!), at(mark.x[1]!, mark.y[1]!)], NEAR - 2))
-      : mark.x.flatMap((x, i) => seen(around([at(x, mark.y[i]!)], NEAR - 2)));
+    const alone = mark.id.startsWith("interval:");
+    if (mark.kind === "summary") return seen(drawnAs(mark.id, null, around([at(mark.x0, mark.y), at(mark.x1, mark.y)], 4)));
+    if (mark.kind === "errorbar") return mark.x.flatMap((x, i) => seen(drawnAs(mark.id, alone ? null : i, around([at(x, mark.y[i]! - mark.error[i]!), at(x, mark.y[i]! + mark.error[i]!)], NEAR - 2))));
+    if (mark.kind === "polyline") return alone ? seen(drawnAs(mark.id, null, around([at(mark.x[0]!, mark.y[0]!), at(mark.x[1]!, mark.y[1]!)], NEAR - 2)))
+      : mark.x.flatMap((x, i) => seen(drawnAs(mark.id, i, around([at(x, mark.y[i]!)], NEAR - 2))));
     return [];
   });
-  const curves = panel.marks.filter(isCurve).map((mark) => mark.x.map((x, i) => at(x, mark.y[i]!)));
+  const curves = panel.marks.filter(isCurve).map((mark) => ({ mark: mark.id, line: mark.x.map((x, i) => at(x, mark.y[i]!)) }));
+  const brackets = (panel.notes ?? []).filter(({ kind }) => kind === "bracket");
   const notes = (panel.notes ?? []).flatMap((note): Box[] => {
     if (note.kind === "bracket") {
       const [left, y] = at(note.x[0], note.y), [right, foot] = at(note.x[1], note.foot);
-      return seen({ left, top: y - BRACKET_LABEL, width: right - left, height: foot - y + BRACKET_LABEL });
+      return seen(drawnAs(`bracket:${brackets.indexOf(note)}`, null, { left, top: y - BRACKET_LABEL, width: right - left, height: foot - y + BRACKET_LABEL }));
     }
     if (note.kind !== "text") return [];
     const [x, y] = at(note.x, note.y), half = Math.min(plotBox.width, textWidth(note.text, 12) + 16) / 2;
-    return seen({ left: x - half, top: y - 14, width: 2 * half, height: 28 });
+    // The only text a chart writes on itself is that of its correlation.
+    return seen(drawnAs("xy-regression", null, { left: x - half, top: y - 14, width: 2 * half, height: 28 }));
   });
   const inside: DrawnPart[] = [
     ...(summaries.length ? [{ part: { kind: "summary" as const }, boxes: summaries }] : []),
     ...(notes.length ? [{ part: { kind: "test" as const }, boxes: notes }] : []),
-    ...(curves.length ? [{ part: { kind: "curve" as const }, boxes: curves.flatMap((curve) => seen(around(curve))) }] : []),
+    ...(curves.length ? [{ part: { kind: "curve" as const }, boxes: curves.flatMap(({ mark, line }) => seen(drawnAs(mark, null, around(line)))) }] : []),
   ];
 
-  function nearest(x: number, y: number): ChartPart | null {
-    let best: ChartPart | null = null, least = NEAR * NEAR;
-    for (const { part, at: places } of points) for (const place of places) {
+  function nearest(x: number, y: number): { part: ChartPart | null; id: string | undefined } | null {
+    let best: { part: ChartPart | null; id: string | undefined } | null = null, least = NEAR * NEAR;
+    for (const { part, at: places, ids } of points) for (const [index, place] of places.entries()) {
       const distance = apart(place, [x, y]);
-      if (distance <= least) { least = distance; best = part; }
+      if (distance <= least) { least = distance; best = { part, id: ids[index] }; }
     }
     return best;
   }
-  const onCurve = (x: number, y: number) => curves.some((curve) => curve.some(([x1, y1], i) => {
-    const [x2, y2] = curve[i + 1] ?? [x1, y1];
+  const onCurve = (x: number, y: number) => curves.find(({ line }) => line.some(([x1, y1], i) => {
+    const [x2, y2] = line[i + 1] ?? [x1, y1];
     const length = apart([x1, y1], [x2, y2]);
     const along = length ? Math.min(1, Math.max(0, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length)) : 0;
     return apart([x1 + along * (x2 - x1), y1 + along * (y2 - y1)], [x, y]) <= NEAR * NEAR;
@@ -132,8 +138,20 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
     /** Null in the plot beside every part; undefined where nothing of the chart is, as at the legend. */
     at(x: number, y: number): ChartPart | null | undefined {
       if (!holds(plotBox, x, y)) return within([...outside, ...column], x, y) ?? undefined;
-      return nearest(x, y) ?? within(inside.filter(({ part }) => part.kind !== "curve"), x, y) ?? (onCurve(x, y) ? { kind: "curve" } : within(column, x, y));
+      return nearest(x, y)?.part ?? within(inside.filter(({ part }) => part.kind !== "curve"), x, y) ?? (onCurve(x, y) ? { kind: "curve" } : within(column, x, y));
     },
+    /** The observation whose point is at a pixel. */
+    pointAt: (x: number, y: number) => holds(plotBox, x, y) ? nearest(x, y)?.id ?? null : null,
+    /** Which of its marks a part is pointed at in: of two that overlap, the one whose middle is nearer. */
+    markAt(part: ChartPart, x: number, y: number): Drawn | null {
+      if (part.kind === "curve") { const curve = onCurve(x, y); return curve ? { mark: curve.mark, index: null } : null; }
+      const middle = (box: Box) => apart([box.left + box.width / 2, box.top + box.height / 2], [x, y]);
+      const boxes = inside.find((item) => samePart(item.part, part))?.boxes.filter((box) => holds(box, x, y)) ?? [];
+      return boxes.sort((a, b) => middle(a) - middle(b))[0]?.of ?? null;
+    },
+    /** Every point that a zoom leaves in the plot, in the order drawn. */
+    points: () => points.flatMap(({ at: places, ids, y, part }) => ids.flatMap((id, index) => holds(plotBox, ...places[index]!) ? [{ id, at: places[index]!, value: y[index]!, part }] : [])),
+    plot: plotBox,
   };
 }
 export type ChartParts = ReturnType<typeof chartParts>;

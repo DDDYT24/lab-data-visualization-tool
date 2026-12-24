@@ -17,6 +17,7 @@ import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { InBar } from "./shared/bar-places";
 import { COLUMN_HEIGHT, ownScroll } from "./shared/own-scroll";
+import { traceStore } from "./shared/trace";
 import { ResearchCountChart } from "./chart/research-count-chart";
 import { ResearchDetailsDrawer } from "./table/research-details-drawer";
 import { ResearchSurvivalChart } from "./chart/research-survival-chart";
@@ -74,6 +75,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
 
   // Kept out of the state here, so that a drawing does not render this whole screen again.
   const [figure] = useState(tableFigureStore);
+  const [trace] = useState(traceStore);
   // A saved chart names the columns of the grid as the revision's plan does; the revision's own are those after its steps.
   const gridColumns = useMemo(() => {
     const read = (view?.data?.plan as PreparationPlan | undefined)?.steps[0];
@@ -162,7 +164,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         // With a scroll of its own it has to be reached by the keys, also while its controls are disabled.
         tabIndex={0} aria-label={text("Data table and files", "数据表与文件")}
         sx={{ m: 0, p: 0, border: 0, minWidth: 0, "@media (min-width:900px)": { ...ownScroll, height: COLUMN_HEIGHT } }}>
-        <ResearchTablePanel project={project} details={details} figure={figure} onLeave={(revision) => { setLeaveFor(revision); setDiscardOpen(true); }}
+        <ResearchTablePanel project={project} details={details} figure={figure} trace={trace} onLeave={(revision) => { setLeaveFor(revision); setDiscardOpen(true); }}
           onSteps={() => { details.change({ expandedSections: { ...details.form.expandedSections, preparation: true } }); setDetailsOpen(true); }} />
       </Box>}
       {active && task === "data" && chartTableEntry && <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
@@ -177,7 +179,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}
-          onColumns={tellTable} onChart={setSavedChart} onSaved={() => setChartGeneration((value) => value + 1)} />
+          trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onSaved={() => setChartGeneration((value) => value + 1)} />
       </Box>}
       </Box>
       </Box>

@@ -67,4 +67,28 @@ describe("the parts of a drawn chart", () => {
     if (first?.kind !== "points") throw new Error();
     expect(under(...at.pixel(first.x[0]!, first.y[0]!))).toMatchObject({ kind: "level", name: first.group });
   });
+
+  it("names the point, the mean, the curve and the bracket that a pointer is at", () => {
+    const plan = ofKind("bar_points"), at = placed(plan), panel = plan.panels[0]!;
+    const parts = chartParts(plan, { groups: groupsOf(plan), levels: [] }, at);
+    for (const mark of panel.marks) {
+      if (mark.kind === "points") mark.x.forEach((x, index) => expect(parts.pointAt(...at.pixel(x, mark.y[index]!))).toBe(mark.sourceRefs[index]));
+      if (mark.kind === "summary") expect(parts.markAt({ kind: "summary" }, ...at.pixel(mark.x0, mark.y))).toEqual({ mark: mark.id, index: null });
+    }
+    expect(parts.points().map(({ id }) => id)).toEqual(panel.marks.flatMap((mark) => mark.kind === "points" ? mark.sourceRefs : []));
+    expect(parts.pointAt(495, 10)).toBeNull();
+
+    const means = all["xy-mean-error"]!, over = placed(means), several = chartParts(means, { groups: groupsOf(means), levels: [] }, over);
+    const line = means.panels[0]!.marks.find(({ id }) => id === "xy-mean:1")!;
+    if (line.kind !== "polyline") throw new Error();
+    line.x.forEach((x, index) => expect(several.markAt({ kind: "summary" }, ...over.pixel(x, line.y[index]!))).toMatchObject({ index }));
+
+    const fit = all["xy-regression"]!, on = placed(fit), curve = fit.panels[0]!.marks[0]!;
+    if (curve.kind !== "polyline") throw new Error();
+    expect(chartParts(fit, { groups: [], levels: [] }, on).markAt({ kind: "curve" }, ...on.pixel(curve.x[1]!, curve.y[1]!))).toEqual({ mark: "xy-regression", index: null });
+
+    const { y } = panel.axes, high = y.domain[1], foot = high - (high - y.domain[0]) / 20;
+    const marked = { ...plan, panels: [{ ...panel, notes: [{ kind: "text" as const, x: 0, y: y.domain[0], text: "a" }, { kind: "bracket" as const, x: [0, 1] as [number, number], y: high, foot, label: "p = 0.01", labelAt: [0.5, high] as [number, number] }] }] };
+    expect(chartParts(marked, { groups: [], levels: [] }, at).markAt({ kind: "test" }, ...at.pixel(0.5, foot))).toEqual({ mark: "bracket:0", index: null });
+  });
 });

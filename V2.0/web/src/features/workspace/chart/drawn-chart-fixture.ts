@@ -9,6 +9,6 @@ export function drawnChart(input: string, change: { p?: number; pending?: boolea
   return {
     superseded: false, sequence: 1, pending: change.pending ?? false, plan: { ...plan, planHash: hash },
     chart: { spec, chosenStyles: [], resultSha256: hash, groups: [], sources: [], observations: 6, excluded: 0, analysis: null, normalisation: null, densityMethods: [], fits: null, auc: null },
-    columns: ["Control"], cells: { first: [0, 1, 0] }, excludedCells: [], data: { mapping: {}, groups: [], levels: [] },
+    columns: ["Control"], cells: { first: [0, 1, 0] }, excludedCells: [], traced: [], data: { mapping: {}, groups: [], levels: [] },
   } as unknown as DrawnChart;
 }
