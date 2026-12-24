@@ -62,3 +62,30 @@ it("starts automatic preflight after the initial view and a quiet selection inte
     vi.unstubAllGlobals();
   }
 });
+
+it("draws nothing over a saved figure until a mark is selected", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const mark = { panel: "A", kind: "aggregate", label: "Treated: Alive", cx: 0.5, cy: 0.5, inputCount: 12 };
+  vi.mocked(researchFigureApi.interaction).mockReset().mockResolvedValue({
+    marks: [{ ...mark, id: "A:0", highlighted: false }, { ...mark, id: "A:1", cx: 0.7, highlighted: true }],
+    rows: [], totalRows: 0, offset: 0, sampled: false, selectedKind: null, selectedInputs: 0,
+  });
+  const element = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}>
+      <ResearchFigureInspector projectId="p" boardId="b" />
+    </QueryClientProvider>));
+    const targets = [...element.querySelectorAll("circle[role=button]")];
+    expect(targets).toHaveLength(2);
+    for (const target of targets) {
+      expect(target.getAttribute("fill")).toBe("transparent");
+      expect(target.getAttribute("stroke") ?? "none").toMatch(/^(none|transparent)$/);
+    }
+    expect(element.querySelectorAll("circle[aria-hidden=true]")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});

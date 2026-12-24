@@ -22,6 +22,8 @@ type Props = ChartSettingsProps & {
   /** The part that is open; without one the settings of the whole figure are shown. */
   part: ChartPart | null; onPart: (part: ChartPart | null) => void;
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void;
+  /** What the open part says in numbers. */
+  numbers?: ReactNode;
 };
 
 const enter = (from: string) => ({ animation: `${keyframes({ from: { opacity: 0, transform: `translateX(${from})` } })} 220ms ${spring}`, ...still });
@@ -33,7 +35,7 @@ const sheet = { "@media (max-width:1199.95px)": { position: "fixed", zIndex: "ap
   p: 2, bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 2, boxShadow: 8 } };
 
 /** The settings of the chart: of the whole figure, or of the part of it that is open. */
-export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, ...props }: Props) {
+export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, numbers, ...props }: Props) {
   const t = useTranslations("chartSettings");
   const { choices, data } = props;
   const section = useRef<HTMLDivElement>(null);
@@ -78,12 +80,13 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, .
       <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={close} sx={{ alignSelf: "flex-start", ml: -1 }}>{t("back")}</Button>
       <Typography component="h3" variant="subtitle1" tabIndex={-1} sx={{ fontWeight: 600, outline: 0, overflowWrap: "anywhere" }}>
         {"name" in part ? <LabelMarkup label={part.name} /> : t(`part.${part.kind}`)}</Typography>
+      {numbers}
       <ChartPartSettings part={part} {...props} />
     </Stack> : <Box sx={backwards}><Overview {...props} exists={exists} onPart={onPart} hovered={hovered} onHover={onHover} /></Box>}
   </Box>;
 }
 
-function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part"> & { exists: (part: ChartPart) => boolean }) {
+function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part" | "numbers"> & { exists: (part: ChartPart) => boolean }) {
   const { editor: { settings, change }, choices, data, language, drawn, marksFit } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");

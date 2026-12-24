@@ -1136,6 +1136,15 @@
     "invalid-experiment-metadata": "无法保存实验信息。实验名称和运行名称最多 200 个字符，重复编号和批次编号最多 100 个字符。",
     "unknown-quality-finding": "数据检查结果已经更新。请重新打开这一步，再确认处理方式。"
   },
+  "chartTrace": {
+    "points": "图中的数据点",
+    "pointKeys": "方向键逐点移动，回车键转到表格中的对应单元格，Esc 键取消标记。",
+    "marked": "{count, plural, =0 {这些单元格没有对应的点} other {图中已标记 # 个点}}",
+    "result": "结果",
+    "interval": "区间",
+    "range": "{lower} 至 {upper}",
+    "cells": "单元格"
+  },
   "researchChart": {
     "savedHere": "此图已保存在本机。",
     "notSavedHere": "目前是草稿，尚未存为图表。",

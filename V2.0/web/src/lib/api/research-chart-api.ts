@@ -1,6 +1,6 @@
 import { cancelResponseSchema } from "@/domain/api-contract";
 import { preflightReportSchema } from "@/domain/preflight-report";
-import { chartDetailsSchema, chartDraftSchema, chartHistorySchema, scientificChartSchema, scientificChartSpecSchema, type NewChartSpec } from "@/domain/research-charts";
+import { chartDetailsSchema, chartDraftSchema, chartHistorySchema, chartTraceSchema, scientificChartSchema, scientificChartSpecSchema, type NewChartSpec } from "@/domain/research-charts";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { request, requestBlob } from "./labviz-api";
 
@@ -17,6 +17,10 @@ export const researchChartApi = {
   },
   plan(projectId: string, id: string) {
     return request(path(projectId) + `/${encodeURIComponent(id)}/plan`, renderPlanSchema);
+  },
+  /** The cells behind its points and results. */
+  trace(projectId: string, id: string) {
+    return request(path(projectId) + `/${encodeURIComponent(id)}/trace`, chartTraceSchema);
   },
   details(projectId: string, id: string, signal: AbortSignal) {
     return request(path(projectId) + `/${encodeURIComponent(id)}/artifact/json`, chartDetailsSchema, { signal });

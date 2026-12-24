@@ -2,17 +2,20 @@
 
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Alert, Box, Button, ButtonBase, Collapse, Menu, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { DataGrid, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
+import { DataGrid, useGridApiRef, type GridColDef, type GridValidRowModel } from "@mui/x-data-grid";
 import { useTranslations } from "next-intl";
-import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
 import { clipboardCells, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { movedCells, type TraceStore } from "@/features/workspace/shared/trace";
 import { useRefusalText } from "@/lib/use-refusal-text";
+import { useCellRange, useRevealed } from "./cell-range";
 import { FOOT_ROW, HeadName, TableFigureContext, TableFoot, type TableFigureStore } from "./table-foot";
+import { TracedCell } from "./traced-cell";
 
 const PAGE = 100;
 const withFoot = { footer: TableFoot };
@@ -29,7 +32,7 @@ const pasteShortcut = (event: KeyboardEvent) =>
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, figure, foot = false }: {
+export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, figure, trace, foot = false }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
   /** The field that names what was measured, which is the chart's, and what it holds. */
@@ -38,6 +41,8 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   source?: ReactNode; more?: ReactNode;
   /** What the figure says of the groups and columns; `foot` shows their numbers below the table. */
   figure: TableFigureStore; foot?: boolean;
+  /** What is marked here and in the figure. */
+  trace: TraceStore;
   value: TableDraft; onChange: (next: TableDraft, label: EditLabel) => void; disabled?: boolean;
 }) {
   const t = useTranslations("researchTable");
@@ -54,6 +59,15 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   const width = Math.max(1, ...cells.map((row) => row.length));
   const paged = cells.length > PAGE;
   const units = value.replicates === "experimental_units";
+  const api = useGridApiRef();
+  useRevealed({ trace, api, pageSize: PAGE, setPage: useCallback((next: number) => setPage((old) => old.page === next ? old : { ...old, page: next }), []) });
+  const { onCellKey, ...ranging } = useCellRange({ trace, api, rows: cells.length, columns: width, page: [page.page * PAGE, (page.page + 1) * PAGE - 1] });
+  // Rows that come or go in another way than the menu of a row leave no telling which cell is which.
+  const counted = useRef(cells.length);
+  useEffect(() => {
+    if (counted.current !== cells.length) trace.setState({ picked: null, pointed: null });
+    counted.current = cells.length;
+  }, [cells.length, trace]);
   const setupOpen = !value.replicates || (setupChosen ?? !tableHasValues(cells));
   const told = useMemo(() => ({ store: figure, units, paged }), [figure, units, paged]);
   const rows: GridValidRowModel[] = cells.map((row, index) => ({
@@ -68,7 +82,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
       } },
     ...Array.from({ length: width }, (_, column): GridColDef => ({
       field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 88,
-      renderCell: ({ id, value: shownCell }) => id === 0 ? <HeadName name={String(shownCell)} /> : shownCell,
+      renderCell: ({ id, value: shownCell }) => <>{id === 0 ? <HeadName name={String(shownCell)} /> : shownCell}<TracedCell trace={trace} row={Number(id)} column={column} /></>,
     })),
   ];
   function set(next: Partial<TableDraft>, label: EditLabel) {
@@ -92,6 +106,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   const struck = new Set([...struckCells(value), ...((measurementTable && value.excluded) || [])].map(({ row, column }) => `${row}:c${column}`));
   function changeRow(at: number, by: 1 | -1) {
     setRowMenu(null);
+    const { picked } = trace.getState();
+    if (picked) trace.setState({ picked: { by: picked.by, cells: movedCells(picked.cells, at, by) } });
+    counted.current += by;
     set({ cells: by === 1 ? cells.toSpliced(at, 0, Array<string>(width).fill("")) : cells.toSpliced(at, 1),
       struck: moveRows(value.struck, at, by), excluded: moveRows(value.excluded, at, by) },
     { key: by === 1 ? "insertRow" : "deleteRow", on: String(at + 1) });
@@ -181,7 +198,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           </Stack>
         </Collapse>
       </Box>
-      <Box data-testid="research-table-grid"
+      <Box data-testid="research-table-grid" {...ranging}
         onPaste={(event) => {
           // A cell being edited takes the text itself.
           const target = event.target as HTMLElement;
@@ -192,11 +209,12 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           paste(text, target);
         }}
         sx={{ display: "flex", flexDirection: "column", height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (paged ? 52 : 0) + (foot ? 2 * FOOT_ROW + 1 : 0), 460), width: "100%",
-          "& .MuiDataGrid-root": { border: 0 }, "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
+          "& .MuiDataGrid-root": { border: 0 }, "& .MuiDataGrid-cell": { position: "relative" }, "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
           "& .labviz-struck": { textDecoration: "line-through", color: "text.secondary" },
           // Beside the figure it takes the room its column has.
           "@media (min-width:900px)": { flex: "1 1 0", minHeight: 220, height: "auto" } }}>
         <TableFigureContext value={told}><DataGrid
+          apiRef={api}
           aria-label={t("grid")}
           rows={rows}
           columns={columns}
@@ -212,7 +230,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           getCellClassName={(params) => struck.has(`${params.id}:${params.field}`) ? "labviz-struck" : ""}
           getRowClassName={(params) => params.id === 0 ? "labviz-table-header" : ""}
           // Left to the grid, Ctrl+V opens the cell's editor and the whole range lands in that cell.
-          onCellKeyDown={(params, event) => { if (params.cellMode === "view" && pasteShortcut(event)) event.defaultMuiPrevented = true; }}
+          onCellKeyDown={(params, event) => { if (params.cellMode === "view" && (pasteShortcut(event) || onCellKey(event))) event.defaultMuiPrevented = true; }}
           processRowUpdate={(row: GridValidRowModel) => {
             const next = cells.map((line, index) => index === row.id
               ? Array.from({ length: width }, (_, column) => String(row[`c${column}`] ?? ""))

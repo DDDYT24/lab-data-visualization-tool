@@ -16,6 +16,7 @@ import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { InBar } from "@/features/workspace/shared/bar-places";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
+import type { TraceStore } from "@/features/workspace/shared/trace";
 import { COLUMN_HEIGHT, ownScroll } from "@/features/workspace/shared/own-scroll";
 import { ChartTestResults, TestNotices } from "@/features/workspace/shared/research-chart-results";
 import { LabVizApiError } from "@/lib/api/labviz-api";
@@ -23,13 +24,15 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
-import type { ChartPart } from "./chart-parts";
+import type { ChartPart, Drawn } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
 import { CopyFigure } from "./copy-figure";
 import { ChartNumbers, ChartXYResults } from "./chart-numbers";
 import { ResearchChartSettings } from "./research-chart-settings";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
+import { TraceNumbers } from "./trace-numbers";
 import { useChartDraft } from "./use-chart-draft";
+import { useChartTrace } from "./use-chart-trace";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
 export const LIVE_VALUES = 10_000;
@@ -55,10 +58,12 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
-  onSaved, onColumns, onChart, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
+  onSaved, onColumns, onChart, trace, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
   /** Told what the figure says of the table: the names of its columns in its order, their numbers, and the colours of its groups. */
   onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; colors: Map<string, string>; current: boolean } | null) => void;
+  /** What is marked in the figure and in the grid beside it; none while there is no grid. */
+  trace?: TraceStore;
   /** Told which saved chart is on the screen. */
   onChart?: (chart: ChartOrigin | null) => void;
   /** The table as edited since the revision; null while the revision is what is on the screen. */
@@ -244,8 +249,12 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     onChart?.(savedChart && { seed: (savedChart.spec as ScientificChartSpec).jitterSeed, sha256: savedChart.resultSha256, revisionId: savedChart.revisionId });
   }, [onChart, savedChart]);
 
+  const tracing = useChartTrace({ trace, projectId, saved: active && unchanged && plan ? chart!.id : null, sha: shownChart?.resultSha256,
+    draft: drawn, compared: draft.view?.pending ? draft.compared : null, current: upToDate && ofTable !== null });
+  function openPart(next: ChartPart | null, mark?: Drawn | null) { setPart(next); tracing.choose(mark ? tracing.entryOf(mark) : null); }
+
   const figure = drawn ? "draft" : chart?.id ?? "";
-  const selected = selection?.of === figure ? selection.ids : [];
+  const selected = tracing.knows ? tracing.selected : selection?.of === figure ? selection.ids : [];
   const selectedRow = drawn ? undefined : chart?.rows.find((row) => row.id === selected[0]);
   const selectedCell = selected[0] ? drawn?.cells[selected[0]] : undefined;
   function selectObservations(ids: string[]) {
@@ -287,8 +296,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         {/* A drawing that is not of the table and settings any more steps back when the next takes long. */}
         <Box sx={{ opacity: outdated ? 0.4 : 1, transition: "opacity 180ms ease", transitionDelay: outdated ? "200ms" : "0ms", ...reducible }}>
           {!active ? null : plan && shownSpec ? <RenderPlanChart label={nameOf(shownSpec)} onSelect={selectObservations} plan={plan}
-            selected={selected} showParameterTables={!shownSpec.fit || fitInPlan}
-            over={(canvas) => <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={setPart} />} />
+            // Points whose cells are known are ringed over the drawing, which then stays as it is.
+            selected={tracing.knows ? [] : selected} showParameterTables={!shownSpec.fit || fitInPlan}
+            over={(canvas) => <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={openPart} tracing={tracing} />} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>
               {interactive(chart) && <Alert severity="warning" role="status">{t("Interactive view unavailable; showing the saved image.", "交互视图暂不可用，显示已保存的图片。")}</Alert>}
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
@@ -346,7 +356,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
           </TextField>}
           <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={setPart} hovered={hovered} onHover={setHovered} />
+            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+            numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} />} />
         </Box>
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}

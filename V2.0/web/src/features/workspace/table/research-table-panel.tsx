@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { isGridStep, type PreparationPlan } from "@/domain/research-preparation";
 import { tableHasValues } from "@/domain/table-draft";
+import type { TraceStore } from "@/features/workspace/shared/trace";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { ResearchFiles } from "./research-files";
@@ -18,10 +19,12 @@ import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
 
 /** The table or the files a project is made from. */
-export function ResearchTablePanel({ project, details, figure, onLeave, onSteps }: {
+export function ResearchTablePanel({ project, details, figure, trace, onLeave, onSteps }: {
   project: ResearchProject; details: ResearchDetails;
   /** What the figure says of the table. */
   figure: TableFigureStore;
+  /** What is marked in the figure and in the grid. */
+  trace: TraceStore;
   /** Another saved table is asked for while this one has changes. */
   onLeave: (revision: string) => void;
   onSteps: () => void;
@@ -63,7 +66,7 @@ export function ResearchTablePanel({ project, details, figure, onLeave, onSteps 
         ...prismOpened.notes.map((note) => tt(`prismNote.${note}`))].join(zh ? "" : " ")}
     </Alert>}
     {entry === "table" ? <>
-      <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} disabled={busy} figure={figure}
+      <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} disabled={busy} figure={figure} trace={trace}
         // The user's own steps change the values, so the figure's are not those of the columns.
         foot={table.tableType === "column" && !steps}
         source={source} more={!chartTableEntry && analysisUnit}
