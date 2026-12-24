@@ -1,3 +1,24 @@
+# V2.6 web dependency follow-up — 2026-12-21
+
+parse5: 8.0.1 → 8.1.1, with entities 8.0.0 → 9.0.0, which it requires
+([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84), high). It is in the
+development tree only and is not shipped. No exception was added to the gate.
+
+# V2.6 web dependency follow-up — 2026-12-19
+
+Two advisories published after V2.5.0 stopped the audit gate on the V2.6 branch.
+
+- vite: 8.3.5 → 8.3.7, with rolldown 1.2.16 → 1.2.18, which it requires. A development server open
+  to the network permits remote code execution
+  ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), critical). vite comes
+  with vitest, runs only in tests and is not shipped.
+- semver: 6.3.1 → 6.3.2 and 7.8.5 → 7.8.6, for a ReDoS in range parsing
+  ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), moderate). sharp's
+  copy is in the production tree.
+
+All stay within the ranges the packages already asked for; no exception was added to the gate,
+which passes against the official registry.
+
 # V2.4 web dependency review: picomatch — 2026-11-17 and 2026-11-18
 
 Both gates were in the V2.3 RC build (`packaging/windows-v23/build_rc.py`). Since V2.5 M1 they

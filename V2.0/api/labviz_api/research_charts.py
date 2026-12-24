@@ -21,9 +21,18 @@ from .engine.stats.normalise import normalise
 from .engine.stats.units import counted_repeats, summarize, summary_values
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
+from .research_preparation import UNSPECIFIED_UNIT
 from .research_strip import JITTER, StripSpec, build_strip
 from .research_styles import COLORS, category_style
-from .research_tests import TestSpec, _ordered, _pairs, analysis_inputs, check_kind, run_test
+from .research_tests import (
+    LevelOrder,
+    TestSpec,
+    _ordered,
+    _pairs,
+    analysis_inputs,
+    check_kind,
+    run_test,
+)
 
 MAX_GROUPS = 100
 # The spec fields that only some kinds take.
@@ -40,6 +49,25 @@ class Normalisation(ResearchModel):
     #: The group every value is divided by (its batch's mean when batches are declared).
     control: str = Field(min_length=1, max_length=160)
     scale: Literal["fold", "percent"] = "fold"
+
+
+class Condition(ResearchModel):
+    label: str = Field(min_length=1, max_length=80)
+    #: The groups that had it.
+    groups: list[str | None] = Field(default_factory=list, max_length=MAX_GROUPS)
+
+
+class ConditionTable(ResearchModel):
+    """The plus and minus table under a category axis, for the groups it was filled in for."""
+
+    groups: list[str | None] = Field(max_length=MAX_GROUPS)
+    rows: list[Condition] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def check_groups(self) -> ConditionTable:
+        if any(not set(row.groups) <= set(self.groups) for row in self.rows):
+            raise ValueError("A condition names only groups of its table.")
+        return self
 
 
 class NonlinearFitSpec(ResearchModel):
@@ -80,11 +108,20 @@ class ScientificChartSpec(ResearchModel):
     normalise: Normalisation | None = None
     fit: NonlinearFitSpec | None = None
     auc: AucSpec | None = None
+    #: The order of factor B's text levels; charts without it keep V2.5's, as text.
+    level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What each group was given, drawn under the axis in place of the group names; charts without
+    #: it keep their hashes.
+    conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
         if len({item.group for item in self.category_styles}) != len(self.category_styles):
             raise ValueError("Category style keys must be unique.")
+        if isinstance(self.level_order, list) and len(set(self.level_order)) != len(
+            self.level_order
+        ):
+            raise ValueError("Level order names each level once.")
         layer = LAYERS[self.kind]
         layer.check(self)
         if self.test is not None:
@@ -99,6 +136,27 @@ class ScientificChartSpec(ResearchModel):
 
 def reject(code: RefusalCode, message: str) -> None:
     raise PreparationError(code, message)
+
+
+def distinct_colors(result: dict[str, Any]) -> bool:
+    """Whether the chart's labels take different colours while there are any left."""
+    return "factorLevels" in result or result["spec"].get("fit") is not None
+
+
+def filled_styles(
+    labels: list[Any], chosen: dict[Any, dict[str, Any]], distinct: bool
+) -> list[dict[str, Any]]:
+    """Every label's style: the chosen one, or its own."""
+    styles = [chosen.get(label) or category_style(label) for label in labels]
+    if distinct:
+        used = {chosen[label]["color"].lower() for label in labels if label in chosen}
+        for style in styles:
+            if style["group"] in chosen:
+                continue
+            if style["color"] in used:
+                style["color"] = next((c for c in COLORS if c not in used), style["color"])
+            used.add(style["color"])
+    return styles
 
 
 def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
@@ -138,6 +196,11 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         )
     result["sources"] = prepared["sources"]
     result["algorithmVersion"] = "scientific-charts-v1"
+    if result["unit"] == UNSPECIFIED_UNIT and (
+        column := prepared.get("plan", {}).get("mapping", {}).get("value")
+    ):
+        # Names the y axis. Results with a unit, and those saved before, keep their hashes.
+        result["valueField"] = column
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]
@@ -149,6 +212,16 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     layer = LAYERS[spec.kind]
     if layer.limits.get("minimumSummaries") and spec.summary == "none":
         reject("chart-bar-summary", "Choose a summary for the height of each bar.")
+    # A "−" under a group nobody was asked about would state something nobody said.
+    if spec.conditions and (unknown := groups.keys() - set(spec.conditions.groups)):
+        if None in unknown:
+            reject("chart-conditions-undeclared", "The + / − table needs a group for every row.")
+        names = ", ".join(sorted(name for name in unknown if name))
+        raise PreparationError(
+            "chart-conditions-groups",
+            f"The + / − table was not filled in for {names}. Fill it in for every group.",
+            groups=names,
+        )
     if layer.x_axis == "groupFactorB":
         levels = {item.get("factorB") for item in observations}
         if None in levels:
@@ -159,7 +232,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 f"Filter to at most {MAX_GROUPS} factor B levels.",
                 limit=MAX_GROUPS,
             )
-        result["factorLevels"] = _ordered(levels)
+        result["factorLevels"] = _ordered(levels, spec.level_order)
     if layer.x_axis == "numeric":
         result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
     for group in result["groups"]:
@@ -181,17 +254,7 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
     styles = {item.group: item.model_dump() for item in spec.category_styles}
     if styles:
         result["categoryStyleOverrides"] = list(styles.values())
-    result["spec"]["categoryStyles"] = [
-        styles.get(label, category_style(label)) for label in labels
-    ]
-    if "factorLevels" in result or spec.fit is not None:
-        used = {styles[label]["color"].lower() for label in labels if label in styles}
-        for style in result["spec"]["categoryStyles"]:
-            if style["group"] in styles:
-                continue
-            if style["color"] in used:
-                style["color"] = next((c for c in COLORS if c not in used), style["color"])
-            used.add(style["color"])
+    result["spec"]["categoryStyles"] = filled_styles(labels, styles, distinct_colors(result))
     if spec.test is not None:
         result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
@@ -266,6 +329,21 @@ def result_fingerprint(result: dict[str, Any]) -> str:
         if key != "resultSha256"
     }
     return hashlib.sha256(to_json(payload, ensure_ascii=False, round_trip=True)).hexdigest()
+
+
+def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
+    """The choices a saved result was computed from, without the styles that were filled in."""
+    styles = result.get("categoryStyleOverrides")
+    if styles is None:
+        filled = result["spec"]["categoryStyles"]
+        own = filled_styles([style["group"] for style in filled], {}, distinct_colors(result))
+        # Results saved before chosen styles were told from the rest may hold chosen ones.
+        styles = (
+            []
+            if filled == own
+            else [style for style in filled if style != category_style(style["group"])]
+        )
+    return ScientificChartSpec.model_validate({**result["spec"], "categoryStyles": styles})
 
 
 def compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:

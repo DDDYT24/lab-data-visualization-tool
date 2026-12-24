@@ -60,6 +60,8 @@ MIN_GRID_COVERAGE = 0.8
 UNIT_PATTERN = re.compile(r"^\s*(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$")
 CJK_FONT_ENV = "LABVIZ_CJK_FONT_PATH"
 CJK_FONT_NAMES = (
+    "NotoSansSC-Regular.ttf",
+    # Windows can install this one. Matplotlib draws its default weight, Thin.
     "NotoSansSC-VF.ttf",
     "NotoSansCJKsc-Regular.otf",
     "NotoSansCJK-Regular.ttc",
@@ -126,6 +128,15 @@ def _cjk_font_info() -> tuple[str, str] | None:
             ]
             return family, str(resolved)
     return None
+
+
+def cjk_font_properties(
+    info: tuple[str, str], generic: str, size: float | str | None = None
+) -> Any:
+    """The CJK file for every glyph, with its family name for the text SVG viewers draw."""
+    from matplotlib.font_manager import FontProperties
+
+    return FontProperties(family=[info[0], generic], fname=info[1], size=size)
 
 
 #: Matplotlib's rcParams are global and `rc_context` restores a snapshot of all of them on exit,
@@ -219,7 +230,7 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
     return suffix
 
 
-def _validate_xlsx_archive(payload: bytes) -> None:
+def validate_xlsx_archive(payload: bytes) -> None:
     try:
         with ZipFile(io.BytesIO(payload)) as archive:
             members = archive.infolist()
@@ -312,7 +323,7 @@ def load_dataframe(
             parsed = json.loads(payload.decode("utf-8-sig"))
             frame = pd.DataFrame(parsed)
         else:
-            _validate_xlsx_archive(payload)
+            validate_xlsx_archive(payload)
             workbook = pd.ExcelFile(source, engine="openpyxl")
             if not workbook.sheet_names:
                 raise ProcessingError("The workbook has no worksheets.", "empty-workbook")
@@ -1890,7 +1901,6 @@ def render_chart(
     _series_colors: dict[str, str] | None = None,
     _plan: dict[str, Any] | None = None,
 ) -> bytes:
-    from matplotlib import font_manager
     from matplotlib.figure import Figure
 
     if cancellation is not None:
@@ -1909,7 +1919,7 @@ def render_chart(
                 "cjk-font-unavailable",
             )
         resolved_font_family = cjk_font[0]
-        resolved_font_properties = font_manager.FontProperties(fname=cjk_font[1])
+        resolved_font_properties = cjk_font_properties(cjk_font, "sans-serif")
     sizes = {
         "single-column": (3.35, 2.6),
         "double-column": (7.1, 4.4),

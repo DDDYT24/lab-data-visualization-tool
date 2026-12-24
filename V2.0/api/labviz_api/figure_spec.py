@@ -27,6 +27,11 @@ Scalar = bool | int | float | str | None
 # Two numbers, low then high. A list, not a tuple: request bodies reach the model as
 # parsed JSON, where strict mode turns down a list for a tuple.
 Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
+Ratios = Annotated[
+    list[Annotated[float, Field(gt=0, le=100)]], Field(min_length=1, max_length=MAX_PANELS)
+]
+# The smallest column or row, as a share of the average one.
+SMALLEST_RATIO = 0.2
 
 
 class FigureBoardSpec(ResearchModel):
@@ -91,6 +96,27 @@ class Layout(ResearchModel):
         exclude_if=bool,
         description="Show the title with a journal panel label. Defaults to true.",
     )
+    column_ratios: Ratios | None = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="The columns' widths relative to each other, left first. Absent: all equal.",
+    )
+    row_ratios: Ratios | None = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="The rows' heights relative to each other, top first. Absent: all equal.",
+    )
+
+    @model_validator(mode="after")
+    def one_ratio_each(self) -> Layout:
+        for ratios, count in ((self.column_ratios, self.cols), (self.row_ratios, self.rows)):
+            if ratios is None:
+                continue
+            if len(ratios) != count:
+                raise ValueError("Give one ratio for each column or row.")
+            if min(ratios) < SMALLEST_RATIO * sum(ratios) / count - 1e-9:
+                raise ValueError("A column or row is at least a fifth of the average size.")
+        return self
 
 
 class Palette(ResearchModel):
@@ -160,6 +186,12 @@ class BoundBracket(ResearchModel):
     pair: Annotated[list[Level], Field(min_length=2, max_length=2)]
     at: Level = None
     label_style: Literal["decimal", "compact", "p", "stars"]
+    offset: Annotated[float, Field(ge=-1, le=1)] | None = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="How far above its automatic height the bracket is drawn, as a share of the "
+        "y axis length; it stays inside the axes. Absent: at the automatic height.",
+    )
 
 
 Annotation = Annotated[
@@ -234,6 +266,15 @@ class FigurePanel(ResearchModel):
     axes: PanelAxes = Field(default_factory=PanelAxes)
     annotations: list[Annotation] = Field(default_factory=list, max_length=20)
     layers: list[Layer] = Field(min_length=1, max_length=MAX_LAYERS)
+    legend_at: (
+        Annotated[list[Annotated[float, Field(ge=-50, le=50)]], Field(min_length=2, max_length=2)]
+        | None
+    ) = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="The legend's top left corner as fractions of the axes, from their left and "
+        "bottom edges; it may lie outside them. Absent: placed automatically.",
+    )
 
 
 def check_panel_count(count: int) -> None:
@@ -256,6 +297,13 @@ class FigureSpec(ResearchModel):
     category_counts: bool = True
     # Input rows, revision and methods under each panel. Off, they reach the output notes only.
     provenance_on_figure: bool = False
+    # Absent at its default, so figures saved before the choice keep their stored form.
+    fit_table: Literal["panel", "below", "none"] = Field(
+        default_factory=lambda: "panel",
+        exclude_if=lambda value: value == "panel",
+        description="Where fit parameters are drawn: inside the panel's space (the default), "
+        "below the panel on a taller figure, or not at all.",
+    )
     canvas: Canvas = Field(default_factory=Canvas)
     layout: Layout = Field(default_factory=Layout)
     palette: Palette = Field(default_factory=Palette)

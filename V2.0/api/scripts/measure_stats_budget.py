@@ -39,6 +39,19 @@ def cases() -> list[tuple[str, Inputs]]:
     labels = tuple("ABCDE")
     cells = [(a, b) for a in "ABC" for b in "uvw"]
     units = OBSERVATIONS // 10
+
+    def repeated(units: int, levels: int, groups: int, gap: bool) -> Inputs:
+        readings = [values(levels) for _ in range(units)]
+        if gap:
+            readings[0][-1] = float("nan")
+        return Inputs(
+            [],
+            samples=tuple(readings),
+            labels=tuple(f"g{i % groups}" for i in range(units)),
+            times=tuple(range(levels)),
+            comparisons="per_time",
+        )
+
     group_comparisons: tuple[tuple[str, Comparisons], ...] = (
         ("one_way_anova", "tukey"),
         ("one_way_anova", "dunnett"),
@@ -63,16 +76,10 @@ def cases() -> list[tuple[str, Inputs]]:
                 comparisons="within_group",
             ),
         ),
-        (
-            "repeated_anova",
-            Inputs(
-                [],
-                samples=tuple(values(10) for _ in range(units)),
-                labels=tuple("ABCD"[i % 4] for i in range(units)),
-                times=tuple(str(t) for t in range(10)),
-                comparisons="per_time",
-            ),
-        ),
+        ("repeated_anova", repeated(units, 10, 4, gap=False)),
+        # A few readings of many units, and a plate read at many times.
+        ("mixed_model", repeated(units, 10, 4, gap=True)),
+        ("mixed_model", repeated(OBSERVATIONS // 100, 100, 8, gap=True)),
         *(
             (key, Inputs(values(OBSERVATIONS), values(OBSERVATIONS)))
             for key in ("pearson", "spearman")

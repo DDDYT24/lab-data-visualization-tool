@@ -129,6 +129,20 @@
           ],
           "title": "Labelstyle",
           "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far above its automatic height the bracket is drawn, as a share of the y axis length; it stays inside the axes. Absent: at the automatic height.",
+          "title": "Offset"
         }
       },
       "required": [
@@ -313,6 +327,73 @@
         "headers"
       ],
       "title": "ChartTableStep",
+      "type": "object"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "Condition",
+      "type": "object"
+    },
+    "ConditionTable": {
+      "additionalProperties": false,
+      "description": "The plus and minus table under a category axis, for the groups it was filled in for.",
+      "properties": {
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "title": "Groups",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups",
+        "rows"
+      ],
+      "title": "ConditionTable",
       "type": "object"
     },
     "ConvertStep": {
@@ -898,6 +979,30 @@
       "title": "PreparationPlan",
       "type": "object"
     },
+    "PrismOrigin": {
+      "additionalProperties": false,
+      "description": "The Prism file and data table a table was opened from, while its cells are unchanged.",
+      "properties": {
+        "file": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "File",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "table"
+      ],
+      "title": "PrismOrigin",
+      "type": "object"
+    },
     "RoleMapping": {
       "additionalProperties": false,
       "properties": {
@@ -1311,6 +1416,37 @@
             }
           ],
           "default": null
+        },
+        "levelOrder": {
+          "anyOf": [
+            {
+              "const": "natural",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Levelorder"
+        },
+        "conditions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConditionTable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "ScientificChartSpec",
@@ -1479,6 +1615,31 @@
           ],
           "title": "Replicates",
           "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrismOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "struckReason": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Struckreason"
         }
       },
       "required": [
@@ -1612,6 +1773,7 @@
             "kruskal_wallis",
             "two_way_anova",
             "repeated_anova",
+            "mixed_model",
             "pearson",
             "spearman",
             "fisher_exact",
@@ -1678,7 +1840,9 @@
             "games_howell",
             "dunn",
             "within_group",
-            "per_time"
+            "per_time",
+            "levels_first",
+            "levels_all"
           ],
           "title": "Comparisons",
           "type": "string"

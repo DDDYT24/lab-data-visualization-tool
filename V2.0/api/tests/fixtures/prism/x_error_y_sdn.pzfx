@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">
+<Created>
+<OriginalVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="6.0f.254" Login="yuejiang" DateTime="2018-07-22T23:01:36-07:00"></OriginalVersion>
+<MostRecentVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="7.0d.179" Login="yue.jiang" DateTime="2018-08-01T20:23:20-07:00"></MostRecentVersion>
+</Created>
+<InfoSequence>
+<Ref ID="Info0" Selected="1"></Ref>
+</InfoSequence>
+<Info ID="Info0">
+<Title>Project info 1</Title>
+<Notes>
+</Notes>
+<Constant><Name>Experiment Date</Name><Value>2018-07-23</Value></Constant>
+<Constant><Name>Experiment ID</Name><Value></Value></Constant>
+<Constant><Name>Notebook ID</Name><Value></Value></Constant>
+<Constant><Name>Project</Name><Value></Value></Constant>
+<Constant><Name>Experimenter</Name><Value></Value></Constant>
+<Constant><Name>Protocol</Name><Value></Value></Constant>
+</Info>
+
+<TableSequence Selected="1">
+
+<Ref ID="Table0" Selected="1"></Ref>
+</TableSequence>
+<Table ID="Table0" XFormat="error" YFormat="SDN" TableType="XY" EVFormat="AsteriskAfterNumber">
+<Title>Data 1</Title>
+<RowTitlesColumn Width="39">
+<Subcolumn>
+<d>A</d>
+<d><TextAlign align="Left">B</TextAlign></d>
+<d>C</d>
+</Subcolumn>
+</RowTitlesColumn>
+<XColumn Width="162" Subcolumns="2" Decimals="0">
+<Title><TextAlign align="Center">XX</TextAlign></Title>
+<Subcolumn>
+<d>1</d>
+<d>2</d>
+<d>3</d>
+</Subcolumn>
+<Subcolumn>
+<d>2</d>
+<d>3</d>
+<d>4</d>
+</Subcolumn>
+</XColumn>
+<XAdvancedColumn Version="1" Width="162" Decimals="0" Subcolumns="2">
+<Title><TextAlign align="Center">XX</TextAlign></Title>
+<Subcolumn>
+<d>1</d>
+<d>2</d>
+<d>3</d>
+</Subcolumn>
+<Subcolumn>
+<d>2</d>
+<d>3</d>
+<d>4</d>
+</Subcolumn>
+</XAdvancedColumn>
+<YColumn Width="243" Decimals="0" Subcolumns="3">
+<Title><TextAlign align="Center">Ya</TextAlign></Title>
+<Subcolumn>
+<d>100</d>
+<d>90</d>
+<d>80</d>
+</Subcolumn>
+<Subcolumn>
+<d>50</d>
+<d>60</d>
+<d>70</d>
+</Subcolumn>
+<Subcolumn>
+<d>5</d>
+<d>6</d>
+<d>7</d>
+</Subcolumn>
+</YColumn>
+<YColumn Width="243" Decimals="0" Subcolumns="3">
+<Title><TextAlign align="Center">Yb</TextAlign></Title>
+<Subcolumn>
+<d>1</d>
+<d>2</d>
+<d>3</d>
+</Subcolumn>
+<Subcolumn>
+<d>10</d>
+<d>9</d>
+<d>8</d>
+</Subcolumn>
+<Subcolumn>
+<d>4</d>
+<d>3</d>
+<d>2</d>
+</Subcolumn>
+</YColumn>
+</Table>
+
+<!--Analyses, graphs and layouts as compressed binary. Don&apos;t edit this part of the file.-->
+
+<Template dt:dt="bin.base64" xmlns:dt="urn:schemas-microsoft-com:datatypes"></Template></GraphPadPrismFile>

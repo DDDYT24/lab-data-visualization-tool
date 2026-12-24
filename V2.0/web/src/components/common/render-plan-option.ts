@@ -4,7 +4,7 @@ import {
   axisPosition, axisValue, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
 
-import { canvasLabels, parseLabel } from "./label-markup";
+import { canvasLabels, labelText, parseLabel } from "./label-markup";
 
 // The adapter only draws what the plan states: it computes no statistics, axes or geometry.
 const TEXT_COLOR = "#20252d";
@@ -21,6 +21,8 @@ const LAYER_STEP = geometryContract.layers.step;
 /** How far a panel's top layer is lifted; notes and the selection go above it. */
 const layerLift = (panel: RenderPlanPanel) => Math.max(0, ...panel.marks.map((mark) => mark.layer ?? 0)) * LAYER_STEP;
 const PIXELS_PER_POINT = 4 / 3;
+// In font sizes; Verdana's, the widest of the chart fonts.
+const WIDEST_DIGIT = 0.64;
 const NOTE_GAP = NOTE.labelGap * PIXELS_PER_POINT;
 
 const SYMBOLS = {
@@ -353,48 +355,68 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
   }
 }
 
-function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, color: string) {
-  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT);
+type NoteStyle = { color: string; fontFamily?: string };
+
+function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle, width?: number) {
+  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT, fontFamily);
   return text ? [{
     type: "text",
-    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, align, verticalAlign },
+    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: NOTE.fontSize * PIXELS_PER_POINT * 1.3 } : {}) },
   }] : [];
 }
 
 /** A note's lines and label, each placed where the plan says. */
-function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, color: string) {
-  const stroke = { stroke: color, lineWidth: NOTE.lineWidth, fill: "none" };
+function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, look: NoteStyle) {
+  const stroke = { stroke: look.color, lineWidth: NOTE.lineWidth, fill: "none" };
   const rule = { ...stroke, lineDash: chartLineType(NOTE.ruleStyle as Parameters<typeof chartLineType>[0]) };
   const at = api.coord(anchor);
   switch (note.kind) {
     case "text":
-      return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", color) };
+      return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };
     case "hline":
       return { type: "group", children: [
         { type: "line", shape: { x1: frame.x, y1: at[1], x2: frame.x + frame.width, y2: at[1] }, style: rule },
-        ...noteLabel(note.label, [frame.x + frame.width, at[1]!], -NOTE_GAP, -NOTE_GAP, "right", "bottom", color),
+        ...noteLabel(note.label, [frame.x + frame.width, at[1]!], -NOTE_GAP, -NOTE_GAP, "right", "bottom", look),
       ] };
     case "vline":
       return { type: "group", children: [
         { type: "line", shape: { x1: at[0], y1: frame.y, x2: at[0], y2: frame.y + frame.height }, style: rule },
-        ...noteLabel(note.label, [at[0]!, frame.y], NOTE_GAP, NOTE_GAP, "left", "top", color),
+        ...noteLabel(note.label, [at[0]!, frame.y], NOTE_GAP, NOTE_GAP, "left", "top", look),
       ] };
     case "rect":
-      return { type: "group", children: noteLabel(note.label, api.coord(note.labelAt), NOTE_GAP, NOTE_GAP, "left", "top", color) };
+      return { type: "group", children: noteLabel(note.label, api.coord(note.labelAt), NOTE_GAP, NOTE_GAP, "left", "top", look) };
     case "bracket":
       return { type: "group", children: [
         {
           type: "polyline", style: stroke,
           shape: { points: [[note.x[0], note.foot], [note.x[0], note.y], [note.x[1], note.y], [note.x[1], note.foot]].map((point) => api.coord(point)) },
         },
-        ...noteLabel(note.label, api.coord(note.labelAt), 0, -NOTE_GAP, "center", "bottom", color),
+        ...noteLabel(note.label, api.coord(note.labelAt), 0, -NOTE_GAP, "center", "bottom", look),
       ] };
   }
 }
 
+/** The counts over a bar, on further lines where its group is narrower than they are, as exports draw them. */
+function countItem(text: string, group: number, top: number, api: RenderApi, frame: Frame, look: NoteStyle) {
+  const at = api.coord([group, top]);
+  // These rise above the plot, so the series is not clipped; zooming still hides what is out of view.
+  const visible = at[0]! >= frame.x && at[0]! <= frame.x + frame.width && at[1]! >= frame.y && at[1]! <= frame.y + frame.height;
+  const width = Math.abs(api.coord([group + 1, top])[0]! - at[0]!) * 0.88;
+  // Broken here, after a slash: the canvas would also break inside a number wider than its group.
+  const room = width / (NOTE.fontSize * PIXELS_PER_POINT * WIDEST_DIGIT);
+  const lines = text.split(" / ").reduce<string[]>((rows, count) => {
+    const line = `${rows.at(-1)} / ${count}`;
+    return rows.length && line.length <= room ? [...rows.slice(0, -1), line] : [...rows.slice(0, -1), ...(rows.length ? [`${rows.at(-1)} /`] : []), count];
+  }, []);
+  return { type: "group", children: visible ? noteLabel(lines.join("\n"), at, 0, -NOTE_GAP, "center", "bottom", look) : [] };
+}
+
 /** A panel's annotations: shaded ranges under the marks, everything else over them. */
-function noteSeries(panel: RenderPlanPanel, color: string) {
+function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean) {
   const notes = panel.notes ?? [];
+  // A count chart's own notes come first, one for each group.
+  const counts = countChart ? panel.axes.x.ticks.length : 0;
+  const tops = panel.marks.at(-1);
   const rects = notes.filter((note): note is Extract<RenderPlanNote, { kind: "rect" }> => note.kind === "rect");
   const base = { type: "custom", coordinateSystem: "cartesian2d", clip: true, silent: true, tooltip: { show: false } };
   return [
@@ -402,21 +424,24 @@ function noteSeries(panel: RenderPlanPanel, color: string) {
       ...base, id: `notes-under-${panel.id}`, z: 0, data: rects.map((note) => [note.x[0], note.y[0]]),
       renderItem: (params: { dataIndex: number }, api: RenderApi) => {
         const note = rects[params.dataIndex]!;
-        return rectItem(api.coord([note.x[0], note.y[0]]), api.coord([note.x[1], note.y[1]]), color, NOTE.rectOpacity);
+        return rectItem(api.coord([note.x[0], note.y[0]]), api.coord([note.x[1], note.y[1]]), look.color, NOTE.rectOpacity);
       },
     }] : []),
     ...(notes.length ? [{
-      ...base, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
+      ...base, clip: !counts, id: `notes-${panel.id}`, z: 7 + layerLift(panel), data: notes.map((note) => noteAnchor(note, panel)),
       renderItem: (params: { dataIndex: number; coordSys: Frame }, api: RenderApi) => {
         const note = notes[params.dataIndex]!;
-        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, color);
+        if (params.dataIndex < counts && note.kind === "text" && tops && "y1" in tops) {
+          return countItem(note.text, note.x, (tops.y1 as number[])[params.dataIndex]!, api, params.coordSys, look);
+        }
+        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look);
       },
     }] : []),
   ];
 }
 
 function axisOption(
-  axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number,
+  axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number, lineHeight?: number,
 ) {
   const at = (value: number) => axisPosition(axis.scale, value);
   const ticks = canvasLabels(axis.ticks.map(tick => tick.label), 12);
@@ -433,7 +458,7 @@ function axisOption(
     axisLine: { onZero: false, show: true, lineStyle: { color: colors.text } },
     axisTick: { show: true, customValues },
     axisLabel: {
-      color: colors.text, ...ticks.style, customValues, showMinLabel: true, showMaxLabel: true,
+      color: colors.text, ...ticks.style, ...(lineHeight && { lineHeight }), customValues, showMinLabel: true, showMaxLabel: true,
       rotate: rotate ?? (axis.scale === "category" && axis.ticks.length > LONG_AXIS_TICKS ? 30 : 0),
       formatter: (value: number) => names.get(value) ?? shown(axisValue(axis.scale, value)),
     },
@@ -441,14 +466,48 @@ function axisOption(
   };
 }
 
+const CONDITION_LINE = 16;
+/**
+ * The axis with each category's conditions under its tick, and then the counts of its label.
+ * The counts take a line each: the canvas leaves out a whole label that touches the one before.
+ */
+function conditionAxis({ axes: { x }, conditions }: RenderPlanPanel): PlanAxis {
+  return conditions ? { ...x, ticks: x.ticks.map(({ value, label }, index) => ({
+    value, label: [...conditions.map((row) => row.cells[index]), ...label.split("\n").slice(1).flatMap((counts) => counts.split(/(?<=,) /))].join("\n"),
+  })) } : x;
+}
+
+/** The conditions' names, left of the axis and level with their cells. */
+function conditionNames(panel: RenderPlanPanel, { color, fontFamily }: NoteStyle) {
+  const rows = panel.conditions ?? [];
+  const labels = canvasLabels(rows.map((row) => row.label), 12, fontFamily);
+  return rows.length ? [{
+    id: `conditions-${panel.id}`, type: "custom", coordinateSystem: "cartesian2d", clip: false, silent: true, tooltip: { show: false },
+    data: rows.map(() => [panel.axes.x.domain[0], panel.axes.y.domain[0]]),
+    renderItem: ({ dataIndex, coordSys }: { dataIndex: number; coordSys: Frame }) => ({
+      type: "text",
+      style: {
+        text: labels.format(rows[dataIndex]!.label), ...labels.style, x: coordSys.x - 8, y: coordSys.y + coordSys.height + 8 + dataIndex * CONDITION_LINE,
+        fill: color, fontSize: 12, fontFamily, lineHeight: CONDITION_LINE, align: "right", verticalAlign: "top",
+      },
+    }),
+  }] : [];
+}
+
 const cellMesh = (panel: RenderPlanPanel) =>
   panel.marks.find((mark): mark is MeshMark => mark.kind === "mesh" && mark.shape === "cells");
 
+const yAxisRoom = (panel: RenderPlanPanel) => Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length)) * LABEL_PIXELS + 36;
+
 function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
-  const widest = Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length));
-  const left = widest * LABEL_PIXELS + 36;
+  // Chinese characters are as wide as the 12 px text is high.
+  const names = (panel.conditions ?? []).map((row) => labelText(row.label))
+    .map((name) => 16 + name.length * 7 + (name.match(/[\u2e80-\uffff]/g) ?? []).length * 5);
+  const lines = panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
   // Room for the colour scale beside a heatmap.
-  if (count === 1) return { left, right: cellMesh(panel) ? 96 : 24, top: 64, bottom: 72 };
+  if (count === 1) return {
+    left: Math.max(yAxisRoom(panel), ...names), right: cellMesh(panel) ? 96 : 24, top: 74, bottom: Math.max(72, lines * CONDITION_LINE + 24),
+  };
   const rows = Math.ceil(count / 2);
   return {
     left: `${5 + (index % 2) * 49}%`, top: `${16 + Math.floor(index / 2) * (76 / rows)}%`,
@@ -522,8 +581,8 @@ export function buildSurfacePlanOption({
   };
 }
 
-export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], text, zoomed = false }: {
-  colors?: PlanColors; plan: RenderPlan; selected?: readonly string[]; text: PlanText; zoomed?: boolean;
+export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, zoomed = false }: {
+  colors?: PlanColors; fontFamily?: string; plan: RenderPlan; selected?: readonly string[]; text: PlanText; zoomed?: boolean;
 }) {
   const { panels } = plan;
   const countChart = plan.source.kind === "contingency";
@@ -542,12 +601,12 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
   return {
     animation: false,
     backgroundColor: "#ffffff",
-    textStyle: { color: colors.text },
+    textStyle: { color: colors.text, fontFamily },
     title: { text: title.format(panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
     legend: {
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
-      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { top: 28, right: 16 }),
-      ...(survivalChart ? { type: "scroll", top: 34, left: 12, right: 12, selectedMode: false as const } : {}),
+      ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38, right: 16 }),
+      ...(survivalChart ? { type: "scroll", top: 38, left: 12, right: 12, selectedMode: false as const } : {}),
       formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
         ...captions.map((name) => ({ name, icon: "none" }))],
@@ -560,13 +619,13 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
     xAxis: panels.map((item, index) => ({
-      ...axisOption(item.axes.x, zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : undefined),
+      ...axisOption(conditionAxis(item), zoomed, 48, index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
+        item.conditions ? CONDITION_LINE : undefined),
       // Group names already label the bars. Keep the space below them for the legend, as in exports.
       ...(countChart ? { name: "" } : {}),
     })),
     yAxis: panels.flatMap((item, index) => {
-      const left = (grid[index] as { left: number | string }).left;
-      const primary = axisOption(item.axes.y, zoomed, typeof left === "number" ? left - 20 : 44, index, colors);
+      const primary = axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);
       return item.axes.y2
         ? [primary, { ...axisOption(item.axes.y2, zoomed, 44, index, colors), position: "right" }]
         : [primary];
@@ -590,7 +649,9 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, plan, selected = [], 
       }),
       // After every mark, so a mark's series index is still its place in the plan.
       ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
-      ...panels.flatMap((item, index) => noteSeries(item, colors.text).map((series) => ({
+      ...panels.flatMap((item, index) => [
+        ...noteSeries(item, { color: colors.text, fontFamily }, countChart), ...conditionNames(item, { color: colors.text, fontFamily }),
+      ].map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),
       {

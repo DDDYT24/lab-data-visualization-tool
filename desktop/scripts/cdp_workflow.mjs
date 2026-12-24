@@ -98,7 +98,7 @@ try {
     const research = page.getByTestId('research-workspace');
     await expect(research.getByText('Saved state', { exact: true })).toBeVisible();
     const researchFile = path.join(fixtures, mode === 'large' ? 'desktop-100k.csv' : 'desktop-small.csv');
-    await research.locator('input[type="file"]').first().setInputFiles(researchFile);
+    await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(researchFile);
     await research.getByRole('button', { name: 'More metadata, limits and experimental records', exact: true }).click();
     for (const [label, field] of [['Measurement value', 'value'], ['Sample ID', 'sample'], ['Independent experimental unit', 'sample'], ['Unit column', 'unit'], ['Group', 'group'], ['Time point', 'time'], ['Pair key', 'pair']]) {
       await research.getByRole('combobox', { name: label, exact: true }).fill(field);
@@ -189,17 +189,18 @@ try {
       await page.getByRole('tab', { name: 'Outputs', exact: true }).click();
       const reuse = page.getByTestId('reuse-workspace');
       await select(reuse, 'Saved figure for template / output', /D1 Two panels/);
+      const templates = reuse.getByTestId('template-workspace');
       await reuse.getByRole('textbox', { name: 'Template name', exact: true }).fill('D1 workflow template');
-      await reuse.getByRole('button', { name: 'Save workflow template', exact: true }).click();
-      await expect(reuse.getByRole('status')).toHaveText('Template saved locally.');
+      await reuse.getByRole('button', { name: 'Save figure as template', exact: true }).click();
+      await expect(templates.getByRole('status')).toHaveText('Template saved.');
       const replacement = path.join(trial, 'replacement.csv');
       fs.writeFileSync(replacement, fs.readFileSync(researchFile, 'utf8').replace('sample,value,', 'sample,voltage,').replace('s6,8,', 's6,18,'));
       await reuse.getByTestId('replacement-file').setInputFiles(replacement);
-      await select(reuse, 'Map value', 'voltage');
-      await reuse.getByRole('button', { name: 'Validate replacement', exact: true }).click();
-      await expect(reuse.getByTestId('replacement-preview')).toContainText('A: ready');
-      await reuse.getByRole('button', { name: 'Apply validated replacement', exact: true }).click();
-      await expect(reuse.getByRole('status')).toHaveText('Replacement saved as new revisions.', { timeout: 180000 });
+      await select(reuse, 'Column for value', 'voltage');
+      await reuse.getByRole('button', { name: 'Compare with new data', exact: true }).click();
+      await expect(reuse.getByTestId('replacement-preview')).toContainText('Panel A');
+      await reuse.getByRole('button', { name: 'Create figure from new data', exact: true }).click();
+      await expect(templates.getByRole('status')).toHaveText('New figure saved. The old one is unchanged.', { timeout: 180000 });
       const boards = (await api(await get(base + '/figure-boards'))).boards;
       await select(reuse, 'Saved figure for template / output', new RegExp(boards[0].id.slice(0, 8)));
       await reuse.getByRole('button', { name: 'Preview included output files', exact: true }).click();

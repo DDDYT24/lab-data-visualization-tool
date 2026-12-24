@@ -89,6 +89,8 @@ def test_cli_restores_board_template_output_and_interrupted_job(interrupted: boo
         )
         assert template_response.status_code == 200, template_response.text
         template = template_response.json()
+        recipe = client.get(base + f"/templates/{template['id']}").json()
+        assert recipe["charts"]
         preview = client.post(base + "/outputs/preview", json={"boardId": board["id"]})
         assert preview.status_code == 200, preview.text
         check = preview.json()
@@ -133,7 +135,7 @@ def test_cli_restores_board_template_output_and_interrupted_job(interrupted: boo
         unlock(client)
         assert client.get(base).json() == expected_research
         assert client.get(board_url).json()["spec"] == board["spec"]
-        assert client.get(base + f"/templates/{template['id']}").json() == template["spec"]
+        assert client.get(base + f"/templates/{template['id']}").json() == recipe
         assert client.get(output_url).content == archive
         for kind, content in frozen.items():
             assert client.get(board_url + "/artifact/" + kind).content == content

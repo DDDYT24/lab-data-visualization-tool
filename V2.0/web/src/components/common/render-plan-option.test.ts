@@ -77,6 +77,33 @@ it("keeps count stacks intact and leaves their server-supplied labels as the val
   expect(built.legend).toMatchObject({ bottom: 6, selectedMode: false });
   expect(built.tooltip).toMatchObject({ show: false });
 });
+
+it("draws the counts of a stack above its bar, within the width of its group", () => {
+  const panel = plan.panels[0]!;
+  const axis = { ...panel.axes.x, scale: "category" as const, ticks: [{ value: 0, label: "A" }, { value: 1, label: "B" }] };
+  const countChart: RenderPlan = { ...plan, source: { ...plan.source, kind: "contingency" }, panels: [{
+    ...panel, axes: { ...panel.axes, x: axis },
+    marks: [{ kind: "bars", id: "c", group: "g", color: "#000000", x0: [-0.4, 0.6], x1: [0.4, 1.4], y0: [0, 0], y1: [10, 20] } as unknown as RenderPlanMark],
+    notes: [{ kind: "text", x: 0, y: 11, text: "4 / 6" }, { kind: "text", x: 1, y: 21, text: "9 / 11" }],
+  }] };
+  const counts = (option({ plan: countChart }).series as Series[]).find((item) => item.id === `notes-${panel.id}`)!;
+  expect(counts.clip).toBe(false);
+  const frame = { x: 0, y: 0, width: 200, height: 300 };
+  const api = { coord: ([x, y]: number[]) => [50 + x! * 100, 300 - y! * 10] };
+  const label = counts.renderItem({ dataIndex: 1, coordSys: frame }, api).children[0].style;
+  expect(label).toMatchObject({ text: "9 / 11", x: 150, align: "center", verticalAlign: "bottom" });
+  expect(label.y).toBeLessThan(100);
+  const narrow = { coord: ([x, y]: number[]) => [50 + x! * 40, 300 - y! * 10] };
+  expect(counts.renderItem({ dataIndex: 1, coordSys: frame }, narrow).children[0].style.text).toBe("9 /\n11");
+  // A group scrolled out of view by zooming keeps no label beside the plot.
+  expect(counts.renderItem({ dataIndex: 1, coordSys: { ...frame, width: 120 } }, api).children).toEqual([]);
+});
+
+it("gives a long legend one line below the title instead of a block over the plot", () => {
+  const built = option();
+  expect(built.legend).toMatchObject({ type: "scroll", top: 38 });
+  expect(built.grid[0]).toMatchObject({ top: 74 });
+});
 const series = (index: number) => option().series[index] as Series;
 
 const classicMarks: RenderPlanMark[] = [
@@ -93,6 +120,32 @@ const classic: RenderPlan = {
     axes: { ...plan.panels[0]!.axes, y2: { ...axis([[5, "5"], [6, "6"]], "linear"), grid: false } },
   }],
 };
+
+it("writes conditions under the axis in place of the names, each name level with its cells", () => {
+  const panel = plan.panels[0]!;
+  const conditions = [{ label: "Drug", cells: ["−", "+"] as ("+" | "−")[] }, { label: "脂多糖抑制剂混合物", cells: ["+", "+"] as ("+" | "−")[] }];
+  const option = (changes: object) => buildPlanOption({ plan: { ...plan, panels: [{ ...panel, ...changes }] }, text }) as unknown as {
+    grid: { left: number; bottom: number }[]; xAxis: { axisLabel: { formatter: (value: number) => string; lineHeight?: number } }[];
+    yAxis: { nameGap: number }[];
+    series: { id?: string; renderItem: (at: object) => { style: { text: string; x: number; y: number; align: string } } }[];
+  };
+  const drawn = option({ conditions });
+  const counted = { ...panel.axes.x, ticks: [{ value: 0, label: "A, B\nobs=2, units=2" }, { value: 1, label: "C" }] };
+  expect(option({ conditions, axes: { ...panel.axes, x: counted } }).xAxis[0]!.axisLabel.formatter(0)).toBe("−\n+\nobs=2,\nunits=2");
+  expect([0, 1].map((value) => drawn.xAxis[0]!.axisLabel.formatter(value))).toEqual(["−\n+\nobs=2", "+\n+"]);
+  const names = drawn.series.find((series) => series.id === "conditions-A")!;
+  const coordSys = { x: 100, y: 20, width: 300, height: 200 };
+  expect([0, 1].map((dataIndex) => names.renderItem({ dataIndex, coordSys }).style)).toMatchObject([
+    { text: "Drug", x: 92, y: 228, align: "right" }, { text: "脂多糖抑制剂混合物", x: 92, y: 228 + drawn.xAxis[0]!.axisLabel.lineHeight!, align: "right" },
+  ]);
+  // Room for the longest name, with the value axis's own title still beside its numbers.
+  const plain = option({});
+  expect(drawn.grid[0]!.left).toBeGreaterThan(9 * 12);
+  expect(drawn.yAxis[0]!.nameGap).toBe(plain.yAxis[0]!.nameGap);
+  expect(plain.series.some((series) => series.id?.startsWith("conditions"))).toBe(false);
+  // The reading under the pointer still names the group.
+  expect(planTooltip({ ...plan, panels: [{ ...panel, conditions }] }, 2, 0, text)).toBe(planTooltip(plan, 2, 0, text));
+});
 
 describe("classic marks", () => {
   const built = buildPlanOption({ plan: classic, text }) as Series;
@@ -418,6 +471,21 @@ describe("annotations", () => {
   const under = built.find((series) => series.id === "notes-under-A")!;
   const over = built.find((series) => series.id === "notes-A")!;
   const drawn = (index: number) => over.renderItem({ dataIndex: index, coordSys: frame }, identity).children;
+
+  it("draws every text in the given font, annotations included", () => {
+    const styled = buildPlanOption({ plan: noted, text, fontFamily: "Arial, sans-serif" });
+    expect(styled.textStyle.fontFamily).toBe("Arial, sans-serif");
+    const layer = (styled.series as Series[]).find((series) => series.id === "notes-A")!;
+    const label = layer.renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
+    expect(label.style).toMatchObject({ text: "peak", fontFamily: "Arial, sans-serif" });
+    // A result longer than a phone's plot wraps inside it.
+    expect(label.style).toMatchObject({ overflow: "break" });
+    expect(label.style.width).toBeLessThan(frame.width);
+    const squared: RenderPlan = { ...plan, panels: [{ ...plan.panels[0]!, notes: [{ kind: "text", x: 1, y: 2, text: "R^{2}" }] }] };
+    const raised = (buildPlanOption({ plan: squared, text, fontFamily: "Arial, sans-serif" }).series as Series[]).find((series) => series.id === "notes-A")!
+      .renderItem({ dataIndex: 0, coordSys: frame }, identity).children[0];
+    expect(raised.style.rich.sup.fontFamily).toBe("Arial, sans-serif");
+  });
 
   it("adds nothing to a plan without notes", () => {
     const ids = (buildPlanOption({ plan, text }).series as Series[]).map((series) => series.id);

@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">
+<Created>
+<OriginalVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="8.0.1.145" Login="cnester" DateTime="2019-04-10T13:58:29-05:00"></OriginalVersion>
+<MostRecentVersion CreatedByProgram="GraphPad Prism" CreatedByVersion="8.0.1.145" Login="cnester" DateTime="2019-04-10T13:59:45-05:00"></MostRecentVersion>
+</Created>
+<InfoSequence>
+<Ref ID="Info0" Selected="1"></Ref>
+</InfoSequence>
+<Info ID="Info0">
+<Title>Project info 1</Title>
+<Notes></Notes>
+<Constant><Name>Experiment Date</Name><Value>2019-04-10</Value></Constant>
+<Constant><Name>Experiment ID</Name><Value></Value></Constant>
+<Constant><Name>Notebook ID</Name><Value></Value></Constant>
+<Constant><Name>Project</Name><Value></Value></Constant>
+<Constant><Name>Experimenter</Name><Value></Value></Constant>
+<Constant><Name>Protocol</Name><Value></Value></Constant>
+</Info>
+
+<TableSequence>
+
+<Ref ID="Table0" Selected="1"></Ref>
+</TableSequence>
+<Table ID="Table0" XFormat="date" YFormat="replicates" Replicates="1" TableType="XY" EVFormat="AsteriskAfterNumber">
+<Title>Sample Data</Title>
+<FloatingNote ID="Sticky0" Auto="1" Color="Gray" Left="1909" Top="1071" Width="614" Height="66" ScrWidth="0" ScrHeight="0" ScrDPI="0">
+
+<Font Size="13" Color="#000000" Face="Helvetica">When you analyze or graph these data, the X values will be the number of years after the date in row one.<BR></BR>To change the units or starting date, drop the Change menu and choose Format Data Table.</Font>
+</FloatingNote>
+
+<RowTitlesColumn Width="41">
+<Subcolumn></Subcolumn>
+</RowTitlesColumn>
+<XColumn Width="114" Subcolumns="1" Decimals="14">
+<Title>Date X</Title>
+<Subcolumn>
+<d>0</d>
+<d>5.22929500342231</d>
+<d>8.12320328542094</d>
+<d>8.23819301848049</d>
+<d>8.27652292950034</d>
+<d>8.31211498973306</d>
+<d>8.54209445585216</d>
+<d>8.65708418891171</d>
+<d>8.90622861054073</d>
+<d>9.23203285420944</d>
+<d>9.53867214236824</d>
+<d>9.76865160848734</d>
+<d>9.88364134154689</d>
+<d>9.96577686516085</d>
+<d>9.99863107460643</d>
+<d>10.113620807666</d>
+<d>10.2094455852156</d>
+<d>10.2614647501711</d>
+<d>10.3244353182752</d>
+<d>10.3436002737851</d>
+<d>10.362765229295</d>
+<d>10.3819301848049</d>
+<d>10.4147843942505</d>
+<d>10.4585900068446</d>
+<d>10.5023956194387</d>
+<d>10.54893908282</d>
+<d>10.5927446954141</d>
+<d>10.631074606434</d>
+<d>10.6694045174538</d>
+<d>10.7268993839836</d>
+<d>10.7843942505133</d>
+<d>10.880219028063</d>
+<d>11.0910335386721</d>
+<d>11.2060232717317</d>
+<d>11.4743326488706</d>
+<d>11.7426420260096</d>
+<d>11.9123887748118</d>
+<d>12.0876112251882</d>
+<d>12.2600958247775</d>
+<d>12.4325804243669</d>
+<d>13.0431211498973</d>
+<d>13.1033538672142</d>
+<d>13.4674880219028</d>
+<d>13.8261464750171</d>
+<d>13.9219712525667</d>
+<d>14.0807665982204</d>
+<d>14.2532511978097</d>
+<d>14.3490759753593</d>
+<d>14.5598904859685</d>
+<d>14.7515400410678</d>
+</Subcolumn>
+</XColumn>
+<XAdvancedColumn Version="1" Width="114" Decimals="0" Subcolumns="1">
+<Title>Date X</Title>
+<Subcolumn>
+<d>16-Jan-2004</d>
+<d>9-Apr-2009</d>
+<d>1-Mar-2012</d>
+<d>12-Apr-2012</d>
+<d>26-Apr-2012</d>
+<d>9-May-2012</d>
+<d>1-Aug-2012</d>
+<d>12-Sep-2012</d>
+<d>12-Dec-2012</d>
+<d>10-Apr-2013</d>
+<d>31-Jul-2013</d>
+<d>23-Oct-2013</d>
+<d>4-Dec-2013</d>
+<d>3-Jan-2014</d>
+<d>15-Jan-2014</d>
+<d>26-Feb-2014</d>
+<d>2-Apr-2014</d>
+<d>21-Apr-2014</d>
+<d>14-May-2014</d>
+<d>21-May-2014</d>
+<d>28-May-2014</d>
+<d>4-Jun-2014</d>
+<d>16-Jun-2014</d>
+<d>2-Jul-2014</d>
+<d>18-Jul-2014</d>
+<d>4-Aug-2014</d>
+<d>20-Aug-2014</d>
+<d>3-Sep-2014</d>
+<d>17-Sep-2014</d>
+<d>8-Oct-2014</d>
+<d>29-Oct-2014</d>
+<d>3-Dec-2014</d>
+<d>18-Feb-2015</d>
+<d>1-Apr-2015</d>
+<d>8-Jul-2015</d>
+<d>14-Oct-2015</d>
+<d>15-Dec-2015</d>
+<d>17-Feb-2016</d>
+<d>20-Apr-2016</d>
+<d>22-Jun-2016</d>
+<d>31-Jan-2017</d>
+<d>22-Feb-2017</d>
+<d>5-Jul-2017</d>
+<d>13-Nov-2017</d>
+<d>18-Dec-2017</d>
+<d>14-Feb-2018</d>
+<d>18-Apr-2018</d>
+<d>23-May-2018</d>
+<d>8-Aug-2018</d>
+<d>17-Oct-2018</d>
+</Subcolumn>
+</XAdvancedColumn>
+<YColumn Width="114" Decimals="0" Subcolumns="1">
+<Title>Observation</Title>
+<Subcolumn>
+<d>120</d>
+<d>64</d>
+<d>46</d>
+<d>51</d>
+<d>52</d>
+<d>53</d>
+<d>54</d>
+<d>68</d>
+<d>59</d>
+<d>68</d>
+<d>77</d>
+<d>86</d>
+<d>74</d>
+<d>83</d>
+<d>80</d>
+<d>49</d>
+<d>56</d>
+<d>65</d>
+<d>72</d>
+<d>60</d>
+<d>58</d>
+<d>63</d>
+<d>51</d>
+<d>44</d>
+<d>48</d>
+<d>53</d>
+<d>50</d>
+<d>53</d>
+<d>49</d>
+<d>50</d>
+<d>47</d>
+<d>48</d>
+<d>92</d>
+<d>90</d>
+<d>94</d>
+<d>103</d>
+<d>90</d>
+<d>90</d>
+<d>85</d>
+<d>93</d>
+<d>107</d>
+<d>104</d>
+<d>89</d>
+<d>88</d>
+<d>83</d>
+<d>101</d>
+<d>79</d>
+<d>77</d>
+<d>92</d>
+<d>87</d>
+</Subcolumn>
+</YColumn>
+</Table>
+
+<!--Analyses, graphs and layouts as compressed binary. Don&apos;t edit this part of the file.-->
+
+<Template dt:dt="bin.base64" xmlns:dt="urn:schemas-microsoft-com:datatypes"></Template></GraphPadPrismFile>

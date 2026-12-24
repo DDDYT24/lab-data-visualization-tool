@@ -15,8 +15,9 @@ numbers.
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
 
@@ -24,8 +25,9 @@ from .engine.layers import LAYERS
 from .engine.layers.xy import X_POOLING_FAMILIES
 from .engine.stats.auc import InternalTimeGap, UnitArea, comparable_areas
 from .engine.stats.methods import METHODS, Inputs, MethodKey
+from .engine.stats.methods.adjust import level_pairs
 from .engine.stats.methods.assumptions import checks
-from .engine.stats.methods.base import Adjustment, Comparisons, Level
+from .engine.stats.methods.base import WITHIN_GROUPS, Adjustment, Comparisons, Level
 from .engine.stats.units import counted_repeats
 from .refusals import PreparationError
 from .research_contract import ResearchModel
@@ -54,6 +56,11 @@ class TestSpec(ResearchModel):
 
 #: Dunnett's integration is randomized: a fixed seed makes its result repeat.
 DUNNETT_SEED = 20261129
+#: Every pair of 45 levels in one group; more are no longer a table that is read.
+MAX_LEVEL_COMPARISONS = 1000
+#: The order of text levels of factor B: natural, or the levels named in their order (the others
+#: follow in natural order).
+LevelOrder = Literal["natural"] | Annotated[list[str], Field(max_length=100)]
 
 
 def check_kind(test: TestSpec, kind: str) -> None:
@@ -144,8 +151,40 @@ def _enough(method: str, label: str | None, n: int) -> None:
         )
 
 
-def _ordered(levels: set[Level]) -> list[Level]:
-    """Levels in numeric order when every one is a number (times, doses), else as text."""
+def _empty_cell(label: str | None, level: Level) -> NoReturn:
+    raise PreparationError(
+        "stats-empty-cell",
+        f"{label} has no values at {level}; every combination needs values.",
+        group=str(label),
+        level=str(level),
+    )
+
+
+#: A number in a label, with its sign where the minus is one ("Day -3", not "Day-3" or "0-24 h").
+#: Thousands may be set off by commas and a power of ten written as "1e-9".
+NUMBER = re.compile(
+    r"((?:(?<![^\s(])[-−])?(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:[eE][-+−]?\d+)?)"
+)
+
+
+def _natural(level: Level) -> tuple[list[str | float], str]:
+    """Text between numbers as text, the numbers as numbers: "Day 7" before "Day 14"."""
+    parts = NUMBER.split(str(level))
+    return [
+        float(part.replace("−", "-").replace(",", "")) if i % 2 else part
+        for i, part in enumerate(parts)
+    ], str(level)
+
+
+def _ordered(levels: set[Level], order: LevelOrder | None) -> list[Level]:
+    """Levels in numeric order when every one is a number (times, doses), else as `order` says.
+
+    None is V2.5's order, as text, which charts saved without an order keep.
+    """
+    if isinstance(order, list):
+        place = {level: i for i, level in enumerate(order)}
+        rest = _ordered(levels - place.keys(), "natural")
+        return [*sorted(levels & place.keys(), key=lambda level: place[str(level)]), *rest]
 
     def number(level: Level) -> float | None:
         try:
@@ -158,35 +197,34 @@ def _ordered(levels: set[Level]) -> list[Level]:
     if None not in numbers:
         pairs = sorted(zip(numbers, levels, strict=True), key=lambda pair: (pair[0], str(pair[1])))
         return [level for _, level in pairs]
-    return sorted(levels, key=str)
+    return sorted(levels, key=_natural if order == "natural" else str)
 
 
-def _levels(items: list[dict[str, Any]], field: str) -> list[Level]:
+def _levels(items: list[dict[str, Any]], field: str, order: LevelOrder | None) -> list[Level]:
     found = {item.get(field) for item in items}
     if None in found or len(found) < 2:
         raise PreparationError(
             "stats-needs-factor",
             "This test needs a factor B or x level on every value, with at least two levels.",
         )
-    return _ordered(found)
+    return _ordered(found, order)
 
 
 def _cells(
-    test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
+    test: TestSpec,
+    groups: Groups,
+    chosen: list[str | None],
+    summary_values: Any,
+    order: LevelOrder | None,
 ) -> tuple[list[list[float]], list[tuple[str | None, Level]], list[Level]]:
     """Two factors: the unit values of each group at each factor-B level; none may be empty."""
-    levels = _levels([item for label in chosen for item in groups[label]], "factorB")
+    levels = _levels([item for label in chosen for item in groups[label]], "factorB", order)
     samples, cells = [], []
     for label in chosen:
         for level in levels:
             members = [item for item in groups[label] if item.get("factorB") == level]
             if not members:
-                raise PreparationError(
-                    "stats-empty-cell",
-                    f"{label} has no values at {level}; every combination needs values.",
-                    group=str(label),
-                    level=str(level),
-                )
+                _empty_cell(label, level)
             samples.append(summary_values(members, test.unit))
             cells.append((label, level))
     return samples, cells, levels
@@ -224,12 +262,19 @@ def _pairs(
 
 
 def _subjects(
-    test: TestSpec, groups: Groups, chosen: list[str | None], summary_values: Any
+    test: TestSpec,
+    groups: Groups,
+    chosen: list[str | None],
+    summary_values: Any,
+    order: LevelOrder | None,
 ) -> tuple[list[list[float]], list[str | None], list[Level], str]:
-    """Repeated measures: each unit's value at every level, the units of each group in turn."""
+    """Repeated measures: each unit's value at every level, the units of each group in turn.
+
+    A level at which a unit was not read is NaN; a group read by nobody at a level is refused.
+    """
     items = [item for label in chosen for item in groups[label]]
     field = "factorB" if any(item.get("factorB") is not None for item in items) else "xValue"
-    levels = _levels(items, field)
+    levels = _levels(items, field, order)
     key = "sampleId" if test.unit == "sample" else "experimentalUnit"
     readings, members = [], []
     for label in chosen:
@@ -242,22 +287,18 @@ def _subjects(
             units[item[key]][item[field]].append(item)
         _enough(test.method, label, len(units))
         for unit in sorted(units, key=str):
-            first = next(iter(units[unit].values()))[0]
-            name = first["experimentalUnit"] if key == "experimentalUnit" else first["sampleLabel"]
             values = []
             for level in levels:
                 if level not in units[unit]:
-                    raise PreparationError(
-                        "stats-unbalanced",
-                        f"{name} has no reading at {level}; repeated measures need every unit "
-                        "at every level.",
-                        unit=str(name),
-                        level=str(level),
-                    )
+                    values.append(math.nan)
+                    continue
                 (value,) = summary_values(units[unit][level], test.unit)
                 values.append(value)
             readings.append(values)
             members.append(label)
+        for k, level in enumerate(levels):
+            if all(math.isnan(values[k]) for values in readings[-len(units) :]):
+                _empty_cell(label, level)
     return readings, members, levels, field
 
 
@@ -271,6 +312,7 @@ def run_test(
 ) -> dict[str, Any]:
     """The analysis of a computed chart result; `summary_values` gives one value per unit."""
     method = METHODS[test.method]
+    order = result["spec"].get("levelOrder")
 
     seed = DUNNETT_SEED if test.comparisons == "dunnett" else 0
 
@@ -348,7 +390,7 @@ def run_test(
                 "or choose a test that accounts for X.",
             )
         if method.family == "two_factor":
-            samples, cells, levels = _cells(test, groups, chosen, summary_values)
+            samples, cells, levels = _cells(test, groups, chosen, summary_values, order)
             inputs = inputs_of(
                 [],
                 None,
@@ -369,14 +411,30 @@ def run_test(
             checked_samples = samples
             names = [{"group": label, "level": level} for label, level in cells]
         elif method.family == "repeated":
-            readings, members, levels, field = _subjects(test, groups, chosen, summary_values)
+            readings, members, levels, field = _subjects(
+                test, groups, chosen, summary_values, order
+            )
             if test.comparisons == "per_time" and len(chosen) < 2:
                 raise PreparationError(
                     "stats-follow-up", "These comparisons do not follow this test; choose another."
                 )
+            if test.comparisons in WITHIN_GROUPS:
+                count = len(chosen) * len(level_pairs(len(levels), test.comparisons))
+                if count > MAX_LEVEL_COMPARISONS:
+                    raise PreparationError(
+                        "stats-many-comparisons",
+                        f"This would make {count} comparisons; at most {MAX_LEVEL_COMPARISONS}. "
+                        "Compare each level with the first, or filter the levels.",
+                        n=count,
+                        limit=MAX_LEVEL_COMPARISONS,
+                    )
             inputs = inputs_of(
                 [], None, samples=tuple(readings), labels=tuple(members), times=tuple(levels)
             )
+            # The repeated-measures ANOVA needs every reading; without some, the mixed model is the
+            # same design, and fits complete readings too.
+            if any(math.isnan(value) for values in readings for value in values):
+                method = METHODS["mixed_model"]
             group_counts = [{"group": label, "n": members.count(label)} for label in chosen]
             design = {"between": ["group"], "within": field}
         elif method.family == "association":

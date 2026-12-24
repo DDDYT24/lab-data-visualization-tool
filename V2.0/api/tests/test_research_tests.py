@@ -18,7 +18,10 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_store import present
+from labviz_api.research_tests import _ordered
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
@@ -380,15 +383,154 @@ def test_one_group_over_time_is_the_one_way_design() -> None:
     assert refused.value.code == "stats-follow-up"
 
 
-def test_repeated_measures_refuse_a_missing_reading_and_observations_as_n() -> None:
-    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", b"g2-3,Diet,60,"))])
-    assert len(raw["rows"]) == 143
+def test_a_missing_reading_gets_the_mixed_model_and_the_result_names_it() -> None:
+    case = {
+        entry["case"]: entry
+        for entry in json.loads(
+            (ROOT / "tests/fixtures/answer_keys/mixed.json").read_text(encoding="utf-8")
+        )["cases"]
+    }["drop-out"]
+    data = reference("R12_time_course", {**R12, "x": "time_min"})
+    animals = sorted({item["experimentalUnit"] for item in data["observations"]})
+    gone = [
+        f"{animal},{label},{time},".encode()
+        for animal, label, row in zip(animals, case["labels"], case["readings"], strict=True)
+        for time, value in zip(case["times"], row, strict=True)
+        if value is None
+    ]
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", *gone))])
+    assert len(raw["rows"]) == 134
+    mapping = {**R12, "x": "time_min"}
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    for asked in ("repeated_anova", "mixed_model"):
+        test = {"method": asked, "comparisons": "per_time"}
+        analysis = chart(prepared, test=test)["analysis"]
+        assert (analysis["method"], analysis["parameters"]["method"]) == ("mixed_model", asked)
+        assert analysis["groups"] == [{"group": g, "n": 8} for g in case["groups"]]
+        assert analysis["observationCount"] == 134
+        assert analysis["result"]["missing"]["dropOut"] is True
+        for mine, theirs in zip(analysis["result"]["effects"], case["effects"], strict=True):
+            assert mine["statistic"]["value"] == pytest.approx(theirs["statistic"], rel=1e-6)
+        footnote = analysis_method(analysis, "en")
+        assert footnote.startswith("We used Mixed model (REML) (Kenward–Roger degrees of freedom, ")
+        assert "10 of 144 readings missing, 4 units without readings after some level" in footnote
+        assert "comparisons at each time on the fitted model, Holm adjustment" in footnote
+        assert "144 个读数中缺失 10 个，4 个单位从某个水平起不再有读数" in analysis_method(
+            analysis, "zh"
+        )
+    # Complete readings keep the analysis they had, unless the mixed model is asked for.
+    assert chart(data, test={"method": "repeated_anova"})["analysis"]["method"] == "repeated_anova"
+    assert chart(data, test={"method": "mixed_model"})["analysis"]["method"] == "mixed_model"
+
+
+def days(labels: tuple[str, ...], units: int = 3) -> dict[str, Any]:
+    rows = [
+        f"{g},{g}{u},{g}{u} {day},{day},{10 * k + u + (u * k) % 3 + (g == 'B')}"
+        for g in "AB"
+        for u in range(1, units + 1)
+        for k, day in enumerate(labels)
+    ]
+    raw = parse_sources("tests", [("days.csv", "\n".join(["g,u,reading,day,v", *rows]).encode())])
+    mapping = {
+        "value": "v",
+        "group": "g",
+        "sample": "reading",
+        "experimentalUnit": "u",
+        "factorB": "day",
+    }
+    return prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+
+
+def test_text_levels_are_ordered_as_the_chart_says_and_as_text_without_an_order() -> None:
+    prepared = days(("Day 14", "Day 7", "Day -3"))
+    test = {"method": "repeated_anova", "comparisons": "levels_first"}
+
+    def drawn(**spec: Any) -> tuple[list[str], list[list[str]]]:
+        result = chart(prepared, kind="factor_strip", test=test, **spec)
+        assert result["factorLevels"] == result["analysis"]["result"]["levels"]
+        rows = result["analysis"]["result"]["comparisons"]["rows"]
+        assert [row["at"] for row in rows] == ["A", "A", "B", "B"]
+        return result["factorLevels"], [row["groups"] for row in rows[:2]]
+
+    assert drawn() == (["Day -3", "Day 14", "Day 7"], [["Day 14", "Day -3"], ["Day 7", "Day -3"]])
+    assert drawn(level_order="natural")[0] == ["Day -3", "Day 7", "Day 14"]
+    # The levels named come first, the others after them in natural order.
+    assert drawn(level_order=["Day 14", "Gone"])[0] == ["Day 14", "Day -3", "Day 7"]
+    # A chart without an order holds no field for it, so its hash is V2.5's.
+    assert "levelOrder" not in chart(prepared, kind="factor_strip")["spec"]
+    with pytest.raises(ValidationError):
+        ScientificChartSpec.model_validate({"level_order": ["a", "a"]})
+
+
+@pytest.mark.parametrize(
+    ("labels", "ordered"),
+    [
+        (("10 µM", "2.5 µM", "Vehicle"), ["2.5 µM", "10 µM", "Vehicle"]),
+        (("Day-14", "Day-7"), ["Day-7", "Day-14"]),  # a hyphen, not a sign
+        (("8-24 h", "0-8 h"), ["0-8 h", "8-24 h"]),
+        (("a10b2", "a10b10", "a9"), ["a9", "a10b2", "a10b10"]),
+        (("10", "9", "x"), ["9", "10", "x"]),
+        (("1e-9 M", "1e-3 M", "1e-10 M"), ["1e-10 M", "1e-9 M", "1e-3 M"]),
+        (("1,000 nM", "200 nM", "30 nM"), ["30 nM", "200 nM", "1,000 nM"]),
+    ],
+)
+def test_natural_order_reads_the_numbers_in_a_label(
+    labels: tuple[str, ...], ordered: list[str]
+) -> None:
+    assert _ordered(set(labels), "natural") == ordered
+
+
+def test_a_comparison_without_variation_is_refused_by_name() -> None:
+    # Tumours that have not grown yet: every volume is 0 on the first two days.
+    rows = [f"{u},{day},{v}" for u in range(4) for day, v in ((0, 0), (3, 0), (7, 5 + u * u))]
+    raw = parse_sources("tests", [("flat.csv", "\n".join(["u,day,v", *rows]).encode())])
+    mapping = {"value": "v", "sample": "u", "experimentalUnit": "u", "x": "day"}
+    prepared = prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
+    assert chart(prepared, test={"method": "repeated_anova"})["analysis"]
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova", "comparisons": "levels_first"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-comparison-variance",
+        {"comparison": "3 − 0"},
+    )
+
+
+def test_the_footnote_names_the_first_level() -> None:
+    result = chart(
+        days(("Day 0", "Day 7", "Day 14")),
+        kind="factor_strip",
+        test={"method": "repeated_anova", "comparisons": "levels_first"},
+        level_order=["Day 7"],
+    )
+    assert "each level with Day 7 within each group" in analysis_method(result["analysis"], "en")
+    assert "各水平与 Day 7 比较（在各组内）" in analysis_method(result["analysis"], "zh")
+
+
+def test_a_view_lists_every_level_though_it_shows_the_first_rows() -> None:
+    view = present(days(tuple(f"Day {k}" for k in range(20)), units=5))
+    assert len(view["observations"]) == 100 and len(view["levels"]) == 20
+    assert view["groups"] == ["A", "B"]
+
+
+def test_too_many_level_comparisons_are_refused_before_they_are_computed() -> None:
+    prepared = days(tuple(f"Day {k}" for k in range(40)))
+    with pytest.raises(PreparationError) as refused:
+        chart(prepared, test={"method": "repeated_anova", "comparisons": "levels_all"})
+    assert (refused.value.code, refused.value.params) == (
+        "stats-many-comparisons",
+        {"n": 1560, "limit": 1000},
+    )
+
+
+def test_repeated_measures_refuse_an_empty_cell_and_observations_as_n() -> None:
+    gone = [f"g2-{animal},Diet,60,".encode() for animal in range(1, 9)]
+    raw = parse_sources("tests", [("R12.csv", drop_lines("R12_time_course", *gone))])
     prepared = prepare(raw, PreparationPlan.model_validate({"mapping": {**R12, "x": "time_min"}}))
     with pytest.raises(PreparationError) as refused:
         chart(prepared, test={"method": "repeated_anova"})
     assert (refused.value.code, refused.value.params) == (
-        "stats-unbalanced",
-        {"unit": "g2-3", "level": "60.0"},
+        "stats-empty-cell",
+        {"group": "Diet", "level": "60.0"},
     )
     with pytest.raises((PreparationError, ValidationError)) as invalid:
         ScientificChartSpec.model_validate(
@@ -707,7 +849,10 @@ def test_rounding_residue_is_distinct_from_real_variation(
     if rounding_only:
         with pytest.raises(PreparationError) as refused:
             chart(prepared, test=test)
-        assert refused.value.code == "stats-zero-variance"
+        named = test.get("comparisons") == "per_time"  # only the groups at one level agree
+        assert refused.value.code == (
+            "stats-comparison-variance" if named else "stats-zero-variance"
+        )
     else:
         result = chart(prepared, test=test)["analysis"]["result"]
         for row in result.get("effects", [result]):

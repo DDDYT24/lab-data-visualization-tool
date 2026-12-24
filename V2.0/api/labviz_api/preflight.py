@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -13,6 +14,7 @@ from itertools import combinations
 from typing import Any, Literal, cast
 
 from .plan_axes import mark_values
+from .research_chart_render import COUNT_LABEL
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -225,7 +227,7 @@ def interval_checks(
                 *plan["disclosures"],
                 *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
             )
-            if label in drawn
+            if any(label in text for text in drawn)
         ]
     )
     declared = [kind for kind, pattern in ERROR_TYPES.items() if pattern.search(descriptions)]
@@ -391,6 +393,11 @@ def text_overlap(
                     kind = "provenance"
                     if not rows or not (rows[0].text or "").startswith("Input rows="):
                         continue
+                elif identifier.startswith(COUNT_LABEL):
+                    rows = [
+                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                    ]
+                    kind = "count"
                 elif identifier.startswith("xtick_") and panel in categories:
                     rows = [
                         node for node in group.iter(SVG + "text") if node.text and node.text.strip()
@@ -404,7 +411,8 @@ def text_overlap(
                     text = node.text or ""
                     if _contains_cjk(text) and (font := _cjk_font_info()):
                         available_fonts.add(font[0].lower())
-                    role = "count" if kind == "category" and text.startswith("obs=") else kind
+                    counted = kind == "category" and text.startswith(("obs=", "units="))
+                    role = "count" if counted else kind
                     box = text_box(node, metrics, available_fonts)
                     texts.append((panel, role, text, box, box.get_extents()))
     overlaps: dict[str, PreflightFinding] = {}
@@ -454,6 +462,7 @@ def text_geometry(
     outside: dict[str | None, list[str]] = defaultdict(list)
     missing: dict[str | None, set[str]] = defaultdict(set)
     table_overlaps = []
+    earlier: list[Any] = []
     with RENDER_LOCK:
         metrics = TextToPath()
         fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
@@ -490,8 +499,12 @@ def text_geometry(
                 for char in text.text:
                     if not char.isspace() and ord(char) not in coverage[families]:
                         missing[panel].add(f"U+{ord(char):04X}")
-            if any(first.overlaps(second) for first, second in combinations(boxes, 2)):
+            # A table wider than its panel runs into the next panel's table.
+            if any(first.overlaps(second) for first, second in combinations(boxes, 2)) or any(
+                box.overlaps(other) for box in boxes for other in earlier
+            ):
                 table_overlaps.append(finding("fit-table-overlap", panel, textCount=len(boxes)))
+            earlier.extend(boxes)
     outside_findings = [
         finding("text-outside-page", panel, text=labels[:10], count=len(labels))
         for panel, labels in outside.items()
@@ -556,6 +569,12 @@ def inspect_figure(
     drawn: dict[str | None, set[str]] = defaultdict(set)
     for label, section in sections:
         drawn[label].update(text.text or "" for text in section.iter(SVG + "text"))
+        # A wrapped footer is one group with a text element for each line.
+        drawn[label].update(
+            " ".join(text.text or "" for text in group.iter(SVG + "text"))
+            for group in section.iter(SVG + "g")
+            if group.get("id", "").startswith("text_")
+        )
     for label, plan in plans.items():
         # A standalone chart places its disclosure block at figure level.
         actual = drawn[label]
@@ -577,6 +596,35 @@ def inspect_figure(
         width_mm=width,
         height_mm=native[1] * MILLIMETRES_PER_INCH * scale,
         unavailable_panels=[label for label in labels if label not in plans],
+    )
+
+
+def inspect_chart(
+    *,
+    plan: dict[str, Any] | None,
+    sources: dict[int, dict[str, Any]],
+    svg: bytes,
+    png: bytes,
+    pdf: bytes,
+    width_mm: float | None,
+    tiff_dpi: int,
+) -> PreflightReport:
+    """Inspect a chart drawn on its own, whose one panel is named by its plan."""
+    label = plan["panels"][0]["id"] if plan else "A"
+    # Matplotlib's saved viewBox dimensions are in points and include any fit tables.
+    _, root = next(ET.iterparse(io.BytesIO(svg), events=("start",)))
+    _, _, width, height = map(float, root.attrib["viewBox"].split())
+    return inspect_figure(
+        native=(width / 72, height / 72),
+        labels=[label],
+        plans={label: plan} if plan else {},
+        sources={label: sources},
+        svg=svg,
+        png=png,
+        pdf=pdf,
+        provenance=False,
+        width_mm=width_mm,
+        tiff_dpi=tiff_dpi,
     )
 
 

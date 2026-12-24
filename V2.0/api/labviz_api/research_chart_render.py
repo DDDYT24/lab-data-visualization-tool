@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import textwrap
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -17,7 +18,7 @@ from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_fo
 from .refusals import PreparationError
 from .render_plan import build_research_plan
 from .render_plan import rasterize_points as rasterize_points
-from .render_plan_draw import draw_mark, draw_notes, layer_lift, set_scale
+from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
 from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
 
@@ -32,6 +33,14 @@ LEFT_MARGIN = 0.12
 VECTOR_TEXT: dict[RcKeyType, Any] = {"pdf.fonttype": 42, "svg.fonttype": "none"}
 TABLE_ROW_INCHES = 0.19
 TABLE_GAP_INCHES = 0.28
+SMALLEST_CATEGORY_POINTS = 6.0
+# The counts over each bar; the number after it is the axes', then the group's.
+COUNT_LABEL = "count-label-"
+CONDITION_NAMES = "condition-names"
+# Chinese characters one by one, other text word by word.
+LINE_UNITS = re.compile(r"[\u3000-\u9fff\uff00-\uffef] ?|[^\s\u3000-\u9fff\uff00-\uffef]+ ?")
+# Between the axis text and a footer moved below it.
+FOOTER_PAD_POINTS = 4.0
 
 _svg_fonts: OrderedDict[tuple[str, str, int, frozenset[str]], bytes] = OrderedDict()
 
@@ -113,24 +122,79 @@ def fit_text_margins(figure: Any, axes: list[Any]) -> None:
         figure.subplots_adjust(left=left, right=right, bottom=bottom, top=top)
 
 
+def whole_words(ticks: list[Any], available: float, renderer: Any) -> None:
+    """Draw category labels at 8 pt, or down to 6 pt where their words would break."""
+    # Chinese text breaks anywhere, so only the other words ask for a smaller size.
+    words = {
+        word
+        for tick in ticks
+        for word in clean_label(tick.get_text()).split()
+        if not _contains_cjk(word)
+    }
+    font = ticks[0].get_fontproperties().copy()
+    size = min(8.0, ticks[0].get_fontsize())
+    while size > SMALLEST_CATEGORY_POINTS:
+        font.set_size(size)
+        if all(
+            renderer.get_text_width_height_descent(word, font, False)[0] <= available
+            for word in words
+        ):
+            break
+        size -= 0.5
+    for tick in ticks:
+        tick.set_fontsize(size)
+
+
+def category_labels(panel: dict[str, Any]) -> list[str]:
+    """What stands under each x tick: its label, or its conditions and then the label's counts."""
+    labels = [clean_label(tick["label"]) for tick in panel["axes"]["x"]["ticks"]]
+    if not (rows := panel.get("conditions")):
+        return labels
+    return [
+        "\n".join([*(row["cells"][index] for row in rows), *label.split("\n")[1:]])
+        for index, label in enumerate(labels)
+    ]
+
+
+def draw_condition_names(ax: Any, rows: list[dict[str, Any]]) -> None:
+    """The conditions' names left of the axis, each level with its cells under the ticks."""
+    tick = ax.xaxis.get_major_ticks()[0]
+    for index, row in enumerate(rows):
+        ax.annotate(
+            # The empty lines take the height of the cells above; a taller script adds nothing up.
+            "\n" * index + clean_label(row["label"]),
+            (0, 0),
+            xycoords="axes fraction",
+            xytext=(-2 * NOTE["labelGap"], -tick.get_tick_padding() - tick.get_pad()),
+            textcoords="offset points",
+            ha="right",
+            va="top",
+            fontsize=tick.label1.get_fontsize(),
+            annotation_clip=False,
+            gid=CONDITION_NAMES,
+        )
+
+
 def wrap_categories(ax: Any, renderer: Any) -> None:
     ticks = ax.get_xticklabels()
     if not ticks:
         return
     spacing = ax.bbox.width / max(1, abs(ax.get_xlim()[1] - ax.get_xlim()[0]))
+    available = spacing * 0.87
+    if spacing < renderer.points_to_pixels(100):
+        whole_words(ticks, available, renderer)
     for number, tick in enumerate(ticks, 1):
         name, _, count = clean_label(tick.get_text()).partition("\n")
-        tick.set_text(name + ("\n" + count if count else ""))
-        if spacing < renderer.points_to_pixels(100):
-            tick.set_fontsize(min(8, tick.get_fontsize()))
         font = tick.get_fontproperties()
 
         def width(text: str, font: Any = font) -> float:
             measured, _, _ = renderer.get_text_width_height_descent(text, font, False)
             return float(measured)
 
-        available = spacing * 0.87
+        if count and max(width(line) for line in count.split("\n")) > available:
+            count = count.replace(", ", ",\n")
         if not name or width(name) <= available:
+            tick.set_text(name + ("\n" + count if count else ""))
             tick.set_rotation(0)
             continue
         for size in range(len(name) - 1, 0, -1):
@@ -158,6 +222,93 @@ def wrap_categories(ax: Any, renderer: Any) -> None:
     ax.set_xticklabels(
         [tick.get_text() for tick in ticks], rotation=0, fontsize=ticks[0].get_fontsize()
     )
+    for text in ax.texts:
+        if text.get_gid() == CONDITION_NAMES:
+            text.set_fontsize(ticks[0].get_fontsize())
+
+
+def fit_counts(ax: Any, panel: dict[str, Any], renderer: Any) -> None:
+    """Keep the counts over each bar within its group's width, so that none is cut or run together.
+
+    They are drawn down to 7 pt on one line, then on further lines rising from the bar.
+    Runs before the layout is measured and again after it, from the plan's texts each time.
+    """
+    notes = panel["notes"][: len(panel["axes"]["x"]["ticks"])]
+    places = {(note["x"], note["y"]): i for i, note in enumerate(notes) if note["kind"] == "text"}
+    texts = {}
+    for text in ax.texts:
+        gid = text.get_gid() or ""
+        if gid.startswith(COUNT_LABEL):
+            texts[int(gid.rsplit("-", 1)[1])] = text
+        elif (i := places.get(text.get_position())) is not None:
+            text.set_gid(f"{COUNT_LABEL}{ax.figure.axes.index(ax)}-{i}")
+            texts[i] = text
+    if not texts:
+        return
+    font = next(iter(texts.values())).get_fontproperties().copy()
+    low, high = ax.get_xlim()
+    available = 0.88 * ax.bbox.width / abs(high - low)
+
+    def width(line: str) -> float:
+        return float(renderer.get_text_width_height_descent(line, font, False)[0])
+
+    size = float(NOTE["fontSize"])
+    font.set_size(size)
+    tops = panel["marks"][-1]["y1"]
+    labels = {i: notes[i]["text"] for i in texts}
+    while size > 7 and any(width(label) > available for label in labels.values()):
+        size -= 0.5
+        font.set_size(size)
+    if any(width(label) > available for label in labels.values()):
+        parts = {i: label.replace(" / ", " /|").split("|") for i, label in labels.items()}
+        while size > SMALLEST_CATEGORY_POINTS and any(
+            width(part) > available for row in parts.values() for part in row
+        ):
+            size -= 0.5
+            font.set_size(size)
+        for i, row in parts.items():
+            lines = [row[0]]
+            for part in row[1:]:
+                if width(f"{lines[-1]} {part}") <= available:
+                    lines[-1] += f" {part}"
+                else:
+                    lines.append(part)
+            labels[i] = "\n".join(lines)
+    for i, text in texts.items():
+        bar = ax.transData.transform((notes[i]["x"], tops[i]))[1]
+        text.set(
+            text=labels[i],
+            fontsize=size,
+            verticalalignment="bottom",
+            y=ax.transData.inverted().transform((0, bar + renderer.points_to_pixels(3)))[1],
+            clip_on=False,
+        )
+
+
+def wrap_results(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
+    """Break a result written across the plot where the plot is narrower than its text."""
+    places = {(note["x"], note["y"]) for note in notes if note["kind"] == "text"}
+    available = ax.bbox.width - renderer.points_to_pixels(8)
+    for text in ax.texts:
+        if text.get_position() not in places:
+            continue
+        box = text.get_window_extent(renderer)
+        if box.width <= available:
+            continue
+        font, lines = text.get_fontproperties(), []
+        for row in text.get_text().split("\n"):
+            lines.append("")
+            for word in LINE_UNITS.findall(row):
+                line = lines[-1] + word
+                width = renderer.get_text_width_height_descent(line, font, False)[0]
+                if lines[-1] and width > available:
+                    lines[-1] = lines[-1].rstrip()
+                    lines.append(word)
+                else:
+                    lines[-1] = line
+        # Further lines go down from where the single line stood, inside the plot.
+        top = ax.transData.inverted().transform((box.x0, box.y1))[1]
+        text.set(text="\n".join(lines), verticalalignment="top", y=top)
 
 
 def clear_bracket_title(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
@@ -171,7 +322,9 @@ def clear_bracket_title(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> 
     title = ax.title.get_window_extent(renderer)
     overlap = 0.0
     for text in ax.texts:
-        if isinstance(text, Annotation) and (text.get_text(), tuple(text.xy)) in anchors:
+        if (text.get_gid() or "").startswith(COUNT_LABEL) or (
+            isinstance(text, Annotation) and (text.get_text(), tuple(text.xy)) in anchors
+        ):
             label = text.get_window_extent(renderer)
             if label.overlaps(title):
                 overlap = max(overlap, label.y1 - title.y0)
@@ -180,12 +333,17 @@ def clear_bracket_title(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> 
         ax._set_title_offset_trans((current + overlap) / renderer.points_to_pixels(1) + 2)
 
 
-def _draw_parameter_tables(axis: Any, tables: list[dict[str, Any]], *, measured: bool) -> None:
+def table_lines(panel: dict[str, Any]) -> int:
+    """Lines a panel's fit tables take: a title and a header each, then their rows."""
+    return sum(len(table["rows"]) + 2 for table in panel.get("parameterTables") or [])
+
+
+def draw_parameter_tables(axis: Any, tables: list[dict[str, Any]], *, measured: bool) -> None:
     axis.set_axis_off()
     index = axis.figure.axes.index(axis)
     if measured:
         axis.set_gid(f"fit-parameter-table-{index}")
-    row_count = sum(len(table["rows"]) + 2 for table in tables)
+    row_count = table_lines({"parameterTables": tables})
     axis.set(xlim=(0, 1), ylim=(0, row_count))
     line = row_count
     for table in tables:
@@ -229,10 +387,33 @@ def fit_parameter_table(axis: Any, renderer: Any) -> None:
         text.set_ha("left")
 
 
+def place_legend(ax: Any, at: list[float], renderer: Any) -> None:
+    """Draw the legend where it was put: its top left corner, in fractions of the axes.
+
+    A legend put by hand is out of the layout from the start, so that no panel makes room for it.
+    It stays on the page when its panel is now elsewhere, and lies over every panel.
+    """
+    legend = ax.get_legend()
+    legend.borderaxespad = 0
+    legend.set_loc("upper left")
+    legend.set_bbox_to_anchor(tuple(at), transform=ax.transAxes)
+    box, page = legend.get_window_extent(renderer), ax.figure.bbox
+    right = max(page.x0 - box.x0, min(0.0, page.x1 - box.x1))
+    up = min(page.y1 - box.y1, max(0.0, page.y0 - box.y0))
+    if right or up:
+        kept = at[0] + right / ax.bbox.width, at[1] + up / ax.bbox.height
+        legend.set_bbox_to_anchor(kept, transform=ax.transAxes)
+    figure = ax.figure
+    legend.remove()
+    figure.add_artist(legend)
+
+
 def fit_legend(ax: Any, renderer: Any) -> None:
     """Move the best-positioned legend into its own space when it covers plotted data."""
+    from matplotlib.transforms import offset_copy
+
     legend = ax.get_legend()
-    if legend is None:
+    if legend is None or not legend.get_in_layout():
         return
     box = legend.get_window_extent(renderer)
     if not any(
@@ -248,21 +429,114 @@ def fit_legend(ax: Any, renderer: Any) -> None:
     ax.set_position([original.x0, original.y0, original.width, original.height - height])
     legend.set_loc("lower center")
     legend.borderaxespad = 0
-    legend.set_bbox_to_anchor((0.5, 1.04))
-    ax.set_title(ax.get_title(), pad=box.height / renderer.points_to_pixels(1) + 8)
+    # In points, so that a plot made taller later keeps the legend clear of its title.
+    points = renderer.points_to_pixels(1)
+    gap = 0.04 * ax.bbox.height / points
+    legend.set_bbox_to_anchor(
+        (0.5, 1), transform=offset_copy(ax.transAxes, ax.figure, y=gap, units="points")
+    )
+    ax.set_title(ax.get_title(), pad=box.height / points + max(8, gap + 5))
 
 
-def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
+def thin_y_ticks(ax: Any, renderer: Any) -> None:
+    """Keep the endpoints and as many labels between them as a very short plot can show."""
+    ticks = ax.get_yticklabels()
+    if not ticks:
+        return
+    line = max(8.0, 1.25 * ticks[0].get_fontsize())
+    capacity = max(2, int(ax.bbox.height / renderer.points_to_pixels(line)))
+    if len(ticks) > capacity:
+        shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
+        for i, tick in enumerate(ticks):
+            tick.set_visible(i in shown)
+
+
+def redraw_legend(ax: Any, names: list[str], size: float, columns: int) -> Any:
+    """The same legend with its names in another size and number of columns."""
+    old = ax.get_legend()
+    font = old.get_texts()[0].get_fontproperties().copy()
+    font.set_size(size)
+    legend = ax.legend(
+        old.legend_handles,
+        names,
+        ncols=columns,
+        prop=font,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.15),
+    )
+    legend.set_zorder(old.get_zorder())
+    legend.set_in_layout(old.get_in_layout())
+    for text in legend.get_texts():
+        prepare_label(text)
+    return legend
+
+
+def axis_text_bottom(ax: Any, renderer: Any) -> float:
+    """The lowest edge, in pixels, of the axis text and of a legend kept under the plot."""
+    # Measuring also places the axis title, which follows the tick labels.
+    below = ax.xaxis.get_tightbbox(renderer)
+    bottom = float(below.y0) if below is not None else float(ax.bbox.y0)
+    if (legend := ax.get_legend()) and legend.get_in_layout():
+        box = legend.get_window_extent(renderer)
+        if box.y1 < ax.bbox.y0:
+            bottom = min(bottom, float(box.y0))
+    return bottom
+
+
+def drop_legend(ax: Any, renderer: Any) -> bool:
+    """Keep the legend under a count chart within the plot's width and below the axis text."""
+    from matplotlib.transforms import offset_copy
+
+    legend, below = ax.get_legend(), ax.xaxis.get_tightbbox(renderer)
+    if legend is None or below is None:
+        return False
+    names = [text.get_text() for text in legend.get_texts()]
+    size = float(legend.get_texts()[0].get_fontsize())
+    columns, length = min(4, len(names)), max(map(len, names))
+    while legend.get_window_extent(renderer).width > ax.bbox.width and length > 4:
+        # Smaller first, then fewer columns, then the names on several lines.
+        if size > 8:
+            size = 8.0
+        elif columns > 1:
+            columns -= 1
+        else:
+            length = max(4, length - 2)
+        rows = ["\n".join(textwrap.wrap(name, length)) for name in names]
+        legend = redraw_legend(ax, rows, size, columns)
+    if not legend.get_in_layout() or not legend.get_window_extent(renderer).overlaps(below):
+        return False
+    offset = (below.y0 - ax.bbox.y0) / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
+    legend.borderaxespad = 0
+    legend.set_bbox_to_anchor(
+        (0.5, 0), transform=offset_copy(ax.transAxes, ax.figure, y=offset, units="points")
+    )
+    return True
+
+
+def drop_footer(ax: Any, footer: Any, renderer: Any) -> None:
+    """Put a footer just below the axis text, at a distance the plot's height does not change."""
+    from matplotlib.transforms import offset_copy
+
+    drop = ax.bbox.y0 - axis_text_bottom(ax, renderer)
+    offset = -drop / renderer.points_to_pixels(1) - FOOTER_PAD_POINTS
+    footer.set_y(0)
+    footer.set_transform(offset_copy(ax.transAxes, ax.figure, y=offset, units="points"))
+
+
+def layout_fit_panel(ax: Any, table: Any, renderer: Any, footer: Any = None) -> None:
     """Divide a panel's existing slot using physical row heights and measured axis labels."""
     slot = ax.get_subplotspec().get_topmost_subplotspec().get_position(ax.figure)
     height = ax.figure.get_figheight() * 72
     compact = slot.height * height < 240
-    # The bottom row can use the area originally reserved for the provenance footer.
-    floor = slot.y0
-    if ax.get_subplotspec().get_topmost_subplotspec().is_last_row() and not any(
-        text.get_text().startswith("Input rows=") for text in ax.texts
-    ):
-        floor = 8 / height
+    # The bottom row can use the area reserved for the provenance footer: the footer, when there
+    # is one, sits between the plot and the table.
+    cell = ax.get_subplotspec().get_topmost_subplotspec()
+    floor = 8 / height if cell.is_last_row() else slot.y0
+    if footer is not None and not cell.is_last_row():
+        # The gap below was sized for the footer; only the next row's title still needs it.
+        tops = cell.get_gridspec().get_grid_positions(ax.figure)[1]
+        title = ax.get_tightbbox(renderer).y1 - ax.bbox.y1 + renderer.points_to_pixels(8)
+        floor = min(floor, tops[cell.rowspan.stop] + title / ax.figure.bbox.height)
     if compact:
         ax.tick_params(labelsize=6, pad=1)
         ax.xaxis.label.set_fontsize(7)
@@ -272,6 +546,8 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
         if legend := ax.get_legend():
             for text in legend.get_texts():
                 text.set_fontsize(6)
+    if footer is not None:
+        drop_footer(ax, footer, renderer)
     bottom = ax.get_tightbbox(renderer).y0
     gap = (ax.bbox.y0 - bottom + renderer.points_to_pixels(5)) / ax.figure.bbox.height
     table_height = table.get_ylim()[1] * (7 if compact else 12) / height
@@ -280,7 +556,7 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
         table.set_position([slot.x0, floor, slot.width, table_height])
         ax.set_position([slot.x0, slot.y1 - remaining, slot.width, remaining])
     fit_parameter_table(table, renderer)
-    if compact and (legend := ax.get_legend()):
+    if compact and (legend := ax.get_legend()) and legend.get_in_layout():
         box = legend.get_window_extent(renderer)
         reserve = (box.height + renderer.points_to_pixels(6)) / ax.figure.bbox.height
         if remaining > reserve:
@@ -292,19 +568,13 @@ def layout_fit_panel(ax: Any, table: Any, renderer: Any) -> None:
     else:
         fit_legend(ax, renderer)
     if compact:
-        # Keep the endpoints readable when the legend leaves a very short plot.
-        ticks = ax.get_yticklabels()
-        capacity = max(2, int(ax.bbox.height / renderer.points_to_pixels(8)))
-        if len(ticks) > capacity:
-            shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
-            for i, tick in enumerate(ticks):
-                tick.set_visible(i in shown)
+        thin_y_ticks(ax, renderer)
 
 
 def _draw_panel_table(axis: Any, panel: dict[str, Any], *, measured: bool = True) -> None:
     risk = panel.get("riskTable")
     if risk is None:
-        _draw_parameter_tables(axis, panel["parameterTables"], measured=measured)
+        draw_parameter_tables(axis, panel["parameterTables"], measured=measured)
         return
 
     x_axis = panel["axes"]["x"]
@@ -363,11 +633,7 @@ def draw_plan(
     with RENDER_LOCK:
         panel = plan["panels"][0]
         risk = panel.get("riskTable")
-        table_rows = (
-            len(risk["rows"]) + 1
-            if risk
-            else sum(len(table["rows"]) + 2 for table in panel.get("parameterTables") or [])
-        )
+        table_rows = len(risk["rows"]) + 1 if risk else table_lines(panel)
         table_height = TABLE_ROW_INCHES * table_rows
         extra_height = table_height + TABLE_GAP_INCHES if table_rows else 0
         if "tiff" in formats:
@@ -381,9 +647,11 @@ def draw_plan(
         set_scale(ax, "y", y_axis["scale"])
         ax.set_xticks(
             [tick["value"] for tick in x_axis["ticks"]],
-            [clean_label(tick["label"]) for tick in x_axis["ticks"]],
+            category_labels(panel),
             rotation=30 if len(x_axis["ticks"]) > 4 else 0,
         )
+        if conditions := panel.get("conditions"):
+            draw_condition_names(ax, conditions)
         ax.set_xlim(*x_axis["domain"])
         if panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
@@ -502,8 +770,21 @@ def draw_plan(
             wrap_categories(ax, renderer)
             for text in ax.get_xticklabels():
                 prepare_label(text)
+        counted = plan["source"]["kind"] == "contingency"
+        if counted:
+            fit_counts(ax, panel, renderer)
         clear_bracket_title(ax, panel.get("notes", []), renderer)
+        if (counted and drop_legend(ax, renderer)) or panel.get("conditions"):
+            # The line under the chart keeps its place; the plot makes the room.
+            lowest = figure.texts[-1].get_window_extent(renderer).y1
+            short = lowest + renderer.points_to_pixels(4) - axis_text_bottom(ax, renderer)
+            if short > 0:
+                bottom = figure.subplotpars.bottom + short / figure.bbox.height
+                figure.subplots_adjust(bottom=min(bottom, figure.subplotpars.top - 0.2))
         fit_text_margins(figure, [ax])
+        if counted:
+            fit_counts(ax, panel, renderer)
+        wrap_results(ax, panel.get("notes", []), renderer)
         if table_axis is not None and not risk:
             fit_parameter_table(table_axis, renderer)
             fit_legend(ax, renderer)

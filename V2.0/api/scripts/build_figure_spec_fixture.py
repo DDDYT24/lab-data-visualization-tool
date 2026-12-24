@@ -108,6 +108,7 @@ ONLY_V2 = [
     one(fontFamily="Times New Roman"),
     one(categoryCounts=False),
     one(provenanceOnFigure=True),
+    one(fitTable="below"),
     {
         "panels": [
             panel(
@@ -124,6 +125,27 @@ ONLY_V2 = [
                 ],
             )
         ]
+    },
+    # Parts placed by hand.
+    {
+        "layout": {"rows": 1, "cols": 2, "columnRatios": [1.4, 0.6], "rowRatios": [1]},
+        "panels": [
+            panel(1, "A", legendAt=[1.05, -0.2]),
+            panel(
+                2,
+                "B",
+                annotations=[
+                    {
+                        "kind": "bound_bracket",
+                        "chartId": "a",
+                        "method": "welch_t",
+                        "pair": ["control", "treated"],
+                        "labelStyle": "p",
+                        "offset": -0.125,
+                    }
+                ],
+            ),
+        ],
     },
 ]
 INVALID = [
@@ -163,6 +185,13 @@ INVALID = [
     one(schemaVersion=1),
     one(script="x"),
     one(fontFamily="Comic Sans MS"),
+    one(fitTable="above"),
+    one(layout={"columnRatios": [1, 1]}),
+    {
+        "layout": {"rows": 1, "cols": 2, "columnRatios": [0.1, 1.9]},
+        "panels": [panel(1, "A"), panel(2, "B")],
+    },
+    {"panels": [panel(1, "A", legendAt=[0.5])]},
 ]
 
 

@@ -19,8 +19,10 @@ from labviz_api.preflight import inspect_figure
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
-from labviz_api.research_figure_render import figure_inches, render_board
+from labviz_api.research_figure_render import drawn_inches, figure_inches, render_board
 from labviz_api.research_styles import category_style
+
+PLAIN = ScientificChartSpec(summary_unit="observation")
 
 
 def source(result: dict[str, Any]) -> dict[str, Any]:
@@ -59,7 +61,9 @@ def planned(artifacts: dict[str, bytes], panel: str = "A") -> dict[str, Any]:
 
 
 def findings(
-    artifacts: dict[str, bytes], plan: dict[str, Any], native: tuple[float, float]
+    artifacts: dict[str, bytes],
+    plan: dict[str, Any],
+    native: tuple[float, float],
 ) -> list[str]:
     label = plan["panels"][0]["id"]
     report = inspect_figure(
@@ -272,3 +276,239 @@ def test_control_characters_are_stripped_from_svg_labels() -> None:
     svg = draw_plan(plan, formats=("svg",))["svg"]
     assert b"\x01" not in svg and b"\x02" not in svg
     ET.fromstring(svg)
+
+
+def drawn_axes(
+    monkeypatch: pytest.MonkeyPatch, sources: list[dict[str, Any]], spec: FigureSpec
+) -> tuple[dict[str, bytes], list[tuple[float, ...]], tuple[float, float]]:
+    """The artifacts, each axis's bounds in inches as drawn, and the drawn size."""
+    original = Figure.savefig
+    seen: list[Any] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not seen:
+            boxes = [tuple(v / self.dpi for v in ax.bbox.bounds) for ax in self.axes]
+            seen.append((boxes, tuple(self.get_size_inches())))
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Figure, "savefig", capture)
+        artifacts = render(sources, spec)
+    return artifacts, *seen[0]
+
+
+def test_fit_table_below_or_left_out_gives_the_plot_the_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fit = [source(reference("R13"))]
+    canvas = {"sizePreset": "journal_89", "dpi": 100}
+    _, (squashed, _), size = drawn_axes(monkeypatch, fit, board(canvas=canvas))
+    artifacts, (plain,), none = drawn_axes(monkeypatch, fit, board(canvas=canvas, fitTable="none"))
+    assert none == size and plain[3] > 2 * squashed[3]
+    assert "parameterTables" not in planned(artifacts)["panels"][0]
+    assert b"Fit parameters" not in artifacts["svg"]
+
+    spec = board(canvas=canvas, fitTable="below")
+    artifacts, (plot, table), tall = drawn_axes(monkeypatch, fit, spec)
+    plan = planned(artifacts)
+    added = tall[1] - size[1]
+    assert tall == pytest.approx(drawn_inches(spec, [plan]))
+    assert plan["panels"][0]["parameterTables"] and added > 1
+    # The plot keeps its size and moves up by what the figure gained; the table is under it.
+    assert plot == pytest.approx((plain[0], plain[1] + added, *plain[2:]), abs=1e-6)
+    assert table[1] > 0 and table[1] + table[3] < plot[1]
+    assert "text-outside-page" not in findings(artifacts, plan, tall)
+
+
+def test_fit_table_below_moves_every_row_and_spanning_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sources = [source(groups(["A", "B"])), source(reference("R13")), source(groups(["A", "B"]))]
+    layout = {"kind": "mosaic", "rows": 2, "cols": 2, "mosaic": ["AB", "AC"]}
+
+    def spec(place: str) -> FigureSpec:
+        return FigureSpec.model_validate(figure(["c"], "ABC", layout=layout, fitTable=place))
+
+    _, plain, size = drawn_axes(monkeypatch, sources, spec("none"))
+    _, boxes, tall = drawn_axes(monkeypatch, sources, spec("below"))
+    added = tall[1] - size[1]
+    (tall_panel, upper, lower, table) = boxes
+    assert lower == pytest.approx(plain[2], abs=1e-6)
+    assert upper == pytest.approx((*plain[1][:1], plain[1][1] + added, *plain[1][2:]), abs=1e-6)
+    # The panel beside both rows spans the added height, so its edges still line up with them.
+    assert tall_panel[1] == pytest.approx(plain[0][1], abs=1e-6)
+    assert tall_panel[3] == pytest.approx(plain[0][3] + added, abs=1e-6)
+    assert lower[1] + lower[3] < table[1] < table[1] + table[3] < upper[1]
+
+
+def test_narrow_canvas_keeps_names_counts_and_footers_apart() -> None:
+    names = ["Control", "Low exposure", "High exposure"]
+    spec = FigureSpec.model_validate(
+        figure(
+            ["c"],
+            "ABC",
+            layout={"cols": 3},
+            canvas={"sizePreset": "custom", "width": 180, "height": 62},
+            provenanceOnFigure=True,
+        )
+    )
+    artifacts = render([source(groups(names, summary="mean_sd"))] * 3, spec)
+    report = inspect_figure(
+        native=figure_inches(spec),
+        labels=list("ABC"),
+        plans={label: planned(artifacts, label) for label in "ABC"},
+        sources={},
+        provenance=True,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    codes = {item.code for item in report.findings}
+    assert not codes & {"category-text-overlap", "text-outside-page", "font-too-small"}
+    # Names break between words, not inside them.
+    drawn = ET.fromstring(artifacts["svg"]).itertext()
+    assert {"exposure", "Control"} <= {text.strip() for text in drawn}
+
+
+def test_y_axis_takes_the_column_name_when_no_unit_was_given() -> None:
+    def chart(**mapping: str) -> dict[str, Any]:
+        return compute_chart(prepared_csv("g,v,u\nA,1,mV\nA,2,mV\n", **mapping), PLAIN)
+
+    plain, stated = chart(), chart(unit="u")
+    assert build_research_plan(plain)["panels"][0]["axes"]["y"]["title"] == "v"
+    # A result with a unit carries no new field, so its hash stays what V2.5 stored.
+    assert "valueField" not in stated
+    assert build_research_plan(stated)["panels"][0]["axes"]["y"]["title"] == "mV"
+    # A result stored before the field existed still draws as it did.
+    del plain["valueField"]
+    assert build_research_plan(plain)["panels"][0]["axes"]["y"]["title"] == "unspecified"
+
+
+def placed_footers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, list[Any], float]]:
+    """Each panel's footer box, every box it must not cover, and the plot height in inches."""
+    original = Figure.savefig
+    placed: list[tuple[Any, list[Any], float]] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not placed:
+            self.draw_without_rendering()
+            renderer = self.canvas.get_renderer()
+            found, texts = [], []
+            for ax in self.axes:
+                mine = [t for t in ax.texts if t.get_text().startswith("Input rows=")]
+                found += [(footer, ax.bbox.height / self.dpi) for footer in mine]
+                axis = [ax.xaxis.label, ax.title, *ax.get_xticklabels()]
+                texts += [t for t in (*axis, *ax.texts) if t.get_text() and t not in mine]
+            boxes = [text.get_window_extent(renderer) for text in texts]
+            placed.extend((t.get_window_extent(renderer), boxes, height) for t, height in found)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    return placed
+
+
+@pytest.mark.parametrize("case", ["R13", "R14"])
+@pytest.mark.parametrize("place", ["panel", "below", "none"])
+def test_a_footer_covers_neither_the_axis_title_nor_the_fit_table(
+    monkeypatch: pytest.MonkeyPatch, case: str, place: str
+) -> None:
+    placed = placed_footers(monkeypatch)
+    canvas = {"sizePreset": "journal_89", "dpi": 100}
+    spec = board(canvas=canvas, fitTable=place, provenanceOnFigure=True)
+    render([source(reference(case))], spec)
+    ((box, others, height),) = placed
+    assert not any(box.overlaps(other) for other in others)
+    # The footer's room is not reserved twice. Eight rows in the panel leave little in any case.
+    assert height > (0.15 if (case, place) == ("R13", "panel") else 0.8)
+
+
+@pytest.mark.parametrize(
+    ("layout", "size", "place", "fits"),
+    [
+        ({"kind": "mosaic", "rows": 2, "cols": 2, "mosaic": ["AB", "AC"]}, (183, 90), "panel", ""),
+        ({"rows": 2}, (89, 160), "panel", "AB"),
+        ({"rows": 2, "cols": 2}, (183, 144), "panel", "AB"),
+        (
+            {"kind": "mosaic", "rows": 2, "cols": 2, "mosaic": ["AB", "AC"]},
+            (183, 150),
+            "below",
+            "AB",
+        ),
+    ],
+)
+def test_footers_stay_clear_in_every_row_of_a_layout(
+    monkeypatch: pytest.MonkeyPatch,
+    layout: dict[str, Any],
+    size: tuple[int, int],
+    place: str,
+    fits: str,
+) -> None:
+    placed = placed_footers(monkeypatch)
+    labels = "ABC" if "mosaic" in layout else "ABCD"[: layout["rows"] * layout.get("cols", 1)]
+    plain = source(groups(["Control", "Low exposure", "High exposure"], summary="mean_sd"))
+    fitted = {"A": source(reference("R13")), "B": source(reference("R14"))}
+    canvas = {"sizePreset": "custom", "width": size[0], "height": size[1], "dpi": 100}
+    spec = FigureSpec.model_validate(
+        figure(["c"], labels, layout=layout, canvas=canvas, fitTable=place, provenanceOnFigure=True)
+    )
+    render([fitted[label] if label in fits else plain for label in labels], spec)
+    assert len(placed) == len(labels)
+    assert not any(box.overlaps(other) for box, others, _ in placed for other in others)
+
+
+def test_a_wrapped_footer_still_discloses_its_error_bars() -> None:
+    sources = [source(groups(["Control", "Low exposure"], summary="mean_sd"))] * 3
+    canvas = {"sizePreset": "custom", "width": 150, "height": 62}
+    spec = FigureSpec.model_validate(
+        figure(["c"], "ABC", layout={"cols": 3}, canvas=canvas, provenanceOnFigure=True)
+    )
+    artifacts = render(sources, spec)
+    lines = {
+        text.text
+        for text in ET.fromstring(artifacts["svg"]).iter("{http://www.w3.org/2000/svg}text")
+    }
+    assert "Mean ± SD of observation; declared repeat means." not in lines
+    plans = {label: planned(artifacts, label) for label in "ABC"}
+    report = inspect_figure(
+        native=drawn_inches(spec, list(plans.values())),
+        labels=["A", "B", "C"],
+        plans=plans,
+        sources={},
+        provenance=True,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    codes = {item.code for item in report.findings}
+    assert not codes & {
+        "errorbar-type-undisclosed",
+        "category-text-overlap",
+        "text-outside-page",
+    }
+
+
+def test_preflight_reports_fit_tables_that_run_into_each_other() -> None:
+    layout, canvas = {"cols": 2}, {"sizePreset": "journal_89"}
+    sources = [source(reference("R13")), source(reference("R14"))]
+    spec = FigureSpec.model_validate(
+        figure(["c"], "AB", layout=layout, canvas=canvas, fitTable="below")
+    )
+    artifacts = render(sources, spec)
+    plans = {label: planned(artifacts, label) for label in "AB"}
+    report = inspect_figure(
+        native=drawn_inches(spec, list(plans.values())),
+        labels=["A", "B"],
+        plans=plans,
+        sources={},
+        provenance=False,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    assert "fit-table-overlap" in {item.code for item in report.findings}

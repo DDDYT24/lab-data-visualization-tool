@@ -2,7 +2,8 @@
 # within factor, every unit measured at every time. Type III sums of squares, the
 # Greenhouse-Geisser correction on the within terms, and the groups compared at each time on that
 # time's own error (emmeans' multivariate model: df = units - groups), adjusted over all comparisons
-# together. emmeans gives Bonferroni intervals with Holm and BH, which adjust p-values only.
+# together; the times compared within each group on the same model, every pair and each against the
+# first. emmeans gives Bonferroni intervals with Holm and BH, which adjust p-values only.
 # Run from V2.0/api:  Rscript scripts/answer_keys/repeated.R
 suppressPackageStartupMessages({
   library(afex)
@@ -29,26 +30,34 @@ repeated <- function(case, d, groups) {
       epsilon = epsilon, dfUncorrected = as.list(df), pUncorrected = tests[term, "Pr(>F)"],
       sumOfSquares = tests[term, "Sum Sq"])
   })
-  comparisons <- NULL
-  if (between) {
-    pr <- pairs(emmeans(fit, ~ group | time, model = "multivariate"))
-    comparisons <- list()
+  adjusted <- function(contrasts, by) {
+    tables <- list()
     for (adjust in c("holm", "sidak", "bonferroni", "bh")) {
-      x <- as.data.frame(summary(pr, by = NULL, adjust = if (adjust == "bh") "fdr" else adjust,
+      x <- as.data.frame(summary(contrasts, by = NULL, adjust = if (adjust == "bh") "fdr" else adjust,
         infer = c(TRUE, TRUE)))
-      raw <- as.data.frame(summary(pr, by = NULL, adjust = "none", infer = c(FALSE, TRUE)))
-      comparisons[[adjust]] <- lapply(seq_len(nrow(x)), function(i) {
-        # afex names numeric times as R names ("X15"); the key keeps the time itself.
-        list(at = sub("^X", "", as.character(x$time[i])), groups = contrast_parts(x$contrast[i]),
+      raw <- as.data.frame(summary(contrasts, by = NULL, adjust = "none", infer = c(FALSE, TRUE)))
+      # afex names numeric times as R names ("X15"); the key keeps the time itself.
+      name <- function(text) sub("^X", "", as.character(text))
+      tables[[adjust]] <- lapply(seq_len(nrow(x)), function(i) {
+        list(at = if (is.null(by)) groups[[1]] else name(x[[by]][i]),
+          groups = lapply(contrast_parts(x$contrast[i]), name),
           estimate = x$estimate[i], se = x$SE[i], df = x$df[i], lower = x$lower.CL[i],
           upper = x$upper.CL[i], statistic = x$t.ratio[i], p = x$p.value[i],
           pUnadjusted = raw$p.value[i])
       })
     }
+    tables
   }
+  comparisons <- if (between) adjusted(pairs(emmeans(fit, ~ group | time, model = "multivariate")), "time")
+  # The levels within each group, paired on each animal: every pair, and each against the first.
+  at_levels <- if (between) emmeans(fit, ~ time | group, model = "multivariate") else
+    emmeans(fit, ~ time, model = "multivariate")
+  by <- if (between) "group"
+  levels_all <- adjusted(pairs(at_levels), by)
+  levels_first <- adjusted(contrast(at_levels, "trt.vs.ctrl1"), by)
   list(case = case, data = "R12", method = "repeated_anova", groups = as.list(groups),
     times = as.list(as.character(levels(d$time))), units = as.list(sort(unique(d$animal))),
-    effects = effects, comparisons = comparisons)
+    effects = effects, comparisons = comparisons, levelsAll = levels_all, levelsFirst = levels_first)
 }
 
 cases <- list()

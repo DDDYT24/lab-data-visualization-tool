@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { preparationPlanSchema } from "./research-preparation";
+import { fittedGroupCount, preparationPlanSchema } from "./research-preparation";
 
 describe("generated executable research preparation contract", () => {
   const base = { mapping: { value: "reading", sample: "sample" } };
@@ -17,4 +17,9 @@ describe("generated executable research preparation contract", () => {
   ])("rejects invalid executable plans", (value) => {
     expect(preparationPlanSchema.safeParse(value).success).toBe(false);
   });
+});
+
+it("counts the curves of a fit as the API groups them", () => {
+  const row = (group: string | null, exclusionReason: string | null = null) => ({ group, exclusionReason });
+  expect(fittedGroupCount([row("A"), row("A"), row(null), row("B", "outlier")])).toBe(2);
 });

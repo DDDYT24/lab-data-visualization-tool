@@ -88,7 +88,7 @@ it("opens bracket details and selects only plotted comparisons with the keyboard
   try {
     const panel = { ...emptyDraft().panels[0]!, chartId: "chart", notes: [note] };
     await act(async () => root.render(<ResearchFigurePanelEditor projectId="project" language="en"
-      panel={panel} label="A" axes={null} sharedX={false} sharedY={false} candidates={[]}
+      panel={panel} label="A" axes={null} sharedX={false} sharedY={false} legend={false} candidates={[]}
       chartName={(id) => id} chartTitle={(id) => id} disabled={false} onChange={vi.fn()} t={(en) => en} />));
     const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Drug − Vehicle (A)")!;
     await act(async () => button.click());

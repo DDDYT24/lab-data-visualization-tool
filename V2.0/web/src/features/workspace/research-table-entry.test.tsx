@@ -3,19 +3,22 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
+import { emptyStack, type EditLabel } from "@/domain/edit-history";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
-import { PASTED_TABLE, researchTableSchema, type ResearchView } from "@/domain/research-preparation";
+import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import { researchFigureApi } from "@/lib/api/research-figure-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { ResearchCountChart } from "./research-count-chart";
 import { ResearchSurvivalChart } from "./research-survival-chart";
-import { clipboardCells, pasteInto, ResearchTableEntry, tableHasValues, type TableDraft } from "./research-table-entry";
+import { clipboardCells, newTableDraft, pasteInto, ResearchTableEntry, struckCells, tableHasValues, type TableDraft } from "./research-table-entry";
+import { DesktopSession } from "./desktop-session";
 import { ResearchWorkspace } from "./research-workspace";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
@@ -26,9 +29,13 @@ vi.mock("@/components/common/render-plan-chart", () => ({
 let root: Root | undefined;
 let container: HTMLDivElement;
 let value: TableDraft;
+let edited: EditLabel | undefined;
+const noHistory = { stack: emptyStack<never>(), can: { undo: false, redo: false }, restarted: false, undo() {}, redo() {}, onKeyDown() {} };
 let workspaceQueries: QueryClient | undefined;
+const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
 
-const draft = (cells: string[][], extra: Partial<TableDraft> = {}): TableDraft => ({
+const draft = (cells: string[][], extra: Partial<Omit<TableDraft, "struck"> & TableOptions> = {}): Omit<TableDraft, "struck"> & TableOptions => ({
   tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
   batchLabel: "Pasted table", cells, ...extra,
 });
@@ -41,7 +48,7 @@ async function render(next: TableDraft, locale: "en" | "zh" = "en") {
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} onChange={(changed) => { value = changed; }} />
+      <ResearchTableEntry value={value} onChange={(changed, label) => { value = changed; edited = label; }} history={noHistory} />
     </NextIntlClientProvider>,
   ));
 }
@@ -60,7 +67,7 @@ async function renderWorkspace(locale: "en" | "zh" = "en", view = emptyView) {
   await act(async () => root!.render(
     <QueryClientProvider client={workspaceQueries!}>
       <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-        <ResearchWorkspace projectId="empty-project" />
+        <DesktopSession localRuntime={!!window.labvizDesktop}><ResearchWorkspace projectId="empty-project" /></DesktopSession>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   ));
@@ -89,7 +96,7 @@ it.each([
   await act(async () => dialogButton(confirm).click());
   expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).not.toContain(edited);
   expect(button(discard)).toBeUndefined();
-});
+}, 15_000);
 
 it.each([
   ["en", "2. Preparation steps and explicit pairing", "No preparation steps yet."],
@@ -254,7 +261,7 @@ it("reads a spreadsheet range from the clipboard, quoted cells included", () => 
   expect(pasteInto([["WT"], ["1"]], [["5"], ["6"]], 1, 1)).toEqual([["WT", ""], ["1", "5"], ["", "6"]]);
 });
 
-it("writes a paste from the focused cell, and a block can be undone", async () => {
+it("writes a paste from the focused cell", async () => {
   const before = [["WT", "KO"], ["1", ""], ["", ""]];
   await render(draft(before));
   const event = await paste("5\r\n6\r\n", { row: 1, field: "c1" });
@@ -263,8 +270,7 @@ it("writes a paste from the focused cell, and a block can be undone", async () =
 
   await render(value);
   expect(status()!.textContent).toContain("2 cells pasted");
-  await act(async () => button("Undo").click());
-  expect(value.cells).toBe(before);
+  expect(edited).toEqual({ key: "paste", on: "B2" });
 
   // One value goes into its cell like a typed one.
   await render(draft(before));
@@ -283,7 +289,7 @@ it("writes a paste from the focused cell, and a block can be undone", async () =
   expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
 });
 
-it("replaces an untouched template with a paste, and clearing can be undone", async () => {
+it("replaces an untouched template with a paste, and clears back to it", async () => {
   await render(draft(template));
   await paste("Time\tWT\r\n0 h\t1\r\n");
   expect(value.cells).toEqual([["Time", "WT"], ["0 h", "1"]]);
@@ -298,8 +304,6 @@ it("replaces an untouched template with a paste, and clearing can be undone", as
   expect(value.cells).toEqual(template);
   await render(value);
   expect(status()!.textContent).toContain("Table cleared");
-  await act(async () => button("Undo").click());
-  expect(value.cells).toBe(typed);
 });
 
 it.each([["en", "column names"], ["zh", "列名"]] as const)(
@@ -394,7 +398,7 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project-survival" cells={cells} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   const toggle = async (name: string) => {
@@ -442,10 +446,13 @@ it("requests each chart style from the server and hides a stale preview", async 
     analysis: { statistic: { value: 7.25 }, df: 1, p: 0.007, yatesApplied: true },
   });
   const cells = [["Outcome", "First", "Second"], ["A", "26", "20"], ["B", "7", "28"]];
+  const inspect = vi.spyOn(researchApi, "tableChartPreflight").mockResolvedValue(report);
+  const capture = vi.spyOn(researchFigureApi, "captureCounts").mockResolvedValue({ id: "source-1" });
+  const captured = vi.fn();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <ResearchCountChart projectId="project-counts" cells={grid} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project-counts" cells={grid} disabled={false} onCaptured={captured} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);
@@ -453,6 +460,14 @@ it("requests each chart style from the server and hides a stale preview", async 
   expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "stacked" });
   expect(container.textContent).toContain("Pearson χ²(1) = 7.25");
   expect(container.textContent).toContain("Yates correction applied.");
+  // The report arrives in a later task than the plan.
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  expect(inspect).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, expect.any(AbortSignal));
+  expect(container.textContent).toContain(en.figurePreflight.clean);
+  await act(async () => button("Use in a figure").click());
+  expect(capture).toHaveBeenCalledExactlyOnceWith("project-counts", { cells, locale: "en", style: "stacked" });
+  expect(captured).toHaveBeenCalledOnce();
+  expect(button("Added to figures").disabled).toBe(true);
   const dpiInput = container.querySelector<HTMLInputElement>('input[type="number"]')!;
   expect(dpiInput.value).toBe("600");
   const setDpi = async (dpi: string) => act(async () => {
@@ -495,7 +510,7 @@ it.each([
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchSurvivalChart projectId="project" cells={cells} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project" cells={cells} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await act(async () => button(previewLabel).click());
@@ -510,6 +525,8 @@ it.each([
   ["zh", "预览图表", "计数表检验", "Fisher 精确检验", "最小期望计数"],
 ] as const)("offers Fisher for 2×2 counts and reports small expected counts in %s", async (locale, previewLabel, testLabel, fisher, notice) => {
   const cells = [["Outcome", "First", "Second", ""], ["A", "1", "2", ""], ["B", "2", "1", ""], ["", "", "", ""]];
+  // Its report would show among the notices this test reads.
+  vi.spyOn(researchApi, "tableChartPreflight").mockReturnValue(new Promise(() => {}));
   const fetchChart = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
     const body = JSON.parse(String(init?.body));
     const analysis = body.method === "fisher_exact"
@@ -520,7 +537,7 @@ it.each([
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchCountChart projectId="project" cells={grid} disabled={false} />
+      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project" cells={grid} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);
@@ -545,4 +562,258 @@ it.each([
   expect(selector()).toBeUndefined();
   await act(async () => button(previewLabel).click());
   expect(JSON.parse(String(fetchChart.mock.lastCall?.[1]?.body)).method).toBeUndefined();
+});
+
+describe("a Prism file", () => {
+  const prismTable = (name: string, change: Partial<PrismTable> = {}): PrismTable => ({
+    name, tableType: "xy", cells: [["Dose", "Drug", ""], ["1", "5", "90"], ["2", "6", "7"]],
+    struck: [[1, 2]], notes: ["rowTitles"], refusal: null, ...change,
+  });
+  async function open(...tables: PrismTable[]) {
+    vi.spyOn(researchApi, "prism").mockResolvedValue({ file: "study.pzfx", tables });
+    const input = container.querySelector<HTMLInputElement>('input[accept^=".pzfx"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "study.pzfx")] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  const struck = () => Array.from(container.querySelectorAll(".labviz-struck")).map((cell) => cell.textContent);
+
+  it("opens in the grid, asks what its replicates are and sends what was struck out", async () => {
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en");
+    await open(prismTable("Viability"));
+    expect(container.querySelector('[data-testid="research-prism-status"]')?.textContent)
+      .toContain("Opened Viability from study.pzfx. 1 value struck out in Prism is excluded. Row titles");
+    expect(struck()).toEqual(["90"]);
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    expect(container.textContent).toContain("Choose what the replicates are");
+
+    const select = container.querySelector<HTMLElement>('[role="combobox"][aria-labelledby]')!;
+    await act(async () => select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    const technical = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent?.includes("echnical"))!;
+    await act(async () => technical.click());
+    await act(async () => button("Preview preparation")!.click());
+    expect(read).toHaveBeenCalledWith("empty-project", expect.objectContaining({
+      tableType: "xy", replicates: "technical_repeats", struck: [[1, 2]], struckReason: "Excluded in Prism",
+      origin: { file: "study.pzfx", table: "Viability" },
+    }), prismTable("").cells);
+  });
+
+  it("lists several tables and says why one cannot be opened", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Means", { tableType: null, cells: [], refusal: { code: "prism-summary", message: "", params: {} } }), prismTable("Raw"));
+    const items = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] [role="button"]'));
+    expect(items()[0].getAttribute("aria-disabled")).toBe("true");
+    expect(items()[0].textContent).toContain("means with errors");
+    expect(items()[1].textContent).toContain("XY · 2 rows × 3 columns");
+    await act(async () => items()[1].click());
+    expect(struck()).toEqual(["90"]);
+  });
+
+  const savedView: ResearchView = {
+    ...emptyView, revisionId: "saved-revision", data: {
+      schemaVersion: 1, revisionId: "saved-revision", supported: true,
+      sources: [{ id: "saved-table", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 25 }],
+      columns: ["Control", "Treated"],
+      plan: { mapping: { value: "value" }, steps: [], exclusions: [{ observationId: "by-hand", reason: "Spilled" }],
+        analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+      observations: [], samples: [], history: [],
+      displayedObservations: 0, displayedSamples: 0, previewSampled: true,
+      summary: { independentUnits: 2, knownIndependentUnits: 2, samples: 2, observations: 2,
+        states: { observed: 2 }, excluded: 1, includedObserved: 1, unknownIdentity: 0,
+        analysisUnit: "experimental_unit", withheldReasons: [], mean: 7.25, analysisN: 1, pairDeltas: [], pairDirection: [] },
+    },
+  };
+  const savedCells = [["Control", "Treated"], ["7.25", "8.25"]];
+  const tableRead = (cells: string[][]) => ({
+    cells, refusal: null, table: { name: PASTED_TABLE, text: "text", plan: { ...(savedView.data!.plan as PreparationPlan), exclusions: [] } },
+  }) as never;
+
+  it("gives the table before it back on undo, exclusions included", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));
+    const stage = vi.spyOn(researchApi, "preview").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    await open(prismTable("Viability"));
+    await act(async () => button("Undo: open Prism file")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).toContain("8.25");
+    await act(async () => button("Preview preparation")!.click());
+    expect((stage.mock.calls[0]![1] as PreparationPlan).exclusions).toEqual([{ observationId: "by-hand", reason: "Spilled" }]);
+  });
+
+  it("goes forward again from the files it was opened over, and tells what was opened", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Viability"));
+    await act(async () => button("Undo: open Prism file")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')).toBeNull();
+    expect(button("Discard preparation draft")).toBeUndefined();
+    // The button that had the focus is gone with the table.
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true })); });
+    expect(struck()).toEqual(["90"]);
+    expect(container.querySelector('[data-testid="research-prism-status"]')).not.toBeNull();
+    await act(async () => button("Undo: open Prism file")!.click());
+    await act(async () => button("Redo: open Prism file")!.click());
+    expect(struck()).toEqual(["90"]);
+    await act(async () => button("Clear table")!.click());
+    expect(struck()).toEqual([]);
+    await act(async () => button("Undo: clear table")!.click());
+    expect(struck()).toEqual(["90"]);
+  }, 15_000);
+
+  it("gives a table its exclusions back when the edit after them is undone, and says which it drops", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, cells) => tableRead(cells));
+    const stage = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    await renderWorkspace("en", savedView);
+    const byHand = (savedView.data!.plan as PreparationPlan).exclusions;
+    const dropped = () => container.querySelector('[data-testid="research-exclusions-dropped"]');
+    const tab = (name: string) => act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === name)!.click());
+    const previewed = async () => { await act(async () => button("Preview preparation")!.click()); return (stage.mock.lastCall![1] as PreparationPlan).exclusions; };
+    await paste("9.5", { row: 1, field: "c0" });
+    await paste("3", { row: 1, field: "c1" });
+    expect(await previewed()).toEqual([]);
+    expect(dropped()).not.toBeNull();
+    await tab("Data");
+    await act(async () => button("Undo: paste at B2")!.click());
+    expect(button("Discard preparation draft")).toBeDefined();
+    await act(async () => button("Undo: paste at A2")!.click());
+    // Back at the applied table, exclusion included, nothing waits to be applied.
+    expect(button("Discard preparation draft")).toBeUndefined();
+    expect(await previewed()).toEqual(byHand);
+    expect(dropped()).toBeNull();
+    await tab("Data");
+    await act(async () => button("Redo: paste at A2")!.click());
+    await act(async () => button("Redo: paste at B2")!.click());
+    expect(await previewed()).toEqual([]);
+    // Typed back rather than undone, it is the same table.
+    await tab("Data");
+    await paste("7.25", { row: 1, field: "c0" });
+    await paste("8.25", { row: 1, field: "c1" });
+    expect(await previewed()).toEqual(byHand);
+  }, 15_000);
+
+  it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
+    const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => [key, sorted(item)])) : value;
+    const staged = new Map<string, Uint8Array>();
+    let captured: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      const path = String(url).split("/session/")[1] ?? "";
+      if (path === "files") {
+        const bytes = new Uint8Array(await new Promise<ArrayBuffer>((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result as ArrayBuffer); reader.readAsArrayBuffer(options!.body as File); }));
+        const id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((n) => n.toString(16).padStart(2, "0")).join("");
+        staged.set(id, bytes);
+        return Response.json({ id });
+      }
+      if (path.startsWith("files/")) return new Response(staged.get(path.slice(6)) as BodyInit);
+      if (path === "checkpoint") {
+        captured = sorted(JSON.parse(String(options!.body))) as Record<string, unknown>;
+        return Response.json({ checkpointId: captured.checkpointId, saved: true });
+      }
+      return Response.json({});
+    });
+    const desktop = (profileId: string, initial: unknown) => {
+      Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    };
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const errors = () => container.querySelector('[data-testid="desktop-recovery-warning"]')?.textContent;
+    try {
+      desktop("first", null);
+      vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
+      await renderWorkspace("en");
+      const source = container.querySelector<HTMLInputElement>('input[accept^=".csv,.tsv"]')!;
+      Object.defineProperty(source, "files", { configurable: true, value: [new File(["value\n1\n"], "study.csv")] });
+      await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
+      await open(prismTable("Viability"));
+      await paste("11", { row: 1, field: "c1" });
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      expect(captured).not.toBeNull();
+      await act(async () => root!.unmount()); container.remove();
+      desktop("second", { ...(captured as unknown as Record<string, unknown>), profileId: "second" });
+      await renderWorkspace("en");
+      await vi.waitFor(() => expect(grid()).toContain("11"));
+      expect(errors()).toBeUndefined();
+      await act(async () => button("Undo: paste at B2")!.click());
+      expect(grid()).not.toContain("11");
+      expect(struck()).toEqual(["90"]);
+      await act(async () => button("Undo: open Prism file")!.click());
+      expect(container.textContent).toContain("study.csv");
+      await act(async () => button("Redo: open Prism file")!.click());
+      await act(async () => button("Redo: paste at B2")!.click());
+      expect(grid()).toContain("11");
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  }, 15_000);
+
+  it("takes grid edits back one by one, and starts again when the applied data change", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
+    vi.spyOn(researchApi, "table").mockResolvedValue(tableRead([...savedCells, ["1", "2"]]));
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: savedView.revisionId, data: savedView.data! } as never);
+    vi.spyOn(researchApi, "history").mockResolvedValue({ ...savedView, revisionId: "earlier" });
+    await renderWorkspace("en", { ...savedView, canUndo: true });
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const press = (key: string) => act(async () => {
+      container.querySelector('[role="grid"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await act(async () => button("Add row")!.click());
+    await paste("9.5\n", { row: 2, field: "c0" });
+    expect(grid()).toContain("9.5");
+    expect(button("Undo: paste at A3")).toBeDefined();
+    await press("z");
+    expect(grid()).not.toContain("9.5");
+    await act(async () => button("Undo: add row")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    await press("y"); await press("y");
+    expect(grid()).toContain("9.5");
+    // Discarding asks first and then leaves nothing to take back.
+    await act(async () => button("Discard preparation draft")!.click());
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((item) => item.textContent === "Discard draft")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    expect(container.textContent).not.toContain(en.editHistory.restarted);
+    // A server undo leads to other data, which the steps before do not belong to.
+    await act(async () => button("Add row")!.click());
+    await act(async () => button("Preview preparation")!.click());
+    await act(async () => button("Undo research change")!.click());
+    await act(async () => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]')).find((item) => item.textContent === "Data")!.click());
+    expect(button("Undo edit")!.disabled).toBe(true);
+    expect(container.textContent).toContain(en.editHistory.restarted);
+  }, 15_000);
+
+  it("shows the struck values of a saved table and sends them again after an edit", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } });
+    const read = vi.spyOn(researchApi, "table").mockRejectedValue({ message: "End of test request" });
+    await renderWorkspace("en", savedView);
+    expect(struck()).toEqual(["8.25"]);
+    await act(async () => button("Add row")!.click());
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.calls[0]![1]).toMatchObject({ struck: [[1, 1]], struckReason: "Excluded in Prism" });
+  });
+
+  it("keeps asking what replicates are across table types, and says when struck values are used", async () => {
+    await renderWorkspace("en");
+    await open(prismTable("Viability", { tableType: "grouped" }));
+    await act(async () => button("Column")!.click());
+    await act(async () => button("Grouped")!.click());
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    await act(async () => button("Counts")!.click());
+    expect(container.querySelector('[data-testid="research-struck-used"]')?.textContent)
+      .toBe("This type of table uses every value, including the 1 value struck out in Prism.");
+    // Which value it is can be seen in the grid.
+    expect(struck()).toEqual(["90"]);
+
+    // A column table with several columns for a data set does not say what they are either.
+    await open(prismTable("Nested", { tableType: "column", cells: [["WT", "", "KO"], ["1", "2", "3"]], struck: [] }));
+    expect(button("Preview preparation")!.disabled).toBe(true);
+    await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
+    expect(button("Preview preparation")!.disabled).toBe(false);
+  }, 15_000);
+
+  it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {
+    const value = { ...newTableDraft(((key: string) => key) as never), cells: [["A"], ["1"], ["2"]],
+      struck: [{ row: 1, column: 0, text: "1" }, { row: 2, column: 0, text: "3" }, { row: 9, column: 0, text: "1" }] };
+    expect(struckCells(value)).toEqual([{ row: 1, column: 0, text: "1" }]);
+    expect(sourceCell({ row: 3, column: "A", sheet: "study.pzfx / Raw" }, "Pasted table")).toBe("study.pzfx / Raw: 2, A");
+    expect(sourceCell({ row: 3, column: "A", sheet: null }, "Pasted table")).toBe("Pasted table: 3, A");
+  });
 });

@@ -24,20 +24,25 @@ async function checkSavedPoint(page: Page, charts: Locator, img: Locator, plan: 
   const canvasElement = img.locator("canvas").first();
   await expect(canvasElement).toBeVisible();
   const panel = plan.panels[0]!;
-  const mark = panel.marks.find((item) => item.kind === "points");
-  if (mark?.kind !== "points") throw new Error("Every saved chart here shows its points.");
+  const drawn = panel.marks.flatMap((mark) => mark.kind === "points"
+    ? mark.x.map((x, index) => ({ x, y: mark.y[index]!, group: mark.group, ref: mark.sourceRefs[index] })) : []);
+  if (!drawn.length) throw new Error("Every saved chart here shows its points.");
   const grid = buildPlanOption({ plan, text: planText(false) }).grid[0] as { left: number; right: number; top: number; bottom: number };
   await img.scrollIntoViewIfNeeded();
   const canvas = (await canvasElement.boundingBox())!;
   const place = ([low, high]: [number, number], value: number) => (value - low) / (high - low);
-  const point = {
-    x: canvas.x + grid.left + place(panel.axes.x.domain, mark.x[0]!) * (canvas.width - grid.left - grid.right),
-    y: canvas.y + canvas.height - grid.bottom - place(panel.axes.y.domain, mark.y[0]!) * (canvas.height - grid.top - grid.bottom),
-  };
+  const placed = drawn.map((item) => ({ ...item,
+    x: canvas.x + grid.left + place(panel.axes.x.domain, item.x) * (canvas.width - grid.left - grid.right),
+    y: canvas.y + canvas.height - grid.bottom - place(panel.axes.y.domain, item.y) * (canvas.height - grid.top - grid.bottom),
+  }));
+  // Offsets follow the observation IDs, new in each run: click the point farthest from any other, never one half covered.
+  const room = (item: (typeof placed)[number]) => Math.min(...placed.filter((other) => other !== item)
+    .map((other) => Math.hypot(other.x - item.x, other.y - item.y)));
+  const point = placed.reduce((best, item) => (room(item) > room(best) ? item : best));
   await page.mouse.move(point.x, point.y);
-  await expect(img).toContainText(mark.group);
+  await expect(img).toContainText(point.group);
   await page.mouse.click(point.x, point.y);
-  const row = points.find((item) => item.observation.id === mark.sourceRefs[0]);
+  const row = points.find((item) => item.observation.id === point.ref);
   if (!row) throw new Error("The point must refer to an observation in the saved chart.");
   await expect(charts.getByTestId("chart-selection")).toContainText(row.observation.sampleLabel);
   await expect(charts.getByRole("table", { name: "Chart source data" }).locator("tr.Mui-selected")).toHaveCount(1);
@@ -78,7 +83,7 @@ async function openXY(page: Page, csv: string, rowCount: number) {
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(new RegExp(`${rowCount} source rows`))).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
@@ -160,7 +165,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(/\d+ source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "animal"],
@@ -244,7 +249,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(/12 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [

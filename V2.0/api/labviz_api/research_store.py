@@ -300,6 +300,12 @@ def snapshot(prepared: dict[str, Any]) -> str:
     return json.dumps(prepared, allow_nan=False, separators=(",", ":"), sort_keys=True)
 
 
+def _labels(prepared: dict[str, Any], field: str) -> list[str]:
+    """Every label of a role, also of the rows a view leaves out."""
+    items = [*prepared["samples"], *prepared["observations"]]
+    return sorted({str(item[field]) for item in items if item.get(field) is not None})
+
+
 def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[str, Any]:
     return {
         "schemaVersion": 1,
@@ -312,6 +318,8 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "history": prepared["history"],
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
+        "groups": _labels(prepared, "group"),
+        "levels": _labels(prepared, "factorB"),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,
@@ -342,6 +350,11 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     binary = (
         "jsonb(p.prepared_json)" if sqlite3.sqlite_version_info >= (3, 45) else "p.prepared_json"
     )
+    labels = """(SELECT json_group_array(label) FROM (
+                    SELECT DISTINCT json_extract(value,'$.{0}') AS label FROM (
+                        SELECT value FROM json_each(prepared,'$.samples')
+                        UNION ALL SELECT value FROM json_each(prepared,'$.observations'))
+                    WHERE label IS NOT NULL ORDER BY label))"""
     store.ensure_prepared(project_id)
     with store.connect() as connection:
         row = connection.execute(
@@ -364,7 +377,9 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                     (SELECT value FROM json_each(prepared,'$.samples') LIMIT 200)) AS samples,
                 (SELECT json_group_array(json(value)) FROM
                     (SELECT value FROM json_each(prepared,'$.observations') LIMIT 100))
-                    AS observations
+                    AS observations,
+                {labels.format("group")} AS "groups",
+                {labels.format("factorB")} AS levels
             FROM snapshot
         """,
             (project_id,),
@@ -398,6 +413,8 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                     "history",
                     "samples",
                     "observations",
+                    "groups",
+                    "levels",
                 )
             },
             "displayedObservations": min(100, row["observation_count"]),

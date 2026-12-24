@@ -54,8 +54,12 @@ LAYER = Layer(
     kind="box_points",
     title=Text("Box with points", "箱线图叠加原始点"),
     short=Text("Box with points", "箱线图叠加原始点"),
-    options=("summary",),
+    options=("summary", "conditions"),
     geometry=("jitter", "quantile"),
     compute=compute,
     plan=plan,
+    output_note=Text(
+        "Quartiles interpolate at rank 1 + (n - 1)p (R type 7); Prism uses (n + 1)p.",
+        "四分位数在秩 1 + (n − 1)p 处插值（R 的类型 7）；Prism 用 (n + 1)p。",
+    ),
 )

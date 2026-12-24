@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "name": "From 2.5",
+  "figure": {
+    "schemaVersion": 1,
+    "pointRendering": "auto",
+    "title": "Two views",
+    "axisMode": "independent",
+    "palette": "blue_teal",
+    "fontSize": 10,
+    "gridVisible": true,
+    "panelTitles": [],
+    "panelChartIds": [
+      "panel-0",
+      "panel-1"
+    ]
+  },
+  "panels": [
+    {
+      "kind": "scientific",
+      "sourceColumns": [
+        "animal",
+        "group",
+        "value"
+      ],
+      "plan": {
+        "schemaVersion": 1,
+        "mapping": {
+          "value": "value",
+          "sample": "animal",
+          "experimentalUnit": "animal",
+          "parentSample": null,
+          "group": "group",
+          "factorB": null,
+          "time": null,
+          "x": null,
+          "xUnit": "unspecified",
+          "batch": null,
+          "technicalRepeat": null,
+          "pair": null,
+          "unit": null,
+          "defaultUnit": "unspecified",
+          "state": null,
+          "limit": null,
+          "reported": null,
+          "measurementType": null,
+          "role": null,
+          "notes": null,
+          "recordLink": null
+        },
+        "steps": [],
+        "exclusions": [],
+        "analysisUnit": "observation",
+        "validatePairs": false,
+        "pairTimes": []
+      },
+      "chart": {
+        "schemaVersion": 1,
+        "pointRendering": "auto",
+        "kind": "grouped_strip",
+        "title": "Points",
+        "locale": "en",
+        "jitterSeed": "labviz-strip-v1",
+        "jitterWidth": 0.3,
+        "showPoints": true,
+        "summary": "mean_sd",
+        "summaryUnit": "experimental_unit",
+        "pairTimes": [],
+        "bandwidth": null,
+        "densityScale": "equal_width",
+        "categoryStyles": [
+          {
+            "group": "Control",
+            "color": "#7755aa",
+            "marker": "s"
+          },
+          {
+            "group": "Treated",
+            "color": "#4d7083",
+            "marker": "v"
+          }
+        ],
+        "test": {
+          "method": "welch_t",
+          "unit": "experimental_unit",
+          "groups": [],
+          "alternative": "two-sided",
+          "mu": 0.0,
+          "confidence": 0.95,
+          "comparisons": "none",
+          "control": null,
+          "adjustment": "holm"
+        },
+        "normalise": null,
+        "fit": null,
+        "auc": null
+      },
+      "legacyChart": null,
+      "sampleField": null,
+      "expectedUnit": "unspecified",
+      "legacyColors": []
+    },
+    {
+      "kind": "scientific",
+      "sourceColumns": [
+        "animal",
+        "group",
+        "value"
+      ],
+      "plan": {
+        "schemaVersion": 1,
+        "mapping": {
+          "value": "value",
+          "sample": "animal",
+          "experimentalUnit": "animal",
+          "parentSample": null,
+          "group": "group",
+          "factorB": null,
+          "time": null,
+          "x": null,
+          "xUnit": "unspecified",
+          "batch": null,
+          "technicalRepeat": null,
+          "pair": null,
+          "unit": null,
+          "defaultUnit": "unspecified",
+          "state": null,
+          "limit": null,
+          "reported": null,
+          "measurementType": null,
+          "role": null,
+          "notes": null,
+          "recordLink": null
+        },
+        "steps": [],
+        "exclusions": [],
+        "analysisUnit": "observation",
+        "validatePairs": false,
+        "pairTimes": []
+      },
+      "chart": {
+        "schemaVersion": 1,
+        "pointRendering": "auto",
+        "kind": "bar_points",
+        "title": "Bars",
+        "locale": "en",
+        "jitterSeed": "labviz-strip-v1",
+        "jitterWidth": 0.3,
+        "showPoints": true,
+        "summary": "mean_sem",
+        "summaryUnit": "experimental_unit",
+        "pairTimes": [],
+        "bandwidth": null,
+        "densityScale": "equal_width",
+        "categoryStyles": [
+          {
+            "group": "Control",
+            "color": "#7755aa",
+            "marker": "s"
+          },
+          {
+            "group": "Treated",
+            "color": "#4d7083",
+            "marker": "v"
+          }
+        ],
+        "test": null,
+        "normalise": null,
+        "fit": null,
+        "auc": null
+      },
+      "legacyChart": null,
+      "sampleField": null,
+      "expectedUnit": "unspecified",
+      "legacyColors": []
+    }
+  ],
+  "exclusionPolicy": "review-new-data",
+  "exportFormats": [
+    "svg",
+    "png",
+    "pdf"
+  ],
+  "pngDpi": 300
+}

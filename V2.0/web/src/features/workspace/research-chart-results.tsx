@@ -21,6 +21,7 @@ import {
 } from "@/domain/methods-sentence";
 import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
+import { sourceCell } from "@/domain/research-preparation";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "./use-refusal-text";
 
@@ -118,7 +119,7 @@ export function ChartSourceTable({ rows, sources, selected = [], t }: {
             <TableCell>{row.value ?? "—"} {row.unit}<br />{row.reportedText} {row.reportedUnit}</TableCell>
             <TableCell>{row.state} / {row.exclusionReason ?? "—"}</TableCell>
             <TableCell>{row.lineage.map((cell, i) => <Box key={i}>
-              {sources.find((source) => source.id === cell.sourceId)?.name}: {cell.row}, {cell.column}
+              {sourceCell(cell, sources.find((source) => source.id === cell.sourceId)?.name ?? "")}
             </Box>)}</TableCell>
           </TableRow>)}</TableBody>
         </Table></TableContainer>);
@@ -244,6 +245,11 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
     {analysis.repeats && <Alert severity="warning" role="status">{t(
       `The test counts ${analysis.repeats.observations} values from ${analysis.repeats.units} experimental units toward n.`,
       `检验将来自 ${analysis.repeats.units} 个实验单位的 ${analysis.repeats.observations} 个值计入 n。`)}</Alert>}
+    {analysis.method === "mixed_model" && analysis.parameters.method === "repeated_anova" && <Alert severity="info" role="status" data-testid="chart-test-mixed">{t(
+      "Some units have no reading at some levels, so a mixed model was fitted.", "部分单位在某些水平没有读数，因此改用混合模型。")}</Alert>}
+    {result.missing?.dropOut && <Alert severity="warning" role="status" data-testid="chart-test-drop-out">{t(
+      `${result.missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
+      `${result.missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
     <TableContainer>
       <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>

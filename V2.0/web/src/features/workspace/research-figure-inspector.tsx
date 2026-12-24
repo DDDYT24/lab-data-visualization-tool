@@ -8,9 +8,11 @@ import { Accordion, AccordionDetails, AccordionSummary, Alert, Autocomplete, Box
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { useInterfaceMode } from "@/components/layout/interface-mode";
 import { figureMarkAt } from "@/domain/figure-point-hit";
+import type { FigureFont } from "@/domain/figure-spec";
 import type { FigureInteraction } from "@/domain/research-figure-board";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useDesktopDraft } from "./desktop-session";
+import { sourceCell } from "@/domain/research-preparation";
 import { DesktopPdfPreview } from "./desktop-pdf-preview";
 import { FigurePreflightPanel } from "./figure-preflight-panel";
 import { interactivePanels, ResearchFigurePanels } from "./research-figure-panels";
@@ -22,11 +24,11 @@ const SourceRows = memo(function SourceRows({ rows, selected, choose }: {
   return <TableBody>{rows.map((row) => <TableRow key={`${row.panel}:${row.id}`} selected={selected}>
     <TableCell>{row.panel}</TableCell><TableCell><Button onClick={() => choose({ row: row.id })}>{row.sampleLabel || row.id.slice(-12)}</Button></TableCell>
     <TableCell sx={{ minWidth: 220, overflowWrap: "anywhere" }}>{row.values ? JSON.stringify(row.values) : `${row.value} ${row.unit}`}</TableCell>
-    <TableCell>{row.lineage.map((r) => `${r.sourceId.slice(0, 8)}:${r.row}:${r.column}`).join("; ")}</TableCell>
+    <TableCell>{row.lineage.map((r) => sourceCell(r, r.sourceId.slice(0, 8))).join("; ")}</TableCell>
   </TableRow>)}</TableBody>;
 });
 
-export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true }: { projectId: string; boardId: string; active?: boolean; downloadsEnabled?: boolean }) {
+export function ResearchFigureInspector({ projectId, boardId, active: visible = true, downloadsEnabled = true, font = "DejaVu Sans" }: { projectId: string; boardId: string; font?: FigureFont; active?: boolean; downloadsEnabled?: boolean }) {
   const overview = useInterfaceMode().mode === "overview";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const zh = useLocale().startsWith("zh");
@@ -102,7 +104,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     {!!error && <Alert severity="error" action={<Button onClick={() => { setLoading(true); setRetryKey((value) => value + 1); }}>{t("Retry source lookup", "重试来源查询")}</Button>}>{refusalText(error)}</Alert>}
     <Button title={t("Screen preview; downloads retain the complete 300 dpi figure.", "屏幕预览；下载保留完整 300 dpi 组合图。")} sx={overview ? { alignSelf: "flex-start" } : undefined} onClick={() => setEnlarged(!enlarged)}>{enlarged ? t("Fit figure to screen", "组合图适应屏幕") : t("Enlarge figure for reading", "放大组合图阅读")}</Button>
     {!!planned.length && <Button sx={{ alignSelf: "flex-start" }} onClick={() => setPanelView(!panelView)}>{panelView ? t("Composed figure", "组合图") : t("Interactive panels", "交互面板")}</Button>}
-    {panelView && !!planned.length && <ResearchFigurePanels boardId={boardId} labels={planned} onSelect={selectPanelRow}
+    {panelView && !!planned.length && <ResearchFigurePanels boardId={boardId} font={font} labels={planned} onSelect={selectPanelRow}
       projectId={projectId} selected={selection.row ? [selection.row] : []} />}
     <Box sx={{ overflowX: "auto", maxWidth: "100%", display: panelView && planned.length ? "none" : undefined }}>
     <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: overview && !enlarged ? "calc(max(300px, 100dvh - 560px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>

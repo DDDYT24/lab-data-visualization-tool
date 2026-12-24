@@ -298,6 +298,11 @@ class RiskTable(ResearchModel):
     rows: Annotated[list[RiskRow], Field(min_length=1)]
 
 
+class ConditionRow(ResearchModel):
+    label: str
+    cells: Annotated[list[Literal["+", "−"]], Field(min_length=1)]
+
+
 class TextNote(ResearchModel):
     kind: Literal["text"]
     x: float
@@ -351,6 +356,17 @@ class Panel(ResearchModel):
     risk_table: RiskTable | None = Field(
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
+
+    # Drawn under the category axis in place of the names; each cell sits under its x tick.
+    conditions: list[ConditionRow] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_conditions(self) -> Panel:
+        if any(len(row.cells) != len(self.axes.x.ticks) for row in self.conditions or []):
+            raise ValueError("Conditions need one cell per x tick.")
+        return self
 
     @model_validator(mode="after")
     def check_risk_table(self) -> Panel:
@@ -521,6 +537,12 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
         if other.get("notes"):
             notes = panel.setdefault("notes", [])
             notes.extend(note for note in other["notes"] if note not in notes)
+        # One axis has one table: two that differ would describe the same groups differently.
+        table = other.get("conditions")
+        if table and panel.setdefault("conditions", table) != table:
+            raise PreparationError(
+                "figure-layer-conditions", "The layers have different + / − tables."
+            )
         if other.get("parameterTables"):
             tables = panel.setdefault("parameterTables", [])
             tables.extend(table for table in other["parameterTables"] if table not in tables)
@@ -740,7 +762,7 @@ def build_research_plan(
                         "scale": "linear",
                         "domain": domain,
                         "ticks": y_ticks,
-                        "title": result["unit"],
+                        "title": result.get("valueField", result["unit"]),
                         "niceRule": AXIS_NICE_RULE,
                         "grid": True,
                     },
@@ -753,6 +775,14 @@ def build_research_plan(
         ],
         "disclosures": disclosures,
     }
+    if conditions := spec.get("conditions"):
+        plan["panels"][0]["conditions"] = [
+            {
+                "label": row["label"],
+                "cells": ["+" if group["label"] in row["groups"] else "−" for group in groups],
+            }
+            for row in conditions["rows"]
+        ]
     if drawn.parameter_tables:
         plan["panels"][0]["parameterTables"] = drawn.parameter_tables
     if drawn.result_text is not None:

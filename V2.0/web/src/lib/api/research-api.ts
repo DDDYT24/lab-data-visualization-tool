@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
-  preparationPlanSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
-  researchViewSchema, savedTableSchema, type PreparationPlan, type TableOptions,
+  preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
+  researchViewSchema, savedTableSchema, workbookSchema, type PreparationPlan, type PrismOrigin, type TableOptions,
 } from "@/domain/research-preparation";
 import { request, requestBlob } from "./labviz-api";
+import { preflightReportSchema } from "./research-figure-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research`;
 const countChartSchema = z.object({
@@ -58,11 +59,24 @@ export const researchApi = {
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** Canonical headers and the plan for the cells of the table grid. */
-  table(id: string, options: TableOptions & { rowHeader: string }, cells: string[][]) {
+  table(id: string, options: TableOptions & {
+    rowHeader: string; struck?: number[][]; struckReason?: string; origin?: PrismOrigin;
+  }, cells: string[][]) {
     return request(path(id) + "/table", researchTableSchema, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...options, cells }),
     });
+  },
+  prism(id: string, file: File) {
+    const body = new FormData();
+    body.append("file", file);
+    return request(path(id) + "/prism", prismFileSchema, { method: "POST", body });
+  },
+  workbook(id: string, file: File, sheet?: string) {
+    const body = new FormData();
+    body.append("file", file);
+    if (sheet !== undefined) body.append("sheet", sheet);
+    return request(path(id) + "/workbook", workbookSchema, { method: "POST", body });
   },
   savedTable(id: string, revision: string) {
     return request(path(id) + "/table?" + new URLSearchParams({ revision }).toString(), savedTableSchema);
@@ -80,6 +94,9 @@ export const researchApi = {
   survivalChartArtifact(id: string, input: SurvivalChartInput, format: "png" | "svg" | "pdf" | "tiff", dpi = 600) {
     const query = "/table/chart?format=" + format + (format === "tiff" ? `&dpi=${dpi}` : "");
     return requestBlob(path(id) + query, chartRequest({ ...input, tableType: "survival" }));
+  },
+  tableChartPreflight(id: string, input: CountChartInput | (SurvivalChartInput & { tableType: "survival" }), signal?: AbortSignal) {
+    return request(path(id) + "/table/chart/preflight", preflightReportSchema, { ...chartRequest(input), signal });
   },
   preview(id: string, plan: PreparationPlan, files: File[], revision: string | null, signal?: AbortSignal, batchLabel?: string) {
     preparationPlanSchema.parse(plan);

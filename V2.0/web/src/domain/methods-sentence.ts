@@ -67,6 +67,8 @@ const comparisonNames: Record<string, Record<Language, string>> = {
   dunn: { en: "Dunn", zh: "Dunn" },
   within_group: { en: "Within each group", zh: "组内比较" },
   per_time: { en: "At each level", zh: "按水平比较" },
+  levels_first: { en: "Each level with the first", zh: "各水平与第一个水平比较" },
+  levels_all: { en: "Every pair of levels", zh: "各水平两两比较" },
 };
 
 export function comparisonName(key: string, language: Language) {
@@ -131,8 +133,20 @@ function followUp(analysis: Analysis, names: FactorNames, language: Language) {
       return zh ? `；在每个${group}水平内用合并误差比较${b}各水平，作 ${adjustment} 校正`
         : `; the levels of ${b} were compared within each ${group} on the pooled error, with ${adjustment} adjustment`;
     }
-    case "per_time": return zh ? `；在每个水平用该水平自身的误差比较各组，作 ${adjustment} 校正`
+    case "per_time":
+      if (analysis.method === "mixed_model") return zh ? `；在每个水平基于拟合的模型比较各组，所有水平共用一个误差，作 ${adjustment} 校正`
+        : `; the groups were compared at each level on the fitted model, with one error for all levels and ${adjustment} adjustment`;
+      return zh ? `；在每个水平用该水平自身的误差比较各组，作 ${adjustment} 校正`
       : `; the groups were compared at each level on that level's own error, with ${adjustment} adjustment`;
+    case "levels_first":
+    case "levels_all": {
+      const fitted = analysis.method === "mixed_model";
+      const several = analysis.groups.length > 1;
+      const first = formatLevel(analysis.result.comparisons?.rows[0]?.groups[1], language);
+      const adjusted = zh ? `，作 ${adjustment} 校正` : `, with ${adjustment} adjustment`;
+      if (zh) return `；${several ? `在每个${group}水平内` : ""}${fitted ? "基于拟合的模型" : "用每个单位自身的变化量"}${chosen === "levels_first" ? `将各水平与${first}比较` : "两两比较各水平"}${adjusted}`;
+      return `; ${chosen === "levels_first" ? `each level was compared with ${first}` : "every pair of levels was compared"}${several ? ` within each ${group}` : ""} on ${fitted ? "the fitted model" : "each unit's own change"}${adjusted}`;
+    }
     default: return "";
   }
 }
@@ -150,14 +164,18 @@ function normalised(spec: Spec, byBatch: boolean, language: Language) {
 }
 
 /** One sentence for a paper's methods: the test, its units and n, and what followed it. */
-export function analysisMethodLabel(analysis: Analysis, language: Language) {
-  if (analysis.method === "ec50_per_unit_welch") {
+export function methodLabel(method: string, language: Language) {
+  if (method === "ec50_per_unit_welch") {
     return language === "zh" ? "按实验单位的 log10 EC50 进行 Welch t 检验" : "Welch t-test on per-unit log10 EC50";
   }
-  if (analysis.method === "ec50_extra_sum_of_squares") {
+  if (method === "ec50_extra_sum_of_squares") {
     return language === "zh" ? "EC50 额外平方和 F 检验" : "EC50 extra sum-of-squares F test";
   }
-  return methods[analysis.method]?.label[language] ?? analysis.method;
+  return methods[method]?.label[language] ?? method;
+}
+
+export function analysisMethodLabel(analysis: Analysis, language: Language) {
+  return methodLabel(analysis.method, language);
 }
 
 function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {
@@ -238,7 +256,13 @@ export function methodsSentence(
     const units = analysis.result.units ?? "?";
     const a = names.group || (zh ? "分组" : "group");
     const between = n.length > 1 ? (zh ? `，分为${a}的 ${n.length} 组` : ` in ${n.length} groups of ${a}`) : "";
-    core = zh ? `采用${label}（Greenhouse-Geisser 校正）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${followUp(analysis, names, language)}。`
+    if (analysis.method === "mixed_model") {
+      const missing = analysis.result.missing?.readings ?? 0;
+      const possible = levels * (analysis.result.units ?? 0);
+      const gaps = !missing ? "" : zh ? `，${possible} 个读数中缺失 ${missing} 个` : `, with ${missing} of ${possible} readings missing`;
+      core = zh ? `采用${label}（每个单位一个随机截距，Kenward-Roger 自由度）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${gaps}${followUp(analysis, names, language)}。`
+        : `${label} with a random intercept per unit and Kenward-Roger degrees of freedom followed ${units} units over ${levels} levels of ${within}${between}${gaps}${followUp(analysis, names, language)}.`;
+    } else core = zh ? `采用${label}（Greenhouse-Geisser 校正）跟踪 ${units} 个单位在${within}的 ${levels} 个水平上的读数${between}${followUp(analysis, names, language)}。`
       : `${label} with the Greenhouse-Geisser correction followed ${units} units over ${levels} levels of ${within}${between}${followUp(analysis, names, language)}.`;
   } else {
     const x = names.x || "x";

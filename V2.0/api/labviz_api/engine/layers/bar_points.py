@@ -40,7 +40,7 @@ LAYER = Layer(
     kind="bar_points",
     title=Text("Bar with points", "柱状图叠加原始点"),
     short=Text("Bar with points", "柱状图叠加原始点"),
-    options=("summary",),
+    options=("summary", "conditions"),
     limits={"minimumSummaries": 1},
     plan=bars,
 )

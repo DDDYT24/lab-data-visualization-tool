@@ -205,6 +205,12 @@ SURVIVAL = (
             "Independent subjects and non-informative censoring.", "个体独立，且删失无信息性。"
         ),
         reference='survfit(Surv(time, event) ~ group, conf.type = "log-log")',
+        note=Text(
+            "The interval is asymmetrical (log-log), the kind Prism recommends; Greenwood's "
+            "symmetrical one, which Prism keeps for old files, and R's default differ from it.",
+            "区间为非对称的 log-log 区间，也是 Prism 推荐的类型；"
+            "Prism 为旧文件保留的 Greenwood 对称区间以及 R 的默认区间与它不同。",
+        ),
         supports_right_censoring=True,
     ),
     Method(

@@ -68,6 +68,73 @@
       "title": "CategoryStyle",
       "type": "object"
     },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "Condition",
+      "type": "object"
+    },
+    "ConditionTable": {
+      "additionalProperties": false,
+      "description": "The plus and minus table under a category axis, for the groups it was filled in for.",
+      "properties": {
+        "groups": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "title": "Groups",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups",
+        "rows"
+      ],
+      "title": "ConditionTable",
+      "type": "object"
+    },
     "NonlinearFitSpec": {
       "additionalProperties": false,
       "properties": {
@@ -142,6 +209,7 @@
             "kruskal_wallis",
             "two_way_anova",
             "repeated_anova",
+            "mixed_model",
             "pearson",
             "spearman",
             "fisher_exact",
@@ -208,7 +276,9 @@
             "games_howell",
             "dunn",
             "within_group",
-            "per_time"
+            "per_time",
+            "levels_first",
+            "levels_all"
           ],
           "title": "Comparisons",
           "type": "string"
@@ -410,6 +480,37 @@
       "anyOf": [
         {
           "$ref": "#/$defs/AucSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "levelOrder": {
+      "anyOf": [
+        {
+          "const": "natural",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Levelorder"
+    },
+    "conditions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConditionTable"
         },
         {
           "type": "null"

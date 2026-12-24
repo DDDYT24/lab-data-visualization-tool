@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import warnings
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -9,6 +10,7 @@ from typing import Any, cast
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from fontTools.ttLib import TTFont
 
 from labviz_api.auth import AuthService, MemoryEmailSender
 from labviz_api.config import Settings
@@ -280,11 +282,15 @@ def test_v22_edge_fixtures_cover_quality_grid_encoding_and_unicode_filename(
 def test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    bundled_font = SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-VF.ttf"
+    bundled_font = SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-Regular.ttf"
     assert bundled_font.is_file()
     monkeypatch.setattr("labviz_api.processing._cjk_font_candidates", lambda: [bundled_font])
     _cjk_font_info.cache_clear()
-    assert _cjk_font_info() is not None
+    info = _cjk_font_info()
+    assert info is not None
+    # Matplotlib draws a variable font at its default weight, which is Thin for Noto Sans SC.
+    with TTFont(info[1]) as font:
+        assert "fvar" not in font and font["OS/2"].usWeightClass == 400
 
     frame = [{"时间": 0, "响应": 1.0}, {"时间": 1, "响应": 2.0}]
     chart_payload: dict[str, Any] = {
@@ -319,6 +325,10 @@ def test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings(
             assert b"data:font/ttf;base64," in rendered
             assert "中文实验结果" in rendered.decode("utf-8")
             assert b"<text" in rendered
+            # Each Chinese text names the embedded family, not the viewer's default.
+            for node in ET.fromstring(rendered).iter("{http://www.w3.org/2000/svg}text"):
+                if not (node.text or "").isascii():
+                    assert "'Noto Sans SC'" in node.attrib["style"]
         if export_format == "pdf":
             assert b"/FontFile2" in rendered
             assert b"/ToUnicode" in rendered
@@ -330,8 +340,10 @@ def test_cjk_family_name_finds_the_chosen_file_not_an_installed_copy(
 ) -> None:
     from matplotlib import font_manager
 
-    bundled_font = (SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-VF.ttf").resolve()
-    installed_copy = tmp_path / "NotoSansSC-VF.ttf"
+    bundled_font = (
+        SAMPLES_ROOT.parents[2] / "assets" / "fonts" / "NotoSansSC-Regular.ttf"
+    ).resolve()
+    installed_copy = tmp_path / "NotoSansSC-Regular.ttf"
     installed_copy.write_bytes(bundled_font.read_bytes())
     manager = font_manager.fontManager
     monkeypatch.setattr(manager, "ttflist", list(manager.ttflist))

@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import gc
-import io
 import json
-import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from time import perf_counter
 from typing import Any, Literal
@@ -14,7 +12,7 @@ from fastapi import Cookie, FastAPI, Query
 from fastapi.responses import Response
 from pydantic_core import from_json
 
-from .preflight import PreflightReport, inspect_figure
+from .preflight import PreflightReport, inspect_chart
 from .refusals import PreparationError
 from .render_plan import build_research_plan
 from .research_chart_render import draw_plan
@@ -191,37 +189,26 @@ def register_chart_routes(
         active = available()
         resolution = tiff_resolution(tiff_dpi)
         with tiff_work(slots, execution):
-            plans, sources = {}, {}
-            label = "A"
+            plan: dict[str, Any] | None = None
+            sources = {}
             try:
                 plan = json.loads(read_chart_plan(active, project_id, chart_id))
             except PreparationError as error:
                 if error.code != "chart-plan-missing":
                     raise
-            else:
-                panel = plan["panels"][0]
-                label = panel["id"]
-                plans[label] = plan
-                # Group intervals already carry their type and n in the saved plan.
-                if any(
-                    mark["kind"] == "errorbar" and not mark["id"].startswith("interval:")
-                    for mark in panel["marks"]
-                ):
-                    result = chart_row(active, project_id, chart_id, "json")["result_json"]
-                    sources[label] = {0: {"scientific": json.loads(result)}}
-            svg = chart_row(active, project_id, chart_id, "svg")["svg"]
-            # Matplotlib's saved viewBox dimensions are in points and include any fit tables.
-            _, root = next(ET.iterparse(io.BytesIO(svg), events=("start",)))
-            _, _, width, height = map(float, root.attrib["viewBox"].split())
-            return inspect_figure(
-                native=(width / 72, height / 72),
-                labels=[label],
-                plans=plans,
+            # Group intervals already carry their type and n in the saved plan.
+            if plan is not None and any(
+                mark["kind"] == "errorbar" and not mark["id"].startswith("interval:")
+                for mark in plan["panels"][0]["marks"]
+            ):
+                result = chart_row(active, project_id, chart_id, "json")["result_json"]
+                sources = {0: {"scientific": json.loads(result)}}
+            return inspect_chart(
+                plan=plan,
                 sources=sources,
-                svg=svg,
+                svg=chart_row(active, project_id, chart_id, "svg")["svg"],
                 png=chart_row(active, project_id, chart_id, "png")["png"],
                 pdf=chart_row(active, project_id, chart_id, "pdf")["pdf"],
-                provenance=False,
                 width_mm=width_mm,
                 tiff_dpi=resolution,
             )

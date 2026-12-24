@@ -18,7 +18,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles(source);
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
   await expect(research.getByText(/18 source rows/)).toBeVisible();
   for (const [label, field] of [
     ["Measurement value", "value"], ["Sample ID", "sample"],
@@ -101,7 +101,7 @@ test("two-file stacking exposes observations beyond the sampled first page", asy
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
   await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"]').first().setInputFiles([
+  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles([
     { name: "part-1.csv", mimeType: "text/csv", buffer: Buffer.from("v\n" + Array.from({ length: 100 }, (_, index) => index).join("\n") + "\n") },
     { name: "part-2.csv", mimeType: "text/csv", buffer: Buffer.from("v\n" + Array.from({ length: 105 }, (_, index) => index + 100).join("\n") + "\n") },
   ]);

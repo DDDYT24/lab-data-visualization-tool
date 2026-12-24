@@ -24,16 +24,23 @@ from .engine.layers import LAYERS
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
 from .engine.stats.methods import METHODS
+from .engine.stats.methods.base import level_name
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
 from .refusals import PreparationError
+from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
+from .research_count_chart import COUNTS_ORDER
 from .research_dataset import version_sources
 from .research_figure_board import artifact_row, board_tiff, read_board, read_panel_plan
 from .research_figure_sources import source
+from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+
+#: `manifest_json` names the kind of an output; those saved before bundles existed have none.
+RESEARCH_OUTPUT, REPRODUCTION = "research", "reproduction"
 
 
 class OutputNotes(ResearchModel):
@@ -111,6 +118,8 @@ FOLLOW_UPS = {
     "dunn": Text("Dunn", "Dunn"),
     "within_group": Text("comparisons within each group", "各组内比较"),
     "per_time": Text("comparisons at each time", "各时间点比较"),
+    "levels_first": Text("each level with the first", "各水平与第一个水平比较"),
+    "levels_all": Text("every pair of levels", "各水平两两比较"),
 }
 ADJUSTMENTS = {"holm": "Holm", "sidak": "Šidák", "bh": "Benjamini–Hochberg", "none": None}
 
@@ -146,6 +155,24 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
         details.append(
             "Greenhouse–Geisser correction" if locale == "en" else "Greenhouse–Geisser 校正"
         )
+    if key == "mixed_model":
+        details.append(
+            "Kenward–Roger degrees of freedom" if locale == "en" else "Kenward–Roger 自由度"
+        )
+        if missing := result["missing"]["readings"]:
+            possible = result["units"] * len(result["levels"])
+            details.append(
+                f"{missing} of {possible} readings missing"
+                if locale == "en"
+                else f"{possible} 个读数中缺失 {missing} 个"
+            )
+        if result["missing"]["dropOut"]:
+            left = result["missing"]["leftEarly"]
+            details.append(
+                f"{left} units without readings after some level"
+                if locale == "en"
+                else f"{left} 个单位从某个水平起不再有读数"
+            )
     if "yates" in params:
         enabled = params["yates"]
         if locale == "en":
@@ -155,6 +182,16 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     if comparisons := result.get("comparisons"):
         follow_up = comparisons["method"]
         details.append(getattr(FOLLOW_UPS.get(follow_up, Text(follow_up, follow_up)), locale))
+        if follow_up in {"levels_first", "levels_all"}:
+            if follow_up == "levels_first":
+                first = level_name(comparisons["rows"][0]["groups"][1])
+                details[-1] = (
+                    f"each level with {first}" if locale == "en" else f"各水平与 {first} 比较"
+                )
+            if len({group["group"] for group in analysis["groups"]}) > 1:
+                details[-1] += " within each group" if locale == "en" else "（在各组内）"
+        if key == "mixed_model":
+            details[-1] += " on the fitted model" if locale == "en" else "（基于拟合的模型）"
         if follow_up == "dunnett":
             details.append(getattr(ALTERNATIVES[params["alternative"]], locale))
             control = comparisons["rows"][0]["groups"][1]
@@ -281,12 +318,16 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         )
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
-        if chart["unit"]:
+        if chart["unit"] and chart["unit"] != UNSPECIFIED_UNIT:
             description += (
                 f". Values shown in {chart['unit']}"
                 if locale == "en"
                 else f"。单位为 {chart['unit']}"
             )
+    elif "countChart" in chart:
+        sizes = group_sizes(count_sizes(chart), locale)
+        order = getattr(COUNTS_ORDER, locale).rstrip(".。")
+        description += f". {sizes}. {order}" if locale == "en" else f"。{sizes}。{order}"
     else:
         if chart["kind"] in {"line", "scatter"}:
             groups = [
@@ -303,6 +344,47 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         if mode != "none":
             description += f". Uncertainty: {mode}" if locale == "en" else f"。误差线类型为 {mode}"
     return description + ("." if locale == "en" else "。")
+
+
+def count_method(analysis: dict[str, Any], locale: str) -> str:
+    method = METHODS[analysis["method"]]
+    name, p = getattr(method.label, locale), format(analysis["p"], ".3g")
+    if analysis.get("yatesApplied"):
+        name += " with Yates's correction" if locale == "en" else "（Yates 校正）"
+    result = f"p = {p}"
+    if statistic := analysis["statistic"]:
+        result = f"{statistic['name']}({analysis['df']}) = {statistic['value']:.4g}, {result}"
+    # The screen gives the same warning beside the chart.
+    low = analysis.get("lowExpectedCounts")
+    if locale == "zh":
+        space = " " if name[0].isascii() else ""
+        warning = "期望计数偏小，p 值可能不可靠。" if low else ""
+        return f"对计数采用{space}{name}，{result.replace(', p', '，p')}。{warning}"
+    warning = " Small expected counts can make the p-value unreliable." if low else ""
+    return f"We compared the counts using {name}: {result}.{warning}"
+
+
+def count_annotation(panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
+    """The test of a count chart as `statistical_annotation` gives those of research charts."""
+    analysis, groups = panel["countChart"]["analysis"], count_sizes(panel)
+    annotation = {
+        "generated": True,
+        "chartId": chart_id,
+        "method": analysis["method"],
+        "groups": groups,
+        "effects": [],
+    }
+    for locale, key in (("en", "textEn"), ("zh", "textZh")):
+        annotation[key] = f"{count_method(analysis, locale)}\n{group_sizes(groups, locale)}"
+    return annotation
+
+
+def count_sizes(panel: dict[str, Any]) -> list[dict[str, Any]]:
+    totals: dict[str, int] = {}
+    for row in panel["rows"]:
+        cell = row["values"]
+        totals[cell["group"]] = totals.get(cell["group"], 0) + cell["count"]
+    return [{"group": name, "n": n} for name, n in totals.items()]
 
 
 SOURCE_WORKBOOK = "Source Data.xlsx"
@@ -507,6 +589,16 @@ def materialize(
                 excluded = len(science["excluded"])
                 units = {r.get("experimentalUnit") for r in panel["rows"]}
                 independent = None if None in units else len(units)
+            elif counts := panel.get("countChart"):
+                headers = ["panel", "rowId", "group", "outcome", "count"]
+                csv_rows = [
+                    {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
+                ]
+                method = {"chart": counts["request"], "sourcePolicy": "Counts as entered."}
+                analysis = {**counts["analysis"], "resultSha256": panel["resultSha256"]}
+                reported_role = "Counts entered in a table; it holds no observation-level rows."
+                count, excluded, independent = panel["observations"], None, None
+                dataset = None
             else:
                 csv_rows = [
                     {
@@ -567,7 +659,28 @@ def materialize(
             files[f"panels/{label}-analysis.json"] = encoded(analysis)
             annotations = []
             test_methods_en, test_methods_zh = [], []
+            if counts := panel.get("countChart"):
+                test_methods_en.append(count_method(counts["analysis"], "en"))
+                test_methods_zh.append(count_method(counts["analysis"], "zh"))
             tab_name = sheet_name(label, used_sheet_names)
+            if counts:
+                filename = f"panels/{label}-analysis.json"
+                annotations.append(
+                    count_annotation(panel, chart_id)
+                    | {"source": filename, "resultSha256": panel["resultSha256"]}
+                )
+                analysis_rows.append(
+                    [
+                        label,
+                        tab_name,
+                        chart_id,
+                        panel["revisionId"],
+                        panel["resultSha256"],
+                        counts["analysis"]["method"],
+                        counts["analysis"]["methodVersion"],
+                        filename,
+                    ]
+                )
             for index, (identifier, layer) in enumerate(layers):
                 if not (layer_science := layer.get("scientific")):
                     continue
@@ -701,7 +814,8 @@ def materialize(
         "Original upload files are not included.\nScientific CSV: reported text/unit and "
         "derived values, including exclusions. Legacy CSV: captured chart input values "
         "only.\nIdentifiers, groups, source references, exclusion reasons and user notes "
-        "may be included. CSV formula-like text is prefixed with an apostrophe; JSON "
+        "may be included. Row 1 of a source table is its header row. CSV formula-like text "
+        "is prefixed with an apostrophe; JSON "
         "retains recorded values.\nSource Data.xlsx includes source rows, saved plot values "
         "and an index of the tests. Workbook numeric cells use Excel precision.\n"
         "Generated statistical annotations in manifest.json refer to the stored analysis. "
@@ -711,6 +825,7 @@ def materialize(
     ).encode()
     manifest = {
         "schemaVersion": 1,
+        "kind": RESEARCH_OUTPUT,
         "role": "research-output-not-project-backup",
         "projectId": project_id,
         "boardId": board_id,
@@ -730,6 +845,35 @@ def materialize(
         "csvFormulaTextEscaped": True,
     }
     return manifest, notes, files
+
+
+def save_bundle(store: ResearchStore, project_id: str, board_id: str) -> dict[str, Any]:
+    """Save a figure's reproduction bundle beside the project's other outputs."""
+    bundle, payload = build_bundle(store, project_id, board_id)
+    identifier, timestamp = uuid4().hex, now()
+    with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute(
+            "INSERT INTO research_outputs "
+            "(id,project_id,board_id,manifest_json,notes_json,sha256,created_at) "
+            "VALUES (?,?,?,?,'{}',?,?)",
+            (
+                identifier,
+                project_id,
+                board_id,
+                json.dumps({"kind": REPRODUCTION, "boardId": board_id}),
+                remember(c, store.artifacts, payload, media_type=MEDIA_TYPES["zip"]),
+                timestamp,
+            ),
+        )
+    return {
+        "id": identifier,
+        "kind": REPRODUCTION,
+        "boardId": board_id,
+        "sha256": sha(payload),
+        "createdAt": timestamp,
+        "notReproducible": [chart.title for chart in bundle.charts if chart.kind == "classic"],
+    }
 
 
 def preview_output(
@@ -831,6 +975,7 @@ def freeze_output(
         c.execute("DELETE FROM research_output_drafts WHERE project_id=?", (project_id,))
     return {
         "id": identifier,
+        "kind": RESEARCH_OUTPUT,
         "boardId": draft["board_id"],
         "sha256": sha(payload),
         "createdAt": timestamp,

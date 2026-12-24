@@ -4,24 +4,30 @@ import json
 import sqlite3
 import warnings
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
+from test_figure_exports import groups
+from test_figure_exports import source as grouped_source
+from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_charts import prepared_csv
 from test_research_figure_board import charts
 
 from labviz_api.artifacts import local_artifact_store, sweep
-from labviz_api.figure_spec import FigureBoardSpec
+from labviz_api.figure_spec import FigureBoardSpec, FigureSpec
 from labviz_api.main import create_app
+from labviz_api.preflight import inspect_figure
 from labviz_api.render_plan import RenderPlan, plan_hash
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_figure_board import interaction, scene_row_references
-from labviz_api.research_figure_render import render_board
+from labviz_api.research_figure_render import figure_inches, render_board
 from labviz_api.research_figure_sources import scientific_source
+from labviz_api.research_figure_sources import source as load_source
 
 
 @pytest.mark.parametrize("grid_visible", [False, True])
@@ -334,6 +340,35 @@ def test_board_plans_state_the_grid_the_board_draws(grid_visible: bool) -> None:
         assert (axes["x"]["grid"], axes["y"]["grid"]) == (grid_visible, grid_visible)
 
 
+def test_names_and_footers_stay_apart_beside_a_classic_chart(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier, _, captured = legacy(client, "line")
+    with closing(sqlite3.connect(settings(tmp_path).database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        classic = load_source(connection, identifier, captured)
+    grouped = grouped_source(groups(["Control", "Low exposure", "High exposure"]))
+    canvas = {"sizePreset": "custom", "width": 180, "height": 62}
+    spec = FigureSpec.model_validate(
+        figure(["c"], "ABC", layout={"cols": 3}, canvas=canvas, provenanceOnFigure=True)
+    )
+    artifacts, _ = render_board([classic, grouped, grouped], spec)
+    report = inspect_figure(
+        native=figure_inches(spec),
+        labels=["A", "B", "C"],
+        plans={label: json.loads(artifacts[f"plan:{label}"]) for label in "ABC"},
+        sources={},
+        provenance=True,
+        width_mm=None,
+        tiff_dpi=600,
+        svg=artifacts["svg"],
+        png=artifacts["png"],
+        pdf=artifacts["pdf"],
+    )
+    codes = {item.code for item in report.findings}
+    assert not codes & {"category-text-overlap", "text-outside-page"}
+
+
 def test_rejected_shared_axis_is_atomic_and_selection_never_changes_counts(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
@@ -626,3 +661,46 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
 
         assert frozen["rows"][0]["sampleId"] == stable_id(namespace, "sample", "1")
         assert len(frozen["rows"]) == 4
+
+
+def test_a_colour_bar_moves_with_its_panel_when_a_fit_table_is_below(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_research_fits import reference
+
+    from labviz_api.figure_spec import FigureSpec
+    from labviz_api.research_figure_sources import source
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier, _, heat = legacy(client, "heatmap")
+        with sqlite3.connect(settings(tmp_path).database_path) as connection:
+            connection.row_factory = sqlite3.Row
+            heatmap = source(connection, identifier, heat)
+    fit = scientific_source(reference("R14"), "fit")
+    body = {
+        "schemaVersion": 2,
+        "layout": {"cols": 2},
+        "panels": [
+            {"id": f"p{i}", "label": label, "layers": [{"kind": "chart", "chartId": str(i)}]}
+            for i, label in enumerate("AB")
+        ],
+    }
+    original = Figure.savefig
+    boxes: list[list[Any]] = []
+
+    def capture(figure: Any, *args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("format") == "png":
+            # A heatmap's fixed aspect is applied when the figure is drawn.
+            figure.draw_without_rendering()
+            boxes.append([ax.bbox.frozen().bounds for ax in figure.axes if ax.get_gid() is None])
+        return original(figure, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    for place in ("none", "below"):
+        render_board([heatmap, fit], FigureSpec.model_validate({**body, "fitTable": place}))
+    before, after = boxes
+    assert len(before) == len(after) == 3
+    moves = [b[1] - a[1] for a, b in zip(before, after, strict=True)]
+    assert moves[0] > 0 and moves == pytest.approx([moves[0]] * 3)
+    assert [b[3] for b in after] == pytest.approx([a[3] for a in before])

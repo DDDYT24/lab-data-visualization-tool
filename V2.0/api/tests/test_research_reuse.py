@@ -16,9 +16,11 @@ from test_research_chart_api import applied
 from test_research_figure_composition import legacy
 
 from labviz_api.main import create_app
+from labviz_api.research_charts import ScientificChartSpec
 from labviz_api.research_outputs import csv_bytes
 from labviz_api.research_preparation import PreparationPlan, parse_sources, transform
-from labviz_api.research_reuse import map_plan
+from labviz_api.research_reuse import Renames, map_plan, renamed_chart
+from labviz_api.workflow_template import TemplateChart
 
 
 def test_wide_to_long_filter_follows_renamed_measurement_column() -> None:
@@ -61,6 +63,33 @@ def setup(client: TestClient) -> tuple[str, str, str, str]:
     return base, revision, board.json()["id"], template.json()["id"]
 
 
+def version_one(recipe: dict[str, Any]) -> dict[str, Any]:
+    """The same template as LabViz 2.5 wrote it, for figures that version could hold."""
+    panels = []
+    for i, chart in enumerate(recipe["charts"]):
+        table = recipe["sources"][chart["source"]]
+        notes = recipe["figure"]["panels"][i]["annotations"]
+        panels.append(
+            {
+                "kind": "scientific",
+                "sourceColumns": table["columns"],
+                "plan": table["plan"],
+                "chart": chart["chart"],
+                "expectedUnit": chart["expectedUnit"],
+            }
+            | (
+                {"boundBrackets": [{**note, "chartId": f"panel-{i}"} for note in notes]}
+                if notes
+                else {}
+            )
+        )
+    return {
+        "name": recipe["name"],
+        "figure": {"panelChartIds": [f"panel-{i}" for i in range(len(panels))]},
+        "panels": panels,
+    }
+
+
 def preview(
     client: TestClient,
     base: str,
@@ -82,8 +111,9 @@ def test_renamed_replacement_is_previewed_applied_once_and_data_free(tmp_path: P
     with TestClient(create_app(settings(tmp_path))) as client:
         base, revision, board, template = setup(client)
         recipe = client.get(base + f"/templates/{template}").json()
-        assert recipe["figure"]["panelChartIds"] == ["panel-0"]
-        assert recipe["panels"][0]["plan"]["exclusions"] == []
+        assert recipe["figure"]["panels"][0]["layers"][0]["chartId"] == "chart-0"
+        assert recipe["sources"][0]["plan"]["exclusions"] == []
+        assert "snapshot" not in recipe
         text = json.dumps(recipe)
         assert revision not in text and board not in text
         assert "observations" not in recipe and "raw" not in recipe
@@ -112,6 +142,7 @@ def test_partial_panel_unit_block_and_stale_preview(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         base, revision, _, template = setup(client)
         recipe = client.get(base + f"/templates/{template}").json()
+        recipe = version_one(recipe)
         recipe["panels"].append({**recipe["panels"][0], "expectedUnit": "V"})
         recipe["figure"]["panelChartIds"] = ["panel-0", "panel-1"]
         imported = client.post(base + "/templates/import", json=recipe)
@@ -237,11 +268,12 @@ def test_legacy_recipe_replacement_and_output(tmp_path: Path, kind: str) -> None
 def test_schema_files_match_models() -> None:
     from labviz_api.research_charts import ScientificChartSpec
     from labviz_api.research_outputs import OutputNotes
-    from labviz_api.research_reuse import WorkflowTemplate
+    from labviz_api.workflow_template import WorkflowTemplate, WorkflowTemplateV2
 
     models: list[tuple[str, type[BaseModel]]] = [
         ("scientific-chart-v1", ScientificChartSpec),
         ("workflow-template-v1", WorkflowTemplate),
+        ("workflow-template-v2", WorkflowTemplateV2),
         ("research-output-notes-v1", OutputNotes),
     ]
     for name, model in models:
@@ -282,8 +314,9 @@ def test_recipe_replays_conversion_drops_exclusions_and_keeps_group_styles(tmp_p
         template = client.post(
             base + "/templates", json={"boardId": board["id"], "name": "Conversion"}
         ).json()
-        assert "OLD_ROW_REASON" not in json.dumps(template)
-        assert excluded not in json.dumps(template)
+        stored = client.get(base + f"/templates/{template['id']}").text
+        assert "OLD_ROW_REASON" not in stored
+        assert excluded not in stored
         replacement = source.replace(b",A", b",C").replace(b",v,", b",voltage,")
         check = preview(client, base, template["id"], revision, replacement, {"v": "voltage"})
         assert check["readyCount"] == 1 and check["panels"][0]["observations"] == 4
@@ -299,3 +332,21 @@ def test_recipe_replays_conversion_drops_exclusions_and_keeps_group_styles(tmp_p
         assert {r["reportedUnit"] for r in result["rows"]} == {"mV"}
         svg = client.get(base + "/charts/" + saved["chartIds"][0] + "/artifact/svg").text
         assert "#aabbcc" in svg
+
+
+def test_conditions_follow_renamed_groups_and_give_way_to_unknown_ones() -> None:
+    table = {"groups": ["Old", "B"], "rows": [{"label": "Drug", "groups": ["Old"]}]}
+    recipe = TemplateChart.model_validate(
+        {"source": 0, "expectedUnit": "mV", "chart": {"conditions": table}}
+    )
+    renames = Renames(PreparationPlan.model_validate({"mapping": {"value": "v"}}), {})
+    renames.groups = {"Old": "New"}
+
+    def applied_to(*groups: str) -> ScientificChartSpec:
+        rows = [{"group": group, "exclusionReason": None} for group in groups]
+        return renamed_chart(recipe, renames, {"observations": rows}, style_every_group=False)
+
+    renamed = applied_to("New", "B").conditions
+    assert renamed is not None
+    assert (renamed.groups, renamed.rows[0].groups) == (["New", "B"], ["New"])
+    assert applied_to("New", "C").conditions is None

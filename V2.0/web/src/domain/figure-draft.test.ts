@@ -59,6 +59,18 @@ describe("figure draft", () => {
     expect(draftFromSpec(spec).palette).toBe("okabe_ito");
   });
 
+  it("stores where the fit table goes only when it is not in the panel", () => {
+    const draft = draftFromSpec(matrix.roundTrip[0]!.v1 as FigureBoardSpec);
+    expect(draft.fitTable).toBe("panel");
+    expect(specFromDraft({ ...draft, labelStyle: "lower" })).not.toHaveProperty("fitTable");
+    for (const fitTable of ["below", "none"] as const) {
+      const spec = parseFigureSpec(specFromDraft({ ...draft, fitTable }));
+      expect(spec.fitTable).toBe(fitTable);
+      expect(projectBoard(spec)).toBeNull();
+      expect(draftFromSpec(spec).fitTable).toBe(fitTable);
+    }
+  });
+
   it("restores the canvas from a pre-change desktop draft", () => {
     const { canvas, ...draft } = six();
     const oldCanvas = { ...canvas, sizePreset: "custom", width: 180, height: 120, dpi: 600 };
@@ -92,7 +104,7 @@ describe("figure draft", () => {
 
   it("saves a font choice, a hidden count line or the footer as v2, and reopens them", () => {
     const two = withCount({ ...emptyDraft(), panels: emptyDraft().panels.map((p) => ({ ...p, chartId: "c" })) }, 2);
-    for (const change of [{ fontFamily: "Arial" as const }, { categoryCounts: false }, { provenanceOnFigure: true }]) {
+    for (const change of [{ fontFamily: "Arial" as const }, { categoryCounts: false }, { provenanceOnFigure: true }, { fitTable: "below" as const }]) {
       const spec = specFromDraft({ ...two, ...change }) as FigureSpec;
       expect(spec).toMatchObject({ schemaVersion: 2, ...change });
       expect(draftFromSpec(spec)).toMatchObject(change);
@@ -219,6 +231,9 @@ describe("figure draft", () => {
     expect(withChart(two, "new", () => false)).toMatchObject({ chartId: "new", layers: [] });
     expect(withChart(two, "a", () => true)).toMatchObject({ chartId: "a", layers: [] });
     expect(withChart(two, "", () => true)).toMatchObject({ chartId: "", layers: [] });
+    const placed = { ...two, legendAt: [0.5, 0.5] as [number, number] };
+    expect(withChart(placed, two.chartId, () => true).legendAt).toEqual([0.5, 0.5]);
+    expect(withChart(placed, "new", () => true)).not.toHaveProperty("legendAt");
   });
 
   it("gives panels stored before layers existed no layers", () => {

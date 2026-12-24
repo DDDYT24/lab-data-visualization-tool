@@ -304,7 +304,7 @@ def source(connection: Any, project_id: str, identifier: str) -> dict[str, Any]:
     )
 
 
-def save_legacy(store: Any, project_id: str, result: dict[str, Any]) -> str:
+def save_source(store: Any, project_id: str, result: dict[str, Any]) -> str:
     identifier = uuid4().hex
     with store.connect() as connection:
         connection.execute(
@@ -313,7 +313,7 @@ def save_legacy(store: Any, project_id: str, result: dict[str, Any]) -> str:
             (
                 identifier,
                 project_id,
-                # legacy_snapshot already checks finite JSON through its full digest.
+                # Each builder already checks finite JSON through its full digest.
                 to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
                 datetime.now(UTC).isoformat(),
             ),

@@ -51,7 +51,8 @@ def source_header(source: dict[str, Any]) -> dict[str, Any]:
                 "ySignature",
             )
         },
-        "observations": len(source["rows"]),
+        # A count table has a row for each cell; its observations are the counts.
+        "observations": source.get("observations", len(source["rows"])),
         "independentUnits": None if None in units else len(units),
     }
 

@@ -1,6 +1,6 @@
 {
   "R13": {
-    "planHash": "7f649b76deeeb52e152915ed6d0c9f5048efc4bdacc5d3d2fd7e252f1b899d3a",
+    "planHash": "e17bafa30bf7a7ce9c6517c5ffc98e42047885c8bf82af00e2b5d8df06a17a2d",
     "fits": {
       "method": "nonlinear-least-squares-v1",
       "model": "four_parameter_logistic",
@@ -667,7 +667,7 @@
     }
   },
   "R15": {
-    "planHash": "282d4ea0df807ee69e63826e1e57576e4699e07717e93c4c012cdf157972a351",
+    "planHash": "ffa774bdf3c0191caa4fb9e2d3381ca915da1646de5cfa54423675412aa3e3f6",
     "fits": {
       "method": "nonlinear-least-squares-v1",
       "model": "one_phase_decay",

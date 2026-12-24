@@ -7,18 +7,21 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from matplotlib.figure import Figure
+from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 from test_research_reuse import preview
 
 from labviz_api.engine.stats.methods import association
-from labviz_api.figure_spec import FigurePanel
+from labviz_api.figure_spec import FigurePanel, FigureSpec
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan
+from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, result_fingerprint
-from labviz_api.research_figure_render import adjusted
+from labviz_api.research_figure_render import adjusted, render_board
 
 CSV = "s,g,x,v\na,B,10,7\nb,B,10,9\nc,B,2,2\nd,B,2,4\ne,A,10,4\nf,A,10,8\ng,A,2,1\nh,A,2,3\n"
 MAPPING = {"sample": "s", "experimentalUnit": "s", "group": "g", "x": "x"}
@@ -131,6 +134,51 @@ def test_bound_pearson_text_stays_in_view_when_figure_axes_change() -> None:
     assert reference["kind"] == "hline"
 
 
+@pytest.mark.parametrize("on_a_board", [False, True])
+def test_a_result_wider_than_the_plot_breaks_inside_it(
+    monkeypatch: pytest.MonkeyPatch, on_a_board: bool
+) -> None:
+    result = chart(test=PEARSON)
+    expected = build_research_plan(result)["panels"][0]["notes"][0]["text"]
+    original = Figure.savefig
+    drawn: list[tuple[str, bool]] = []
+
+    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not drawn:
+            self.draw_without_rendering()
+            renderer = self.canvas.get_renderer()
+            for ax in self.axes:
+                for text in ax.texts:
+                    if text.get_text().startswith("Pearson"):
+                        box, plot = text.get_window_extent(renderer), ax.bbox
+                        inside = plot.x0 <= box.x0 and box.x1 <= plot.x1
+                        drawn.append((text.get_text(), inside and box.y1 <= plot.y1))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    if on_a_board:
+        spec = figure(["a", "b"], "AB", layout={"rows": 1, "cols": 2})
+        spec["canvas"] = {"sizePreset": "journal_183"}
+        source = {
+            "revisionId": "revision",
+            "kind": "xy",
+            "title": "XY",
+            "scientific": result,
+            "rows": [point["observation"] for point in result["points"]],
+            "marks": [],
+            "sampled": False,
+            "resultSha256": result["resultSha256"],
+            "xSignature": ["numeric"],
+            "ySignature": ["numeric"],
+        }
+        render_board([source, source], FigureSpec.model_validate(spec))
+    else:
+        draw_plan(build_research_plan(result))
+    assert all(inside for _, inside in drawn) and len(drawn) == (2 if on_a_board else 1)
+    for text, _ in drawn:
+        assert text.replace("\n", " ") == expected and ("\n" in text) == on_a_board
+
+
 def test_xy_template_round_trip_recomputes_overlay_on_remapped_data(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
@@ -161,9 +209,11 @@ def test_xy_template_round_trip_recomputes_overlay_on_remapped_data(tmp_path: Pa
         )
         assert template.status_code == 200, template.text
         template_id = template.json()["id"]
-        recipe = client.get(base + f"/templates/{template_id}").json()["panels"][0]
-        assert recipe["plan"]["mapping"]["x"] == "x"
-        assert recipe["chart"]["test"]["groups"] == ["A"]
+        recipe = client.get(base + f"/templates/{template_id}").json()
+        assert recipe["sources"][0]["plan"]["mapping"]["x"] == "x"
+        recipe = recipe["charts"][0]
+        assert recipe["chart"]["test"]["groups"] == []
+        assert recipe["comparedGroups"] == ["A"]
         assert {name: recipe["chart"][name] for name in ("kind", "summary", "showPoints")} == {
             "kind": "xy",
             "summary": "mean_sd",
@@ -181,3 +231,13 @@ def test_xy_template_round_trip_recomputes_overlay_on_remapped_data(tmp_path: Pa
         assert new_plan["panels"][0]["axes"]["x"]["title"] == "dose"
         assert new_plan["panels"][0]["notes"] != saved_plan["panels"][0]["notes"]
         assert new_plan["source"]["resultSha256"] != saved_plan["source"]["resultSha256"]
+
+
+def test_observations_without_a_group_are_one_more_curve() -> None:
+    """The browser counts groups the same way before it offers the comparison of two curves."""
+    rows = [f"{x},{v},{g}" for g in ("A", "") for x, v in ((1, 9), (2, 8), (4, 5), (8, 2), (16, 1))]
+    result = compute_chart(
+        prepared_csv("x,v,g\n" + "\n".join(rows) + "\n", x="x", group="g"),
+        ScientificChartSpec(kind="xy"),
+    )
+    assert sorted(str(group["label"]) for group in result["groups"]) == ["A", "None"]

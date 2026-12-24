@@ -1,33 +1,34 @@
+import { sameValue, type EditLabel } from "./edit-history";
 import type { RenderPlan } from "./render-plan";
-import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec } from "./figure-spec";
-import type { FigureBoardSpec } from "./research-figure-board";
+import { completeFigure, DEFAULT_CANVAS, projectBoard, upgradeBoard, type FigureAnnotation, type FigureFont, type FigurePanel, type FigureSpec, type FitTablePlace } from "./figure-spec";
+import type { FigureBoardSpec, FigureChange, FigurePart } from "./research-figure-board";
 import geometry from "../../../contracts/chart-render-v2.json";
 
 export const MAX_PANELS = 6;
 export const PANEL_LABELS = "ABCDEF";
 export const MAX_LAYERS = geometry.layers.max;
 
-export type FigureLayout = Pick<FigureSpec["layout"], "kind" | "rows" | "cols" | "mosaic">;
+export type FigureLayout = Pick<FigureSpec["layout"], "kind" | "rows" | "cols" | "mosaic" | "columnRatios" | "rowRatios">;
 export type AxisDraft = FigurePanel["axes"]["x"];
 /**
  * `chartId` is the panel's own chart: it names the panel and is listed first in the saved spec.
  * `layers` holds every chart the panel draws, bottom first, once it draws more than its own; it is
  * empty otherwise.
  */
-export type PanelDraft = { chartId: string; title: string; axes: { x: AxisDraft; y: AxisDraft }; notes: FigureAnnotation[]; layers: string[] };
+export type PanelDraft = { chartId: string; title: string; axes: { x: AxisDraft; y: AxisDraft }; notes: FigureAnnotation[]; layers: string[]; legendAt?: [number, number] };
 /** What the figure editor holds: always six panel slots, of which the first `count` are used. */
 export type FigureDraft = {
   title: string; axisMode: FigureBoardSpec["axisMode"]; palette: "blue_teal" | "grayscale" | "okabe_ito"; fontSize: number;
   grid: boolean; pointRendering: "auto" | "vector" | "raster"; labelStyle: FigureSpec["layout"]["labelStyle"]; labelTitle: boolean;
   canvas: FigureSpec["canvas"];
-  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
+  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean; fitTable: FitTablePlace;
   count: number; layout: FigureLayout; panels: PanelDraft[];
   /** Settings the editor does not show (an API client may set them); a re-save keeps them. */
   kept: { schemaVersion?: 2; gutter?: number; sequential?: string; diverging?: string };
 };
 const DRAFT_KEYS = [
   "title", "axisMode", "palette", "fontSize", "grid", "pointRendering", "labelStyle", "fontFamily", "categoryCounts",
-  "provenanceOnFigure", "labelTitle", "canvas", "count", "layout", "panels", "kept",
+  "provenanceOnFigure", "fitTable", "labelTitle", "canvas", "count", "layout", "panels", "kept",
 ] as const;
 
 const grid = (rows: number, cols: number): FigureLayout => ({ kind: "grid", rows, cols, mosaic: null });
@@ -41,7 +42,10 @@ export const ARRANGEMENTS: Record<number, FigureLayout[]> = {
   5: [grid(2, 3), mosaic("AAB", "CDE"), mosaic("AB", "CD", "EE")],
   6: [grid(2, 3), grid(3, 2), mosaic("AAB", "CDE", "CDF")],
 };
-export const sameLayout = (a: FigureLayout, b: FigureLayout) => JSON.stringify(a) === JSON.stringify(b);
+/** The same places for the panels, whatever their sizes. */
+export const sameLayout = (a: FigureLayout, b: FigureLayout) => sameValue([a.kind, a.rows, a.cols, a.mosaic], [b.kind, b.rows, b.cols, b.mosaic]);
+/** The arrangement with columns and rows of equal size. */
+export const evenLayout = ({ kind, rows, cols, mosaic }: FigureLayout): FigureLayout => ({ kind, rows, cols, mosaic });
 
 /** The cells a panel covers, as [row, col, rowSpan, colSpan], the way the API lays them out. */
 export function layoutCells(layout: FigureLayout, count: number): [number, number, number, number][] {
@@ -61,7 +65,7 @@ const pad = (panels: PanelDraft[]) => [...panels, ...Array.from({ length: MAX_PA
 export function emptyDraft(): FigureDraft {
   return {
     title: "", axisMode: "independent", palette: "blue_teal", fontSize: 10, grid: true, pointRendering: "auto",
-    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
+    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false, fitTable: "panel",
     count: 1, layout: ARRANGEMENTS[1]![0]!, panels: pad([]), kept: {},
   };
 }
@@ -93,8 +97,9 @@ export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
     title: figure.title, axisMode: figure.axisMode, palette, fontSize: figure.fontSize, grid: figure.gridVisible,
     pointRendering: figure.pointRendering, labelStyle: figure.layout.labelStyle, labelTitle: figure.layout.labelTitle ?? true,
     canvas: { ...figure.canvas }, fontFamily: figure.fontFamily,
-    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, count: figure.panels.length,
-    layout: { kind: figure.layout.kind, rows: figure.layout.rows, cols: figure.layout.cols, mosaic },
+    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, fitTable: figure.fitTable ?? "panel", count: figure.panels.length,
+    layout: { kind: figure.layout.kind, rows: figure.layout.rows, cols: figure.layout.cols, mosaic,
+      ...(figure.layout.columnRatios && { columnRatios: figure.layout.columnRatios }), ...(figure.layout.rowRatios && { rowRatios: figure.layout.rowRatios }) },
     panels: pad(figure.panels.map((panel) => {
       // Drawn by zIndex, then by place in the list, as the API orders them.
       const drawn = panel.layers.map((layer, index) => ({ layer, index }))
@@ -102,7 +107,7 @@ export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
         .map(({ layer }) => layer.chartId ?? "");
       return {
         chartId: panel.layers[0]?.chartId ?? "", title: panel.title, axes: panel.axes, notes: panel.annotations,
-        layers: drawn.length > 1 ? drawn : [],
+        layers: drawn.length > 1 ? drawn : [], ...(panel.legendAt && { legendAt: panel.legendAt }),
       };
     })),
     kept: { schemaVersion: spec.schemaVersion === 2 ? 2 : undefined, gutter: figure.layout.gutter, sequential: figure.palette.sequential, diverging: figure.palette.diverging },
@@ -114,7 +119,7 @@ export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec 
   const figure = completeFigure({
     schemaVersion: 2, title: draft.title, fontSize: draft.fontSize, gridVisible: draft.grid,
     axisMode: draft.axisMode, pointRendering: draft.pointRendering, fontFamily: draft.fontFamily,
-    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure,
+    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure, fitTable: draft.fitTable,
     canvas: draft.canvas,
     layout: { ...draft.layout, labelStyle: draft.labelStyle, labelTitle: draft.labelTitle, ...(draft.kept.gutter === undefined ? {} : { gutter: draft.kept.gutter }) },
     palette: {
@@ -130,7 +135,7 @@ export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec 
         x: shares(draft.axisMode, "x") ? linear() : panel.axes.x,
         y: shares(draft.axisMode, "y") ? linear() : panel.axes.y,
       },
-      annotations: panel.notes, layers: savedLayers(panel),
+      annotations: panel.notes, layers: savedLayers(panel), legendAt: panel.legendAt,
     })),
   });
   return draft.kept.schemaVersion === 2 ? figure : projectBoard(figure) ?? figure;
@@ -171,6 +176,8 @@ export function removeLayer(panel: PanelDraft, chartId: string): PanelDraft {
 export function withChart(panel: PanelDraft, chartId: string, keeps: (layer: string) => boolean): PanelDraft {
   const notes = panel.notes.map((note) => note.kind === "bound_bracket" && note.chartId === panel.chartId
     ? { ...note, chartId } : note);
+  // Where the legend of one chart was put says nothing about another's.
+  if (chartId !== panel.chartId) { panel = { ...panel }; delete panel.legendAt; }
   if (!chartId) return { ...panel, chartId, notes, layers: [] };
   const layers = panelLayers(panel).flatMap((id) => (id === panel.chartId ? [chartId] : id !== chartId && keeps(id) ? [id] : []));
   return stacked({ ...panel, chartId, notes }, layers);
@@ -197,6 +204,21 @@ export function movePanel(draft: FigureDraft, index: number, delta: number): Fig
   const panels = [...draft.panels];
   [panels[index], panels[index + delta]] = [panels[index + delta]!, panels[index]!];
   return { ...draft, panels };
+}
+
+/** The draft with a part where it was dropped, which the service has turned into the value of one field. */
+export function withMove(draft: FigureDraft, part: FigurePart, change: FigureChange): FigureDraft {
+  if ("columnRatios" in change || "rowRatios" in change) return { ...draft, layout: { ...draft.layout, ...change } };
+  const at = PANEL_LABELS.indexOf(part.panel!);
+  return { ...draft, panels: draft.panels.map((panel, index) => index !== at ? panel : "legendAt" in change ? { ...panel, legendAt: change.legendAt }
+    : { ...panel, notes: panel.notes.map((note, place) => place === part.index ? change.annotation as FigureAnnotation : note) }) };
+}
+
+/** Whether what a part is drawn by is as it was, though the draft may have changed elsewhere. */
+export function samePlace(before: FigureDraft, after: FigureDraft, part: FigurePart) {
+  if (!sameValue(before.layout, after.layout) || before.panels.length !== after.panels.length) return false;
+  const at = part.panel === null ? -1 : PANEL_LABELS.indexOf(part.panel);
+  return at < 0 || sameValue({ ...before.panels[at], title: "" }, { ...after.panels[at], title: "" });
 }
 
 /** Copies a panel into the first empty slot, growing the figure when every used slot is full. */
@@ -256,4 +278,26 @@ export function draftProblems(draft: FigureDraft): DraftProblem[] {
 /** The source chart's own limits, when the panel keeps its scale; another scale is framed by the server. */
 export function autoLimits(axis: PlanAxis | undefined, scale: AxisDraft["scale"]): [number, number] | null {
   return axis && axis.scale === scale ? axis.domain : null;
+}
+
+const differ = (a: unknown, b: unknown) => !sameValue(a, b);
+export const sameDraft = (a: FigureDraft, b: FigureDraft) => sameValue(a, b);
+
+/** The name of an edit of the figure, from what it changed. */
+export function figureEdit(before: FigureDraft, after: FigureDraft): EditLabel {
+  const key = DRAFT_KEYS.find((name) => name !== "panels" && differ(before[name], after[name]));
+  if (key) return { key: key === "layout" && sameLayout(before.layout, after.layout) ? "panelSizes" : key };
+  const index = after.panels.findIndex((panel, at) => differ(before.panels[at], panel));
+  const was = before.panels[index], panel = after.panels[index];
+  const on = PANEL_LABELS[index];
+  if (!was || !panel) return { key: "panels" };
+  if (was.chartId !== panel.chartId) return { key: "panelChart", on };
+  if (was.title !== panel.title) return { key: "panelTitle", on };
+  if (differ(was.axes, panel.axes)) return { key: "panelAxes", on };
+  if (differ(was.legendAt, panel.legendAt)) return { key: "legend", on };
+  if (was.notes.length !== panel.notes.length) return { key: was.notes.length < panel.notes.length ? "addNote" : "removeNote", on };
+  if (differ(was.notes, panel.notes)) return { key: "note", on };
+  // A second layer also lists the panel's own chart.
+  const drawn = panelLayers(was).length, draws = panelLayers(panel).length;
+  return { key: drawn < draws ? "addLayer" : drawn > draws ? "removeLayer" : "moveLayer", on };
 }

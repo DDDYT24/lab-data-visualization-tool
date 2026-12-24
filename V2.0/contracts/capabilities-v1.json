@@ -18,7 +18,8 @@
         "zh": "原始点图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -56,7 +57,8 @@
       "options": [
         "summary",
         "bandwidth",
-        "showPoints"
+        "showPoints",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -74,7 +76,8 @@
         "zh": "柱状图叠加原始点"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -92,7 +95,8 @@
         "zh": "箱线图叠加原始点"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [],
       "xAxis": "group",
@@ -108,7 +112,8 @@
         "zh": "双因素分组散点图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [
         "factorB"
@@ -126,7 +131,8 @@
         "zh": "双因素分组柱状图"
       },
       "options": [
-        "summary"
+        "summary",
+        "conditions"
       ],
       "roles": [
         "factorB"
@@ -393,8 +399,8 @@
       },
       "reference": "kruskal.test; FSA::dunnTest",
       "note": {
-        "en": "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's dunnTest leaves that step out and can report smaller values.",
-        "zh": "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；FSA 的 dunnTest 省略这一步，可能给出更小的值。"
+        "en": "Dunn's Holm and BH adjustments are R's p.adjust, with its monotone step; FSA's dunnTest leaves that step out and can report smaller values. Prism multiplies by the number of comparisons: choose Bonferroni for its values.",
+        "zh": "Dunn 检验的 Holm 与 BH 校正按 R 的 p.adjust，含单调化步骤；FSA 的 dunnTest 省略这一步，可能给出更小的值。Prism 是乘以比较次数：要得到与它相同的值，请选 Bonferroni。"
       }
     },
     "two_way_anova": {
@@ -430,7 +436,9 @@
       "supportsRightCensoring": false,
       "followUps": [
         "none",
-        "per_time"
+        "per_time",
+        "levels_first",
+        "levels_all"
       ],
       "minimum": 2,
       "assumes": {
@@ -439,8 +447,33 @@
       },
       "reference": "afex::aov_car(type = 3); emmeans(model = \"multivariate\")",
       "note": {
-        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
-        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+        "en": "The groups are compared at each level on that level's own error (df = units minus groups), not on an error pooled over the levels. Levels are compared on each unit's own change (a paired t-test when there is one group). When units have no reading at some levels, the mixed model is fitted instead and the result names it. With Holm or BH the intervals take Bonferroni's level, as emmeans gives them.",
+        "zh": "各水平上的组间比较用该水平自身的误差（自由度 = 单位数 − 组数），而非跨水平合并的误差。水平之间用每个单位自身的变化量比较（只有一组时即配对 t 检验）。有单位在某些水平没有读数时，改为拟合混合模型，结果中会写明。选 Holm 或 BH 时区间取 Bonferroni 水平，与 emmeans 相同。"
+      }
+    },
+    "mixed_model": {
+      "label": {
+        "en": "Mixed model (REML)",
+        "zh": "混合模型（REML）"
+      },
+      "family": "repeated",
+      "version": "1",
+      "supportsRightCensoring": false,
+      "followUps": [
+        "none",
+        "per_time",
+        "levels_first",
+        "levels_all"
+      ],
+      "minimum": 2,
+      "assumes": {
+        "en": "Missing readings are missing at random. The readings of a unit are equally correlated at every pair of levels (sphericity), and units and errors are roughly normal.",
+        "zh": "缺失读数为随机缺失。同一单位在任意两个水平的读数相关性相同（球形性），单位效应与误差近似正态。"
+      },
+      "reference": "afex::mixed(method = \"KR\"); emmeans(lmer.df = \"kenward-roger\")",
+      "note": {
+        "en": "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. The groups at each level, and the levels within each group, are compared on the fitted model, with one error for all levels; the repeated-measures ANOVA uses each level's own error. Prism 11 fits this model; Prism 8 to 10 use other degrees of freedom, so their p-values differ when readings are missing.",
+        "zh": "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。各水平上的组间比较与组内各水平的比较都基于拟合的模型，所有水平共用一个误差；重复测量方差分析则用各水平自身的误差。Prism 11 拟合的是这个模型；Prism 8 至 10 的自由度算法不同，有缺失读数时 p 值会不同。"
       }
     },
     "pearson": {
@@ -480,8 +513,8 @@
       },
       "reference": "cor.test(x, y, method = \"spearman\")",
       "note": {
-        "en": "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's default series can report p = 0, so LabViz does not follow it.",
-        "zh": "不超过 9 对且无结时用精确分布，否则用 t 近似：10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。"
+        "en": "Exact up to 9 pairs without ties, otherwise the t approximation: from 10 pairs R's default series can report p = 0, so LabViz does not follow it. Prism 11 is exact up to 17 pairs, ties included, so its p differs for 10 to 17 pairs or with ties.",
+        "zh": "不超过 9 对且无结时用精确分布，否则用 t 近似：10 对起 R 默认的级数可能给出 p = 0，LabViz 不采用。Prism 11 在 17 对以内（含有结时）都用精确分布，因此 10 至 17 对或有结时 p 值会不同。"
       }
     },
     "fisher_exact": {
@@ -545,7 +578,10 @@
         "zh": "个体独立，且删失无信息性。"
       },
       "reference": "survfit(Surv(time, event) ~ group, conf.type = \"log-log\")",
-      "note": null
+      "note": {
+        "en": "The interval is asymmetrical (log-log), the kind Prism recommends; Greenwood's symmetrical one, which Prism keeps for old files, and R's default differ from it.",
+        "zh": "区间为非对称的 log-log 区间，也是 Prism 推荐的类型；Prism 为旧文件保留的 Greenwood 对称区间以及 R 的默认区间与它不同。"
+      }
     },
     "log_rank": {
       "label": {
@@ -574,6 +610,7 @@
     "annotation-outside": [],
     "auc-test-kind": [],
     "auc-too-few-times": [],
+    "auc-unknown-unit": [],
     "auc-window-mismatch": [],
     "axis-control-3d": [],
     "axis-control-category": [],
@@ -587,10 +624,16 @@
     "bracket-nonfinite-p": [],
     "bracket-result-gone": [],
     "bracket-unplaceable": [],
+    "bundle-classic": [],
+    "bundle-size": [],
     "chart-ambiguous-repeat": [],
     "chart-axis-range": [],
     "chart-bar-summary": [],
     "chart-cjk-font": [],
+    "chart-conditions-groups": [
+      "groups"
+    ],
+    "chart-conditions-undeclared": [],
     "chart-density-degenerate": [],
     "chart-density-numeric": [],
     "chart-density-range": [],
@@ -654,6 +697,7 @@
       "axis"
     ],
     "figure-layer-axis": [],
+    "figure-layer-conditions": [],
     "figure-layer-repeated": [],
     "figure-layer-revision": [],
     "figure-layer-unplanned": [],
@@ -666,6 +710,7 @@
     "figure-panel": [],
     "figure-panel-limit": [],
     "figure-panel-unplanned": [],
+    "figure-part-gone": [],
     "figure-plan-missing": [],
     "figure-row": [],
     "figure-sample-mapping": [],
@@ -716,13 +761,21 @@
     "pair-times": [],
     "plan-invalid": [],
     "preview-expired": [],
+    "prism-empty": [],
+    "prism-format": [],
+    "prism-no-tables": [],
+    "prism-summary": [],
+    "prism-table-type": [
+      "type"
+    ],
+    "prism-unreadable": [],
+    "prism-unsafe": [],
     "research-busy": [],
     "research-conflict": [],
     "research-input-required": [],
     "research-local-only": [],
     "reserved-value-field": [],
     "reshape-collision": [],
-    "reuse-figure-unsupported": [],
     "row-limit": [],
     "row-width": [
       "file",
@@ -734,12 +787,21 @@
     ],
     "source-encoding": [],
     "stats-choose-groups": [],
+    "stats-comparison-variance": [
+      "comparison"
+    ],
     "stats-empty-cell": [
       "group",
       "level"
     ],
     "stats-follow-up": [],
+    "stats-many-comparisons": [
+      "n",
+      "limit"
+    ],
     "stats-method-kind": [],
+    "stats-mixed-fit": [],
+    "stats-mixed-readings": [],
     "stats-needs-factor": [],
     "stats-needs-groups": [],
     "stats-no-replicates": [],
@@ -751,10 +813,6 @@
       "minimum"
     ],
     "stats-two-sided-only": [],
-    "stats-unbalanced": [
-      "unit",
-      "level"
-    ],
     "stats-unknown-group": [
       "group"
     ],
@@ -808,9 +866,12 @@
       "column"
     ],
     "template-blocked": [],
+    "template-count-table": [],
     "template-field": [
       "field"
     ],
+    "template-file": [],
+    "template-file-size": [],
     "template-mapping": [],
     "template-not-found": [],
     "template-unit": [
@@ -824,6 +885,16 @@
     "unknown-exclusion": [],
     "unknown-measurement-state": [],
     "unsupported-research-format": [],
-    "unsupported-unit": []
+    "unsupported-unit": [],
+    "workbook-empty": [],
+    "workbook-format": [],
+    "workbook-formula": [
+      "cell"
+    ],
+    "workbook-header": [
+      "row"
+    ],
+    "workbook-unreadable": [],
+    "workbook-unsafe": []
   }
 }

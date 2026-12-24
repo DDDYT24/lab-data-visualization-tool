@@ -128,6 +128,22 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
   expect(click).toHaveBeenCalledOnce();
 });
 
+it("keeps the undo steps of the settings in a checkpoint", async () => {
+  await setup(true);
+  const input = () => container.querySelector<HTMLInputElement>('input[maxlength="160"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "Dose");
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await save();
+  const checkpoint = JSON.parse(JSON.stringify(captured));
+  await act(async () => root!.unmount()); container.remove();
+  await setup(true, checkpoint);
+  expect(input().value).toBe("Dose");
+  await act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === "Undo: title")!.click());
+  expect(input().value).toBe("");
+});
+
 it.each([
   ["bar_points", "none", "Bar with points", "Mean"],
   ["box_points", "median_iqr", "Box with points", "Median with interquartile range"],

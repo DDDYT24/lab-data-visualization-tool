@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartPreflight } from "./chart-preflight";
 import { TiffDownload } from "./tiff-download";
 
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
@@ -9,21 +10,23 @@ import { useState } from "react";
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
+import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { useRefusalText } from "./use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];
 const ignoreSelection = () => {};
 
-export function ResearchCountChart({ projectId, cells, disabled }: {
-  projectId: string; cells: string[][]; disabled: boolean;
+export function ResearchCountChart({ projectId, cells, disabled, onCaptured }: {
+  projectId: string; cells: string[][]; disabled: boolean; onCaptured?: () => void;
 }) {
   const t = useTranslations("researchTable");
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const refusalText = useRefusalText();
   const [style, setStyle] = useState<CountChartStyle>("stacked");
   const [useFisher, setUseFisher] = useState(false);
-  const [pending, setPending] = useState<"preview" | "export" | null>(null);
+  const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
+  const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
   const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
   // Like the API's count grid, ignore spare rows and columns after the last populated cell.
@@ -44,6 +47,20 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
     setPreview(undefined);
     try {
       setPreview({ input, chart: await researchApi.countChart(projectId, input) });
+    } catch (error) {
+      setProblem({ input, error });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function capture(input: CountChartInput, planHash: string) {
+    setPending("capture");
+    setProblem(undefined);
+    try {
+      await researchFigureApi.captureCounts(projectId, input);
+      setCaptured(planHash);
+      onCaptured?.();
     } catch (error) {
       setProblem({ input, error });
     } finally {
@@ -95,7 +112,12 @@ export function ResearchCountChart({ projectId, cells, disabled }: {
         {analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
           ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
       </>}
+      <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, shown.input, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        <Button variant="outlined" disabled={locked || captured === shown.chart.plan.planHash}
+          onClick={() => void capture(shown.input, shown.chart.plan.planHash)}>
+          {t(captured === shown.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
         <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
         {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}

@@ -7,7 +7,7 @@ CJK-capable font before rendering any figure that contains CJK text.
 ## V2.2 strategy
 
 - The redistributable target is **Noto Sans SC**, distributed under the SIL Open Font License
-  1.1. The repository now includes the font and license in `V2.0/assets/fonts/`; Windows
+  1.1. The repository includes its Regular weight and the license in `V2.0/assets/fonts/`; Windows
   candidate staging copies both and package validation requires both. It must not redistribute Microsoft YaHei, SimSun, PingFang, or another
   operating-system font.
 - A developer or installer may select an explicit licensed font with the `LABVIZ_CJK_FONT_PATH`

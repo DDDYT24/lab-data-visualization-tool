@@ -10,6 +10,6 @@ LAYER = Layer(
     kind="grouped_strip",
     title=Text("Grouped raw points", "分组原始点图"),
     short=Text("Raw points", "原始点图"),
-    options=("summary",),
+    options=("summary", "conditions"),
     plan=grouped,
 )

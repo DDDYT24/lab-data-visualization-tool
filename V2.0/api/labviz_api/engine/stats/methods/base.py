@@ -15,10 +15,21 @@ Alternative = Literal["two-sided", "less", "greater"]
 
 
 #: `within_group`: two factors, the factor-B levels compared within each group; `per_time`:
-#: repeated measures, the groups compared at each level of the repeated factor.
+#: repeated measures, the groups compared at each level of the repeated factor; `levels_first` and
+#: `levels_all`: repeated measures, each level against the first, or every pair, within each group.
 Comparisons = Literal[
-    "none", "tukey", "dunnett", "games_howell", "dunn", "within_group", "per_time"
+    "none",
+    "tukey",
+    "dunnett",
+    "games_howell",
+    "dunn",
+    "within_group",
+    "per_time",
+    "levels_first",
+    "levels_all",
 ]
+#: These compare levels inside one group, which a row names in `at`.
+WITHIN_GROUPS = frozenset({"within_group", "levels_first", "levels_all"})
 Adjustment = Literal["holm", "sidak", "bonferroni", "bh"]
 #: A level of factor B (text) or of a numeric x.
 Level = str | float | None
@@ -32,10 +43,22 @@ def effectively_constant(standard_error: float, mean_scale: float) -> bool:
     return standard_error == 0 or standard_error < 10 * float(np.finfo(float).eps) * mean_scale
 
 
-def require_residual_variance(squares: float, values: np.ndarray) -> None:
+def level_name(level: Level | None) -> str:
+    return format(level, ".8g") if isinstance(level, int | float) else str(level)
+
+
+def require_residual_variance(
+    squares: float, values: np.ndarray, comparison: str | None = None
+) -> None:
     # Allow for rounding introduced by centering and projecting the readings.
     tolerance = ROUNDING_TOLERANCE * float(np.max(np.abs(values)))
     if squares <= values.size * tolerance * tolerance:
+        if comparison is not None:
+            raise PreparationError(
+                "stats-comparison-variance",
+                f"{comparison}: every unit agrees, so this comparison cannot be computed.",
+                comparison=comparison,
+            )
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )

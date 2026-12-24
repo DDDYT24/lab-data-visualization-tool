@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from itertools import accumulate
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from .engine.stats.methods import METHODS, Inputs
+from .engine.text import Text
 from .refusals import PreparationError
 from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
 from .research_styles import COLORS
 from .research_tables import GridCells, TableRequest, count_table, grid
+
+COUNTS_ORDER = Text("Counts above each bar follow the legend order.", "柱上计数按图例顺序排列。")
 
 
 class CountChartRequest(ResearchModel):
@@ -21,10 +24,16 @@ class CountChartRequest(ResearchModel):
     method: Literal["chi_square", "fisher_exact"] = "chi_square"
 
 
+def counted(request: CountChartRequest) -> dict[str, Any]:
+    """The grid's groups, outcomes and counts by group."""
+    grid_request = TableRequest(table_type="contingency", cells=request.cells)
+    header = "结果" if request.locale == "zh" else "Outcome"
+    return cast(dict[str, Any], count_table(grid(grid_request), header)["table"])
+
+
 def count_chart(request: CountChartRequest) -> dict[str, Any]:
     zh = request.locale == "zh"
-    grid_request = TableRequest(table_type="contingency", cells=request.cells)
-    table = count_table(grid(grid_request), "结果" if zh else "Outcome")["table"]
+    table = counted(request)
     groups, outcomes, counts = table["groups"], table["outcomes"], table["counts"]
     if len(groups) > MAX_GROUPS:
         raise PreparationError("chart-many-groups", f"Filter to at most {MAX_GROUPS} groups.")
@@ -69,9 +78,6 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
         [{"value": value, "label": f"{value}%"} for value in range(0, 101, 20)]
         if percent
         else axis_ticks(0, maximum)
-    )
-    counts_order = (
-        "柱上计数按图例顺序排列。" if zh else "Counts above each bar follow the legend order."
     )
     plan = {
         "schemaVersion": 1,
@@ -131,10 +137,59 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
                 ],
             }
         ],
-        "disclosures": [counts_order],
+        "disclosures": [getattr(COUNTS_ORDER, request.locale)],
     }
     plan["planHash"] = plan_hash(plan)
     return {
         "plan": plan,
         "analysis": {"method": method.key, "methodVersion": method.version, **analysis},
+    }
+
+
+def count_source(request: CountChartRequest) -> dict[str, Any]:
+    """Freeze a count chart as a figure panel. Its rows are the table's cells, not observations."""
+    chart = count_chart(request)
+    panel = chart["plan"]["panels"][0]
+    table = counted(request)
+    groups = table["groups"]
+    rows: list[dict[str, Any]] = []
+    marks: list[dict[str, Any]] = []
+    for column, mark in enumerate(panel["marks"]):
+        for index, group in enumerate(groups):
+            count = table["counts"][index][column]
+            identifier = f"cell:{index}:{column}"
+            rows.append(
+                {
+                    "id": identifier,
+                    "sampleId": None,
+                    "sampleLabel": f"{group} / {mark['group']}",
+                    "value": count,
+                    "unit": "count",
+                    "values": {"group": group, "outcome": mark["group"], "count": count},
+                    "lineage": [],
+                }
+            )
+            marks.append(
+                {
+                    "kind": "aggregate",
+                    "x": index,
+                    "y": (mark["y0"][index] + mark["y1"][index]) / 2,
+                    "rowIds": [identifier],
+                    "label": f"{group} / {mark['group']}: {count}",
+                }
+            )
+    digest = plan_hash(chart)
+    return {
+        "kind": "contingency",
+        "title": panel["title"],
+        "countChart": {"request": request.model_dump(), **chart},
+        "revisionId": f"counts:{digest[:12]}",
+        "unit": "%" if request.style == "percent_stacked" else "count",
+        "rows": rows,
+        "marks": marks,
+        "observations": sum(row["values"]["count"] for row in rows),
+        "resultSha256": digest,
+        "sampled": False,
+        "xSignature": ["count-groups", *groups],
+        "ySignature": ["count", request.style],
     }
