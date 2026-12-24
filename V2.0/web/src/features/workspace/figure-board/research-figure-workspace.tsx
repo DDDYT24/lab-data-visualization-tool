@@ -131,7 +131,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   });
   useDesktopDraft(`figure:${projectId}`, projectId, { research: currentRevision, figure: saved?.id ?? null }, {
     draft, captureSample, capturePanel, selectedPanel, inspectorSource, previewPanel, inspectorOpen, showPanelPreviews, inspectorTab,
-    history: edits.stack, dirty, editOpen,
+    history: edits.stack, dirty, unsaved: dirty, editOpen,
   }, stored => {
     setDraft(storedDraft(stored.draft ?? stored)); setCaptureSample(stored.captureSample); setCapturePanel(stored.capturePanel);
     setSelectedPanel(stored.selectedPanel); setInspectorSource(stored.inspectorSource); setPreviewPanel(stored.previewPanel);
@@ -152,7 +152,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   useEffect(() => {
     let active = true;
     researchFigureApi.list(projectId).then(async (result) => {
-      const selected = desktopDraftBase(`figure:${projectId}`)?.figure ?? result.boards[0]?.id;
+      // A draft of a layout that was never saved has no figure, also when one was saved since.
+      const kept = desktopDraftBase(`figure:${projectId}`);
+      const selected = kept ? kept.figure : result.boards[0]?.id;
       const board = selected ? await researchFigureApi.get(projectId, selected) : null;
       if (!active) return;
       setHistory(result);
@@ -180,6 +182,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const artifactState = saved?.artifactState;
   const generating = artifactState === "queued" || artifactState === "running";
   const cancelled = saved?.artifactRefusal === "job-cancelled";
+  // It does not lie in the figure: the same revision can be drawn once there is room.
+  const storageFull = saved?.artifactRefusal === "storage-full";
   useEffect(() => {
     if (!active || !savedIdentifier || !["queued", "running"].includes(artifactState ?? "")) return;
     const identifier = savedIdentifier;
@@ -445,10 +449,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         </Stack>
         {generating && <GenerationProgress label={generationLabel} />}
       </Paper>}
-      {saved?.artifactRefusal && !cancelled && <Alert severity="error" data-testid="figure-refused">
+      {saved?.artifactRefusal && !cancelled && !storageFull && <Alert severity="error" data-testid="figure-refused">
         {t("This revision cannot be drawn: ", "此修订无法绘制：")}{refusalText({ code: saved.artifactRefusal, params: saved.artifactRefusalParams, message: saved.artifactError })} {t("Change the draft and save a new revision.", "请修改草稿后保存新的修订。")}
       </Alert>}
-      {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && !saved.artifactRefusal && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}
+      {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && (!saved.artifactRefusal || storageFull) && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}{storageFull && ` ${refusalText({ code: "storage-full" })}`}
         <Button disabled={blocked} onClick={() => void retryFigure(saved.id)}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
       </Alert>}
       {saved && !state.downloadsReady && <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }} data-testid="figure-download-gate">

@@ -1135,6 +1135,7 @@
     "sample-catalog-unavailable": "The bundled examples are unavailable.",
     "sample-invalid": "This example could not be loaded.",
     "sample-not-found": "This example does not exist.",
+    "storage-full": "There is no room left on the disk. Free some space and try again.",
     "duplicate-quality-rule": "Each column can have only one valid range. Remove the second one.",
     "experiment-title-required": "Name the experiment when you fill in a run, a replicate or a batch.",
     "invalid-experiment-metadata": "The experiment details cannot be saved. The experiment and the run name hold at most 200 characters, the replicate and the batch ID at most 100.",

@@ -40,6 +40,15 @@
     "corruption": "Retain original bytes and show a warning",
     "stagedSource": "Verify hash and reconstruct File objects before mounting import hooks"
   },
+  "runningDraft": {
+    "offered": "The page finds runningDraft: true in the session it is given. Without it, as with a runtime before 2.7, the page keeps drafts at a pause only and makes neither of these calls",
+    "request": "POST /session/draft, with the snapshot of a checkpoint",
+    "when": "At most 250 ms after a change, or four times as long as the last one took; one at a time",
+    "holds": "Every draft with unsaved work, which a screen tells with unsaved in its value; of projects left with nothing unsaved only the last three, for undo, and none with files. At most 1000 drafts",
+    "effect": "Replaces checkpoint.json. It asks for no pause, answers none, and a project saved since does not refuse it",
+    "reload": "GET /session/state gives the snapshot of now to a page that is opened again",
+    "fullDisk": "Answered with the code storage-full; the last snapshot stays and the page tries again"
+  },
   "pauseProtocol": [
     "fresh-client-readiness",
     "no-native-downloads",

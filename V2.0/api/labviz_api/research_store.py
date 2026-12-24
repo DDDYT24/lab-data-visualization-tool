@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from .artifacts import local_artifact_store
+from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
 from .research_preparation import PreparationPlan, prepare, table_groups
@@ -84,7 +85,8 @@ class ResearchStore:
             ).fetchone()
             if row is None:
                 return None
-            return dict(row) | {"prepared_json": self.prepared(connection, project_id, row["id"])}
+            prepared = self.prepared(connection, project_id, row["id"], must_keep=False)
+            return dict(row) | {"prepared_json": prepared}
 
     def revision(
         self, connection: sqlite3.Connection, project_id: str, revision_id: str
@@ -111,10 +113,12 @@ class ResearchStore:
         revision_id: str,
         *,
         keep: bool = True,
+        must_keep: bool = True,
     ) -> str:
         """Return a revision's prepared snapshot, rebuilding the cache when it is missing.
 
-        Without `keep` nothing is written, for a chart that is not saved.
+        Without `keep` nothing is written, for a chart that is not saved. Without `must_keep` a
+        full disk is no error, for a caller that does not read the cache in SQL afterwards.
         """
         row = connection.execute(
             "SELECT p.prepared_json FROM research_prepared p "
@@ -128,10 +132,18 @@ class ResearchStore:
         )
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
         if keep:
-            connection.execute(
-                "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) VALUES (?,?)",
-                (revision_id, text),
-            )
+            try:
+                connection.execute(
+                    "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) "
+                    "VALUES (?,?)",
+                    (revision_id, text),
+                )
+                if not must_keep:
+                    connection.commit()
+            except sqlite3.OperationalError as error:
+                if must_keep or not storage_full(error):
+                    raise
+                connection.rollback()
         return text
 
     def ensure_prepared(self, project_id: str) -> None:

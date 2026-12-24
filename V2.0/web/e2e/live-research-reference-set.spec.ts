@@ -14,8 +14,7 @@ const answerKeys = (name: string): { cases: AnswerKey[] } =>
 const aucKeys = answerKeys("auc");
 const fitKeys = answerKeys("fits");
 
-const accessKey = process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY;
-test.skip(!accessKey, "Requires the live local API launcher.");
+test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the live local API launcher.");
 
 const cases = [
   { id: "R12", csv: "time_course", x: "time_min", y: "glucose", sample: "animal", group: "group" },

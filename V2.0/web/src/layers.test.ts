@@ -138,8 +138,8 @@ function circleIn(graph: Graph): string[] {
 const root = fileURLToPath(new URL("./", import.meta.url));
 const sources: Sources = Object.fromEntries(readdirSync(root, { recursive: true, encoding: "utf8" })
   .map((name) => name.replaceAll("\\", "/"))
-  // This test stands above the folders, because it reads them all.
-  .filter((name) => /\.(?:tsx?|json)$/.test(name) && name !== "layers.test.ts")
+  // These two tests stand above the folders: one reads them all, the other what is beside them.
+  .filter((name) => /\.(?:tsx?|json)$/.test(name) && !["layers.test.ts", "live-specs.test.ts"].includes(name))
   .map((name) => [name, readFileSync(root + name, "utf8")]));
 
 describe("the layers of the web client", () => {

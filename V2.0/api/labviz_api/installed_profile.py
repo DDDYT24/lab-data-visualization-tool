@@ -16,6 +16,7 @@ APP_ID = "55B46BB7-101E-46DC-951A-3DE7E402EDD0"
 # Epoch 3 adds 0109 (chart render plans) and 0110 (figure panel plans), which V2.3.0 cannot read.
 # Epoch 4 adds 0111 (factor B, numeric x, figure panel images), which V2.4.0 cannot read.
 DATA_EPOCH = 4
+UNFINISHED_MARKER = r"profile\.json\.new-[a-f0-9]{32}"
 
 
 def unlinked(path: Path) -> Path:
@@ -29,11 +30,14 @@ def unlinked(path: Path) -> Path:
 def atomic_json(path: Path, value: Any) -> None:
     unlinked(path)
     temporary = path.with_name(path.name + ".new-" + uuid4().hex)
-    with temporary.open("x", encoding="utf-8") as stream:
-        json.dump(value, stream, indent=2)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(value, stream, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class ProfileLock:
@@ -117,7 +121,11 @@ class InstalledProfile:
         marker = root / "profile.json"
         unlinked(marker)
         if not marker.exists():
-            if not create or (root.exists() and any(root.iterdir())):
+            # The marker comes first: a start cut off then leaves only its unfinished file.
+            if not create or (
+                root.exists()
+                and any(not re.fullmatch(UNFINISHED_MARKER, item.name) for item in root.iterdir())
+            ):
                 raise ValueError(
                     "Profile identity is missing; existing directories are never adopted."
                 )
