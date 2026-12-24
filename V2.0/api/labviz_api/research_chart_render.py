@@ -35,6 +35,7 @@ from .render_plan import rasterize_points as rasterize_points
 from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
 from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
+from .turned_axes import TurnedAxes
 
 if TYPE_CHECKING:
     from matplotlib.typing import RcKeyType
@@ -448,19 +449,21 @@ def draw_plan(
             check_raster_size(8, 5.5 + extra_height, tiff_dpi)
         figure = target_figure or Figure(figsize=(8, 5.5 + extra_height), dpi=300)
         ax = target_axis if target_axis is not None else figure.subplots()
+        # What the plan states in x and y goes through this; a lying panel exchanges the two.
+        on: Any = TurnedAxes(ax) if panel.get("orientation") else ax
         for mark in panel["marks"]:
-            draw_mark(ax, mark, plan["rendering"]["rasterizePoints"])
+            draw_mark(on, mark, plan["rendering"]["rasterizePoints"])
         x_axis, y_axis = panel["axes"]["x"], panel["axes"]["y"]
-        set_scale(ax, "x", x_axis["scale"])
-        set_scale(ax, "y", y_axis["scale"])
-        ax.set_xticks(
+        set_scale(on, "x", x_axis["scale"])
+        set_scale(on, "y", y_axis["scale"])
+        on.set_xticks(
             [tick["value"] for tick in x_axis["ticks"]],
             category_labels(panel),
             rotation=30 if len(x_axis["ticks"]) > 4 and not clear else 0,
         )
         if conditions := panel.get("conditions"):
             draw_condition_names(ax, conditions)
-        ax.set_xlim(*x_axis["domain"])
+        on.set_xlim(*x_axis["domain"])
         if panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
             if plan["source"]["kind"] == "contingency":
@@ -512,21 +515,21 @@ def draw_plan(
             # Above the top layer, as the notes are.
             legend.set_zorder(legend.get_zorder() + layer_lift(panel["marks"]))
         ax.set_title(panel["title"], pad=14, wrap=True)
-        ax.set_ylabel(y_axis["title"])
+        on.set_ylabel(y_axis["title"])
         if table_rows or (x_axis["title"] and (target_axis is None or styled_legend)):
-            ax.set_xlabel(x_axis["title"])
+            on.set_xlabel(x_axis["title"])
         for name in ("x", "y"):
             if panel["axes"][name]["grid"]:
-                ax.grid(axis=name, alpha=0.2)
+                on.grid(axis=name, alpha=0.2)
             else:
-                ax.grid(False, axis=name)
+                on.grid(False, axis=name)
         ax.spines[["top", "right"]].set_visible(False)
-        ax.set_yticks(
+        on.set_yticks(
             [tick["value"] for tick in y_axis["ticks"]],
             [clean_label(tick["label"]) for tick in y_axis["ticks"]],
         )
-        ax.set_ylim(*y_axis["domain"])
-        draw_notes(ax, panel.get("notes", []), layer_lift(panel["marks"]))
+        on.set_ylim(*y_axis["domain"])
+        draw_notes(on, panel.get("notes", []), layer_lift(panel["marks"]))
         if target_axis is not None:
             if table_rows and not clear and (slot := ax.get_subplotspec()) is not None:
                 # Keep the chart and its table inside the figure panel's allotted cell.

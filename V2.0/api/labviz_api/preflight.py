@@ -421,12 +421,13 @@ def text_role(name: str, texts: list[str], provenance: bool) -> str | None:
 
 def text_overlap(
     sections: list[tuple[str | None, ET.Element]],
-    categories: set[str],
+    categories: dict[str | None, str],
     provenance: bool,
     scale: float,
 ) -> list[PreflightFinding]:
     """Text drawn over other text or over the line of a bracket.
 
+    `categories` gives the panels with a category axis, and what the id of its ticks starts with.
     The runs and lines of one label are not compared: they are placed as one.
     """
     from matplotlib import font_manager
@@ -448,7 +449,7 @@ def text_overlap(
             names = {
                 id(group)
                 for tick in section.iter(SVG + "g")
-                if tick.get("id", "").startswith("xtick_") and panel in categories
+                if panel in categories and tick.get("id", "").startswith(categories[panel])
                 for group in tick.iter(SVG + "g")
             }
             for group in section.iter(SVG + "g"):
@@ -658,8 +659,9 @@ def inspect_figure(
         if len(labels) == 1 and drawn[None].intersection(plan["disclosures"]):
             actual = actual | drawn[None]
         findings.extend(plan_checks(plan, sources.get(label, {}), actual))
-    categories = {
-        label
+    # The names of a lying panel are the ticks of the axis at its left.
+    categories: dict[str | None, str] = {
+        label: "ytick_" if plan["panels"][0].get("orientation") else "xtick_"
         for label, plan in plans.items()
         if plan["panels"][0]["axes"]["x"]["scale"] == "category"
     }
