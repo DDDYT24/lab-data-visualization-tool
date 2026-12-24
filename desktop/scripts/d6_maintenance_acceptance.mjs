@@ -11,7 +11,7 @@ const {chromium,expect}=require('@playwright/test');
 const trial=path.resolve(process.argv[2]);
 const read=name=>JSON.parse(fs.readFileSync(path.join(trial,name)));
 const config=read('session.json');
-const bundle=path.join(root,'outputs/desktop-d06/bundle');
+const bundle=path.resolve(process.argv[3]);
 const report={passed:false,scope:'Private headless production UI and background processes only; native desktop not controlled',checks:[]};
 const save=()=>fs.writeFileSync(path.join(trial,'d6-maintenance.json'),JSON.stringify(report,null,2));
 function check(name,values={}){report.checks.push({name,...values});save();console.log(name)}
@@ -42,8 +42,9 @@ try{
  await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();
  const iframe=page.getByTitle('Saved PDF preview',{exact:true});await expect(iframe).toBeVisible();
- const pdfUrl=await iframe.getAttribute('src');const pdf=await page.request.get(new URL(pdfUrl,connection.origin).toString());
- expect(pdf.headers()['content-type']).toContain('application/pdf');expect((await pdf.body()).subarray(0,4).toString()).toBe('%PDF');
+ // The viewer is given the bytes themselves; only the page can read their address.
+ const pdf=await iframe.evaluate(async element=>{const blob=await (await fetch(element.src)).blob();return{type:blob.type,start:await blob.slice(0,4).text()};});
+ expect(pdf.type).toContain('application/pdf');expect(pdf.start).toBe('%PDF');
  await page.getByRole('button',{name:'Return to workspace',exact:true}).click();
  check('bounded-inline-frozen-pdf-url-and-bytes',{nativeRenderingAccepted:false});
  await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
