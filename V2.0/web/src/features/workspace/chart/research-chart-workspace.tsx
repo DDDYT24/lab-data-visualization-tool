@@ -120,6 +120,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     ...settings,
     selectedChartId: chart?.id ?? recoveredDraft?.selectedChartId ?? null, selectedChartOffset: chart?.offset ?? recoveredDraft?.selectedChartOffset ?? 0,
     openedSettings: opened?.revisionId === revisionId ? opened.settings : null,
+    unsaved: !unchanged && !sameValue(settings, newChartSettings()),
   }, (stored) => {
     const kept = storedChartSettings(stored);
     // Until 2.6 a saved chart was shown beside controls of its own. Those never used are the chart's now.

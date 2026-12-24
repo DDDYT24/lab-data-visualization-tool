@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   link = { name: "assay.xlsx", state: "linked", problem: null, sha: shas.read };
   asked = [];
-  Object.defineProperty(window, "labvizDesktopTransport", { configurable: true, value: { url: "http://127.0.0.1:51234/preferences", token: "test-only", workbookLinks: { canChoose: true } } });
+  Object.defineProperty(window, "labvizDesktopTransport", { configurable: true, writable: true, value: { url: "http://127.0.0.1:51234/preferences", token: "test-only", workbookLinks: { canChoose: true } } });
   vi.stubGlobal("fetch", vi.fn(async (url: URL | string, options?: RequestInit) => {
     const { pathname } = new URL(String(url), "http://127.0.0.1:51234");
     const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
@@ -91,13 +91,13 @@ afterEach(async () => {
   document.body.replaceChildren(); vi.unstubAllGlobals(); delete window.labvizDesktopTransport;
 });
 
-async function open(locale: "en" | "zh" = "en") {
+async function open(locale: "en" | "zh" = "en", localRuntime = false) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useWorkspaceStore.setState({ projectId: "project", loadStatus: "ready" });
   container = document.body.appendChild(document.createElement("div")); root = createRoot(container);
   await act(async () => root!.render(<QueryClientProvider client={client}>
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <DesktopSession localRuntime={false}><WithBar><ResearchWorkspace projectId="project" /></WithBar></DesktopSession>
+      <DesktopSession localRuntime={localRuntime}><WithBar><ResearchWorkspace projectId="project" /></WithBar></DesktopSession>
     </NextIntlClientProvider></QueryClientProvider>));
 }
 const button = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("button, [role=menuitem], [role=option]"))
@@ -149,6 +149,42 @@ it("takes the save over as one step with its exclusions, and undo brings back bo
   await until(() => expect(notice()).not.toBeNull());
   await click("Redo: take over workbook");
   expect(grid()).toContain("40");
+});
+
+it("has what was taken over, and the version it came from, after the program was killed", async () => {
+  const profileId = "killed-linked", transport = window.labvizDesktopTransport!, answered = fetch;
+  let initial: unknown = null;
+  const start = () => {
+    Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { ...transport, session: { initial: null, warning: null, runningDraft: true } } });
+    vi.stubGlobal("fetch", async (url: URL | string, options?: RequestInit) => {
+      const route = new URL(String(url), "http://127.0.0.1:51234").pathname;
+      if (route === "/session/draft") initial = JSON.parse(String(options!.body));
+      return route.startsWith("/session/") ? new Response(JSON.stringify({ initial, warning: null })) : answered(url, options);
+    });
+    return open("en", true);
+  };
+  try {
+    await start();
+    await save(shas.saved);
+    await until(() => expect(button("Take over")!.disabled).toBe(false));
+    await click("Take over");
+    await until(() => expect(JSON.stringify(initial)).toContain(`"workbook":${JSON.stringify(origin(shas.saved))}`));
+    const held = structuredClone(initial) as { entries: object };
+    await act(async () => root!.unmount()); document.body.replaceChildren();
+    // Another profile and back: this page forgets what it held, as a new process does.
+    Object.assign(window, { labvizDesktop: { profileId: "other" } }); initial = null;
+    await open("en", true); await act(async () => root!.unmount()); document.body.replaceChildren();
+
+    initial = held;
+    await start();
+    await until(() => expect(grid()).toContain("40"));
+    expect(container.querySelector('[data-testid="desktop-recovery-warning"]')).toBeNull();
+    // The data hold this version already, so nothing is offered; undo still goes back.
+    expect(notice()).toBeNull();
+    await click("Undo: take over workbook");
+    expect(grid()).not.toContain("40");
+    await until(() => expect(notice()).not.toBeNull());
+  } finally { delete window.labvizDesktop; }
 });
 
 it("carries what the chart has chosen for a group over to its new name", async () => {

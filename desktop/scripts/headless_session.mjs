@@ -12,13 +12,17 @@ const require=createRequire(path.join(root,'V2.0/web/package.json'));
 const {chromium}=require('@playwright/test');
 const label=process.argv[2];
 if(!/^[a-zA-Z0-9-]+$/.test(label))throw new Error('Invalid acceptance label');
-const trial=path.join(process.env.USERPROFILE,'LabVizD2',label);
-const restart=process.argv.includes('--restart');
+const trial=path.join(process.env.LABVIZ_TRIAL_ROOT??path.join(process.env.USERPROFILE,'LabVizD2'),label);
+// After a kill there is no record of an exit: the profile is opened as the program would find it.
+const killed=process.argv.includes('--after-kill');
+const restart=killed||process.argv.includes('--restart');
 if(restart){
   const previousHost=JSON.parse(fs.readFileSync(path.join(trial,'host.json')));
   try{process.kill(previousHost.pid,0);throw new Error('The previous headless host is still running');}catch(error){if(error.code!=='ESRCH')throw error;}
-  const previous=JSON.parse(fs.readFileSync(path.join(trial,'exit.json')));
-  if(previous.hostExitCode!==0||previous.survivingOwnedProcesses.length)throw new Error('The previous owned session did not exit cleanly');
+  if(!killed){
+    const previous=JSON.parse(fs.readFileSync(path.join(trial,'exit.json')));
+    if(previous.hostExitCode!==0||previous.survivingOwnedProcesses.length)throw new Error('The previous owned session did not exit cleanly');
+  }
   const archive=['session.json','host.json','services.json','headless-events.jsonl','exit.json','sampler-stop.json','browser-process.json',...fs.readdirSync(trial).filter(name=>/^(?:workflow-|suspend-|probe-|page-errors|resources|export-links|content-verification|upload-guard|failure-|webgl-surface)/.test(name))];
   for(const name of new Set(archive)){
     const old=path.join(trial,name);if(fs.existsSync(old))fs.renameSync(old,path.join(trial,Date.now()+'-'+name));

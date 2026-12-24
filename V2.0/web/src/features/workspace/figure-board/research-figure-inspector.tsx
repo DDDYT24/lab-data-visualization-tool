@@ -63,7 +63,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     staleTime: Infinity,
     retry: false,
   });
-  useDesktopDraft(`inspector:${projectId}:${boardId}`, projectId, {}, {detailsOpen,enlarged,selection,queryInput,query,descending,offset}, draft => {
+  useDesktopDraft(`inspector:${projectId}:${boardId}`, projectId, {}, {detailsOpen,enlarged,selection,queryInput,query,descending,offset,unsaved:false}, draft => {
     setDetailsOpen(draft.detailsOpen);setEnlarged(draft.enlarged);setSelection(draft.selection);
     setQueryInput(draft.queryInput);setQuery(draft.query);setDescending(draft.descending);setOffset(draft.offset);setLoading(true);
   }, !visible || !loading, visible && loading);

@@ -23,11 +23,14 @@ from process_job import OwnedJob
 def atomic(path: Path, value):
     temporary = path.with_name(path.name + ".new-" + uuid.uuid4().hex)
     data = value if isinstance(value, bytes) else json.dumps(value).encode()
-    with temporary.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Mutex:

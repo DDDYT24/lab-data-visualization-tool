@@ -853,6 +853,40 @@ describe("a Prism file", () => {
     }
   }, 30_000);
 
+  it.each([
+    ["ends the draft that a save had in it when the program was killed right after", savedCells, false],
+    ["keeps the warning for a draft with other cells than the revision saved since", [savedCells[0]!, ["9.5", "8.25"]], true],
+  ] as const)("%s", async (_, cells, warned) => {
+    let captured: { entries: Record<string, { base: object; value: Record<string, unknown> }> } | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
+      captured = JSON.parse(String(options!.body));
+      return Response.json({ checkpointId: "one", saved: true });
+    });
+    const desktop = (profileId: string, initial: unknown) => Object.assign(window, {
+      labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    const profile = `killed-${warned}`;
+    try {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+      desktop(profile + "-first", null);
+      await renderWorkspace("en", savedView);
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      // As it was before the save: of the revision before, and not applied.
+      const { entries } = captured!;
+      Object.assign(entries["research:empty-project"]!.value, { dirty: true, table: draft(cells.map((row) => [...row])) });
+      for (const entry of Object.values(entries)) if ("research" in entry.base) entry.base.research = "before";
+      expect(entries["chart:empty-project"]).toBeDefined();
+      await act(async () => root!.unmount()); container.remove();
+      desktop(profile + "-second", { ...captured!, profileId: profile + "-second" });
+      await renderWorkspace("en", savedView);
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="research-table-grid"]')).not.toBeNull(), { timeout: 15_000 });
+      expect(!!container.querySelector('[data-testid="desktop-recovery-warning"]')).toBe(warned);
+      expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain(savedCells[1]![1]);
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  }, 30_000);
+
   it("takes grid edits back one by one, and starts again when the applied data change", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
     vi.spyOn(researchApi, "table").mockResolvedValue(tableRead([...savedCells, ["1", "2"]]));

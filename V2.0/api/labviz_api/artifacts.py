@@ -79,6 +79,11 @@ class ArtifactStore:
     def __init__(self, storage: ObjectStorage) -> None:
         self.storage = storage
 
+    def remove_unfinished(self) -> None:
+        """Delete what a kill left half written. Only for a start that owns the store alone."""
+        if isinstance(self.storage, LocalObjectStorage):
+            self.storage.remove_unfinished()
+
     def put(self, payload: bytes, *, media_type: str) -> StoredArtifact:
         digest = hashlib.sha256(payload).hexdigest()
         key = artifact_key(digest)

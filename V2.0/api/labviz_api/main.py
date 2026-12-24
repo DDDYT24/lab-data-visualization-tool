@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import time
 import weakref
 from collections.abc import Callable, Iterator
@@ -25,11 +26,13 @@ from fastapi import (
     File,
     Form,
     Header,
+    HTTPException,
     Request,
     Response,
     UploadFile,
 )
 from fastapi import Path as ApiPath
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -37,6 +40,7 @@ from pydantic import BaseModel, ValidationError
 
 from . import __version__
 from .analysis_memo import AnalysisMemo
+from .artifacts import local_artifact_store
 from .auth import AuthError, AuthRepository, AuthService, build_auth_service
 from .cancellation import (
     OPERATION_ID_PATTERN,
@@ -101,6 +105,7 @@ from .persistence.exceptions import (
     PersistenceUnavailable,
 )
 from .persistence.sqlite import SqliteProjectStore
+from .persistence_types import STORAGE_FULL_MESSAGE, storage_full
 from .problem_log import ProblemLog, ProblemRecorder, system
 from .processing import (
     ProcessingError,
@@ -510,14 +515,15 @@ def _process_project(
             error_code=exc.code,
             error_params=exc.params,
         )
-    except Exception:
+    except Exception as exc:
         LOGGER.exception("Unexpected processing failure for project %s", project_id)
+        full = storage_full(exc)
         repository.update_job(
             job_id,
             stage="failed",
             progress=100,
-            message="LabViz could not process this file safely.",
-            error_code="processing-failed",
+            message=STORAGE_FULL_MESSAGE if full else "LabViz could not process this file safely.",
+            error_code="storage-full" if full else "processing-failed",
         )
 
 
@@ -543,6 +549,10 @@ def create_app(
         if installed.epoch() > DATA_EPOCH:
             installed_guard.close()
             raise ValueError("Newer data requires a compatible runtime or a verified older backup.")
+        if not resolved_settings.database_path.exists():
+            # Before the database is there: a first start cut off after it would leave data
+            # without an epoch, which no later start opens.
+            installed.set_epoch(DATA_EPOCH)
     resolved_repository = repository or ProjectRepository(
         resolved_settings.database_path, resolved_settings.project_ttl_seconds
     )
@@ -554,7 +564,7 @@ def create_app(
             resolved_repository.database_path,
             project_ttl_seconds=resolved_settings.project_ttl_seconds,
         )
-        if installed:
+        if installed and installed.epoch() != DATA_EPOCH:
             # Claim this runtime's epoch only once every migration has run: a profile left
             # half-migrated must stay readable by the release that wrote it.
             installed.set_epoch(DATA_EPOCH)
@@ -581,10 +591,27 @@ def create_app(
             return
         package_log = logging.getLogger(__package__)
         package_log.addHandler(problems)
-        resolved_project_store.recover_stale_jobs()
+        # Nobody else works on an installed profile, whose lock is held here: what a kill left
+        # as running is over, and would keep the desktop program from sleeping and closing.
+        if installed is not None:
+            local_artifact_store(installed.data / "labviz.db").remove_unfinished()
+        try:
+            resolved_project_store.recover_stale_jobs(*([0] if installed_guard is not None else []))
+        except sqlite3.Error as exc:
+            # The projects open on a full disk too.
+            if not storage_full(exc):
+                raise
         figure_jobs = getattr(_app.state, "figure_jobs", None)
-        if figure_jobs is not None:
-            await asyncio.to_thread(figure_jobs.start)
+
+        def start_figures() -> None:
+            try:
+                if figure_jobs is not None:
+                    figure_jobs.start()
+            except sqlite3.Error as exc:
+                if not storage_full(exc):
+                    raise
+
+        await asyncio.to_thread(start_figures)
 
         async def maintain_temporary_data() -> None:
             while True:
@@ -597,6 +624,7 @@ def create_app(
                         if admitted:
                             await asyncio.to_thread(resolved_project_store.cleanup_expired)
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
+                            await asyncio.to_thread(start_figures)
                 except Exception:
                     LOGGER.exception("Local maintenance failed this cycle")
 
@@ -697,6 +725,8 @@ def create_app(
 
     @app.exception_handler(PersistenceError)
     async def persistence_error_handler(_request: Request, exc: PersistenceError) -> JSONResponse:
+        if storage_full(exc):
+            return await storage_full_handler(_request, exc)
         if isinstance(exc, PersistenceNotFound):
             status_code = 404
         elif isinstance(exc, PersistenceConflict):
@@ -709,6 +739,23 @@ def create_app(
             status_code=status_code,
             content={"code": exc.code, "message": str(exc)},
         )
+
+    # A full disk stops any write: of the database, of a file, or of an upload being received,
+    # which FastAPI wraps. Nothing of the write is kept, and it can be asked for again.
+    @app.exception_handler(OSError)
+    @app.exception_handler(sqlite3.Error)
+    async def storage_full_handler(_request: Request, exc: Exception) -> JSONResponse:
+        if not storage_full(exc):
+            raise exc
+        return JSONResponse(
+            status_code=507, content={"code": "storage-full", "message": STORAGE_FULL_MESSAGE}
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_or_full_storage(request: Request, exc: HTTPException) -> Response:
+        if storage_full(exc):
+            return await storage_full_handler(request, exc)
+        return await http_exception_handler(request, exc)
 
     @app.exception_handler(UnicodeEncodeError)
     async def half_character_handler(_request: Request, exc: UnicodeEncodeError) -> JSONResponse:

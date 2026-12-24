@@ -147,6 +147,46 @@ class MaintenanceTests(unittest.TestCase):
         with patch.object(m,'backup',side_effect=OSError('disk full')):result=jobs.execute()
         self.assertEqual(result['state'],'failed');self.assertIn('disk full',result['message'])
 
+    def test_a_backup_without_room_leaves_nothing_and_works_again(self):
+        def data_full(*_):raise sqlite3_full()
+        def sqlite3_full():
+            error=sqlite3.OperationalError('database or disk is full');error.sqlite_errorcode=sqlite3.SQLITE_FULL;return error
+        copy2,copies=m.shutil.copy2,[]
+        def late(*args,**kwargs):
+            copies.append(args)
+            if len(copies)>1:raise OSError(28,'No space left on device','C:/secret')
+            return copy2(*args,**kwargs)
+        before={p:p.read_bytes() for p in self.profile.data.rglob('*') if p.is_file()}
+        for broken in (patch('labviz_api.source_data.backup_data',side_effect=data_full),
+                       patch.object(m.shutil,'copy2',side_effect=late),
+                       patch.object(m.os,'fsync',side_effect=OSError(28,'No space left on device','C:/secret'))):
+            jobs=m.Maintenance(self.owner,self.owner,self.payload);jobs.submit({'action':'backup'})
+            with broken:result=jobs.execute()
+            self.assertEqual((result['state'],result['code']),('failed','storage-full'))
+            self.assertNotIn('secret',json.dumps(result))
+            self.assertIsNone(jobs.pending)
+            self.assertEqual(list((self.owner/'backups').iterdir()),[])
+        self.assertEqual({p:p.read_bytes() for p in self.profile.data.rglob('*') if p.is_file()},before)
+        jobs.submit({'action':'backup'})
+        self.assertEqual(jobs.execute()['state'],'completed')
+
+    def test_a_request_that_could_not_be_written_is_no_request(self):
+        jobs=m.Maintenance(self.owner,self.owner,self.payload)
+        with patch.object(m.os,'fsync',side_effect=OSError(28,'No space left on device')):
+            with self.assertRaises(OSError):jobs.submit({'action':'backup'})
+        self.assertIsNone(jobs.pending);self.assertIsNone(jobs.result)
+        self.assertEqual(jobs.submit({'action':'backup'})['state'],'waiting')
+
+    def test_an_operation_cut_off_by_a_kill_is_over_at_the_next_start(self):
+        kept=self.make_backup()
+        jobs=m.Maintenance(self.owner,self.owner,self.payload);jobs.submit({'action':'backup'})
+        half=self.owner/'backups'/('b'*32);(half/'data').mkdir(parents=True);(half/'data/labviz.db').write_bytes(b'half')
+        jobs=m.Maintenance(self.owner,self.owner,self.payload)
+        self.assertEqual((jobs.result['state'],jobs.result['code']),('failed','interrupted'))
+        self.assertEqual(list((self.owner/'backups').iterdir()),[kept])
+        self.assertEqual(m.read(jobs.status_path)['state'],'failed')
+        self.assertEqual(jobs.submit({'action':'backup'})['state'],'waiting')
+
     def test_linked_backup_directory_cannot_escape_profile(self):
         outside=self.root/'outside';outside.mkdir()
         link=self.owner/'backups';subprocess=__import__('subprocess')

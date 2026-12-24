@@ -31,7 +31,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
   const refusalText = useRefusalText();
   const [message, setMessage] = useState("");
   useDesktopDraft(`reuse:${projectId}`, projectId, { research: revision }, {
-    board, notes,
+    board, notes, unsaved: notes !== null,
   }, draft => {
     setBoard(draft.board); setNotes(draft.notes); setOutputCheck(null); setReviewed(false);
   }, !busy, busy);

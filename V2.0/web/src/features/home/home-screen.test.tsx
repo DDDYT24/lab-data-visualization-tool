@@ -32,13 +32,14 @@ function Program() {
 }
 
 /** Starts the program: in a browser, or in the desktop window with what its last checkpoint held. */
-async function start(desktop?: { entries: Record<string, unknown> } | null, profileId = `home-${++profiles}`) {
+async function start(desktop?: { entries: Record<string, unknown> } | null, profileId = `home-${++profiles}`, runningDraft = false) {
   Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   if (desktop !== undefined) {
     const initial = desktop && { format: "labviz-desktop-checkpoint-v1", route: "/", checkpointId: "c", ...desktop, profileId };
-    Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "t", session: { initial, warning: null } } });
+    Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "t", session: { initial, warning: null, runningDraft } } });
     vi.stubGlobal("fetch", async (url: URL, options: RequestInit) => {
-      if (!String(url).endsWith("/session/checkpoint")) return { ok: true, json: async () => ({}) };
+      if (String(url).endsWith("/session/state")) return { ok: true, json: async () => ({ initial, warning: null }) };
+      if (!/\/session\/(checkpoint|draft)$/.test(String(url))) return { ok: true, json: async () => ({}) };
       checkpoint = JSON.parse(String(options.body));
       return { ok: true, json: async () => ({ checkpointId: "c", saved: true }) };
     });
@@ -153,6 +154,22 @@ it("restores typed cells after a restart of the desktop, and not once they were 
   await act(async () => window.labvizDesktopCheckpoint!("c"));
   expect(checkpoint).toBeDefined();
   expect(JSON.stringify(checkpoint)).not.toContain("KO");
+});
+
+it("has the typed cells after the desktop program ended without a word, and not once they were used", async () => {
+  await start(null, undefined, true);
+  await type("0-0", "KO");
+  await type("1-0", "4.2");
+  // No pause and no closing of the window: only what was kept while typing.
+  await vi.waitFor(() => expect(JSON.stringify(checkpoint)).toContain("4.2"));
+  await stop();
+  await act(async () => forgetUnsaved());
+
+  await start(checkpoint, undefined, true);
+  expect([cell("0-0").value, cell("1-0").value]).toEqual(["KO", "4.2"]);
+  await settled();
+  await click(button("Use this table"));
+  await vi.waitFor(() => expect(JSON.stringify(checkpoint)).not.toContain("4.2"));
 });
 
 it("hands a refused paste over whole, until it is saved or discarded", async () => {

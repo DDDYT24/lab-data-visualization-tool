@@ -54,11 +54,14 @@ def read(path: Path):
 
 def write(path: Path, value) -> None:
     temporary = path.with_name(path.name + ".new-" + uuid.uuid4().hex)
-    with temporary.open("x", encoding="utf-8") as stream:
-        json.dump(value, stream)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(value, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def emit(kind: str, **values) -> None:
@@ -684,12 +687,13 @@ def main() -> None:
                                 session.error
                                 or "Draft saving timed out. The workspace and services were retained."
                             )
+                            code = session.error_code
                             session.cancel()
                             gate("cancel-drain", {})
                             phase, blocked = "idle", True
-                            session.error = message
+                            session.fail(message, code)
                             emit("sleep-blocked", message=message)
-                            maintenance.fail(message)
+                            maintenance.fail(message, code)
                             maintenance_mode = False
                         elif session.acknowledged == pending_id and session.idle():
                             status = gate("activity")
