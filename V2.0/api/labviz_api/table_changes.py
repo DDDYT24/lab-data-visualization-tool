@@ -335,9 +335,9 @@ class RowMatch:
 
 
 def sorted_column(
-    after: Table, before: Table, columns: dict[int, int], rows: list[int]
+    before: Table, after: Table, columns: dict[int, int], rows: dict[int, int]
 ) -> tuple[str | None, bool]:
-    """The column the new rows stand in the order of, when the old ones did not."""
+    """The column the known rows stand in the order of now, when they did not before."""
 
     def order(values: list[str | float]) -> str | None:
         ranked = [(isinstance(v, str), v.casefold() if isinstance(v, str) else v) for v in values]
@@ -348,10 +348,9 @@ def sorted_column(
         ways = {"up": sorted(ranked, key=_rank), "down": sorted(ranked, key=_rank, reverse=True)}
         return next((way for way, wanted in ways.items() if wanted == ranked), None)
 
-    old_rows = filled([tuple(row) for row in before.rows])
     for old, new in sorted(columns.items(), key=lambda pair: pair[1]):
-        way = order([plain(after.rows[at][new]) for at in rows])
-        if way and way != order([plain(before.rows[at][old]) for at in old_rows]):
+        way = order([plain(after.rows[at][new]) for at in sorted(rows.values())])
+        if way and way != order([plain(before.rows[at][old]) for at in sorted(rows)]):
             return after.names[new], way == "down"
     return None, False
 
@@ -420,7 +419,7 @@ def _describe(
     found.added = [at for at in came if at > last or found.reordered]
     found.inserted = [at for at in came if at < last and not found.reordered]
     if found.reordered:
-        found.sorted_by, found.descending = sorted_column(after, before, columns, new_rows)
+        found.sorted_by, found.descending = sorted_column(before, after, columns, found.rows)
 
 
 @dataclass

@@ -976,6 +976,9 @@
     "workbook-header": [
       "row"
     ],
+    "workbook-sheet-gone": [
+      "sheet"
+    ],
     "workbook-unreadable": [],
     "workbook-unsafe": []
   }

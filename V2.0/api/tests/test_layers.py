@@ -104,6 +104,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # Work that joins calculation, drawing and storage.
     "services": (
         "auth",
+        "figure_redraw",
         "reproduce",
         "reproduction_bundle",
         "research_chart_draft",
@@ -116,6 +117,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_reuse",
         "runtime_health",
         "table_projects",
+        "workbook_changes",
         "workers",
     ),
     # HTTP routes and the programs that are started.
@@ -131,6 +133,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_reuse_routes",
         "research_routes",
         "source_data_routes",
+        "workbook_routes",
         "workers.cli",
     ),
 }

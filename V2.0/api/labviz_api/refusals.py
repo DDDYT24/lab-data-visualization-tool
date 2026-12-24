@@ -223,6 +223,7 @@ RefusalCode = Literal[
     "workbook-format",
     "workbook-formula",
     "workbook-header",
+    "workbook-sheet-gone",
     "workbook-unreadable",
     "workbook-unsafe",
     # The import, cleaning, fits and export of a file's chart (`ProcessingError`).
@@ -305,6 +306,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "template-unit": ("expected", "found"),
     "workbook-formula": ("cell",),
     "workbook-header": ("row",),
+    "workbook-sheet-gone": ("sheet",),
     "duplicate-columns": ("columns",),
     "file-too-large": ("limit",),
     # `reason` picks the sentence, `where` names the columns or the number of the panel.
