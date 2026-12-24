@@ -371,7 +371,9 @@ def test_files_are_matched_by_the_mapped_animals(linked: Linked) -> None:
     new.append(["m9", "KO", "7.4"])
     revision = view["revisionId"]
     plan = view["data"]["plan"]
-    sent = linked.ask(workbook(new), plan=plan, revisionId=revision)
+    # Built once: a workbook holds the time it was written at.
+    content = workbook(new)
+    sent = linked.ask(content, plan=plan, revisionId=revision)
     assert sent.status_code == 200, sent.text
     answer = sent.json()
     assert told(answer) == {"reordered", "renamed", "added"}
@@ -391,7 +393,7 @@ def test_files_are_matched_by_the_mapped_animals(linked: Linked) -> None:
     # The recorded source is the workbook, with the hash of the bytes that were read.
     workbook_of = after["data"]["plan"]["workbook"]
     assert (workbook_of["file"], workbook_of["sheet"]) == ("experiment.xlsx", "Data")
-    assert workbook_of["sha256"] == hashlib.sha256(workbook(new)).hexdigest()
+    assert workbook_of["sha256"] == hashlib.sha256(content).hexdigest()
     chart = linked.research.send(
         "POST", "/charts", json={"revisionId": after["revisionId"], "spec": SPEC}
     )
