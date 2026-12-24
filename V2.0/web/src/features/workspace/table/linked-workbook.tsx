@@ -85,7 +85,7 @@ export function LinkedWorkbookNotice({ workbook, disabled }: { workbook: LinkedW
   const fromMenu = (action: () => void) => () => { setMenu(null); action(); };
   const away = link?.state === "not-found";
   const alert = (severity: "warning" | "error", text: ReactNode, action?: ReactNode) =>
-    <Alert severity={severity} action={action} data-testid="workbook-problem" sx={{ overflowWrap: "anywhere", "& .MuiAlert-action": { alignItems: "center", pt: 0 } }}>{text}</Alert>;
+    <Alert severity={severity} action={action} data-testid="workbook-problem" sx={{ flexWrap: "wrap", overflowWrap: "anywhere", "& .MuiAlert-message": { flex: "1 1 180px" }, "& .MuiAlert-action": { alignItems: "center", pt: 0, whiteSpace: "nowrap" } }}>{text}</Alert>;
 
   return <Stack spacing={1} sx={{ flex: "none", minWidth: 0 }} data-testid="linked-workbook">
     {workbook.picker}
@@ -114,9 +114,9 @@ export function LinkedWorkbookNotice({ workbook, disabled }: { workbook: LinkedW
       <Button color="inherit" size="small" disabled={disabled} onClick={() => workbook.open(true)}>{t("sheetAndRow")}</Button>)}
     <Collapse in={shown && !refusal} timeout={200} unmountOnExit>
       {answer && <Alert severity="info" icon={false} role="status" data-testid="workbook-changes" onClose={workbook.close} closeText={t("close")}
-        sx={{ "& .MuiAlert-message": { flex: 1, minWidth: 0 }, "& .MuiAlert-action": { ml: 0 } }}>
+        sx={{ position: "relative", "& .MuiAlert-message": { flex: 1, minWidth: 0 }, "& .MuiAlert-action": { position: "absolute", top: 4, right: 8, p: 0, m: 0 } }}>
         <Stack spacing={1.25}>
-          <Typography variant="subtitle2" component="h3" sx={{ overflowWrap: "anywhere" }}>{t(answer.first ? "ready" : workbook.origin ? "changed" : "differs", { file })}</Typography>
+          <Typography variant="subtitle2" component="h3" sx={{ overflowWrap: "anywhere", pr: 4 }}>{t(answer.first ? "ready" : workbook.origin ? "changed" : "differs", { file })}</Typography>
           <Lines lines={lines} few />
           {questions.map((question) => {
             const key = questionKey(question);

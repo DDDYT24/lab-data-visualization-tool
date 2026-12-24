@@ -417,7 +417,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </Typography>
       {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
       {complete && (!sameRevision || (!!saveData && drawnFromData)) && redrawn?.draft !== draft && <Alert severity="info" data-testid="figure-older-data"
-        sx={{ "& .MuiAlert-action": { alignItems: "center", pt: 0 } }}
+        sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 180px" }, "& .MuiAlert-action": { alignItems: "center", pt: 0, whiteSpace: "nowrap" } }}
         action={currentRevision && <Button color="inherit" size="small" disabled={blocked} onClick={() => void redraw()}>{redrawText(saveData ? "saveAndRedraw" : "redraw")}</Button>}>
         {saveData ? redrawText("unsaved") : t(
           "Some panels use historical data revisions. Saving preserves those exact chart bindings.",

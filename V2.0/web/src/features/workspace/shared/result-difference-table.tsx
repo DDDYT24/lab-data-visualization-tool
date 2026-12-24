@@ -57,8 +57,8 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
   function shown(row: Row, side: Side | null) {
     if (!side) return "—";
     const value = row.kind === "p" ? formatPValue(side.value) : formatNumber(side.value);
-    if (brief || (side.lower === null && side.upper === null)) return value;
-    return <>{value} <Box component="span" sx={{ display: { xs: "block", sm: "inline" }, color: "text.secondary", fontSize: { xs: 12, sm: "inherit" } }}>
+    if (side.lower === null && side.upper === null) return value;
+    return <>{value} <Box component="span" sx={{ display: brief ? "block" : { xs: "block", sm: "inline" }, color: "text.secondary", fontSize: brief ? 12 : { xs: 12, sm: "inherit" } }}>
       {t("interval", { lower: side.lower === null ? "−∞" : formatNumber(side.lower), upper: side.upper === null ? "∞" : formatNumber(side.upper) })}
     </Box></>;
   }
