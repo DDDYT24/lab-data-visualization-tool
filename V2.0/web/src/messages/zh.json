@@ -1134,6 +1134,7 @@
     "sample-catalog-unavailable": "内置示例不可用。",
     "sample-invalid": "这个示例无法载入。",
     "sample-not-found": "这个示例不存在。",
+    "storage-full": "磁盘空间已满。请腾出空间后重试。",
     "duplicate-quality-rule": "每一列只能设置一个有效范围。请删除重复的范围。",
     "experiment-title-required": "填写了运行、重复或批次信息时，也需要填写实验名称。",
     "invalid-experiment-metadata": "无法保存实验信息。实验名称和运行名称最多 200 个字符，重复编号和批次编号最多 100 个字符。",

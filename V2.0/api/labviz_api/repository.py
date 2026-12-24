@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from labviz_api.artifacts import MEDIA_TYPES, ArtifactStore, local_artifact_store, remember, sweep
-from labviz_api.persistence_types import ProjectCreation
+from labviz_api.persistence_types import ProjectCreation, storage_full
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
 from labviz_api.research_rows import copy_rows
 
@@ -74,6 +74,8 @@ class ProjectRepository:
     def __init__(self, database_path: Path, project_ttl_seconds: int) -> None:
         self.database_path = database_path
         self.project_ttl_seconds = project_ttl_seconds
+        # Jobs whose failure a full disk kept out of the database, by the identifier of the job.
+        self.unrecorded: dict[str, dict[str, Any]] = {}
         database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
@@ -578,6 +580,41 @@ class ProjectRepository:
         error_code: str | None = None,
         error_params: dict[str, str | int] | None = None,
     ) -> None:
+        try:
+            self._write_job(job_id, stage, progress, message, error_code, error_params)
+            self.unrecorded.pop(job_id, None)
+        except sqlite3.Error as error:
+            if stage != "failed" or not storage_full(error):
+                raise
+            self.unrecorded[job_id] = {
+                "stage": stage,
+                "progress": progress,
+                "message": message,
+                "error_code": error_code,
+                "error_params": error_params,
+            }
+
+    def _with_failure(self, row: sqlite3.Row | None) -> dict[str, Any] | None:
+        """A job as it stands: also with a failure that could not be written, which is tried again.
+
+        Otherwise the page would wait for a job that nobody works on.
+        """
+        if row is None:
+            return None
+        failure = self.unrecorded.get(row["id"])
+        if failure is not None:
+            self.update_job(row["id"], **failure)
+        return job_row(row) | (failure or {})
+
+    def _write_job(
+        self,
+        job_id: str,
+        stage: str,
+        progress: float,
+        message: str,
+        error_code: str | None,
+        error_params: dict[str, str | int] | None,
+    ) -> None:
         updated_at = iso_now()
         with self._connect() as connection:
             if stage == "ready":
@@ -732,7 +769,7 @@ class ProjectRepository:
         self.cleanup_expired()
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        return job_row(row) if row else None
+        return self._with_failure(row)
 
     def get_job_for_project(self, project_id: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
@@ -740,7 +777,7 @@ class ProjectRepository:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE project_id = ?", (project_id,)
             ).fetchone()
-        return job_row(row) if row else None
+        return self._with_failure(row)
 
     def complete_project(
         self,
