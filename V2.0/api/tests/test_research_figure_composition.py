@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
@@ -661,6 +662,48 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
 
         assert frozen["rows"][0]["sampleId"] == stable_id(namespace, "sample", "1")
         assert len(frozen["rows"]) == 4
+
+
+@pytest.mark.parametrize("footer", [True, False])
+@pytest.mark.parametrize("cols", [1, 2])
+@pytest.mark.parametrize("kind", ["heatmap", "box"])
+def test_the_targets_of_a_captured_chart_lie_on_its_marks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, footer: bool, cols: int
+) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier, _, chart = legacy(client, kind)
+        with sqlite3.connect(settings(tmp_path).database_path) as connection:
+            connection.row_factory = sqlite3.Row
+            captured = load_source(connection, identifier, chart)
+    original = Figure.savefig
+    cells: list[list[tuple[float, float]]] = []
+
+    def capture(figure: Any, *args: Any, **kwargs: Any) -> Any:
+        drawn = original(figure, *args, **kwargs)
+        if kwargs.get("format") == "png":
+            # Each mark in the figure as it was drawn, from its upper left corner.
+            for ax in figure.axes[:cols]:
+                places = [(m["x"], m["y"]) for m in captured["marks"]]
+                pixels = figure.transFigure.inverted().transform(ax.transData.transform(places))
+                cells.append([(x, 1 - y) for x, y in pixels])
+        return drawn
+
+    monkeypatch.setattr(Figure, "savefig", capture)
+    body = {
+        "schemaVersion": 2,
+        "provenanceOnFigure": footer,
+        "layout": {"cols": cols},
+        "panels": [
+            {"id": f"p{i}", "label": label, "layers": [{"kind": "chart", "chartId": str(i)}]}
+            for i, label in enumerate("AB"[:cols])
+        ],
+    }
+    _, scene = render_board([captured] * cols, FigureSpec.model_validate(body))
+    assert len(cells) == cols
+    for label, places in zip("AB", cells, strict=False):
+        targets = [(m["cx"], m["cy"]) for m in scene["marks"] if m["panel"] == label]
+        assert np.asarray(targets) == pytest.approx(np.asarray(places), abs=1e-9)
 
 
 def test_a_colour_bar_moves_with_its_panel_when_a_fit_table_is_below(

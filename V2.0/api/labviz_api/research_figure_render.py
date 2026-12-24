@@ -983,7 +983,13 @@ def render_board(
                     adjusted(full, placed, charts, own=own),
                 )
                 plans[i] = stored
-                if stored is not None and stored["panels"][0]["axes"]["x"]["scale"] == "category":
+                # The marks of a line or scatter chart name their category. Those of a box chart
+                # or a heatmap state its place, which can read like the name of another.
+                if (
+                    panel["kind"] in {"line", "scatter"}
+                    and stored is not None
+                    and stored["panels"][0]["axes"]["x"]["scale"] == "category"
+                ):
                     points = planned_rows or [a["points"] for a in panel["analysis"]["series"]]
                     names = [str(p["x"]) for row in points for p in row if p["x"] is not None]
                     x_positions[i] = {x: float(n) for n, x in enumerate(dict.fromkeys(names))}
@@ -1374,6 +1380,10 @@ def render_board(
             "panelRowSets": {},
             "sampled": False,
         }
+        # The drawing gives a plot of fixed proportions, a heatmap's, its place only when it is
+        # drawn; the targets below are measured before that.
+        for ax in axes:
+            ax.apply_aspect()
         for i, (panel, ax) in enumerate(zip(sources, axes, strict=True)):
             label = panel_labels[i]
             scene["panels"].append(

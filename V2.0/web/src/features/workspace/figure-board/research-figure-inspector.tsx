@@ -94,7 +94,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
   const planned = useMemo(() => interactivePanels(view?.panels).map((panel) => panel.label), [view?.panels]);
   const compactPoints = geometry.length > 500;
   const staticMarks = useMemo(() => visible ? geometry.filter((mark) => !compactPoints || mark.kind !== "point").map((mark) => <circle key={mark.id} data-testid={`figure-mark-${mark.id}`} cx={mark.cx * 1000} cy={mark.cy * 1000}
-    r={mark.kind === "point" ? 5 : 9} fill="transparent" stroke={mark.kind === "point" ? "transparent" : "#008577"} strokeWidth={1.5}
+    r={mark.kind === "point" ? 5 : 9} fill="transparent"
     role="button" tabIndex={-1} aria-label={`${mark.panel}: ${mark.kind} ${mark.label} (${mark.inputCount})`}
     onClick={(event) => { if (compactPoints) return; event.stopPropagation(); choose({ mark: mark.id }); }} style={{ cursor: "pointer" }} />) : [], [geometry, choose, visible, compactPoints]);
   if (!visible) return null;
