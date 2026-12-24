@@ -52,8 +52,7 @@ function Figure({ data, compared = null, current = true, saved = null, sha = "on
 function Table({ cells, excluded }: { cells: string[][]; excluded?: TableDraft["excluded"] }) {
   const [value, setValue] = useState<TableDraft>({ excluded, tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified", batchLabel: "", cells });
   const [figure] = useState(tableFigureStore);
-  now = value;
-  return <ResearchTableEntry value={value} figure={figure} trace={store} onChange={(next, label) => { steps.push(label); setValue(next); }} />;
+  return <ResearchTableEntry value={value} figure={figure} trace={store} onChange={(next, label) => { steps.push(label); now = next; setValue(next); }} />;
 }
 const show = (props: FigureProps, cells = CELLS, locale: "en" | "zh" = "en") => act(async () => root.render(
   <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC"><Table cells={cells} /><Figure {...props} language={locale} /></NextIntlClientProvider>));

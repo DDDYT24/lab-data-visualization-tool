@@ -1142,7 +1142,9 @@ describe("the strip of chart types", () => {
     vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => JSON.parse(input).spec.kind === "violin"
       ? { superseded: false, sequence: 1, data: null, refusal: { code: "chart-density-small", message: "", params: {} } } as never : drawnChart(input));
     await render(); await settled();
-    await act(async () => tile("violin").click()); await pause(400);
+    await act(async () => tile("violin").click());
+    // The drawing of the type taken goes in a fade once the refusal is there.
+    await vi.waitFor(async () => { await pause(20); expect(container.querySelector('[data-testid="chart-refusal"]')).not.toBeNull(); expect(preview()).toBeNull(); }, { timeout: 5000 });
     expect(container.querySelector('[data-testid="drawing"]')).toBeNull();
     expect(line()).toBeNull();
     expect(container.querySelector('[data-testid="chart-missing"] [data-testid="chart-refusal"]')?.textContent).toContain(en.refusals["chart-density-small"]);

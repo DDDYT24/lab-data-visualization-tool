@@ -136,3 +136,40 @@ test("the way there and back by the keys alone, over an edit, an inserted row an
   await page.keyboard.press("Escape");
   await expect.poll(() => marked(page)).toEqual([]);
 });
+
+test("a range is copied as typed, cleared in one step and pasted elsewhere", async ({ page }) => {
+  const charts = await paste(page);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText()).then((text) => text.replaceAll("\r\n", "\n"));
+  await cell(page, "B2").click();
+  await cell(page, "C4").click({ modifiers: ["Shift"] });
+  await page.keyboard.press("ControlOrMeta+C");
+  await expect.poll(clipboard).toBe("703\t341\n632\t290\n646\t1203");
+  const drawing = await hashOf(charts);
+  await page.keyboard.press("Delete");
+  await expect(cell(page, "C4")).toHaveText("");
+  await expect(cell(page, "B5")).toHaveText("540");
+  await expect.poll(() => hashOf(charts)).not.toBe(drawing);
+  await page.getByRole("button", { name: "Undo: clear B2:C4", exact: true }).click();
+  await expect(cell(page, "C4")).toHaveText("1203");
+  await expect.poll(() => hashOf(charts)).toBe(drawing);
+  // It goes in where it is pasted, and one cell is copied as before.
+  await cell(page, "A2").click();
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(cell(page, "B4")).toHaveText("1203");
+  await cell(page, "A5").click();
+  await page.keyboard.press("ControlOrMeta+C");
+  await expect.poll(clipboard).toBe("792");
+});
+
+test("the keys mark one point and one cell at a time", async ({ page }) => {
+  await paste(page);
+  const points = page.getByRole("slider", { name: "Points of the figure", exact: true });
+  await cell(page, "B2").click();
+  await points.focus();
+  for (const [key, name] of [["ArrowRight", "B3"], ["ArrowRight", "B4"], ["ArrowLeft", "B3"], ["Home", "A2"]] as const) {
+    await page.keyboard.press(key);
+    await expect.poll(() => marked(page)).toEqual([name]);
+    expect((await marked(page, "pointed")).filter((other) => other !== name)).toEqual([]);
+    expect(await rings(page)).toHaveLength(1);
+  }
+});
