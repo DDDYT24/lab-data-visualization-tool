@@ -126,6 +126,19 @@ class PrismOrigin(ResearchModel):
     table: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class WorkbookOrigin(ResearchModel):
+    """The version of a linked workbook that the data were read from: a name, never a path."""
+
+    file: Annotated[str, Field(pattern=r"^[^\\/:]+$", max_length=255)]
+    #: None for a text file, which has no sheets.
+    sheet: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    #: The row of the column names.
+    header_row: Annotated[int, Field(ge=1, le=LIMITS["aggregateRows"] + 1)] = 1
+    sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    #: Cells were changed in LabViz since they were read.
+    edited: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
 class TableStep(ResearchModel):
     """A column, grouped or XY table, read cell by cell into one row per value.
 
@@ -205,6 +218,8 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
+    #: Where the data come from when they follow a workbook.
+    workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def chart_table_is_standalone(self) -> PreparationPlan:
@@ -225,6 +240,27 @@ def fail(code: RefusalCode, message: str, **params: str | int) -> None:
     raise PreparationError(code, message, **params)
 
 
+def source_reader(name: str, payload: bytes) -> Any:
+    """The lines of a CSV, TSV or TXT file, read as strictly wherever such a file is taken."""
+    if len(payload) > LIMITS["singleFileBytes"]:
+        fail("single-file-limit", f"{name}: the file exceeds 50 MiB.", file=name)
+    extension = Path(name).suffix.lower()
+    if extension not in {".csv", ".tsv", ".txt"}:
+        fail("unsupported-research-format", "Research stacking accepts CSV, TSV or TXT.")
+    if b"\0" in payload:
+        # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter.
+        fail("source-encoding", "Use UTF-8 CSV/TSV files.")
+    try:
+        text = payload.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
+    # A text file does not say what separates its columns: tabs, as in a range copied
+    # from a spreadsheet, when its first line holds one.
+    first_line = text.lstrip("\r\n").split("\n", 1)[0]
+    tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
+    return csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",", strict=True)
+
+
 def parse_sources(
     namespace: str, files: list[tuple[str, bytes]], *, batch: str | None = None
 ) -> dict[str, Any]:
@@ -238,31 +274,11 @@ def parse_sources(
     expected: list[str] | None = None
     hashes: set[str] = set()
     for name, payload in files:
-        if len(payload) > LIMITS["singleFileBytes"]:
-            fail("single-file-limit", f"{name}: the file exceeds 50 MiB.", file=name)
-        extension = Path(name).suffix.lower()
-        if extension not in {".csv", ".tsv", ".txt"}:
-            fail("unsupported-research-format", "Research stacking accepts CSV, TSV or TXT.")
+        reader = source_reader(name, payload)
         digest = hashlib.sha256(payload).hexdigest()
         if digest in hashes:
             fail("duplicate-source", "The same source bytes were supplied more than once.")
         hashes.add(digest)
-        if b"\0" in payload:
-            # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter.
-            fail("source-encoding", "Use UTF-8 CSV/TSV files.")
-        try:
-            text = payload.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
-        # A text file does not say what separates its columns: tabs, as in a range copied
-        # from a spreadsheet, when its first line holds one.
-        first_line = text.lstrip("\r\n").split("\n", 1)[0]
-        tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
-        reader = csv.reader(
-            io.StringIO(text, newline=""),
-            delimiter="\t" if tabs else ",",
-            strict=True,
-        )
         try:
             # A workbook's rows above its column names come as blank lines, which keep Excel's
             # row numbers.
