@@ -69,6 +69,7 @@
       "smallest": 0.8,
       "maxLines": 4,
       "maxSlantedEm": 24,
+      "beside": 0.35,
       "angles": [45, 90]
     }
   }

@@ -753,6 +753,18 @@
             }
           ],
           "title": "Conditions"
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "const": "horizontal",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Orientation"
         }
       },
       "required": [

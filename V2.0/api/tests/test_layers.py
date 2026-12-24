@@ -82,6 +82,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_raster",
         "research_svg_backend",
         "research_tiff",
+        "turned_axes",
     ),
     # Databases, stored objects and their file formats.
     "storage": (

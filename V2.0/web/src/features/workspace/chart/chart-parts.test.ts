@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
-import type { RenderPlan } from "@/domain/render-plan";
+import { axisPosition, onScreen, type RenderPlan } from "@/domain/render-plan";
 import { chartParts, partKey, type Placed } from "./chart-parts";
 
 const all = plans as unknown as Record<string, RenderPlan>;
@@ -90,5 +91,62 @@ describe("the parts of a drawn chart", () => {
     const { y } = panel.axes, high = y.domain[1], foot = high - (high - y.domain[0]) / 20;
     const marked = { ...plan, panels: [{ ...panel, notes: [{ kind: "text" as const, x: 0, y: y.domain[0], text: "a" }, { kind: "bracket" as const, x: [0, 1] as [number, number], y: high, foot, label: "p = 0.01", labelAt: [0.5, high] as [number, number] }] }] };
     expect(chartParts(marked, { groups: [], levels: [] }, at).markAt({ kind: "test" }, ...at.pixel(0.5, foot))).toEqual({ mark: "bracket:0", index: null });
+  });
+});
+
+describe("the parts of a lying chart", () => {
+  const pairs = (placement.lying as unknown as { plan: RenderPlan }[]).map(({ plan }) => [plan.source.kind, plan] as const);
+  /** As `placed`, with the names left of the plot and the values below it. */
+  function lying(plan: RenderPlan): Placed {
+    const plot = { left: 160, right: 480, top: 40, bottom: 380 }, panel = plan.panels[0]!, [across, up] = onScreen(panel, panel.axes.x, panel.axes.y);
+    const along = (value: number, axis: typeof across, start: number, end: number) => {
+      const [from, to] = axis.domain.map((edge) => axisPosition(axis.scale, edge)) as [number, number];
+      return start + (value - from) / (to - from) * (end - start);
+    };
+    return { width: 500, height: 440, plot, textWidth: (text, size) => text.length * size / 2,
+      pixel: (px, py) => { const [a, b] = onScreen(panel, px, py); return [along(a, across, plot.left, plot.right), along(b, up, plot.bottom, plot.top)]; } };
+  }
+
+  it.each(pairs)("finds rows, names, axes, points, means and brackets of a %s chart", (kind, plan) => {
+    const panel = plan.panels[0]!, groups = groupsOf(plan), at = lying(plan), value = (y: number) => axisPosition(panel.axes.y.scale, y);
+    const levels = kind.startsWith("factor") ? panel.legend.map(({ label }) => label) : [];
+    const parts = chartParts(plan, { groups, levels }, at);
+    const keys = parts.parts.map(({ part }) => partKey(part));
+    expect(keys).toEqual(expect.arrayContaining(["title", "yAxis", "xAxis", "summary", "test", ...groups.map((name) => `group:${name}`), ...levels.map((name) => `level:${name}`)]));
+    groups.forEach((name, index) => {
+      const [, row] = at.pixel(index, value(50));
+      // By its name at the left and by an empty place of its row.
+      expect(parts.at(40, row)).toEqual({ kind: "group", name });
+      expect(parts.at(478, row)).toEqual({ kind: "group", name });
+    });
+    const [first, second] = groups.map((_, index) => at.pixel(index, value(50))[1]);
+    expect(first).toBeLessThan(second!);
+    expect(parts.at(300, 420)).toEqual({ kind: "yAxis" });
+    expect(parts.at(40, 420)).toEqual({ kind: "xAxis" });
+    for (const mark of panel.marks) {
+      if (mark.kind === "points") {
+        mark.x.forEach((x, index) => expect(parts.pointAt(...at.pixel(x, value(mark.y[index]!)))).toBe(mark.sourceRefs[index]));
+        expect(parts.at(...at.pixel(mark.x[0]!, value(mark.y[0]!)))).toMatchObject({ name: mark.group });
+      }
+      if (mark.kind === "summary") expect(parts.markAt({ kind: "summary" }, ...at.pixel(mark.x0, value(mark.y)))).toEqual({ mark: mark.id, index: null });
+    }
+    const bracket = panel.notes!.find((note) => note.kind === "bracket")!;
+    if (bracket.kind !== "bracket") throw new Error();
+    const [line, middle] = at.pixel((bracket.x[0] + bracket.x[1]) / 2, value(bracket.y));
+    // On its line and on its label, right of it; not left of its feet.
+    for (const x of [line, line + 8]) {
+      expect(parts.at(x, middle)).toEqual({ kind: "test" });
+      expect(parts.markAt({ kind: "test" }, x, middle)).toEqual({ mark: "bracket:0", index: null });
+    }
+    const [foot] = at.pixel(0, value(bracket.foot));
+    expect(parts.markAt({ kind: "test" }, foot - 6, middle)).toBeNull();
+  });
+
+  it("keeps the rows in the plot when the view is zoomed in", () => {
+    const [, plan] = pairs[0]!, whole = lying(plan);
+    const { parts } = chartParts(plan, { groups: groupsOf(plan), levels: [] }, { ...whole, pixel: (x, y) => { const [px, py] = whole.pixel(x, y); return [px * 3 - 600, py * 3 - 420]; } });
+    const rows = parts.filter(({ part }) => part.kind === "group").flatMap(({ boxes }) => boxes);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const box of rows) { expect(box.top).toBeGreaterThanOrEqual(40); expect(box.top + box.height).toBeLessThanOrEqual(380); }
   });
 });

@@ -3,7 +3,8 @@
 It holds axis positions for sample values on every scale, one plan with log axes and
 every kind of note, and where that plan's points and bracket land along the axes; and a
 histogram on a log count axis with where its bins land; and raw points over a violin with the
-order their marks are drawn in.
+order their marks are drawn in; and the same data upright and lying, with where both renderers
+put every mark and note of the lying chart.
 """
 
 from __future__ import annotations
@@ -15,9 +16,10 @@ from typing import Any
 
 import pandas as pd
 
+from labviz_api.engine.layers import LAYERS
 from labviz_api.models import ChartSpec
 from labviz_api.plan_axes import apply_axis_controls
-from labviz_api.plan_names import category_names
+from labviz_api.plan_names import apart, beside_names, category_names
 from labviz_api.plan_notes import apply_notes
 from labviz_api.plan_ticks import axis_position
 from labviz_api.processing import analyze_chart, classic_plan
@@ -49,6 +51,117 @@ NAMES: list[tuple[list[str], float, float]] = [
     *((LONG, pitch, 12.0) for pitch in (160.0, 90.0, 40.0)),
     (["*Extraordinarily* long name of a CO_{2} treated group", "a $*b*$ c d e f g h"], 60.0, 12.0),
 ]
+
+# Names left of a lying plot: the room for them, that of one group and the size of the text. An
+# 8 inch page and a phone; with counts below and behind, broken, shortened, in Chinese.
+BESIDE: list[tuple[list[str], float, float, float]] = [
+    (LONG, 200.0, 90.0, 10.0),
+    (LONG, 136.0, 40.0, 12.0),
+    (DOSES, 200.0, 33.0, 10.0),
+    (DOSES, 200.0, 16.0, 10.0),
+    ([f"D{i}\nn = 3" for i in range(50)], 136.0, 6.0, 12.0),
+    (["Compound with a very long name of its own\nn = 8", "B\nn = 8"], 136.0, 14.0, 12.0),
+    (["对照组（溶剂处理，每日一次）\nn = 8", "低剂量化合物甲联合放射治疗四周"], 100.0, 60.0, 12.0),
+    (["Pneumonoultramicroscopicsilicovolcanoconiosis", "$x*"], 100.0, 60.0, 12.0),
+]
+# Labels of a value axis along the bottom, the length of the axis and the size of the text.
+VALUES: list[tuple[list[str], float, float]] = [
+    (["0", "200", "400", "600"], 300.0, 10.0),
+    (["100000", "200000", "300000", "400000", "500000"], 150.0, 12.0),
+    (["10^{\u22122}", "10^{\u22121}", "10^{0}"], 60.0, 12.0),
+    (["1000000000", "2000000000"], 20.0, 12.0),
+]
+
+
+def outline(mark: dict[str, Any]) -> list[tuple[float, float]]:
+    """The points a renderer has to draw a mark through, in the x and y of the plan."""
+    kind = mark["kind"]
+    if kind in {"points", "polyline"}:
+        return list(zip(mark["x"], mark["y"], strict=True))
+    if kind == "errorbar":
+        rows = zip(mark["x"], mark["y"], mark["error"], strict=True)
+        return [(x, end) for x, y, error in rows for end in (y - error, y + error)]
+    if kind == "summary":
+        return [(mark["x0"], mark["y"]), (mark["x1"], mark["y"])]
+    if kind == "rects":
+        corners = zip(mark["x0"], mark["y0"], mark["x1"], mark["y1"], strict=True)
+        return [point for x0, y0, x1, y1 in corners for point in ((x0, y0), (x1, y1))]
+    if kind == "violin":
+        sides = zip(mark["grid"][::32], mark["halfWidths"][::32], strict=True)
+        return [(mark["position"] + s * w, y) for y, w in sides for s in (-1, 1)]
+    assert kind == "box"
+    left, right = (mark["position"] + s * mark["halfWidth"] for s in (-1, 1))
+    ends = [(mark["position"], mark[end]) for end in ("low", "high")]
+    return ends + [(x, mark[level]) for level in ("q1", "median", "q3") for x in (left, right)]
+
+
+def lying(kind: str) -> dict[str, Any]:
+    """One data set upright and lying, and where the lying chart has its marks and notes."""
+    from labviz_api.render_plan import build_research_plan
+    from labviz_api.research_charts import ScientificChartSpec, compute_chart
+    from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+
+    rows = ["sample,group,level,value"]
+    rows += [
+        f"s{g}{b}{i},{group},{level},{(g + 1) * 20 + b * 7 + i * i}"
+        for g, group in enumerate(("Control", "Low dose", "High dose"))
+        for b, level in enumerate(("day 1", "day 2"))
+        for i in range(4)
+    ]
+    mapping = {"value": "value", "group": "group", "factorB": "level"}
+    mapping |= {"sample": "sample", "experimentalUnit": "sample"}
+    prepared = prepare(
+        parse_sources("fixture", [("lying.csv", "\n".join(rows).encode())]),
+        PreparationPlan.model_validate({"mapping": mapping}),
+    )
+    spec = {"kind": kind, "summary": "mean_sd", "wording": "plain", "countLabels": "n"}
+    plans = [
+        build_research_plan(
+            compute_chart(prepared, ScientificChartSpec.model_validate({**spec, **turned}))
+        )
+        for turned in ({}, {"orientation": "horizontal"})
+    ]
+    bars = any(mark["kind"] == "rects" for mark in plans[0]["panels"][0]["marks"])
+    scale, domain = ("linear", [0.0, 100.0]) if bars else ("log10", [10.0, 100.0])
+    notes: list[dict[str, Any]] = [
+        {"kind": "hline", "value": 30.0, "label": "limit"},
+        {"kind": "vline", "value": 0.5, "label": "start"},
+        {"kind": "rect", "x": [0.6, 1.4], "y": [35.0, 60.0], "label": "window"},
+        {"kind": "text", "x": 2.0, "y": 25.0, "text": "peak"},
+        {"kind": "bracket", "x": [0.0, 1.0], "y": 80.0, "label": "p < 0.01"},
+    ]
+    controls: list[dict[str, Any] | None] = [{"y": {"scale": scale, "domain": domain}}]
+    upright, turned = (apply_notes(apply_axis_controls(plan, controls), [notes]) for plan in plans)
+
+    def place(x: float, y: float) -> list[float]:
+        # Values run to the right, groups down.
+        return [axis_position(scale, y), x]
+
+    panel = turned["panels"][0]
+    bracket = panel["notes"][4]
+    left, right = bracket["x"]
+    return {
+        "upright": upright,
+        "plan": turned,
+        "marks": {mark["id"]: [place(*at) for at in outline(mark)] for mark in panel["marks"]},
+        "notes": {
+            "hline": axis_position(scale, 30.0),
+            "vline": 0.5,
+            "rect": [place(0.6, 35.0), place(1.4, 60.0)],
+            "rectLabel": place(*panel["notes"][2]["labelAt"]),
+            "text": place(2.0, 25.0),
+            "bracket": [
+                place(x, y)
+                for x, y in (
+                    (left, bracket["foot"]),
+                    (left, bracket["y"]),
+                    (right, bracket["y"]),
+                    (right, bracket["foot"]),
+                )
+            ],
+            "bracketLabel": place(*bracket["labelAt"]),
+        },
+    }
 
 
 def log_histogram() -> dict[str, Any]:
@@ -185,6 +298,22 @@ def build() -> dict[str, Any]:
             }
             for labels, pitch, size in NAMES
         ],
+        "besideNames": [
+            {
+                "labels": labels,
+                "room": room,
+                "pitch": pitch,
+                "size": size,
+                "written": beside_names(labels, room, pitch, size)._asdict(),
+            }
+            for labels, room, pitch, size in BESIDE
+        ],
+        "valueLabels": [
+            {"labels": labels, "places": places, "size": size, "shown": apart(labels, places, size)}
+            for labels, length, size in VALUES
+            for places in [[length * i / (len(labels) - 1) for i in range(len(labels))]]
+        ],
+        "lying": [lying(layer.kind) for layer in LAYERS.values() if "orientation" in layer.options],
         "logHistogram": log_histogram(),
         "layered": layered(),
     }

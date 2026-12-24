@@ -169,6 +169,11 @@ class ScientificChartSpec(ResearchModel):
     #: The texts of a figure for a paper: no title unless one was given, and a line under the
     #: chart that says what it draws; charts without it keep the name of their kind as title.
     wording: Literal["plain"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Drawn lying, with the groups from the top down and the values to the right; charts without
+    #: it stand upright. It changes no number.
+    orientation: Literal["horizontal"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
@@ -182,6 +187,14 @@ class ScientificChartSpec(ResearchModel):
         layer.check(self)
         if self.test is not None:
             check_kind(self.test, self.kind)
+        if self.orientation is not None:
+            if "orientation" not in layer.options:
+                reject("chart-orientation-kind", "This chart kind can only be drawn vertically.")
+            if self.conditions is not None:
+                reject(
+                    "chart-orientation-conditions",
+                    "A + / − table stands under a vertical chart only.",
+                )
         for name in KIND_OPTIONS:
             field = type(self).model_fields[name]
             unused = field.get_default(call_default_factory=True)

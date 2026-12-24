@@ -431,11 +431,19 @@ def check_figure(spec: FigureSpec) -> None:
 
 
 def check_layers(panels: list[list[dict[str, Any]]]) -> None:
-    """Layers of one panel are research charts of one revision with the same axes.
+    """Panels are upright; layers of one are research charts of one revision with the same axes.
 
     Each item is a chart's source or its cached header; both carry these keys.
     """
     for layers in panels:
+        for layer in layers:
+            # A header holds the spec itself, a source the whole result.
+            spec = layer.get("spec") or layer.get("scientific", {}).get("spec", {})
+            if spec.get("orientation"):
+                raise PreparationError(
+                    "figure-panel-horizontal",
+                    "A figure takes vertical charts only. Set this chart to vertical first.",
+                )
         if len(layers) == 1:
             continue
         first = layers[0]

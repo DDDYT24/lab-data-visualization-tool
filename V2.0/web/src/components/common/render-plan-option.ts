@@ -1,14 +1,16 @@
 import { summaries, summaryKeys, type SummaryKey } from "@/domain/capabilities";
 import { chartLineType, geometryContract, gridColor } from "@/domain/chart-render-contract";
 import {
-  axisPosition, axisValue, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
+  axisPosition, axisValue, onScreen, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
 
-import { categoryNames, flatLines, labelEm } from "./category-names";
+import { apart, besideNames, besideRoom, categoryNames, flatLines, labelEm } from "./category-names";
 import { canvasLabels, labelText, parseLabel } from "./label-markup";
 
 // The adapter only draws what the plan states: it computes no statistics, axes or geometry.
 const TEXT_COLOR = "#20252d";
+/** The height a plan is drawn in, in pixels. */
+export const PLAN_HEIGHT = 440;
 const POINT_PIXELS_PER_SIZE = 2;
 const LABEL_PIXELS = 8;
 const LONG_AXIS_TICKS = 4;
@@ -144,12 +146,15 @@ export function planSelection(plan: RenderPlan, seriesIndex: number, index: numb
 
 type Place = (point: number[]) => number[];
 
+const lies = (panel: RenderPlanPanel) => panel.orientation === "horizontal";
+
 // A log or symlog panel is drawn on linear ECharts axes: every coordinate goes through the plan's scale.
+// A lying one has its values along the bottom: every coordinate is turned here, once for all marks and notes.
 function placement(panel: RenderPlanPanel, mark?: RenderPlanMark): Place | null {
   const { x } = panel.axes;
   const y = yAxisOf(panel, mark);
-  if (!scaled(x) && !scaled(y)) return null;
-  return (point) => [axisPosition(x.scale, point[0]!), axisPosition(y.scale, point[1]!), ...point.slice(2)];
+  if (!scaled(x) && !scaled(y) && !lies(panel)) return null;
+  return (point) => [...onScreen(panel, axisPosition(x.scale, point[0]!), axisPosition(y.scale, point[1]!)), ...point.slice(2)];
 }
 
 type PlacedSeries = {
@@ -241,24 +246,24 @@ function boxItem(mark: Extract<RenderPlanMark, { kind: "box" }>, api: RenderApi)
   };
 }
 
-function errorbarItem(mark: Extract<RenderPlanMark, { kind: "errorbar" }>, index: number, api: RenderApi) {
+function errorbarItem(mark: Extract<RenderPlanMark, { kind: "errorbar" }>, index: number, api: RenderApi, lying: boolean) {
   const x = mark.x[index]!;
-  const [left, top] = api.coord([x, mark.y[index]! + mark.error[index]!]) as [number, number];
-  const [, bottom] = api.coord([x, mark.y[index]! - mark.error[index]!]) as [number, number];
-  const cap = mark.capSize * ERRORBAR_CAP_PIXELS;
+  const high = api.coord([x, mark.y[index]! + mark.error[index]!]) as [number, number];
+  const low = api.coord([x, mark.y[index]! - mark.error[index]!]) as [number, number];
+  // The caps cross the line, whichever way it runs.
+  const cap = mark.capSize * ERRORBAR_CAP_PIXELS, [dx, dy] = lying ? [0, cap] : [cap, 0];
   const style = { stroke: mark.color, lineWidth: mark.width, opacity: mark.opacity };
   const line = (x1: number, y1: number, x2: number, y2: number) => ({ type: "line", shape: { x1, y1, x2, y2 }, style });
   return {
     type: "group",
     children: [
-      line(left, top, left, bottom),
-      line(left - cap, top, left + cap, top),
-      line(left - cap, bottom, left + cap, bottom),
+      line(...high, ...low),
+      ...[high, low].map(([left, top]) => line(left - dx, top - dy, left + dx, top + dy)),
     ],
   };
 }
 
-function markSeries(mark: RenderPlanMark) {
+function markSeries(mark: RenderPlanMark, lying: boolean) {
   switch (mark.kind) {
     case "mesh":
       // Colour comes from the panel's visual map, which maps the third value onto the palette.
@@ -299,7 +304,7 @@ function markSeries(mark: RenderPlanMark) {
       return {
         id: mark.id, name: `${mark.group} error`, type: "custom", coordinateSystem: "cartesian2d", clip: true,
         z: 3, silent: true, tooltip: { show: false }, data: mark.x.map((x, index) => [x, mark.y[index]!]),
-        renderItem: (params: { dataIndex: number }, api: RenderApi) => errorbarItem(mark, params.dataIndex, api),
+        renderItem: (params: { dataIndex: number }, api: RenderApi) => errorbarItem(mark, params.dataIndex, api, lying),
       };
     case "rects":
       return {
@@ -366,43 +371,64 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
   }
 }
 
-type NoteStyle = { color: string; fontFamily?: string };
+/** The size of its letters is in pixels. */
+type NoteStyle = { color: string; fontFamily?: string; size?: number };
+const NOTE_SIZE = NOTE.fontSize * PIXELS_PER_POINT;
 
-function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle, width?: number) {
-  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT, fontFamily);
+function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily, size = NOTE_SIZE }: NoteStyle, width?: number) {
+  const labels = canvasLabels([text], size, fontFamily);
   return text ? [{
     type: "text",
-    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: NOTE.fontSize * PIXELS_PER_POINT * 1.3 } : {}) },
+    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: size, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: size * 1.3 } : {}) },
   }] : [];
 }
 
+type Bracket = Extract<RenderPlanNote, { kind: "bracket" }>;
+/** The label of a bracket: above it, or right of a lying one and read from the top down along it, all in smaller letters where one is near the next line. */
+function bracketLabel(note: Bracket, notes: RenderPlanNote[], api: RenderApi, lying: boolean, look: NoteStyle) {
+  const [x, y] = api.coord(note.labelAt) as [number, number];
+  if (!lying) return noteLabel(note.label, [x, y], 0, -NOTE_GAP, "center", "bottom", look);
+  const lines = notes.filter((other): other is Bracket => other.kind === "bracket");
+  const room = Math.min(...lines.flatMap((one) => lines.filter((other) => other.y > one.y && other.x[0] <= one.x[1] && other.x[1] >= one.x[0])
+    .map((other) => api.coord([other.x[0], other.y])[0]! - api.coord([one.x[0], one.y])[0]!)));
+  const gap = Math.min(NOTE_GAP, 0.15 * room), size = Math.max(0.6 * NOTE_SIZE, Math.min(NOTE_SIZE, room - gap - 1.5));
+  return noteLabel(note.label, [0, 0], 0, 0, "center", "bottom", { ...look, size }).map((label) => ({ ...label, x: x + gap, y, rotation: -Math.PI / 2 }));
+}
+
+/** A reference line through the whole plot, from side to side or from top to bottom. */
+function ruleItem(text: string, flat: boolean, [x, y]: number[], frame: Frame, look: NoteStyle) {
+  const style = { stroke: look.color, lineWidth: NOTE.lineWidth, fill: "none", lineDash: chartLineType(NOTE.ruleStyle as Parameters<typeof chartLineType>[0]) };
+  const right = frame.x + frame.width;
+  return { type: "group", children: flat ? [
+    { type: "line", shape: { x1: frame.x, y1: y, x2: right, y2: y }, style },
+    ...noteLabel(text, [right, y!], -NOTE_GAP, -NOTE_GAP, "right", "bottom", look),
+  ] : [
+    { type: "line", shape: { x1: x, y1: frame.y, x2: x, y2: frame.y + frame.height }, style },
+    ...noteLabel(text, [x!, frame.y], NOTE_GAP, NOTE_GAP, "left", "top", look),
+  ] };
+}
+
 /** A note's lines and label, each placed where the plan says. */
-function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, look: NoteStyle) {
+function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, look: NoteStyle, panel: RenderPlanPanel) {
+  const lying = lies(panel);
   const stroke = { stroke: look.color, lineWidth: NOTE.lineWidth, fill: "none" };
-  const rule = { ...stroke, lineDash: chartLineType(NOTE.ruleStyle as Parameters<typeof chartLineType>[0]) };
   const at = api.coord(anchor);
   switch (note.kind) {
     case "text":
       return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };
-    case "hline":
-      return { type: "group", children: [
-        { type: "line", shape: { x1: frame.x, y1: at[1], x2: frame.x + frame.width, y2: at[1] }, style: rule },
-        ...noteLabel(note.label, [frame.x + frame.width, at[1]!], -NOTE_GAP, -NOTE_GAP, "right", "bottom", look),
-      ] };
-    case "vline":
-      return { type: "group", children: [
-        { type: "line", shape: { x1: at[0], y1: frame.y, x2: at[0], y2: frame.y + frame.height }, style: rule },
-        ...noteLabel(note.label, [at[0]!, frame.y], NOTE_GAP, NOTE_GAP, "left", "top", look),
-      ] };
+    case "hline": return ruleItem(note.label, !lying, at, frame, look);
+    case "vline": return ruleItem(note.label, lying, at, frame, look);
     case "rect":
-      return { type: "group", children: noteLabel(note.label, api.coord(note.labelAt), NOTE_GAP, NOTE_GAP, "left", "top", look) };
+      return { type: "group", children: lying
+        ? noteLabel(note.label, api.coord(note.labelAt), -NOTE_GAP, -NOTE_GAP, "right", "bottom", look)
+        : noteLabel(note.label, api.coord(note.labelAt), NOTE_GAP, NOTE_GAP, "left", "top", look) };
     case "bracket":
       return { type: "group", children: [
         {
           type: "polyline", style: stroke,
           shape: { points: [[note.x[0], note.foot], [note.x[0], note.y], [note.x[1], note.y], [note.x[1], note.foot]].map((point) => api.coord(point)) },
         },
-        ...noteLabel(note.label, api.coord(note.labelAt), 0, -NOTE_GAP, "center", "bottom", look),
+        ...bracketLabel(note, panel.notes ?? [], api, lying, look),
       ] };
   }
 }
@@ -446,7 +472,7 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
         if (params.dataIndex < counts && note.kind === "text" && tops && "y1" in tops) {
           return countItem(note.text, note.x, (tops.y1 as number[])[params.dataIndex]!, api, params.coordSys, look);
         }
-        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look);
+        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look, panel);
       },
     }] : []),
   ];
@@ -537,14 +563,45 @@ function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
 }
 
 const TITLE_LINE = 20;
+type Grid = { left: number; right: number; top: number; bottom: number };
+type ClearLayout = {
+  title: string; lower: number; grid: Grid; x: PlanAxis; rotate: number;
+  /** The size of the names, and what follows from it; absent where the names keep theirs. */
+  size?: number; lineHeight?: number; nameGap?: number;
+  /** The value axis of a lying plot. */
+  y?: PlanAxis;
+};
+// From the edge to the names left of a lying plot, from them to the plot, and from the plot to the title of its values.
+const SIDE_EDGE = 8, SIDE_GAP = 10, VALUE_TITLE_GAP = 30;
+
+/** A lying plot: the names at its left take what they need of their share, and the values below as many labels as fit. */
+function lyingLayout({ axes: { x, y } }: RenderPlanPanel, { right, top }: Grid, width: number, height: number) {
+  const bottom = y.title ? VALUE_TITLE_GAP + y.title.split("\n").length * CONDITION_LINE + 8 : 36;
+  const pitch = (height - top - bottom) / Math.abs(x.domain[1] - x.domain[0]);
+  const names = besideNames(x.ticks.map((tick) => tick.label), besideRoom(width), pitch, AXIS_FONT);
+  const nameGap = Math.max(...names.labels.map(labelEm)) * names.size + SIDE_GAP + 8;
+  const left = Math.ceil(nameGap + (x.title ? CONDITION_LINE : 0) + SIDE_EDGE - 8);
+  const [start, end] = y.domain.map((value) => axisPosition(y.scale, value)) as [number, number];
+  const places = y.ticks.map(({ value }) => (axisPosition(y.scale, value) - start) / (end - start) * (width - left - right));
+  const written = apart(y.ticks.map((tick) => tick.label), places, AXIS_FONT);
+  return {
+    size: names.size, lineHeight: names.size * geometryContract.layout.names.lineEm, nameGap,
+    x: { ...x, ticks: x.ticks.map(({ value }, index) => ({ value, label: names.labels[index]! })) },
+    // The ticks stay; a label without room is left empty.
+    y: { ...y, ticks: y.ticks.map((tick, index) => written.includes(index) ? tick : { ...tick, label: "" }) },
+    grid: { left, right, top, bottom },
+  };
+}
+
 /**
  * A new drawing in a window of a given width (`geometry.layout` of its plan). The title takes the lines it needs,
  * and the group names are written by the rule the export follows, with the room they have here.
  */
-function clearLayout(panel: RenderPlanPanel, grid: { left: number; right: number; top: number; bottom: number }, width: number) {
+function clearLayout(panel: RenderPlanPanel, grid: Grid, width: number, height: number): ClearLayout {
   const { x } = panel.axes;
   const title = panel.title.split("\n").flatMap((line) => flatLines(line, (width - 24) / 15) ?? [line]);
   const lower = (title.length - 1) * TITLE_LINE;
+  if (lies(panel)) return { title: title.join("\n"), lower, rotate: 0, ...lyingLayout(panel, { ...grid, top: grid.top + lower }, width, height) };
   if (x.scale !== "category" || panel.conditions) return { title: title.join("\n"), lower, x: conditionAxis(panel), rotate: 0, grid: { ...grid, top: grid.top + lower } };
   const pitch = (width - grid.left - grid.right) / Math.abs(x.domain[1] - x.domain[0]);
   const names = categoryNames(x.ticks.map((tick) => tick.label), pitch, AXIS_FONT);
@@ -627,16 +684,16 @@ export function buildSurfacePlanOption({
   };
 }
 
-export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, width = 800, zoomed = false }: {
+export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, width = 800, height = PLAN_HEIGHT, zoomed = false }: {
   colors?: PlanColors; fontFamily?: string; plan: RenderPlan; selected?: readonly string[]; text: PlanText;
   /** Of the window the chart is drawn in, in pixels. */
-  width?: number; zoomed?: boolean;
+  width?: number; height?: number; zoomed?: boolean;
 }) {
   const { panels } = plan;
   const countChart = plan.source.kind === "contingency";
   const survivalChart = plan.source.kind === "survival";
   const panel = panels[0]!;
-  const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, panelGrid(panel, 0, 1) as Parameters<typeof clearLayout>[1], width) : null;
+  const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, panelGrid(panel, 0, 1) as Grid, width, height) : null;
   const grid = clear ? [clear.grid] : panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
   const seriesIn = panels.flatMap((item, index) => item.marks.map((mark) => ({ mark, index })));
@@ -647,6 +704,23 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
   const yAxisStart = panels.map((_, index) => panels.slice(0, index).reduce((sum, item) => sum + (item.axes.y2 ? 2 : 1), 0));
   const yAxisIndex = (mark: RenderPlanMark, index: number) =>
     yAxisStart[index]! + ("axis" in mark && mark.axis === "y2" ? 1 : 0);
+  const xAxis = panels.map((item, index) => ({
+    ...(clear?.size
+      ? axisOption(clear.x, zoomed, clear.nameGap!, index, colors, clear.rotate, clear.lineHeight, clear.size)
+      : axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
+        item.conditions ? CONDITION_LINE : undefined)),
+    // Group names already label the bars. Keep the space below them for the legend, as in exports.
+    ...(countChart ? { name: "" } : {}),
+  }));
+  // Zoomed in, a linear axis labels its window itself.
+  const values = clear?.y && (zoomed && clear.y.scale === "linear" ? panel.axes.y : clear.y);
+  const lying = values ? axisOption(values, zoomed, VALUE_TITLE_GAP, 0, colors) : null;
+  const yAxis = panels.flatMap((item, index) => {
+    const primary = axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);
+    return item.axes.y2
+      ? [primary, { ...axisOption(item.axes.y2, zoomed, 44, index, colors), position: "right" }]
+      : [primary];
+  });
   return {
     animation: false,
     backgroundColor: "#ffffff",
@@ -668,20 +742,9 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       formatter: (params: { seriesIndex: number; dataIndex: number }) =>
         planTooltip(plan, params.seriesIndex, params.dataIndex, text),
     },
-    xAxis: panels.map((item, index) => ({
-      ...(clear?.size
-        ? axisOption(clear.x, zoomed, clear.nameGap, index, colors, clear.rotate, clear.lineHeight, clear.size)
-        : axisOption(conditionAxis(item), zoomed, xTitleGap(item), index, colors, cellMesh(item) ? CELL_LABEL_ROTATION : item.conditions ? 0 : undefined,
-          item.conditions ? CONDITION_LINE : undefined)),
-      // Group names already label the bars. Keep the space below them for the legend, as in exports.
-      ...(countChart ? { name: "" } : {}),
-    })),
-    yAxis: panels.flatMap((item, index) => {
-      const primary = axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);
-      return item.axes.y2
-        ? [primary, { ...axisOption(item.axes.y2, zoomed, 44, index, colors), position: "right" }]
-        : [primary];
-    }),
+    // A lying plot has the values of the plan's y below and the groups of its x at the side.
+    xAxis: lying ? [lying] : xAxis,
+    yAxis: lying ? xAxis : yAxis,
     dataZoom: PLAN_ZOOM_IDS.map((id, axis) => ({
       id, type: "inside", filterMode: "none",
       [axis ? "yAxisIndex" : "xAxisIndex"]: axisIndexes(axis ? yAxisStart.at(-1)! + (panels.at(-1)!.axes.y2 ? 2 : 1) : panels.length),
@@ -695,7 +758,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     }] : []),
     series: [
       ...seriesIn.map(({ mark, index }) => {
-        const series = placed(markSeries(mark) as PlacedSeries, placement(panels[index]!, mark)) as PlacedSeries & { z?: number };
+        const series = placed(markSeries(mark, lies(panels[index]!)) as PlacedSeries, placement(panels[index]!, mark)) as PlacedSeries & { z?: number };
         // A mark of layer n sits n layer steps above every mark of lower layers, as in the export.
         return { ...series, ...(mark.layer ? { z: (series.z ?? 0) + mark.layer * LAYER_STEP } : {}), xAxisIndex: index, yAxisIndex: yAxisIndex(mark, index) };
       }),

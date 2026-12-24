@@ -2375,6 +2375,19 @@
           ],
           "default": null,
           "title": "Wording"
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "const": "horizontal",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orientation"
         }
       },
       "title": "ScientificChartSpec",

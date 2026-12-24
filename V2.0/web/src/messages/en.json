@@ -897,6 +897,8 @@
     "chart-normalise-zero": "The control mean is zero, so values cannot be divided by it.",
     "chart-not-found": "This chart or row is not available in this project.",
     "chart-numeric-range": "Some values are outside the range that can be computed; rescale them.",
+    "chart-orientation-conditions": "A + / − table stands under a vertical chart only. Set the chart to vertical, or remove the table.",
+    "chart-orientation-kind": "This chart kind can only be drawn vertically.",
     "chart-pair-identity": "Pairing needs sample, pair and time fields.",
     "chart-pair-incompatible": "The two readings of a sample must agree in pair, independent unit and group.",
     "chart-pair-key-reused": "A pair key cannot identify different samples.",
@@ -939,6 +941,7 @@
     "figure-layer-revision": "Layers of one panel must show the same research revision.",
     "figure-layer-unplanned": "A captured chart is drawn on its own and takes no layers.",
     "figure-layer-unsupported": "Each layer must be a saved chart.",
+    "figure-panel-horizontal": "A figure takes vertical charts only for now. Set this chart to vertical to use it here.",
     "figure-mark": "This mark is not part of the saved figure.",
     "figure-not-found": "This figure is not available in this project.",
     "figure-not-ready": "The files of this figure are not ready yet.",
@@ -1224,6 +1227,11 @@
   "chartSettings": {
     "addTitle": "Add a title",
     "countLabels": "n under the groups",
+    "orientation": {
+      "title": "Direction",
+      "vertical": "Vertical",
+      "horizontal": "Horizontal"
+    },
     "marks": {
       "title": "Marks on the figure",
       "all": "All",
@@ -1513,6 +1521,7 @@
       "openLayout": "open saved layout",
       "discardDraft": "discard draft",
       "kind": "chart type",
+      "orientation": "direction",
       "seed": "jitter seed",
       "summary": "summary mark",
       "summaryUnit": "summary unit",

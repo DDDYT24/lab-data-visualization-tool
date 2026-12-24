@@ -45,6 +45,7 @@ LOOKS = {
     "marks",
     "count_labels",
     "wording",
+    "orientation",
     "point_rendering",
     "jitter_seed",
     "jitter_width",

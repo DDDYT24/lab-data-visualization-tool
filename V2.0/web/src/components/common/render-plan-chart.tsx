@@ -13,9 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { RenderPlan } from "@/domain/render-plan";
 
-import { buildPlanOption, PLAN_ZOOM_IDS, planSelection, planText } from "./render-plan-option";
+import { buildPlanOption, PLAN_HEIGHT as HEIGHT, PLAN_ZOOM_IDS, planSelection, planText } from "./render-plan-option";
 
-const HEIGHT = 440;
 const ZOOM_STEP = 25;
 const RENDERER = { renderer: "canvas" } as const;
 const FULL_VIEW = { start: 0, end: 100 };

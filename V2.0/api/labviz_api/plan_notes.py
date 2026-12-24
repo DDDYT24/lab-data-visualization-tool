@@ -31,6 +31,9 @@ MarksShown = Literal["all", "control", "none"]
 #: apart than the brackets placed on a figure, whose saved boards keep their look: a label then
 #: clears the line and the feet above it.
 BRACKET_STEP, MARK_STEP = 2.0, 3.5
+#: The height of a lying plot in letters of a bracket's label: about 33 in the export, 28 in the
+#: preview. The label of a short bracket reaches past its ends, over the groups beside them.
+LYING_PLOT_EM = 28
 STAR_LEGEND = "ns > 0.05   * ≤ 0.05   ** ≤ 0.01   *** ≤ 0.001   **** ≤ 0.0001"
 
 
@@ -245,6 +248,15 @@ def bracket_share(automatic: float, offset: float | None) -> float:
     return automatic if offset is None else min(max(automatic + offset, BRACKET_DROP), 1.0)
 
 
+def past_ends(panel: dict[str, Any], ends: list[float], label: str) -> float:
+    """How far the label along a lying bracket reaches past either end, on the category axis."""
+    if not panel.get("orientation"):
+        return 0.0
+    low, high = panel["axes"]["x"]["domain"]
+    letter: float = GEOMETRY["layout"]["names"]["latinEm"] / LYING_PLOT_EM * abs(high - low)
+    return max(0.0, (len(label) * letter - (ends[1] - ends[0])) / 2)
+
+
 def resolve_brackets(
     plan: dict[str, Any],
     panel: FigurePanel,
@@ -268,25 +280,26 @@ def resolve_brackets(
             continue
         xs, p = comparison(annotation, charts)
         left, right = xs
+        label = bracket_label(p, annotation.label_style)
+        past = past_ends(drawn, xs, label)
+        start, end = left - past, right + past
         # Include jittered observations at both endpoints, even if the dot falls just outside.
         values = (
             pt["observation"]["value"]
             for chart in charts.values()
             if chart and chart["spec"]["showPoints"]
             for pt in chart["points"]
-            if left - 1e-10 <= pt["x"] - pt["jitterOffset"] <= right + 1e-10
+            if start - 1e-10 <= pt["x"] - pt["jitterOffset"] <= end + 1e-10
         )
         top = max(
             max(values, default=-math.inf),
-            max((mark_top(mark, left, right) for mark in drawn["marks"]), default=-math.inf),
+            max((mark_top(mark, start, end) for mark in drawn["marks"]), default=-math.inf),
         )
         base = axis_position(scale, top) if top > -math.inf else low
         # Each overlapping predecessor contributes a linear constraint in final axis space.
         # Store the base and how many bracket gaps rise above it, then solve for the span.
         bound.append((len(notes), left, right, max(low, base)))
-        notes.append(
-            {"kind": "bracket", "x": xs, "label": bracket_label(p, annotation.label_style)}
-        )
+        notes.append({"kind": "bracket", "x": xs, "label": label})
         if annotation.label_style == "stars":
             drawn["legendCaption"] = STAR_LEGEND
     span = high - low

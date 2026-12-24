@@ -43,6 +43,8 @@ export type ScientificChartSpec = {
   countLabels?: "n" | "none"; wording?: "plain";
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
+  /** Drawn lying, with the groups from the top down; absent in an upright chart. */
+  orientation?: "horizontal";
 };
 type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**

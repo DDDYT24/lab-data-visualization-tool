@@ -53,7 +53,12 @@ export type RenderPlanPanel = {
   /** Drawn under the category axis in place of the names, a cell under each tick. */
   conditions?: { label: string; cells: ("+" | "−")[] }[] | null;
   riskTable?: { title: string; rows: { group: string; color: string; counts: number[] }[] } | null;
+  /** The panel lies: what is stated in x runs down its side, what is stated in y along its bottom. */
+  orientation?: "horizontal" | null;
 };
+/** What a panel states in x and y as the screen has it: from left to right, then from bottom to top. */
+export const onScreen = <T,>({ orientation }: Pick<RenderPlanPanel, "orientation">, x: T, y: T): [T, T] =>
+  orientation === "horizontal" ? [y, x] : [x, y];
 // The Python RenderPlan model owns this contract; the frontend only draws what it states.
 export type RenderPlan = {
   schemaVersion: 1; contract: "render-plan-v1"; planHash: string;

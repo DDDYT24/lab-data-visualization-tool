@@ -22,7 +22,15 @@ from .panel_texts import (
     thin_y_ticks,
     wrap_results,
 )
-from .plan_names import caption_lines, category_names, flat_lines, words_of
+from .plan_names import (
+    NAMES,
+    apart,
+    beside_names,
+    caption_lines,
+    category_names,
+    flat_lines,
+    words_of,
+)
 from .render_contract import GEOMETRY
 from .render_plan_draw import NOTE, NOTE_LABEL
 
@@ -95,6 +103,27 @@ def write_names(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
         relabel(text, "\n" * above + row["label"])
         text.set_fontsize(size)
         above += row["label"].count("\n") + 1
+
+
+def write_sides(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> None:
+    """Write the names left of a lying plot, and as many of its values below as have room."""
+    point = renderer.points_to_pixels(1)
+    low, high = ax.get_ylim()
+    labels, _, size = beside_names(
+        category_labels(panel),
+        NAMES["beside"] * ax.figure.bbox.width / point,
+        ax.bbox.height / abs(high - low) / point,
+        size,
+    )
+    ax.set_yticklabels(labels, fontsize=size, multialignment="right")
+    for text, label in zip(ax.get_yticklabels(), labels, strict=True):
+        relabel(text, label)
+    # Its tick labels leave out the hidden ones, so the ticks are asked.
+    values = [tick.label1 for tick in ax.xaxis.get_major_ticks()]
+    places = ax.transData.transform([(value, 0) for value in ax.get_xticks()])[:, 0] / point
+    shown = apart([text.get_text() for text in values], list(places), values[0].get_fontsize())
+    for index, text in enumerate(values):
+        text.set_visible(index in shown)
 
 
 def legend_above(ax: Any, room: float, renderer: Any) -> None:
@@ -172,14 +201,20 @@ def lay_out_chart(
     page = figure.bbox
     counted = plan["source"]["kind"] == "contingency"
     names = panel["axes"]["x"]["scale"] == "category"
+    lying = panel.get("orientation") == "horizontal"
     size = ax.get_xticklabels()[0].get_fontsize() if names else 0.0
     table_height = table.bbox.height if table is not None else 0.0
     left, right = figure.subplotpars.left, figure.subplotpars.right
+    if lying:
+        # The names are measured below; short ones leave their room to the plot.
+        left = 0.0
     # The legend of counts stays below its bars, whose labels follow its order.
     above = ax.get_legend() is not None and not counted
     for _ in range(2):
         figure.subplots_adjust(left=left, right=right)
-        if names:
+        if lying:
+            write_sides(ax, panel, size, renderer)
+        elif names:
             write_names(ax, panel, size, renderer)
         if above:
             legend_above(ax, ax.bbox.width, renderer)

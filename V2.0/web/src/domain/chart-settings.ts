@@ -29,6 +29,8 @@ export type ChartSettings = {
   styles: CategoryStyle[];
   /** The brackets on the figure, and the counts under the group names; null leaves them to the server, or as the saved chart has them. */
   marks: Omit<SignificanceMarks, "control"> | null; countLabels: "n" | "none" | null;
+  /** Null stands upright. A kind that cannot lie keeps the choice for the next one. */
+  orientation: "horizontal" | null;
   /** The control as named in the list of groups or beside the test, kept while no test asks for one. */
   control: string | null;
   base: ChartBase | null;
@@ -39,7 +41,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], marks: null, countLabels: null, control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -79,7 +81,7 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
     valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
-    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, control: spec.marks?.control,
+    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation, control: spec.marks?.control,
     base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
 }
@@ -193,6 +195,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(listsConditions && { conditions: { groups: groups.filter((group) => conditions.groups.includes(group)), rows: conditions.rows.map((row) => ({
       label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
     })) } }),
+    ...(takes("orientation") && settings.orientation && { orientation: settings.orientation }),
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),

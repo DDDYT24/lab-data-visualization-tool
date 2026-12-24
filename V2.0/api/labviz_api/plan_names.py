@@ -1,4 +1,5 @@
-"""How the names under a category axis are written: flat on a few lines, or slanted on one.
+"""How the names of a category axis are written: under it flat on a few lines, or slanted on
+one; beside a lying one always flat.
 
 Both renderers follow this rule with the room they have (`categoryNames` in the browser), so a
 name slants in the preview where it slants in the export. Widths are estimated from the number of
@@ -7,6 +8,7 @@ characters: measured ones would differ between the two.
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from typing import NamedTuple
@@ -94,13 +96,13 @@ def caption_lines(caption: str, room: float) -> list[str]:
     return lines
 
 
-def slanted(label: str, index: int) -> str:
+def slanted(label: str, index: int, longest: float = NAMES["maxSlantedEm"]) -> str:
     """A label on one line; a very long name ends in the number of its group."""
     name, *counts = label.split("\n")
     runs = parse_label(name)
-    if runs_em(runs) > NAMES["maxSlantedEm"]:
+    if runs_em(runs) > longest:
         text = "".join(value for _, value in runs)
-        while runs_em([("plain", text)]) > NAMES["maxSlantedEm"]:
+        while text and runs_em([("plain", text)]) > longest:
             text = text[:-1]
         name = f"{text.rstrip()}… {index + 1}"
     return " · ".join(part for part in (name, " ".join(counts)) if part)
@@ -135,3 +137,60 @@ def category_names(labels: list[str], pitch: float, size: float) -> CategoryName
         angle,
         size if angle == slant else min(size, pitch / NAMES["lineEm"]),
     )
+
+
+def beside_names(labels: list[str], room: float, pitch: float, size: float) -> CategoryNames:
+    """The labels as they are written left of a lying plot, on lines of at most `room`.
+
+    `pitch` is from group to group. The counts stand under the names where every label has the
+    height for it, else behind them.
+    """
+    for scale in (1.0, (1 + NAMES["smallest"]) / 2, NAMES["smallest"]):
+        wide = room / (size * scale)
+        most = int(NAMES["share"] * pitch / (NAMES["lineEm"] * size * scale))
+        for behind in (False, True):
+            written = []
+            for label in labels:
+                name, *counts = label.split("\n")
+                lines = flat_lines(name, wide)
+                if lines is None or any(run_em(("plain", count)) > wide for count in counts):
+                    break
+                if behind and counts:
+                    # Two parts of one line, which breaks between them where it is too long.
+                    last = " · ".join([lines[-1], " ".join(counts)])
+                    if runs_em(parse_label(last)) > wide:
+                        break
+                    lines[-1] = last
+                    counts = []
+                if len(lines) + len(counts) > min(most, NAMES["maxLines"] + len(counts)):
+                    break
+                written.append("\n".join([*lines, *counts]))
+            else:
+                return CategoryNames(written, 0, size * scale)
+    size = min(NAMES["smallest"] * size, pitch / NAMES["lineEm"])
+    wide = room / size
+    written = []
+    for index, label in enumerate(labels):
+        name, _, below = label.partition("\n")
+        # The counts and what ends a shortened name, "… 12", take room too.
+        left = wide - (run_em(("plain", f" · {below}")) if below else 0.0)
+        if runs_em(parse_label(name)) > left:
+            left -= run_em(("plain", f"… {index + 1}"))
+        written.append(slanted(label, index, left))
+    return CategoryNames(written, 0, size)
+
+
+def apart(labels: list[str], places: list[float], size: float) -> list[int]:
+    """Which labels of a value axis along the bottom are written: every one, every second, ...
+
+    `places` are in the unit of `size`. One letter's width stays between two labels.
+    """
+    widths = [runs_em(parse_label(label)) * size for label in labels]
+    for step in range(1, len(labels)):
+        shown = list(range(0, len(labels), step))
+        if all(
+            abs(places[b] - places[a]) >= (widths[a] + widths[b]) / 2 + NAMES["latinEm"] * size
+            for a, b in itertools.pairwise(shown)
+        ):
+            return shown
+    return [0]

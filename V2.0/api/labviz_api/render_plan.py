@@ -362,8 +362,16 @@ class Panel(ResearchModel):
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
 
+    # The panel is drawn lying: what the x axis states runs down the left side, what the y axis
+    # states runs along the bottom. Marks and notes keep their x and y. Absent: upright.
+    orientation: Literal["horizontal"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
     @model_validator(mode="after")
     def check_conditions(self) -> Panel:
+        if self.conditions and self.orientation:
+            raise ValueError("A lying panel has no conditions under its axis.")
         if any(len(row.cells) != len(self.axes.x.ticks) for row in self.conditions or []):
             raise ValueError("Conditions need one cell per x tick.")
         return self
@@ -614,6 +622,10 @@ def build_research_plan(
             raise PreparationError(
                 "chart-axis-range", "These values are too extreme to plot."
             ) from exc
+    lying = spec.get("orientation") == "horizontal"
+    if lying:
+        # From high to low, so that the first group is at the top.
+        drawn.x_axis["domain"] = drawn.x_axis["domain"][::-1]
     plain = spec.get("wording") == "plain"
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
@@ -724,7 +736,8 @@ def build_research_plan(
     }
     if geometry["jitter"] and spec.get("jitterMethod"):
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
-    if plain:
+    # A lying chart is always a new drawing, also from a spec saved before the rule.
+    if plain or lying:
         geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
@@ -766,6 +779,8 @@ def build_research_plan(
         ],
         "disclosures": disclosures,
     }
+    if lying:
+        plan["panels"][0]["orientation"] = "horizontal"
     if conditions := spec.get("conditions"):
         plan["panels"][0]["conditions"] = [
             {

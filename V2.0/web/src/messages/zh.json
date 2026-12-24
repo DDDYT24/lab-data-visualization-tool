@@ -897,6 +897,8 @@
     "chart-normalise-zero": "对照均值为零，无法用它做除数。",
     "chart-not-found": "该项目中没有这个图表或数据行。",
     "chart-numeric-range": "部分数值超出可计算范围，请先换算。",
+    "chart-orientation-conditions": "“+ / −”条件表只能放在纵向图下方。请将图改为纵向，或移除条件表。",
+    "chart-orientation-kind": "这种图只能纵向绘制。",
     "chart-pair-identity": "配对需要样本、配对键和时间字段。",
     "chart-pair-incompatible": "同一样本的两个读数，其配对键、独立单位和分组必须一致。",
     "chart-pair-key-reused": "同一个配对键不能对应不同的样本。",
@@ -939,6 +941,7 @@
     "figure-layer-revision": "同一面板的图层必须来自同一研究版本。",
     "figure-layer-unplanned": "捕获的图表只能单独绘制，不能与其他图层叠加。",
     "figure-layer-unsupported": "每个图层都必须是已保存的图表。",
+    "figure-panel-horizontal": "组合图目前只接受纵向的图。请先将此图改为纵向，再放入组合图。",
     "figure-mark": "该标记不属于已保存的组合图。",
     "figure-not-found": "这个项目中没有这张图。",
     "figure-not-ready": "该组合图的文件尚未生成完成。",
@@ -1224,6 +1227,11 @@
   "chartSettings": {
     "addTitle": "添加标题",
     "countLabels": "组名下显示 n",
+    "orientation": {
+      "title": "方向",
+      "vertical": "纵向",
+      "horizontal": "横向"
+    },
     "marks": {
       "title": "图上标注",
       "all": "全部",
@@ -1513,6 +1521,7 @@
       "openLayout": "打开已保存布局",
       "discardDraft": "放弃草稿",
       "kind": "图表类型",
+      "orientation": "方向",
       "seed": "抖动种子",
       "summary": "汇总标记",
       "summaryUnit": "汇总单位",

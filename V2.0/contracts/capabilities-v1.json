@@ -19,7 +19,8 @@
       },
       "options": [
         "summary",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [],
       "xAxis": "group",
@@ -60,7 +61,8 @@
         "summary",
         "bandwidth",
         "showPoints",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [],
       "xAxis": "group",
@@ -80,7 +82,8 @@
       },
       "options": [
         "summary",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [],
       "xAxis": "group",
@@ -100,7 +103,8 @@
       },
       "options": [
         "summary",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [],
       "xAxis": "group",
@@ -118,7 +122,8 @@
       },
       "options": [
         "summary",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [
         "factorB"
@@ -138,7 +143,8 @@
       },
       "options": [
         "summary",
-        "conditions"
+        "conditions",
+        "orientation"
       ],
       "roles": [
         "factorB"
@@ -663,6 +669,8 @@
     "chart-normalise-zero": [],
     "chart-not-found": [],
     "chart-numeric-range": [],
+    "chart-orientation-conditions": [],
+    "chart-orientation-kind": [],
     "chart-pair-identity": [],
     "chart-pair-incompatible": [],
     "chart-pair-key-reused": [],
@@ -733,6 +741,7 @@
     "figure-palette-gradients": [],
     "figure-palette-unknown": [],
     "figure-panel": [],
+    "figure-panel-horizontal": [],
     "figure-panel-limit": [],
     "figure-panel-unplanned": [],
     "figure-part-gone": [],
