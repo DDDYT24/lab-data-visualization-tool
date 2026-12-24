@@ -17,6 +17,8 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from session import atomic
+
 KEYS = {"labviz:user-preferences:v1", "labviz:v23:interface-mode:v1"}
 FIELDS = {
     "appearance": {"system", "light", "dark"},
@@ -423,15 +425,10 @@ class Preferences:
                         return
                     value = checked(json.loads(self.rfile.read(count)), service.profile_id)
                     with service.lock:
-                        temporary = service.path.with_name(service.path.name + ".new-" + uuid.uuid4().hex)
-                        with temporary.open("x", encoding="utf-8") as stream:
-                            json.dump(value, stream)
-                            stream.flush()
-                            os.fsync(stream.fileno())
                         if service.warning and service.path.exists():
                             retained = service.path.with_name(service.path.name + ".invalid-" + uuid.uuid4().hex)
-                            os.replace(service.path, retained)
-                        os.replace(temporary, service.path)
+                            atomic(retained, service.path.read_bytes())
+                        atomic(service.path, json.dumps(value).encode())
                         service.value = value
                         service.warning = None
                     self.respond(200, {"saved": True})

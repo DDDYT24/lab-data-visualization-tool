@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-from session import atomic, encoded, unlinked, io_path
+from session import atomic, encoded, failure, unlinked, io_path
 
 DESKTOP_ID = 'org.labviz.desktop.preview'
 # Keep in step with DATA_EPOCH in V2.0/api/labviz_api/installed_profile.py.
@@ -88,12 +88,22 @@ def checkpoint_schema(owner, *, strict=False):
 
 def backup(owner, payload):
     owner = identity(owner)
+    identifier = uuid.uuid4().hex
+    destination = unlinked(owner / 'backups' / identifier)
+    destination.mkdir(parents=True, exist_ok=False)
+    try:
+        return copied(owner, payload, identifier, destination)
+    except BaseException:
+        # Nothing refers to it, and on a full disk its files take the room the next try needs.
+        shutil.rmtree(io_path(destination), ignore_errors=True)
+        raise
+
+
+def copied(owner, payload, identifier, destination):
+    """Fill one new backup folder; its record is written last and makes it one."""
     with backend(owner, payload) as profile:
         from labviz_api.installed_lifecycle import readonly_source_guard, schema_fingerprint, verify_installed
         from labviz_api.source_data import backup_data
-        identifier = uuid.uuid4().hex
-        destination = unlinked(owner / 'backups' / identifier)
-        destination.mkdir(parents=True, exist_ok=False)
         with profile.lock(), readonly_source_guard(profile.data):
             manifest = backup_data(profile.data, destination / 'data')
             manifest['installed'] = {'appId': '55B46BB7-101E-46DC-951A-3DE7E402EDD0',
@@ -215,6 +225,26 @@ class Maintenance:
         self.suspension_pending = False
         self.status_path = owner / 'maintenance.json'
         self.result = read(self.status_path) if self.status_path.exists() else None
+        if self.result and self.result.get('state') == 'waiting':
+            # The program ended in the middle of it, and nobody works on it any more.
+            if self.result.get('action') in {'backup', 'prepare-update'}:
+                self.discard_unfinished()
+            self.result |= {'state': 'failed', 'code': 'interrupted',
+                            'message': 'LabViz ended before this data operation was finished. Start it again.'}
+            self.record()
+
+    def discard_unfinished(self):
+        parent = unlinked(self.owner / 'backups')
+        for path in parent.iterdir() if parent.exists() else []:
+            if HEX.fullmatch(path.name) and path.is_dir() and not unlinked(path / 'desktop-backup.json').exists():
+                shutil.rmtree(io_path(path), ignore_errors=True)
+
+    def record(self):
+        """Keep the state for the next start; a full disk does not stop the program over it."""
+        try:
+            atomic(self.status_path, encoded(self.result))
+        except OSError:
+            pass
 
     def profile_status(self):
         copies = []
@@ -273,9 +303,10 @@ class Maintenance:
             request_id = value.get('requestId', uuid.uuid4().hex)
             if not HEX.fullmatch(request_id):
                 raise ValueError('Invalid data operation identity')
-            self.pending = {**value, 'requestId': request_id, 'startedUtcSeconds': time.time()}
-            self.result = {**self.pending, 'state': 'waiting'}
-            atomic(self.status_path, encoded(self.result))
+            pending = {**value, 'requestId': request_id, 'startedUtcSeconds': time.time()}
+            waiting = {**pending, 'state': 'waiting'}
+            atomic(self.status_path, encoded(waiting))
+            self.pending, self.result = pending, waiting
             return self.result
 
     def check_exit(self, probe):
@@ -302,11 +333,15 @@ class Maintenance:
         with self.lock:
             self.suspension_pending = False
 
-    def fail(self, message):
+    def fail(self, message, code=None):
+        """`message` is a text or the error itself; a full disk goes with its code."""
+        told = failure(message) if isinstance(message, Exception) else {'message': message, 'code': code}
         with self.lock:
             if self.pending:
-                self.result = {**self.pending, 'state': 'failed', 'message': str(message)[:1000]}
-                atomic(self.status_path, encoded(self.result))
+                self.result = {**self.pending, 'state': 'failed', 'message': told['message'][:1000]}
+                if told.get('code'):
+                    self.result['code'] = told['code']
+                self.record()
                 self.pending = None
 
     def execute(self):
@@ -327,7 +362,7 @@ class Maintenance:
                         result = restore(directory, self.base, self.payload)
             with self.lock:
                 self.result = {**job, **result, 'state': 'completed'}
-                atomic(self.status_path, encoded(self.result))
+                self.record()
                 self.pending = None
             return self.result
         except Exception as error:
@@ -362,4 +397,4 @@ class Maintenance:
             else:
                 raise ValueError('Unknown data operation')
         except (ValueError, KeyError, TypeError, OSError) as error:
-            handler.respond(409, {'message': str(error)})
+            handler.respond(409, failure(error))

@@ -40,6 +40,13 @@
     "corruption": "Retain original bytes and show a warning",
     "stagedSource": "Verify hash and reconstruct File objects before mounting import hooks"
   },
+  "runningDraft": {
+    "request": "POST /session/draft, with the snapshot of a checkpoint",
+    "when": "At most 250 ms after a change, or ten times as long as the last one took; one at a time",
+    "effect": "Replaces checkpoint.json. It asks for no pause, answers none, and a project saved since does not refuse it",
+    "reload": "GET /session/state gives the snapshot of now to a page that is opened again",
+    "fullDisk": "Answered with the code storage-full; the last snapshot stays and the page tries again"
+  },
   "pauseProtocol": [
     "fresh-client-readiness",
     "no-native-downloads",

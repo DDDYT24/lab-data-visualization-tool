@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 SOURCE = Path(__file__).resolve().parents[1] / "runtime/preferences.py"
+sys.path.insert(0, str(SOURCE.parent))
 spec = importlib.util.spec_from_file_location("desktop_preferences", SOURCE)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
