@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { watchPageErrors } from "@/lib/problem-log";
 import { loadUserPreferences } from "@/lib/user-preferences";
 import { createLabvizTheme } from "@/theme/theme";
-import { DesktopSession } from "@/features/workspace/desktop-session";
+import { DesktopSession } from "@/components/layout/desktop-session";
 
 type AppProvidersProps = {
   children: ReactNode;

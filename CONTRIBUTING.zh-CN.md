@@ -107,7 +107,7 @@ python -m scripts.export_render_plan_schema
 - **失败**：表头读不了时，网格保留内容并显示原因；单元格不是数字时，拒绝信息给出行和列，
   行号与网格左侧的行号一致（表头是第 1 行）。
 - **验证**：在 `V2.0/api` 运行 `python -m pytest tests/test_research_tables.py`；在 `V2.0/web` 运行
-  `npx vitest run src/features/workspace/research-table-entry.test.tsx`。实时 e2e 是
+  `npx vitest run src/features/workspace/research-workspace.test.tsx table-charts`。实时 e2e 是
   `e2e/live-research-tables.spec.ts` 和 `e2e/live-research-statistics.spec.ts`（CI 的 `live-charts`）。改了准备方案、研究契约或拒绝代码后，在 `V2.0/api`
   重新生成：
 

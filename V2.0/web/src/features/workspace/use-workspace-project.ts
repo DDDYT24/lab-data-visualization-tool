@@ -5,9 +5,9 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef } from "react";
 
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore } from "./workspace-store";
 import {
   getUploadIdempotencyState,
   uploadRequestSignature,

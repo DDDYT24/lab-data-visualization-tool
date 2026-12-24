@@ -6,9 +6,8 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { labvizApi } from "@/lib/api/labviz-api";
-
-import { useRefusalText } from "./use-refusal-text";
-import { useWorkspaceStore } from "./workspace-store";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 /** The project's name. One without a file is renamed in place; another is named by its quick plot. */
 export function ProjectTitle({ fallback }: { fallback: string }) {

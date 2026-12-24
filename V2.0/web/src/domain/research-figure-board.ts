@@ -1,15 +1,8 @@
 import { z } from "zod";
-import generatedSpec from "../../../contracts/figure-board-v1.schema.json";
 import { layerKinds } from "./capabilities";
+import { figureBoardSpecSchema, type FigureBoardSpec } from "./figure-board-spec";
 import { figureSpecSchema, type FigureSpec } from "./figure-spec";
 
-export type FigureBoardSpec = {
-  schemaVersion: 1; title: string; axisMode: "independent" | "shared_x" | "shared_y" | "shared_xy"; palette?: "blue_teal" | "grayscale"; fontSize?: number; gridVisible?: boolean; pointRendering?: "auto" | "vector" | "raster"; panelTitles?: string[]; panelChartIds: string[];
-};
-export const figureBoardSpecSchema = z.fromJSONSchema(
-  generatedSpec as Parameters<typeof z.fromJSONSchema>[0],
-).refine((value) => [1, 2, 4].includes((value as FigureBoardSpec).panelChartIds.length),
-  "Choose one, two or four panels");
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
   // `pairTimes` tells which research charts can share a panel's axes; `fit`, which have fit parameters.

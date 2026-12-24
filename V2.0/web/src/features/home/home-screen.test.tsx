@@ -5,7 +5,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { DesktopSession } from "@/features/workspace/desktop-session";
+import { DesktopSession } from "@/components/layout/desktop-session";
 import { forgetHandoff, forgetUnsaved, handedOver } from "@/lib/handoff";
 import en from "@/messages/en.json";
 

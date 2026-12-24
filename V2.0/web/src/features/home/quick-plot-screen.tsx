@@ -21,11 +21,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
 import type { SampleExample } from "@/domain/api-contract";
-import { validateWebFile } from "@/features/import-data/file-policy";
-import { useWorkspaceStore } from "@/features/workspace/workspace-store";
+import { validateWebFile } from "@/lib/file-policy";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { ExampleGallery } from "./example-gallery";
-import { useDesktopDraft } from "@/features/workspace/desktop-session";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 
 type HomeError =
   | "invalid-type"

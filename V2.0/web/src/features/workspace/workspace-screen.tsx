@@ -18,22 +18,22 @@ import { useEffect, useRef, useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { AppHeader, BAR_HEIGHT } from "@/components/layout/app-header";
+import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "@/lib/research-navigation";
+import { useRefusalText } from "@/lib/use-refusal-text";
+import { type WorkflowStep, useWorkspaceStore } from "@/lib/workspace-store";
 
-import { BarPlaces } from "./bar-places";
+import { BarPlaces } from "./shared/bar-places";
 import { ProjectTitle } from "./project-title";
-import { useRefusalText } from "./use-refusal-text";
 import { useWorkspaceProject } from "./use-workspace-project";
-import { WorkflowStepper } from "./workflow-stepper";
+import { WorkflowStepper } from "./classic/workflow-stepper";
 import { getWorkspaceLoadingCopy } from "./workspace-loading-state";
-import { type WorkflowStep, useWorkspaceStore } from "./workspace-store";
-import { useDesktopDraft } from "./desktop-session";
 
-const ImportStep = dynamic(() => import("./import-step").then((module) => module.ImportStep));
-const InspectStep = dynamic(() => import("./inspect-step").then((module) => module.InspectStep));
+const ImportStep = dynamic(() => import("./classic/import-step").then((module) => module.ImportStep));
+const InspectStep = dynamic(() => import("./classic/inspect-step").then((module) => module.InspectStep));
 const ResearchWorkspace = dynamic(() => import("./research-workspace").then((module) => module.ResearchWorkspace));
-const ChartStep = dynamic(() => import("./chart-step").then((module) => module.ChartStep));
-const ExportStep = dynamic(() => import("./export-step").then((module) => module.ExportStep));
+const ChartStep = dynamic(() => import("./classic/chart-step").then((module) => module.ChartStep));
+const ExportStep = dynamic(() => import("./classic/export-step").then((module) => module.ExportStep));
 
 export function WorkspaceScreen({
   initialProjectId,

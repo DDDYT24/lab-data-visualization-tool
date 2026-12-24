@@ -5,7 +5,7 @@ import {
   panelLayers, removeLayer, specFromDraft, storedDraft, withChart, withCount, type FigureDraft,
 } from "./figure-draft";
 import { figureSpecSchema, parseFigureSpec, projectBoard, type FigureSpec } from "./figure-spec";
-import type { FigureBoardSpec } from "./research-figure-board";
+import type { FigureBoardSpec } from "./figure-board-spec";
 
 const MOSAIC = ["AAB", "CDE", "CDF"];
 const six = (): FigureDraft => {

@@ -3,8 +3,9 @@ import React, {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {useWorkspaceStore} from '@/lib/workspace-store';
+
 import {WorkspaceScreen} from './workspace-screen';
-import {useWorkspaceStore} from './workspace-store';
 
 const state=vi.hoisted(()=>({research:true,mounts:[] as string[],job:null as {stage:string;errorCode?:string;message?:string}|null,loadStatus:'ready',file:true}));
 // Texts are their keys; of the service errors only processing-interrupted has one here.
@@ -18,8 +19,8 @@ vi.mock('next/dynamic',async()=>{
   }};
 });
 vi.mock('./use-workspace-project',()=>({useWorkspaceProject:()=>({job:state.job,loadStatus:state.loadStatus,preview:state.file?{}:null,quality:state.file?{}:null,uploading:false})}));
-vi.mock('./workflow-stepper',()=>({WorkflowStepper:()=>null}));
-vi.mock('./desktop-session',async()=>{
+vi.mock('./classic/workflow-stepper',()=>({WorkflowStepper:()=>null}));
+vi.mock('@/components/layout/desktop-session',async()=>{
   const React=await import('react');
   return {useDesktopDraft:(key:string,_project:unknown,_base:unknown,_value:unknown,restore:(value:unknown)=>void,ready:boolean)=>{
     const done=React.useRef(false);
@@ -31,7 +32,7 @@ vi.mock('./desktop-session',async()=>{
     },[key,ready,restore]);
   }};
 });
-vi.mock('./chart-step',async()=>{
+vi.mock('./classic/chart-step',async()=>{
   const React=await import('react');
   return {ChartStep:function Chart(){React.useEffect(()=>{state.mounts.push('quick');},[]);return <div data-testid="quick-editor"/>;}};
 });

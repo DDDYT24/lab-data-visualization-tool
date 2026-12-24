@@ -4,13 +4,13 @@ import {createRoot, type Root} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {DesktopSession, useDesktopDraft, forgetDesktopProject} from '@/components/layout/desktop-session';
 import type { ChartHistory } from '@/domain/research-charts';
-import type { PreflightReport } from '@/lib/api/research-figure-api';
+import type { PreflightReport } from '@/domain/preflight-report';
 import en from '@/messages/en.json';
-import { WithBar } from "./bar-fixture";
-import {DesktopSession, useDesktopDraft, forgetDesktopProject} from './desktop-session';
-import {ResearchChartWorkspace} from './research-chart-workspace';
-import {WithChartEditor} from './chart-editor-fixture';
+import { WithBar } from "./shared/bar-fixture";
+import {ResearchChartWorkspace} from './chart/research-chart-workspace';
+import {WithChartEditor} from './chart/chart-editor-fixture';
 
 const apiState=vi.hoisted(()=>({list:vi.fn<() => Promise<ChartHistory>>(),get:vi.fn(async(...args:unknown[])=>{void args;return null as unknown;}),preflight:vi.fn<() => Promise<PreflightReport>>()}));
 vi.mock('@/lib/api/research-chart-api', async (original) => {
