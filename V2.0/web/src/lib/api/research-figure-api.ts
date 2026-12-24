@@ -2,15 +2,22 @@ import { z } from "zod";
 import { figureBoardSpecSchema, type FigureBoardSpec } from "@/domain/figure-board-spec";
 import { preflightReportSchema } from "@/domain/preflight-report";
 import {
-  figureDraftSchema, figureInteractionSchema, figureMoveSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, type Distance, type FigurePart,
+  figureDraftSchema, figureInteractionSchema, figureMoveSchema, figureSourceSchema, figureBoardSchema, figureBoardHistorySchema, storedSpec, type Distance, type FigurePart,
 } from "@/domain/research-figure-board";
 import { figureSpecSchema, type FigureSpec } from "@/domain/figure-spec";
+import { researchTableSchema } from "@/domain/research-preparation";
 import { renderPlanSchema } from "@/domain/render-plan";
 import { cancelResponseSchema } from "@/domain/api-contract";
 import { request, requestBlob } from "./labviz-api";
 import type { CountChartInput, SurvivalChartInput } from "./research-api";
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figure-boards`;
+
+const figureRedrawSchema = z.object({
+  figure: storedSpec, charts: z.record(z.string(), z.string()), redrawn: z.array(z.string()),
+  kept: z.array(z.object({ panels: z.array(z.string()), title: z.string(), refusal: researchTableSchema.shape.refusal })),
+});
+export type FigureRedraw = z.infer<typeof figureRedrawSchema>;
 
 export const researchFigureApi = {
   preflight(id: string, board: string, signal?: AbortSignal) {
@@ -55,6 +62,12 @@ export const researchFigureApi = {
     return request(`/projects/${encodeURIComponent(id)}/research/figure-moves?session=${session}&sequence=${sequence}`, figureMoveSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
       body: JSON.stringify({ figure: JSON.parse(spec), kind, panel, index, by }),
+    });
+  },
+  /** The figure with its charts drawn on the applied data, not saved; `kept` are the panels that stay as they are. */
+  redraw(id: string, figure: FigureBoardSpec | FigureSpec, revisionId: string) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-redraws`, figureRedrawSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ figure, revisionId }),
     });
   },
   save(id: string, spec: FigureBoardSpec | FigureSpec) {

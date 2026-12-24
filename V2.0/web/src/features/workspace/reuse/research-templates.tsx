@@ -10,7 +10,7 @@ import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { researchApi } from "@/lib/api/research-api";
 import { researchReuseApi as api, type ReplacementPreview, type TemplateRecord } from "@/lib/api/research-reuse-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
-import { TemplateDifference } from "./template-difference";
+import { ResultDifferenceTable } from "@/features/workspace/shared/result-difference-table";
 
 /** The new file for one of the template's tables, and what it calls the old columns. */
 type NewTable = { file: File; columns: string[]; fields: Record<string, string> };
@@ -118,7 +118,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       {check.panels.map((panel, index) => <Stack key={index} spacing={1} data-testid="template-panel">
         <Typography component="h4" variant="subtitle1">{heading(panel)}</Typography>
         {panel.status === "blocked" ? <Alert severity="warning">{refusalText({ ...panel.refusal, message: panel.message })}</Alert>
-          : panel.difference ? <TemplateDifference name={heading(panel)} compared={!!selected?.hasResults} difference={panel.difference} />
+          : panel.difference ? <ResultDifferenceTable name={heading(panel)} compared={!!selected?.hasResults} difference={panel.difference} />
           : <Typography variant="body2">{t("observations", { count: panel.observations })}</Typography>}
       </Stack>)}
       {check.figureError && <Alert severity="warning">{refusalText({ ...check.figureRefusal, message: check.figureError })}</Alert>}

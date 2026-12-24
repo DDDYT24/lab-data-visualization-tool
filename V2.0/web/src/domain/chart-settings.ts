@@ -118,6 +118,12 @@ export function withRenamedGroup(settings: ChartSettings, from: string, to: stri
   };
 }
 
+/** The settings with several groups renamed at once, also where two of them swap their names. */
+export function withRenamedGroups(settings: ChartSettings, names: Record<string, string>): ChartSettings {
+  const between = Object.entries(names).map(([from, to], index) => ({ from, to, by: `\u0000${index}` }));
+  return between.reduce((now, { to, by }) => withRenamedGroup(now, by, to), between.reduce((now, { from, by }) => withRenamedGroup(now, from, by), settings));
+}
+
 /** What the data of a chart offer its settings. */
 export type ChartData = {
   mapping?: Record<string, string | null>; groups: string[]; levels: string[];

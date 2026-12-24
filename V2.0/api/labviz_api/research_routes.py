@@ -40,6 +40,7 @@ from .research_tables import (
 )
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .workbook_files import read_workbook
+from .workbook_routes import register_workbook_routes
 
 
 class ResearchWork(NamedTuple):
@@ -510,6 +511,17 @@ def register_research_routes(
     register_reuse_routes(
         app,
         store,
+        available,
+        user_dep,
+        repository_dep,
+        require_access,
+        guest_cookie,
+        slots,
+        execution,
+    )
+
+    register_workbook_routes(
+        app,
         available,
         user_dep,
         repository_dep,

@@ -8,6 +8,7 @@ import { tableHasValues } from "@/domain/table-draft";
 import type { TraceStore } from "@/features/workspace/shared/trace";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
+import { LinkedWorkbookNotice, LinkWorkbookButton } from "./linked-workbook";
 import { ResearchFiles } from "./research-files";
 import { PreviewPreparation } from "./research-preparation-steps";
 import { ResearchPrismImport } from "./research-prism-import";
@@ -15,11 +16,12 @@ import { ExclusionsDropped } from "./research-quality";
 import { ResearchTableEntry } from "./research-table-entry";
 import { useWording } from "./research-words";
 import type { TableFigureStore } from "./table-foot";
+import type { LinkedWorkbook } from "./use-linked-workbook";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
 
 /** The table or the files a project is made from. */
-export function ResearchTablePanel({ project, details, figure, trace, onLeave, onSteps }: {
+export function ResearchTablePanel({ project, details, figure, trace, onLeave, onSteps, workbook }: {
   project: ResearchProject; details: ResearchDetails;
   /** What the figure says of the table. */
   figure: TableFigureStore;
@@ -28,6 +30,8 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
   /** Another saved table is asked for while this one has changes. */
   onLeave: (revision: string) => void;
   onSteps: () => void;
+  /** The workbook in Excel that the data follow. */
+  workbook: LinkedWorkbook;
 }) {
   const zh = useLocale().startsWith("zh");
   const text = useWording();
@@ -44,6 +48,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
       <ToggleButton value="table" sx={{ px: 2 }}>{tt("table")}</ToggleButton>
     </ToggleButtonGroup>
     <ResearchPrismImport disabled={busy} offered={offeredPrism} onOpen={openPrism} read={readPrism} />
+    <LinkWorkbookButton workbook={workbook} disabled={busy} />
   </Stack>;
   const analysisUnit = <TextField select size="small" label={text("Analysis unit", "分析单位")} value={plan.analysisUnit}
     onChange={(event) => chooseUnit(event.target.value as PreparationPlan["analysisUnit"])}>
@@ -59,6 +64,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
       }}>
       {holdings.map(({ name, revisionId }) => <ToggleButton key={name} value={revisionId} sx={{ px: 1.5 }}>{tt(`kept.${name}`)}</ToggleButton>)}
     </ToggleButtonGroup>}
+    <LinkedWorkbookNotice workbook={workbook} disabled={busy} />
     {entry === "table" && table.origin && prismOpened?.origin === table.origin && <Alert severity="info" role="status"
       data-testid="research-prism-status" sx={{ overflowWrap: "anywhere" }}>
       {[tt("prismOpened", { file: table.origin.file, table: table.origin.table }),

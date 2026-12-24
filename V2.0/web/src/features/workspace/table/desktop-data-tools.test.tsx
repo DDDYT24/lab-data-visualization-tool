@@ -58,3 +58,8 @@ it("says in the interface language that the desktop host did not answer",async()
   expect(container.textContent).toContain("LabViz 没有响应数据工具，请重试。");
   expect(container.textContent).not.toContain("Failed to fetch");
 });
+it.each([["en","the links to your workbooks with their file locations"],["zh","工作簿链接及其文件位置"]] as const)("says what of a linked workbook a backup holds, in %s",async(locale,words)=>{
+  await mount();
+  await act(async()=>root!.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone="UTC"><DesktopDataTools/></NextIntlClientProvider>));
+  expect(container.textContent).toContain(words);
+});

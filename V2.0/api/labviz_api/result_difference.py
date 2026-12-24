@@ -165,6 +165,46 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
     )
 
 
+def count_facts(analysis: dict[str, Any], table: dict[str, Any]) -> ResultFacts:
+    """The size of each group of a count table, and its test."""
+    facts = [
+        Fact(kind="n", name="n", group=group, value=sum(counts))
+        for group, counts in zip(table["groups"], table["counts"], strict=True)
+    ]
+    if (statistic := analysis["statistic"]) is not None:
+        facts.append(Fact(kind="statistic", name=statistic["name"], value=statistic["value"]))
+    if (estimate := analysis["estimate"]) is not None and estimate["value"] is not None:
+        facts.append(Fact(kind="estimate", **estimate))
+    if analysis["p"] is not None:
+        facts.append(Fact(kind="p", name="p", value=analysis["p"]))
+    return _table_facts(analysis, facts)
+
+
+def survival_facts(chart: dict[str, Any]) -> ResultFacts:
+    """The subjects and median of each curve, and the test between the curves."""
+    curves = chart["analysis"]["curves"]
+    facts = [Fact(kind="n", name="n", group=c["group"], value=c["atRisk"][0]) for c in curves]
+    tested = chart["logRank"]
+    if tested:
+        facts.append(Fact(kind="p", name="p", value=tested["p"]))
+    facts += [
+        Fact(kind="summary", name="median", group=curve["group"], **curve["median"])
+        for curve in curves
+        if curve["median"]["value"] is not None
+    ]
+    return _table_facts(tested or chart["analysis"], facts)
+
+
+def _table_facts(analysis: dict[str, Any], facts: list[Fact]) -> ResultFacts:
+    return ResultFacts(
+        method=analysis["method"],
+        method_version=analysis["methodVersion"],
+        unit="observation",
+        facts=facts,
+        total=len(facts),
+    )
+
+
 def difference(
     before: ResultFacts | None,
     after: ResultFacts,

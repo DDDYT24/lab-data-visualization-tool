@@ -13,7 +13,7 @@ export const figureSourceSchema = z.object({ charts: z.array(z.object({
 export type FigureSources = z.infer<typeof figureSourceSchema>;
 // A board stores either version; the API reads it by schemaVersion and returns it as stored.
 // The v1 schema is generated from JSON Schema and has no static type, so the union is typed here once.
-const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
+export const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
 const boardHeader = z.object({ id: z.string(), createdAt: z.string(), spec: storedSpec });
 export const figureBoardHistorySchema = z.object({ boards: z.array(boardHeader) });
 export const figureBoardSchema = boardHeader.extend({

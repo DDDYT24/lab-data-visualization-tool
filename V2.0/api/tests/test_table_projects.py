@@ -148,6 +148,8 @@ def walk(
     ask("POST", "/research/inspect", files=files)
     ask("POST", "/research/prism", files={"file": ("a.pzfx", b"no prism file")})
     ask("POST", "/research/workbook", files={"file": ("a.xlsx", b"no workbook")})
+    question = {"file": ("a.csv", source["text"]), "request": ("r", json.dumps({"table": COLUMN}))}
+    ask("POST", "/research/workbook/compare", files=question)
     counts = {"cells": TABLES["contingency"]["cells"]}
     ask("POST", "/research/table/chart", json=counts)
     ask("POST", "/research/table/chart/preflight", json=counts)
@@ -178,6 +180,7 @@ def walk(
     move = {"figure": board, "kind": "legend", "panel": "A", "by": [0.1, 0.1]}
     ask("POST", "/research/figure-moves", params={**editor, "sequence": 2}, json=move)
     names["board_id"] = ask("POST", "/research/figure-boards", json=board)["id"]
+    ask("POST", "/research/figure-redraws", json={"figure": board, "revisionId": current})
     ask("GET", "/research/figure-boards")
     for path in ("", "/plans/{panel}", "/preflight", "/interaction", "/artifact/{format}"):
         ask("GET", "/research/figure-boards/{board_id}" + path)
