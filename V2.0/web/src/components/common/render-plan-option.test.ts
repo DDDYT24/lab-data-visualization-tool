@@ -816,6 +816,24 @@ describe("lying charts", () => {
     close(shaded[1]!, want.rect[1]!);
   });
 
+  it("writes the label of a lying bracket in smaller letters where the next line is near, and never over it", () => {
+    const { plan: lying } = pairs[0]!, panel = lying.panels[0]!;
+    const bracket = panel.notes!.find((note) => note.kind === "bracket")!;
+    if (bracket.kind !== "bracket") throw new Error();
+    const near = { ...bracket, x: [0, 1] as [number, number], y: 20, foot: 19, label: "p < 0.0001", labelAt: [0.5, 20] as [number, number] };
+    const linear = { ...panel, axes: { ...panel.axes, y: { ...panel.axes.y, scale: "linear" as const, domain: [0, 100] as [number, number] } } };
+    const plan = { ...lying, panels: [{ ...linear, notes: [near, { ...near, x: [0, 2], y: 30, foot: 29, labelAt: [1, 30] }] }] } as RenderPlan;
+    const over = (buildPlanOption({ plan, text }).series as Series[]).find((item) => String(item.id) === "notes-A")!;
+    // The value axis is as many pixels long as its values say, times `scale`.
+    const label = (index: number, scale: number) => over.renderItem({ dataIndex: index, coordSys: { x: 0, y: 0, width: 1, height: 1 } }, { ...identity, coord: ([x, y]: number[]) => [x! * scale, y!] })
+      .children.at(-1) as unknown as { x: number; style: { fontSize: number } };
+    const whole = label(0, 3), small = label(0, 1.3), last = label(1, 1.3);
+    expect(last.style.fontSize).toBe(small.style.fontSize);
+    expect(small.style.fontSize).toBeLessThan(whole.style.fontSize);
+    expect(small.style.fontSize).toBeGreaterThan(8);
+    expect(small.x + small.style.fontSize).toBeLessThan(30 * 1.3);
+  });
+
   it("turns the caps of an error bar with it", () => {
     const { plan: lying } = pairs[0]!;
     const index = lying.panels[0]!.marks.findIndex(({ kind }) => kind === "errorbar");

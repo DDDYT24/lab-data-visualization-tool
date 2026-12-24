@@ -371,20 +371,28 @@ function noteAnchor(note: RenderPlanNote, panel: RenderPlanPanel): number[] {
   }
 }
 
-type NoteStyle = { color: string; fontFamily?: string };
+/** The size of its letters is in pixels. */
+type NoteStyle = { color: string; fontFamily?: string; size?: number };
+const NOTE_SIZE = NOTE.fontSize * PIXELS_PER_POINT;
 
-function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily }: NoteStyle, width?: number) {
-  const labels = canvasLabels([text], NOTE.fontSize * PIXELS_PER_POINT, fontFamily);
+function noteLabel(text: string, at: number[], dx: number, dy: number, align: string, verticalAlign: string, { color, fontFamily, size = NOTE_SIZE }: NoteStyle, width?: number) {
+  const labels = canvasLabels([text], size, fontFamily);
   return text ? [{
     type: "text",
-    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: NOTE.fontSize * PIXELS_PER_POINT, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: NOTE.fontSize * PIXELS_PER_POINT * 1.3 } : {}) },
+    style: { text: labels.format(text), ...labels.style, x: at[0]! + dx, y: at[1]! + dy, fill: color, fontSize: size, fontFamily, align, verticalAlign, ...(width ? { width, overflow: "break", lineHeight: size * 1.3 } : {}) },
   }] : [];
 }
 
-/** The label of a bracket: above it, or right of a lying one and read from the top down along it. */
-function bracketLabel(text: string, [x, y]: number[], lying: boolean, look: NoteStyle) {
-  if (!lying) return noteLabel(text, [x!, y!], 0, -NOTE_GAP, "center", "bottom", look);
-  return noteLabel(text, [0, 0], 0, 0, "center", "bottom", look).map((label) => ({ ...label, x: x! + NOTE_GAP, y: y!, rotation: -Math.PI / 2 }));
+type Bracket = Extract<RenderPlanNote, { kind: "bracket" }>;
+/** The label of a bracket: above it, or right of a lying one and read from the top down along it, all in smaller letters where one is near the next line. */
+function bracketLabel(note: Bracket, notes: RenderPlanNote[], api: RenderApi, lying: boolean, look: NoteStyle) {
+  const [x, y] = api.coord(note.labelAt) as [number, number];
+  if (!lying) return noteLabel(note.label, [x, y], 0, -NOTE_GAP, "center", "bottom", look);
+  const lines = notes.filter((other): other is Bracket => other.kind === "bracket");
+  const room = Math.min(...lines.flatMap((one) => lines.filter((other) => other.y > one.y && other.x[0] <= one.x[1] && other.x[1] >= one.x[0])
+    .map((other) => api.coord([other.x[0], other.y])[0]! - api.coord([one.x[0], one.y])[0]!)));
+  const gap = Math.min(NOTE_GAP, 0.15 * room), size = Math.max(0.6 * NOTE_SIZE, Math.min(NOTE_SIZE, room - gap - 1.5));
+  return noteLabel(note.label, [0, 0], 0, 0, "center", "bottom", { ...look, size }).map((label) => ({ ...label, x: x + gap, y, rotation: -Math.PI / 2 }));
 }
 
 /** A reference line through the whole plot, from side to side or from top to bottom. */
@@ -401,7 +409,8 @@ function ruleItem(text: string, flat: boolean, [x, y]: number[], frame: Frame, l
 }
 
 /** A note's lines and label, each placed where the plan says. */
-function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, look: NoteStyle, lying: boolean) {
+function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame: Frame, look: NoteStyle, panel: RenderPlanPanel) {
+  const lying = lies(panel);
   const stroke = { stroke: look.color, lineWidth: NOTE.lineWidth, fill: "none" };
   const at = api.coord(anchor);
   switch (note.kind) {
@@ -419,7 +428,7 @@ function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame:
           type: "polyline", style: stroke,
           shape: { points: [[note.x[0], note.foot], [note.x[0], note.y], [note.x[1], note.y], [note.x[1], note.foot]].map((point) => api.coord(point)) },
         },
-        ...bracketLabel(note.label, api.coord(note.labelAt), lying, look),
+        ...bracketLabel(note, panel.notes ?? [], api, lying, look),
       ] };
   }
 }
@@ -463,7 +472,7 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
         if (params.dataIndex < counts && note.kind === "text" && tops && "y1" in tops) {
           return countItem(note.text, note.x, (tops.y1 as number[])[params.dataIndex]!, api, params.coordSys, look);
         }
-        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look, lies(panel));
+        return noteItem(note, noteAnchor(note, panel), api, params.coordSys, look, panel);
       },
     }] : []),
   ];
