@@ -669,6 +669,15 @@ def test_an_idle_draft_gives_way_to_all_other_work(
     assert not turns.active and not turns.execution.locked()
 
 
+@pytest.mark.parametrize("kind", [k for k, layer in LAYERS.items() if "factorB" in layer.roles])
+def test_a_table_without_a_second_factor_is_refused_a_chart_of_one(
+    bench: Workbench, kind: str
+) -> None:
+    assert (
+        bench.draft(table=TABLE, spec={"kind": kind})["refusal"]["code"] == "chart-missing-factor"
+    )
+
+
 def test_an_idle_draft_leaves_the_editor_its_comparison(bench: Workbench) -> None:
     turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
     bench.draft(table=TABLE, spec=ANOVA)
