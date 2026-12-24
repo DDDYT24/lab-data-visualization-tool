@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { QUICK_PLOT, titleChart, unlock, openDetails, previewPreparation, applyPreparation, fromMenu, details, closeDetails } from "./support/live";
+import { QUICK_PLOT, titleChart, unlock, openDetails, previewPreparation, applyPreparation, fromMenu, details, closeDetails, takeType } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 // From 1400 px on the settings of a panel stand beside the figure; one-interface.spec.ts opens them as a sheet.
@@ -38,9 +38,8 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
-  for (const [family, title] of [["Grouped raw points", "Raw layout"], ["Violin distribution", "Distribution layout"]]) {
-    await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
-    await page.getByRole("option", { name: family, exact: true }).click();
+  for (const [family, title] of [["Raw points", "Raw layout"], ["Violin", "Distribution layout"]]) {
+    await takeType(charts, family);
     await titleChart(charts, title);
     await page.getByRole("button", { name: "Save chart" }).click();
     await expect(page.getByTestId("chart-state")).toHaveText("Saved");

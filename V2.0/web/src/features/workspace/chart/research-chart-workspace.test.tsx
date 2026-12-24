@@ -16,13 +16,15 @@ import { researchChartApi } from "@/lib/api/research-chart-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { drawnChart } from "./drawn-chart-fixture";
-import { ResearchChartWorkspace } from "./research-chart-workspace";
+import { LIVE_VALUES, ResearchChartWorkspace } from "./research-chart-workspace";
 import { WithChartEditor } from "./chart-editor-fixture";
 
 vi.mock("@/components/common/render-plan-chart", () => ({
   RenderPlanChart: ({ plan, onSelect }: { plan: { planHash: string }; onSelect: (ids: string[]) => void }) =>
     <button data-testid="drawing" onClick={() => onSelect(["first"])}>{plan.planHash}</button>,
 }));
+
+vi.mock("@/components/common/plan-picture", () => ({ planPicture: async () => "data:," }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
@@ -73,6 +75,13 @@ async function select(label: string, option: string) {
   const choice = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === option);
   expect(choice, option).toBeDefined();
   await act(async () => choice!.click());
+}
+
+/** Takes a type of chart in the strip below the figure. */
+async function takeType(name: string) {
+  const tile = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="chart-types"] button')).find((el) => el.textContent === name);
+  expect(tile, name).toBeDefined();
+  await act(async () => tile!.click());
 }
 
 const checkbox = (label: string) => Array.from(container.querySelectorAll("label"))
@@ -171,7 +180,7 @@ it.each([
 it("offers the API fit models and saves the selected nonlinear model", async () => {
   const create = emptyHistory();
   await render();
-  await select("Chart family", "XY");
+  await takeType("XY");
   await open("curve");
   for (const label of ["4-parameter logistic (4PL)", "One-phase decay", "One-phase growth", "Michaelis–Menten"]) {
     await select("Fit model", label);
@@ -185,7 +194,7 @@ it("offers the API fit models and saves the selected nonlinear model", async () 
 it("can compare EC50 for two 4PL groups and leaves other tests out of the request", async () => {
   const create = emptyHistory();
   await render();
-  await select("Chart family", "XY");
+  await takeType("XY");
   await open("curve");
   await select("Fit model", "4-parameter logistic (4PL)");
   await chooseTest("Pearson correlation");
@@ -212,7 +221,7 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   </QueryClientProvider>));
   await render("en", 2, { mapping, levels: ["Day 0", "Day 21"] });
   expect(listed("Order of day")).toEqual([]);
-  await select("Chart family", "Grouped strip");
+  await takeType("Grouped strip");
   await generate();
   expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
   await moveRow("Day 21", "ArrowUp");
@@ -228,7 +237,7 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
 it("leaves the summary to the server until one is chosen, and can go back", async () => {
   const create = emptyHistory();
   await render("en", 2);
-  await select("Chart family", "Bar with points");
+  await takeType("Bar with points");
   await generate();
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summaryUnit");
@@ -242,7 +251,7 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
   // Points on a numeric axis have no default summary.
   await open(null);
-  await select("Chart family", "XY");
+  await takeType("XY");
   await generate();
   expect(create.mock.lastCall?.[2]?.summary).toBe("none");
 });
@@ -321,7 +330,7 @@ it("fills in a table of conditions for the groups the data hold, and undoes it",
   expect(create.mock.lastCall?.[2].conditions).toEqual({ groups: ["Control", "Drug", "Third"], rows: [{ label: "LPS", groups: [] }] });
   // An XY chart has no groups under its axis.
   await open(null);
-  await select("Chart family", "XY");
+  await takeType("XY");
   await generate();
   expect(create.mock.lastCall?.[2]).not.toHaveProperty("conditions");
 });
@@ -387,7 +396,7 @@ it("goes from a part back to where it was opened from", async () => {
   expect(document.activeElement?.textContent).toBe("Group axis");
   // A part that another kind of chart does not have leads back to all settings.
   await open("summary"); await open(null);
-  await select("Chart family", "Paired change");
+  await takeType("Paired change");
   expect(container.querySelector('[data-part="summary"]')).toBeNull();
 });
 
@@ -413,7 +422,7 @@ it("undoes and redoes chart settings by button and keyboard, each step named, an
   expect(chosenTest()).toBe("None");
   expect(buttonNamed("Undo edit")!.disabled).toBe(true);
   // The control that is there now: a redo changes which settings are shown.
-  const family = () => container.querySelector('[role="combobox"]')!;
+  const family = () => container.querySelector('[data-testid="chart-types"] [aria-pressed="true"]')!;
   await press(family(), "y");
   await press(family(), "Z", true);
   expect(chosenTest() ?? shown()).toEqual(expect.arrayContaining(["99%"]));
@@ -445,7 +454,7 @@ it("takes the text typed into one field as one step and leaves the keys to the f
 it("takes each level moved as its own step, and the keys act on them from its handle", async () => {
   emptyHistory();
   await render("en", 2, { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, levels: ["Day 0", "Day 7", "Day 21"] });
-  await select("Chart family", "Grouped strip");
+  await takeType("Grouped strip");
   await moveRow("Day 21", "ArrowUp"); await moveRow("Day 0", "ArrowDown");
   expect(listed("Order of day")).toEqual(["Day 21", "Day 0", "Day 7"]);
   const handle = () => buttonNamed("Move Day 21")!;
@@ -473,7 +482,7 @@ it("keeps the settings and their steps when the table is saved as another revisi
 it("withholds EC50 comparison for three 4PL groups", async () => {
   emptyHistory();
   await render("en", 3);
-  await select("Chart family", "XY");
+  await takeType("XY");
   await open("curve");
   await select("Fit model", "4-parameter logistic (4PL)");
   expect(checkbox("Compare EC50")).toBeUndefined();
@@ -516,7 +525,7 @@ it.each([
 it("requests AUC for XY using the existing spec and drops it when switching chart families", async () => {
   const create = emptyHistory();
   await render();
-  await select("Chart family", "XY");
+  await takeType("XY");
   await open("curve");
   expect(checkbox("Area under the curve (AUC) by experimental unit")).toBeDefined();
   await act(async () => checkbox("Area under the curve (AUC) by experimental unit")!.click());
@@ -525,7 +534,7 @@ it("requests AUC for XY using the existing spec and drops it when switching char
   expect(spec).toMatchObject({ kind: "xy", auc: { baseline: "zero" } });
   expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
   await open(null);
-  await select("Chart family", "Grouped raw points");
+  await takeType("Raw points");
   await generate();
   expect(create.mock.lastCall?.[2]?.auc).toBeUndefined();
 });
@@ -964,7 +973,8 @@ describe("the figure on the screen and what is saved", () => {
     vi.spyOn(researchChartApi, "get").mockImplementation(async (_, id) => (id === "first" ? first : second));
     await render(); await settle();
     const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
-    expect(shown()).toContain("Bar with points");
+    const type = () => container.querySelector('[data-testid="chart-types"] [aria-pressed="true"]')?.textContent;
+    expect(type()).toBe("Bar with points");
     await open("summary");
     expect(shown()).toEqual(expect.arrayContaining(["Mean ± SEM", "Sample"]));
     await open(null);
@@ -984,14 +994,118 @@ describe("the figure on the screen and what is saved", () => {
     await open(null);
     await select("Saved charts", "Second · second"); await settle();
     expect(state()).toBe("Saved");
-    expect(shown()).toContain("Grouped raw points");
+    expect(type()).toBe("Raw points");
     await act(async () => buttonNamed("Undo: open saved chart")!.click()); await settle();
-    expect(shown()).toContain("Bar with points");
+    expect(type()).toBe("Bar with points");
     expect(state()).toBe("Not saved");
     // A new chart has today's defaults.
     await select("Saved charts", "New chart"); await settle();
     const { spec } = JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]);
     expect(spec).toMatchObject({ kind: "grouped_strip", title: "", groupOrder: "table" });
     expect(spec).not.toHaveProperty("palette");
+  });
+});
+
+describe("the strip of chart types", () => {
+  const strip = () => container.querySelector<HTMLElement>('[data-testid="chart-types"]')!;
+  const tile = (key: string) => strip().querySelector<HTMLElement>(`[data-type="${key}"]`)!;
+  const preview = () => container.querySelector('[data-testid="chart-type-preview"]')?.textContent ?? null;
+  const pause = (time: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, time)); });
+  const pointAt = async (key: string) => { await act(async () => { tile(key).dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })); }); await pause(120); };
+  const leave = async () => { await act(async () => { strip().dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body })); }); await pause(200); };
+  const pressOn = (key: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  const shownKind = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.kind;
+  const small = () => vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => drawnChart(input, { hash: `small:${JSON.parse(input).spec.kind}` }));
+  /** All small drawings are there. */
+  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); }, { timeout: 5000 });
+
+  it("draws the types that fit from the table, dims the others and says what they lack", async () => {
+    emptyHistory(); const idle = small();
+    await render(); await settled();
+    expect(Array.from(strip().querySelectorAll<HTMLElement>("[data-type]"), (one) => `${one.dataset.type} ${one.dataset.fits}`).slice(0, 7))
+      .toEqual(["xy true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false", "factor_strip false"]);
+    // The figure on the screen is not asked for twice.
+    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy"]);
+    expect(tile("paired").title).toBe("Needs sample, pair, time");
+    expect(tile("factor_bar").title).toBe("Needs factor B");
+    expect(tile("survival").title).toBe("Needs a survival table");
+    expect(tile("survival").getAttribute("aria-disabled")).toBe("true");
+    expect(tile("violin").title).toBe("");
+  });
+
+  it("shows the type pointed at in the place of the figure and changes nothing", async () => {
+    emptyHistory(); small();
+    await render(); await settled();
+    const asked = vi.mocked(researchChartApi.draft).mock.calls.length;
+    await pointAt("violin");
+    expect(preview()).toBe("small:violin");
+    expect(tile("violin").getAttribute("aria-pressed")).toBe("false");
+    await pointAt("bar_points");
+    expect(preview()).toBe("small:bar_points");
+    await leave();
+    expect(preview()).toBeNull();
+    expect(vi.mocked(researchChartApi.draft).mock.calls).toHaveLength(asked);
+    expect(buttonNamed("Undo edit")!.disabled).toBe(true);
+    // One that does not fit has nothing to show.
+    await pointAt("paired");
+    expect(preview()).toBeNull();
+  });
+
+  it("takes a type as one step with the settings that fit it, keeps it in view until it is drawn, and undoes it", async () => {
+    emptyHistory(); small();
+    await render(); await chooseTest("Welch's t-test"); await settled();
+    await pointAt("violin");
+    let draw!: () => void;
+    vi.mocked(researchChartApi.draft).mockImplementationOnce((...[, , , , input]) => new Promise((resolve) => { draw = () => resolve(drawnChart(input)); }));
+    await act(async () => tile("violin").click());
+    await leave();
+    expect(preview()).toBe("small:violin");
+    expect(tile("violin").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => draw()); await pause(200);
+    expect(preview()).toBeNull();
+    expect(shownKind()).toBe("violin");
+    expect(JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.test.method).toBe("welch_t");
+    await act(async () => buttonNamed("Undo: chart family")!.click());
+    expect(tile("grouped_strip").getAttribute("aria-pressed")).toBe("true");
+    expect(chosenTest()).toBe("Welch's t-test");
+  });
+
+  it("goes from type to type by the arrow keys, with one stop for Tab", async () => {
+    emptyHistory(); small();
+    await render(); await settled();
+    expect(strip().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    await act(async () => tile("grouped_strip").focus());
+    await pressOn("ArrowRight");
+    expect(document.activeElement).toBe(tile("violin"));
+    expect(strip().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    await pressOn("End");
+    expect(document.activeElement).toBe(tile("survival"));
+    await pressOn("ArrowRight");
+    expect(document.activeElement).toBe(tile("survival"));
+    await pressOn("Home");
+    expect(document.activeElement).toBe(tile("xy"));
+  });
+
+  it("tells why the server refuses a type, and still lets it be taken", async () => {
+    emptyHistory();
+    vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => JSON.parse(input).spec.kind === "violin"
+      ? { superseded: false, sequence: 1, data: null, refusal: { code: "chart-density-small", message: "", params: {} } } as never : drawnChart(input));
+    await render();
+    await vi.waitFor(async () => { await pause(20); expect(tile("violin").dataset.fits).toBe("false"); }, { timeout: 5000 });
+    expect(tile("violin").title).toBe(en.refusals["chart-density-small"]);
+    await act(async () => tile("violin").click());
+    await vi.waitFor(() => expect(shownKind()).toBe("violin"));
+  });
+
+  it("shows plain signs, and asks for nothing, above the size that is drawn live", async () => {
+    emptyHistory(); const idle = small();
+    await render("en", 2, { values: LIVE_VALUES + 1 }); await pause(600);
+    expect(idle).not.toHaveBeenCalled();
+    expect(strip().querySelectorAll("img")).toHaveLength(0);
+    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(10);
+    await pointAt("violin");
+    expect(preview()).toBeNull();
+    await act(async () => tile("violin").click());
+    expect(tile("violin").getAttribute("aria-pressed")).toBe("true");
   });
 });

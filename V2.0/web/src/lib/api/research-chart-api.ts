@@ -44,6 +44,12 @@ export const researchChartApi = {
       method: "POST", headers: { "Content-Type": "application/json" }, body: input, signal,
     });
   },
+  /** The same drawing for a small picture: `superseded` also when any other work runs on the server or comes. */
+  idleDraft(projectId: string, session: string, sequence: number, input: string, signal: AbortSignal) {
+    return request(`${draftPath(projectId)}?session=${session}&sequence=${sequence}&part=plan&idle=true`, chartDraftSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: input, signal,
+    });
+  },
   /** Ends the drafts of an editor up to this one on the server; aborting a request does not. */
   cancelDraft(projectId: string, session: string, sequence: number) {
     return request(`${draftPath(projectId)}/cancel?session=${session}&sequence=${sequence}`, cancelResponseSchema, { method: "POST", keepalive: true });

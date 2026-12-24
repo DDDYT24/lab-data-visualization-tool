@@ -26,12 +26,14 @@ import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart, Drawn } from "./chart-parts";
 import { ChartResultLine } from "./chart-result-line";
+import { ChartTypePreview, ChartTypeStrip } from "./chart-type-strip";
 import { CopyFigure } from "./copy-figure";
 import { ChartNumbers, ChartXYResults } from "./chart-numbers";
 import { ResearchChartSettings } from "./research-chart-settings";
 import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { TraceNumbers } from "./trace-numbers";
 import { useChartDraft } from "./use-chart-draft";
+import { useChartTypes } from "./use-chart-types";
 import { useChartTrace } from "./use-chart-trace";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
@@ -226,6 +228,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const upToDate = unchanged || draft.current;
   const outdated = !upToDate && !busy;
   const computing = draft.drawing || draft.pending;
+  const types = useChartTypes({ projectId, source: table ?? revisionId, data, settings, language, known: !table || read !== null || !!draft.error, live: values <= LIVE_VALUES,
+    idle: active && !pending && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error,
+    onTake: (kind) => editor.change({ kind }, true) });
   // The last comparison keeps its place, unseen, while the next is computed: no old p is shown.
   // Saving asks for nothing, and what it saves is what is drawn.
   const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked)) && !draft.view?.pending);
@@ -308,6 +313,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             : <Stack sx={{ height: 440, alignItems: "center", justifyContent: "center" }}>
               <Typography color="text.secondary">{text("figureHere")}</Typography></Stack>}
         </Box>
+        {active && <ChartTypePreview of={types.preview} />}
       </Paper>
       {selectedRow && <Typography role="status" variant="body2" data-testid="chart-selection">
         {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {shownUnit(selectedRow.unit)} ·{" "}
@@ -315,10 +321,14 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Typography>}
       {selectedCell && <Typography role="status" variant="body2" data-testid="chart-selection">
         {text("pointCell", { column: drawn!.columns[selectedCell[2]] ?? "", row: selectedCell[1] + 1 })}</Typography>}
-      {shownChart && shownSpec && <Box sx={{ minWidth: 0 }}>
+      {/* The numbers are of the figure, not of a type that is only looked at. */}
+      {shownChart && shownSpec && <Box sx={{ minWidth: 0, opacity: types.preview ? 0 : 1, transition: "opacity 140ms ease", ...reducible }}>
         <ChartResultLine projectId={projectId} chart={chart} drawn={drawn} spec={shownSpec} analysis={analysis ?? null} failed={!!draft.error && !unchanged}
           names={comparisonNames} language={language} current={!outdated} computing={computing} open={resultsOpen} onOpen={setResultsOpen} panel={resultsId}
           label={text(unchanged ? "resultsAndDownloads" : "results")} />
+      </Box>}
+      {active && <ChartTypeStrip {...types.strip} disabled={busy} />}
+      {shownChart && shownSpec && <Box sx={{ minWidth: 0 }}>
         {analysis && <Stack spacing={1}><TestNotices analysis={analysis} language={language} /></Stack>}
         <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
           sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>

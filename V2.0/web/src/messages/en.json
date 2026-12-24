@@ -1211,6 +1211,16 @@
     "next": "Next units",
     "emptyXY": "Show observed points, add a mean summary, or choose a fit."
   },
+  "chartTypes": {
+    "label": "Chart types",
+    "tables": { "contingency": "Count chart", "survival": "Survival curve" },
+    "needsRoles": "Needs {roles}",
+    "needsTable": {
+      "measured": "Needs a table of measured values",
+      "contingency": "Needs a counts table",
+      "survival": "Needs a survival table"
+    }
+  },
   "chartSettings": {
     "addTitle": "Add a title",
     "countLabels": "n under the groups",
@@ -1239,7 +1249,6 @@
     },
     "parts": "Parts of the figure",
     "back": "All settings",
-    "kind": "Chart family",
     "rolesMissing": "Map {roles} in the data to draw this chart.",
     "role": {
       "sample": "sample",

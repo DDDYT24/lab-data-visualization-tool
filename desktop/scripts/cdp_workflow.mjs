@@ -139,14 +139,13 @@ try {
       return bytes;
     }
 
-    const families = mode === 'large' ? [['Grouped raw points', 'D1 Large raw']] : [['Grouped raw points', 'D1 Raw'], ['Paired change', 'D1 Paired'], ['Violin distribution', 'D1 Violin']];
+    const families = mode === 'large' ? [['Raw points', 'D1 Large raw']] : [['Raw points', 'D1 Raw'], ['Paired change', 'D1 Paired'], ['Violin', 'D1 Violin']];
     // The settings of one part of the figure take the place of the list of them.
     const allSettings = charts.getByRole('button', { name: 'All settings', exact: true });
     for (const [family, title] of families) {
       phase('chart-generation');
       if (await allSettings.isVisible()) await allSettings.click();
-      await charts.getByRole('combobox', { name: 'Chart family', exact: true }).click();
-      await page.getByRole('option', { name: family, exact: true }).click();
+      await charts.getByTestId('chart-types').getByRole('button', { name: family, exact: true }).click();
       await charts.locator('[data-part="title"]').click();
       await charts.getByRole('textbox', { name: 'Chart title', exact: true }).fill(title);
       const started = Date.now();
@@ -169,7 +168,7 @@ try {
       const frozen = JSON.parse((await artifact(jsonHref, 'json', title.replaceAll(' ', '-'))).toString());
       expect(frozen.result.points).toHaveLength(mode === 'large' ? 100000 : 12);
       if (family === 'Paired change') expect(frozen.result.pairs.map(pair => pair.delta)).toEqual([2, 2, 2, 2, 2, 2]);
-      if (family === 'Violin distribution') expect(frozen.result.densities[0].grid.length).toBeGreaterThanOrEqual(129);
+      if (family === 'Violin') expect(frozen.result.densities[0].grid.length).toBeGreaterThanOrEqual(129);
       for (const format of ['PNG', 'SVG', 'PDF']) await artifact(await charts.getByRole('link', { name: `Download ${format}`, exact: true }).getAttribute('href'), format.toLowerCase(), title.replaceAll(' ', '-') );
       check('scientific-chart-and-frozen-content', { family, durationMs: Date.now() - started });
     }

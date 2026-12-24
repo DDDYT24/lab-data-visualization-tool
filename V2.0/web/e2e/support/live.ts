@@ -37,6 +37,11 @@ export async function openPart(charts: Locator, part: string | null) {
   if (part) await charts.locator(`[data-part="${part}"]`).click();
 }
 
+/** Takes a type of chart in the strip below the figure, by the name it is shown with. */
+export async function takeType(charts: Locator, name: string) {
+  await charts.getByTestId("chart-types").getByRole("button", { name, exact: true }).click();
+}
+
 /** Titles the chart and goes back to the settings of the whole figure. */
 export async function titleChart(charts: Locator, title: string) {
   await openPart(charts, "title");

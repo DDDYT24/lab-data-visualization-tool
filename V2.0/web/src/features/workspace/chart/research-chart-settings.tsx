@@ -2,14 +2,13 @@
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { keyframes } from "@emotion/react";
-import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
-import { layerKinds, layers } from "@/domain/capabilities";
 import type { MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
@@ -116,9 +115,6 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
   const testsClosed = !!choices.fit?.compareEc50;
   const missing = layer.roles.filter((role) => !data.mapping?.[role]);
   return <Stack spacing={1.5}>
-    <TextField size="small" select label={t("kind")} value={kind} onChange={(event) => change({ kind: event.target.value as ScientificChartSpec["kind"] }, true)}>
-      {layerKinds.map((key) => <MenuItem key={key} value={key}>{layers[key].title[language]}</MenuItem>)}
-    </TextField>
     {missing.length > 0 && <Alert severity="warning">{t("rolesMissing", { roles: missing.map((role) => t(`role.${role}`)).join(language === "zh" ? "、" : ", ") })}</Alert>}
     {choices.emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
     <Box data-testid="chart-test">
