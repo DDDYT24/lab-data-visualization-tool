@@ -198,7 +198,9 @@ try {
     await reuse.getByRole('checkbox', { name: 'I reviewed the included data, identifiers and notes' }).check();
     note('begin', { kind: 'export' });
     await reuse.getByRole('button', { name: 'Save frozen output', exact: true }).click();
-    await expect(reuse.getByRole('link', { name: /Download research ZIP/ })).toBeVisible();
+    // The preview goes when the output is saved; a link may be there from an earlier one.
+    await expect(reuse.getByTestId('output-preview')).toHaveCount(0);
+    await expect(reuse.getByRole('link', { name: /Download research ZIP/ }).first()).toBeVisible();
     note('saved', { kind: 'export', files: await proof() });
     await tab('Data and chart');
   }
