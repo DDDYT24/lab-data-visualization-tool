@@ -39,6 +39,8 @@ test("a point leads to its cell, a cell and a range to their points, and a mean 
   await expect(charts.getByRole("group", { name: "Marks on the figure", exact: true })).toBeVisible();
   await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
   const drawing = await hashOf(charts);
+  // The small drawings of the types, asked for after the test was chosen, are there.
+  await expect(charts.getByTestId("chart-types").locator("[data-fits=true]:not([data-current=true])")).toHaveCount(0);
   const asked: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/research/")) asked.push(request.url()); });
 

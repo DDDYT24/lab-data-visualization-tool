@@ -102,7 +102,7 @@ export function ChartTypeStrip({ types, chosen, ready = true, disabled = false, 
       // Another kind of table cannot be taken here. Columns can still be named, and values changed, after a type was taken.
       const closed = disabled || (!pressed && (isOwnChart(key) || (!!lacks && "table" in lacks)));
       return <Tooltip key={key} describeChild title={lacks ? say(lacks) : ""}>
-        <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks}
+        <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks} data-current={current}
           onClick={() => { if (!closed) onTake(key); }}
           onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
