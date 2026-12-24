@@ -83,11 +83,17 @@ class ChartDraftRequest(ResearchModel):
         return self
 
 
-def read_draft_table(table: DraftTable, project_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The table prepared as a save would prepare it, IDs included, and the notices about it."""
+def read_or_refuse(table: TableRequest, project_id: str) -> dict[str, Any]:
+    """The table as it is read; one that cannot be is refused instead of handed back."""
     read = read_pasted(table, project_id)
     if (refusal := read["refusal"]) is not None:
         raise PreparationError(refusal["code"], refusal["message"], **refusal["params"])
+    return read
+
+
+def read_draft_table(table: DraftTable, project_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The table prepared as a save would prepare it, IDs included, and the notices about it."""
+    read = read_or_refuse(table, project_id)
     source = read["table"]
     plan = PreparationPlan.model_validate(source["plan"])
     plan = plan.model_copy(

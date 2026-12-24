@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useWorkbooks } from "@/components/common/use-workbooks";
 import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
-import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain/chart-settings";
+import { newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
@@ -13,7 +13,7 @@ import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, ty
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
 import { useEditHistory } from "@/features/workspace/shared/use-edit-history";
-import { researchApi } from "@/lib/api/research-api";
+import { researchApi, type WorkbookComparison } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 import { startOf } from "@/lib/workspace-store";
 
@@ -152,6 +152,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
       setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
+      // Files chosen by hand are not the version of the linked workbook.
+      setPlan((now) => ({ ...now, workbook: undefined }));
     });
   }
 
@@ -255,7 +257,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     tableType: table.tableType, replicates: table.replicates || "experimental_units" as const, unit: table.unit, xUnit: table.xUnit,
     rowHeader: tt(table.tableType === "xy" ? "templateX" : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB"),
     origin: table.origin, ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
-    ...(table.excluded && { excluded: table.excluded }),
+    ...(table.excluded && { excluded: table.excluded }), ...(table.workbook && { workbook: table.workbook }),
   }), [table, struck, tt]);
   const batchLabel = table.batchLabel.trim() || tt("defaultBatch");
   const { analysisUnit } = plan;
@@ -267,6 +269,32 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     return { ...tableInput, tableType, cells: table.cells, steps: plan.steps.filter((step) => !isGridStep(step)), analysisUnit, batchLabel };
   }, [entry, dirty, preview, table, tableInput, plan.steps, analysisUnit, batchLabel]);
 
+  /** What a linked workbook is compared with, and the version of it that these data were read from. */
+  const comparable = useMemo(() => entry === "files" ? { origin: plan.workbook ?? null, question: { plan, revisionId: view?.revisionId ?? null }, files } : {
+    origin: table.workbook ?? null, files: [],
+    question: { table: { ...tableInput, cells: table.cells, ...(!chartTableEntry && { steps: plan.steps.filter((step) => !isGridStep(step)), analysisUnit, batchLabel }) } },
+  }, [entry, plan, view, files, table, tableInput, chartTableEntry, analysisUnit, batchLabel]);
+  /** Put a version of the linked workbook in the place of the data, as one step that undo takes back. */
+  function takeWorkbook({ workbook, next }: WorkbookComparison) {
+    const renamed = { ...work, settings: withRenamedGroups(settings, next.groups) };
+    let state: WorkState;
+    if ("cells" in next) {
+      const steps = [...plan.steps.filter(isGridStep), ...next.steps];
+      state = { ...renamed, around: sameValue(steps, plan.steps) ? around : { ...around, plan: { ...plan, steps } }, table: {
+        ...table, cells: next.cells, excluded: orNone(next.excluded), struck: orNone(strikes(next.cells, next.struck)),
+        struckReason: next.struck.length ? table.struckReason : undefined, origin: undefined, workbook,
+      } };
+    } else state = { ...renamed, around: { ...around, plan: next.plan as PreparationPlan, files: [new File([next.text], next.name, { type: "text/tab-separated-values" })] } };
+    edits.record(state, { key: "workbook" });
+    showTable(state); setSettings(state.settings);
+    if ("cells" in next) return;
+    // The columns say what the roles can be given to; with a value among them the preview is next.
+    void run(async () => {
+      const inspected = await researchApi.inspect(projectId, state.around.files);
+      setColumns(inspected.columns); setSourceRows(inspected.rows);
+      if (state.around.plan.mapping.value) await showPreview(state.around);
+    }, "computing");
+  }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
   async function readTable() {
     const read = await researchApi.table(projectId, tableInput, table.cells);
@@ -324,11 +352,14 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
         if (!source) return;
         next = source;
       }
-      const result = await prepare(next.plan, next.files, entry === "table" ? batchLabel : undefined);
-      if (!result) return;
-      setPlan(next.plan); setFiles(next.files);
-      setPreview(result); setDirty(false); onPreview();
+      await showPreview(next, entry === "table" ? batchLabel : undefined);
     }, "computing");
+  }
+  async function showPreview(next: Pick<Around, "plan" | "files">, batch?: string) {
+    const result = await prepare(next.plan, next.files, batch);
+    if (!result) return;
+    setPlan(next.plan); setFiles(next.files);
+    setPreview(result); setDirty(false); onPreview();
   }
   /** Save the grid as a revision in one step, and give its id; the draft is untouched when that fails. */
   async function saveTable() {
@@ -444,7 +475,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   ];
   return {
     projectId, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
-    dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
+    comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
     edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };

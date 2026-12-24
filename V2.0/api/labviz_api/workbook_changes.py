@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, model_validator
 
 from .refusals import PreparationError
-from .research_chart_draft import DraftTable, read_draft_table
+from .research_chart_draft import DraftTable, read_draft_table, read_or_refuse
 from .research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_chart, counted
@@ -38,7 +38,6 @@ from .research_tables import (
     canonical,
     excluded_cells,
     grid,
-    read_pasted,
     struck_values,
 )
 from .result_difference import count_facts, difference, result_facts, survival_facts
@@ -446,8 +445,7 @@ def compare_grid(
 ) -> dict[str, Any]:
     changed = {"cells": version.rows, "excluded": [], "struck": [], "origin": None}
     new = table.model_copy(update=changed | {"workbook": version.origin})
-    if (refusal := read_pasted(new, project_id)["refusal"]) is not None:
-        raise PreparationError(refusal["code"], refusal["message"], **refusal["params"])
+    read_or_refuse(new, project_id)
     new_rows = grid(new)
     rows = grid(table)
     chart_table = table.table_type in {"contingency", "survival"}
@@ -594,12 +592,13 @@ def compare_files(
     new_raw = parse_sources(project_id, [(version.name, version.text)])
     if files:
         raw = parse_sources(project_id, files)
+    elif request.revision_id is None or not plan.mapping.value:
+        # No files were chosen here yet; what is applied may be the table.
+        plan = plan.model_copy(update={"exclusions": [], "workbook": version.origin})
+        return nothing_before(files_answer(version, plan, {}))
     else:
         with store.connect() as connection:
             store.check_head(connection, project_id, request.revision_id)
-            if request.revision_id is None:
-                plan = plan.model_copy(update={"exclusions": [], "workbook": version.origin})
-                return nothing_before(files_answer(version, plan, {}))
             raw = store.raw(connection, project_id, request.revision_id)
     before = source_table(raw, plan)
     # The roles of the new columns are not known yet, and only the old ones are asked for.

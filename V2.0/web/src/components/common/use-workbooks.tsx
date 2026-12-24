@@ -26,6 +26,29 @@ export function useWorkbooks(projectId: string) {
   function close(index: number | null) { setOpen(false); answer.current(index); }
   const ask = (next: Question) => new Promise<number | null>((resolve) => { answer.current = resolve; setQuestion(next); setOpen(true); });
 
+  /** Read a workbook, asking for what it does not say; null when that was not answered. `again` asks for all of it. */
+  async function read(source: File, known?: Reading["book"], again: "row" | "all" | false = false): Promise<Workbook | null> {
+    let book = known ? { ...known, text: "" } : await researchApi.workbook(projectId, source);
+    if (book.sheet === null || (again === "all" && book.sheets.length > 1)) {
+      const sheet = await ask({ file: book.file, sheets: book.sheets });
+      if (sheet === null) return null;
+      book = await researchApi.workbook(projectId, source, book.sheets[sheet]);
+    }
+    if (again || book.headerRow === null) {
+      const rows = book.top ?? [];
+      const row = await ask({ file: `${book.file} [${book.sheet}]`, rows });
+      if (row === null) return null;
+      book = await researchApi.workbook(projectId, source, book.sheet!, rows[row].row);
+    }
+    return book;
+  }
+  /** Where the table of a linked workbook is; a text file has one place. */
+  async function placeIn(file: File, again: boolean): Promise<{ sheet: string | null; headerRow: number } | null> {
+    if (!isWorkbook(file)) return { sheet: null, headerRow: 1 };
+    const book = await read(file, undefined, again && "all");
+    return book && { sheet: book.sheet, headerRow: book.headerRow ?? 1 };
+  }
+
   /** The files to read, or null when a question was not answered. `otherRow` asks for the row of the column names again. */
   async function asTables(files: File[], otherRow = false): Promise<File[] | null> {
     const tables: File[] = [];
@@ -34,18 +57,8 @@ export function useWorkbooks(projectId: string) {
       const known = otherRow ? readings[file.name] : undefined;
       if (!known && !isWorkbook(file)) { tables.push(file); continue; }
       const source = known?.source ?? file;
-      let book = known ? { ...known.book, text: "" } : await researchApi.workbook(projectId, source);
-      if (book.sheet === null) {
-        const sheet = await ask({ file: book.file, sheets: book.sheets });
-        if (sheet === null) return null;
-        book = await researchApi.workbook(projectId, source, book.sheets[sheet]);
-      }
-      if (known || book.headerRow === null) {
-        const rows = book.top ?? [];
-        const row = await ask({ file: `${book.file} [${book.sheet}]`, rows });
-        if (row === null) return null;
-        book = await researchApi.workbook(projectId, source, book.sheet!, rows[row].row);
-      }
+      const book = await read(source, known?.book, known && "row");
+      if (!book) return null;
       const { text, ...rest } = book;
       const table = new File([text], `${source.name} [${book.sheet}].tsv`, { type: "text/tab-separated-values" });
       found[table.name] = { source, book: rest };
@@ -56,18 +69,18 @@ export function useWorkbooks(projectId: string) {
   }
 
   const readFrom = (files: File[]) => files.filter((file) => file.name in readings);
-  /** What Excel shows of the files in use and their tables do not. */
+  /** What Excel shows of a sheet and its table does not. */
+  const marksOf = ({ merged, hidden }: Pick<Workbook, "merged" | "hidden">) => [
+    ...(merged?.count ? [t("workbookMerged", {
+      count: merged.count, cells: merged.ranges.join(", ") + (merged.count > merged.ranges.length ? ", …" : ""),
+    })] : []),
+    ...(hidden?.count ? [t("workbookHidden", {
+      count: hidden.count, rows: hidden.runs.map(([first, last]) => first === last ? first : `${first}–${last}`).join(", ") + (hidden.more ? ", …" : ""),
+    })] : []),
+  ];
   function notices(files: File[]) {
     const lines = readFrom(files).flatMap(({ name }) => {
-      const { merged, hidden } = readings[name].book;
-      const said = [
-        ...(merged?.count ? [t("workbookMerged", {
-          count: merged.count, cells: merged.ranges.join(", ") + (merged.count > merged.ranges.length ? ", …" : ""),
-        })] : []),
-        ...(hidden?.count ? [t("workbookHidden", {
-          count: hidden.count, rows: hidden.runs.map(([first, last]) => first === last ? first : `${first}–${last}`).join(", ") + (hidden.more ? ", …" : ""),
-        })] : []),
-      ];
+      const said = marksOf(readings[name].book);
       return files.length > 1 ? said.map((line) => `${name.replace(/\.tsv$/, "")}: ${line}`) : said;
     });
     return lines.length > 0 && <Alert severity="warning" role="status" data-testid="workbook-notices" sx={{ overflowWrap: "anywhere" }}>
@@ -100,5 +113,5 @@ export function useWorkbooks(projectId: string) {
     </DialogContent>
     <DialogActions><Button onClick={() => close(null)}>{t("cancel")}</Button></DialogActions>
   </Dialog>;
-  return { asTables, picker, notices, readFrom };
+  return { asTables, placeIn, picker, notices, marksOf, readFrom };
 }

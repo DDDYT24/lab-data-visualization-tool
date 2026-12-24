@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import type { ResultDifference } from "@/lib/api/research-reuse-api";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
-import { TemplateDifference } from "./template-difference";
+import { ResultDifferenceTable } from "./result-difference-table";
 
 const at = (value: number, lower: number | null = null, upper: number | null = null) => ({ value, lower, upper });
 const header = { method: "repeated_anova", methodVersion: "1", unit: "experimental_unit" };
@@ -27,7 +27,7 @@ async function rows(value: ResultDifference, locale: "en" | "zh" = "en") {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   await act(async () => root.render(<NextIntlClientProvider locale={locale} messages={locale === "zh" ? zh : en} timeZone="UTC">
-    <TemplateDifference compared name="Panel A" difference={value} /></NextIntlClientProvider>));
+    <ResultDifferenceTable compared name="Panel A" difference={value} /></NextIntlClientProvider>));
   const result = { alerts: [...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent),
     cells: [...container.querySelectorAll("tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent)), text: container.textContent };
   await act(async () => root.unmount());

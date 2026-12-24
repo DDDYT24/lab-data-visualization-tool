@@ -4,6 +4,13 @@ import generatedPlan from "../../../contracts/preparation-plan-v1.schema.json";
 export const preparationPlanSchema = z.fromJSONSchema(
   generatedPlan as Parameters<typeof z.fromJSONSchema>[0],
 );
+/** The version of a linked workbook that data were read from; a text file has no sheet. */
+export const workbookOriginSchema = z.object({
+  file: z.string(), sheet: z.string().nullable(), headerRow: z.number(), sha256: z.string(),
+  // Cells were changed in LabViz since.
+  edited: z.boolean().optional(),
+});
+export type WorkbookOrigin = z.infer<typeof workbookOriginSchema>;
 export type PreparationPlan = {
   schemaVersion?: 1;
   mapping: Record<string, string | null>;
@@ -12,6 +19,7 @@ export type PreparationPlan = {
   analysisUnit: "experimental_unit" | "sample" | "observation";
   validatePairs: boolean;
   pairTimes: string[];
+  workbook?: WorkbookOrigin;
 };
 /** The unit the API stores when nobody named one. */
 export const unspecifiedUnit = "unspecified";
@@ -101,6 +109,7 @@ export type ExcludedCell = z.infer<typeof excludedCellSchema>;
 /** What the API reads beside the cells of a table. */
 export type TableInput = TableOptions & {
   rowHeader: string; struck?: number[][]; struckReason?: string; excluded?: ExcludedCell[]; origin?: PrismOrigin;
+  workbook?: WorkbookOrigin;
 };
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
@@ -147,6 +156,7 @@ export const savedTableSchema = z.object({
   table: z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
     batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
+    workbook: workbookOriginSchema.optional(),
     struck: z.array(z.tuple([z.number(), z.number()])).optional(), struckReason: z.string().optional(),
     excluded: z.array(excludedCellSchema).optional(),
   }).nullable(),

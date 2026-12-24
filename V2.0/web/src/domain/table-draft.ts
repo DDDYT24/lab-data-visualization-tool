@@ -1,4 +1,4 @@
-import type { ExcludedCell, PrismOrigin, TableOptions, TableType } from "./research-preparation";
+import type { ExcludedCell, PrismOrigin, TableOptions, TableType, WorkbookOrigin } from "./research-preparation";
 
 /** A table as it is typed, before the server has read it. */
 export type TableDraft = Omit<TableOptions, "replicates"> & {
@@ -11,6 +11,8 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
   /** Values left out by hand; they stay with their cell, whatever it holds. */
   excluded?: ExcludedCell[];
   origin?: PrismOrigin;
+  /** The version of the linked workbook its cells were read from. */
+  workbook?: WorkbookOrigin;
 };
 /** The words of a new table, in the language of the screen. */
 type Words = (key: "templateFactorB" | "templateX" | "templateOutcome" | "templateGroupA" | "templateGroupB" | "defaultBatch") => string;

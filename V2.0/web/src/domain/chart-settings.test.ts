@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { changedTest, chartChoices, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, type ChartSettings } from "./chart-settings";
+import { changedTest, chartChoices, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -164,4 +164,14 @@ it("has no spec while a setting is missing", () => {
   expect(chartChoices({ ...newChartSettings(), seed: "" }, data, "en").spec).toBeNull();
   expect(chartChoices({ ...newChartSettings(), normalise: { control: " ", scale: "fold" } }, data, "en").spec).toBeNull();
   expect(chartChoices({ ...newChartSettings(), kind: "xy", points: false }, data, "en")).toMatchObject({ spec: null, emptyXY: true, missingRoles: true });
+});
+
+it("renames several groups at once, also two that swap their names", () => {
+  const settings = { ...newChartSettings(), groupOrder: ["WT", "KO", "Third"], control: "WT",
+    styles: [{ group: "WT", color: "#111111", marker: "o" }, { group: "KO", color: "#222222", marker: "s" }] as CategoryStyle[] };
+  const next = withRenamedGroups(settings, { WT: "KO", KO: "WT", Third: "Fourth" });
+  expect(next.groupOrder).toEqual(["KO", "WT", "Fourth"]);
+  expect(next.control).toBe("KO");
+  expect(next.styles.map(({ group, color }) => [group, color])).toEqual([["KO", "#111111"], ["WT", "#222222"]]);
+  expect(withRenamedGroups(settings, {})).toBe(settings);
 });
