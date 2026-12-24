@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
+from .cancellation import WorkTurn
 from .config import Settings
 from .preflight import PreflightReport, inspect_chart
 from .prism_files import read_prism
@@ -46,7 +47,7 @@ class ResearchWork(NamedTuple):
 
     available: Callable[[], ResearchStore]
     slots: threading.BoundedSemaphore
-    execution: threading.Lock
+    execution: WorkTurn
 
 
 class ApplyResearch(ResearchModel):
@@ -99,7 +100,7 @@ def register_research_routes(
     upload_dep = File(default=None)
     file_dep = File()
     slots = threading.BoundedSemaphore(2)
-    execution = threading.Lock()
+    execution = WorkTurn()
 
     @app.exception_handler(PreparationError)
     async def research_error(_request: Any, error: PreparationError) -> JSONResponse:

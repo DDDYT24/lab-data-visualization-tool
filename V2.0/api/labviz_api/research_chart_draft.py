@@ -121,24 +121,31 @@ class ChartDrafts(LatestDrafts):
         request: ChartDraftRequest,
         *,
         compare: bool,
+        idle: bool = False,
     ) -> tuple[dict[str, Any], str]:
         """The chart, or `superseded` once a newer draft came, and the timings as a header.
 
         Without `compare`, a chart whose comparison follows is answered without it, `pending`,
         unless the latest one was of the same test on the same values.
+        An `idle` one is asked for while nobody waits: other work ends it, as a newer draft would.
         A chart that cannot be drawn is answered with its `refusal`: while somebody types that is
         no failure. `data` says what the settings can name, as soon as the data could be read.
         """
         times = [perf_counter()]
         data: dict[str, Any] | None = None
         try:
-            with self.turn(project_id, session, sequence) as token, stopped_by(token):
+            with (
+                self.turn(project_id, session, sequence, idle=idle) as token,
+                stopped_by(token),
+            ):
                 times.append(perf_counter())
                 prepared, notices = self._read(project_id, request)
                 checkpoint()
                 data = {"mapping": prepared["plan"]["mapping"], **listed_labels(prepared)}
                 times.append(perf_counter())
-                result, pending = self._computed(project_id, request, prepared, compare=compare)
+                result, pending = self._computed(
+                    project_id, request, prepared, compare=compare, keep=not idle
+                )
                 times.append(perf_counter())
                 view = {
                     "pending": pending,
@@ -193,8 +200,10 @@ class ChartDrafts(LatestDrafts):
         prepared: dict[str, Any],
         *,
         compare: bool,
+        keep: bool = True,
     ) -> tuple[dict[str, Any], bool]:
-        """The chart's result, and whether its comparison is still to come."""
+        """The chart's result, and whether its comparison is still to come. With `keep`, the
+        comparison is the one the editor's next draft looks at first."""
         spec = new_chart_spec(prepared, request.spec)
         asked = (
             project_id,
@@ -206,7 +215,7 @@ class ChartDrafts(LatestDrafts):
         known = last[1] if last is not None and last[0] == asked else None
         compare = compare or known is not None
         result = compute_chart(prepared, spec, compare=compare, analysis=known)
-        if spec.test is not None and "analysis" in result:
+        if keep and spec.test is not None and "analysis" in result:
             self._compared = (asked, result["analysis"])
         return result, not compare and comparison_follows(spec)
 

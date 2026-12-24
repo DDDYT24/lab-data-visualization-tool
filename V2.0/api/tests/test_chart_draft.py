@@ -163,6 +163,8 @@ class Workbench:
             self.sequence += 1
             sequence = self.sequence
         query = {"session": session, "sequence": sequence, "part": part}
+        if body.pop("idle", False):
+            query["idle"] = "true"
         return self.client.post(f"{self.url}/chart-drafts", params=query, json={"spec": {}, **body})
 
     def draft(self, **body: Any) -> dict[str, Any]:
@@ -629,6 +631,52 @@ def test_a_cancelled_draft_stops_and_is_not_answered(
     assert bench.ask(sequence=4, table=TABLE).json()["superseded"] is True
     assert bench.ask(sequence=5, table=TABLE).json()["superseded"] is False
     assert bench.ask(session="two", sequence=1, table=TABLE).json()["superseded"] is False
+
+
+def test_an_idle_draft_gives_way_to_all_other_work(
+    bench: Workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    busy = {"sequence": 1, "superseded": True}
+    # While other work has the turn it is not begun, and it does not wait.
+    with turns.execution:
+        assert bench.ask(session="idle", sequence=1, table=TABLE, idle=True).json() == busy
+    # The same one can be asked for again, and is the drawing any draft gives.
+    again = bench.ask(session="idle", sequence=1, table=TABLE, idle=True).json()
+    assert again["superseded"] is False
+    assert again["plan"] == bench.draft(table=TABLE)["plan"]
+
+    # Work of any kind that comes ends one that runs, at its next step.
+    held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
+    running = in_background(bench, answers, 2, session="idle", idle=True)
+    assert held.entered.wait(30)
+    worked = threading.Event()
+
+    def work() -> None:
+        with turns.execution:
+            worked.set()
+
+    other = threading.Thread(target=work)
+    other.start()
+    ((_, token),) = turns.active.values()
+    while not token._cancelled:
+        assert other.is_alive()
+    held.release.set()
+    running.join(60)
+    other.join(60)
+    assert worked.is_set() and held.finished == []
+    assert answers[2].json() == {"sequence": 2, "superseded": True}
+    assert not turns.active and not turns.execution.locked()
+
+
+def test_an_idle_draft_leaves_the_editor_its_comparison(bench: Workbench) -> None:
+    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    bench.draft(table=TABLE, spec=ANOVA)
+    kept = turns._compared
+    assert kept is not None
+    view = bench.ask(session="idle", table=TABLE, spec={**ANOVA, "kind": "bar_points"}, idle=True)
+    assert view.json()["chart"]["analysis"] is not None
+    assert turns._compared is kept
 
 
 def test_a_draft_does_not_need_a_place_in_the_job_queue(bench: Workbench) -> None:
