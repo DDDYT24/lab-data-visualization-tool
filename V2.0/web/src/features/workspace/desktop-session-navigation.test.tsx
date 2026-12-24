@@ -172,7 +172,8 @@ it.each([
     entries: { [key]: { version: 1, projectId: "p1", base: { research: "r1" }, value } } });
   expect(container.querySelector('[data-testid="chart-types"] [aria-pressed="true"]')?.textContent).toBe(family);
   if (kind.startsWith("factor_")) {
-    expect(container.textContent).toContain("Map factor B");
+    // Its column can be named only in files; a table is of its type.
+    expect(container.querySelector('[data-testid="chart-missing"]')?.textContent).toBe("Needs a grouped table");
     const generate = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Save chart");
     expect(generate?.disabled).toBe(true);
   }

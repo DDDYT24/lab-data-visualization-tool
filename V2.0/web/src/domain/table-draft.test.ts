@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { renamedGroup, type TableDraft } from "./table-draft";
+import { clipboardCells, clipboardText, renamedGroup, type TableDraft } from "./table-draft";
 
 const table = (header: string[], rows = [["1", "2", "3", "4"]], tableType: TableDraft["tableType"] = "column") => (
   { tableType, cells: [header, ...rows] } as TableDraft);
@@ -8,6 +8,12 @@ const renamed = (before: string[], after: string[], type?: TableDraft["tableType
   const found = renamedGroup(table(before, undefined, type), table(after, undefined, type));
   return found && [found.from, found.to, found.table.cells[0]];
 };
+
+it("copies cells as a spreadsheet does, and reads them back", () => {
+  const cells = [["Dose", "1.50"], ["", 'a "b"'], ["two\nlines", "a\tb"]];
+  expect(clipboardText(cells)).toBe('Dose\t1.50\n\t"a ""b"""\n"two\nlines"\t"a\tb"');
+  expect(clipboardCells(clipboardText(cells))).toEqual(cells);
+});
 
 it("finds the group whose header was given another name", () => {
   expect(renamed(["A", "B", "C", "D"], ["A", " KO ", "C", "D"])).toEqual(["B", "KO", ["A", " KO ", "C", "D"]]);

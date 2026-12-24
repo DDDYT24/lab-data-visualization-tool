@@ -1,8 +1,9 @@
 "use client";
 
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, TextField, Typography } from "@mui/material";
+import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, Stack, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState } from "react";
 
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
 import { shownUnit, unspecifiedUnit } from "@/domain/research-preparation";
@@ -13,22 +14,31 @@ import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
 
 /** The files of a project and what their columns hold. */
-export function ResearchFiles({ project, details: { form, change } }: { project: ResearchProject; details: ResearchDetails }) {
+export function ResearchFiles({ project, details: { form, change, wanted, lookFor } }: { project: ResearchProject; details: ResearchDetails }) {
   const text = useWording();
   const tt = useTranslations("researchTable");
   const importedFile = useWorkspaceStore((state) => state.selectedFile?.sourceFile);
   const { busy, data, plan, columns, files, sourceRows, workbooks, edit, inspectSources, sourceName } = project;
   const allColumns = [...new Set([...columns, ...(data?.columns ?? []), ...plan.steps.flatMap((step) =>
     step.kind === "wide_to_long" ? [String(step.nameField), String(step.valueField)] : [])])];
+  const fields = useRef<HTMLDivElement>(null);
+  const open = form.expandedSections.metadata ?? false;
+  // A field in the fold takes the focus when the fold has opened.
+  const [unfolded, setUnfolded] = useState(open);
+  useEffect(() => {
+    const field = wanted && unfolded && fields.current?.querySelector<HTMLInputElement>(`[data-role="${wanted}"] input`);
+    if (!field) return;
+    field.focus(); lookFor(null);
+  }, [wanted, unfolded, lookFor]);
   const roleInput = ([key, en, cn]: readonly [string, string, string]) => (
-    <Autocomplete key={key} freeSolo options={allColumns}
+    <Autocomplete key={key} data-role={key} freeSolo options={allColumns}
       inputValue={plan.mapping[key] ?? ""}
       onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null } })}
       renderInput={(params) => <TextField {...params} label={text(en, cn)} size="small" />}
     />
   );
 
-  return <>
+  return <Stack ref={fields} spacing={2}>
       <Typography variant="body2">{text(
         "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV/TXT files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
         "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV/TXT 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
@@ -59,7 +69,7 @@ export function ResearchFiles({ project, details: { form, change } }: { project:
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
         {roles.slice(0, 6).map(roleInput)}
       </Box>
-      <Accordion expanded={form.expandedSections.metadata ?? false} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, metadata: value } })}>
+      <Accordion expanded={open} slotProps={{ transition: { onEntered: () => setUnfolded(true), onExit: () => setUnfolded(false) } }} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, metadata: value } })}>
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{text("More metadata, limits and experimental records", "分组、配对、检出限与实验记录")}</AccordionSummary>
         <AccordionDetails>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
@@ -73,5 +83,5 @@ export function ResearchFiles({ project, details: { form, change } }: { project:
           </Box>
         </AccordionDetails>
       </Accordion>
-  </>;
+  </Stack>;
 }

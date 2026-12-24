@@ -82,7 +82,7 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
   const method = analysis ? analysisMethodLabel(analysis, language) : asked && methodLabel(asked.method, language);
   const followUp = analysis ? analysis.result.comparisons?.method : asked && asked.comparisons !== "none" ? asked.comparisons : null;
   const name = method ? followUp ? testText("testAndFollowUp", { test: method, followUp: comparisonName(followUp, language) }) : method
-    : spec.summary !== "none" ? summaries[spec.summary]?.label[language] ?? spec.summary : layers[spec.kind as string]?.title[language] ?? spec.kind;
+    : spec.summary !== "none" ? summaries[spec.summary]?.label[language] ?? spec.summary : layers[spec.kind as string]?.short[language] ?? spec.kind;
   // An old p must not stand beside a new table. What holds no p only steps back, as the figure does.
   const hidden = !current && compares;
   const back = { opacity: current ? 1 : 0.4, transition: "opacity 180ms ease, color 150ms", transitionDelay: current ? "0ms" : "200ms, 0ms", ...still };

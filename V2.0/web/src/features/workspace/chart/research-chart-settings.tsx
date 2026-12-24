@@ -113,9 +113,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
   const wide = ["all", "control", "none"] as const;
   const shownMarks = wide[Math.max(wide.indexOf(choices.marks?.show ?? "none"), wide.indexOf(marksFit))], markLabel = choices.marks?.label ?? "p";
   const testsClosed = !!choices.fit?.compareEc50;
-  const missing = layer.roles.filter((role) => !data.mapping?.[role]);
   return <Stack spacing={1.5}>
-    {missing.length > 0 && <Alert severity="warning">{t("rolesMissing", { roles: missing.map((role) => t(`role.${role}`)).join(language === "zh" ? "、" : ", ") })}</Alert>}
     {choices.emptyXY && <Alert severity="info">{xyText("emptyXY")}</Alert>}
     {choices.takes("orientation") && <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("orientation.title")} value={settings.orientation ?? "vertical"}
       onChange={(_, next: "vertical" | "horizontal" | null) => { if (next) change({ orientation: next === "vertical" ? null : next }, true); }}>

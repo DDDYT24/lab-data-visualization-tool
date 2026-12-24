@@ -1147,7 +1147,9 @@
     "result": "结果",
     "interval": "区间",
     "range": "{lower} 至 {upper}",
-    "cells": "单元格"
+    "cells": "单元格",
+    "nOf": "n（{unit}）",
+    "unit": { "sample": "样本", "experimental_unit": "实验单位" }
   },
   "researchChart": {
     "savedHere": "此图已保存在本机。",
@@ -1175,6 +1177,7 @@
     "excludedMore": "另有 {count} 个",
     "comparisons": "多重比较",
     "difference": "差值",
+    "olderData": "此图使用历史图表的数据绘制。只有用当前数据绘制的图表可以保存。",
     "useCurrentData": "用当前数据绘制",
     "tableSavedOnly": "表格已保存，图表未保存：{reason}",
     "exclusionsUnplaced": "{cells} 中没有可排除的数值，这些排除未生效。请确认要排除的数值是否已移到别处。",
@@ -1220,6 +1223,9 @@
     "tables": { "contingency": "计数图", "survival": "生存曲线" },
     "needsRoles": "需要{roles}",
     "needsTable": {
+      "xy": "需要 XY 表",
+      "grouped": "需要分组表",
+      "files": "需要含样本、配对键和时间列的文件",
       "measured": "需要测量值表格",
       "contingency": "需要计数表",
       "survival": "需要生存表"
@@ -1258,8 +1264,10 @@
     },
     "parts": "图的各部分",
     "back": "全部设置",
+    "chooseColumn": "选择列",
     "rolesMissing": "请先在数据中映射{roles}，再绘制此图。",
     "role": {
+      "value": "测量值",
       "sample": "样本",
       "pair": "配对键",
       "time": "时间",
@@ -1594,6 +1602,7 @@
       "conditions": "轴下条件表",
       "cell": "单元格 {on}",
       "paste": "在 {on} 粘贴",
+      "clearRange": "清空 {on}",
       "clear": "清空表格",
       "addRow": "添加行",
       "addColumn": "添加列",

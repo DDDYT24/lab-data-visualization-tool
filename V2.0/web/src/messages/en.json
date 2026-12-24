@@ -1147,7 +1147,9 @@
     "result": "Result",
     "interval": "Interval",
     "range": "{lower} to {upper}",
-    "cells": "Cells"
+    "cells": "Cells",
+    "nOf": "n ({unit})",
+    "unit": { "sample": "samples", "experimental_unit": "experimental units" }
   },
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",
@@ -1175,6 +1177,7 @@
     "excludedMore": "and {count} more",
     "comparisons": "Comparisons",
     "difference": "Difference",
+    "olderData": "Drawn from the data of a historical chart. Only a chart of the current data can be saved.",
     "useCurrentData": "Draw with the current data",
     "tableSavedOnly": "The table is saved, the chart is not: {reason}",
     "exclusionsUnplaced": "No value is left out in {cells}: these cells hold none now. Check that a value to exclude did not move elsewhere.",
@@ -1220,6 +1223,9 @@
     "tables": { "contingency": "Count chart", "survival": "Survival curve" },
     "needsRoles": "Needs {roles}",
     "needsTable": {
+      "xy": "Needs an XY table",
+      "grouped": "Needs a grouped table",
+      "files": "Needs files with sample, pair and time columns",
       "measured": "Needs a table of measured values",
       "contingency": "Needs a counts table",
       "survival": "Needs a survival table"
@@ -1258,8 +1264,10 @@
     },
     "parts": "Parts of the figure",
     "back": "All settings",
+    "chooseColumn": "Choose the column",
     "rolesMissing": "Map {roles} in the data to draw this chart.",
     "role": {
+      "value": "measurement",
       "sample": "sample",
       "pair": "pair",
       "time": "time",
@@ -1594,6 +1602,7 @@
       "conditions": "conditions under the axis",
       "cell": "cell {on}",
       "paste": "paste at {on}",
+      "clearRange": "clear {on}",
       "clear": "clear table",
       "addRow": "add row",
       "addColumn": "add column",

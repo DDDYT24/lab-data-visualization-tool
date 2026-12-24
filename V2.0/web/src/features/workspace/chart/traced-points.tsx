@@ -37,7 +37,8 @@ export function TracedPoints({ drawn, tracing }: { drawn: ChartParts; tracing: C
   const wanted = new Set(idsIn(picked?.cells)), near = new Set(idsIn(pointed));
   const chosen = points.filter(({ id }) => wanted.has(id));
   const hovered = points.filter(({ id }) => near.has(id) && !wanted.has(id));
-  const here = picked?.by === "point" ? points.findIndex(({ id }) => wanted.has(id)) : -1;
+  // The keys go on from what is marked already, so that never a second point is.
+  const here = points.findIndex(({ id }) => wanted.has(id));
   const index = Math.min(here >= 0 ? here : at, points.length - 1);
   // Pointing ends with what was pointed at.
   useEffect(() => () => store.setState({ pointed: null }), [store]);
@@ -47,9 +48,9 @@ export function TracedPoints({ drawn, tracing }: { drawn: ChartParts; tracing: C
     const step = STEPS[event.key];
     if (step !== undefined) {
       const next = Math.min(points.length - 1, Math.max(0, index + step));
-      setAt(next); pick(points[next]!.id);
+      setAt(next); pick(points[next]!.id); point(points[next]!.id);
     } else if (event.key === "Enter" || event.key === " ") pick(points[index]!.id, true);
-    else if (event.key === "Escape") pick(null);
+    else if (event.key === "Escape") { setAt(index); pick(null); point(points[index]!.id); }
     else return;
     event.preventDefault();
   }

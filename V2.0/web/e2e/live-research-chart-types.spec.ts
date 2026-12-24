@@ -44,7 +44,7 @@ test("a pasted table is drawn in every type that fits; pointing shows one, a cli
 
   // What is missing is told where it is pointed at.
   await tile(charts, "XY").hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Needs numeric X");
+  await expect(page.getByRole("tooltip")).toHaveText("Needs an XY table");
   await expect(preview(charts)).toHaveCount(0);
 
   await tile(charts, "Violin").click();
