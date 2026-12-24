@@ -147,7 +147,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   useEffect(() => {
     let active = true;
     researchFigureApi.list(projectId).then(async (result) => {
-      const selected = desktopDraftBase(`figure:${projectId}`)?.figure ?? result.boards[0]?.id;
+      // A draft of a layout that was never saved has no figure, also when one was saved since.
+      const kept = desktopDraftBase(`figure:${projectId}`);
+      const selected = kept ? kept.figure : result.boards[0]?.id;
       const board = selected ? await researchFigureApi.get(projectId, selected) : null;
       if (!active) return;
       setHistory(result);

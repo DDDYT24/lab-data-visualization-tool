@@ -486,6 +486,8 @@ class Session:
             "initial": self.initial,
             "warning": self.warning,
             "format": "labviz-desktop-session-v1",
+            # A page asks for /session/draft and /session/state only when it finds this.
+            "runningDraft": True,
         }
 
     def handle(self, handler):

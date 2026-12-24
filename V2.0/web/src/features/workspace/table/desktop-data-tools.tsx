@@ -2,7 +2,7 @@
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
-type Operation = { state: string; action: string; message?: string; backupDirectory?: string; copyId?: string; restoredProfileRoot?: string };
+type Operation = { state: string; action: string; message?: string; code?: string; backupDirectory?: string; copyId?: string; restoredProfileRoot?: string };
 type Profiles = { activeCopyId: string | null; nextCopyId: string | null; copies: { copyId: string; profileId: string }[]; unavailableCopies: number };
 type Status = { operation: Operation | null; backups: { backupId: string; createdUtcSeconds: number }[]; profiles?: Profiles };
 async function call(route: string, value?: object) {
@@ -11,7 +11,7 @@ async function call(route: string, value?: object) {
     headers: { "Content-Type": "application/json", "X-LabViz-Desktop": bridge.token },
     body: value ? JSON.stringify(value) : undefined, signal: AbortSignal.timeout(30000) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "The data operation could not start.");
+  if (!response.ok) throw Object.assign(new Error(result.message || "The data operation could not start."), { code: result.code });
   return result;
 }
 export function DesktopDataTools() {
@@ -20,7 +20,13 @@ export function DesktopDataTools() {
   // fetch rejects with a TypeError, and the 30 s timeout with a TimeoutError, when the host does not answer.
   const failure = (reason: unknown) => reason instanceof TypeError || (reason instanceof DOMException && reason.name === "TimeoutError")
     ? t("LabViz did not answer the data tools. Try again.", "LabViz 没有响应数据工具，请重试。")
-    : reason instanceof Error ? reason.message : String(reason);
+    : (reason as { code?: string }).code === "storage-full" ? told({ state: "failed", action: "", code: "storage-full" })
+      : reason instanceof Error ? reason.message : String(reason);
+  const told = (operation: Operation) => operation.code === "storage-full"
+    ? t("There is no room left on the disk. Nothing was changed. Free some space and try again.", "磁盘空间已满，未做任何更改。请腾出空间后重试。")
+    : operation.code === "interrupted"
+      ? t("LabViz ended before this operation was finished. Your data is unchanged; start it again.", "LabViz 在操作完成前已退出，数据没有改变，请重新开始。")
+      : operation.message;
   const [status, setStatus] = useState<Status>({ operation: null, backups: [] });
   const [backupId, setBackupId] = useState("");
   const [copyId, setCopyId] = useState("");
@@ -69,7 +75,7 @@ export function DesktopDataTools() {
     <Button disabled={busy || waiting} onClick={() => void submit("clear-cache")}>{t("Clear calculation cache", "清理计算缓存")}</Button>
     {waiting && <Alert severity="info">{t("Waiting for current work to finish, then saving your workspace before maintenance…", "等待当前任务结束，保存工作区后执行维护……")}</Alert>}
     {status.operation?.state === "completed" && <Alert severity="success">{t("Data operation completed.", "数据操作已完成。")}{status.operation.backupDirectory || status.operation.restoredProfileRoot}</Alert>}
-    {status.operation?.state === "failed" && <Alert severity="warning">{status.operation.message}</Alert>}
+    {status.operation?.state === "failed" && <Alert severity="warning">{told(status.operation)}</Alert>}
     {status.profiles && <>
       <Typography data-testid="desktop-active-profile">{t("Current profile", "当前资料")}: {copyLabel(status.profiles.activeCopyId)}</Typography>
       <Typography role="status" data-testid="desktop-next-profile">{t("Next launch", "下次启动")}: {copyLabel(status.profiles.nextCopyId)}</Typography>

@@ -84,7 +84,7 @@ try {
     // The figure is looked at first when the draft was left there; the table is where the values are.
     let figure = '';
     const drew = before.some(item => item.project === project && item.event === 'step' && item.figure);
-    if (drew) { await tab('Figures'); await expect(board.getByRole('combobox', { name: 'Chart for panel A', exact: true })).toBeVisible(); figure = await figureTitle.inputValue(); await tab('Data and chart'); }
+    if (drew) { await tab('Figures'); await expect(board.getByRole('combobox', { name: 'Chart for panel A', exact: true })).toBeVisible(); await expect(board.getByTestId('figure-save-state')).not.toHaveText('Loading layout…'); figure = await figureTitle.inputValue(); await tab('Data and chart'); }
     await page.waitForTimeout(500);
     const later = await page.getByTestId('desktop-recovery-warning').allInnerTexts();
     now = await see(figure);

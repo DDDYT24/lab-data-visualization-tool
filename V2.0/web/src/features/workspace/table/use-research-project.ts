@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useWorkbooks } from "@/components/common/use-workbooks";
-import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
+import { desktopDraftBase, desktopDraftValue, forgetDesktopDraft, moveDesktopDrafts, useDesktopDraft } from "@/components/layout/desktop-session";
 import { newChartSettings, withRenamedGroup, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
@@ -29,6 +29,22 @@ async function savedTableOf(projectId: string, view: ResearchView, beside: strin
   if (!beside && (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE)) return null;
   const { table } = await researchApi.savedTable(projectId, beside ?? view.revisionId!);
   return table && { ...table, struck: table.struck && strikes(table.cells, table.struck) };
+}
+
+/**
+ * The program may have ended after a save and before the draft was kept again. A draft with nothing
+ * that is not in the revision is over then, and those of the other screens go along with it.
+ */
+async function settleDraft(projectId: string, view: ResearchView) {
+  const key = `research:${projectId}`, before = desktopDraftBase(key)?.research;
+  if (before === undefined || before === view.revisionId) return;
+  const left = desktopDraftValue(key) as { dirty?: boolean; entry?: string; table?: TableDraft };
+  if (left.dirty) {
+    const saved = left.entry === "table" ? await savedTableOf(projectId, view) : null;
+    if (!saved || !left.table || !sameTable(left.table, saved)) return;
+  }
+  forgetDesktopDraft(key);
+  moveDesktopDrafts(projectId, before, view.revisionId);
 }
 
 /** Works on the project while the screen waits; what goes wrong is told as its error. */
@@ -159,6 +175,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     let active = true;
     let offered: File[] = [];
     Promise.all([researchApi.get(projectId), startOf(projectId)]).then(async ([result, start]) => {
+      if (active) await settleDraft(projectId, result);
       if (!active) return;
       setView(result);
       if (result.data) {
@@ -391,6 +408,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     // The steps lead back to tables and plans of the revision before.
     else edits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
     forgetHandoff(projectId);
+    if (next.revisionId !== view?.revisionId) moveDesktopDrafts(projectId, view?.revisionId ?? null, next.revisionId);
     setView(next); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
     setFiles([]); setDirty(false); onAccept();
