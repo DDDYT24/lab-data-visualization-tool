@@ -85,17 +85,18 @@ class Sheet:
     filled: list[int] = field(default_factory=list)
 
 
-def names_columns(cells: list[str]) -> bool:
-    """Whether the importer takes the row as column names (``parse_sources``)."""
-    return all(cell.strip() for cell in cells) and len(set(cells)) == len(cells)
+def repeated(cells: list[str]) -> list[int]:
+    """The places of names that stand more than once, as over readings side by side."""
+    return [at for at, cell in enumerate(cells) if cells.count(cell) > 1]
 
 
 def read_sheet(sheet: Any, formulas: Any, header_row: int | None) -> Sheet:
     """The sheet from ``header_row`` on.
 
     With None the column names are in row 1, unless that row cannot name the columns of the rows
-    after it; those files were refused. A wider row further down is a stray cell, not a table
-    below a title, and is refused by its number.
+    after it; those files were refused. Names that repeat are names when numbers follow them, not
+    when the next row tells them apart. A wider row further down is a stray cell, not a table below
+    a title, and is refused by its number.
     """
     # Imported where it is used: the service starts without openpyxl (see ``xlsx_row``).
     from openpyxl.utils import get_column_letter
@@ -104,6 +105,7 @@ def read_sheet(sheet: Any, formulas: Any, header_row: int | None) -> Sheet:
     writer = csv.writer(stream, delimiter="\t")
     read = Sheet()
     first = header_row or 1
+    same: list[int] = []
     blank = 0
     for number, (values, written) in enumerate(
         zip(rows_of(sheet, values_only=False), rows_of(formulas), strict=True), 1
@@ -125,11 +127,14 @@ def read_sheet(sheet: Any, formulas: Any, header_row: int | None) -> Sheet:
         if len(cells) > WIDTH:
             fail("column-limit", "A sheet has more than 128 columns.")
         if header_row is None and (
-            len(cells) > read.width and len(read.filled) < TOP_ROWS
+            (len(cells) > read.width and len(read.filled) < TOP_ROWS)
+            or (len(read.filled) == 1 and any(isinstance(values[at].value, str) for at in same))
             if read.filled
-            else number > 1 or not names_columns(cells)
+            else number > 1 or not all(cell.strip() for cell in cells)
         ):
             return Sheet()
+        if not read.filled:
+            same = repeated(cells)
         if not read.filled and number > first:
             fail("workbook-header", f"Row {first} is empty; row {number} is not.", row=number)
         stream.write("\r\n" * blank)

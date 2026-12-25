@@ -71,6 +71,13 @@ def test_a_sheet_that_starts_with_its_names_is_not_asked_about() -> None:
     assert read["text"] == strict["text"]
 
 
+def test_names_over_readings_side_by_side_are_not_asked_about() -> None:
+    rows: list[list[Any]] = [["Dose", "Drug A", "Drug A"], [0.1, 1.8, None], [1, 10, 13]]
+    read = asked(rows)
+    assert read["headerRow"] == 1
+    assert read["text"] == asked(rows, 1)["text"]
+
+
 def test_a_stray_cell_far_below_is_refused_by_its_row_and_not_asked_about() -> None:
     rows: list[list[Any]] = [["x", "y"], *([n, n] for n in range(100)), [1, 2, "stray"]]
     read = asked(rows)
