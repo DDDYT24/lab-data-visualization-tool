@@ -57,7 +57,8 @@ function formatBytes(bytes: number): string {
 }
 
 export function HistoryScreen() {
-  const zh = useLocale().startsWith("zh");
+  const locale = useLocale();
+  const zh = locale.startsWith("zh");
   const [listView, setListView] = useState(false);
   const t = useTranslations("history");
   const refusalText = useRefusalText();
@@ -402,7 +403,7 @@ export function HistoryScreen() {
                     variant="outlined"
                   />
                   <Typography color="text.secondary" variant="caption">
-                    {new Intl.DateTimeFormat(undefined, {
+                    {new Intl.DateTimeFormat(locale, {
                       dateStyle: "medium",
                     }).format(new Date(project.updatedAt))}
                   </Typography>
@@ -588,7 +589,7 @@ export function HistoryScreen() {
                       <Stack spacing={1} sx={{ p: 1.5 }}>
                         <Typography noWrap sx={{ fontWeight: 650 }}>{snapshot.title}</Typography>
                         <Typography color="text.secondary" variant="caption">
-                          {snapshot.format.toUpperCase()} · {formatBytes(snapshot.byteSize)} · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(snapshot.createdAt))}
+                          {snapshot.format.toUpperCase()} · {formatBytes(snapshot.byteSize)} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(snapshot.createdAt))}
                         </Typography>
                         <Stack direction="row" spacing={1}>
                           <Button component="a" href={snapshot.downloadUrl} size="small" startIcon={<FileDownloadOutlinedIcon />} variant="outlined">

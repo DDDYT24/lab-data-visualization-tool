@@ -20,7 +20,7 @@ reproduce the problem, and the expected and the actual result.
 - It binds to `127.0.0.1` by default. Do not open the ports to others without HTTPS, sign-in and
   access control.
 - Treat the data folder and every backup as sensitive: `V2.0/api/.labviz/` when you run from source,
-  `%LOCALAPPDATA%\LabVizV23` for the installed program.
+  `%LOCALAPPDATA%\LabVizDesktopPreview` for the installed program.
 - Do not commit `.env`, credentials of remote databases or object storage, or real experimental data
   to Git.
 - Install and upgrade dependencies from the lock files in the repository, and run the full

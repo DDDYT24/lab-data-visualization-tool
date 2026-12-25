@@ -759,24 +759,12 @@
   },
   "help": {
     "title": "帮助与科研说明",
-    "description": "用通俗语言说明从数据到首张科研图表的完整流程。",
+    "description": "从表格到图，以及每个数字的含义。",
     "search": "搜索帮助",
     "methodsTitle": "统计方法",
     "commonQuestions": "常见问题",
     "noMatchTitle": "没有匹配的帮助内容",
     "noMatchDescription": "可尝试搜索置信区间、抽样或原始文件等更宽泛的词语。",
-    "workflowTitle": "上传文件如何变成图表",
-    "workflowDescription": "每次本地上传都遵循同一条可检查流程。浏览器负责图表配置，Python 服务负责数据处理。",
-    "workflowSteps": {
-      "upload": "上传文件",
-      "receive": "FastAPI 接收",
-      "parse": "pandas 解析表格",
-      "types": "识别字段类型",
-      "quality": "检查数据质量",
-      "config": "保存图表配置",
-      "draw": "ECharts 绘制预览"
-    },
-    "exportNote": "PNG、SVG 和 PDF 由 Python 后端根据已验证的图表配置独立生成；论文导出不会复用浏览器截图。",
     "tipsTitle": "在关键决定处给你的小提示",
     "tips": {
       "import": "导入工作簿时，先选择测量工作表并确认表头行，再重新导入。",

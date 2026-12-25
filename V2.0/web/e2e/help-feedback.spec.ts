@@ -4,15 +4,13 @@ import { expect, test } from "./fixtures";
 
 import { installMockApi } from "./support/mock-api";
 
-test("explains the local processing path and shows the whole problem report", async ({ page }) => {
+test("explains the way from a table to a figure and shows the whole problem report", async ({ page }) => {
   await installMockApi(page);
   await page.goto("/help");
 
-  await expect(page.getByRole("heading", { name: "How an upload becomes a chart" })).toBeVisible();
-  await expect(page.getByText("FastAPI receives it")).toBeVisible();
-  await expect(
-    page.getByText(/PNG, SVG, and PDF are generated independently by the Python backend/),
-  ).toBeVisible();
+  for (const name of ["Paste a table, get a figure", "Say what counts as n", "Test, compose, export"]) {
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  }
   await expect(page.getByText("What is a prediction interval?", { exact: true })).toBeVisible();
   await expect(page.getByText("What is a simultaneous confidence band?", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Report a problem" })).toBeVisible();

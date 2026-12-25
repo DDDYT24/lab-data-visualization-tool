@@ -32,36 +32,36 @@ import { ProblemReport } from "./problem-report";
 
 const guidesEn = [
   {
-    title: "Import an experiment file",
-    body: "Choose XLSX, CSV, TSV, TXT, or JSON. Confirm the detected sheet, header row, numeric columns, and units before continuing.",
+    title: "Paste a table, get a figure",
+    body: "Press Ctrl+V on the start page, open a file, or link an Excel workbook. Name each group in the first row. Columns of the same name side by side are repeats.",
     icon: FileUploadOutlinedIcon,
   },
   {
-    title: "Review suspicious values",
-    body: "LabViz explains why a value was flagged. You decide whether to keep it, exclude it from the chart, or remove it only from the cleaned copy.",
+    title: "Say what counts as n",
+    body: "Click the line above the table and set Replicate columns. Readings of the same unit are averaged before a test, so n is the number of mice, wells or patients, not of readings.",
     icon: CleaningServicesOutlinedIcon,
   },
   {
-    title: "Create a publication figure",
-    body: "Start with a recommended chart, then adjust labels, units, colors, fitting, uncertainty, dimensions, DPI, and output format.",
+    title: "Test, compose, export",
+    body: "Choose a test under Statistical test. Save charts and put up to six on one figure under Figures. Download PNG, SVG, PDF or TIFF below the figure.",
     icon: AutoGraphRoundedIcon,
   },
 ];
 
 const guidesZh = [
   {
-    title: "导入实验文件",
-    body: "选择 XLSX、CSV、TSV、TXT 或 JSON。在继续前确认识别出的工作表、表头行、数值列和单位。",
+    title: "粘贴表格就有图",
+    body: "在开始页面按 Ctrl+V，也可以打开文件或链接 Excel 工作簿。第一行写组名，并排的同名列就是重复。",
     icon: FileUploadOutlinedIcon,
   },
   {
-    title: "检查可疑数值",
-    body: "LabViz 会解释标记原因。你可以保留数值、仅从图表排除，或只从清洗副本中删除。",
+    title: "说明 n 算什么",
+    body: "点表格上方那一行，设置“重复列”。同一单位的读数会先取平均再检验，所以 n 是小鼠、孔或患者的数目，不是读数的数目。",
     icon: CleaningServicesOutlinedIcon,
   },
   {
-    title: "创建论文图表",
-    body: "从推荐图表开始，再调整标签、单位、颜色、拟合、不确定性、尺寸、DPI 和输出格式。",
+    title: "检验、拼图、导出",
+    body: "在“统计检验”下选择方法。保存图表后，可在“组合图”里把最多六张拼成一张。PNG、SVG、PDF 和 TIFF 在图下方下载。",
     icon: AutoGraphRoundedIcon,
   },
 ];
@@ -255,57 +255,6 @@ export function HelpScreen() {
             );
           })}
         </Box>
-      ) : null}
-
-      {!search ? (
-        <Paper sx={{ border: 1, borderColor: "divider", p: { xs: 2, md: 3 } }}>
-          <Stack spacing={2}>
-            <Typography component="h2" sx={{ fontWeight: 750 }}>
-              {t("workflowTitle")}
-            </Typography>
-            <Typography color="text.secondary" variant="body2">
-              {t("workflowDescription")}
-            </Typography>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1}
-              sx={{ flexWrap: "wrap" }}
-            >
-              {(
-                [
-                  "upload",
-                  "receive",
-                  "parse",
-                  "types",
-                  "quality",
-                  "config",
-                  "draw",
-                ] as const
-              ).map((step, index) => (
-                <Paper
-                  key={step}
-                  sx={{
-                    bgcolor: "action.hover",
-                    border: 1,
-                    borderColor: "divider",
-                    flex: "1 1 120px",
-                    p: 1.5,
-                  }}
-                >
-                  <Typography color="primary.main" variant="caption">
-                    {index + 1}
-                  </Typography>
-                  <Typography sx={{ fontWeight: 650 }} variant="body2">
-                    {t(`workflowSteps.${step}`)}
-                  </Typography>
-                </Paper>
-              ))}
-            </Stack>
-            <Typography color="text.secondary" variant="body2">
-              {t("exportNote")}
-            </Typography>
-          </Stack>
-        </Paper>
       ) : null}
 
       {!search ? (
