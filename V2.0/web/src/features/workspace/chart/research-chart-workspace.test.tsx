@@ -297,6 +297,26 @@ it("draws the groups as the table has them until an order is chosen", async () =
   expect(create.mock.lastCall?.[2]?.groupOrder).toEqual(["Drug 10", "Vehicle", "Drug 1"]);
 });
 
+it("takes no table of conditions while the chart lies, says why, and still lets one go", async () => {
+  emptyHistory();
+  await render("en", 2);
+  const label = "+ / − table under the axis";
+  const turn = async (name: string) => { await open(null); await act(async () => buttonNamed(name)!.click()); await open("xAxis"); };
+  await turn("Horizontal");
+  expect(checkbox(label)!.disabled).toBe(true);
+  // The tip says what the server would answer.
+  const tip = () => container.querySelector(`button[aria-label="${label}"]`);
+  await act(async () => { tip()!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("A + / − table stands under a vertical chart only. Set the chart to vertical, or remove the table.");
+  await turn("Vertical");
+  expect(tip()).toBeNull();
+  await act(async () => checkbox(label)!.click());
+  await turn("Horizontal");
+  expect([checkbox(label)!.checked, checkbox(label)!.disabled]).toEqual([true, false]);
+  await act(async () => checkbox(label)!.click());
+  expect([checkbox(label)!.checked, checkbox(label)!.disabled]).toEqual([false, true]);
+});
+
 it("fills in a table of conditions for the groups the data hold, and undoes it", async () => {
   const create = emptyHistory();
   await render("en", 2);
