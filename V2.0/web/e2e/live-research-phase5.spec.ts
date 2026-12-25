@@ -38,8 +38,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await page.unroute("**/research/preview");
   const projectId = new URL(page.url()).pathname.split("/").at(-1)!;
   const statePath = `/api/v1/projects/${projectId}/research`;
-  const stateUrl = process.env.LABVIZ_API_PROXY_TARGET ? new URL(statePath, process.env.LABVIZ_API_PROXY_TARGET).href : statePath;
-  expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).toBeNull();
+  expect((await (await page.request.get(statePath)).json()).revisionId).toBeNull();
   await previewPreparation(page);
   await expect(page.getByTestId("research-counts")).toContainText("Observations: 3");
   await page.route("**/research/apply", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Injected apply failure", code: "test-apply-failure" }) }));
@@ -47,7 +46,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   const apply = details(page).getByRole("button", { name: "Apply preview and save revision", exact: true });
   await apply.click();
   await expect(page.getByRole("alert").filter({ hasText: "Injected apply failure" })).toBeVisible();
-  expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).toBeNull();
+  expect((await (await page.request.get(statePath)).json()).revisionId).toBeNull();
   await details(page).getByRole("button", { name: "Reload saved status", exact: true }).click();
   await expect(details(page).getByRole("button", { name: "Discard preparation draft", exact: true })).toBeVisible();
   await closeDetails(page);
@@ -56,7 +55,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await openDetails(page);
   await applyPreparation(page);
   await expect(status(page)).toHaveText("Saved state");
-  expect((await (await page.request.get(stateUrl, { timeout: 10_000, headers: { Connection: "close" } })).json()).revisionId).not.toBeNull();
+  expect((await (await page.request.get(statePath)).json()).revisionId).not.toBeNull();
   await openDetails(page);
   const sourceRows = details(page).getByRole("table", { name: "Research observations" }).locator("tbody");
   await expect(sourceRows.locator("tr")).toHaveCount(3);
@@ -73,6 +72,10 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
 test("quick plot table state and source data commands survive workspace switching", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.request.post("/api/v1/local/session", { headers: { "X-LabViz-Local-Key": process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY! } });
+  // Only an API started by the source launcher names its files; which it names is for test_v23_source_data.py.
+  const folder = String.raw`C:\fixture\v23-development`;
+  await page.route("**/local/source-data", (route) => route.fulfill({ json: { available: true, database: `${folder}\\labviz.db`,
+    objects: `${folder}\\objects`, dataDirectory: folder, backupDirectory: String.raw`C:\fixture\v23-backups`, tool: String.raw`C:\fixture\source-data-v23.ps1` } }));
   await page.goto(QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({ name: "retained.csv", mimeType: "text/csv", buffer: Buffer.from("v\n" + Array.from({ length: 50 }, (_, i) => i + 1).join("\n") + "\n") });
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
@@ -85,9 +88,9 @@ test("quick plot table state and source data commands survive workspace switchin
   await expect(status(page)).toHaveText("Saved state");
   await openDetails(page);
   const tools = page.getByTestId("source-data-tools");
-  await expect(tools.getByRole("textbox", { name: "SQLite database", exact: true })).toHaveValue(/v23-phase5.*labviz.db$/);
+  await expect(tools.getByRole("textbox", { name: "SQLite database", exact: true })).toHaveValue(`${folder}\\labviz.db`);
   await tools.getByRole("button", { name: "Copy backup command", exact: true }).click();
-  await expect(tools.getByRole("textbox", { name: "PowerShell command", exact: true })).toHaveValue(/-Action Backup -DataDirectory/);
+  await expect(tools.getByRole("textbox", { name: "PowerShell command", exact: true })).toHaveValue(`& 'C:\\fixture\\source-data-v23.ps1' -Action Backup -DataDirectory '${folder}'`);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("-Action Backup");
   await tools.getByRole("textbox", { name: "Existing backup folder", exact: true }).fill(String.raw`C:\fixture\researcher's backup`);
   await tools.getByRole("button", { name: "Copy restore command", exact: true }).click();
