@@ -20,7 +20,7 @@ sys.path.insert(0,str(ROOT/'desktop/packaging'))
 from session import encoded, unlinked
 from maintenance import DATA_EPOCH
 import provenance
-from licenses import python_inventory, rust_inventory, web_inventory
+from licenses import matches_lock, python_inventory, rust_inventory, web_inventory
 
 
 def sha(path):
@@ -33,6 +33,7 @@ def freeze(bundle, output, cargo):
     licenses=bundle/'licenses';licenses.mkdir(exist_ok=True)
     web=web_inventory(ROOT,bundle)
     python=python_inventory(bundle)
+    matches_lock(python,ROOT/'V2.0/api/requirements.lock.txt')
     rust=rust_inventory(ROOT,bundle,cargo)
     inventory={'python':python,'rust':rust,'webReviewIssues':web['reviewIssues'],'webLockSha256':sha(ROOT/'V2.0/web/package-lock.json'),'pythonLockSha256':sha(ROOT/'V2.0/api/requirements.lock.txt'),'cargoLockSha256':sha(ROOT/'desktop/host/Cargo.lock'),'runtimeVersions':json.loads((ROOT/'V2.0/packaging/windows-v23/runtimes.json').read_text(encoding='utf-8'))}
     (licenses/'DEPENDENCIES.json').write_bytes(encoded(inventory))

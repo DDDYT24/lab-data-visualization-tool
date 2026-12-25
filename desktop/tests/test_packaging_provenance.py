@@ -219,6 +219,13 @@ class PackagingProvenanceTests(unittest.TestCase):
             self.put(site,'example.dist-info/RECORD','../../../../../../LICENSE,,\n')
             with self.assertRaisesRegex(ValueError,'escaped'):licenses.python_inventory(bundle)
 
+    def test_packaged_python_has_the_versions_of_the_lock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lock=self.put(Path(folder),'requirements.lock.txt',"pillow==13.0.0 \\\n    --hash=sha256:00\ntyping-extensions==4.16.0 ; sys_platform == 'win32' \\\n")
+            licenses.matches_lock([{'name':'Pillow','version':'13.0.0'},{'name':'typing_extensions','version':'4.16.0'}],lock)
+            for name,version in [('pillow','12.3.0'),('left-over','1.0')]:
+                with self.assertRaisesRegex(ValueError,name):licenses.matches_lock([{'name':name,'version':version}],lock)
+
     def test_web_readme_and_missing_notice_are_both_explicit(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder).resolve();bundle=root/'bundle';bundle.mkdir()
