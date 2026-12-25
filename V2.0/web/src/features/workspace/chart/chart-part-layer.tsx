@@ -80,6 +80,8 @@ export function ChartPartLayer({ chart, plan, groups, levels, part, hovered, onH
   }, [chart, plan, groups, levels]);
 
   useEffect(() => {
+    // Hidden before this runs, the drawing has been taken down; shown again, it gives another chart.
+    if (chart.isDisposed()) return;
     const canvas = chart.getZr();
     const under = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => now.current.drawn?.at(offsetX, offsetY);
     const move = (event: { offsetX: number; offsetY: number }) => {
