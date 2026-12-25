@@ -143,9 +143,13 @@ def lying(kind: str) -> dict[str, Any]:
     controls: list[dict[str, Any] | None] = [{"y": {"scale": scale, "domain": domain}}]
     upright, turned = (apply_notes(apply_axis_controls(plan, controls), [notes]) for plan in plans)
 
+    def along(value: float) -> float:
+        # A place on paper: the last bit of a logarithm differs between math libraries.
+        return round(axis_position(scale, value), 12)
+
     def place(x: float, y: float) -> list[float]:
         # Values run to the right, groups down.
-        return [axis_position(scale, y), x]
+        return [along(y), x]
 
     panel = turned["panels"][0]
     bracket = panel["notes"][4]
@@ -155,7 +159,7 @@ def lying(kind: str) -> dict[str, Any]:
         "plan": turned,
         "marks": {mark["id"]: [place(*at) for at in outline(mark)] for mark in panel["marks"]},
         "notes": {
-            "hline": axis_position(scale, 30.0),
+            "hline": along(30.0),
             "vline": 0.5,
             "rect": [place(0.6, 35.0), place(1.4, 60.0)],
             "rectLabel": place(*panel["notes"][2]["labelAt"]),

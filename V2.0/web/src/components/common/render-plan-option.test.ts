@@ -798,11 +798,12 @@ describe("lying charts", () => {
     const over = (series as Series[]).find((item) => String(item.id) === "notes-A")!, under = (series as Series[]).find((item) => String(item.id) === "notes-under-A")!;
     const draw = (index: number) => over.renderItem({ dataIndex: index, coordSys: frame }, identity).children as unknown as (Item & { x: number; y: number; rotation: number; style: Record<string, number | string> })[];
     const [limit, limitLabel] = draw(0), [start, startLabel] = draw(1), [windowLabel] = draw(2), [peak] = draw(3), [bracket, label] = draw(4);
-    expect(limit!.shape).toEqual({ x1: want.hline, x2: want.hline, y1: -200, y2: 1800 });
+    const close = (got: number[], to: number[]) => got.forEach((value, i) => expect(value).toBeCloseTo(to[i]!, 9));
+    const { x1, x2, y1, y2 } = limit!.shape as Record<string, number>;
+    close([x1!, x2!, y1!, y2!], [want.hline, want.hline, -200, 1800]);
     expect(limitLabel!.style).toMatchObject({ text: "limit", align: "left", verticalAlign: "top" });
     expect(start!.shape).toEqual({ x1: -100, x2: 900, y1: want.vline, y2: want.vline });
     expect(startLabel!.style).toMatchObject({ text: "start", align: "right", verticalAlign: "bottom" });
-    const close = (got: number[], to: number[]) => got.forEach((value, i) => expect(value).toBeCloseTo(to[i]!, 9));
     // In the corner of the range by the ends of the axes, as the export has it.
     close([Number(windowLabel!.style.x) + 4, Number(windowLabel!.style.y) + 4], want.rectLabel);
     expect(windowLabel!.style).toMatchObject({ align: "right", verticalAlign: "bottom" });
