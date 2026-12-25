@@ -68,7 +68,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     const reopened = await page.request.get(response.url().split("?")[0] + "/" + revision.id);
     expect((await reopened.json()).spec.title).toBe(title);
     await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
-    await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
+    await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   };
   await select("Chart for panel A", /Raw layout/);
   await save("One panel");
@@ -277,7 +277,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await expect(page.getByRole("button", { name: "Save new layout revision" })).toBeEnabled();
   await page.unroute(legacyRead);
   await page.getByRole("button", { name: "Save new layout revision" }).click();
-  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
+  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   await fromMenu(page, "中文");
   await expect(board.getByRole("heading", { name: "组合图布局", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

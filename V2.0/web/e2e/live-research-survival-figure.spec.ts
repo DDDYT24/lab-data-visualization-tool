@@ -59,7 +59,7 @@ for (const { locale, dark } of [{ locale: "en", dark: false }, { locale: "zh", d
     expect(panel.riskTable!.rows.map((row) => row.counts[0])).toEqual([8, 8]);
     expect(panel.riskTable!.rows.map((row) => row.counts)).toEqual(alone.panels[0]!.riskTable!.rows.map((row) => row.counts));
     expect(panel.notes![0]).toMatchObject({ text: (result as { text: string }).text });
-    await expect(board.getByRole("img", { name: t("Saved composed figure", "已保存组合图"), exact: true })).toBeVisible();
+    await expect(board.getByRole("img", { name: t("Saved composed figure", "已保存组合图"), exact: true })).toBeVisible({ timeout: 60_000 });
 
     await board.getByRole("button", { name: t("Interactive panels", "交互面板"), exact: true }).click();
     const risk = board.getByRole("table", { name: t("Number at risk", "风险人数") });

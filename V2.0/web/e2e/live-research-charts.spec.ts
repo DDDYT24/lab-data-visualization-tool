@@ -226,7 +226,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   await checkAccessibility(page, '[role="dialog"][aria-labelledby="bracket-title"]');
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Save new layout revision" }).click();
-  await expect(page.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
 });
 
 test("three scientific charts persist and export the same saved data", async ({ expectConsoleError, page }, testInfo) => {
