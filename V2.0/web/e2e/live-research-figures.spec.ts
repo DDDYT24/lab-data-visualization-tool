@@ -570,6 +570,12 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       expect(Math.hypot(after.x - figure.x, after.y - figure.y), "the figure stays in place on the screen").toBeLessThan(2);
       return took;
     };
+    if (width === 1440) {
+      // The bar stays over the page: a part that the keyboard comes to is not under it.
+      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 400); });
+      await legend.focus();
+      expect((await legend.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByRole("banner").boundingBox())!.height);
+    }
     await canvas.scrollIntoViewIfNeeded();
     await shot("start");
     const scale = (await image.boundingBox())!.width / 900;

@@ -101,8 +101,13 @@ export async function applyPreparation(page: Page) {
 
 /** Takes an item of the bar's menu: another language, the other theme, the quick plot. */
 export async function fromMenu(page: Page, name: string) {
-  await page.getByRole("banner").getByRole("button", { name: /^(Open navigation and account menu|打开导航和账户菜单)$/ }).click();
-  await page.getByRole("menuitem", { name, exact: true }).click();
+  const item = page.getByRole("menuitem", { name, exact: true });
+  // On a phone the bar still grows while a screen opens, and a press can end beside the button.
+  await expect(async () => {
+    if (!await item.isVisible()) await page.getByRole("banner").getByRole("button", { name: /^(Open navigation and account menu|打开导航和账户菜单)$/ }).click({ timeout: 2_000 });
+    await expect(item).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await item.click();
   // The menu fades out over the page; a role query no longer finds it by then.
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
 }
