@@ -20,8 +20,8 @@
 [Setup]
 AppId={{CA2B3AF4-BFB0-4541-8EA5-2E978F105D63}
 AppName=LabViz
-AppVersion=2.6.0
-AppVerName=LabViz 2.6.0
+AppVersion=2.7.0-beta.1
+AppVerName=LabViz 2.7.0-beta.1
 UninstallDisplayName=LabViz
 AppPublisher=LabViz
 DefaultDirName={localappdata}\Programs\LabVizDesktopPreview
@@ -33,7 +33,7 @@ MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=LabViz-2.6.0-Setup
+OutputBaseFilename=LabViz-2.7.0-beta.1-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -42,7 +42,7 @@ UninstallDisplayIcon={app}\LabViz.exe
 CloseApplications=no
 RestartApplications=no
 SetupMutex=Local\LabVizDesktopPreview-Setup
-VersionInfoVersion=2.6.0.1
+VersionInfoVersion=2.7.0.1
 VersionInfoDescription=LabViz Setup
 
 [Languages]
