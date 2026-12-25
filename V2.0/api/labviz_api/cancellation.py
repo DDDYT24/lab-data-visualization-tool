@@ -81,25 +81,40 @@ class WorkTurn:
 
     def __init__(self) -> None:
         self._lock = Lock()
+        #: Held for a moment, never while waiting: what other work sees of idle work, and idle work
+        #: of other work, is then never half of a change.
+        self._state = Lock()
         self._idle: CancelToken | None = None
+        #: How much other work waits for the turn. Idle work does not begin before it.
+        self._waiting = 0
         self._worked = -QUIET
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
-        if (idle := self._idle) is not None:
-            idle.cancel()
-        return self._lock.acquire(blocking, timeout)
+        with self._state:
+            self._waiting += 1
+            if self._idle is not None:
+                self._idle.cancel()
+        try:
+            return self._lock.acquire(blocking, timeout)
+        finally:
+            with self._state:
+                self._waiting -= 1
 
     def acquire_idle(self, token: CancelToken) -> bool:
-        if monotonic() - self._worked < QUIET or not self._lock.acquire(blocking=False):
-            return False
-        self._idle = token
-        return True
+        with self._state:
+            if self._waiting or monotonic() - self._worked < QUIET:
+                return False
+            if not self._lock.acquire(blocking=False):
+                return False
+            self._idle = token
+            return True
 
     def release(self) -> None:
-        if self._idle is None:
-            self._worked = monotonic()
-        self._idle = None
-        self._lock.release()
+        with self._state:
+            if self._idle is None:
+                self._worked = monotonic()
+            self._idle = None
+            self._lock.release()
 
     def locked(self) -> bool:
         return self._lock.locked()

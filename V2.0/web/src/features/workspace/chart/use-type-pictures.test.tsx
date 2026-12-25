@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { LayerKind } from "@/domain/capabilities";
 import type { RenderPlan } from "@/domain/render-plan";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { drawnChart } from "./drawn-chart-fixture";
 import { useTypePictures, type TypeAnswers } from "./use-type-pictures";
@@ -95,7 +96,7 @@ it("asks for the one pointed at first, and not for the figure that is drawn alre
   expect(answers.grouped_strip?.plan).toBe(plan);
 });
 
-it("comes back later when the server had other work, and never after a refusal or a failure", async () => {
+it("comes back later when the server had other work, and never after a refusal", async () => {
   await show(); await wait(300);
   await asked[0]!.answer({ superseded: true, sequence: 1 }); await wait(900);
   expect(asked).toHaveLength(1);
@@ -105,7 +106,32 @@ it("comes back later when the server had other work, and never after a refusal o
   await asked[2]!.fail(); await wait(0); await reply(3); await wait(5000);
   expect(titles().slice(2)).toEqual(["violin one", "bar_points one"]);
   expect(answers.grouped_strip).toMatchObject({ plan: null, refusal: { code: "chart-density-small" } });
-  expect(answers.violin).toEqual({ of: input("violin one"), plan: null });
+  expect(answers.violin).toEqual({ of: input("violin one"), plan: null, failed: true });
+});
+
+it("asks again for one that failed after a while, for as long as it fails and is looked at", async () => {
+  await show(); await wait(300);
+  await asked[0]!.fail(); await wait(0);
+  // The types after it do not wait for it.
+  await reply(1); await wait(0); await reply(2); await wait(9000);
+  expect(asked).toHaveLength(3);
+  await wait(1500); await wait(300);
+  expect(titles().slice(3)).toEqual(["grouped_strip one"]);
+  await asked[3]!.fail(); await wait(9000);
+  expect(asked).toHaveLength(4);
+  await show({ idle: false }); await wait(20_000);
+  expect(asked).toHaveLength(4);
+  await show(); await wait(10_500); await wait(300);
+  expect(asked).toHaveLength(5);
+  await reply(4); await wait(30_000);
+  expect(answers.grouped_strip?.plan).not.toBeNull();
+  expect(asked).toHaveLength(5);
+});
+
+it("does not ask again for settings no chart can have", async () => {
+  vi.mocked(researchChartApi.idleDraft).mockRejectedValue(new LabVizApiError("invalid", 422));
+  await show({ order: ["violin"] }); await wait(60_000);
+  expect(researchChartApi.idleDraft).toHaveBeenCalledTimes(1);
 });
 
 it("ends the one on its way when the screen is left", async () => {

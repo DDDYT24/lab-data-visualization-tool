@@ -19,9 +19,12 @@ export type DetailsForm = typeof untouched;
 export function useResearchDetails(projectId: string) {
   const [form, setForm] = useState<DetailsForm>(untouched);
   const [pages, setPages] = useState<Partial<Record<Kind, ResearchPage & { key: string }>>>({});
+  const [wanted, setWanted] = useState<string | null>(null);
   const change = (next: Partial<DetailsForm>) => setForm((old) => ({ ...old, ...next }));
   return {
     form, change, pages,
+    /** The role whose field is to get the focus, once it is there. */
+    wanted, lookFor: setWanted,
     /** The rows and what was chosen among them belong to the revision before. */
     reset() { setPages({}); change({ selected: "", pageOffsets: {} }); },
     restore(draft: DetailsForm, view: ResearchView | null, run: Run) {

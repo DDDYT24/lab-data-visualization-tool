@@ -1,7 +1,7 @@
 import { useEffect, useRef, type FocusEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import type { GridApi } from "@mui/x-data-grid";
 
-import { rangeOf, type TraceStore } from "@/features/workspace/shared/trace";
+import { rangeOf, type GridCells, type TraceStore } from "@/features/workspace/shared/trace";
 
 type Cell = { row: number; column: number };
 const ARROWS: Record<string, [row: number, column: number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -25,6 +25,11 @@ export function useCellRange({ trace, api, rows, columns, page }: {
   /** The first and the last row on the page. */
   page: [number, number];
 }) {
+  /** What is chosen here when it is more than one cell, which is all the grid knows of. */
+  const chosenRange = (): GridCells | null => {
+    const { picked } = trace.getState();
+    return picked?.by === "table" && (picked.cells.length > 1 || picked.cells.some(([, first, last]) => last > first)) ? picked.cells : null;
+  };
   const range = useRef<{ from: Cell; to: Cell } | null>(null);
   const dragging = useRef(false);
   const extended = useRef(false);
@@ -33,6 +38,7 @@ export function useCellRange({ trace, api, rows, columns, page }: {
     trace.setState({ picked: { by: "table", cells: rangeOf(from, to) } });
   }
   return {
+    chosenRange,
     onMouseDownCapture(event: MouseEvent<HTMLElement>) {
       const cell = event.button === 0 ? cellOf(event.target) : null;
       if (!cell) return;

@@ -64,7 +64,7 @@ export function ChartDetails({ editor: { settings, change }, choices: { layer, t
       </Stack>
       <Fold label={t("examples")}>
         <Typography variant="body2" sx={{ py: 1 }}>{t("examplesText")}</Typography>
-        {layerKinds.map((key) => <Button key={key} size="small" onClick={() => downloadExample(key)}>{layers[key].title[language]} CSV</Button>)}
+        {layerKinds.map((key) => <Button key={key} size="small" onClick={() => downloadExample(key)}>{layers[key].short[language]} CSV</Button>)}
       </Fold>
     </Stack>
   </Fold>;

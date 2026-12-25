@@ -127,8 +127,9 @@ export type DraftTable = TableInput & {
   /** The user's own steps, without the one that reads the table. */
   steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
 };
-/** What a chart that is not saved is asked for: such a table, or the applied revision. */
-export type ChartDraftInput = { spec: NewChartSpec } & ({ table: DraftTable } | { revisionId: string });
+/** What a chart that is not saved is drawn from: such a table, the applied revision, or the data of a saved chart. */
+export type ChartDraftSource = { table: DraftTable } | { revisionId: string } | { chartId: string };
+export type ChartDraftInput = { spec: NewChartSpec } & ChartDraftSource;
 const chartDataSchema = z.object({
   mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
 });
@@ -153,7 +154,7 @@ export const chartTraceSchema = z.object({
   traced: z.array(z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("summary"), ...traced, statistic: z.string(), unit: z.string(), estimate: z.number(), ...ends }),
     z.object({ kind: z.literal("curve"), ...traced, level: z.number(), parameters: z.array(z.object({ name: z.string(), estimate: z.number(), ...ends })) }),
-    z.object({ kind: z.literal("comparison"), ...traced, statistic: z.string().nullable(), level: z.number().nullish(), estimate: z.number().nullable(), ...ends, p: z.number().nullable(), pText: z.string().nullable() }),
+    z.object({ kind: z.literal("comparison"), ...traced, unit: z.string(), statistic: z.string().nullable(), level: z.number().nullish(), estimate: z.number().nullable(), ...ends, p: z.number().nullable(), pText: z.string().nullable() }),
   ])),
 });
 export type ChartTrace = z.infer<typeof chartTraceSchema>;

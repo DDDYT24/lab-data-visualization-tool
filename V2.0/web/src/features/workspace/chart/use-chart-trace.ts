@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
 import type { ChartTrace, Traced } from "@/domain/research-charts";
@@ -56,10 +56,12 @@ export function useChartTrace({ trace, projectId, saved, sha, draft, compared, c
 
   const entries = useMemo(() => [...(data?.traced ?? []), ...(compared?.traced ?? []).filter(({ kind }) => kind === "comparison")], [data, compared]);
   const chosen = entries.find((entry) => tracedKey(entry) === key) ?? null;
-  // A chart that is drawn again may have more or fewer cells behind the same result.
+  /** The cells of an entry; none of a comparison that is still computed, whose cells were those of the table before. */
+  const cellsOf = useCallback((entry: Traced) => marked?.traced.includes(entry) ? inGrid(entry) : [], [marked]);
+  // A chart that is drawn again may have more or fewer cells behind the same result, or no such result.
   useEffect(() => {
-    if (chosen && marked && store.getState().picked?.by === "result") store.setState({ picked: { by: "result", cells: inGrid(chosen) } });
-  }, [chosen, marked, store]);
+    if (marked && store.getState().picked?.by === "result") store.setState({ picked: chosen && { by: "result", cells: cellsOf(chosen) } });
+  }, [chosen, marked, cellsOf, store]);
 
   const cellOf = (id: string): GridCells | null => {
     const cell = marked?.cells[id];
@@ -80,7 +82,7 @@ export function useChartTrace({ trace, projectId, saved, sha, draft, compared, c
     },
     choose(entry: Traced | null) {
       setKey(entry && tracedKey(entry));
-      if (entry && marked) store.setState({ picked: { by: "result", cells: inGrid(entry), reveal: true } });
+      if (entry && marked) store.setState({ picked: { by: "result", cells: cellsOf(entry), reveal: true } });
       else if (store.getState().picked?.by === "result") store.setState({ picked: null });
     },
   };

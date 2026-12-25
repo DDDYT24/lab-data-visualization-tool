@@ -11,7 +11,7 @@ import { layers, type LayerKind } from "@/domain/capabilities";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { TableType } from "@/domain/research-preparation";
 import { useRefusalText } from "@/lib/use-refusal-text";
-import { chartTypes, isOwnChart, type ChartType, type ChartTypeKey, type Lack } from "./chart-types";
+import { chartTypes, isOwnChart, type ChartType, type ChartTypeKey, type DataPlace, type Lack } from "./chart-types";
 
 const WIDTH = 96, HEIGHT = 58;
 /** Crossing the strip on the way to somewhere else shows nothing. */
@@ -20,7 +20,7 @@ const none: readonly string[] = [];
 const ignore = () => {};
 
 type StripProps = {
-  types: (ChartType & { plan?: RenderPlan | null; current?: boolean })[]; chosen: ChartTypeKey;
+  types: (ChartType & { plan?: RenderPlan | null; current?: boolean })[]; chosen: ChartTypeKey; place?: DataPlace;
   /** Until the table is read its place is kept. */
   ready?: boolean; disabled?: boolean;
   onPoint?: (key: ChartTypeKey | null) => void; onInside?: (inside: boolean) => void; onTake?: (key: ChartTypeKey) => void;
@@ -57,18 +57,34 @@ function Picture({ plan, type }: { plan: RenderPlan; type: ChartTypeKey }) {
     sx={{ width: 1, height: 1, display: "block", "@keyframes labviz-picture": { from: { opacity: 0 } }, animation: "labviz-picture 180ms ease", ...still }} /> : <Sign type={type} />;
 }
 
-/**
- * The types of chart, drawn small from the user's own table. The arrow keys go from one to the
- * next; Enter or a click takes one.
- */
-export function ChartTypeStrip({ types, chosen, ready = true, disabled = false, onPoint = ignore, onInside = ignore, onTake = ignore }: StripProps) {
+/** What the data lack for a type, in words. */
+export function useLackText() {
   const t = useTranslations("chartTypes");
   const role = useTranslations("chartSettings.role");
   const zh = useLocale().startsWith("zh");
   const refusalText = useRefusalText();
+  return (lack: Lack, place: DataPlace) => {
+    if ("refusal" in lack) return refusalText(lack.refusal);
+    if ("table" in lack) return t(`needsTable.${lack.table}`);
+    // What a table holds is a matter of its type; pairs are named only in files.
+    if (place === "table") return t(lack.roles.includes("x") ? "needsTable.xy" : lack.roles.includes("factorB") ? "needsTable.grouped" : "needsTable.files");
+    return t("needsRoles", { roles: lack.roles.map((name) => role(name)).join(zh ? "、" : ", ") });
+  };
+}
+
+/**
+ * The types of chart, drawn small from the user's own table. The arrow keys go from one to the
+ * next; Enter or a click takes one.
+ */
+export function ChartTypeStrip({ types, chosen, place = "table", ready = true, disabled = false, onPoint = ignore, onInside = ignore, onTake = ignore }: StripProps) {
+  const t = useTranslations("chartTypes");
+  const zh = useLocale().startsWith("zh");
+  const say = useLackText();
   const strip = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [stop, setStop] = useState<ChartTypeKey | null>(null);
+  /** The type whose lack is told. */
+  const [told, setTold] = useState<ChartTypeKey | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   // One chosen elsewhere, as by undo, is brought into view, without moving the page.
   useEffect(() => {
@@ -78,8 +94,6 @@ export function ChartTypeStrip({ types, chosen, ready = true, disabled = false, 
     if (left < list.scrollLeft || left + tile.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = left - 8;
   }, [chosen, ready]);
 
-  const say = (lack: Lack) => "roles" in lack ? t("needsRoles", { roles: lack.roles.map((name) => role(name)).join(zh ? "、" : ", ") })
-    : "table" in lack ? t(`needsTable.${lack.table}`) : refusalText(lack.refusal);
   const point = (key: ChartTypeKey | null, after = 0) => {
     clearTimeout(timer.current);
     if (after) timer.current = setTimeout(() => onPoint(key), after); else onPoint(key);
@@ -99,11 +113,13 @@ export function ChartTypeStrip({ types, chosen, ready = true, disabled = false, 
     sx={{ position: "relative", display: "flex", gap: 1, minWidth: 0, minHeight: HEIGHT + 42, overflowX: "auto", overscrollBehaviorX: "contain", scrollbarWidth: "thin", mx: -0.5, px: 0.5, pt: 0.5, pb: 0.5 }}>
     {ready && types.map(({ key, lacks, plan, current = true }) => {
       const pressed = key === chosen;
-      // Another kind of table cannot be taken here. Columns can still be named, and values changed, after a type was taken.
-      const closed = disabled || (!pressed && (isOwnChart(key) || (!!lacks && "table" in lacks)));
-      return <Tooltip key={key} describeChild title={lacks ? say(lacks) : ""}>
+      // One that needs other data cannot be taken. The columns of files can still be named, and values changed, after a type was taken.
+      const closed = disabled || (!pressed && (isOwnChart(key) || (!!lacks && ("table" in lacks || ("roles" in lacks && place !== "files")))));
+      // A finger has no way to point: its tap on a closed one says why. The tooltip's own touch timer ends with a quick tap.
+      return <Tooltip key={key} describeChild title={lacks ? say(lacks, place) : ""} leaveTouchDelay={4000}
+        open={told === key} onOpen={() => setTold(key)} onClose={() => setTold((old) => old === key ? null : old)}>
         <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks} data-current={current}
-          onClick={() => { if (!closed) onTake(key); }}
+          onClick={() => { if (closed) setTold(key); else onTake(key); }}
           onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
           sx={{ flex: "none", width: WIDTH, flexDirection: "column", justifyContent: "flex-start", gap: 0.5, borderRadius: 1, cursor: closed ? "default" : "pointer",
@@ -135,7 +151,7 @@ export function ChartTypePreview({ of }: { of: { kind: LayerKind; plan: RenderPl
   const drawn = of ?? last;
   return <Fade in={of !== null} timeout={{ enter: 140, exit: 120 }} unmountOnExit>
     <Box inert data-testid="chart-type-preview" sx={{ position: "absolute", top: -1, left: -1, right: -1, minHeight: "calc(100% + 2px)", zIndex: 2, p: "inherit", border: 1, borderColor: "divider", borderRadius: "inherit", bgcolor: "background.paper" }}>
-      {drawn && <RenderPlanChart label={layers[drawn.kind].title[zh ? "zh" : "en"]} plan={drawn.plan} selected={none} onSelect={ignore} showParameterTables={false} />}
+      {drawn && <RenderPlanChart label={layers[drawn.kind].short[zh ? "zh" : "en"]} plan={drawn.plan} selected={none} onSelect={ignore} showParameterTables={false} />}
     </Box>
   </Fade>;
 }

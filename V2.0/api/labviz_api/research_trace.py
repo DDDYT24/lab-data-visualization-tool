@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from .engine.layers import LAYERS
+from .engine.stats.fit_comparison import METHOD_LABELS as EC50_METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
 from .plan_notes import bracket_label, chart_marks
 from .research_tables import from_table, table_columns
@@ -123,32 +124,47 @@ def traced(result: dict[str, Any], cells: dict[str, Cell]) -> list[dict[str, Any
             for curve in fits["curves"]
         ]
     if result.get("analysis"):
-        out += compared(result, behind)
+        out += compared(result, members, behind)
     return out
 
 
-def compared(result: dict[str, Any], behind: Callable[..., Any]) -> list[dict[str, Any]]:
-    """What the brackets and the line of a correlation say, from the stored test."""
+def compared(
+    result: dict[str, Any], members: dict[Any, list[Item]], behind: Callable[..., Any]
+) -> list[dict[str, Any]]:
+    """What the brackets, the line of a correlation and two curves say, from the stored test."""
     analysis = result["analysis"]
     test = analysis["result"]
     followed = test.get("comparisons")
     counts = {(item["group"], item.get("level")): item["n"] for item in analysis["groups"]}
+    unit = analysis["analysisUnit"]
+    followed_over = (analysis.get("design") or {}).get("within")
 
     def count(group: Any, level: Any) -> int | None:
-        """A test that follows its units counts them by group, not at each level."""
-        return counts.get((group, level), counts.get((group, None)))
+        """How many values one side of a comparison is of.
 
-    def told(mark: str, groups: list[Any], at: Any, row: dict[str, Any] | None) -> dict[str, Any]:
+        A test that follows its units counts those of the group, read at this level or not. Of a
+        comparison at a level the n is that of the units read there, as Prism lists an N for each
+        of the two means.
+        """
+        if level is None or not followed_over:
+            return counts.get((group, level))
+        key = "sampleId" if unit == "sample" else "experimentalUnit"
+        return len({item[key] for item in members[group] if item[followed_over] == level})
+
+    def told(
+        marks: list[str], groups: list[Any], at: Any, row: dict[str, Any] | None
+    ) -> dict[str, Any]:
         """The numbers of one comparison, or those of the test when nothing followed it."""
         estimate = test["estimate"] or {}
         numbers = row or estimate | {"estimate": estimate.get("value"), "p": test["p"]}
         p = numbers["p"]
         return {
             "kind": "comparison",
-            "marks": [mark],
+            "marks": marks,
             "index": None,
             "groups": groups,
             "at": at,
+            "unit": unit,
             "statistic": None if row else estimate.get("name"),
             "level": analysis["parameters"]["confidence"] if row else estimate.get("level"),
             **{name: numbers.get(name) for name in ("estimate", "lower", "upper")},
@@ -159,12 +175,19 @@ def compared(result: dict[str, Any], behind: Callable[..., Any]) -> list[dict[st
     out = []
     if result.get("xyRegression"):
         label = analysis["groups"][0]["group"]
-        one = told("xy-regression", [label], None, None)
+        one = told(["xy-regression"], [label], None, None)
         out.append(one | {"n": [count(label, None)], "cells": behind([label])})
+    if analysis["method"] in EC50_METHODS and test["p"] is not None:
+        # Where two curves are not compared, the EC50 of each stands with the curve itself.
+        places = {group["label"]: group["position"] for group in result["groups"]}
+        labels = [item["group"] for item in analysis["groups"]]
+        one = told([f"xy-fit:{places[label]}" for label in labels], labels, None, None)
+        n = [count(label, None) for label in labels]
+        out.append(one | {"n": n, "cells": behind(labels)})
     for index, note in enumerate(chart_marks(result, "chart")):
-        mark, at = f"bracket:{index}", note.at
+        marks, at = [f"bracket:{index}"], note.at
         if not followed:
-            one = told(mark, note.pair, at, None)
+            one = told(marks, note.pair, at, None)
         else:
             # In the order of the test, whose sign the estimate has.
             row = next(
@@ -172,7 +195,7 @@ def compared(result: dict[str, Any], behind: Callable[..., Any]) -> list[dict[st
                 for row in followed["rows"]
                 if set(row["groups"]) == set(note.pair) and row.get("at") == at
             )
-            one = told(mark, row["groups"], at, row)
+            one = told(marks, row["groups"], at, row)
         if LAYERS[result["spec"]["kind"]].x_axis == "pairTimes":
             n, rows = [count(at, None)], behind([at], "time", note.pair)
         elif followed and followed["method"] in WITHIN_GROUPS:

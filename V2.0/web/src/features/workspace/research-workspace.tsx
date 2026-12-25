@@ -179,7 +179,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       {openedTasks.has("data") && view && <Box hidden={chartTableEntry} sx={{ minWidth: 0 }}>
         <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={editor}
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={project.saveTable}
-          mapping={(view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
+          place={entry} onNameColumn={(role) => { details.change({ expandedSections: { ...details.form.expandedSections, metadata: true } }); details.lookFor(role); }}
+          // Files say what their columns hold as soon as it is named, also before they are applied.
+          mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}
           trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onSaved={() => setChartGeneration((value) => value + 1)} />

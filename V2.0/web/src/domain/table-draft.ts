@@ -69,6 +69,10 @@ export function clipboardCells(text: string): string[][] {
   return rows;
 }
 
+/** A range as a spreadsheet copies it, which `clipboardCells` reads back. */
+export const clipboardText = (cells: string[][]) =>
+  cells.map((row) => row.map((cell) => (/[\t\r\n"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join("\t")).join("\n");
+
 /** The cells with `block` written from (row, column), the grid grown to hold it. */
 export function pasteInto(cells: string[][], block: string[][], row: number, column: number): string[][] {
   const width = Math.max(0, ...cells.map((line) => line.length), ...block.map((line) => column + line.length));

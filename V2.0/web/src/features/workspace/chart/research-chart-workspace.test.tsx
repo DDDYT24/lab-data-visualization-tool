@@ -396,6 +396,7 @@ it("goes from a part back to where it was opened from", async () => {
   expect(document.activeElement?.textContent).toBe("Group axis");
   // A part that another kind of chart does not have leads back to all settings.
   await open("summary"); await open(null);
+  await show("en", 2, { place: "files", mapping: { value: "Value", experimentalUnit: "Animal" } });
   await takeType("Paired change");
   expect(container.querySelector('[data-part="summary"]')).toBeNull();
 });
@@ -1026,8 +1027,8 @@ describe("the strip of chart types", () => {
       .toEqual(["xy true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false", "factor_strip false"]);
     // The figure on the screen is not asked for twice.
     expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy"]);
-    expect(tile("paired").title).toBe("Needs sample, pair, time");
-    expect(tile("factor_bar").title).toBe("Needs factor B");
+    expect(tile("paired").title).toBe("Needs files with sample, pair and time columns");
+    expect(tile("factor_bar").title).toBe("Needs a grouped table");
     expect(tile("survival").title).toBe("Needs a survival table");
     expect(tile("survival").getAttribute("aria-disabled")).toBe("true");
     expect(tile("violin").title).toBe("");
@@ -1095,6 +1096,112 @@ describe("the strip of chart types", () => {
     expect(tile("violin").title).toBe(en.refusals["chart-density-small"]);
     await act(async () => tile("violin").click());
     await vi.waitFor(() => expect(shownKind()).toBe("violin"));
+  });
+
+  it("takes no type a table has no place for, and leaves the figure", async () => {
+    emptyHistory(); small();
+    await render(); await settled();
+    expect(tile("factor_bar").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => tile("factor_bar").click()); await pause(200);
+    // Without a pointer that rests on it, the click is what tells why.
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Needs a grouped table");
+    expect(tile("grouped_strip").getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('[data-testid="drawing"]')?.textContent).toBe("of:");
+    expect(buttonNamed("Undo edit")!.disabled).toBe(true);
+  });
+
+  it("takes one that files lack a column for, says which in the place of the figure and leads to its field", async () => {
+    emptyHistory(); small();
+    const onNameColumn = vi.fn();
+    await render("en", 2, { place: "files", mapping: { value: "Value" }, onNameColumn });
+    await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(4); }, { timeout: 5000 });
+    expect(tile("factor_bar").title).toBe("Needs factor B");
+    expect(line()).not.toBeNull();
+    await act(async () => tile("factor_bar").click()); await pause(200);
+    // Neither the old figure nor a number of it stays.
+    expect(container.querySelector('[data-testid="drawing"]')).toBeNull();
+    expect(line()).toBeNull();
+    const missing = container.querySelector('[data-testid="chart-missing"]')!;
+    expect(missing.textContent).toContain("Map factor B in the data");
+    await act(async () => buttonNamed("Choose the column")!.click());
+    expect(onNameColumn).toHaveBeenCalledExactlyOnceWith("factorB");
+    await show("en", 2, { place: "files", mapping: { value: "Value", factorB: "Time" }, onNameColumn }); await pause(400);
+    expect(container.querySelector('[data-testid="chart-missing"]')).toBeNull();
+    expect(container.querySelector('[data-testid="drawing"]')).not.toBeNull();
+  });
+
+  it("fits no type to files without a measurement", async () => {
+    emptyHistory(); const idle = small();
+    await render("en", 2, { place: "files", mapping: { group: "Group" }, revisionId: null, pending: true, unapplied: true }); await pause(400);
+    expect(strip().querySelectorAll("[data-fits=true]")).toHaveLength(0);
+    expect(tile("violin").title).toBe("Needs measurement");
+    expect(container.querySelector('[data-testid="chart-missing"]')?.textContent).toContain("Map measurement in the data");
+    expect(idle).not.toHaveBeenCalled();
+  });
+
+  it("puts the refusal of the type taken in the place of the figure of another", async () => {
+    emptyHistory(); small();
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => JSON.parse(input).spec.kind === "violin"
+      ? { superseded: false, sequence: 1, data: null, refusal: { code: "chart-density-small", message: "", params: {} } } as never : drawnChart(input));
+    await render(); await settled();
+    await act(async () => tile("violin").click());
+    // The drawing of the type taken goes in a fade once the refusal is there.
+    await vi.waitFor(async () => { await pause(20); expect(container.querySelector('[data-testid="chart-refusal"]')).not.toBeNull(); expect(preview()).toBeNull(); }, { timeout: 5000 });
+    expect(container.querySelector('[data-testid="drawing"]')).toBeNull();
+    expect(line()).toBeNull();
+    expect(container.querySelector('[data-testid="chart-missing"] [data-testid="chart-refusal"]')?.textContent).toContain(en.refusals["chart-density-small"]);
+    await act(async () => buttonNamed("Undo: chart type")!.click()); await pause(400);
+    expect(container.querySelector('[data-testid="drawing"]')).not.toBeNull();
+  });
+
+  describe("beside a chart of older data", () => {
+    const table: DraftTable = { tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "unspecified", rowHeader: "X",
+      cells: [["Control", "Drug"], ["1", "2"]], steps: [], analysisUnit: "experimental_unit", batchLabel: "Plate" };
+    const chart = (id: string, revisionId: string) => ({ id, revisionId, createdAt: "now", spec: { kind: "grouped_strip", title: "Old", locale: "en", jitterSeed: "s" }, resultSha256: id, hasPlan: true,
+      observations: 6, excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis: null }) as unknown as ScientificChart;
+    /** Such a chart is open. Its data have an x, those of the project have none. */
+    const old = async (extra: Partial<ChartsProps> = {}) => {
+      emptyHistory();
+      vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart("old", "before")] });
+      vi.spyOn(researchChartApi, "get").mockResolvedValue(chart("old", "before"));
+      vi.spyOn(researchChartApi, "plan").mockResolvedValue(drawnChart('{"spec":{"title":"Saved"}}').plan);
+      const holding = (input: string, hash?: string): ReturnType<typeof drawnChart> => ({ ...drawnChart(input, { hash }), data: JSON.parse(input).chartId
+        ? { mapping: { value: "Value", x: "Dose" }, groups: ["A", "B"], levels: [] } : { mapping: { value: "Value" }, groups: ["Control"], levels: [] } });
+      vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => holding(input));
+      const idle = vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => holding(input, `small:${JSON.parse(input).spec.kind}`));
+      await render("en", 2, { mapping: { value: "Value" }, ...extra }); await settled();
+      return idle;
+    };
+    const asked = () => { const { spec, ...from } = JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]); return [spec.kind, from]; };
+
+    it("shows, and then draws, every type from the data of that chart", async () => {
+      const idle = await old();
+      expect(new Set(idle.mock.calls.map(([, , , input]) => JSON.parse(input).chartId))).toEqual(new Set(["old"]));
+      expect(tile("xy").dataset.fits).toBe("true");
+      expect(tile("factor_bar").getAttribute("aria-disabled")).toBe("true");
+      await act(async () => tile("violin").click()); await pause(300);
+      expect(asked()).toEqual(["violin", { chartId: "old" }]);
+      // It cannot be saved: charts are of the applied data.
+      expect(container.querySelector('[data-testid="chart-older-data"]')?.textContent).toContain(en.researchChart.olderData);
+      expect(buttonNamed("Save chart")!.disabled).toBe(true);
+    });
+
+    it("draws with the current data when that is asked for, and then can be saved", async () => {
+      await old();
+      await act(async () => tile("violin").click()); await pause(300);
+      await act(async () => buttonNamed("Draw with the current data")!.click()); await pause(300);
+      expect(asked()).toEqual(["violin", { revisionId: "revision" }]);
+      expect(container.querySelector('[data-testid="chart-older-data"]')).toBeNull();
+      expect(tile("xy").dataset.fits).toBe("false");
+      expect(buttonNamed("Save chart")!.disabled).toBe(false);
+    });
+
+    it("draws the table as soon as that is edited", async () => {
+      await old();
+      await show("en", 2, { mapping: { value: "Value" }, table, values: 2 }); await pause(300);
+      expect(asked()).toEqual(["grouped_strip", { table }]);
+      expect(container.querySelector('[data-testid="chart-older-data"]')).toBeNull();
+    });
   });
 
   it("shows plain signs, and asks for nothing, above the size that is drawn live", async () => {

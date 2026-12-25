@@ -117,7 +117,7 @@ test("a part of the figure is clicked, its settings change it, and the groups ar
 test("the comparisons of the test are marked on the figure, in the preview as in the exports", async ({ page }) => {
   const charts = await paste(page);
   // Nobody named the figure: its place asks for a name, and the name of the chart kind is not drawn.
-  await expect(charts.getByRole("img", { name: "Grouped raw points", exact: true })).toBeVisible();
+  await expect(charts.getByRole("img", { name: "Raw points", exact: true })).toBeVisible();
   await expect(charts.getByRole("group", { name: "Marks on the figure", exact: true })).toHaveCount(0);
   await redrawn(charts, () => chooseTest(charts, "One-way ANOVA, Tukey-Kramer"));
   await expect(partOf(charts, "Statistical test")).toHaveCount(1);
@@ -147,7 +147,7 @@ test("the comparisons of the test are marked on the figure, in the preview as in
   expect(labels).toHaveLength(2);
   const svg = await (await page.request.get(`${base}/${saved.id}/artifact/svg`)).text();
   for (const text of [...labels, "n = 4", "Mean ± SD", "**** ≤ 0.0001"]) expect(svg).toContain(text);
-  for (const text of ["obs=", "Grouped raw points", "Observations="]) expect(svg).not.toContain(text);
+  for (const text of ["obs=", "Raw points", "Grouped raw points", "Observations="]) expect(svg).not.toContain(text);
 });
 
 test("a chart of an earlier version keeps its order, colours and numbers when its title changes", async ({ page }) => {

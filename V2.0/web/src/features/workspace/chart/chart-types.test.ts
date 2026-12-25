@@ -23,6 +23,12 @@ it.each([
   expect(told(asked)).toEqual(expected);
 });
 
+it("fits no type to files whose measurement is not named", () => {
+  const files = (mapping: Record<string, string | null>) => chartTypes({ files: true, mapping }).filter(({ lacks }) => !lacks).map(({ key }) => key);
+  expect(files({ group: "Group", x: "Dose" })).toEqual([]);
+  expect(files({ value: "Value", x: "Dose" })).toEqual(["xy", "grouped_strip", "violin", "bar_points", "box_points"]);
+});
+
 it("names what only the registry says a type needs", () => {
   for (const { key, lacks } of chartTypes({})) {
     const roles = layers[key]?.roles ?? [];

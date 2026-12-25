@@ -44,7 +44,7 @@ test("a pasted table is drawn in every type that fits; pointing shows one, a cli
 
   // What is missing is told where it is pointed at.
   await tile(charts, "XY").hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Needs numeric X");
+  await expect(page.getByRole("tooltip")).toHaveText("Needs an XY table");
   await expect(preview(charts)).toHaveCount(0);
 
   await tile(charts, "Violin").click();
@@ -81,6 +81,11 @@ test("on a phone the strip scrolls within itself; a counts table names its own c
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await tile(charts, "Box with points").click();
   await expect(tile(charts, "Box with points")).toHaveAttribute("aria-pressed", "true");
+  // A quick tap on one that cannot be taken says why; a phone has no pointer resting on the strip.
+  await page.mouse.move(5, 5);
+  await tile(charts, "XY").scrollIntoViewIfNeeded();
+  await tile(charts, "XY").dispatchEvent("click");
+  await expect(page.getByRole("tooltip")).toHaveText("Needs an XY table");
 
   await page.goto("/");
   await openEmptyTable(page);
@@ -91,4 +96,60 @@ test("on a phone the strip scrolls within itself; a counts table names its own c
   await expect(types.first()).toHaveAttribute("aria-pressed", "true");
   await expect(types.nth(1)).toHaveAttribute("aria-disabled", "true");
   await expect(types.nth(1)).toHaveAttribute("title", "Needs a table of measured values");
+});
+
+test("a chart of older data is looked at and changed with those data until the current ones are asked for", async ({ page }) => {
+  const charts = await paste(page);
+  const save = async () => {
+    await page.getByRole("button", { name: "Save chart", exact: true }).click();
+    await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+  };
+  await expect(strip(charts).locator("img")).toHaveCount(4);
+  const old = (await small(charts, "Violin"))!;
+  await save();
+  // Another table takes the place of the first, and is saved with a chart of its own.
+  await page.locator('[data-id="1"] [data-field="c0"]').click();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("chart-state")).toHaveText("Not saved");
+  await save();
+  await charts.getByRole("combobox", { name: "Saved charts", exact: true }).click();
+  await page.getByRole("option").last().click();
+  const notice = charts.getByTestId("chart-older-data");
+  await expect(notice).toBeVisible();
+  // What is shown before the click is what is there after it: the first table, as a violin.
+  await expect.poll(() => small(charts, "Violin")).toBe(old);
+  await tile(charts, "Violin").click();
+  await page.mouse.move(5, 5);
+  await expect(preview(charts)).toHaveCount(0);
+  await expect(figure(charts)).toHaveAttribute("data-plan-hash", old);
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save chart", exact: true })).toBeDisabled();
+  await notice.getByRole("button", { name: "Draw with the current data", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(figure(charts)).not.toHaveAttribute("data-plan-hash", old);
+  await expect(tile(charts, "Violin")).toHaveAttribute("aria-pressed", "true");
+  await save();
+});
+
+test("files say in the place of the figure which column a type needs, and lead to its field", async ({ page }) => {
+  await unlock(page);
+  await openEmptyTable(page);
+  await openSetup(page);
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  const charts = page.getByTestId("research-charts");
+  // Without a named measurement nothing fits.
+  await page.getByLabel("Research source files", { exact: true }).setInputFiles({ name: "assay.csv", mimeType: "text/csv", buffer: Buffer.from("reading,arm,day\n1.2,A,1\n1.4,A,2\n1.9,A,1\n2.2,B,1\n2.4,B,2\n2.9,B,2\n") });
+  await expect(charts.getByTestId("chart-missing")).toContainText("measurement");
+  await expect(strip(charts).locator("[data-fits=true]")).toHaveCount(0);
+  await charts.getByRole("button", { name: "Choose the column", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Measurement value", exact: true })).toBeFocused();
+  await page.keyboard.type("reading");
+  await page.keyboard.press("Escape");
+  await tile(charts, "Grouped bar").click();
+  await expect(charts.getByTestId("chart-missing")).toContainText("Map factor B in the data");
+  await charts.getByRole("button", { name: "Choose the column", exact: true }).click();
+  const field = page.getByRole("combobox", { name: "Factor B", exact: true });
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport();
 });

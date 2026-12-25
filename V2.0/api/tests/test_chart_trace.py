@@ -5,14 +5,24 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterator
 from pathlib import Path
-from statistics import mean, median
+from statistics import geometric_mean, mean, median
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from test_chart_draft import FIXTURES, PAIRED, TABLE, TABLES, Workbench, rows, test_of
+from test_chart_draft import (
+    FIXTURES,
+    PAIRED,
+    TABLE,
+    TABLES,
+    Workbench,
+    readings,
+    rows,
+    test_of,
+)
 from test_research_api import settings, unlock
 
+from labviz_api.engine.stats.methods import METHODS
 from labviz_api.main import create_app
 from labviz_api.research_trace import runs
 
@@ -183,6 +193,91 @@ def test_a_paired_chart_names_the_two_readings_of_each_sample(shared: Workbench,
     (entry,) = check(shared.send("GET", f"/charts/{saved[0]['id']}/trace"), saved)
     assert entry["n"] == [len(saved[2]["pairs"])] and entry["groups"] == times
     assert len(spread(entry["cells"])) == 2 * entry["n"][0]
+
+
+def comparing_tables() -> list[Any]:
+    """Every test of a chart, each of its comparisons where a figure can mark one, and a gap."""
+    column = readings("column", 3)
+    column["cells"][2][1] = ""
+    repeated: dict[str, Any] = copy.deepcopy(readings("grouped", 2))
+    # Of each group another unit is not read at another level.
+    repeated["cells"][2][2] = repeated["cells"][3][7] = ""
+    units = copy.deepcopy(repeated) | {"replicates": "experimental_units"}
+    cases = []
+    for name, method in METHODS.items():
+        table, kind = {
+            "two_groups": (column, "bar_points"),
+            "groups": (column, "grouped_strip"),
+            "two_factor": (units, "factor_strip"),
+            "repeated": (repeated, "factor_bar"),
+        }.get(method.family, (None, ""))
+        if table is None:
+            assert method.family in {
+                "one_sample",
+                "association",
+                "paired_readings",  # its own test above
+                "contingency",
+                "survival",
+            }
+            continue
+        for follow_up in method.follow_ups:
+            if follow_up == "none" and method.family != "two_groups":
+                continue
+            named = {"groups": ["A", "B"]} if method.family == "two_groups" else {}
+            spec = {"kind": kind, **test_of(name, follow_up, **named)}
+            cases.append(pytest.param(table, spec, id=f"{name} {follow_up}"))
+    return cases
+
+
+@pytest.mark.parametrize(("table", "spec"), comparing_tables())
+def test_the_n_of_a_comparison_is_that_of_its_cells_and_of_its_means(
+    shared: Workbench, table: dict[str, Any], spec: dict[str, Any]
+) -> None:
+    spec = {**spec, "summary": "mean_sd", "marks": {"show": "all", "label": "p"}}
+    entries = shared.draft(table=table, spec=spec)["traced"]
+    means = {(e["groups"][0], e["at"]): e for e in entries if e["kind"] == "summary"}
+    compared = [entry for entry in entries if entry["kind"] == "comparison"]
+    assert compared
+    for entry in compared:
+        at = entry["at"]
+        sides = [means.get((side, at)) or means[at, side] for side in entry["groups"]]
+        assert entry["n"] == [side["n"][0] for side in sides]
+        assert spread(entry["cells"]) == spread(sides[0]["cells"]) | spread(sides[1]["cells"])
+        # One value for each unit, so there are as many cells.
+        assert sum(entry["n"]) == len(numbers(table, entry)) == len(spread(entry["cells"]))
+    assert any(entry["n"][0] != entry["n"][1] for entry in compared)
+
+
+def test_technical_repeats_count_as_the_units_the_comparison_names(shared: Workbench) -> None:
+    table = TABLES["R10"][0]
+    spec = {"marks": {"show": "all", "label": "p"}, **test_of("welch_t")}
+    (entry,) = [
+        e for e in shared.draft(table=table, spec=spec)["traced"] if e["kind"] == "comparison"
+    ]
+    rows_of = {row for _, row, _ in spread(entry["cells"])}
+    assert entry["unit"] == "experimental_unit" and entry["n"] == [len(rows_of)] * 2
+    assert len(spread(entry["cells"])) > sum(entry["n"])
+
+
+def test_the_ec50s_of_two_curves_stand_with_the_curves(shared: Workbench) -> None:
+    table, (spec,) = TABLES["R13 by unit"]
+    draft = shared.draft(table=table, spec=spec)
+    first, second, entry = draft["traced"]
+    result = draft["chart"]["analysis"]["result"]
+    assert (first["kind"], second["kind"], entry["kind"]) == ("curve", "curve", "comparison")
+    assert entry["marks"] == [*first["marks"], *second["marks"]]
+    assert entry["statistic"] == "ec50_ratio" and entry["p"] == result["p"]
+    for name in ("lower", "upper", "level"):
+        assert entry[name] == result["estimate"][name]
+    ec50s = [unit["ec50"] for unit in result["unitEc50s"]]
+    n = entry["n"][0]
+    ratio = geometric_mean(ec50s[:n]) / geometric_mean(ec50s[n:])
+    assert entry["estimate"] == result["estimate"]["value"] == pytest.approx(ratio)
+    assert entry["unit"] == "experimental_unit" and sum(entry["n"]) == len(ec50s)
+    assert spread(entry["cells"]) == spread(first["cells"]) | spread(second["cells"])
+    # Without units there is no comparison: only the curves, each with its own EC50.
+    alone = shared.draft(table=table | {"replicates": "experimental_units"}, spec=spec)
+    assert [e["kind"] for e in alone["traced"]] == ["curve", "curve"]
 
 
 def test_an_edited_an_inserted_and_an_excluded_value(shared: Workbench) -> None:

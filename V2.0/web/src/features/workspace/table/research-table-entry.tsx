@@ -10,8 +10,8 @@ import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
-import { clipboardCells, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
-import { movedCells, type TraceStore } from "@/features/workspace/shared/trace";
+import { clipboardCells, clipboardText, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { holds, movedCells, type TraceStore } from "@/features/workspace/shared/trace";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { useCellRange, useRevealed } from "./cell-range";
 import { FOOT_ROW, HeadName, TableFigureContext, TableFoot, type TableFigureStore } from "./table-foot";
@@ -25,6 +25,10 @@ type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; nu
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
   (event.ctrlKey || event.metaKey) && String.fromCharCode(event.keyCode) === "V" && !event.shiftKey && !event.altKey;
+
+/** The key at which the grid writes its one focused cell to the clipboard. */
+const copyShortcut = (event: KeyboardEvent) => (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && !event.shiftKey && !event.altKey;
+const inEditor = (target: EventTarget) => (target as HTMLElement).closest("input, textarea") !== null;
 
 /**
  * Typing goes to the grid's own cell editor. The grid has no clipboard paste (a commercial
@@ -61,7 +65,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   const units = value.replicates === "experimental_units";
   const api = useGridApiRef();
   useRevealed({ trace, api, pageSize: PAGE, setPage: useCallback((next: number) => setPage((old) => old.page === next ? old : { ...old, page: next }), []) });
-  const { onCellKey, ...ranging } = useCellRange({ trace, api, rows: cells.length, columns: width, page: [page.page * PAGE, (page.page + 1) * PAGE - 1] });
+  const { onCellKey, chosenRange, ...ranging } = useCellRange({ trace, api, rows: cells.length, columns: width, page: [page.page * PAGE, (page.page + 1) * PAGE - 1] });
   // Rows that come or go in another way than the menu of a row leave no telling which cell is which.
   const counted = useRef(cells.length);
   useEffect(() => {
@@ -142,6 +146,20 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
   }
 
+  /** Empties a chosen range in one step; whether the key was for it. */
+  function clearRange(event: KeyboardEvent): boolean {
+    const chosen = event.key === "Delete" && !disabled && chosenRange();
+    if (!chosen) return false;
+    event.preventDefault();
+    const next = cells.map((line, row) => line.map((cell, column) => holds(chosen, row, column) ? "" : cell));
+    if (next.some((line, row) => line.some((cell, column) => cell !== cells[row]![column]))) {
+      const [column, first] = chosen[0]!, [lastColumn, , last] = chosen.at(-1)!;
+      setSetupChosen(setupOpen);
+      set({ cells: next }, { key: "clearRange", on: `${letter(column)}${first + 1}:${letter(lastColumn)}${last + 1}` });
+    }
+    return true;
+  }
+
   return (
     <Stack spacing={1} sx={{ minHeight: 0, "@media (min-width:900px)": { flex: "1 1 auto" } }}>
       <Box sx={{ flex: "none" }}>
@@ -200,10 +218,19 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
         </Collapse>
       </Box>
       <Box data-testid="research-table-grid" {...ranging}
+        // The grid copies its focused cell at the key; a range is copied by the event that follows.
+        onKeyDownCapture={(event) => { if (copyShortcut(event) && !inEditor(event.target) && chosenRange()) event.stopPropagation(); }}
+        onCopy={(event) => {
+          const chosen = inEditor(event.target) ? null : chosenRange();
+          if (!chosen) return;
+          const [, first, last] = chosen[0]!;
+          event.preventDefault();
+          event.clipboardData.setData("text/plain", clipboardText(cells.slice(first, last + 1).map((line) => chosen.map(([column]) => line[column] ?? ""))));
+        }}
         onPaste={(event) => {
           // A cell being edited takes the text itself.
           const target = event.target as HTMLElement;
-          if (target.closest("input, textarea") || disabled) return;
+          if (inEditor(target) || disabled) return;
           const text = event.clipboardData.getData("text/plain");
           if (!text) return;
           event.preventDefault();
@@ -231,7 +258,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           getCellClassName={(params) => struck.has(`${params.id}:${params.field}`) ? "labviz-struck" : ""}
           getRowClassName={(params) => params.id === 0 ? "labviz-table-header" : ""}
           // Left to the grid, Ctrl+V opens the cell's editor and the whole range lands in that cell.
-          onCellKeyDown={(params, event) => { if (params.cellMode === "view" && (pasteShortcut(event) || onCellKey(event))) event.defaultMuiPrevented = true; }}
+          onCellKeyDown={(params, event) => { if (params.cellMode === "view" && (pasteShortcut(event) || clearRange(event) || onCellKey(event))) event.defaultMuiPrevented = true; }}
           processRowUpdate={(row: GridValidRowModel) => {
             const next = cells.map((line, index) => index === row.id
               ? Array.from({ length: width }, (_, column) => String(row[`c${column}`] ?? ""))

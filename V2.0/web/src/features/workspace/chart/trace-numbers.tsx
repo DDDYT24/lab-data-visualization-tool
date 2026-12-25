@@ -12,8 +12,10 @@ import { contrastName } from "@/features/workspace/shared/research-chart-results
 import type { ChartPart } from "./chart-parts";
 import { tracedKey, type ChartTracing } from "./use-chart-trace";
 
-/** The part of the figure an entry is opened with; the line of a correlation is a curve. */
-const partOf = ({ kind, marks }: Traced): ChartPart["kind"][] => kind === "summary" ? ["summary"] : kind === "curve" ? ["curve"] : marks[0] === "xy-regression" ? ["curve", "test"] : ["test"];
+/** The part of the figure an entry is opened with; the line of a correlation is a curve, and what compares two curves stands with them. */
+const partOf = ({ kind, marks }: Traced): ChartPart["kind"][] => kind === "summary" ? ["summary"] : kind === "curve" ? ["curve"] : marks[0]?.startsWith("xy-") ? ["curve", "test"] : ["test"];
+/** What an n counts, where that is not the values themselves. */
+const unitOf = (entry: Traced) => "unit" in entry && entry.unit !== "observation" ? entry.unit : null;
 
 function nameOf({ kind, groups, at }: Traced, language: Language) {
   if (kind === "comparison" && groups.length === 2) return contrastName({ groups: [groups[0]!, groups[1]!], at: at ?? undefined }, language);
@@ -21,16 +23,19 @@ function nameOf({ kind, groups, at }: Traced, language: Language) {
 }
 
 /** What a mean, a curve or a comparison of the open part says, and the cells it was computed from. */
-export function TraceNumbers({ part, tracing, language, current }: {
+export function TraceNumbers({ part, tracing, language, current, compared }: {
   part: ChartPart; tracing: ChartTracing; language: Language;
   /** No number of another table or other settings is shown; its place is kept. */
   current: boolean;
+  /** The same for what a test says, which can come after the drawing. */
+  compared: boolean;
 }) {
   const t = useTranslations("chartTrace");
   const xyText = useTranslations("researchChart");
   const entries = tracing.entries.filter((entry) => partOf(entry).includes(part.kind));
   if (!entries.length) return null;
   const chosen = entries.find((entry) => entry === tracing.chosen);
+  const unit = chosen && unitOf(chosen);
   const range = (lower: number | null, upper: number | null) => lower === null || upper === null ? [] : [[t("interval"), t("range", { lower: formatNumber(lower), upper: formatNumber(upper) })]];
   const numbers = (entry: Traced): string[][] => {
     switch (entry.kind) {
@@ -44,13 +49,13 @@ export function TraceNumbers({ part, tracing, language, current }: {
     }
   };
   const cells = (entry: Traced) => entry.cells.map(([, column, first, last]) => first === last ? cellName(first, column) : `${cellName(first, column)}:${cellName(last, column)}`);
-  return <Box data-testid="trace-numbers" sx={{ visibility: current ? "visible" : "hidden" }}>
+  return <Box data-testid="trace-numbers" sx={{ visibility: (chosen?.kind === "comparison" ? compared : current) ? "visible" : "hidden" }}>
     <TextField select fullWidth size="small" label={t("result")} value={chosen ? tracedKey(chosen) : ""}
       onChange={(event) => tracing.choose(entries.find((entry) => tracedKey(entry) === event.target.value) ?? null)}>
       {entries.map((entry) => <MenuItem key={tracedKey(entry)} value={tracedKey(entry)}>{labelText(nameOf(entry, language))}</MenuItem>)}
     </TextField>
     {chosen && <Box component="dl" sx={{ m: 0, mt: 1.5, display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", columnGap: 2, rowGap: 0.5, typography: "body2", fontVariantNumeric: "tabular-nums", "& dt": { color: "text.secondary" }, "& dd": { m: 0, textAlign: "right", overflowWrap: "anywhere" } }}>
-      {[...numbers(chosen), ["n", chosen.n.map((n) => n ?? "?").join(" / ")], ...(tracing.knows ? [[t("cells"), cells(chosen).slice(0, 12).join(", ") + (chosen.cells.length > 12 ? " …" : "")]] : [])]
+      {[...numbers(chosen), [unit ? t("nOf", { unit: t(`unit.${unit as "sample"}`) }) : "n", chosen.n.map((n) => n ?? "?").join(" / ")], ...(tracing.knows ? [[t("cells"), cells(chosen).slice(0, 12).join(", ") + (chosen.cells.length > 12 ? " …" : "")]] : [])]
         .map(([name, value]) => <Box key={name} sx={{ display: "contents" }}><dt>{name}</dt><dd>{value}</dd></Box>)}
     </Box>}
   </Box>;
