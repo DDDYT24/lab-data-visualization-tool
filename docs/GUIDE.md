@@ -172,8 +172,7 @@ come from two tables.
 
 7. Open **Outputs** and choose the figure under **Saved figure for template / output**. Give the
    template a name and click **Save figure as template**.
-8. Save these two tables as Excel files. New data need the column names LabViz gave the old ones, so
-   repeated names are numbered.
+8. Save these two tables as Excel files. New data need the same column names as the old.
 
 ```text
 Control	Treated
@@ -186,7 +185,7 @@ Control	Treated
 ```
 
 ```text
-Dose	Drug A	Drug A (2)	Drug A (3)
+Dose	Drug A	Drug A	Drug A
 0.1	1.8	2.9	2.2
 0.3	3.5	4.4	5.6
 1	10	13	11
