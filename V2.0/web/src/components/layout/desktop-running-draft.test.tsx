@@ -10,6 +10,8 @@ import { DesktopSession, moveDesktopDrafts, useDesktopDraft } from "./desktop-se
 
 type Kept = { route: string; checkpointId: string; entries: Record<string, { base: { research: string }; value: Record<string, unknown> }> };
 const KEY = "chart:p1";
+/** A turn of the real clock: the check of a kept file is worked out outside the test's own. */
+const turn = setImmediate;
 let root: Root | undefined, container: HTMLDivElement, sequence = 0;
 let kept: Kept[], calls: string[];
 /** What the desktop program answers instead of its usual reply, by path. */
@@ -40,6 +42,7 @@ async function open(children: React.ReactNode = <Editor />, { initial = null as 
     <NextIntlClientProvider locale={locale} timeZone="UTC" messages={{}}><DesktopSession localRuntime>{children}</DesktopSession></NextIntlClientProvider>,
   ));
   await wait(0);
+  while (container.textContent!.includes("Restoring local workspace")) await act(() => new Promise<void>((done) => { turn(done); }));
 }
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const click = (id: string) => act(async () => container.querySelector<HTMLButtonElement>(`#${id}`)!.click());
