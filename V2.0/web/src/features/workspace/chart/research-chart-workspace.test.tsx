@@ -617,6 +617,30 @@ it.each([
   expect(container.textContent).toContain("−12.5");
 });
 
+it.each([[0.99, "1", true], [0.95, "1", false], [0.99, "2", false]])("offers to save a Dunnett chart again only for the wide intervals of 2.6 (%s, version %s)", async (confidence, methodVersion, asked) => {
+  const spec = scientificChartSpecSchema.parse({ kind: "grouped_strip", locale: "en", test: { method: "one_way_anova", unit: "observation", comparisons: "dunnett", control: "Vehicle", confidence } });
+  const header = { id: "saved", revisionId: "revision", createdAt: "now", spec };
+  const analysis = analysisSchema.parse({
+    method: "one_way_anova", methodVersion,
+    parameters: { alternative: "two-sided", confidence, mu: 0, comparisons: "dunnett", control: "Vehicle", adjustment: "holm", groups: ["Vehicle", "Drug", "Dye"] },
+    seed: 0, analysisUnit: "observation", observationCount: 9, independentUnitCount: null, repeats: null,
+    groups: ["Vehicle", "Drug", "Dye"].map((group) => ({ group, n: 3 })),
+    result: { statistic: { name: "F", value: 3 }, df: [2, 6], p: 0.04, exact: null, estimate: null },
+  });
+  const create = emptyHistory();
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 9,
+    excluded: 0, totalRows: 9, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
+  await render();
+  expect(container.querySelector('[data-testid="chart-state"]')?.textContent).toBe("Saved");
+  await openResults();
+  expect(!!container.querySelector('[data-testid="chart-test-inexact"]')).toBe(asked);
+  expect(buttonNamed("Save chart")!.disabled).toBe(!asked);
+  if (!asked) return;
+  await generate();
+  expect(create.mock.lastCall?.[2]).toMatchObject({ test: { comparisons: "dunnett", confidence: 0.99 } });
+});
+
 it("changes the group of the normalisation and the control of the test each alone, and both by one action", async () => {
   const create = emptyHistory();
   const groups = ["Untreated", "Vehicle", "Drug"];

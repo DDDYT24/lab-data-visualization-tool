@@ -16,7 +16,7 @@ import {
   termName,
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
-import type { Analysis, Level, Normalisation } from "@/domain/research-analysis";
+import { hasInexactIntervals, type Analysis, type Level, type Normalisation } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 
@@ -82,6 +82,9 @@ export function TestNotices({ analysis, language }: { analysis: Analysis; langua
     {missing?.dropOut && <Alert severity="warning" role="status" data-testid="chart-test-drop-out">{t(
       `${missing.leftEarly} units have no readings after some level. The mixed model is valid only if they left for reasons unrelated to their values.`,
       `${missing.leftEarly} 个单位从某个水平起不再有读数。只有退出原因与其数值无关时，混合模型的结果才成立。`)}</Alert>}
+    {hasInexactIntervals(analysis) && <Alert severity="warning" role="status" data-testid="chart-test-inexact">{t(
+      `An earlier version of LabViz computed these ${Math.round(100 * analysis.parameters.confidence)}% intervals, and they can be far too wide. Save the chart again for exact ones. The p-values are right.`,
+      `这些 ${Math.round(100 * analysis.parameters.confidence)}% 置信区间由旧版 LabViz 计算，可能过宽很多。重新保存图表即可得到准确区间，p 值不受影响。`)}</Alert>}
     {analysis.ec50NotCompared && <Alert severity="info" role="status">{notComparedText(analysis.ec50NotCompared, language)}</Alert>}
   </>;
 }
