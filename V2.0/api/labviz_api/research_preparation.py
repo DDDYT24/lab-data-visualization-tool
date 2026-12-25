@@ -261,10 +261,28 @@ def source_reader(name: str, payload: bytes) -> Any:
     return csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",", strict=True)
 
 
+def numbered(columns: list[str]) -> list[str]:
+    """``WT, WT`` as ``WT, WT (2)``: the names the table entry gives the replicates of a group."""
+    named: list[str] = []
+    for index, column in enumerate(columns):
+        run = 1
+        while run <= index and columns[index - run] == column:
+            run += 1
+        named.append(column if run == 1 else f"{column} ({run})")
+    return named
+
+
 def parse_sources(
-    namespace: str, files: list[tuple[str, bytes]], *, batch: str | None = None
+    namespace: str,
+    files: list[tuple[str, bytes]],
+    *,
+    batch: str | None = None,
+    replicates: bool = False,
 ) -> dict[str, Any]:
-    """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table)."""
+    """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table).
+
+    With ``replicates``, columns of one name side by side are read as the table entry reads them.
+    """
     if not 1 <= len(files) <= LIMITS["filesPerImport"]:
         fail("file-count-limit", "Choose between one and five CSV/TSV files.")
     if sum(len(payload) for _, payload in files) > LIMITS["aggregateBytes"]:
@@ -284,6 +302,8 @@ def parse_sources(
             # row numbers.
             while not (columns := next(reader)):
                 pass
+            if replicates:
+                columns = numbered(columns)
             if (
                 not columns
                 or any(not field.strip() for field in columns)

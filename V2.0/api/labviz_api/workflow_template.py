@@ -284,7 +284,10 @@ def small_image(png: bytes) -> str:
         small = picture.copy()
         small.thumbnail((width, 2 * width))
         stream = io.BytesIO()
-        small.quantize(64).save(stream, format="PNG", optimize=True)
+        # The default method averages the few colours of a figure's marks with its many greys.
+        small.quantize(256, method=Image.Quantize.MAXCOVERAGE).save(
+            stream, format="PNG", optimize=True
+        )
         text = base64.b64encode(stream.getvalue()).decode("ascii")
         if len(text) <= MAX_IMAGE:
             return text
