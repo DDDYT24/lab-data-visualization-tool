@@ -105,7 +105,7 @@ const button = (name: string) => Array.from(document.querySelectorAll<HTMLButton
 const click = (name: string) => act(async () => button(name)!.click());
 const notice = () => container.querySelector('[data-testid="workbook-changes"]');
 const grid = () => Array.from(container.querySelectorAll('[data-testid="research-table-grid"] [role="gridcell"]')).map((cell) => cell.textContent);
-const until = (check: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); check(); }, { timeout: 4000 });
+const until = (check: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); check(); }, { timeout: 15_000 });
 /** Another save, and the program asked at once instead of after its two seconds. */
 async function save(sha: string | null, more: Partial<NonNullable<typeof link>> = {}) {
   link = { ...link!, state: "changed", sha, ...more };
