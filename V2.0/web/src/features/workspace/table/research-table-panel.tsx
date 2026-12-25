@@ -37,7 +37,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
   const text = useWording();
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
-  const { view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted,
+  const { opened, view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted,
     editor, run, chooseUnit, editTable, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
   const survivalEntry = entry === "table" && table.tableType === "survival";
   const steps = plan.steps.filter((step) => !isGridStep(step)).length;
@@ -90,7 +90,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
         onClick={() => void saveTable()}>
         {tt("saveTable")}
       </Button>}
-    </> : <Stack spacing={2} sx={{ p: 0.5 }}>
+    </> : opened && <Stack spacing={2} sx={{ p: 0.5 }}>
       {source}
       <ResearchFiles project={project} details={details} />
       {analysisUnit}

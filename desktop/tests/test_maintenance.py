@@ -232,6 +232,15 @@ class MaintenanceTests(unittest.TestCase):
         retained=install.restore_desktop(self.owner,directory/'desktop')
         self.assertEqual(m.read(self.owner/name),links);self.assertEqual(m.read(retained/name)['links'],[])
 
+    def test_a_restored_copy_asks_no_network_share_that_was_not_chosen_here(self):
+        from workbook_links import FORMAT
+        name='session/workbook-links.json'
+        paths=[str(self.root/'Growth.xlsx'),r'\\lab-server\data\Growth.xlsx','//elsewhere/data/Growth.xlsx',r'\\?\UNC\elsewhere\data\Growth.xlsx',r'Z:\Growth.xlsx']
+        write=lambda chosen:m.atomic(self.owner/name,m.encoded({'format':FORMAT,'links':[{'id':f'{index:032x}','projectId':'project','path':path,'taken':None} for index,path in enumerate(chosen)]}))
+        write(paths);directory=self.make_backup();write(paths[1:2])
+        target=Path(m.restore(directory,self.owner,self.payload)['restoredProfileRoot'])
+        self.assertEqual([link['path'] for link in m.read(target/name)['links']],[paths[0],paths[1],paths[4]])
+
     def test_exit_fences_new_maintenance_and_cancel_reopens_it(self):
         jobs=m.Maintenance(self.owner,self.owner,self.payload)
         self.assertEqual(jobs.check_exit(lambda busy:'exit-waiting' if busy else 'exit-ready'),'exit-ready')

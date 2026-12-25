@@ -149,6 +149,14 @@ def verify(directory, payload):
     return record
 
 
+def keep_known_shares(base, target):
+    from workbook_links import WorkbookLinks
+    name = 'session/workbook-links.json'
+    opened = lambda profile: WorkbookLinks(profile / name, lambda projects: {project: {} for project in projects})
+    others = [base, *(profile for profile in (base / 'restored-profiles').iterdir() if profile != target)]
+    opened(target).drop_foreign_shares({record['path'] for profile in others for record in opened(profile).records.values()})
+
+
 def restore(directory, base, payload):
     base = identity(base)
     record = verify(directory, payload)
@@ -171,6 +179,7 @@ def restore(directory, base, payload):
             output = unlinked(target / item.relative_to(source))
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, output)
+        keep_known_shares(base, target)
         preferences = target / 'preferences.json'
         if preferences.exists():
             from preferences import checked

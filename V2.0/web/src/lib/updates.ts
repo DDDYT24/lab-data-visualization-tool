@@ -49,7 +49,7 @@ const KEY = ["updates"];
 export function useUpdates() {
   const available = useSyncExternalStore(never, () => !!bridge(), () => false);
   const client = useQueryClient();
-  const { data: status } = useQuery({
+  const { data: status, isLoading: loading } = useQuery({
     queryKey: KEY, queryFn: () => call(""), enabled: available, retry: false,
     // The runtime decides when a day is over; a window left open for weeks has to give it the occasion.
     refetchInterval: ({ state: { data } }) => data?.checking ? 1000 : data?.automatic ? 3_600_000 : false,
@@ -60,5 +60,5 @@ export function useUpdates() {
     mutationFn: (on: boolean) => call("/automatic", { automatic: on }),
     onSuccess: async (next) => { await onSuccess(next); void client.invalidateQueries({ queryKey: KEY }); },
   });
-  return { available, status, check, automatic };
+  return { available, loading, status, check, automatic };
 }

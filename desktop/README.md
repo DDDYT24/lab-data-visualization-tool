@@ -51,7 +51,7 @@ This remains a private preview. D6 includes WebView2 detection and signed compon
 
 ## D2 verification snapshot
 
-The desktop entry point is `LabViz.exe` in the staged preview folder. Keep the folder together and double-click the executable. No terminal is required. Closing the window keeps the workspace and local services running in the tray; reopening the executable brings back that instance. Choose **Exit LabViz** in the tray menu to stop it. Explicit exit asks for confirmation because unsaved edits are not yet recoverable across shutdown.
+The desktop entry point is `LabViz.exe` in the staged preview folder. Keep the folder together and double-click the executable. No terminal is required. Closing the window keeps the workspace and local services running in the tray; reopening the executable brings back that instance. Choose **Exit LabViz** in the tray menu to stop it. Explicit exit asks for confirmation. Unsaved edits are kept in `session/checkpoint.json` while you work and come back at the next start.
 
 The preview uses its own `Local AppData/LabVizDesktopPreview` directory. Its WebView data, application preferences, logs, database and object files stay outside replaceable program files. The stable application and V2.3 RC retain their existing profiles. Startup failures offer Retry, Open logs and Exit. A service failure retains the editing window instead of silently discarding its state.
 
@@ -61,7 +61,7 @@ Tauri is selected; see [D1 comparison](D1_COMPARISON.md). The formal host lives 
 
 Build the host with `cargo build --release --locked` from `desktop/host`, using a Windows MSVC toolchain. `desktop/scripts/stage_desktop.py --prepare` copies the common verified payload into a new output folder; running it again without `--prepare` verifies the copied files and stages the host and runtime manifest. The script currently reads the shared comparison target directory for `LabViz.exe`, so set `CARGO_TARGET_DIR` to `desktop/prototypes/tauri/target` when building. Python preference tests run with `python -m unittest discover -s desktop/tests -v`. Real controller and GUI acceptance use fresh synthetic profiles under `LabVizD2`; their receipts and binaries remain private and ignored.
 
-This is a private preview folder, not a signed installer. It requires WebView2 on the computer. Installer dependency handling, upgrade/maintenance behavior, clean-machine and physical-offline acceptance belong to D6/D7. Automatic suspension, global task draining and durable unsaved-draft recovery belong to D3/D4 and remain disabled.
+This is a private preview folder, not a signed installer. It requires WebView2 on the computer. Installer dependency handling, upgrade/maintenance behavior, clean-machine and physical-offline acceptance belong to D6/D7. Suspension, task draining and the recovery of unsaved drafts came with D3/D4 and V2.7.
 
 ## Comparison prototypes
 

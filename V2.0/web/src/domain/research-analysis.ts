@@ -117,6 +117,11 @@ export const normalisationSchema = z.object({
 });
 
 export type Analysis = z.infer<typeof analysisSchema>;
+
+/** Until 2.6 the search for Dunnett's intervals could end far from the answer above 95 % confidence. */
+export function hasInexactIntervals({ methodVersion, parameters }: Analysis) {
+  return parameters.comparisons === "dunnett" && methodVersion === "1" && parameters.confidence > 0.95;
+}
 export type Normalisation = z.infer<typeof normalisationSchema>;
 export type Level = z.infer<typeof level>;
 

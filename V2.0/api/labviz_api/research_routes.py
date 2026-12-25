@@ -193,6 +193,7 @@ def register_research_routes(
     def inspect_sources(
         project_id: str,
         files: list[UploadFile] = upload_dep,
+        replicates: bool = Query(default=False),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -215,7 +216,7 @@ def register_research_routes(
                             "aggregate-byte-limit", "Combined inputs exceed 100 MiB."
                         )
                     inputs.append((file.filename or "data.csv", payload))
-                raw = parse_sources(project_id, inputs)
+                raw = parse_sources(project_id, inputs, replicates=replicates)
                 return {
                     "columns": raw["columns"],
                     "sources": raw["sources"],

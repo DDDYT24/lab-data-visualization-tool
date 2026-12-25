@@ -97,7 +97,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       {inputs.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
         onFile={(chosen) => void run(async () => {
           const file = (await workbooks.asTables([chosen]))?.[0];
-          if (file) setTable(index, { file, columns: (await researchApi.inspect(projectId, [file])).columns, fields: {} });
+          if (file) setTable(index, { file, columns: (await researchApi.inspect(projectId, [file], true)).columns, fields: {} });
         })}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
       {workbooks.notices(chosen.map((table) => table.file))}

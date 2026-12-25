@@ -233,7 +233,7 @@ export function useDesktopDraft<T>(key: string, projectId: string | null, base: 
       restored.current = key;
       if (saved.projectId !== projectId || Object.keys(saved.base).length !== Object.keys(base).length || Object.entries(saved.base).some(([scope, revision]) => base[scope as keyof Base] !== revision)) {
         remember(key, { entry: { version: 1, projectId, base, value }, ready, busy });
-        issues.set(key, "A saved revision changed or the project is unavailable. The previous draft is retained; it has not been applied.");
+        issues.set(key, "A saved revision changed or the project is unavailable. The previous draft is retained; it has not been applied. Until you choose, new edits are not kept as a draft: save them.");
         notify();
         return;
       }
@@ -341,7 +341,7 @@ export function DesktopSession({ children, localRuntime = false }: { children: R
   }
   return <>
     {messages.length > 0 && <Stack spacing={1} sx={{ p: 2 }} data-testid="desktop-recovery-warning">
-      {messages.map(([key, message]) => <Alert key={key} severity="warning" action={<Button onClick={() => void continueSavedState(key)}>{zh ? '使用已保存内容' : 'Use current saved state'}</Button>}>{zh ? key === 'checkpoint' ? '上次草稿暂时无法恢复，原文件已保留。请确认后再使用已保存内容。' : '项目版本已经变化，草稿已保留，尚未自动应用。' : message}</Alert>)}
+      {messages.map(([key, message]) => <Alert key={key} severity="warning" action={<Button onClick={() => void continueSavedState(key)}>{zh ? '使用已保存内容' : 'Use current saved state'}</Button>}>{zh ? key === 'checkpoint' ? '上次草稿暂时无法恢复，原文件已保留。请确认后再使用已保存内容。' : '项目版本已经变化，草稿已保留，尚未自动应用。在你选择之前，新的修改不会保留为草稿，请及时保存。' : message}</Alert>)}
     </Stack>}
     {failure && <Alert severity="warning" data-testid="desktop-draft-warning">{failure.code === 'storage-full'
       ? zh ? '磁盘空间已满，最近的修改尚未保留为草稿。请腾出空间，LabViz 会自动重试。' : 'There is no room left on the disk, so your latest changes are not kept as a draft. Free some space; LabViz tries again by itself.'

@@ -107,6 +107,9 @@
 
 混合模型之后，最后两种比较基于拟合的模型：所有水平共用一个误差，每个比较各有 Kenward-Roger 自由度。
 
+**LabViz 2.6 及更早版本保存的 Dunnett 图。** p 值正确；95% 置信区间的误差不到其宽度的 1%，但部分 99% 区间过宽很多倍。
+已保存的图不会自动改变，打开后重新保存即可得到准确区间。
+
 **多重校正。** Tukey、Dunnett 和 Games-Howell 由各自的分布完成校正。Dunn 比较以及双因素方差分析、重复测量之后的比较一起校正，
 可选 Holm（默认）、Šidák、Bonferroni 或 Benjamini-Hochberg。Holm 和 Benjamini-Hochberg 只校正 p 值，所以区间取 Bonferroni
 水平。未校正的 p 值也会保存。

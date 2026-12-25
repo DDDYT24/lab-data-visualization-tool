@@ -20,6 +20,7 @@ import pytest
 from scipy import stats
 
 from labviz_api.engine.stats.methods import METHODS, Inputs, groups
+from labviz_api.engine.stats.methods import dunnett as dunnett_module
 from labviz_api.engine.stats.methods.adjust import adjust
 from labviz_api.engine.stats.methods.base import Alternative, Comparisons
 from labviz_api.engine.stats.methods.dunnett import ControlComparisons, dunnett
@@ -128,6 +129,20 @@ def test_dunnett_agrees_with_scipys_p_in_unequal_groups(alternative: Alternative
             alternative == "less",
             alternative == "greater",
         )
+
+
+@pytest.mark.parametrize("two_sided", [True, False])
+def test_dunnett_has_points_enough_for_a_tiny_control(
+    monkeypatch: pytest.MonkeyPatch, two_sided: bool
+) -> None:
+    # The control's deviation then decides nearly alone, and the integrand is almost a step.
+    def critical() -> float:
+        return ControlComparisons([50_000] * 2, 2, 99_999, two_sided).critical(0.9)
+
+    found = critical()
+    monkeypatch.setattr(dunnett_module, "SHIFT_POINTS", 4 * dunnett_module.SHIFT_POINTS + 1)
+    assert found == pytest.approx(critical(), abs=1e-9)
+    assert found > stats.t.isf(0.05 if two_sided else 0.1, 99_999)
 
 
 def test_the_interval_of_dunnett_and_its_p_say_the_same() -> None:

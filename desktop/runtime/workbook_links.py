@@ -354,6 +354,16 @@ class WorkbookLinks:
         except (OSError, ValueError, KeyError, Refusal):
             pass  # Not known now. Asked again when the project is closed or LabViz starts.
 
+    def drop_foreign_shares(self, known):
+        """For a restored backup, which may be somebody else's: asking a network share for a file
+        signs the user in there, so only shares are followed that a workbook was chosen from here."""
+        with self.lock:
+            kept = {key: record for key, record in self.records.items()
+                    if record["path"] in known
+                    or not PureWindowsPath(record["path"]).drive.startswith("\\\\")}
+            if len(kept) < len(self.records):
+                self.save(kept)
+
     def follow(self, identifier, project, watch):
         while not watch.stopped.is_set():
             watch.look()

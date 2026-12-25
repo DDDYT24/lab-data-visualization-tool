@@ -8,7 +8,7 @@ export const chartPalette = [
   "#0F766E",
   "#C2415C",
   "#7C3AED",
-  "#B7791F",
+  "#8F5B10",
   "#137C8B",
 ] as const;
 
@@ -60,7 +60,7 @@ export function createLabvizTheme(mode: PaletteMode) {
       contrastText: actionContrastText,
     },
     warning: {
-      main: dark ? "#F4AC36" : "#B7791F",
+      main: dark ? "#F4AC36" : "#8F5B10",
       light: dark ? "#43351F" : "#FFF6E5",
       contrastText: dark ? "#0D0D0D" : "#FFFFFF",
     },

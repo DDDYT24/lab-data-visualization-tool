@@ -28,10 +28,13 @@ else:
 
 #: Points along the pooled SD (Gauss-Legendre) and the control's deviation (trapezoids). Doubling
 #: both moves no critical value or p by more than 2e-6 from 3 to 100,000 degrees of freedom, with 20
-#: groups, and with groups a hundred times larger or smaller than the control.
+#: groups, and with groups a hundred times larger or smaller than the control. A control beside
+#: still larger groups needs more, as its deviation then decides alone (``SHARP``).
 SD_POINTS, SHIFT_POINTS = 96, 257
 #: The control's deviation is integrated to this many of its standard deviations.
 SHIFT_REACH = 8.5
+#: What is left to a group's own deviation where the points above still suffice.
+SHARP = 0.1
 #: What is left out at each end of the two distributions.
 TAIL = 1e-15
 
@@ -53,8 +56,10 @@ class ControlComparisons:
         half = (high - low) / 2
         self._sd = low + half * (at + 1)
         self._sd_weight = half * weight * 2 * self._sd * df * stats.chi2.pdf(df * self._sd**2, df)
-        self._shift = np.linspace(-SHIFT_REACH, SHIFT_REACH, SHIFT_POINTS)
-        step = 2 * SHIFT_REACH / (SHIFT_POINTS - 1)
+        own = math.sqrt(1 - max(self.shares))
+        points = 2 * math.ceil((SHIFT_POINTS - 1) / 2 * max(1.0, SHARP / own)) + 1
+        self._shift = np.linspace(-SHIFT_REACH, SHIFT_REACH, points)
+        step = 2 * SHIFT_REACH / (points - 1)
         self._shift_weight = step * np.exp(-(self._shift**2) / 2) / math.sqrt(2 * math.pi)
 
     def beyond(self, statistic: float) -> float:
@@ -62,7 +67,7 @@ class ControlComparisons:
         checkpoint()
         reach = statistic * self._sd[:, None]
         # Sums of logarithms of the small parts outside keep the digits of a very small p-value.
-        inside = np.zeros((SD_POINTS, SHIFT_POINTS))
+        inside = np.zeros((len(self._sd), len(self._shift)))
         for share in self.shares:
             shift, rest = math.sqrt(share) * self._shift[None, :], math.sqrt(1 - share)
             outside = special.ndtr((shift - reach) / rest)

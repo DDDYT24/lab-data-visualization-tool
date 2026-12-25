@@ -95,10 +95,11 @@ export const researchApi = {
     return request(path(id) + "/page?" + query.toString(), researchPageSchema);
   },
   get(id: string) { return request(path(id), researchViewSchema); },
-  inspect(id: string, files: File[]) {
+  /** With `replicates`, columns of one name side by side are named as the table entry names them. */
+  inspect(id: string, files: File[], replicates = false) {
     const body = new FormData();
     files.forEach((file) => body.append("files", file));
-    return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
+    return request(path(id) + "/inspect" + (replicates ? "?replicates=true" : ""), researchSourcesSchema, { method: "POST", body });
   },
   /** Canonical headers and the plan for the cells of the table grid. */
   table(id: string, options: TableInput, cells: string[][]) {

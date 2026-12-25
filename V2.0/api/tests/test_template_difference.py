@@ -477,7 +477,13 @@ def with_repeats(content: bytes, names: str) -> bytes:
 def test_new_data_may_repeat_a_column_name_as_a_pasted_table_may(lab: Lab) -> None:
     saved = lab.chart("R01", with_repeats(source("R01"), "Dye,Dye (2)"))
     template = lab.template(lab.board([saved]))["id"]
-    checked(lab.preview(template, [with_repeats(second_batch("R01"), "Dye,Dye")]))
+    # The page asks for the columns first, to offer them for those of the template.
+    given = with_repeats(second_batch("R01"), "Dye,Dye")
+    inspect = f"{lab.base}/inspect"
+    named = lab.client.post(inspect + "?replicates=true", files={"files": ("new.csv", given)})
+    assert {"Dye", "Dye (2)"} <= set(named.json()["columns"])
+    assert lab.client.post(inspect, files={"files": ("new.csv", given)}).status_code == 422
+    checked(lab.preview(template, [given]))
     apart = lab.preview(template, [with_repeats(second_batch("R01"), "Dye,value")])
     assert (apart.status_code, apart.json()["code"]) == (422, "invalid-columns")
 

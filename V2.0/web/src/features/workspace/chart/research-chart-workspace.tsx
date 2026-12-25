@@ -11,6 +11,7 @@ import { changedKind, chartChoices, newChartSettings, settingsOfChart, storedCha
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
+import { hasInexactIntervals } from "@/domain/research-analysis";
 import type { ChartDraftInput, ChartDraftSource, ChartHistory, ChartOrigin, DraftTable, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
@@ -206,9 +207,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     setOpened((old) => old && { ...old, chart: page });
   });
 
-  const savedInThisLanguage = unchanged && savedSpec?.locale === language;
+  /** Saving it again would change nothing: neither its words nor its numbers. */
+  const savedAsItIs = unchanged && savedSpec?.locale === language && !(chart?.analysis && hasInexactIntervals(chart.analysis));
   // A chart is saved of the applied data only.
-  const canSave = drawable && !older && !busy && !savedInThisLanguage && !draft.error;
+  const canSave = drawable && !older && !busy && !savedAsItIs && !draft.error;
   /** The revision of an edited table, then its chart: what is on the screen, in one step. */
   async function save() {
     await run(async () => {

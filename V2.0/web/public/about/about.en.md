@@ -18,7 +18,7 @@ This figure and others are under “Examples” on the [start page](/), ready to
 
 Everything runs and stays on this computer. LabViz needs no account and no internet connection. The one request it makes to the internet is the check for a newer version, which runs when you click it or turn it on in the settings; it sends nothing about you or your data.
 
-LabViz keeps the tables you import and the figures you save, not the original files. A linked workbook is only read, never written. Uninstalling LabViz does not delete your projects. To make a backup, open a project, choose “Project details” and then “Back up data & drafts”.
+LabViz keeps the tables you import and the figures you save, not the original files. A linked workbook is only read, never written. Uninstalling LabViz does not delete your projects. To make a backup, open a project, choose “Project details” and then “Back up data and drafts”.
 
 ## Limits
 

@@ -129,6 +129,10 @@ None is made unless you choose it.
 After the mixed model, the last two use the fitted model, one error for all levels, and
 Kenward-Roger degrees of freedom for each comparison.
 
+**Dunnett in charts saved by LabViz 2.6 and earlier.** Their p-values are right. Their 95 % intervals
+are off by less than 1 % of their width, but some 99 % intervals are many times too wide. A saved chart
+keeps its numbers; open it and save it again to get exact ones.
+
 **Adjustment.** Tukey, Dunnett and Games-Howell adjust by their own distribution. Dunn's comparisons
 and those after a two-way ANOVA or repeated measures are adjusted together by Holm (the default),
 Šidák, Bonferroni or Benjamini-Hochberg. Holm and Benjamini-Hochberg adjust only p-values, so their
