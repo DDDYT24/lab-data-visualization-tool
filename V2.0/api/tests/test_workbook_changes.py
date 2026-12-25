@@ -14,6 +14,7 @@ from test_chart_tables_beside_data import TABLES, Research, research
 from test_figure_layout import figure
 from test_workbook_files import book
 
+from labviz_api.plan_notes import bracket_label
 from labviz_api.refusals import PreparationError
 from labviz_api.workbook_changes import read_version
 
@@ -610,6 +611,28 @@ def test_a_one_sided_test_keeps_its_direction(linked: Linked) -> None:
 
 HET = ["Het", "9.1", "9.2", "9.3", "9.4", "9.5"]
 THREE = [[*row, het] for row, het in zip(COLUMN, HET, strict=True)]
+
+
+def test_a_lying_chart_still_lies_on_the_changed_data(linked: Linked) -> None:
+    research = linked.research
+    spec = SPEC | {"kind": "bar_points", "marks": {}, "orientation": "horizontal"}
+    first = research.save("column", COLUMN)["revisionId"]
+    chart = research.send("POST", "/charts", json={"revisionId": first, "spec": spec})
+    new = edited(COLUMN, r1c0="5.3", r3c1="9.1")
+    # The comparison is the one of the upright chart, and taking it over keeps the direction.
+    asked = [spec, {**spec, "orientation": None}]
+    lying, upright = (linked.grid(COLUMN, new, spec=one)["result"] for one in asked)
+    assert lying == upright and lying["refusal"] is None
+    head = research.save("column", new)["revisionId"]
+    body = {"revisionId": head, "spec": chart["spec"]}
+    again = research.send("POST", "/charts", json=body)
+    [panel] = research.send("GET", f"/charts/{again['id']}/plan")["panels"]
+    assert panel["orientation"] == "horizontal"
+    [points] = [mark for mark in panel["marks"] if mark["kind"] == "points"][:1]
+    assert 5.3 in points["y"] and 5.1 not in points["y"]
+    [mark] = [note for note in panel["notes"] if note["kind"] == "bracket"]
+    p = again["analysis"]["result"]["p"]
+    assert p == direct(linked, new, SPEC)["p"] and mark["label"] == bracket_label(p, "p")
 
 
 def test_two_chosen_of_three_groups_stay_chosen(linked: Linked) -> None:

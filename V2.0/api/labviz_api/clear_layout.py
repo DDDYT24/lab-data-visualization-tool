@@ -29,6 +29,7 @@ from .plan_names import (
     caption_lines,
     category_names,
     flat_lines,
+    title_lines,
     words_of,
 )
 from .render_contract import GEOMETRY
@@ -106,7 +107,10 @@ def write_names(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
 
 
 def write_sides(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> None:
-    """Write the names left of a lying plot, and as many of its values below as have room."""
+    """Write the names left of a lying plot, and as many of its values below as have room.
+
+    The name of the values takes the lines it needs, so that it never makes the plot narrower.
+    """
     point = renderer.points_to_pixels(1)
     low, high = ax.get_ylim()
     labels, _, size = beside_names(
@@ -124,6 +128,9 @@ def write_sides(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
     shown = apart([text.get_text() for text in values], list(places), values[0].get_fontsize())
     for index, text in enumerate(values):
         text.set_visible(index in shown)
+    name = ax.xaxis.label
+    room = ax.bbox.width / point / name.get_fontsize()
+    relabel(name, "\n".join(title_lines(panel["axes"]["y"]["title"], room)))
 
 
 def legend_above(ax: Any, room: float, renderer: Any) -> None:

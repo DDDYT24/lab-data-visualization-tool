@@ -4,7 +4,7 @@ import {
   axisPosition, axisValue, onScreen, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
 
-import { apart, besideNames, besideRoom, categoryNames, flatLines, labelEm } from "./category-names";
+import { apart, besideNames, besideRoom, categoryNames, flatLines, labelEm, titleLines } from "./category-names";
 import { canvasLabels, labelText, parseLabel } from "./label-markup";
 
 // The adapter only draws what the plan states: it computes no statistics, axes or geometry.
@@ -384,13 +384,21 @@ function noteLabel(text: string, at: number[], dx: number, dy: number, align: st
 }
 
 type Bracket = Extract<RenderPlanNote, { kind: "bracket" }>;
-/** The label of a bracket: above it, or right of a lying one and read from the top down along it, all in smaller letters where one is near the next line. */
+/** The label of a bracket: above it, or right of a lying one and read from the top down along it, all in smaller letters where one is near the line or a foot of the next. */
 function bracketLabel(note: Bracket, notes: RenderPlanNote[], api: RenderApi, lying: boolean, look: NoteStyle) {
   const [x, y] = api.coord(note.labelAt) as [number, number];
   if (!lying) return noteLabel(note.label, [x, y], 0, -NOTE_GAP, "center", "bottom", look);
   const lines = notes.filter((other): other is Bracket => other.kind === "bracket");
-  const room = Math.min(...lines.flatMap((one) => lines.filter((other) => other.y > one.y && other.x[0] <= one.x[1] && other.x[1] >= one.x[0])
-    .map((other) => api.coord([other.x[0], other.y])[0]! - api.coord([one.x[0], one.y])[0]!)));
+  const room = Math.min(...lines.flatMap((one) => {
+    const [line, middle] = api.coord(one.labelAt) as [number, number], half = labelEm(one.label) * NOTE_SIZE / 2;
+    // The plan stacks brackets whose labels would meet further apart than their feet are long.
+    return lines.filter((other) => other.foot > one.y).flatMap((other) => {
+      const [first, last] = other.x.map((end) => api.coord([end, other.y])[1]!) as [number, number];
+      if (first > middle + half || last < middle - half) return [];
+      const inside = first >= middle - half || last <= middle + half;
+      return [api.coord([other.x[0], inside ? other.foot : other.y])[0]! - line];
+    });
+  }));
   const gap = Math.min(NOTE_GAP, 0.15 * room), size = Math.max(0.6 * NOTE_SIZE, Math.min(NOTE_SIZE, room - gap - 1.5));
   return noteLabel(note.label, [0, 0], 0, 0, "center", "bottom", { ...look, size }).map((label) => ({ ...label, x: x + gap, y, rotation: -Math.PI / 2 }));
 }
@@ -574,13 +582,20 @@ type ClearLayout = {
 // From the edge to the names left of a lying plot, from them to the plot, and from the plot to the title of its values.
 const SIDE_EDGE = 8, SIDE_GAP = 10, VALUE_TITLE_GAP = 30;
 
-/** A lying plot: the names at its left take what they need of their share, and the values below as many labels as fit. */
+/**
+ * A lying plot: the names at its left take what they need of their share, and the values below as many labels as fit.
+ * The name of the values is broken into lines within the plot: wider, the canvas would make the plot narrower for it.
+ */
 function lyingLayout({ axes: { x, y } }: RenderPlanPanel, { right, top }: Grid, width: number, height: number) {
-  const bottom = y.title ? VALUE_TITLE_GAP + y.title.split("\n").length * CONDITION_LINE + 8 : 36;
-  const pitch = (height - top - bottom) / Math.abs(x.domain[1] - x.domain[0]);
-  const names = besideNames(x.ticks.map((tick) => tick.label), besideRoom(width), pitch, AXIS_FONT);
-  const nameGap = Math.max(...names.labels.map(labelEm)) * names.size + SIDE_GAP + 8;
-  const left = Math.ceil(nameGap + (x.title ? CONDITION_LINE : 0) + SIDE_EDGE - 8);
+  const beside = (title: string) => {
+    const bottom = title ? VALUE_TITLE_GAP + title.split("\n").length * CONDITION_LINE + 8 : 36;
+    const pitch = (height - top - bottom) / Math.abs(x.domain[1] - x.domain[0]);
+    const names = besideNames(x.ticks.map((tick) => tick.label), besideRoom(width), pitch, AXIS_FONT);
+    const nameGap = Math.max(...names.labels.map(labelEm)) * names.size + SIDE_GAP + 8;
+    return { bottom, names, nameGap, left: Math.ceil(nameGap + (x.title ? CONDITION_LINE : 0) + SIDE_EDGE - 8) };
+  };
+  const title = titleLines(y.title, (width - beside(y.title).left - right) / AXIS_FONT).join("\n");
+  const { bottom, names, nameGap, left } = beside(title);
   const [start, end] = y.domain.map((value) => axisPosition(y.scale, value)) as [number, number];
   const places = y.ticks.map(({ value }) => (axisPosition(y.scale, value) - start) / (end - start) * (width - left - right));
   const written = apart(y.ticks.map((tick) => tick.label), places, AXIS_FONT);
@@ -588,7 +603,7 @@ function lyingLayout({ axes: { x, y } }: RenderPlanPanel, { right, top }: Grid, 
     size: names.size, lineHeight: names.size * geometryContract.layout.names.lineEm, nameGap,
     x: { ...x, ticks: x.ticks.map(({ value }, index) => ({ value, label: names.labels[index]! })) },
     // The ticks stay; a label without room is left empty.
-    y: { ...y, ticks: y.ticks.map((tick, index) => written.includes(index) ? tick : { ...tick, label: "" }) },
+    y: { ...y, title, ticks: y.ticks.map((tick, index) => written.includes(index) ? tick : { ...tick, label: "" }) },
     grid: { left, right, top, bottom },
   };
 }
@@ -713,7 +728,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     ...(countChart ? { name: "" } : {}),
   }));
   // Zoomed in, a linear axis labels its window itself.
-  const values = clear?.y && (zoomed && clear.y.scale === "linear" ? panel.axes.y : clear.y);
+  const values = clear?.y && (zoomed && clear.y.scale === "linear" ? { ...panel.axes.y, title: clear.y.title } : clear.y);
   const lying = values ? axisOption(values, zoomed, VALUE_TITLE_GAP, 0, colors) : null;
   const yAxis = panels.flatMap((item, index) => {
     const primary = axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);

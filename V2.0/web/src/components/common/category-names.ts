@@ -6,6 +6,8 @@ import { parseLabel } from "./label-markup";
 // the same room for a group write its name alike.
 const { angles, beside, latinEm, lineEm, maxLines, maxSlantedEm, scriptEm, share, smallest, wideEm } = geometryContract.layout.names;
 const FIRST_WIDE = "\u2e80";
+/** What no line begins with. */
+const CLOSING = "，。、；：）》」』】％";
 type Run = ReturnType<typeof parseLabel>[number];
 
 const runsEm = (runs: Run[]) => runs.flatMap(({ style, value }) =>
@@ -49,6 +51,33 @@ export function flatLines(name: string, room: number): string[] | null {
     }
   }
   return lines.map(markup);
+}
+
+/** The parts of a word a line may end after where it has to: beside every Chinese character. */
+function piecesOf(word: Run[]): Run[][] {
+  const pieces: Run[][] = [];
+  let latin = false;
+  for (const { style, value } of word) for (const [part] of value.matchAll(/[\u2e80-\u{10ffff}]|[^\u2e80-\u{10ffff}]+/gu)) {
+    const wide = part >= FIRST_WIDE;
+    if (pieces.length && (style === "sub" || style === "sup" || CLOSING.includes(part) || (latin && !wide))) pieces.at(-1)!.push({ style, value: part });
+    else pieces.push([{ style, value: part }]);
+    latin = !wide;
+  }
+  return pieces;
+}
+
+/** The name of the values below a lying plot, on lines no wider than `room`; a longer word has a line of its own. */
+export function titleLines(title: string, room: number): string[] {
+  return title.split("\n").flatMap((line) => {
+    if (runsEm(parseLabel(line)) <= room) return [line];
+    const lines: Run[][] = [[]];
+    for (const word of wordsOf(line)) piecesOf(word).forEach((piece, index) => {
+      const last = lines.at(-1)!, longer: Run[] = [...last, ...(last.length && !index ? [{ style: "plain" as const, value: " " }] : []), ...piece];
+      if (last.length && runsEm(longer) > room) lines.push(piece);
+      else lines[lines.length - 1] = longer;
+    });
+    return lines.map(markup);
+  });
 }
 
 /** A label on one line; a very long name ends in the number of its group. */
