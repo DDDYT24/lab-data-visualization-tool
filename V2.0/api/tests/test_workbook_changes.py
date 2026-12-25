@@ -527,3 +527,66 @@ def test_an_excluded_value_deleted_in_excel_does_not_exclude_its_neighbour(linke
     chosen = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": {"row": 3, "column": 1}}])
     assert (chosen["exclusions"]["kept"], chosen["exclusions"]["placed"]) == (0, 1)
     assert chosen["next"]["excluded"] == [{"row": 3, "column": 1, "reason": "spilled 3"}]
+
+
+def direct(linked: Linked, cells: list[list[str]], spec: dict[str, Any]) -> dict[str, Any]:
+    """The result of the same chart made by hand on the cells."""
+    revision = linked.research.save("column", cells)["revisionId"]
+    chart = linked.research.send("POST", "/charts", json={"revisionId": revision, "spec": spec})
+    return dict(chart["analysis"]["result"])
+
+
+def test_a_one_sided_test_keeps_its_direction(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"], "alternative": "greater"}}
+    new = edited(COLUMN, r1c0="5.3")
+    answer = linked.grid(COLUMN, new, spec=spec)
+    [estimate], [p] = facts(answer, "estimate"), facts(answer, "p")
+    assert estimate["before"]["value"] > 0 and estimate["after"]["value"] > 0
+    result = direct(linked, new, spec)
+    assert (estimate["after"]["value"], p["after"]["value"]) == (
+        result["estimate"]["value"],
+        result["p"],
+    )
+    assert p["after"]["value"] < 0.05
+
+
+HET = ["Het", "9.1", "9.2", "9.3", "9.4", "9.5"]
+THREE = [[*row, het] for row, het in zip(COLUMN, HET, strict=True)]
+
+
+def test_two_chosen_of_three_groups_stay_chosen(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"]}}
+    new = edited(THREE, r1c0="5.3")
+    answer = linked.grid(THREE, new, spec=spec)
+    assert answer["result"]["refusal"] is None
+    [estimate] = facts(answer, "estimate")
+    assert estimate["after"]["value"] == direct(linked, new, spec)["estimate"]["value"] > 0
+
+
+def test_a_deleted_group_leaves_the_chosen_ones_or_says_it_is_gone(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"]}}
+    without_het = [row[:2] for row in THREE]
+    answer = linked.grid(THREE, without_het, spec=spec)
+    [estimate] = facts(answer, "estimate")
+    assert estimate["before"]["value"] == estimate["after"]["value"] > 0
+    # A chosen group that is gone is not replaced by another one unsaid.
+    without_wt = [row[1:] for row in THREE]
+    answer = linked.grid(THREE, without_wt, spec=spec)
+    assert answer["result"]["refusal"]["code"] == "stats-unknown-group"
+
+
+@pytest.mark.parametrize("groups", [["KO", "WT"], ["WT", "KO"]])
+def test_a_figure_redraw_keeps_the_groups_of_its_test(linked: Linked, groups: list[str]) -> None:
+    research = linked.research
+    for old in (COLUMN, THREE):
+        spec = SPEC | {"test": {"method": "welch_t", "groups": groups}}
+        first = research.save("column", old)["revisionId"]
+        chart = research.send("POST", "/charts", json={"revisionId": first, "spec": spec})
+        new = edited(old, r1c0="5.3")
+        head = research.save("column", new)["revisionId"]
+        body = {"figure": figure([chart["id"]], "A"), "revisionId": head}
+        redrawn = research.send("POST", "/figure-redraws", json=body)
+        assert redrawn["redrawn"] == ["A"], redrawn["kept"]
+        [key] = [panel["layers"][0]["chartId"] for panel in redrawn["figure"]["panels"]]
+        again = research.send("GET", f"/charts/{key}")["analysis"]["result"]
+        assert again["estimate"]["value"] == direct(linked, new, spec)["estimate"]["value"]

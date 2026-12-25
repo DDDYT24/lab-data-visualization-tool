@@ -475,9 +475,12 @@ def renamed_chart(
         test["groups"] = [renames.group(group) for group in test["groups"]]
         test["control"] = renames.group(test["control"])
         compared = [renames.group(group) for group in recipe.compared_groups]
-        # Data whose groups have other names are compared as a new chart of them would be.
-        if set(compared) <= found and (
-            compared != recipe.compared_groups or set(compared) != found
+        # Data whose groups have other names are compared as a new chart of them would be. Groups
+        # the test names itself are kept, under their new names.
+        if (
+            compared
+            and set(compared) <= found
+            and (compared != recipe.compared_groups or set(compared) != found)
         ):
             test["groups"] = compared
     if marks := chart.get("marks"):
