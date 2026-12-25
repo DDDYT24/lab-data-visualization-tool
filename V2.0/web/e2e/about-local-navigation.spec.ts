@@ -2,22 +2,20 @@ import { expect, test } from "./fixtures";
 
 import { installMockApi } from "./support/mock-api";
 
-test("About renders editable Markdown, real synthetic LabViz exports and feedback", async ({ page }) => {
+test("About shows a synthetic figure, leads to the examples and to feedback", async ({ page }) => {
   await installMockApi(page);
   await page.goto("/");
   await page.getByRole("link", { name: "About", exact: true }).first().click();
   await expect(page).toHaveURL(/\/about$/);
   await expect(page.getByRole("heading", { name: "About LabViz" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Example: a 2D time series" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Example: a 3D surface" })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Synthetic time-series chart exported by LabViz/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Synthetic gridded surface exported by LabViz/ })).toBeVisible();
+  const figure = page.getByRole("img", { name: "Six panels made by LabViz from synthetic data" });
+  await figure.scrollIntoViewIfNeeded();
+  await expect.poll(() => figure.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByRole("link", { name: "Email liyutao982@gmail.com" })).toHaveAttribute(
     "href", "mailto:liyutao982@gmail.com",
   );
-  await page.getByRole("link", { name: "Open the bundled examples" }).first().click();
-  await expect(page).toHaveURL(/\?workspace=quick&examples=1/);
-  await expect(page.getByRole("dialog", { name: "Choose an example dataset" })).toBeVisible();
+  await page.getByRole("link", { name: "start page" }).click();
+  await expect(page.getByRole("heading", { name: "Examples" })).toBeVisible();
 });
 
 test("New analysis from history is ready for a paste", async ({ page }) => {

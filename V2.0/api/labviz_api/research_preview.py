@@ -27,7 +27,7 @@ def preview_png(project_id: str, artifact_id: str, payload: bytes, width: int) -
                 _cache.move_to_end(key)
                 return _cache[key]
             generation = _cache_generation
-        with Image.open(io.BytesIO(payload)) as image:
+        with Image.open(io.BytesIO(payload), formats=("PNG",)) as image:
             image.thumbnail((width, 4000), Image.Resampling.LANCZOS)
             stream = io.BytesIO()
             image.save(stream, format="PNG")

@@ -44,6 +44,8 @@ from .research_survival_chart import survival_source
 ROUNDING = 1e-9
 #: These digests cover numbers compared one by one here; one last digit changes them.
 DIGESTS = frozenset({"resultSha256", "planHash"})
+#: How far a p-value of the random integration may be from the exact one (measured: 6e-4).
+RANDOM_P = 1e-3
 SHOWN = 10
 VERDICTS = {
     0: "The results are the same.",
@@ -189,6 +191,31 @@ def pooled_test(stored: Any, computed: dict[str, Any]) -> str | None:
     )
 
 
+def random_dunnett(stored: Any, computed: dict[str, Any]) -> str | None:
+    """Set aside Dunnett's numbers that 2.6 integrated at random, if its p-values are near enough.
+
+    Its intervals are not compared: at 99 % they could be wrong many times over.
+    """
+    was, now = (r.get("analysis") if isinstance(r, dict) else None for r in (stored, computed))
+    if not (isinstance(was, dict) and was.get("seed") and now and now["seed"] == 0):
+        return None
+    try:
+        before, after = (a["result"]["comparisons"]["rows"] for a in (was, now))
+        pairs = list(zip(before, after, strict=True))
+        if any(abs(a["p"] - b["p"]) > RANDOM_P for a, b in pairs):
+            return None
+        kept = [{key: a[key] for key in ("p", "lower", "upper")} for a, _ in pairs]
+    except (KeyError, TypeError, ValueError):  # Not what 2.6 stores: compared as it is.
+        return None
+    now.update(seed=was["seed"], methodVersion=was.get("methodVersion"))
+    for (_, row), numbers in zip(pairs, kept, strict=True):
+        row.update(numbers)
+    return (
+        f"the intervals of Dunnett's comparisons; their p-values agree within {RANDOM_P}. LabViz "
+        "2.6 integrated both at random, and its intervals at 99 % confidence could be far too wide"
+    )
+
+
 def reproduce(bundle: Bundle) -> list[Comparison]:
     """Compute each chart's result from its rows, then draw each panel from those results."""
     manifest = bundle.manifest
@@ -223,8 +250,9 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             comparison.differences.append(f"could not be computed: {error}")
         else:
             saved = bundle.stored(result_name(index))
-            if retired := pooled_test(saved, computed):
-                comparison.retired.append(retired)
+            for set_aside in (pooled_test, random_dunnett):
+                if retired := set_aside(saved, computed):
+                    comparison.retired.append(retired)
             comparison.check(saved, computed)
     if manifest.drawings and len(loaded) == len(manifest.charts):
         comparisons += drawings(bundle, loaded)

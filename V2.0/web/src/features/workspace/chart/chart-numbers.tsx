@@ -112,7 +112,7 @@ export function ChartNumbers({ chart, spec, language }: { chart: ScientificChart
       {chart.normalisation.by === "batch" ? t(`per batch (${chart.normalisation.divisors.length})`, `按批次（${chart.normalisation.divisors.length} 个）`) : t("over the chart", "全图")}
     </Typography>}
     {chart.groups.map((g, i) => <Typography variant="body2" key={i}>
-      {g.label ?? t("Undeclared group", "未声明分组")} · {t("Independent units", "独立单位")}: {g.independentUnits ?? t("unknown", "未知")} ·
+      {g.label ?? t("Undeclared group", "未声明分组")} · {t("Independent units", "独立单位")}: {g.independentUnits ?? t("unknown", "未知")} ·{" "}
       {t("Known samples", "已知样本")}: {g.knownSamples} · {t("Observations", "观测")}: {g.observations}
       {(g.cells ?? [g]).map((cell) => {
         const interval = cell.interval?.map((end) => Number(end.toPrecision(8))).join(", ");

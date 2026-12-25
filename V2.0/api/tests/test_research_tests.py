@@ -251,14 +251,17 @@ def test_several_groups_compare_every_group_and_store_their_comparisons() -> Non
     assert [group["n"] for group in analysis["groups"]] == [6] * 5
 
 
-def test_dunnett_stores_its_seed_and_takes_a_named_control() -> None:
+def test_dunnett_has_no_seed_and_takes_a_named_control() -> None:
     prepared = reference(
         "R05_treatments_vs_control",
         {"value": "value", "group": "treatment", "sample": "well", "experimentalUnit": "well"},
     )
     test = {"method": "one_way_anova", "comparisons": "dunnett", "control": "Untreated"}
     analysis = chart(prepared, test=test)["analysis"]
-    assert analysis["seed"] == 20261129
+    # The version says that these numbers are not those of 2.6; Tukey's are.
+    assert (analysis["seed"], analysis["methodVersion"]) == (0, "2")
+    tukey = chart(prepared, test={"method": "one_way_anova", "comparisons": "tukey"})["analysis"]
+    assert tukey["methodVersion"] == "1"
     rows = analysis["result"]["comparisons"]["rows"]
     assert {row["groups"][1] for row in rows} == {"Untreated"} and len(rows) == 3
     with pytest.raises(PreparationError) as refused:

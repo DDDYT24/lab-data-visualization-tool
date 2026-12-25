@@ -14,7 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { ChartCanvas } from "@/components/common/chart-canvas";
@@ -22,6 +22,7 @@ import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 export function SharedChartScreen({ token }: { token: string }) {
   const t = useTranslations("shared");
+  const locale = useLocale();
   const sharedQuery = useQuery({
     queryKey: ["shared-chart", token],
     queryFn: ({ signal }) => labvizApi.getSharedChart(token, signal),
@@ -90,7 +91,7 @@ export function SharedChartScreen({ token }: { token: string }) {
                 <Chip color="secondary" label={t("readOnly")} size="small" />
                 <Typography color="text.secondary" variant="caption">
                   {t("updated")}{" "}
-                  {new Intl.DateTimeFormat(undefined, {
+                  {new Intl.DateTimeFormat(locale, {
                     dateStyle: "medium",
                   }).format(new Date(shared.updatedAt))}
                 </Typography>

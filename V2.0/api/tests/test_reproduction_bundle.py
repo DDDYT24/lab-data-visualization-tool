@@ -85,6 +85,26 @@ def test_a_composed_figure_keeps_each_table_once(lab: Lab, tmp_path: Path) -> No
     assert len(same(path)) == 8
 
 
+@pytest.mark.parametrize(("moved", "code"), [(5e-4, 3), (0.002, 1)])
+def test_dunnetts_numbers_of_2_6_are_set_aside_when_near(
+    lab: Lab, moved: float, code: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = saved_bundle(lab, lab.board([lab.chart("R05", source("R05"))]), tmp_path)
+
+    def random(result: Any) -> None:
+        result["analysis"]["seed"] = 20261129
+        row = result["analysis"]["result"]["comparisons"]["rows"][0]
+        row.update(p=row["p"] + moved, lower=-450.0, upper=460.0)
+
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["results/1.json"] = changed(entries["results/1.json"], random)
+    # The stored drawing shows the stored p, and is drawn again from it.
+    entries["drawings/1.json"] = entries["drawings/1.json"].replace(b"p = 0.1530", b"p = 0.1535")
+    assert main([str(written(tmp_path, entries))]) == code
+    assert ("not compared: the intervals of Dunnett" in capsys.readouterr().out) == (code == 3)
+
+
 def test_layers_and_notes_are_computed_again(lab: Lab, tmp_path: Path) -> None:
     revision = applied(lab.client, lab.project, source("R05"), plan_of("R05"))
     boxes, dots = (

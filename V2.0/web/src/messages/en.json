@@ -759,24 +759,12 @@
   },
   "help": {
     "title": "Help and scientific guidance",
-    "description": "Plain-language guidance for the complete first-chart workflow.",
+    "description": "From a table to a figure, and what each number means.",
     "search": "Search help",
     "methodsTitle": "Statistical methods",
     "commonQuestions": "Common questions",
     "noMatchTitle": "No help article matches",
     "noMatchDescription": "Try a broader phrase such as confidence interval, sampling, or original file.",
-    "workflowTitle": "How an upload becomes a chart",
-    "workflowDescription": "Every local upload follows the same inspectable path. The browser configures the chart; the Python service performs the data work.",
-    "workflowSteps": {
-      "upload": "Upload file",
-      "receive": "FastAPI receives it",
-      "parse": "pandas parses the table",
-      "types": "Types are identified",
-      "quality": "Quality is checked",
-      "config": "Chart configuration is saved",
-      "draw": "ECharts draws the preview"
-    },
-    "exportNote": "PNG, SVG, and PDF are generated independently by the Python backend from the validated chart specification. The publication export does not reuse a screenshot of the browser.",
     "tipsTitle": "Small tips at the decision points",
     "tips": {
       "import": "For a workbook, choose the measurement sheet and confirm the header row before re-importing.",

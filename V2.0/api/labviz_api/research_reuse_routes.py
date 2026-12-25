@@ -231,7 +231,7 @@ def register_reuse_routes(
                     raise PreparationError(
                         "aggregate-byte-limit", "The combined input exceeds 100 MiB."
                     )
-            raws = [parse_sources(project_id, [payload]) for payload in payloads]
+            raws = [parse_sources(project_id, [file], replicates=True) for file in payloads]
             return preview_template(
                 active,
                 project_id,

@@ -189,7 +189,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
       <Table size="small" aria-label={t("Test results", "检验结果")} sx={{ minWidth: single ? 600 : 420, "& td:nth-of-type(-n+4)": { whiteSpace: "nowrap" } }}>
         <TableHead><TableRow>
           {[single ? t("Test", "检验") : t("Effect", "效应"), t("Statistic", "统计量"), "df", "P",
-            ...(single ? [t("Estimate", "效应量"), "n"] : [])].map((name) => <TableCell key={name}>{name}</TableCell>)}
+            ...(single ? [t("Estimate", "估计值"), "n"] : [])].map((name) => <TableCell key={name}>{name}</TableCell>)}
         </TableRow></TableHead>
         <TableBody>
           {single && result.statistic && result.p !== null && <TableRow selected={sameComparison(current, primaryComparison)}>

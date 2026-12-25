@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { layerKinds, type LayerKind } from "@/domain/capabilities";
-import { chartChoices, type ChartData, type ChartSettings } from "@/domain/chart-settings";
+import { changedKind, chartChoices, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { ChartDraftSource, DrawnChart } from "@/domain/research-charts";
 import { chartTypes, isOwnChart, type ChartTypeKey, type DataPlace } from "./chart-types";
@@ -35,7 +35,7 @@ export function useChartTypes({ projectId, source, place, data: { mapping, group
   const wanted = useMemo(() => {
     const inputs: Partial<Record<LayerKind, string>> = {};
     if (body && (known ? live : ofChart)) for (const each of known ? layerKinds : [kind]) {
-      const { spec, missingRoles } = chartChoices({ ...settings, kind: each }, { mapping, groups, levels, fitGroupCount }, language);
+      const { spec, missingRoles } = chartChoices({ ...settings, ...changedKind(settings, each) }, { mapping, groups, levels, fitGroupCount }, language);
       if (spec && !(known && missingRoles)) inputs[each] = `{"spec":${JSON.stringify(spec)},${body.slice(1)}`;
     }
     return inputs;
