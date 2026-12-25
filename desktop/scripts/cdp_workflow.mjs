@@ -199,6 +199,9 @@ try {
     check('hide-show-retains-unsaved-draft-without-destroying-window');
     const reopened = Date.now();
     await page.reload();
+    // The desktop program gives the draft back; the saved layout is one step away.
+    await expect(board.getByRole('textbox', { name: 'Figure title', exact: true })).toHaveValue('D1 retained unsaved draft');
+    await board.getByRole('button', { name: 'Discard draft and restore saved layout', exact: true }).click();
     await expect(board.getByRole('textbox', { name: 'Figure title', exact: true })).toHaveValue(title);
     report.timings.savedProjectReloadMs = Date.now() - reopened;
     check('saved-project-reopen');

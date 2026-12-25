@@ -481,9 +481,6 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           font={figureOf(previewBoard.spec).fontFamily}
           downloadsEnabled={state.downloadsReady && previewBoard.id === saved?.id} />
       </>}
-      <Typography variant="caption">{t(
-        "Saving adds a history entry. Reopening restores the last saved layout; unsaved controls are a draft. Panel order never changes chart values or sample counts.",
-        "保存会新增历史版本。重新打开时恢复上次保存的布局，未保存的控件修改属于草稿。调整顺序不会改变图表数值或样本数。")}</Typography>
       </Stack>
       <Accordion expanded={editOpen} onChange={(_, expanded) => setEditOpen(expanded)} disableGutters
         sx={{ order: 2, minWidth: 0 }} data-testid="figure-draft-editor">
