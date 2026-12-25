@@ -81,6 +81,11 @@ test("on a phone the strip scrolls within itself; a counts table names its own c
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await tile(charts, "Box with points").click();
   await expect(tile(charts, "Box with points")).toHaveAttribute("aria-pressed", "true");
+  // A quick tap on one that cannot be taken says why; a phone has no pointer resting on the strip.
+  await page.mouse.move(5, 5);
+  await tile(charts, "XY").scrollIntoViewIfNeeded();
+  await tile(charts, "XY").dispatchEvent("click");
+  await expect(page.getByRole("tooltip")).toHaveText("Needs an XY table");
 
   await page.goto("/");
   await openEmptyTable(page);

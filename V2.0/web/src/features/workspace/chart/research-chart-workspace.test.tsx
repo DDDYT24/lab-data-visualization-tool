@@ -1103,6 +1103,8 @@ describe("the strip of chart types", () => {
     await render(); await settled();
     expect(tile("factor_bar").getAttribute("aria-disabled")).toBe("true");
     await act(async () => tile("factor_bar").click()); await pause(200);
+    // Without a pointer that rests on it, the click is what tells why.
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Needs a grouped table");
     expect(tile("grouped_strip").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('[data-testid="drawing"]')?.textContent).toBe("of:");
     expect(buttonNamed("Undo edit")!.disabled).toBe(true);

@@ -319,7 +319,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
       {!!drawn?.exclusionNotice && <Alert severity="warning" data-testid="chart-exclusions-unplaced">
         {text("exclusionsUnplaced", { cells: drawn.exclusionNotice.cells.map(([row, column]) => `${letter(column)}${row + 1}`).join(", ") })}</Alert>}
-      {older && <Alert severity="info" data-testid="chart-older-data" action={revisionId && !pending
+      {older && <Alert severity="info" data-testid="chart-older-data"
+        // In a narrow window the button goes below the text.
+        sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 200px" }, "& .MuiButton-root": { whiteSpace: "nowrap" } }} action={revisionId && !pending
         ? <Button color="inherit" size="small" onClick={() => { setOpened({ ...opened!, settings: null }); draft.clear(); }}>{text("useCurrentData")}</Button> : undefined}>
         {unchanged ? t("Historical chart: its data differ from the current research revision.", "历史图表：其数据版本与当前研究版本不同。") : text("olderData")}</Alert>}
       <Paper variant="outlined" aria-busy={computing} sx={{ p: { xs: 1, sm: 1.5 }, position: "relative", minWidth: 0 }}>

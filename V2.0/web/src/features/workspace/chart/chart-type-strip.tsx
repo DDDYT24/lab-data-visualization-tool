@@ -83,6 +83,8 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
   const strip = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [stop, setStop] = useState<ChartTypeKey | null>(null);
+  /** The type whose lack is told. */
+  const [told, setTold] = useState<ChartTypeKey | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   // One chosen elsewhere, as by undo, is brought into view, without moving the page.
   useEffect(() => {
@@ -113,10 +115,11 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
       const pressed = key === chosen;
       // One that needs other data cannot be taken. The columns of files can still be named, and values changed, after a type was taken.
       const closed = disabled || (!pressed && (isOwnChart(key) || (!!lacks && ("table" in lacks || ("roles" in lacks && place !== "files")))));
-      // A finger has no way to point: its tap on a closed one says why.
-      return <Tooltip key={key} describeChild title={lacks ? say(lacks, place) : ""} {...(closed && { enterTouchDelay: 0, leaveTouchDelay: 4000 })}>
+      // A finger has no way to point: its tap on a closed one says why. The tooltip's own touch timer ends with a quick tap.
+      return <Tooltip key={key} describeChild title={lacks ? say(lacks, place) : ""} leaveTouchDelay={4000}
+        open={told === key} onOpen={() => setTold(key)} onClose={() => setTold((old) => old === key ? null : old)}>
         <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks} data-current={current}
-          onClick={() => { if (!closed) onTake(key); }}
+          onClick={() => { if (closed) setTold(key); else onTake(key); }}
           onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
           sx={{ flex: "none", width: WIDTH, flexDirection: "column", justifyContent: "flex-start", gap: 0.5, borderRadius: 1, cursor: closed ? "default" : "pointer",
