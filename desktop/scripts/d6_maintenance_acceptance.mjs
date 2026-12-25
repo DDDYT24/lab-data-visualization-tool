@@ -38,8 +38,12 @@ try{
  await expect(page.getByTestId('research-charts').locator('input').first()).toBeAttached({timeout:60000});
  const closeDetails=page.getByRole('button',{name:'Close details',exact:true});if(await closeDetails.isVisible())await closeDetails.click();
  await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
- // The files of a saved chart, before a change of its title makes it an unsaved one.
- await page.getByRole('button',{name:'Results and downloads',exact:true}).click();
+ // The files belong to a saved chart. A title that an earlier check left unsaved comes back with the page: undo it.
+ const files=page.getByRole('button',{name:'Results and downloads',exact:true});
+ const unsaved=page.getByRole('button',{name:'Results',exact:true});
+ await files.or(unsaved).first().waitFor({timeout:60000});
+ if(await unsaved.isVisible())await page.getByRole('button',{name:'Undo: title',exact:true}).click();
+ await files.click();
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();
  const iframe=page.getByTitle('Saved PDF preview',{exact:true});await expect(iframe).toBeVisible();
  // The viewer is given the bytes themselves; only the page can read their address.

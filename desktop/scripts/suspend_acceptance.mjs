@@ -141,8 +141,10 @@ try {
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).toHaveValue('D3 final unsaved title');
     await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const titleRow=page.getByTestId('research-charts').locator('[data-part="title"]');
+    const chartTitle=page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true});
+    await titleRow.or(chartTitle).first().waitFor({timeout:60000});
     if(await titleRow.isVisible())await titleRow.click();
-    await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toHaveValue('D3 unsaved chart');
+    await expect(chartTitle).toHaveValue('D3 unsaved chart');
     await expect.poll(()=>page.getByTestId('research-charts').getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Template name',exact:true})).toHaveValue('D3 unsaved template name');
