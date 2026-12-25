@@ -7,6 +7,11 @@ permissions of the disk, the backup media, the browser session, and whether anyo
 ports LabViz uses on that computer. `start-labviz.cmd` uses 3001 (web) and 8001 (API) by default;
 the installed program picks free ports each time it starts.
 
+## Supported versions
+
+Only the latest release is supported: a problem is fixed in the next one. Older releases stay
+available for download and get no fixes. Work saved in an older version opens in a newer one.
+
 ## Reporting a security problem
 
 Report a security problem that can be reproduced through a private GitHub Security Advisory. If the
