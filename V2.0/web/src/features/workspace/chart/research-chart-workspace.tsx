@@ -7,7 +7,7 @@ import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, T
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
 import { layers } from "@/domain/capabilities";
-import { chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
+import { changedKind, chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
@@ -253,7 +253,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const blank = unnamed.length > 0 || (!!draft.error && !upToDate && !!shownSpec && shownSpec.kind !== settings.kind);
   const types = useChartTypes({ projectId, source, place: dataPlace, data, onData, settings, language, known: older ? known !== null || !!draft.error : !table || known !== null || !!draft.error, live: size <= LIVE_VALUES,
     idle: active && (!pending || older !== null) && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error || blank,
-    onTake: (kind) => editor.change({ kind }, true) });
+    onTake: (kind) => editor.change(changedKind(settings, kind), true) });
   // The last comparison keeps its place, unseen, while the next is computed: no old p is shown.
   // Saving asks for nothing, and what it saves is what is drawn.
   const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked)) && !draft.view?.pending);

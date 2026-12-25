@@ -90,6 +90,12 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
 export const namedControl = ({ test, normalise }: ChartSettings, control: string): Partial<ChartSettings> => ({
   control, ...(test?.comparisons === "dunnett" && { test: { ...test, control } }), ...(normalise && { normalise: { ...normalise, control } }),
 });
+/** Another kind of chart. A test between groups chosen for a categorical chart would pool every x of a numeric one, so it does not come along. */
+export function changedKind(settings: ChartSettings, kind: ChartSettings["kind"]): Partial<ChartSettings> {
+  const betweenGroups = !!settings.test && ["one_sample", "two_groups", "groups"].includes(methods[settings.test.method].family);
+  const toNumeric = layers[kind].xAxis === "numeric" && layers[settings.kind].xAxis !== "numeric";
+  return { kind, ...(betweenGroups && toNumeric && !settings.aucEnabled && { test: null }) };
+}
 /** A test as changed: with the control named so far once it compares with one. Another named beside it is also that of the list and the marks, not of the normalisation. */
 export function changedTest(settings: ChartSettings, test: TestSpec | null, control: string | null): Partial<ChartSettings> {
   if (test?.comparisons !== "dunnett") return { test };

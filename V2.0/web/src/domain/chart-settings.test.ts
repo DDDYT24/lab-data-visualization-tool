@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { layerKinds, layers } from "./capabilities";
-import { changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "./chart-settings";
+import { changedKind, changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "./chart-settings";
 import { defaultTest } from "./research-analysis";
 import type { CategoryStyle } from "./research-charts";
 
@@ -120,6 +120,16 @@ it("has one control for the list, the test and the marks, and a choice of its ow
   take(namedControl(settings, "C")); agrees("C", "C");
   // A control that left the data is none.
   expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "B"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
+});
+
+it("leaves a test between groups behind on the way to a numeric axis, and no other test", () => {
+  const strip: ChartSettings = { ...newChartSettings(), kind: "grouped_strip", test: defaultTest("welch_t") };
+  expect(changedKind(strip, "xy")).toEqual({ kind: "xy", test: null });
+  expect(changedKind(strip, "violin")).toEqual({ kind: "violin" });
+  expect(changedKind({ ...strip, aucEnabled: true }, "xy")).toEqual({ kind: "xy" });
+  expect(changedKind({ ...strip, test: defaultTest("pearson") }, "xy")).toEqual({ kind: "xy" });
+  // Chosen for the numeric chart itself, it stays.
+  expect(changedKind({ ...strip, kind: "xy" }, "xy")).toEqual({ kind: "xy" });
 });
 
 it("opens a chart of 2.5 with another group for the test than for the normalisation, and keeps both while one is changed", () => {
