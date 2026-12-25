@@ -985,6 +985,8 @@
     "workbook-header": [
       "row"
     ],
+    "workbook-name-long": [],
+    "workbook-same-name": [],
     "workbook-sheet-gone": [
       "sheet"
     ],

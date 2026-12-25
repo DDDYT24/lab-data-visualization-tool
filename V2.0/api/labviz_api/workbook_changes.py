@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from .refusals import PreparationError
 from .research_chart_draft import DraftTable, read_draft_table, read_or_refuse
@@ -100,9 +100,17 @@ class NewVersion:
     marks: dict[str, Any]
 
 
+#: The longest file name Windows keeps, and that the data record.
+NAME_LENGTH = 255
+
+
 def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) -> NewVersion:
     # A browser may send a path along; only the name is ever kept.
     name = re.split(r"[\\/:]", name)[-1] or "workbook"
+    if len(name) > NAME_LENGTH:
+        raise PreparationError(
+            "workbook-name-long", f"The file name is longer than {NAME_LENGTH} characters."
+        )
     marks: dict[str, Any] = {}
     source, text = name, payload
     if name.lower().endswith((".xlsx", ".xlsm")):
@@ -280,6 +288,20 @@ def new_names(before: Table, after: Table, changes: Changes) -> dict[str, str]:
     if before.row_names and after.row_names:
         names[before.names[0]] = after.names[0]
     return {old: new for old, new in names.items() if old != new}
+
+
+def renamed_plan(plan: PreparationPlan, before: Table, names: dict[str, str]) -> PreparationPlan:
+    """The plan under the new names. Where two names that differed became one, such as a group
+    renamed to another's name, the plan cannot tell them apart: the old data stay."""
+    try:
+        return map_plan(plan, names)
+    except ValidationError as error:
+        now = [names.get(name, name) for name in dict.fromkeys(before.names)]
+        if len(set(now)) == len(now):
+            raise
+        raise PreparationError(
+            "workbook-same-name", "Two groups or columns now have the same name."
+        ) from error
 
 
 def renamed_spec(
@@ -487,7 +509,7 @@ def compare_grid(
             }
         )
         names = new_names(before, after, changes)
-        steps = map_plan(plan, names).steps[1:]
+        steps = renamed_plan(plan, before, names).steps[1:]
         renames = Renames(plan, names)
     answer = grid_answer(new_rows, placed, steps, renames, chart_table=chart_table)
     result = None
@@ -618,7 +640,7 @@ def compare_files(
 
     names = new_names(before, after, changes)
     renames = Renames(plan, names)
-    mapped = map_plan(plan.model_copy(update={"exclusions": []}), names)
+    mapped = renamed_plan(plan.model_copy(update={"exclusions": []}), before, names)
     mapped.workbook = version.origin
     if placed:
         cells = {at: key for key, at in measured_cells(new_raw, mapped, after).items()}

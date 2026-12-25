@@ -590,3 +590,19 @@ def test_a_figure_redraw_keeps_the_groups_of_its_test(linked: Linked, groups: li
         [key] = [panel["layers"][0]["chartId"] for panel in redrawn["figure"]["panels"]]
         again = research.send("GET", f"/charts/{key}")["analysis"]["result"]
         assert again["estimate"]["value"] == direct(linked, new, spec)["estimate"]["value"]
+
+
+@pytest.mark.parametrize("kind", ["column", "xy"])
+def test_two_groups_saved_under_one_name_are_refused(linked: Linked, kind: str) -> None:
+    old = COLUMN if kind == "column" else XY
+    table = {"tableType": kind, "cells": old}
+    refused = linked.ask(workbook([[*old[0][:-1], "WT"], *old[1:]]), table=table, spec=None)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "workbook-same-name"
+
+
+def test_a_file_name_too_long_is_refused(linked: Linked) -> None:
+    table = {"tableType": "column", "cells": COLUMN}
+    refused = linked.ask(workbook(COLUMN), name="x" * 300 + ".xlsx", table=table)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "workbook-name-long"

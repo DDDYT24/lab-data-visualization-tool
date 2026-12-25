@@ -226,6 +226,8 @@ RefusalCode = Literal[
     "workbook-format",
     "workbook-formula",
     "workbook-header",
+    "workbook-name-long",
+    "workbook-same-name",
     "workbook-sheet-gone",
     "workbook-unreadable",
     "workbook-unsafe",
