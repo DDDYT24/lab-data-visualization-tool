@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -129,6 +129,11 @@ class Method:
     #: Where LabViz differs from that function's default, or a choice R leaves open.
     note: Text | None = field(default=None, kw_only=True)
     supports_right_censoring: bool = field(default=False, kw_only=True)
+    #: The version of the numbers after one of its follow-ups, where that alone has changed.
+    follow_up_versions: Mapping[Comparisons, str] = field(default_factory=dict, kw_only=True)
+
+    def version_after(self, comparisons: Comparisons) -> str:
+        return self.follow_up_versions.get(comparisons, self.version)
 
 
 def outcome(

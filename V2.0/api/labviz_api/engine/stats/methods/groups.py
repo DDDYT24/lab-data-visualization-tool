@@ -290,6 +290,7 @@ GROUPS = (
             "Independent groups of roughly normal values with equal variances.",
             "各组相互独立，数值近似正态，方差相等。",
         ),
+        follow_up_versions={"dunnett": "2"},
         reference='aov; TukeyHSD; multcomp::glht(mcp(group = "Dunnett"))',
         note=Text(
             "R integrates Dunnett's distribution at random and LabViz does not: p-values agree "

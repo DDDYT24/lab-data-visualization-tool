@@ -562,7 +562,7 @@ def run_test(
         _listed(numbers, [group_counts, normality], drawn)
     return {
         "method": method.key,
-        "methodVersion": method.version,
+        "methodVersion": method.version_after(test.comparisons),
         "parameters": {
             **test.model_dump(),
             **({"auc": result["auc"]["parameters"]} if areas is not None else {}),

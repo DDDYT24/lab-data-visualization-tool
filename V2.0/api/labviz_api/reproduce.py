@@ -207,7 +207,7 @@ def random_dunnett(stored: Any, computed: dict[str, Any]) -> str | None:
         kept = [{key: a[key] for key in ("p", "lower", "upper")} for a, _ in pairs]
     except (KeyError, TypeError, ValueError):  # Not what 2.6 stores: compared as it is.
         return None
-    now["seed"] = was["seed"]
+    now.update(seed=was["seed"], methodVersion=was.get("methodVersion"))
     for (_, row), numbers in zip(pairs, kept, strict=True):
         row.update(numbers)
     return (
