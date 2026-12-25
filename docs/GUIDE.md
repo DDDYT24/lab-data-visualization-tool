@@ -214,7 +214,8 @@ there.
 
 To make a backup, open a project, click the **Project details** icon at the top and then **Back up data
 and drafts**. LabViz restarts its services for a moment and then shows the folder of the backup. Copy that
-folder to another drive. Linked workbooks are not in it.
+folder to another drive. Linked workbooks are not in it, but the places where they lie are: keep that
+in mind before you give a backup to somebody else.
 
 ## When LabViz refuses
 

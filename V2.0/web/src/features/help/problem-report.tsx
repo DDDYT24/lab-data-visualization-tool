@@ -51,7 +51,7 @@ export function ProblemReport() {
   const [copied, setCopied] = useState<boolean | null>(null);
   // Made anew on every visit: the error to report has often just happened.
   const { data } = useQuery({ queryKey: ["problem-report"], queryFn: collect, staleTime: 0, gcTime: 0 });
-  const text = data && (!updates.available || updates.status) && problemReport(
+  const text = data && !updates.loading && problemReport(
     { ...data, version: APP_VERSION, locale, automaticUpdates: updates.status?.automatic ?? null },
     new Set([...Object.keys(messages.refusals), ...Object.keys(messages.serviceErrors)]),
     (key) => words(key as Parameters<typeof words>[0]),
