@@ -88,8 +88,6 @@ class Inputs:
     control: str | None = None
     #: The adjustment of Dunn's comparisons and of those after two factors or repeated measures.
     adjustment: Adjustment = "holm"
-    #: Seeds the randomized integration of Dunnett's test, so a result repeats.
-    seed: int = 0
     factor_b: tuple[Level, ...] = ()
     times: tuple[Level, ...] = ()
     #: A contingency table has one row per group (A) and one column per outcome (B).

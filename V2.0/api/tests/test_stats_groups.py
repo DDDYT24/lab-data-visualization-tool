@@ -5,9 +5,8 @@ Tolerance classes, measured on 2026-11-29 (SciPy 1.18.0 against R 4.6.2):
 - Tukey-Kramer and Games-Howell integrate the studentized range (SciPy and R's `ptukey`
   differently): p within 1e-8 and intervals within 1e-5 absolute (measured 6.4e-12 and 2.7e-8 for
   Tukey, 4.8e-9 and 9.0e-7 for Games-Howell);
-- Dunnett integrates the multivariate t by randomized quasi-Monte Carlo on both sides: p and
-  intervals within 1e-3 absolute (measured 1.6e-4 and 2.5e-4); its seed is fixed, so a result
-  repeats.
+- R integrates Dunnett's multivariate t at random and LabViz does not: p and intervals within 1e-3
+  absolute (measured 1.4e-4 and 4.5e-4). The printed tables of Dunnett (1964) are the second key.
 """
 
 from __future__ import annotations
@@ -22,7 +21,8 @@ from scipy import stats
 
 from labviz_api.engine.stats.methods import METHODS, Inputs, groups
 from labviz_api.engine.stats.methods.adjust import adjust
-from labviz_api.engine.stats.methods.base import Comparisons
+from labviz_api.engine.stats.methods.base import Alternative, Comparisons
+from labviz_api.engine.stats.methods.dunnett import ControlComparisons, dunnett
 from labviz_api.refusals import PreparationError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +47,7 @@ def test_pooled_anova_refuses_constant_groups_before_follow_ups(comparisons: Com
     assert refused.value.code == "stats-zero-variance"
 
 
-def inputs(case: dict[str, Any], seed: int = 20261129) -> Inputs:
+def inputs(case: dict[str, Any]) -> Inputs:
     name, column, comparisons = DATA[case["data"]]
     with (FIXTURES / f"{name}.csv").open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
@@ -59,7 +59,6 @@ def inputs(case: dict[str, Any], seed: int = 20261129) -> Inputs:
         labels=labels,
         comparisons=comparisons,
         adjustment=case.get("adjustment", "holm"),
-        seed=seed,
     )
 
 
@@ -92,10 +91,53 @@ def test_each_omnibus_test_and_its_comparisons_match_r(case: dict[str, Any]) -> 
             assert near(row["statistic"], expected["statistic"], None)
 
 
-def test_dunnett_repeats_for_its_seed() -> None:
-    (case,) = [case for case in CASES if case["data"] == "R05"]
-    first = METHODS["one_way_anova"].compute(inputs(case))
-    assert METHODS["one_way_anova"].compute(inputs(case)) == first
+# Dunnett (1964), Biometrics 20:482, Tables II and III: two-sided critical values for this many
+# groups of the control's size, by confidence and degrees of freedom.
+COMPARED = (*range(1, 13), 15, 20)
+PRINTED = {
+    (0.95, 5): "2.57 3.03 3.29 3.48 3.62 3.73 3.82 3.90 3.97 4.03 4.09 4.14 4.26 4.42",
+    (0.95, 10): "2.23 2.57 2.76 2.89 2.99 3.07 3.14 3.19 3.24 3.29 3.33 3.36 3.45 3.57",
+    (0.95, 20): "2.09 2.38 2.54 2.65 2.73 2.80 2.86 2.90 2.95 2.98 3.02 3.05 3.12 3.22",
+    (0.99, 5): "4.03 4.63 4.98 5.22 5.41 5.56 5.69 5.80 5.89 5.98 6.05 6.12 6.30 6.52",
+    (0.99, 10): "3.17 3.53 3.74 3.88 3.99 4.08 4.16 4.22 4.28 4.33 4.37 4.42 4.52 4.65",
+    (0.99, 20): "2.85 3.13 3.29 3.40 3.48 3.55 3.60 3.65 3.69 3.73 3.77 3.80 3.87 3.97",
+}
+
+
+@pytest.mark.parametrize(("confidence", "df"), PRINTED)
+def test_dunnett_gives_the_critical_values_of_the_printed_tables(
+    confidence: float, df: int
+) -> None:
+    # Two decimals are printed; the row for 99 % and 5 df is up to one more unit too high.
+    slack = 0.011 if (confidence, df) == (0.99, 5) else 0.0052
+    for k, printed in zip(COMPARED, PRINTED[confidence, df].split(), strict=True):
+        joint = ControlComparisons([4] * k, 4, df, two_sided=True)
+        assert joint.critical(confidence) == pytest.approx(float(printed), abs=slack), k
+
+
+@pytest.mark.parametrize("alternative", ["two-sided", "greater", "less"])
+def test_dunnett_agrees_with_scipys_p_in_unequal_groups(alternative: Alternative) -> None:
+    control = [4.1, 5.0, 4.6, 5.3, 4.9, 4.4, 5.1]
+    samples = [[5.6, 6.1, 5.2], [4.2, 4.9, 3.8, 4.5, 4.0], [5.5, 4.8, 6.0, 5.9]]
+    expected = stats.dunnett(*samples, control=control, alternative=alternative, rng=1)
+    rows = dunnett(samples, control, alternative, 0.95)
+    assert [row["statistic"] for row in rows] == pytest.approx(list(expected.statistic), rel=1e-12)
+    assert [row["p"] for row in rows] == pytest.approx(list(expected.pvalue), abs=1e-3)
+    for row in rows:
+        assert (row["lower"] is None, row["upper"] is None) == (
+            alternative == "less",
+            alternative == "greater",
+        )
+
+
+def test_the_interval_of_dunnett_and_its_p_say_the_same() -> None:
+    # The limit nearest zero is zero where p is one minus the confidence.
+    control, sample = [1.0, 2.0, 3.0, 4.0], [3.0, 4.5, 5.0, 6.0]
+    others = [[1.5, 2.5, 3.5, 2.0], [2.0, 2.5, 3.0, 4.0]]
+    p = dunnett([sample, *others], control, "two-sided", 0.95)[0]["p"]
+    assert p is not None
+    row = dunnett([sample, *others], control, "two-sided", 1 - p)[0]
+    assert row["lower"] == pytest.approx(0, abs=1e-7)
 
 
 def test_the_adjustments_match_p_adjust() -> None:

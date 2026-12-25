@@ -57,8 +57,6 @@ class TestSpec(ResearchModel):
     adjustment: Adjustment = "holm"
 
 
-#: Dunnett's integration is randomized: a fixed seed makes its result repeat.
-DUNNETT_SEED = 20261129
 #: Every pair of 45 levels in one group; more are no longer a table that is read.
 MAX_LEVEL_COMPARISONS = 1000
 #: The order of text levels of factor B: natural, or the levels named in their order (the others
@@ -410,8 +408,6 @@ def run_test(
     method = METHODS[test.method]
     order = result["spec"].get("levelOrder")
 
-    seed = DUNNETT_SEED if test.comparisons == "dunnett" else 0
-
     def inputs_of(x: list[float], y: list[float] | None, **groups: Any) -> Inputs:
         return Inputs(
             x,
@@ -422,7 +418,6 @@ def run_test(
             comparisons=test.comparisons,
             control=test.control,
             adjustment=test.adjustment,
-            seed=seed,
             **groups,
         )
 
@@ -572,7 +567,8 @@ def run_test(
             **test.model_dump(),
             **({"auc": result["auc"]["parameters"]} if areas is not None else {}),
         },
-        "seed": seed,
+        # Nothing is random. Up to 2.6 Dunnett's integration was, and stored its seed here.
+        "seed": 0,
         "analysisUnit": unit,
         "design": design,
         **analysis_inputs(result, items, group_counts),

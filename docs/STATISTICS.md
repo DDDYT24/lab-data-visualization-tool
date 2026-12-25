@@ -119,7 +119,7 @@ None is made unless you choose it.
 | Comparison | After | What is compared | p-value and interval |
 | --- | --- | --- | --- |
 | Tukey-Kramer | one-way ANOVA | every pair of groups | studentized range, pooled variance |
-| Dunnett | one-way ANOVA | each group minus the control (the first group unless you name one) | multivariate *t*, integrated with a fixed seed so that a result repeats |
+| Dunnett | one-way ANOVA | each group minus the control (the first group unless you name one) | multivariate *t*, integrated without random numbers |
 | Games-Howell | Welch's ANOVA | every pair of groups | studentized range, separate variances, Welch's degrees of freedom for each pair |
 | Dunn | Kruskal-Wallis | every pair of groups | *z* of the mean ranks with the correction for ties; no interval |
 | Levels within each group | two-way ANOVA | every pair of factor-B levels | *t* on the error of the ANOVA |
@@ -251,7 +251,7 @@ The tests compare LabViz with numbers computed by R 4.6.2 from synthetic data. T
 | t-tests | `t.test` | 1e-8 |
 | Wilcoxon, Mann-Whitney | `wilcox.test` | 1e-8; intervals and estimates of the approximation 1e-4 absolute |
 | One-way ANOVA, Tukey | `aov`, `TukeyHSD` | 1e-8; Tukey's intervals 1e-5 absolute |
-| Dunnett | `glht` (multcomp 1.4-32) | 1e-3 absolute, as both integrate at random |
+| Dunnett | `glht` (multcomp 1.4-32) | p 1e-3 absolute, intervals 0.5 % of their width, as R integrates at random; critical values also match the printed tables of Dunnett (1964) |
 | Welch's ANOVA, Games-Howell | `oneway.test`, `games_howell_test` (rstatix 1.1.0) | 1e-8; intervals 1e-5 absolute |
 | Kruskal-Wallis, Dunn | `kruskal.test`, `dunnTest` (FSA 0.10.1) | 1e-8 |
 | Adjustments | `p.adjust`; Šidák from its formula | 1e-12 |

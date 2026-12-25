@@ -16,6 +16,7 @@ import pytest
 
 from labviz_api.figure_spec import FigureSpec
 from labviz_api.render_plan import build_research_plan
+from labviz_api.reproduce import random_dunnett
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_figure_render import render_board
 from labviz_api.research_figure_sources import scientific_source
@@ -70,7 +71,10 @@ def test_a_stored_result_is_drawn_as_it_was(name: str) -> None:
 # Pooled curves are no longer tested against each other; what was stored of that stays as it is.
 @pytest.mark.parametrize("name", [name for name in STORED if name != "pooled EC50"])
 def test_a_recipe_of_2_6_still_gives_its_result(name: str) -> None:
-    same(STORED[name]["result"], json.loads(json.dumps(recompute(STORED[name]))))
+    stored, computed = STORED[name]["result"], json.loads(json.dumps(recompute(STORED[name])))
+    # Dunnett's p-values and intervals were integrated at random; the first must still be near.
+    assert (random_dunnett(stored, computed) is not None) == (name == "default control")
+    same(stored, computed)
 
 
 def test_the_fixture_holds_results_without_chosen_styles() -> None:

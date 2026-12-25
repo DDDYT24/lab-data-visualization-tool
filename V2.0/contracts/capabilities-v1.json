@@ -370,8 +370,8 @@
       },
       "reference": "aov; TukeyHSD; multcomp::glht(mcp(group = \"Dunnett\"))",
       "note": {
-        "en": "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so a result repeats, and agrees with R within 1e-3.",
-        "zh": "Dunnett 的积分在 R 和 SciPy 中都是随机化的；LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。"
+        "en": "R integrates Dunnett's distribution at random and LabViz does not: p-values agree within 1e-3 and intervals within 0.5% of their width.",
+        "zh": "R 对 Dunnett 分布做随机化积分，LabViz 不用随机数：p 值相差不超过 1e-3，区间相差不超过其宽度的 0.5%。"
       }
     },
     "welch_anova": {

@@ -98,7 +98,7 @@
 | 比较 | 接在 | 比较什么 | p 值与区间 |
 | --- | --- | --- | --- |
 | Tukey-Kramer | 单因素方差分析 | 每两组 | 学生化极差，合并方差 |
-| Dunnett | 单因素方差分析 | 各组减对照组（未指定时为第一组） | 多元 *t*，积分用固定种子，结果可重复 |
+| Dunnett | 单因素方差分析 | 各组减对照组（未指定时为第一组） | 多元 *t*，积分不用随机数 |
 | Games-Howell | Welch 方差分析 | 每两组 | 学生化极差，方差分开，每对各有 Welch 自由度 |
 | Dunn | Kruskal-Wallis | 每两组 | 平均秩的 *z*，含结校正；无区间 |
 | 组内各水平 | 双因素方差分析 | 因素 B 的每两个水平 | 用方差分析误差的 *t* |
@@ -201,7 +201,7 @@ LabViz 给出每组曲线的 EC50 和区间，并说明为什么没有比较。V
 | t 检验 | `t.test` | 1e-8 |
 | Wilcoxon、Mann-Whitney | `wilcox.test` | 1e-8；近似法的区间和估计值为绝对误差 1e-4 |
 | 单因素方差分析、Tukey | `aov`、`TukeyHSD` | 1e-8；Tukey 区间为绝对误差 1e-5 |
-| Dunnett | `glht`（multcomp 1.4-32） | 绝对误差 1e-3，因为两边的积分都是随机化的 |
+| Dunnett | `glht`（multcomp 1.4-32） | p 值绝对误差 1e-3，区间为其宽度的 0.5%，因为 R 的积分是随机化的；临界值另与 Dunnett（1964）发表的表一致 |
 | Welch 方差分析、Games-Howell | `oneway.test`、`games_howell_test`（rstatix 1.1.0） | 1e-8；区间为绝对误差 1e-5 |
 | Kruskal-Wallis、Dunn | `kruskal.test`、`dunnTest`（FSA 0.10.1） | 1e-8 |
 | 多重校正 | `p.adjust`；Šidák 按公式 | 1e-12 |
