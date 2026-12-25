@@ -71,7 +71,7 @@ Vehicle	Vehicle	Vehicle	Drug 1	Drug 1	Drug 1	Drug 10	Drug 10	Drug 10
 | --- | --- | --- |
 | n | 15、15、15 | 5、5、5 |
 | 方差分析 | F(2, 42) = 175.3，p < 0.0001 | F(2, 12) = 55.06，p < 0.0001 |
-| Drug 1 − Vehicle | −4，p = 0.0006 | −4，p = 0.0860 |
+| Drug 1 − Vehicle | −4，p = 0.0006 | −4，p = 0.0861 |
 | Drug 10 − Vehicle | −18.2，p < 0.0001 | −18.2，p < 0.0001 |
 
 Drug 1 的效应之前看起来很确定，只是因为每只小鼠被算了三次。如果想两两比较所有组，选**单因素方差分析，Tukey-Kramer**。
