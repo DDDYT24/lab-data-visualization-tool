@@ -162,6 +162,19 @@ async function chartCanBeSaved() {
   }, { timeout: 10_000 });
 }
 
+it("shows neither files nor a table until the project has answered", async () => {
+  let answer!: (view: ResearchView) => void;
+  const waiting = new Promise<ResearchView>((resolve) => { answer = resolve; });
+  vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["Control", "Treated"], ["7.25", "8.25"]]) });
+  await renderWorkspace("en", waiting as never);
+  const grid = () => container.querySelector('[data-testid="research-table-grid"]');
+  expect(container.textContent).not.toContain("Choose research files");
+  expect(grid()).toBeNull();
+  await act(async () => { answer(measured()); await waiting; });
+  await vi.waitFor(() => expect(grid()?.textContent).toContain("7.25"));
+  expect(container.textContent).not.toContain("Choose research files");
+});
+
 it("keeps an applied table and its charts while a count draft is open", async () => {
   const saved = draft([["Control", "Treated"], ["7.25", "8.25"]]);
   const reopen = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: saved });

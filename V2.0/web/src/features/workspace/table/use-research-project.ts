@@ -82,6 +82,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const [columns, setColumns] = useState<string[]>([]);
   const [sourceRows, setSourceRows] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
+  // Until then it is not known whether the project begins with a table or with files.
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const tt = useTranslations("researchTable");
   const [entry, setEntry] = useState<"files" | "table">("files");
@@ -209,7 +211,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (active) setError(cause);
     }).finally(() => {
       if (!active) return;
-      setBusy(false);
+      setBusy(false); setOpened(true);
       inspectSources(offered);
     });
     return () => { active = false; previewAbort.current?.abort(); };
@@ -492,7 +494,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
   ];
   return {
-    projectId, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
+    projectId, opened, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
     edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
