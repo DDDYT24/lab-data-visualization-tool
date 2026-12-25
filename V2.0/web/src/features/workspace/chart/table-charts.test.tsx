@@ -22,6 +22,11 @@ vi.mock("@/components/common/render-plan-chart", () => ({
 let root: Root | undefined;
 let container: HTMLDivElement;
 let workspaceQueries: QueryClient | undefined;
+/** The chart with the choice of its test, which the workspace holds. */
+function CountChart(props: Omit<React.ComponentProps<typeof ResearchCountChart>, "fisher" | "onFisher">) {
+  const [fisher, setFisher] = React.useState(false);
+  return <ResearchCountChart {...props} fisher={fisher} onFisher={setFisher} />;
+}
 const queries = () => workspaceQueries ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const report = { findings: [], warningCount: 0, noteCount: 0, widthMm: 178, heightMm: 122, unavailablePanels: [] };
 const button = (name: string) => Array.from(document.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
@@ -125,7 +130,7 @@ it("requests each chart style from the server and hides a stale preview", async 
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project-counts" cells={grid} disabled={false} onCaptured={captured} /></QueryClientProvider>
+      <QueryClientProvider client={queries()}><CountChart projectId="project-counts" cells={grid} disabled={false} onCaptured={captured} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);
@@ -210,7 +215,7 @@ it.each([
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   const show = async (grid: string[][]) => act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <QueryClientProvider client={queries()}><ResearchCountChart projectId="project" cells={grid} disabled={false} /></QueryClientProvider>
+      <QueryClientProvider client={queries()}><CountChart projectId="project" cells={grid} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
   await show(cells);

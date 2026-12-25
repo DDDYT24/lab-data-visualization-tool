@@ -268,7 +268,9 @@ def test_an_unclear_exclusion_is_asked_about_and_the_answer_is_kept(linked: Link
         (2, "spilled 3"),
     }
     dropped = linked.grid(COLUMN, new, ((3, 1), (1, 0)), answers=[at | {"to": None}])
-    assert dropped["exclusions"]["gone"]["total"] == 1 and dropped["exclusions"]["kept"] == 1
+    # Its value is still in the table: the exclusion is ended by the user, not lost with it.
+    assert dropped["exclusions"]["gone"]["total"] == 0 and dropped["exclusions"]["ended"] == 1
+    assert dropped["exclusions"]["kept"] == 1
     # Only what was offered can be chosen.
     wrong = at | {"to": {"row": 5, "column": 0}}
     table = {"tableType": "column", "cells": COLUMN,
@@ -325,6 +327,45 @@ def test_count_and_survival_tables_compare_their_own_tests(linked: Linked, kind:
     assert told(answer) == {"cells"}
     [p] = facts(answer, "p")
     assert p["before"]["value"] != p["after"]["value"] and facts(answer, "n")
+
+
+@pytest.mark.parametrize(
+    ("method", "before", "after"),
+    [
+        # scipy.stats.fisher_exact([[9, 3], [3, 9]]) and [[10, 3], [3, 9]], two-sided.
+        ("fisher_exact", 0.039125701327881963, 0.016931715477953198),
+        # scipy.stats.chi2_contingency of the same tables, with Yates' correction.
+        ("chi_square", 0.041226833337163815, 0.02812683226585893),
+    ],
+)
+def test_a_count_table_is_compared_by_the_test_its_chart_uses(
+    linked: Linked, method: str, before: float, after: float
+) -> None:
+    old = [["Outcome", "A", "B"], ["Yes", "9", "3"], ["No", "3", "9"]]
+    answer = linked.grid(
+        old, edited(old, r1c1="10"), kind="contingency", spec=None, countMethod=method
+    )
+    difference = answer["result"]["difference"]
+    assert difference["before"]["method"] == difference["after"]["method"] == method
+    [p] = facts(answer, "p")
+    assert p["before"]["value"] == pytest.approx(before, rel=1e-9)
+    assert p["after"]["value"] == pytest.approx(after, rel=1e-9)
+
+
+def test_fisher_is_kept_for_a_two_by_two_table_only_as_in_the_chart(linked: Linked) -> None:
+    """A third outcome: the chart offers Fisher's test no more, and draws the chi-square."""
+    old = [["Outcome", "A", "B"], ["Yes", "9", "3"], ["No", "3", "9"]]
+    new = [*old, ["Lost", "2", "2"]]
+    answer = linked.grid(old, new, kind="contingency", spec=None, countMethod="fisher_exact")
+    difference = answer["result"]["difference"]
+    assert (difference["before"]["method"], difference["after"]["method"]) == (
+        "fisher_exact",
+        "chi_square",
+    )
+    assert difference["methodChanged"]
+    [p] = facts(answer, "p")
+    # scipy.stats.chi2_contingency([[9, 3], [3, 9], [2, 2]]).pvalue
+    assert p["after"]["value"] == pytest.approx(0.04978706836786395, rel=1e-9)
 
 
 def test_struck_values_of_a_chart_table_follow_their_cells(linked: Linked) -> None:
@@ -442,7 +483,9 @@ def test_a_figure_is_drawn_again_as_a_draft_and_the_old_one_stays(linked: Linked
     body = {"figure": layout, "revisionId": head}
     redrawn = research.send("POST", "/figure-redraws", json=body)
     assert redrawn["redrawn"] == ["A", "B"]
-    assert [(item["panels"], item["refusal"]) for item in redrawn["kept"]] == [(["C"], None)]
+    # A count panel is not drawn again, and it is not said to be of other data.
+    kept = [(item["panels"], item["refusal"], item["redrawable"]) for item in redrawn["kept"]]
+    assert kept == [(["C"], None, False)]
     drawn = [panel["layers"][0]["chartId"] for panel in redrawn["figure"]["panels"]]
     assert drawn[2] == counts["id"] and not {*drawn[:2]} & {*charts}
     listed = {item["id"]: item for item in research.send("GET", "/charts")["charts"]}
@@ -465,6 +508,7 @@ def test_a_figure_of_other_data_is_not_drawn_on_these(linked: Linked) -> None:
     body = {"figure": figure([chart["id"]], "A"), "revisionId": head}
     redrawn = research.send("POST", "/figure-redraws", json=body)
     assert redrawn["redrawn"] == [] and redrawn["kept"][0]["panels"] == ["A"]
+    assert redrawn["kept"][0]["redrawable"]
 
 
 def test_a_renamed_or_missing_sheet_and_a_damaged_file_say_so(linked: Linked) -> None:
@@ -476,9 +520,22 @@ def test_a_renamed_or_missing_sheet_and_a_damaged_file_say_so(linked: Linked) ->
     )
     half = linked.ask(workbook(COLUMN)[:900], table=table)
     assert half.status_code == 422 and half.json()["code"] == "workbook-unreadable"
+    # A value beside the table, or a column whose name was cleared: the cells are named.
     wide = [[*COLUMN[0]], *COLUMN[1:3], [*COLUMN[3], "99"]]
     beside = linked.ask(workbook(wide), table=table)
-    assert (beside.json()["code"], beside.json()["params"]["row"]) == ("row-width", 4)
+    assert (beside.json()["code"], beside.json()["params"]) == (
+        "workbook-header-blank",
+        {"cell": "C4", "header": "C1"},
+    )
+    unnamed = linked.ask(workbook([["WT", ""], *COLUMN[1:]]), table=table)
+    assert (unnamed.json()["code"], unnamed.json()["params"]) == (
+        "workbook-header-blank",
+        {"cell": "B2", "header": "B1"},
+    )
+    below = linked.ask(workbook([["WT", ""], *COLUMN[1:]], above=2), table=table, headerRow=3)
+    assert below.json()["params"] == {"cell": "B4", "header": "B3"}
+    text = linked.ask(b"WT\n5.1,7.2\n", name="run.csv", table=table, sheet=None)
+    assert (text.json()["code"], text.json()["params"]["row"]) == ("row-width", 2)
 
 
 def test_text_files_are_read_too() -> None:
@@ -521,7 +578,8 @@ def test_an_excluded_value_deleted_in_excel_does_not_exclude_its_neighbour(linke
     at = {"row": question["row"], "column": question["column"]}
     dropped = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": None}])
     assert (dropped["exclusions"]["kept"], dropped["exclusions"]["placed"]) == (0, 0)
-    assert dropped["exclusions"]["gone"]["total"] == 1 and dropped["next"]["excluded"] == []
+    assert dropped["exclusions"]["ended"] == 1 and dropped["exclusions"]["gone"]["total"] == 0
+    assert dropped["next"]["excluded"] == []
     assert [(r["before"]["value"], r["after"]["value"]) for r in facts(dropped, "n")][1] == (5, 5)
     # Put on another value by the user, it is not said to stay with its own.
     chosen = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": {"row": 3, "column": 1}}])

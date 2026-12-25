@@ -51,14 +51,16 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
       : row.group === null && row.name === "comparison" ? formatLevel(null, language) : row.group;
     const of = [effect, pair, row.level === null ? null : formatLevel(row.level, language)].filter((part) => part !== null);
     const head = row.name === "comparison" ? (row.kind === "p" ? t("adjustedP") : t("difference")) : statistic;
-    return [head, ...of].join(" · ");
+    // A test's own P says which test it is; a changed test has its alert instead.
+    const test = row.kind === "p" && row.name === "p" && !difference.methodChanged && after.method ? [method(after)] : [];
+    return [head, ...of, ...test].join(" · ");
   }
 
   function shown(row: Row, side: Side | null) {
     if (!side) return "—";
     const value = row.kind === "p" ? formatPValue(side.value) : formatNumber(side.value);
     if (side.lower === null && side.upper === null) return value;
-    return <>{value} <Box component="span" sx={{ display: brief ? "block" : { xs: "block", sm: "inline" }, color: "text.secondary", fontSize: brief ? 12 : { xs: 12, sm: "inherit" } }}>
+    return <>{value} <Box component="span" sx={{ display: brief ? "block" : { xs: "block", sm: "inline" }, whiteSpace: "normal", color: "text.secondary", fontSize: brief ? 12 : { xs: 12, sm: "inherit" } }}>
       {t("interval", { lower: side.lower === null ? "−∞" : formatNumber(side.lower), upper: side.upper === null ? "∞" : formatNumber(side.upper) })}
     </Box></>;
   }
@@ -69,7 +71,11 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
     {difference.versionChanged && <Alert severity="warning">{t("versionChanged", { method: method(after) })}</Alert>}
     {difference.unitChanged && <Alert severity="warning">{t("unitChanged", { before: unit(before), after: unit(after) })}</Alert>}
     <TableContainer tabIndex={0} role="region" aria-label={t("changes", { panel: heading })} sx={{ maxHeight: 360 }}>
-      <Table size="small" stickyHeader sx={{ tableLayout: "fixed", fontVariantNumeric: "tabular-nums", "& th, & td": { px: pad, overflowWrap: "anywhere" } }}>
+      <Table size="small" stickyHeader sx={{
+        fontVariantNumeric: "tabular-nums", "& th, & td": { px: pad },
+        // Names may break anywhere, a number never: its columns are as wide as their numbers.
+        "& th": { overflowWrap: "anywhere" }, "& td": { whiteSpace: "nowrap" },
+      }}>
         <TableHead><TableRow>
           <TableCell sx={{ width: brief ? "40%" : "34%" }}>{t("quantity")}</TableCell>{compared && <TableCell align="right">{t("before")}</TableCell>}
           <TableCell align="right">{t("after")}</TableCell>{changes && <TableCell align="right" sx={{ width: "18%" }}>{t("change")}</TableCell>}

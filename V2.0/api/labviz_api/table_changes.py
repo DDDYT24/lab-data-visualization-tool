@@ -135,7 +135,8 @@ def match_columns(before: Table, after: Table) -> dict[int, int]:
     """By name; a column whose name is gone is the new one that holds most of its values.
 
     A replicate put between two others changes the names of those behind it, so the columns of a
-    block are found by their values first.
+    block that grew or shrank are found by their values first. One of as many columns as before
+    keeps them in their places: alike values say nothing where no column came or went.
     """
     found = {0: 0} if before.row_names and after.row_names else {}
     old_places = {name: at for at, name in enumerate(before.names)}
@@ -146,6 +147,8 @@ def match_columns(before: Table, after: Table) -> dict[int, int]:
         others = new_blocks.get(names[0], [])
         if len(names) > 1 or len(others) > 1:
             counted |= {*names, *others}
+            if len(names) == len(others):
+                continue
             left, new = [old_places[name] for name in names], [places[name] for name in others]
             found |= same_values(before, after, left, new)
     for by_count in (False, True):
@@ -244,7 +247,13 @@ class RowMatch:
         for before, after in places.values():
             if len(before) == len(after) == 1:
                 self.pairs[before[0]] = after[0]
-        order = [self.pairs[at] for at in sorted(self.pairs)]
+        # The rows are in their order only if equal rows, that are all still there, are too: a
+        # sorted column with ties can leave its few unique rows in rising order.
+        kept = dict(self.pairs)
+        for before, after in places.values():
+            if len(before) == len(after) > 1:
+                kept |= dict(zip(before, after, strict=True))
+        order = [kept[at] for at in sorted(kept)]
         self.ordered = order == sorted(order)
         if self.ordered:
             self._between(old_rows, new_rows)
@@ -463,7 +472,6 @@ def place_cells(
     # Where each value stands among the cells that changed or came, by column.
     came = [*changes.added, *changes.inserted]
     stands: dict[tuple[int, str | float], set[int]] = defaultdict(set)
-    new_rows: dict[tuple[int, str | float], list[int]] = defaultdict(list)
     for at, place in changes.cells:
         stands[place, plain(after.rows[at][place])].add(at)
     for place in new_columns:
@@ -472,9 +480,6 @@ def place_cells(
     for at in [*came, *changes.unclear_after]:
         for place, text in enumerate(after.rows[at]):
             stands[place, plain(text)].add(at)
-    for at in came:
-        for place, text in enumerate(after.rows[at]):
-            new_rows[place, plain(text)].append(at)
     for cell in sorted(marked):
         row, column = cell
         value = plain(before.rows[row][column])
@@ -512,14 +517,19 @@ def place_cells(
             else:
                 placed.found[cell] = to
             continue
-        if row in changes.rows:
-            rows = [changes.rows[row]]
-        elif row in changes.unclear_before:
-            rows = changes.unclear_after
-        else:
-            # Its row is gone, unless a new one with the same value is that row under another name.
-            rows = sorted({at for to in columns for at in new_rows[to, value]})
-        choices = [(at, to) for to in columns for at in rows if after.rows[at][to].strip()]
+        rows = (
+            [changes.rows[row]]
+            if row in changes.rows
+            else changes.unclear_after
+            if row in changes.unclear_before
+            else []
+        )
+        offered = {(at, to) for to in columns for at in rows if after.rows[at][to].strip()}
+        if row not in changes.rows and value != "":
+            # Its row is gone or unclear, and its value may stand in a cell that changed or came:
+            # that row under another name, or the value moved. One that stayed is another value.
+            offered |= {(at, to) for to in columns for at in stands[to, value]}
+        choices = sorted(offered)
         # The likelier first; none is taken.
         choices.sort(key=lambda at: plain(after.rows[at[0]][at[1]]) != value)
         if choices:

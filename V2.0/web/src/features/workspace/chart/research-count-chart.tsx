@@ -10,7 +10,7 @@ import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
-import { countsLeft } from "@/domain/table-draft";
+import { twoByTwo } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
@@ -18,24 +18,22 @@ const formats = ["png", "svg", "pdf"] as const;
 const noSelection: string[] = [];
 const ignoreSelection = () => {};
 
-export function ResearchCountChart({ projectId, cells, struck, disabled, onCaptured }: {
-  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean; onCaptured?: () => void;
+export function ResearchCountChart({ projectId, cells, struck, disabled, fisher, onFisher, onCaptured }: {
+  projectId: string; cells: string[][]; struck?: number[][]; disabled: boolean;
+  /** Fisher's exact test chosen; the linked workbook's notice computes the same test. */
+  fisher: boolean; onFisher: (fisher: boolean) => void; onCaptured?: () => void;
 }) {
   const t = useTranslations("researchTable");
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const refusalText = useRefusalText();
   const [style, setStyle] = useState<CountChartStyle>("stacked");
-  const [useFisher, setUseFisher] = useState(false);
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
   const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
   const [problem, setProblem] = useState<{ input: CountChartInput; error: unknown }>();
   // Like the API's count grid, ignore spare rows and columns after the last populated cell.
-  const left = countsLeft(cells, struck);
-  const twoByTwo = left.findLastIndex((row) => row.some((cell) => cell.trim())) === 2
-    && left.some((row) => row[2]?.trim())
-    && !left.some((row) => row.slice(3).some((cell) => cell.trim()));
-  const method = twoByTwo && useFisher ? "fisher_exact" : undefined;
+  const offered = twoByTwo(cells, struck);
+  const method = offered && fisher ? "fisher_exact" : undefined;
   const current = (input: CountChartInput) =>
     input.cells === cells && input.struck === struck && input.style === style && input.locale === locale && input.method === method;
   const shown = preview && current(preview.input) ? preview : undefined;
@@ -94,8 +92,8 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, onCaptu
         onChange={(event) => setStyle(event.target.value as CountChartStyle)}>
         {countChartStyles.map((value) => <MenuItem key={value} value={value}>{t(`countStyles.${value}`)}</MenuItem>)}
       </TextField>
-      {twoByTwo && <TextField select size="small" label={t("countMethod")} value={method ?? "chi_square"} disabled={locked}
-        onChange={(event) => setUseFisher(event.target.value === "fisher_exact")}>
+      {offered && <TextField select size="small" label={t("countMethod")} value={method ?? "chi_square"} disabled={locked}
+        onChange={(event) => onFisher(event.target.value === "fisher_exact")}>
         <MenuItem value="chi_square">{t("countChiSquare")}</MenuItem>
         <MenuItem value="fisher_exact">{t("countFisher")}</MenuItem>
       </TextField>}

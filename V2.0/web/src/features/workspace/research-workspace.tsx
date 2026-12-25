@@ -67,7 +67,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   });
   const { view, preview, entry, table, struck, parked, chartTableEntry, draftTable, dirty, busy, operation, error, previewRunning, cancelled, edits, editor } = project;
 
-  const workbook = useLinkedWorkbook(project);
+  // The count chart's test, which the workbook's notice computes as well.
+  const [fisher, setFisher] = useState(false);
+  const workbook = useLinkedWorkbook(project, fisher);
   useEffect(() => { onTaskChange?.(task); }, [task, onTaskChange]);
 
   function selectTask(value: ResearchTask) {
@@ -172,6 +174,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       </Box>}
       {active && task === "data" && chartTableEntry && <Stack spacing={1} sx={{ minWidth: 0 }}><Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
         {table.tableType === "contingency" ? <ResearchCountChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
+          fisher={fisher} onFisher={setFisher}
           onCaptured={() => setChartGeneration((value) => value + 1)} />
           : <ResearchSurvivalChart key={projectId} projectId={projectId} cells={table.cells} struck={struck} disabled={busy}
             onCaptured={() => setChartGeneration((value) => value + 1)} />}

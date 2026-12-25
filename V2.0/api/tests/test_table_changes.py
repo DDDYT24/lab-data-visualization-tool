@@ -297,3 +297,53 @@ def test_a_value_that_moved_to_another_replicate_asks_about_its_mark() -> None:
     new = replicates(["WT", "WT (2)"], [["1", "11"], ["2", "12"], ["13", "3"], ["4", "14"]])
     marks = place_cells(old, new, compare_tables(old, new), [(2, 1)])
     assert not marks.found and marks.unclear == {(2, 1): [(2, 0), (2, 1)]}
+
+
+def test_a_sorted_column_with_equal_values_is_sorted_and_its_mark_follows_the_value() -> None:
+    """Two values that happen to stay in order do not make the tied rows keep their places."""
+    scores = ["4", "0", "7", "11", "3", "0", "11", "3", "12", "4"]
+    old = table([[score] for score in scores], ["Score"])
+    new = table([[score] for score in sorted(scores, key=float)], ["Score"])
+    changes = compare_tables(old, new)
+    assert kinds(changes) == {"reordered"} and changes.sorted_by == "Score"
+    marks = place_cells(old, new, changes, [(1, 0)])
+    assert not marks.gone and not marks.unclear
+    assert [new.rows[at][0] for at, _ in marks.found.values()] == ["0"]
+
+
+def test_a_value_that_left_its_row_for_a_changed_cell_asks_about_its_mark() -> None:
+    """Dose 4 is gone, but its excluded 53.30 now stands at dose 3: not gone, a question."""
+    doses = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+    values = ["42.04", "63.61", "27.0", "53.30", "23.6", "-0", "47.0", "5.10", "95.10", "1,200"]
+    later = ["1", "2", "3", "112", "5", "6", "7", "8", "9", "10"]
+    moved = ["42.04", "63.61", "53.30", "27.0", "-0", "47.0", "5.10", "95.10", "1,200", ""]
+
+    def xy(rows: list[list[str]]) -> Table:
+        return Table(names=["Dose", "KO"], rows=rows, lines=list(range(2, 12)), keys=[("Dose",)])
+
+    old = xy([list(row) for row in zip(doses, values, strict=True)])
+    new = xy([list(row) for row in zip(later, moved, strict=True)])
+    changes = compare_tables(old, new)
+    assert changes.by == ["Dose"] and 3 not in changes.rows
+    marks = place_cells(old, new, changes, [(3, 1)])
+    assert not marks.gone and marks.unclear == {(3, 1): [(2, 1)]}
+
+
+def test_a_value_in_a_row_told_as_added_is_offered_for_its_mark() -> None:
+    names = ["KO", "Rescue", "WT"]
+    old = table([["9", "3", "5"], ["4", "8", "8"], ["6", "9", "8"]], names)
+    new = table([["9", "", "8"], ["6", "9", "8"], ["4", "8", ""]], names)
+    changes = compare_tables(old, new)
+    marks = place_cells(old, new, changes, [(1, 1)])
+    assert not marks.gone and marks.unclear[1, 1][0] == (2, 1)
+
+
+@both
+def test_a_deleted_row_loses_its_mark_although_its_value_stands_elsewhere(
+    rows: list[list[str]],
+) -> None:
+    """The same value unchanged in another row is not the excluded one: no question."""
+    before = [rows[0], *rows[1:3], [*rows[3][:-1], rows[0][-1]], *rows[4:]]
+    changes, marks = placed(before, before[1:], (0, len(rows[0]) - 1))
+    assert kinds(changes) == {"removed"}
+    assert marks.gone == [(0, len(rows[0]) - 1)] and not marks.unclear

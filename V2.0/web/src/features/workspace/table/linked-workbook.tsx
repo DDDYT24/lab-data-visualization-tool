@@ -42,6 +42,7 @@ function useChangeLines() {
     ...list(t("unclear", { count: changes.unclear.total }), changes.unclear, (line) => t("line", { line })),
     ...(exclusions?.kept ? [plain(t("kept", { count: exclusions.kept }))] : []),
     ...(exclusions?.placed ? [plain(t("placed", { count: exclusions.placed }))] : []),
+    ...(exclusions?.ended ? [plain(t("ended", { count: exclusions.ended }))] : []),
     ...(exclusions ? list(t("gone", { count: exclusions.gone.total }), exclusions.gone, ({ line, name, value, reason }) =>
       t(reason ? "excluded" : "place", { line, column: name, value: value || t("blank"), reason })) : []),
   ] : [];
@@ -60,9 +61,15 @@ function Lines({ lines, few }: { lines: Line[]; few?: boolean }) {
 }
 
 /** Links a workbook to the project; nothing at all where no file can be followed. */
-export function LinkWorkbookButton({ workbook, disabled }: { workbook: LinkedWorkbook; disabled: boolean }) {
+export function LinkWorkbookButton({ workbook, disabled, compact = false }: {
+  workbook: LinkedWorkbook; disabled: boolean;
+  /** Only its icon, beside the folded table settings. */
+  compact?: boolean;
+}) {
   const t = useTranslations("linkedWorkbook");
   if (!workbook.available || workbook.link) return null;
+  if (compact) return <Tooltip title={t("link")}><span><IconButton aria-label={t("link")} disabled={disabled || workbook.choosing}
+    onClick={workbook.choose} sx={{ width: 36, height: 36, flex: "none" }}><LinkRoundedIcon fontSize="small" /></IconButton></span></Tooltip>;
   return <Button variant="outlined" startIcon={<LinkRoundedIcon />} disabled={disabled || workbook.choosing} sx={{ minHeight: 44 }} onClick={workbook.choose}>{t("link")}</Button>;
 }
 

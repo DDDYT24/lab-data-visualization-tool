@@ -91,7 +91,15 @@ def redraw_figure(
                 figure = draft
                 names[key] = saved(store, project_id, revision_id, result)
                 continue
-        kept.append({"panels": labels(figure, key), "title": panel["title"], "refusal": refusal})
+        kept.append(
+            {
+                "panels": labels(figure, key),
+                "title": panel["title"],
+                "refusal": refusal,
+                # Count and survival panels are not followed to new data yet.
+                "redrawable": "scientific" in panel,
+            }
+        )
     redrawn = [
         panel.label
         for panel, stack in zip(figure.panels, layer_ids(figure), strict=True)

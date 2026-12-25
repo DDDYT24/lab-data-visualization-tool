@@ -23,8 +23,10 @@ const PAUSE = 400;
  * The workbook a project follows: what its last save changes in the data on the screen, and the
  * way to take that over. Only the desktop program can follow a file; elsewhere nothing is asked.
  */
-export function useLinkedWorkbook(project: ResearchProject) {
+export function useLinkedWorkbook(project: ResearchProject, fisher = false) {
   const { projectId, comparable: { origin, question, files }, entry, table } = project;
+  // The test chosen for a count chart; the API uses it where the chart can, on either table.
+  const counting = fisher && entry === "table" && table.tableType === "contingency" ? "fisher_exact" as const : undefined;
   const { settings } = project.editor;
   const language = useLocale().startsWith("zh") ? "zh" : "en";
   const { available, links, problem, choose, unlink } = useWorkbookLinks(projectId);
@@ -49,8 +51,8 @@ export function useLinkedWorkbook(project: ResearchProject) {
   const answers = useMemo(() => said && said.questions.every((item) => questionKey(item) in said.to)
     ? said.questions.map((item) => ({ row: item.row, column: item.column, to: said.to[questionKey(item)]! })) : NO_ANSWERS, [said]);
   const asked = useMemo(() => waits && id && version && headerRow !== undefined
-    ? { id, version, sheet, headerRow, question, files, settings, answers, units: entry === "files" || !!table.replicates } : null,
-  [waits, id, version, sheet, headerRow, question, files, settings, answers, entry, table.replicates]);
+    ? { id, version, sheet, headerRow, question, files, settings, answers, counting, units: entry === "files" || !!table.replicates } : null,
+  [waits, id, version, sheet, headerRow, question, files, settings, answers, counting, entry, table.replicates]);
 
   const latest = useRef({ project, link });
   useEffect(() => { latest.current = { project, link }; });
@@ -71,10 +73,10 @@ export function useLinkedWorkbook(project: ResearchProject) {
     if (!asked) { shownBefore.current = false; return; }
     const stop = new AbortController();
     const { signal } = stop;
-    async function compare({ units, id: of, version: wanted, files: chosenFiles, settings: chart, ...at }: NonNullable<typeof asked>) {
+    async function compare({ units, id: of, version: wanted, files: chosenFiles, settings: chart, counting: method, ...at }: NonNullable<typeof asked>) {
       try {
         if (copy.current?.version !== wanted) copy.current = { version: wanted, file: await workbookFile(latest.current.link!, signal) };
-        const ask = { ...at.question, sheet: at.sheet, headerRow: at.headerRow, answers: at.answers };
+        const ask = { ...at.question, sheet: at.sheet, headerRow: at.headerRow, answers: at.answers, ...(method && { countMethod: method }) };
         const { file } = copy.current;
         const answer = await researchApi.compareWorkbook(projectId, file, ask, chosenFiles, signal);
         if (signal.aborted) return;

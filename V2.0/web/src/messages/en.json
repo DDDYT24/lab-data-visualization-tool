@@ -1062,6 +1062,7 @@
     "workbook-format": "Save the workbook from Excel as .xlsx first.",
     "workbook-formula": "Cell {cell} is a formula without a saved value. Open the workbook in Excel, save it and choose it again.",
     "workbook-header": "The row chosen for the column names is empty. The next row with values is row {row}.",
+    "workbook-header-blank": "{cell} holds a value, but the header cell above it, {header}, is empty. Name that column or clear its values.",
     "workbook-name-long": "The file name is longer than 255 characters. Give the workbook a shorter name and choose it again.",
     "workbook-same-name": "Two groups or columns that were different now have the same name in the workbook. Give each its own name in Excel and save again.",
     "workbook-unreadable": "This file cannot be read as an Excel workbook. It may be damaged or protected by a password.",
@@ -1526,6 +1527,7 @@
     "kept": "{count, plural, one {# exclusion stays with its value} other {# exclusions stay with their values}}",
     "placed": "{count, plural, one {# exclusion is on the value you chose} other {# exclusions are on the values you chose}}",
     "gone": "{count, plural, one {# exclusion ends, its value is gone} other {# exclusions end, their values are gone}}",
+    "ended": "{count, plural, one {# exclusion ended, as you chose} other {# exclusions ended, as you chose}}",
     "question": "Excluded before: row {line}, {column}, {value}",
     "choose": "Which value is it now?",
     "include": "No longer excluded",
@@ -1537,7 +1539,8 @@
     "unsaved": "The table has changes that this figure does not show.",
     "redrawn": "{count, plural, one {Panel {panels} is} other {Panels {panels} are}} drawn on the current data in this draft.",
     "kept": "{count, plural, one {Panel {panels} stays} other {Panels {panels} stay}} as before: {reason}",
-    "otherData": "drawn from other data."
+    "otherData": "drawn from other data.",
+    "notRedrawn": "this kind of panel is not redrawn yet. Save it again from its table."
   },
   "editHistory": {
     "undo": "Undo edit",

@@ -15,7 +15,7 @@ const path = (id: string) => `/projects/${encodeURIComponent(id)}/research/figur
 
 const figureRedrawSchema = z.object({
   figure: storedSpec, charts: z.record(z.string(), z.string()), redrawn: z.array(z.string()),
-  kept: z.array(z.object({ panels: z.array(z.string()), title: z.string(), refusal: researchTableSchema.shape.refusal })),
+  kept: z.array(z.object({ panels: z.array(z.string()), title: z.string(), refusal: researchTableSchema.shape.refusal, redrawable: z.boolean() })),
 });
 export type FigureRedraw = z.infer<typeof figureRedrawSchema>;
 

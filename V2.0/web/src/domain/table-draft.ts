@@ -170,6 +170,14 @@ export function countsLeft(cells: string[][], struck: number[][] | undefined): s
   return cells.filter((line, row) => !row || line.some((_, column) => holds(row, column))).map((line) => columns.map((column) => line[column]));
 }
 
+/** Whether the counts left make a 2 × 2 table, the only one Fisher's exact test is offered for. */
+export function twoByTwo(cells: string[][], struck: number[][] | undefined): boolean {
+  const left = countsLeft(cells, struck);
+  return left.findLastIndex((row) => row.some((cell) => cell.trim())) === 2
+    && left.some((row) => row[2]?.trim())
+    && !left.some((row) => row.slice(3).some((cell) => cell.trim()));
+}
+
 /** Whether a pasted table seems to have no row of names. */
 export const numericFirstRow = (cells: string[][]) => cells[0].every(
   (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
