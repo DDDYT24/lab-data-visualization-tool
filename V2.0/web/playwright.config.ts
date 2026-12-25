@@ -16,7 +16,8 @@ export default defineConfig({
   // Keep cold Turbopack compilation from competing with too many browser workers.
   workers: 2,
   expect: {
-    timeout: 10_000,
+    // A live spec waits for the real drawing and saving, which other work on the computer slows; the speed itself has specs of its own.
+    timeout: process.env.LABVIZ_E2E_LIVE ? 30_000 : 10_000,
     toHaveScreenshot: {
       caret: "initial",
       maxDiffPixelRatio: 0.03,
