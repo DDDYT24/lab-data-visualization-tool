@@ -231,10 +231,10 @@ def test_changes_mixed_with_an_xy_table(linked: Linked) -> None:
     assert answer["changes"]["matchedBy"] == ["Dose"]
     [cell] = answer["changes"]["cells"]["items"]
     assert (cell["before"], cell["after"], cell["excluded"]) == ("6.9", "3.3", True)
-    assert {(e["row"], e["column"], e["reason"]) for e in answer["next"]["excluded"]} == {
-        (3, 2, "spilled 2"),
-        (2, 1, "spilled 3"),
-    }
+    # The excluded 6.9 was typed over: the mark is asked about, the other one follows its row.
+    [question] = answer["questions"]
+    assert [(o["row"], o["column"], o["value"]) for o in question["options"]] == [(3, 2, "3.3")]
+    assert answer["next"]["excluded"] == [{"row": 2, "column": 1, "reason": "spilled 3"}]
 
 
 def test_blank_rows_are_kept_and_are_no_change(linked: Linked) -> None:
@@ -503,3 +503,106 @@ def test_a_path_is_never_kept(linked: Linked, tmp_path: Path) -> None:
     assert refused.status_code == 422
     kept = b"".join(file.read_bytes() for file in tmp_path.rglob("*") if file.is_file())
     assert b"Secret folder" not in kept
+
+
+SHIFTED = [["WT", "KO"], ["5.1", "7.2"], ["4.8", "6.9"], ["5.5", "19.9"], ["5.0", "7.1"],
+           ["4.6", "8.0"], ["5.2", "7.5"]]  # fmt: skip
+
+
+def test_an_excluded_value_deleted_in_excel_does_not_exclude_its_neighbour(linked: Linked) -> None:
+    """19.9 deleted with shift up: 7.1 moves into its cell and must not be excluded unasked."""
+    new = [*SHIFTED[:3], ["5.5", "7.1"], ["5.0", "8.0"], ["4.6", "7.5"], ["5.2", ""]]
+    answer = linked.grid(SHIFTED, new, excluded=((3, 1),))
+    assert answer["exclusions"]["kept"] == 0 and answer["next"]["excluded"] == []
+    [question] = answer["questions"]
+    assert (question["value"], question["reason"]) == ("19.9", "spilled 3")
+    assert [(o["row"], o["value"]) for o in question["options"]] == [(3, "7.1")]
+
+    at = {"row": question["row"], "column": question["column"]}
+    dropped = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": None}])
+    assert (dropped["exclusions"]["kept"], dropped["exclusions"]["placed"]) == (0, 0)
+    assert dropped["exclusions"]["gone"]["total"] == 1 and dropped["next"]["excluded"] == []
+    assert [(r["before"]["value"], r["after"]["value"]) for r in facts(dropped, "n")][1] == (5, 5)
+    # Put on another value by the user, it is not said to stay with its own.
+    chosen = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": {"row": 3, "column": 1}}])
+    assert (chosen["exclusions"]["kept"], chosen["exclusions"]["placed"]) == (0, 1)
+    assert chosen["next"]["excluded"] == [{"row": 3, "column": 1, "reason": "spilled 3"}]
+
+
+def direct(linked: Linked, cells: list[list[str]], spec: dict[str, Any]) -> dict[str, Any]:
+    """The result of the same chart made by hand on the cells."""
+    revision = linked.research.save("column", cells)["revisionId"]
+    chart = linked.research.send("POST", "/charts", json={"revisionId": revision, "spec": spec})
+    return dict(chart["analysis"]["result"])
+
+
+def test_a_one_sided_test_keeps_its_direction(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"], "alternative": "greater"}}
+    new = edited(COLUMN, r1c0="5.3")
+    answer = linked.grid(COLUMN, new, spec=spec)
+    [estimate], [p] = facts(answer, "estimate"), facts(answer, "p")
+    assert estimate["before"]["value"] > 0 and estimate["after"]["value"] > 0
+    result = direct(linked, new, spec)
+    assert (estimate["after"]["value"], p["after"]["value"]) == (
+        result["estimate"]["value"],
+        result["p"],
+    )
+    assert p["after"]["value"] < 0.05
+
+
+HET = ["Het", "9.1", "9.2", "9.3", "9.4", "9.5"]
+THREE = [[*row, het] for row, het in zip(COLUMN, HET, strict=True)]
+
+
+def test_two_chosen_of_three_groups_stay_chosen(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"]}}
+    new = edited(THREE, r1c0="5.3")
+    answer = linked.grid(THREE, new, spec=spec)
+    assert answer["result"]["refusal"] is None
+    [estimate] = facts(answer, "estimate")
+    assert estimate["after"]["value"] == direct(linked, new, spec)["estimate"]["value"] > 0
+
+
+def test_a_deleted_group_leaves_the_chosen_ones_or_says_it_is_gone(linked: Linked) -> None:
+    spec = SPEC | {"test": {"method": "welch_t", "groups": ["KO", "WT"]}}
+    without_het = [row[:2] for row in THREE]
+    answer = linked.grid(THREE, without_het, spec=spec)
+    [estimate] = facts(answer, "estimate")
+    assert estimate["before"]["value"] == estimate["after"]["value"] > 0
+    # A chosen group that is gone is not replaced by another one unsaid.
+    without_wt = [row[1:] for row in THREE]
+    answer = linked.grid(THREE, without_wt, spec=spec)
+    assert answer["result"]["refusal"]["code"] == "stats-unknown-group"
+
+
+@pytest.mark.parametrize("groups", [["KO", "WT"], ["WT", "KO"]])
+def test_a_figure_redraw_keeps_the_groups_of_its_test(linked: Linked, groups: list[str]) -> None:
+    research = linked.research
+    for old in (COLUMN, THREE):
+        spec = SPEC | {"test": {"method": "welch_t", "groups": groups}}
+        first = research.save("column", old)["revisionId"]
+        chart = research.send("POST", "/charts", json={"revisionId": first, "spec": spec})
+        new = edited(old, r1c0="5.3")
+        head = research.save("column", new)["revisionId"]
+        body = {"figure": figure([chart["id"]], "A"), "revisionId": head}
+        redrawn = research.send("POST", "/figure-redraws", json=body)
+        assert redrawn["redrawn"] == ["A"], redrawn["kept"]
+        [key] = [panel["layers"][0]["chartId"] for panel in redrawn["figure"]["panels"]]
+        again = research.send("GET", f"/charts/{key}")["analysis"]["result"]
+        assert again["estimate"]["value"] == direct(linked, new, spec)["estimate"]["value"]
+
+
+@pytest.mark.parametrize("kind", ["column", "xy"])
+def test_two_groups_saved_under_one_name_are_refused(linked: Linked, kind: str) -> None:
+    old = COLUMN if kind == "column" else XY
+    table = {"tableType": kind, "cells": old}
+    refused = linked.ask(workbook([[*old[0][:-1], "WT"], *old[1:]]), table=table, spec=None)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "workbook-same-name"
+
+
+def test_a_file_name_too_long_is_refused(linked: Linked) -> None:
+    table = {"tableType": "column", "cells": COLUMN}
+    refused = linked.ask(workbook(COLUMN), name="x" * 300 + ".xlsx", table=table)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "workbook-name-long"

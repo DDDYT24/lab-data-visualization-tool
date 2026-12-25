@@ -41,6 +41,7 @@ function useChangeLines() {
     ...list(t("removed", { count: changes.removed.total }), changes.removed, row),
     ...list(t("unclear", { count: changes.unclear.total }), changes.unclear, (line) => t("line", { line })),
     ...(exclusions?.kept ? [plain(t("kept", { count: exclusions.kept }))] : []),
+    ...(exclusions?.placed ? [plain(t("placed", { count: exclusions.placed }))] : []),
     ...(exclusions ? list(t("gone", { count: exclusions.gone.total }), exclusions.gone, ({ line, name, value, reason }) =>
       t(reason ? "excluded" : "place", { line, column: name, value: value || t("blank"), reason })) : []),
   ] : [];

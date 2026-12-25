@@ -41,7 +41,7 @@ function changed(sha256: string, value = "40", more: Partial<WorkbookComparison>
     workbook: origin(sha256), marks: {}, first: false, same: false,
     changes: { cells: { total: 1, items: [{ line: 3, column: "KO", before: "4", after: value, excluded: true }] }, added: none, inserted: none, removed: none,
       reordered: null, renamed: [], columnsAdded: [], columnsRemoved: [], columnsMoved: false, matchedBy: null, unclear: none },
-    exclusions: { kept: 1, gone: none }, questions: [],
+    exclusions: { kept: 1, placed: 0, gone: none }, questions: [],
     data: { mapping: { value: "value", group: "group" }, groups: ["WT", "KO"], levels: [] }, result: null,
     next: { cells: [["WT", "KO"], ["1", "2"], ["3", value]], excluded, struck: [], steps: [], groups: {} }, ...more,
   };
@@ -202,7 +202,7 @@ it("asks where an excluded value is now, and takes nothing over before it is tol
   const cell = { row: 2, column: 1, line: 3, name: "KO", value: "4" };
   const options = [{ ...cell, row: 1, line: 2 }, { ...cell, row: 3, line: 4 }];
   compare.mockImplementation(async (_, __, { answers, spec }) => changed(shas.saved, "4", answers.length ? spec && { result }
-    : { questions: [{ ...cell, reason: "Spilled", options }], exclusions: { kept: 0, gone: none } }));
+    : { questions: [{ ...cell, reason: "Spilled", options }], exclusions: { kept: 0, placed: 0, gone: none } }));
   await open();
   await save(shas.saved);
   await until(() => expect(notice()?.querySelector('[role="combobox"]')).toBeTruthy());

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from .refusals import PreparationError
 from .research_chart_draft import DraftTable, read_draft_table, read_or_refuse
@@ -41,7 +41,7 @@ from .research_tables import (
     struck_values,
 )
 from .result_difference import count_facts, difference, result_facts, survival_facts
-from .table_changes import LISTED, Changes, Table, compare_tables, place_cells
+from .table_changes import LISTED, Changes, Table, compare_tables, place_cells, plain
 from .workbook_files import read_workbook
 from .workflow_template import TemplateChart
 
@@ -100,9 +100,17 @@ class NewVersion:
     marks: dict[str, Any]
 
 
+#: The longest file name Windows keeps, and that the data record.
+NAME_LENGTH = 255
+
+
 def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) -> NewVersion:
     # A browser may send a path along; only the name is ever kept.
     name = re.split(r"[\\/:]", name)[-1] or "workbook"
+    if len(name) > NAME_LENGTH:
+        raise PreparationError(
+            "workbook-name-long", f"The file name is longer than {NAME_LENGTH} characters."
+        )
     marks: dict[str, Any] = {}
     source, text = name, payload
     if name.lower().endswith((".xlsx", ".xlsm")):
@@ -282,6 +290,20 @@ def new_names(before: Table, after: Table, changes: Changes) -> dict[str, str]:
     return {old: new for old, new in names.items() if old != new}
 
 
+def renamed_plan(plan: PreparationPlan, before: Table, names: dict[str, str]) -> PreparationPlan:
+    """The plan under the new names. Where two names that differed became one, such as a group
+    renamed to another's name, the plan cannot tell them apart: the old data stay."""
+    try:
+        return map_plan(plan, names)
+    except ValidationError as error:
+        now = [names.get(name, name) for name in dict.fromkeys(before.names)]
+        if len(set(now)) == len(now):
+            raise
+        raise PreparationError(
+            "workbook-same-name", "Two groups or columns now have the same name."
+        ) from error
+
+
 def renamed_spec(
     spec: ScientificChartSpec, renames: Renames, prepared: dict[str, Any]
 ) -> ScientificChartSpec:
@@ -356,12 +378,15 @@ def settle(
     changes: Changes,
     marks: Marks,
     answers: list[ExclusionAnswer],
-) -> tuple[Marks, dict[str, Any], list[dict[str, Any]]]:
-    """The exclusions in the new table, what became of them, and those only the user can place."""
+) -> tuple[Marks, set[Place], dict[str, Any], list[dict[str, Any]]]:
+    """The exclusions in the new table, those the user put on another value, what became of
+    them, and those only the user can place."""
     placed = place_cells(before, after, changes, marks)
     answered = {(item.row - 1, item.column): item.to for item in answers}
     new = {to: marks[old] for old, to in placed.found.items()}
     gone = list(placed.gone)
+    # Put by the user on a value that is not the one excluded before.
+    chosen: set[Place] = set()
     questions = []
     for old, options in placed.unclear.items():
         if old not in answered:
@@ -371,17 +396,21 @@ def settle(
             )
         elif (to := answered[old]) is None:
             gone.append(old)
-        elif (to.row - 1, to.column) in options:
-            new.setdefault((to.row - 1, to.column), marks[old])
+        elif (at := (to.row - 1, to.column)) in options:
+            if at not in new:
+                new[at] = marks[old]
+                if plain(after.rows[at[0]][at[1]]) != plain(before.rows[old[0]][old[1]]):
+                    chosen.add(at)
         else:
             raise PreparationError(
                 "unknown-exclusion", "The answer names a cell that was not offered."
             )
     facts = {
-        "kept": len(new),
+        "kept": len(new) - len(chosen),
+        "placed": len(chosen),
         "gone": listed([cell_view(before, at) | {"reason": marks[at]} for at in sorted(gone)]),
     }
-    return new, facts, questions
+    return new, chosen, facts, questions
 
 
 def facts_of(read: Callable[[], Any]) -> tuple[Any, dict[str, Any] | None]:
@@ -460,7 +489,7 @@ def compare_grid(
     else:
         marks = {(r - 1, c): reason for (r, c), reason in excluded_cells(table, rows).items()}
     changes = compare_tables(before, after)
-    placed, exclusions, questions = settle(before, after, changes, marks, request.answers)
+    placed, _, exclusions, questions = settle(before, after, changes, marks, request.answers)
 
     renames = None
     if isinstance(table, DraftTable):
@@ -480,7 +509,7 @@ def compare_grid(
             }
         )
         names = new_names(before, after, changes)
-        steps = map_plan(plan, names).steps[1:]
+        steps = renamed_plan(plan, before, names).steps[1:]
         renames = Renames(plan, names)
     answer = grid_answer(new_rows, placed, steps, renames, chart_table=chart_table)
     result = None
@@ -607,16 +636,17 @@ def compare_files(
     ids = measured_cells(raw, plan, before) if reasons else {}
     marks = {ids[key]: reason for key, reason in reasons.items() if key in ids}
     changes = compare_tables(before, after)
-    placed, exclusions, questions = settle(before, after, changes, marks, request.answers)
+    placed, chosen, exclusions, questions = settle(before, after, changes, marks, request.answers)
 
     names = new_names(before, after, changes)
     renames = Renames(plan, names)
-    mapped = map_plan(plan.model_copy(update={"exclusions": []}), names)
+    mapped = renamed_plan(plan.model_copy(update={"exclusions": []}), before, names)
     mapped.workbook = version.origin
     if placed:
         cells = {at: key for key, at in measured_cells(new_raw, mapped, after).items()}
         lost = [at for at in placed if at not in cells]
-        exclusions["kept"] -= len(lost)
+        for at in lost:
+            exclusions["placed" if at in chosen else "kept"] -= 1
         exclusions["gone"]["total"] += len(lost)
         exclusions["gone"]["items"] += [
             cell_view(after, at) | {"reason": placed[at]} for at in lost[:LISTED]
