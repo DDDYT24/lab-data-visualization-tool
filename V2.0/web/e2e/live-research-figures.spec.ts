@@ -572,7 +572,8 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     };
     if (width === 1440) {
       // The bar stays over the page: a part that the keyboard comes to is not under it.
-      await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 400); });
+      await legend.evaluate((part) => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollBy(0, part.getBoundingClientRect().top - 20); });
+      expect((await legend.boundingBox())!.y).toBeCloseTo(20, 0);
       await legend.focus();
       expect((await legend.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByRole("banner").boundingBox())!.height);
     }

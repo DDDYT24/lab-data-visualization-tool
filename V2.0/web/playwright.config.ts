@@ -56,7 +56,8 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: `npm run build && npm run start -- --hostname localhost --port ${port}`,
+        // Longer than any pause of a spec: its own requests, unlike a browser's, fail when the server closes the connection they take up again.
+        command: `npm run build && npm run start -- --hostname localhost --port ${port} --keepAliveTimeout 300000`,
         env: {
           ...process.env,
           LABVIZ_E2E_BUILD: "1",
