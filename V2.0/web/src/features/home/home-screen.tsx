@@ -67,7 +67,8 @@ export function HomeScreen() {
   }, []);
 
   function open(projectId: string, task: "data" | "analysis" | "figures") {
-    void queryClient.invalidateQueries({ queryKey: ["projects"] });
+    // Asked for again on the next visit: a list that comes now would push the table aside as it opens.
+    void queryClient.invalidateQueries({ queryKey: ["projects"], refetchType: "none" });
     if (!gone.current?.signal.aborted) router.push(researchHref(projectId, task));
   }
 

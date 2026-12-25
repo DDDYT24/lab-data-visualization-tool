@@ -11,13 +11,13 @@ import en from "@/messages/en.json";
 
 import { HomeScreen } from "./home-screen";
 
-const api = vi.hoisted(() => ({ createTableProject: vi.fn(), push: vi.fn() }));
+const api = vi.hoisted(() => ({ createTableProject: vi.fn(), listProjects: vi.fn(async () => ({ projects: [] })), push: vi.fn(), signedIn: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: api.push }) }));
 vi.mock("@/lib/api/labviz-api", async (original) => {
   const actual = await original<typeof import("@/lib/api/labviz-api")>();
   return { ...actual, labvizApi: {
-    ...actual.labvizApi, createTableProject: api.createTableProject,
-    getAuthState: async () => ({ authenticated: false }), listExamples: async () => ({ examples: [] }),
+    ...actual.labvizApi, createTableProject: api.createTableProject, listProjects: api.listProjects,
+    getAuthState: async () => ({ authenticated: api.signedIn }), listExamples: async () => ({ examples: [] }),
   } };
 });
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,6 +79,7 @@ async function paste(text: string) {
 beforeEach(() => {
   checkpoint = undefined;
   api.push.mockReset();
+  api.signedIn = false;
   api.createTableProject.mockReset().mockResolvedValue({ projectId: "p1" });
 });
 afterEach(async () => {
@@ -116,6 +117,19 @@ it("keeps typed cells when the screen is left, and asks before they are lost", a
   expect(cell("1-0").value).toBe("");
   await act(async () => forgetHandoff("p1"));
   expect(asks()).toBe(false);
+});
+
+it("does not list the project it has just made before that opens", async () => {
+  api.signedIn = true;
+  await start();
+  await vi.waitFor(() => expect(api.listProjects).toHaveBeenCalled());
+  const asked = api.listProjects.mock.calls.length;
+  await paste("WT\tKO\n1\t2\n");
+  expect(api.push).toHaveBeenCalledTimes(1);
+  expect(api.listProjects).toHaveBeenCalledTimes(asked);
+  await elsewhere();
+  await elsewhere();
+  expect(api.listProjects.mock.calls.length).toBeGreaterThan(asked);
 });
 
 it("keeps cells that no project took, and none for the next account", async () => {
