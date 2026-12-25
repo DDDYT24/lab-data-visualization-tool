@@ -19,7 +19,7 @@ import pandas as pd
 from labviz_api.engine.layers import LAYERS
 from labviz_api.models import ChartSpec
 from labviz_api.plan_axes import apply_axis_controls
-from labviz_api.plan_names import apart, beside_names, category_names
+from labviz_api.plan_names import apart, beside_names, category_names, title_lines
 from labviz_api.plan_notes import apply_notes
 from labviz_api.plan_ticks import axis_position
 from labviz_api.processing import analyze_chart, classic_plan
@@ -70,6 +70,16 @@ VALUES: list[tuple[list[str], float, float]] = [
     (["100000", "200000", "300000", "400000", "500000"], 150.0, 12.0),
     (["10^{\u22122}", "10^{\u22121}", "10^{0}"], 60.0, 12.0),
     (["1000000000", "2000000000"], 20.0, 12.0),
+]
+# Names of the values below a lying plot, and the room for a line in sizes of its text.
+TITLES: list[tuple[str, float]] = [
+    ("Volume  (mm^{3})", 15.0),
+    ("Phosphorylated EGFR (fold of vehicle, normalised)", 15.0),
+    ("Volume of the tumour\n(10^{3} mm^{3}, *in vivo* and *ex vivo*)", 14.0),
+    ("Pneumonoultramicroscopicsilicovolcanoconiosis score (V_{0} = 1)", 12.0),
+    ("磷酸化表皮生长因子受体相对表达量（以总蛋白归一化，倍数）", 15.0),
+    ("磷酸化EGFR相对*表达量*（以GAPDH归一化，每 mm体积^{3}）", 9.0),
+    ("cost {a} *b with $ signs", 5.0),
 ]
 
 
@@ -312,6 +322,10 @@ def build() -> dict[str, Any]:
             {"labels": labels, "places": places, "size": size, "shown": apart(labels, places, size)}
             for labels, length, size in VALUES
             for places in [[length * i / (len(labels) - 1) for i in range(len(labels))]]
+        ],
+        "valueTitles": [
+            {"title": title, "room": room, "lines": title_lines(title, room)}
+            for title, room in TITLES
         ],
         "lying": [lying(layer.kind) for layer in LAYERS.values() if "orientation" in layer.options],
         "logHistogram": log_histogram(),

@@ -7,7 +7,7 @@ import { axisPosition, axisValue } from "@/domain/render-plan";
 
 import type { RenderPlan, RenderPlanMark } from "@/domain/render-plan";
 
-import { apart, besideNames, categoryNames, labelEm } from "./category-names";
+import { apart, besideNames, categoryNames, labelEm, titleLines } from "./category-names";
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
@@ -834,6 +834,24 @@ describe("lying charts", () => {
     expect(small.x + small.style.fontSize).toBeLessThan(30 * 1.3);
   });
 
+  it("keeps the label of a short lying bracket off the feet of the next one, and heeds none that is not beyond it", () => {
+    const { plan: lying } = pairs[0]!, panel = lying.panels[0]!;
+    const linear = { ...panel, axes: { ...panel.axes, y: { ...panel.axes.y, scale: "linear" as const, domain: [0, 100] as [number, number] } } };
+    const mark = (group: number, y: number) => ({ kind: "bracket" as const, x: [group - 0.2, group + 0.2] as [number, number], y, foot: y - 2, label: "p < 0.0001", labelAt: [group, y] as [number, number] });
+    // 40 px from group to group: a label of about 70 px reaches into the rows beside it.
+    const size = (other: ReturnType<typeof mark>) => {
+      const plan = { ...lying, panels: [{ ...linear, notes: [mark(0, 20), other] }] } as RenderPlan;
+      const over = (buildPlanOption({ plan, text }).series as Series[]).find((item) => String(item.id) === "notes-A")!;
+      const label = over.renderItem({ dataIndex: 0, coordSys: { x: 0, y: 0, width: 1, height: 1 } }, { ...identity, coord: ([x, y]: number[]) => [x! * 2, y! * 40] })
+        .children.at(-1) as unknown as { x: number; style: { fontSize: number } };
+      return { size: label.style.fontSize, end: label.x + label.style.fontSize };
+    };
+    const whole = size(mark(5, 27)).size, near = size(mark(1, 27));
+    expect(near.size).toBeLessThan(whole);
+    expect(near.end).toBeLessThan(25 * 2);
+    expect(size(mark(1, 21)).size).toBe(whole);
+  });
+
   it("turns the caps of an error bar with it", () => {
     const { plan: lying } = pairs[0]!;
     const index = lying.panels[0]!.marks.findIndex(({ kind }) => kind === "errorbar");
@@ -847,6 +865,41 @@ describe("lying charts", () => {
     expect(names.labels).toEqual(written.labels);
     expect(names.size).toBeCloseTo(written.size, 9);
     for (const label of names.labels) expect(labelEm(label) * names.size).toBeLessThanOrEqual(room + 1e-9);
+  });
+
+  it.each(placement.valueTitles)("breaks the name of the values $title in $room as the export does", ({ title, room, lines }) => {
+    expect(titleLines(title, room)).toEqual(lines);
+  });
+
+  /** A lying chart with this name of its values in a real drawing, and the plot that got. */
+  function plotOf(title: string, width: number, zoomed = false) {
+    const { plan: lying } = pairs[0]!, panel = lying.panels[0]!;
+    const y = { ...panel.axes.y, title, scale: "linear" as const, domain: [0, 1000] as [number, number], ticks: [0, 200, 400, 600, 800, 1000].map((value) => ({ value, label: `${value}` })) };
+    const option = buildPlanOption({ plan: { ...lying, panels: [{ ...panel, notes: [], marks: [], axes: { ...panel.axes, y } }] }, text, width, zoomed });
+    const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height: 440 });
+    try {
+      chart.setOption(option as unknown as EChartsOption);
+      const [left, right] = [0, 1000].map((value) => chart.convertToPixel({ gridIndex: 0 }, [value, 0])[0]!);
+      const { bottom } = option.grid[0] as { bottom: number };
+      return { left: left!, right: right!, bottom, name: String(option.xAxis[0]!.name), asked: option.grid[0] as { left: number; right: number }, labels: y.ticks.map(({ value }) => option.xAxis[0]!.axisLabel.formatter(value)).filter(Boolean) };
+    } finally { chart.dispose(); }
+  }
+
+  it.each([340, 520, 700].flatMap((width) => [
+    "Phosphorylated EGFR (fold of vehicle, normalised)", "Phosphorylated EGFR in tumour lysates (fold of the vehicle)",
+    "Phosphorylated EGFR in tumour lysates after four weeks, normalised to total protein and loading (fold of vehicle)",
+    "磷酸化表皮生长因子受体相对表达量（以总蛋白归一化，倍数）", "Volume\n(mm^{3})",
+  ].map((title) => [width, title] as const)))("a lying plot %i px wide keeps its width under the name %s", (width, title) => {
+    const short = plotOf("Volume", width), long = plotOf(title, width);
+    expect(long.right - long.left).toBeCloseTo(short.right - short.left, 0);
+    expect(long.left).toBeCloseTo(long.asked.left, 0);
+    expect(width - long.right).toBeCloseTo(long.asked.right, 0);
+    expect(long.labels).toEqual(short.labels);
+    const lines = long.name.split("\n");
+    expect(long.bottom).toBe(short.bottom + (lines.length - 1) * 16);
+    for (const line of lines) expect(labelEm(line) * 12).toBeLessThanOrEqual(long.right - long.left);
+    // Zoomed in, where the axis labels its window itself, the name stays on its lines.
+    expect(plotOf(title, width, true).name).toBe(long.name);
   });
 
   it.each(placement.valueLabels)("leaves out the values of $labels that have no room, as the export does", ({ labels, places, size, shown }) => {

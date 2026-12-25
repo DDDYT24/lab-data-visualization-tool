@@ -31,6 +31,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
   const { editor: { settings, change }, choices, data, showFit, language, drawn } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
+  const refused = useTranslations("refusals");
   const { groups } = data;
   const { takes, numericX, fit, auc } = choices;
   const { normalise } = settings;
@@ -60,7 +61,8 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
       <FormControlLabel label={t("countLabels")} control={<Checkbox checked={(settings.countLabels ?? settings.base?.spec.countLabels) !== "none"}
         // A chart of an earlier version goes back to its own words.
         onChange={(_, shown) => change({ countLabels: !shown ? "none" : settings.base && !settings.base.spec.countLabels ? null : "n" }, true)} />} />
-      <ChartConditions table={settings.conditions} groups={groups} language={language} onChange={(conditions, picked) => change({ conditions }, picked)} />
+      <ChartConditions table={settings.conditions} groups={groups} language={language} closed={settings.orientation ? refused("chart-orientation-conditions") : null}
+        onChange={(conditions, picked) => change({ conditions }, picked)} />
     </Stack>;
     case "summary": return <Stack spacing={2}>
       <TextField size="small" select label={t("summary")} value={choices.chosenSummary ?? "default"}

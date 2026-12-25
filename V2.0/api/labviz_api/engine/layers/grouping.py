@@ -6,12 +6,17 @@ from .base import LayerPlan, PlanContext, Result
 from .counts import count_text, unit_counts
 
 
+def group_domain(count: int) -> tuple[float, float]:
+    """The ends of the category axis of so many groups."""
+    return -0.65, max(count - 0.35, 0.65)
+
+
 def grouped(context: PlanContext) -> LayerPlan:
     groups = context.result["groups"]
     built = LayerPlan(
         x_axis={
             "scale": "category",
-            "domain": (-0.65, max(len(groups) - 0.35, 0.65)),
+            "domain": group_domain(len(groups)),
             "ticks": [],
             "title": "",
             "niceRule": None,

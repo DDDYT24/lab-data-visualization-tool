@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from .engine.layers import LAYERS
+from .engine.layers.grouping import group_domain
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
 from .figure_spec import BoundBracket, FigurePanel, Layer
@@ -31,9 +33,9 @@ MarksShown = Literal["all", "control", "none"]
 #: apart than the brackets placed on a figure, whose saved boards keep their look: a label then
 #: clears the line and the feet above it.
 BRACKET_STEP, MARK_STEP = 2.0, 3.5
-#: The height of a lying plot in letters of a bracket's label: about 33 in the export, 28 in the
-#: preview. The label of a short bracket reaches past its ends, over the groups beside them.
-LYING_PLOT_EM = 28
+#: A letter of a bracket's label along a lying plot, as a share of its height: about 0.017 in the
+#: export and up to 0.02 in the preview.
+LYING_LETTER = 0.021
 STAR_LEGEND = "ns > 0.05   * ≤ 0.05   ** ≤ 0.01   *** ≤ 0.001   **** ≤ 0.0001"
 
 
@@ -46,6 +48,28 @@ def bracket_label(p: float, style: str) -> str:
     if p < 0.0001:
         return ("p < " if style == "p" else "< ") + value
     return ("p = " if style == "p" else "") + value
+
+
+def beside_bracket(domain: Sequence[float], ends: list[float], label: str) -> tuple[float, float]:
+    """The middle of the label along a lying bracket and half its length, on the category axis.
+
+    It is centred on its bracket, or moved until it is inside the plot.
+    """
+    low, high = sorted(domain)
+    half = min(len(label) * LYING_LETTER, 1.0) * (high - low) / 2
+    return min(max(sum(ends) / 2, low + half), high - half), half
+
+
+def bracket_reach(
+    domain: Sequence[float] | None, ends: list[float], style: str
+) -> tuple[float, float]:
+    """What a bracket takes of the category axis: a lying one, whose `domain` is given, with its
+    label. The longest label of the style counts, so that its place does not wait for the test."""
+    left, right = ends
+    if domain is None:
+        return left, right
+    middle, half = beside_bracket(domain, ends, bracket_label(0.0, style))
+    return min(left, middle - half), max(right, middle + half)
 
 
 def comparison(note: BoundBracket, charts: dict[str, Any]) -> tuple[list[float], float]:
@@ -161,6 +185,8 @@ def mark_levels(result: dict[str, Any], shown: str, chart_id: str) -> list[list[
         pairs = [([group["group"] for group in analysis["groups"]], None)]
     elif family == "paired_readings":
         pairs = [(result["spec"]["pairTimes"], analysis["groups"][0]["group"])]
+    lying = result["spec"].get("orientation") == "horizontal"
+    domain = group_domain(len(result["groups"])) if lying else None
     waiting = []
     for pair, at in pairs:
         note = BoundBracket(
@@ -172,20 +198,21 @@ def mark_levels(result: dict[str, Any], shown: str, chart_id: str) -> list[list[
             label_style=result["spec"]["marks"]["label"],
         )
         try:
-            (left, right), _ = comparison(note, {chart_id: result})
+            ends, _ = comparison(note, {chart_id: result})
         except PreparationError as error:
             # Levels that the chart does not draw side by side have no place for a bracket.
             if error.code not in {"bracket-unplaceable", "bracket-nonfinite-p"}:
                 raise
             continue
-        waiting.append((left, right, note))
-    waiting.sort(key=lambda item: (round(item[1] - item[0], 9), item[0]))
+        waiting.append((ends, bracket_reach(domain, ends, note.label_style), note))
+    waiting.sort(key=lambda item: (round(item[0][1] - item[0][0], 9), item[0][0]))
     levels = []
     while waiting:
-        level: list[tuple[float, float, BoundBracket]] = []
-        later: list[tuple[float, float, BoundBracket]] = []
+        level: list[tuple[list[float], tuple[float, float], BoundBracket]] = []
+        later: list[tuple[list[float], tuple[float, float], BoundBracket]] = []
         for item in waiting:
-            touches = any(item[0] <= right and item[1] >= left for left, right, _ in level)
+            start, end = item[1]
+            touches = any(start <= right and end >= left for _, (left, right), _ in level)
             (later if touches else level).append(item)
         levels.append([note for *_, note in level])
         waiting = later
@@ -248,15 +275,6 @@ def bracket_share(automatic: float, offset: float | None) -> float:
     return automatic if offset is None else min(max(automatic + offset, BRACKET_DROP), 1.0)
 
 
-def past_ends(panel: dict[str, Any], ends: list[float], label: str) -> float:
-    """How far the label along a lying bracket reaches past either end, on the category axis."""
-    if not panel.get("orientation"):
-        return 0.0
-    low, high = panel["axes"]["x"]["domain"]
-    letter: float = GEOMETRY["layout"]["names"]["latinEm"] / LYING_PLOT_EM * abs(high - low)
-    return max(0.0, (len(label) * letter - (ends[1] - ends[0])) / 2)
-
-
 def resolve_brackets(
     plan: dict[str, Any],
     panel: FigurePanel,
@@ -270,6 +288,7 @@ def resolve_brackets(
     """
     drawn = plan["panels"][0]
     axis = drawn["axes"]["y"]
+    lying = drawn["axes"]["x"]["domain"] if drawn.get("orientation") else None
     scale = axis["scale"]
     low, high = (axis_position(scale, edge) for edge in axis["domain"])
     notes = []
@@ -279,21 +298,19 @@ def resolve_brackets(
             notes.append(annotation.model_dump())
             continue
         xs, p = comparison(annotation, charts)
-        left, right = xs
         label = bracket_label(p, annotation.label_style)
-        past = past_ends(drawn, xs, label)
-        start, end = left - past, right + past
+        left, right = bracket_reach(lying, xs, annotation.label_style)
         # Include jittered observations at both endpoints, even if the dot falls just outside.
         values = (
             pt["observation"]["value"]
             for chart in charts.values()
             if chart and chart["spec"]["showPoints"]
             for pt in chart["points"]
-            if start - 1e-10 <= pt["x"] - pt["jitterOffset"] <= end + 1e-10
+            if left - 1e-10 <= pt["x"] - pt["jitterOffset"] <= right + 1e-10
         )
         top = max(
             max(values, default=-math.inf),
-            max((mark_top(mark, start, end) for mark in drawn["marks"]), default=-math.inf),
+            max((mark_top(mark, left, right) for mark in drawn["marks"]), default=-math.inf),
         )
         base = axis_position(scale, top) if top > -math.inf else low
         # Each overlapping predecessor contributes a linear constraint in final axis space.
@@ -357,7 +374,9 @@ def check_note(note: dict[str, Any], axes: dict[str, Any], dimensions: tuple[str
             raise PreparationError("annotation-outside", "An annotation must lie inside the axes.")
 
 
-def planned_note(note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str, Any]) -> Any:
+def planned_note(
+    note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str, Any], lying: bool
+) -> Any:
     """The note as the plan states it."""
     kind = note["kind"]
     xs: list[float]
@@ -386,7 +405,10 @@ def planned_note(note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str,
     scale = y_axis["scale"]
     start, end = (axis_position(scale, edge) for edge in y_axis["domain"])
     foot = axis_value(scale, axis_position(scale, ys[0]) - (end - start) * BRACKET_DROP)
-    middle = sum(axis_position(x_axis["scale"], value) for value in xs) / 2
+    if lying:
+        middle, _ = beside_bracket(x_axis["domain"], xs, label)
+    else:
+        middle = sum(axis_position(x_axis["scale"], value) for value in xs) / 2
     return {
         "kind": kind,
         "x": xs,
@@ -418,7 +440,8 @@ def apply_notes(
         for note in wanted:
             check_note(note, panel["axes"], own)
         panel["notes"] = [
-            planned_note(note, panel["axes"]["x"], panel["axes"]["y"]) for note in wanted
+            planned_note(note, panel["axes"]["x"], panel["axes"]["y"], "orientation" in panel)
+            for note in wanted
         ]
     changed["planHash"] = plan_hash(changed)
     return changed

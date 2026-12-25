@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import random
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +26,15 @@ from test_clear_layout import (
     table,
 )
 from test_figure_layout import figure
-from test_group_order import TUMOUR, new_chart, tumour
+from test_group_order import TUMOUR, new_chart, prepared, tumour
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
+from test_template_difference import Lab, source
 
 from labviz_api.engine.layers import LAYERS
 from labviz_api.figure_spec import FigureSpec
 from labviz_api.main import create_app
-from labviz_api.plan_notes import marked_plan
+from labviz_api.plan_notes import mark_levels, marked_plan
 from labviz_api.plan_ticks import axis_position
 from labviz_api.preflight import inspect_chart
 from labviz_api.refusals import PreparationError
@@ -56,6 +59,27 @@ ZH = [
     "高剂量化合物甲",
     "化合物甲联合 *in vivo* 抑制剂",
 ]
+
+
+def crossed(groups: int, levels: int, label: str = "p", **spec: Any) -> dict[str, Any]:
+    """Groups with their levels, every level compared within its group."""
+    chance = random.Random(groups)
+    rows = [
+        f"s{g}{level}{i},Group {g},Level {level},{500 + 150 * level + chance.gauss(0, 60):.1f}"
+        for g in range(groups)
+        for level in range(levels)
+        for i in range(6)
+    ]
+    mapping = {"sample": "id", "experimentalUnit": "id", "group": "g", "factorB": "f", "value": "v"}
+    return new_chart(
+        prepared("\n".join(["id,g,f,v", *rows]).encode(), mapping),
+        kind="factor_strip",
+        test={"method": "two_way_anova", "comparisons": "within_group"},
+        marks={"label": label},
+        **spec,
+    )
+
+
 NAMED = {
     "short": lambda **o: CHARTS["three"](**o),
     "ten": lambda **o: CHARTS["ten"](**o),
@@ -69,6 +93,10 @@ NAMED = {
     "factor": lambda **o: CHARTS["factor"](**o),
     "short-brackets": lambda **o: CHARTS["repeated"](**o),
     "thirty": lambda **o: CHARTS["thirty"](**o),
+    "six-by-two": lambda **o: crossed(6, 2, **o),
+    "eight-by-two": lambda **o: crossed(8, 2, **o),
+    "six-by-three": lambda **o: crossed(6, 3, **o),
+    "ten-by-two-stars": lambda **o: crossed(10, 2, "stars", **o),
 }
 TURNED = [layer.kind for layer in LAYERS.values() if "orientation" in layer.options]
 
@@ -232,7 +260,10 @@ def test_a_lying_chart_keeps_its_parts_apart(
             box = legend.get_window_extent(renderer)
             assert marks_under(ax, box, renderer) == [] and box.y0 >= ax.bbox.y1
         for text in shown(ax.texts):
-            assert marks_under(ax, text.get_window_extent(renderer), renderer) == []
+            box = text.get_window_extent(renderer)
+            # On no mark and no bracket, and inside the plot along the groups.
+            assert marks_under(ax, box, renderer) == []
+            assert ax.bbox.y0 <= box.y0 and box.y1 <= ax.bbox.y1
         # Every group is named beside its row, from the top down, with its count.
         names = ax.get_yticklabels()
         wanted = [tick["label"] for tick in plan["panels"][0]["axes"]["x"]["ticks"]]
@@ -249,7 +280,36 @@ def test_a_lying_chart_keeps_its_parts_apart(
     drawn_figure(monkeypatch, lambda: draw_plan(plan, formats=("png",)), look)
 
 
-@pytest.mark.parametrize("name", ["short", "long", "long-zh", "many"])
+@pytest.mark.parametrize(
+    ("groups", "levels", "fits", "drawn", "heights"),
+    [
+        (3, 2, "all", 3, 1),
+        (6, 2, "all", 6, 2),
+        (8, 2, "all", 8, 2),
+        (6, 3, "all", 18, 6),
+        # More labels than have room: those with the first level, or none, as in upright charts.
+        (6, 5, "control", 24, 8),
+        (24, 4, "none", 0, 0),
+    ],
+)
+def test_labels_that_would_meet_stand_at_different_heights(
+    groups: int, levels: int, fits: str, drawn: int, heights: int
+) -> None:
+    result = crossed(groups, levels, **LYING)
+    assert (result["spec"]["marks"]["show"], result["marksFit"]) == ("all", fits)
+    assert len(mark_levels(result, fits, "chart")) == heights
+    assert len(marked_plan(result)["panels"][0].get("notes", [])) == drawn
+
+
+@pytest.mark.parametrize("label", ["p", "stars"])
+def test_the_room_beside_a_lying_plot_does_not_wait_for_the_test(label: str) -> None:
+    result = crossed(8, 2, label, **LYING)
+    waiting = {key: value for key, value in result.items() if key not in {"analysis", "marksFit"}}
+    axes = [marked_plan(chart)["panels"][0]["axes"] for chart in (waiting, result)]
+    assert axes[0] == axes[1]
+
+
+@pytest.mark.parametrize("name", ["short", "long", "long-zh", "many", "eight-by-two"])
 def test_a_lying_chart_passes_the_check_or_is_warned_of(name: str) -> None:
     result = NAMED[name](**LYING)
     plan = marked_plan(result)
@@ -313,6 +373,51 @@ def test_wide_values_below_a_lying_plot_leave_room_for_each_other(
     drawn_figure(monkeypatch, lambda: draw_plan(plan, formats=("png",)), look)
 
 
+EGFR = "Phosphorylated EGFR in tumour lysates"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Phosphorylated EGFR (fold of vehicle, normalised)",
+        f"{EGFR}, normalised to total protein (fold of the vehicle)",
+        f"{EGFR} after four weeks, normalised to total protein and loading (fold of vehicle)",
+        f"{EGFR} *in vivo*, normalised to its volume (10^{{3}} mm^{{3}}, V_{{0}} = 1)",
+        "磷酸化表皮生长因子受体相对表达量（以总蛋白归一化，倍数）",
+        "磷酸化EGFR相对表达量（以GAPDH归一化，相对于溶剂对照组的倍数），第28天取材，肿瘤裂解液，"
+        "Western blot定量，每组八只小鼠，三次独立重复实验的平均值",
+        "Volume\n(mm^{3})",
+    ],
+)
+def test_a_long_name_of_the_values_leaves_a_lying_plot_its_width(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    widths = []
+
+    def look(figure: Any, renderer: Any, title: str) -> None:
+        ax = figure.axes[0]
+        widths.append(ax.bbox.width)
+        assert collisions(figure, renderer) == []
+        text = ax.xaxis.label
+        # All of it, on lines within the plot; a line break of its own stays.
+        said, wanted = (
+            "".join(words.replace("*", "").split()) for words in (text.get_text(), title)
+        )
+        assert said == wanted
+        assert text.get_text().count("\n") >= title.count("\n")
+        assert text.get_window_extent(renderer).width <= 1.05 * ax.bbox.width
+
+    for title in ("Volume", name):
+        plan = marked_plan(CHARTS["long"](valueTitle=title, **LYING))
+        with monkeypatch.context() as patch:
+            drawn_figure(
+                patch,
+                partial(draw_plan, plan, formats=("png",)),
+                partial(look, title=title),
+            )
+    assert widths[1] >= 0.99 * widths[0]
+
+
 def test_a_chart_saved_before_the_rule_lies_with_the_new_layout() -> None:
     plan = marked_plan(CHARTS["three"](wording=None, **LYING))
     assert plan["geometry"]["layout"] == "clear-text-v1"
@@ -363,6 +468,61 @@ def test_the_api_draws_saves_and_refuses_lying_charts(tmp_path: Path) -> None:
                 "figure-panel-horizontal",
             )
         assert client.get(f"{base}/figure-boards").json()["boards"] == []
+
+
+def test_a_saved_lying_chart_is_the_same_when_it_is_opened_again(tmp_path: Path) -> None:
+    def seen(client: TestClient, base: str, chart: str) -> list[Any]:
+        paths = ("", "/plan", "/artifact/png", "/artifact/svg", "/artifact/pdf")
+        answers = [client.get(f"{base}/charts/{chart}{path}") for path in paths]
+        assert {answer.status_code for answer in answers} == {200}
+        return [answer.content for answer in answers]
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        base = f"/api/v1/projects/{project(client)}/research"
+        revision = applied(client, base.split("/")[-2], tumour(), {"mapping": TUMOUR})
+        spec = {"kind": "box_points", "test": TUKEY, "marks": {}, **LYING}
+        chart = client.post(f"{base}/charts", json={"revisionId": revision, "spec": spec}).json()
+        before = seen(client, base, chart["id"])
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        assert seen(client, base, chart["id"]) == before
+        # Going on from what was saved: another title, and it still lies.
+        saved = client.get(f"{base}/charts/{chart['id']}").json()["spec"]
+        body = {"revisionId": revision, "spec": {**saved, "title": "Again"}}
+        later = client.post(f"{base}/charts", json=body).json()
+        old, new = (json.loads(seen(client, base, key)[1]) for key in (chart["id"], later["id"]))
+        assert new["panels"][0].pop("title") == "Again" != old["panels"][0].pop("title")
+        assert new["panels"] == old["panels"] and new["panels"][0]["orientation"] == "horizontal"
+
+
+def test_a_template_edited_to_lie_gives_its_chart_and_says_why_no_figure(tmp_path: Path) -> None:
+    """Templates and bundles are made from figures, which take no lying chart."""
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        lab = Lab(client)
+        template = lab.template(lab.board([lab.chart("R05", source("R05"))]))
+        file = client.get(f"{lab.base}/templates/{template['id']}").json()
+
+        def turned(value: Any) -> Any:
+            if isinstance(value, list):
+                return [turned(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            lies = LYING if "jitterSeed" in value else {}
+            return {key: turned(item) for key, item in value.items()} | lies
+
+        assert turned(file) != file
+        sent = json.dumps(turned(file)).encode()
+        kept = client.post(f"{lab.base}/templates/import", content=sent).json()["id"]
+        check = lab.preview(kept, [source("R05")]).json()
+        assert not check["figureReady"]
+        assert check["figureRefusal"]["code"] == "figure-panel-horizontal"
+        made = lab.apply(check)
+        assert made["boardId"] is None
+        [chart] = made["chartIds"]
+        plan = client.get(f"{lab.base}/charts/{chart}/plan").json()
+        assert plan["panels"][0]["orientation"] == "horizontal"
 
 
 def test_doses_are_drawn_from_the_top_down() -> None:

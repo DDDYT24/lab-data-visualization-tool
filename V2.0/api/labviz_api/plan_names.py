@@ -20,6 +20,8 @@ LAYOUT = GEOMETRY["layout"]["rule"]
 NAMES = GEOMETRY["layout"]["names"]
 # As in the browser's `categoryNames`: from here on, characters are as wide as they are high.
 FIRST_WIDE = "\u2e80"
+# What no line begins with.
+CLOSING = "，。、；：）》」』】％"
 
 Run = tuple[str, str]
 
@@ -82,6 +84,44 @@ def flat_lines(name: str, room: float) -> list[str] | None:
                     lines.append([])
                 lines[-1].append((style, char))
     return [markup(line) for line in lines]
+
+
+def pieces_of(word: list[Run]) -> list[list[Run]]:
+    """The parts of a word a line may end after where it has to: beside every Chinese character."""
+    pieces: list[list[Run]] = []
+    latin = False
+    for style, value in word:
+        for wide, chars in itertools.groupby(value, lambda char: char >= FIRST_WIDE):
+            for part in chars if wide else ["".join(chars)]:
+                tied = style in {"sub", "sup"} or part in CLOSING or (latin and not wide)
+                if pieces and tied:
+                    pieces[-1].append((style, part))
+                else:
+                    pieces.append([(style, part)])
+            latin = not wide
+    return pieces
+
+
+def title_lines(title: str, room: float) -> list[str]:
+    """The name of the values below a lying plot, on lines no wider than `room`.
+
+    A word that is longer has a line of its own. Line breaks of the name stay.
+    """
+    written = []
+    for line in title.split("\n"):
+        if runs_em(parse_label(line)) <= room:
+            written.append(line)
+            continue
+        lines: list[list[Run]] = [[]]
+        for word in words_of(line):
+            for index, piece in enumerate(pieces_of(word)):
+                space: list[Run] = [("plain", " ")] if lines[-1] and index == 0 else []
+                if lines[-1] and runs_em([*lines[-1], *space, *piece]) > room:
+                    lines.append(piece)
+                else:
+                    lines[-1] = [*lines[-1], *space, *piece]
+        written += [markup(runs) for runs in lines]
+    return written
 
 
 def caption_lines(caption: str, room: float) -> list[str]:

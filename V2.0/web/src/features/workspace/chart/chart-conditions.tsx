@@ -1,14 +1,17 @@
 import { Box, Button, ButtonBase, Checkbox, FormControlLabel, IconButton, TextField, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/CloseRounded";
+import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup } from "@/components/common/label-markup";
 import type { Condition, ConditionTable } from "@/domain/research-charts";
 
 const MOST_ROWS = 8;
 
 /** The "+ / −" rows drawn under the axis in place of the group names. */
-export function ChartConditions({ table, groups, language, onChange }: {
+export function ChartConditions({ table, groups, language, closed, onChange }: {
   /** `table.groups`: those filled in. A group that new data bring is not, until one of its cells is clicked. */
   table: ConditionTable; groups: string[]; language: "en" | "zh";
+  /** Why no table can be started; one that is there can still be removed. */
+  closed: string | null;
   /** `picked`: a click, not typing. */
   onChange: (table: ConditionTable, picked: boolean) => void;
 }) {
@@ -17,9 +20,11 @@ export function ChartConditions({ table, groups, language, onChange }: {
   const add = () => onChange({ groups: rows.length ? table.groups : groups, rows: [...rows, { label: "", groups: [] }] }, true);
   const replace = (index: number, row: Condition, picked: boolean, filled = table.groups) =>
     onChange({ groups: filled, rows: rows.map((old, i) => i === index ? row : old) }, picked);
+  const name = t("+ / − table under the axis", "轴下 + / − 条件表"), shut = closed !== null && !rows.length;
   return <Box>
-    <FormControlLabel control={<Checkbox checked={rows.length > 0} onChange={(_, checked) => checked ? add() : onChange({ groups: [], rows: [] }, true)} />}
-      label={t("+ / − table under the axis", "轴下 + / − 条件表")} />
+    <FormControlLabel disabled={shut} control={<Checkbox checked={rows.length > 0} onChange={(_, checked) => checked ? add() : onChange({ groups: [], rows: [] }, true)} />}
+      label={name} />
+    {shut && <InfoTip label={name}>{closed}</InfoTip>}
     {rows.length > 0 && <Box sx={{ overflowX: "auto" }}>
       <Box role="table" aria-label={t("Conditions", "条件表")} sx={{
         display: "grid", alignItems: "center", columnGap: 0.5, rowGap: 1.5, pt: 1, minWidth: "min-content",
