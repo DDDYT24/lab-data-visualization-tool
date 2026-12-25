@@ -75,9 +75,9 @@ def test_three_changed_cells(rows: list[list[str]]) -> None:
     changes, marks = placed(rows, after, (0, last), (1, last))
     assert kinds(changes) == {"cells"}
     assert changes.cells == [(0, last), (2, last - 1), (4, last)]
-    # A mark stays with its cell, also when another number is typed into it.
-    assert marks.found == {(0, last): (0, last), (1, last): (1, last)}
-    assert not marks.gone and not marks.unclear
+    # A mark stays with its value; whether it holds for a number typed over it only the user knows.
+    assert marks.found == {(1, last): (1, last)}
+    assert marks.unclear == {(0, last): [(0, last)]} and not marks.gone
 
 
 @both
@@ -165,8 +165,10 @@ def test_every_change_at_once(rows: list[list[str]]) -> None:
     assert changes.cells == [(2, last)]
     assert (changes.inserted, changes.removed, changes.added) == ([1], [3], [5])
     marks = place_cells(before, newer, changes, [(1, last), (3, last), (4, last)])
-    assert marks.found == {(1, last): (2, last), (4, last): (4, last)}
-    assert marks.gone == [(3, last)] and not marks.unclear
+    assert marks.found == {(4, last): (4, last)}
+    # Its value was typed over: whether the mark holds for the new one is asked.
+    assert marks.unclear == {(1, last): [(2, last)]}
+    assert marks.gone == [(3, last)]
 
 
 def test_sorted_and_changed_by_the_identifying_column() -> None:
@@ -175,7 +177,8 @@ def test_sorted_and_changed_by_the_identifying_column() -> None:
     after[at][2] = "1.0"
     changes, marks = placed(KEYED, after, (2, 2))
     assert kinds(changes) == {"reordered", "cells"} and changes.by == ["Animal"]
-    assert marks.found == {(2, 2): (at, 2)}
+    # Found by its animal; its value was typed over, so the mark is a question.
+    assert marks.unclear == {(2, 2): [(at, 2)]} and not marks.found
 
 
 def test_sorted_and_changed_beyond_recognition_is_unclear() -> None:
@@ -231,6 +234,16 @@ def test_cells_shifted_in_one_column_ask_about_the_mark() -> None:
     assert kinds(changes) == {"cells"}
     assert marks.found == {(0, 1): (0, 1)}
     assert marks.unclear == {(2, 1): [(1, 1), (2, 1)]}
+
+
+def test_an_excluded_value_deleted_with_shift_up_does_not_mark_its_neighbour() -> None:
+    """Deleted in Excel with the cells below moved up: the value is gone, its cell holds another."""
+    before = [["5.1", "7.2"], ["4.8", "6.9"], ["5.5", "19.9"], ["5.0", "7.1"], ["4.6", "8.0"]]
+    after = [["5.1", "7.2"], ["4.8", "6.9"], ["5.5", "7.1"], ["5.0", "8.0"], ["4.6", ""]]
+    changes, marks = placed(before, after, (2, 1))
+    assert kinds(changes) == {"cells"}
+    assert not marks.found and not marks.gone
+    assert marks.unclear == {(2, 1): [(2, 1)]}
 
 
 def test_an_emptied_cell_loses_its_mark() -> None:

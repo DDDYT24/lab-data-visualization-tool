@@ -1522,6 +1522,7 @@
     "columnsMoved": "列的顺序有变化",
     "unclear": "有 {count} 行无法确定对应当前的哪一行",
     "kept": "{count} 个排除项仍跟随原来的数值",
+    "placed": "{count} 个排除项放在你选择的数值上",
     "gone": "{count} 个排除项失效，对应的数值已不存在",
     "question": "原已排除：第 {line} 行，{column}，{value}",
     "choose": "它现在是哪个数值？",

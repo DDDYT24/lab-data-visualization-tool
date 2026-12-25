@@ -1522,6 +1522,7 @@
     "columnsMoved": "Columns are in another order",
     "unclear": "{count, plural, one {# row} other {# rows}} cannot be matched for certain with the rows here",
     "kept": "{count, plural, one {# exclusion stays with its value} other {# exclusions stay with their values}}",
+    "placed": "{count, plural, one {# exclusion is on the value you chose} other {# exclusions are on the values you chose}}",
     "gone": "{count, plural, one {# exclusion ends, its value is gone} other {# exclusions end, their values are gone}}",
     "question": "Excluded before: row {line}, {column}, {value}",
     "choose": "Which value is it now?",

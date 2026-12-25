@@ -231,10 +231,10 @@ def test_changes_mixed_with_an_xy_table(linked: Linked) -> None:
     assert answer["changes"]["matchedBy"] == ["Dose"]
     [cell] = answer["changes"]["cells"]["items"]
     assert (cell["before"], cell["after"], cell["excluded"]) == ("6.9", "3.3", True)
-    assert {(e["row"], e["column"], e["reason"]) for e in answer["next"]["excluded"]} == {
-        (3, 2, "spilled 2"),
-        (2, 1, "spilled 3"),
-    }
+    # The excluded 6.9 was typed over: the mark is asked about, the other one follows its row.
+    [question] = answer["questions"]
+    assert [(o["row"], o["column"], o["value"]) for o in question["options"]] == [(3, 2, "3.3")]
+    assert answer["next"]["excluded"] == [{"row": 2, "column": 1, "reason": "spilled 3"}]
 
 
 def test_blank_rows_are_kept_and_are_no_change(linked: Linked) -> None:
@@ -503,3 +503,27 @@ def test_a_path_is_never_kept(linked: Linked, tmp_path: Path) -> None:
     assert refused.status_code == 422
     kept = b"".join(file.read_bytes() for file in tmp_path.rglob("*") if file.is_file())
     assert b"Secret folder" not in kept
+
+
+SHIFTED = [["WT", "KO"], ["5.1", "7.2"], ["4.8", "6.9"], ["5.5", "19.9"], ["5.0", "7.1"],
+           ["4.6", "8.0"], ["5.2", "7.5"]]  # fmt: skip
+
+
+def test_an_excluded_value_deleted_in_excel_does_not_exclude_its_neighbour(linked: Linked) -> None:
+    """19.9 deleted with shift up: 7.1 moves into its cell and must not be excluded unasked."""
+    new = [*SHIFTED[:3], ["5.5", "7.1"], ["5.0", "8.0"], ["4.6", "7.5"], ["5.2", ""]]
+    answer = linked.grid(SHIFTED, new, excluded=((3, 1),))
+    assert answer["exclusions"]["kept"] == 0 and answer["next"]["excluded"] == []
+    [question] = answer["questions"]
+    assert (question["value"], question["reason"]) == ("19.9", "spilled 3")
+    assert [(o["row"], o["value"]) for o in question["options"]] == [(3, "7.1")]
+
+    at = {"row": question["row"], "column": question["column"]}
+    dropped = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": None}])
+    assert (dropped["exclusions"]["kept"], dropped["exclusions"]["placed"]) == (0, 0)
+    assert dropped["exclusions"]["gone"]["total"] == 1 and dropped["next"]["excluded"] == []
+    assert [(r["before"]["value"], r["after"]["value"]) for r in facts(dropped, "n")][1] == (5, 5)
+    # Put on another value by the user, it is not said to stay with its own.
+    chosen = linked.grid(SHIFTED, new, ((3, 1),), answers=[at | {"to": {"row": 3, "column": 1}}])
+    assert (chosen["exclusions"]["kept"], chosen["exclusions"]["placed"]) == (0, 1)
+    assert chosen["next"]["excluded"] == [{"row": 3, "column": 1, "reason": "spilled 3"}]

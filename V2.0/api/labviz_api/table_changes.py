@@ -434,7 +434,7 @@ def _describe(
 class Placed:
     """What became of marked cells of the old table."""
 
-    #: Old cell to new cell.
+    #: Old cell to new cell that holds the same value.
     found: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
     #: Cells whose row, column or value is no longer there.
     gone: list[tuple[int, int]] = field(default_factory=list)
@@ -505,6 +505,10 @@ def place_cells(
                 placed.unclear[cell] = [*sorted(moved), *rest][:LISTED]
             elif now == "":
                 placed.gone.append(cell)
+            elif now != value:
+                # Its value is gone and another stands in its cell: typed over, or moved in from
+                # a neighbour. Whether the reason still holds for it only the user knows.
+                placed.unclear[cell] = [to]
             else:
                 placed.found[cell] = to
             continue
