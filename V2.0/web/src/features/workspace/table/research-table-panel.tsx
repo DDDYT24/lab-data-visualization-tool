@@ -75,7 +75,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
       <ResearchTableEntry key={pasted ? "pasted" : "table"} pasted={pasted} value={table} disabled={busy} figure={figure} trace={trace}
         // The user's own steps change the values, so the figure's are not those of the columns.
         foot={table.tableType === "column" && !steps}
-        source={source} more={!chartTableEntry && analysisUnit}
+        source={source} more={!chartTableEntry && analysisUnit} folded={<LinkWorkbookButton workbook={workbook} disabled={busy} compact />}
         measured={editor.settings.valueTitle ?? ""}
         measurement={<TextField size="small" label={tt("measurement")} value={editor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
           onChange={(event) => editor.change({ valueTitle: event.target.value || null })} />}

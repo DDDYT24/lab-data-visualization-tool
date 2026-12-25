@@ -62,7 +62,7 @@ const workbookComparisonSchema = z.object({
     columnsAdded: z.array(z.string()), columnsRemoved: z.array(z.string()), columnsMoved: z.boolean(),
     matchedBy: z.array(z.string()).nullable(), unclear: listed(z.number()),
   }).nullable(),
-  exclusions: z.object({ kept: z.number(), placed: z.number(), gone: listed(reasonedSchema) }).nullable(),
+  exclusions: z.object({ kept: z.number(), placed: z.number(), ended: z.number(), gone: listed(reasonedSchema) }).nullable(),
   questions: z.array(reasonedSchema.extend({ options: z.array(cellSchema) })),
   data: z.object({
     mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
@@ -80,7 +80,7 @@ export type WorkbookComparison = z.infer<typeof workbookComparisonSchema>;
 /** Where an excluded value is in the new table; null when it is excluded no longer. */
 export type ExclusionAnswer = { row: number; column: number; to: { row: number; column: number } | null };
 export type WorkbookQuestion = {
-  sheet: string | null; headerRow: number; answers: ExclusionAnswer[]; spec?: NewChartSpec;
+  sheet: string | null; headerRow: number; answers: ExclusionAnswer[]; spec?: NewChartSpec; countMethod?: "fisher_exact";
 } & ({ table: object } | { plan: PreparationPlan; revisionId: string | null });
 
 const chartRequest = (input: CountChartInput | (SurvivalChartInput & { tableType: "survival" })) => ({

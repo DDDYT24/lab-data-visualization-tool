@@ -227,7 +227,7 @@ it.each([["the applied data", false], ["a changed table, saved first", true]] as
     const old = [chart("old", changedTable ? "now" : "before", "First"), chart("other", "elsewhere", "Second")];
     vi.mocked(researchFigureApi.sources).mockResolvedValueOnce({ charts: old }).mockResolvedValue({ charts: [...old, chart("new", "next", "First")] });
     vi.mocked(researchFigureApi.redraw).mockReset().mockResolvedValue({ figure: { ...spec, panelChartIds: ["new", "other"] },
-      charts: { old: "new" }, redrawn: ["A"], kept: [{ panels: ["B"], title: "Second", refusal: null }] });
+      charts: { old: "new" }, redrawn: ["A"], kept: [{ panels: ["B"], title: "Second", refusal: null, redrawable: false }] });
     const saveData = vi.fn(async () => "next");
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);

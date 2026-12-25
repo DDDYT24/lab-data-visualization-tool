@@ -36,13 +36,15 @@ const inEditor = (target: EventTarget) => (target as HTMLElement).closest("input
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, figure, trace, foot = false }: {
+export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, folded, figure, trace, foot = false }: {
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
   /** The field that names what was measured, which is the chart's, and what it holds. */
   measurement?: ReactNode; measured?: string;
   /** What stands before and after the choices of the table in their fold. */
   source?: ReactNode; more?: ReactNode;
+  /** What stays at hand beside the fold while it is closed. */
+  folded?: ReactNode;
   /** What the figure says of the groups and columns; `foot` shows their numbers below the table. */
   figure: TableFigureStore; foot?: boolean;
   /** What is marked here and in the figure. */
@@ -163,14 +165,17 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   return (
     <Stack spacing={1} sx={{ minHeight: 0, "@media (min-width:900px)": { flex: "1 1 auto" } }}>
       <Box sx={{ flex: "none" }}>
+        <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>
         <ButtonBase disableRipple data-testid="table-setup" aria-expanded={setupOpen} aria-controls={setupId} disabled={!value.replicates} onClick={() => setSetupChosen(!setupOpen)}
-          sx={{ width: 1, minHeight: 36, px: 1, gap: 1, justifyContent: "space-between", borderRadius: "8px", transition: "background-color 150ms", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": focusRing }}>
+          sx={{ flex: 1, minWidth: 0, minHeight: 36, px: 1, gap: 1, justifyContent: "space-between", borderRadius: "8px", transition: "background-color 150ms", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": focusRing }}>
           <Typography component="span" variant="body2" noWrap sx={{ minWidth: 0 }}>
             <Box component="span" sx={unseen}>{t("setup")}: </Box><Box component="span" sx={{ fontWeight: 600 }}>{t(`type.${value.tableType}`)}</Box>
             {measurementTable && [value.replicates && t(`replicate.${value.replicates}`), [measured, value.unit !== "unspecified" && `(${value.unit})`].filter(Boolean).join(" ")].filter(Boolean).map((part) => ` · ${part}`)}
           </Typography>
           <ExpandMoreRoundedIcon fontSize="small" sx={{ flex: "none", color: "text.secondary", transform: setupOpen ? "rotate(180deg)" : "none", transition: moves, ...still, "@media (prefers-reduced-motion: reduce)": { transition: "none" } }} />
         </ButtonBase>
+        {!setupOpen && folded}
+        </Stack>
         <Collapse id={setupId} in={setupOpen} timeout={220} unmountOnExit role="group" aria-label={t("setup")} sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
           <Stack spacing={1.5} sx={{ pt: 1, pb: 0.5 }}>
             {source}

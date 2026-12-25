@@ -428,8 +428,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
           "部分面板使用历史数据版本；保存时会保留这些图表绑定，不会替换为当前数据。")}</Alert>}
       {redrawn?.draft === draft && <Alert severity={redrawn.answer.kept.length ? "warning" : "success"} role="status" data-testid="figure-redrawn">
         {redrawn.answer.redrawn.length > 0 && <Box>{redrawText("redrawn", { count: redrawn.answer.redrawn.length, panels: redrawn.answer.redrawn.join(", ") })}</Box>}
-        {redrawn.answer.kept.map(({ panels: labels, refusal }) => <Box key={labels.join()}>
-          {redrawText("kept", { count: labels.length, panels: labels.join(", "), reason: refusal ? refusalText(refusal) : redrawText("otherData") })}</Box>)}
+        {redrawn.answer.kept.map(({ panels: labels, refusal, redrawable }) => <Box key={labels.join()}>
+          {redrawText("kept", { count: labels.length, panels: labels.join(", "), reason: refusal ? refusalText(refusal) : redrawText(redrawable ? "otherData" : "notRedrawn") })}</Box>)}
       </Alert>}
       <Button sx={{ "@media (min-width:1400px)": { display: "none" } }} aria-expanded={inspectorOpen} onClick={() => setInspectorOpen(!inspectorOpen)}>{t("Selected panel settings", "选中面板设置")}</Button>
       <Stack spacing={1} sx={{ order: 1, minWidth: 0 }} data-testid="saved-figure-region">

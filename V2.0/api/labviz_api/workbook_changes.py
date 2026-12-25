@@ -153,7 +153,20 @@ def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) 
     width = len(rows[0])
     for at, cells in enumerate(rows):
         # In the grid a value beside the named columns would join the last group unsaid.
-        if any(cell.strip() for cell in cells[width:]):
+        beyond = [column for column, cell in enumerate(cells) if column >= width and cell.strip()]
+        if beyond and sheet is not None:
+            # The header ends where its cells are empty: one that was cleared, or a stray value.
+            from openpyxl.utils import get_column_letter
+
+            column = get_column_letter(beyond[0] + 1)
+            cell, header = f"{column}{first + at}", f"{column}{first}"
+            raise PreparationError(
+                "workbook-header-blank",
+                f"{name}: {cell} holds a value; header cell {header} is empty.",
+                cell=cell,
+                header=header,
+            )
+        if beyond:
             raise PreparationError(
                 "row-width",
                 f"{name}, row {first + at}: column count differs.",
@@ -385,6 +398,8 @@ def settle(
     answered = {(item.row - 1, item.column): item.to for item in answers}
     new = {to: marks[old] for old, to in placed.found.items()}
     gone = list(placed.gone)
+    # Ended by the user, whose answer was that it no longer holds.
+    ended = 0
     # Put by the user on a value that is not the one excluded before.
     chosen: set[Place] = set()
     questions = []
@@ -395,7 +410,7 @@ def settle(
                 | {"reason": marks[old], "options": [cell_view(after, at) for at in options]}
             )
         elif (to := answered[old]) is None:
-            gone.append(old)
+            ended += 1
         elif (at := (to.row - 1, to.column)) in options:
             if at not in new:
                 new[at] = marks[old]
@@ -408,6 +423,7 @@ def settle(
     facts = {
         "kept": len(new) - len(chosen),
         "placed": len(chosen),
+        "ended": ended,
         "gone": listed([cell_view(before, at) | {"reason": marks[at]} for at in sorted(gone)]),
     }
     return new, chosen, facts, questions
@@ -558,8 +574,13 @@ def grid_result(
     if old.table_type == "contingency":
 
         def counts(cells: list[list[str]], struck: list[list[int]]) -> Any:
-            chart = CountChartRequest(cells=cells, struck=struck, method=request.count_method)
-            return count_facts(count_chart(chart)["analysis"], counted(chart))
+            chart = CountChartRequest(cells=cells, struck=struck)
+            table = counted(chart)
+            # The chart offers Fisher's test for a 2 x 2 table only, and draws another with the
+            # chi-square: each side is tested as its chart will be.
+            if len(table["groups"]) == len(table["outcomes"]) == 2:
+                chart = chart.model_copy(update={"method": request.count_method})
+            return count_facts(count_chart(chart)["analysis"], table)
 
         return compared(
             lambda: counts(old.cells, old.struck),

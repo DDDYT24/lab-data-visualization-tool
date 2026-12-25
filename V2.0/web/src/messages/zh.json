@@ -1062,6 +1062,7 @@
     "workbook-format": "请先在 Excel 中另存为 .xlsx。",
     "workbook-formula": "单元格 {cell} 是公式，但没有保存计算结果。请在 Excel 中打开并保存后重新选择。",
     "workbook-header": "所选的列名行是空行，下一个有数据的行是第 {row} 行。",
+    "workbook-header-blank": "{cell} 有数值，但它上方的表头单元格 {header} 是空的。请为这一列命名，或清除这一列的数值。",
     "workbook-name-long": "文件名超过 255 个字符。请为工作簿改一个更短的名字后重新选择。",
     "workbook-same-name": "工作簿中原本不同的两个组或两列现在同名。请在 Excel 中为每个取不同的名字后再保存。",
     "workbook-unreadable": "无法按 Excel 工作簿读取。文件可能已损坏或有密码保护。",
@@ -1526,6 +1527,7 @@
     "kept": "{count} 个排除项仍跟随原来的数值",
     "placed": "{count} 个排除项放在你选择的数值上",
     "gone": "{count} 个排除项失效，对应的数值已不存在",
+    "ended": "按你的选择，取消了 {count} 个排除项",
     "question": "原已排除：第 {line} 行，{column}，{value}",
     "choose": "它现在是哪个数值？",
     "include": "不再排除",
@@ -1537,7 +1539,8 @@
     "unsaved": "表格中有此组合图尚未反映的改动。",
     "redrawn": "此草稿中的面板 {panels} 已用当前数据重画。",
     "kept": "面板 {panels} 保持原样：{reason}",
-    "otherData": "它使用的是其他数据。"
+    "otherData": "它使用的是其他数据。",
+    "notRedrawn": "这类面板暂不支持重新绘制，请从它的数据表重新保存。"
   },
   "editHistory": {
     "undo": "撤销编辑",

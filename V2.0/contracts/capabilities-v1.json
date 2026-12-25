@@ -985,6 +985,10 @@
     "workbook-header": [
       "row"
     ],
+    "workbook-header-blank": [
+      "cell",
+      "header"
+    ],
     "workbook-name-long": [],
     "workbook-same-name": [],
     "workbook-sheet-gone": [

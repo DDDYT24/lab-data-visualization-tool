@@ -41,7 +41,7 @@ function changed(sha256: string, value = "40", more: Partial<WorkbookComparison>
     workbook: origin(sha256), marks: {}, first: false, same: false,
     changes: { cells: { total: 1, items: [{ line: 3, column: "KO", before: "4", after: value, excluded: true }] }, added: none, inserted: none, removed: none,
       reordered: null, renamed: [], columnsAdded: [], columnsRemoved: [], columnsMoved: false, matchedBy: null, unclear: none },
-    exclusions: { kept: 1, placed: 0, gone: none }, questions: [],
+    exclusions: { kept: 1, placed: 0, ended: 0, gone: none }, questions: [],
     data: { mapping: { value: "value", group: "group" }, groups: ["WT", "KO"], levels: [] }, result: null,
     next: { cells: [["WT", "KO"], ["1", "2"], ["3", value]], excluded, struck: [], steps: [], groups: {} }, ...more,
   };
@@ -202,7 +202,7 @@ it("asks where an excluded value is now, and takes nothing over before it is tol
   const cell = { row: 2, column: 1, line: 3, name: "KO", value: "4" };
   const options = [{ ...cell, row: 1, line: 2 }, { ...cell, row: 3, line: 4 }];
   compare.mockImplementation(async (_, __, { answers, spec }) => changed(shas.saved, "4", answers.length ? spec && { result }
-    : { questions: [{ ...cell, reason: "Spilled", options }], exclusions: { kept: 0, placed: 0, gone: none } }));
+    : { questions: [{ ...cell, reason: "Spilled", options }], exclusions: { kept: 0, placed: 0, ended: 0, gone: none } }));
   await open();
   await save(shas.saved);
   await until(() => expect(notice()?.querySelector('[role="combobox"]')).toBeTruthy());
@@ -215,6 +215,25 @@ it("asks where an excluded value is now, and takes nothing over before it is tol
   expect(compare.mock.lastCall![2].answers).toEqual([{ row: 2, column: 1, to: { row: 3, column: 1 } }]);
   // The question stays, so the choice can be changed.
   expect(notice()!.querySelector('[role="combobox"]')!.textContent).toBe("Row 4, KO: 4");
+});
+
+it("compares a count table by the test its chart uses, and names that test", async () => {
+  const counts = [["Outcome", "A", "B"], ["Yes", "9", "3"], ["No", "3", "9"]];
+  vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { tableType: "contingency", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
+    batchLabel: "Batch", cells: counts, excluded: [], workbook: origin() } });
+  const fisher = { method: "fisher_exact", methodVersion: "2", unit: "observation" };
+  compare.mockImplementation(async (_, __, { countMethod }) => changed(shas.saved, "10", { data: null, result: { refusal: null, difference: {
+    before: fisher, after: fisher, methodChanged: false, versionChanged: false, unitChanged: false, total: 1,
+    rows: [{ ...row, kind: "p", name: "p", before: at(0.0391), after: at(countMethod ? 0.0169 : 0.0281), change: null }] } } }));
+  await open();
+  const test = () => [...container.querySelectorAll('[role="combobox"]')].find((item) => item.textContent === "Pearson chi-square");
+  await until(() => expect(test()).toBeTruthy());
+  await act(async () => { test()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+  await click("Fisher's exact test");
+  await save(shas.saved);
+  await until(() => expect(notice()?.querySelector("table")).toBeTruthy());
+  expect(compare.mock.lastCall![2].countMethod).toBe("fisher_exact");
+  expect(notice()!.querySelector("tbody th")!.textContent).toBe("P · Fisher's exact test");
 });
 
 it("shows the last of several saves, also when the answer to an earlier one comes later", async () => {
