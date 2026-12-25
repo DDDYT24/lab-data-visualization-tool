@@ -80,6 +80,17 @@ def lost(before: list[dict], project: str, state: dict, killed_at: float) -> dic
         if item["event"] == "step" and item["project"] == project:
             steps[item["step"]] = {**steps.get(item["step"], {}), **item}
     ordered = [steps[number] for number in sorted(steps)]
+    # An undo is seen only once it is done. The kill can come before that, so its state is worked out here:
+    # what stood before the last edit that was not taken back. The figure has a history of its own.
+    history, shown = [], None
+    for item in ordered:
+        if item["kind"] == "undo":
+            earlier = history.pop() if history else None
+            if item["state"] is None and earlier and shown:
+                item["state"] = {**earlier, "figure": shown["figure"]}
+        elif shown and not item["kind"].startswith("figure"):
+            history.append(shown)
+        shown = item["state"] or shown
     found = next((at for at in range(len(ordered) - 1, -1, -1) if ordered[at]["state"] == state), None)
     if found is None:
         return {"edits": None}
