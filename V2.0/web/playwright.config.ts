@@ -20,7 +20,8 @@ export default defineConfig({
     timeout: process.env.LABVIZ_E2E_LIVE ? 30_000 : 10_000,
     toHaveScreenshot: {
       caret: "initial",
-      maxDiffPixelRatio: 0.03,
+      // A page is mostly empty: at 3 % a whole new look still passed.
+      maxDiffPixelRatio: 0.002,
     },
   },
   snapshotPathTemplate: "{testDir}/{testFilePath}-snapshots/{arg}-{platform}{ext}",
