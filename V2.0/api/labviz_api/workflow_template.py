@@ -275,7 +275,7 @@ def small_image(png: bytes) -> str:
     """The figure as a small PNG for the difference view, in base64."""
     from PIL import Image
 
-    with Image.open(io.BytesIO(png)) as image:
+    with Image.open(io.BytesIO(png), formats=("PNG",)) as image:
         picture: Any = image.convert("RGBA")
     white = Image.new("RGBA", picture.size, "white")
     white.alpha_composite(picture)

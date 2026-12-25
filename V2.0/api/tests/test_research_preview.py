@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from test_research_api import project, settings, unlock
 from test_research_figure_board import charts
 
@@ -149,3 +149,11 @@ def test_project_clear_during_resize_does_not_repopulate_cache(
             release.set()
         assert Image.open(io.BytesIO(result.result(timeout=5))).size == (640, 400)
     assert not any(key[0] == project_id for key in previews._cache)
+
+
+def test_only_png_is_read_from_stored_pictures() -> None:
+    # A backup made by someone else brings its pictures along.
+    stream = io.BytesIO()
+    Image.new("RGB", (32, 32), "white").save(stream, format="TIFF")
+    with pytest.raises(UnidentifiedImageError):
+        preview_png("project", "foreign", stream.getvalue(), 640)

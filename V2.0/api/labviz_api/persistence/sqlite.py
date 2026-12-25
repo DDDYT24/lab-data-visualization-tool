@@ -583,7 +583,7 @@ class SqliteProjectStore:
     def _make_figure_thumbnail(payload: bytes) -> bytes | None:
         """Create a compact PNG preview without changing the archived export bytes."""
         try:
-            with Image.open(io.BytesIO(payload)) as image:
+            with Image.open(io.BytesIO(payload), formats=("PNG",)) as image:
                 if image.width * image.height > 16_000_000:
                     return None
                 image.thumbnail((640, 400), Image.Resampling.LANCZOS)
