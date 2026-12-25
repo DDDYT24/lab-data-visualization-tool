@@ -36,7 +36,7 @@ library is present.
   are answer keys only, never shipped).
 - Pillow (MIT-CMU licence) reads and writes images for stored previews (`persistence/sqlite.py`,
   `research_preview.py`). It shipped before as a Matplotlib dependency and is declared directly
-  since V2.5 M1; the locks keep 12.3.0, only their comments changed.
+  since V2.5 M1. The locks have 13.0.0 since V2.7, for its security fixes.
 - SQLAlchemy, Alembic, psycopg, and boto3 implement the selectable persistence boundary,
   migrations, PostgreSQL, and S3-compatible storage.
 - pytest, Ruff, and MyPy are verification-only tools. `httpx2` remains intentional because the
