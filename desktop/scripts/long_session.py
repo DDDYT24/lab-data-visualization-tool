@@ -7,6 +7,9 @@ folder, with edits, chart types, saves, figures, exports, undo and new projects 
 With --idle it then links the workbook to the last project, touches nothing for a minute and
 counts the processor time. Needs psutil and the node_modules of V2.0/web. What was measured is in
 `long.json`, each quarter-second in `session/resources.jsonl`, each turn in `session/steps.jsonl`.
+
+The browser is driven by a debugger, which keeps every answer of the server in the page's process:
+that process grows by it. What the page itself holds is under `page`.
 """
 
 from __future__ import annotations
