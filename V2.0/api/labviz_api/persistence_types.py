@@ -22,7 +22,10 @@ STORAGE_FULL_MESSAGE = "There is no room left on the disk. Free some space and t
 
 def storage_full(error: BaseException | None) -> bool:
     """Whether an error, or what led to it, is that the disk has no room left."""
-    while error is not None:
+    seen: set[int] = set()
+    # A chain can lead back to an error already in it.
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
         if isinstance(error, OSError) and (
             error.errno in (errno.ENOSPC, errno.EDQUOT)
             # Windows: ERROR_HANDLE_DISK_FULL has no errno of its own.

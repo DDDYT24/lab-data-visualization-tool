@@ -193,6 +193,16 @@ def test_the_error_of_sqlite_itself_is_recognised(tmp_path: Path) -> None:
     assert storage_full(wrapped)
 
 
+def test_a_chain_of_errors_that_leads_back_to_itself_ends() -> None:
+    # A handler that raises again while handling can leave one; the API then never answered.
+    first, second = ValueError("first"), ValueError("second")
+    first.__context__, second.__context__ = second, first
+    assert not storage_full(first)
+    second.__context__ = OSError(errno.ENOSPC, "full")
+    second.__context__.__context__ = first
+    assert storage_full(first)
+
+
 def test_an_object_without_its_details_does_not_stay(
     client: TestClient, disk: Disk, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
