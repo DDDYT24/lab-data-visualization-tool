@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { summaries } from "@/domain/capabilities";
 import { changedTest, namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
-import type { CategoryStyle, MarksShown, PeakFit, ScientificChartSpec } from "@/domain/research-charts";
+import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/components/common/styles";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
