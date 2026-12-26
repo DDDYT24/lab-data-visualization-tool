@@ -14,7 +14,7 @@
 [![Windows](https://img.shields.io/badge/Windows-desktop-2563eb)](https://github.com/DDDYT24/lab-data-visualization-tool/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [使用指南](docs/GUIDE.zh-CN.md) · [更新记录](CHANGELOG.md) · [V2.7 发布说明](V2.0/RELEASE_NOTES_V2.7.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [使用指南](docs/GUIDE.zh-CN.md) · [更新记录](CHANGELOG.md) · [V2.8 发布说明](V2.0/RELEASE_NOTES_V2.8.md)
 
 </div>
 
@@ -69,7 +69,7 @@
 
 - **读取**粘贴或键入的表格、CSV、TSV、TXT、XLSX 文件和 Prism `.pzfx` 文件里的数据表；快速出图还能读 JSON。链接的工作簿仍留在 Excel 里。
 - **检查**单元格：该填数字却不是数字的，会指出在哪一行哪一列。快速出图还会标出缺失、重复、类型冲突和异常值。每一次排除都记下理由，也都能撤销。
-- **作图**：折线、散点、柱状、直方、箱线、热图和 3D 曲面；研究数据还有分组原始点、配对变化、小提琴图、带数据点的柱状图和箱线图、带拟合的 XY 图、Kaplan-Meier 曲线和计数图。
+- **作图**：折线、散点、柱状、直方、箱线、热图和 3D 曲面；研究数据还有分组原始点、配对变化、小提琴图、带数据点的柱状图和箱线图、带拟合的 XY 图、带峰拟合的谱图和色谱图、Kaplan-Meier 曲线和计数图。
 - **检验**：在网格里粘贴或键入数据，选检验方法，结果就在图旁边。统计按实验单元计算并与 R 核对，图上的显著性括号绑定到保存的结果。[每个数字怎么算](docs/STATISTICS.zh-CN.md)、哪里与 Prism 不同，都写明了。
 - **拼组图**：最多六个面板，网格或自由拼版，支持对数坐标、手动范围和刻度、标注；图例、文字、括号和面板边缘可以直接在图上拖动。
 - **重做**：把上周的图存成模板，换上这周的数据，并看到哪些 n、估计值和 p 值变了。
@@ -82,12 +82,12 @@
 从 [Releases](https://github.com/DDDYT24/lab-data-visualization-tool/releases) 下载安装程序和 `SHA256SUMS.txt`，先核对哈希：
 
 ```powershell
-Get-FileHash .\LabViz-2.7.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\LabViz-2.8.0-Setup.exe -Algorithm SHA256
 ```
 
 我自带 Python、Node.js、科研依赖和字体，在自己的窗口里运行。从开始菜单打开 **LabViz**。关闭窗口时我会保存检查点，下次打开回到同一个工作区。卸载时默认保留你的资料。
 
-覆盖 V2.5.0 安装时会保留旧版程序和升级前的资料快照，退回步骤见 [V2.7 发布说明](V2.0/RELEASE_NOTES_V2.7.md)。
+覆盖 V2.7.0 或 V2.5.0 安装时会保留旧版程序和升级前的资料快照，退回步骤见 [V2.8 发布说明](V2.0/RELEASE_NOTES_V2.8.md)。
 
 详见[安装、备份与恢复](V2.0/docs/INSTALL_V2.3.md)。
 
@@ -98,7 +98,7 @@ Get-FileHash .\LabViz-2.7.0-Setup.exe -Algorithm SHA256
 ```powershell
 git clone https://github.com/DDDYT24/lab-data-visualization-tool.git
 Set-Location -LiteralPath .\lab-data-visualization-tool
-git checkout v2.7.0
+git checkout v2.8.0
 .\start-labviz.cmd
 ```
 
