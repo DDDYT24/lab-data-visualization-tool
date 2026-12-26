@@ -208,6 +208,10 @@ def test_a_table_prepared_in_an_unknown_way_is_refused_by_name(
         ):
             answer = client.post(f"{url}/{path}", json=body)
             assert (answer.status_code, answer.json()["code"]) == (422, "later-version"), path
+        # The table is not opened without the part that is unknown, and no cell is named from it.
+        for path in (f"table?revision={row['id']}", f"charts/{ids['chart']}/trace"):
+            answer = client.get(f"{url}/{path}")
+            assert (answer.status_code, answer.json().get("code")) == (422, "later-version"), path
         # What was saved from it is still shown.
         for path in (f"charts/{ids['chart']}", f"figure-boards/{ids['board']}"):
             assert client.get(f"{url}/{path}").status_code == 200

@@ -30,7 +30,7 @@ from .research_preview import preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 from .research_trace import trace
-from .saved_work import chart_choices, chart_result, content
+from .saved_work import chart_choices, chart_result, content, recipe
 
 
 class CreateScientificChart(ResearchModel):
@@ -232,7 +232,7 @@ def register_chart_routes(
         result = chart_result(row["result_json"])
         with active.connect() as connection:
             revision = active.revision(connection, project_id, row["revision_id"])
-        plan = content(revision["plan_json"])
+        plan = recipe(revision["plan_json"])
         return Response(
             to_json(trace({"plan": plan, "sources": result["sources"]}, result)),
             media_type="application/json",

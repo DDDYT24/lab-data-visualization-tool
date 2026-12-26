@@ -40,8 +40,7 @@ def known[Model: BaseModel](model: type[Model], saved: str | dict[str, Any]) -> 
 def content(saved: str) -> dict[str, Any]:
     """Saved work as it is stored, also that of a later version.
 
-    Only to hand it on, or for what every version says the same way: whether a recipe is that of a
-    chart table, and the names of its columns.
+    Only to hand it on, or to tell whether a recipe is that of a chart table.
     """
     return cast(dict[str, Any], from_json(saved, cache_strings="all", allow_inf_nan=False))
 
@@ -49,6 +48,13 @@ def content(saved: str) -> dict[str, Any]:
 def table_plan(saved: str | dict[str, Any]) -> PreparationPlan:
     """The recipe a table was prepared with, as text or out of a prepared table."""
     return known(PreparationPlan, saved)
+
+
+def recipe(saved: str) -> dict[str, Any]:
+    """The recipe a table was prepared with, as it is stored."""
+    plan = content(saved)
+    known(PreparationPlan, plan)
+    return plan
 
 
 def chart_choices(saved: str) -> dict[str, Any]:
