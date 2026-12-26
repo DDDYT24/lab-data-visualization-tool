@@ -1,4 +1,4 @@
-"""Work that 2.5.0 saved opens as it was, and goes on with everything that was chosen.
+"""Work that earlier versions saved opens as it was, and goes on with everything that was chosen.
 
 ``contracts/fixtures/v25-store`` holds a store the code of v2.5.0 wrote (``scripts/saved_work.py``),
 without its pictures, and today's answers for it, which the web reads with its own schemas.
@@ -17,6 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 from test_stored_results import same
 
+from labviz_api.reproduce import reproduce
+from labviz_api.reproduction_bundle import read_bundle
 from labviz_api.research_chart_store import CHART_VIEW_VERSION
 from scripts.saved_work import FIXTURE, answers, client, unlock, unpack
 
@@ -29,6 +31,10 @@ SAVED = (
     "research_revisions",
     "research_figure_boards",
 )
+
+
+NO_LEGEND = "panels[0].legend: 1 items stored, 0 now"
+STORES = {path.stem: path for path in sorted((FIXTURE.parent / "stores").glob("v*.zip"))}
 
 
 def rows(root: Path) -> dict[str, list[Any]]:
@@ -155,3 +161,57 @@ def test_another_view_of_a_chart_has_another_version(store: tuple[Path, TestClie
     assert told == recorded.get(str(CHART_VIEW_VERSION)), (
         "Raise CHART_VIEW_VERSION and record its fields beside the others in view-fields.json"
     )
+
+
+@pytest.mark.parametrize("version", ["v2.3.0", "v2.4.0", "v2.7.0"])
+def test_what_each_released_version_saved_opens_and_is_computed_again(
+    version: str, tmp_path: Path
+) -> None:
+    root = tmp_path / "store"
+    unpack(root, STORES[version])
+    with client(root) as api:
+        unlock(api)
+        before = rows(root)
+        with closing(sqlite3.connect(root / "labviz.db")) as connection:
+            charts = connection.execute(
+                "SELECT id,project_id,result_json FROM research_charts"
+            ).fetchall()
+            boards = connection.execute(
+                "SELECT id,project_id,spec_json FROM research_figure_boards"
+            ).fetchall()
+            (templates,) = connection.execute("SELECT count(*) FROM research_templates").fetchone()
+        assert len(charts) >= 2 and boards and templates
+        for identifier, owner, text in charts:
+            result = json.loads(text)
+            base = f"/api/v1/projects/{owner}/research"
+            shown = api.get(f"{base}/charts/{identifier}").json()
+            for name in ("spec", "groups", "resultSha256"):
+                assert shown[name] == result[name]
+            assert api.get(f"{base}/charts/{identifier}/trace").status_code == 200
+        projects = {owner for _, owner, _ in charts}
+        listed = 0
+        for owner in projects:
+            base = f"/api/v1/projects/{owner}/research"
+            for kind in ("charts", "figure-sources", "figure-boards", "templates"):
+                assert api.get(f"{base}/{kind}").json()["later"] == 0
+            listed += len(api.get(f"{base}/templates").json()["templates"])
+        assert listed == templates
+        for identifier, owner, text in boards:
+            base = f"/api/v1/projects/{owner}/research"
+            assert api.get(f"{base}/figure-boards/{identifier}").json()["spec"] == json.loads(text)
+            made = api.post(
+                f"{base}/outputs/bundle", json={"boardId": identifier, "reviewedIncludedData": True}
+            )
+            assert made.status_code == 200, made.text
+            bundle = tmp_path / "bundle.zip"
+            bundle.write_bytes(api.get(f"{base}/outputs/{made.json()['id']}/download").content)
+            for comparison in reproduce(read_bundle(bundle)):
+                # Since 2.5 pairs without groups have no legend, which named one "Undeclared".
+                changed = [d for d in comparison.differences if d != NO_LEGEND]
+                assert (changed, comparison.rounded) == ([], {})
+            # It goes on. The stores are without pictures, so the same ones cannot be saved again.
+            body = json.loads(text) | {"title": "Changed"}
+            again = api.post(f"{base}/figure-boards", json=body)
+            assert again.status_code == 200, again.text
+        after = rows(root)
+        assert all(row in after[table] for table in SAVED for row in before[table])

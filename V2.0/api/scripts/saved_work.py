@@ -7,8 +7,12 @@ written again: take that code out with ``git archive`` and, from ``V2.0/api``, r
 
     PYTHONPATH=<its V2.0/api> python scripts/saved_work.py write <store.zip>
 
-``answers`` reads the committed store with this code and records every answer the workbench asks
-for. Run it when an answer changes on purpose::
+``write <store.zip> first`` saves what 2.3 and 2.4 could, and ``write <store.zip> lying`` what 2.7
+added. The stores of v2.3.0, v2.4.0 and v2.7.0 in ``fixtures/stores`` were written so, by the code
+of these tags (2.6 was not released).
+
+``answers`` reads the committed store of 2.5.0 with this code and records every answer the workbench
+asks for. Run it when an answer changes on purpose::
 
     python -m scripts.saved_work answers
 
@@ -190,12 +194,73 @@ def save_all(api: TestClient) -> None:
     writer.table(writer.project("survival"), "survival", SURVIVAL)
 
 
-def write(target: Path) -> None:
+def save_first(api: TestClient) -> None:
+    """The three kinds of 2.3 and 2.4, a captured chart of an imported file, and a figure."""
+    writer = Writer(api)
+    base = writer.project("first")
+    roles = {"value": "v", "sample": "s", "experimentalUnit": "s", "group": "g"}
+    names = ["Vehicle", "Control", "Drug"]
+    rows = [
+        f"{name}-{i},{name},{value}"
+        for name, column in zip(names, zip(*COLUMNS[1:], strict=True), strict=True)
+        for i, value in enumerate(column)
+    ]
+    text = "\n".join(["s,g,v", *rows]) + "\n"
+    revision = writer.apply(base, {"mapping": roles}, "groups.csv", text)
+    first = {
+        name: value
+        for name, value in spec("grouped_strip", summary="mean", categoryStyles=[RED]).items()
+        if name not in {"test", "normalise"}
+    }
+    strip = writer.chart(base, revision, first)
+    writer.chart(base, revision, first | {"kind": "violin", "summary": "median"})
+    captured = writer.post(f"{base}/figure-sources")["id"]
+    board = writer.post(f"{base}/figure-boards", json={"panelChartIds": [strip, captured]})
+    writer.post(f"{base}/templates", json={"boardId": board["id"], "name": "Recipe"})
+    base = writer.project("first pairs")
+    times = ["before", "after"]
+    roles = {"value": "v", "sample": "s", "experimentalUnit": "s", "pair": "s", "time": "t"}
+    plan = {"mapping": roles, "validatePairs": True, "pairTimes": times}
+    revision = writer.apply(base, plan, "pairs.csv", PAIRS)
+    alone = {"kind": "paired", "pairTimes": times, "summary": "none", "categoryStyles": []}
+    paired = writer.chart(base, revision, first | alone)
+    writer.post(f"{base}/figure-boards", json={"panelChartIds": [paired]})
+
+
+def save_lying(api: TestClient) -> None:
+    """What 2.7 added: a lying chart, marks of a test, charts of counts and survival on a figure."""
+    writer = Writer(api)
+    base = writer.project("lying")
+    revision = writer.table(base, "column", COLUMNS)
+    tukey = test("one_way_anova", comparisons="tukey")
+    chosen = spec("bar_points", summary="mean_sd", categoryStyles=[RED], test=tukey)
+    marked = chosen | {"marks": {"label": "p"}}
+    upright = writer.chart(base, revision, marked)
+    writer.chart(base, revision, marked | {"orientation": "horizontal"})
+    counts = writer.post(f"{base}/figure-sources/counts", json={"cells": COUNTS})["id"]
+    times = {"tableType": "survival", "cells": SURVIVAL}
+    survival = writer.post(f"{base}/figure-sources/survival", json=times)["id"]
+    ids = {"A": upright, "B": counts, "C": survival}
+    panels = [
+        {"id": label, "label": label, "layers": [{"kind": "chart", "chartId": chart}]}
+        for label, chart in ids.items()
+    ]
+    layout = {"rows": 1, "cols": 3}
+    figure = {"schemaVersion": 2, "layout": layout, "panels": panels}
+    writer.post(f"{base}/figure-boards", json=figure)
+    alone = writer.post(f"{base}/figure-boards", json={**figure, "panels": panels[:1]})
+    writer.post(f"{base}/templates", json={"boardId": alone["id"], "name": "Recipe"})
+
+
+SAVES = {"all": save_all, "first": save_first, "lying": save_lying}
+
+
+def write(target: Path, saves: str = "all") -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         with client(root) as api:
             unlock(api)
-            save_all(api)
+            SAVES[saves](api)
         database = root / "packed.db"
         with closing(sqlite3.connect(root / "labviz.db")) as connection:
             connection.execute("VACUUM INTO ?", (str(database),))
@@ -253,8 +318,8 @@ def answers(api: TestClient) -> dict[str, Any]:
     return found
 
 
-def unpack(root: Path) -> None:
-    with zipfile.ZipFile(FIXTURE / "store.zip") as store:
+def unpack(root: Path, source: Path = FIXTURE / "store.zip") -> None:
+    with zipfile.ZipFile(source) as store:
         store.extractall(root)
 
 
@@ -273,6 +338,6 @@ def record() -> None:
 
 if __name__ == "__main__":
     if sys.argv[1] == "write":
-        write(Path(sys.argv[2]))
+        write(Path(sys.argv[2]), *sys.argv[3:])
     else:
         record()
