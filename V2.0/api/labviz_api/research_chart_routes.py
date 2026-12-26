@@ -232,7 +232,7 @@ def register_chart_routes(
         result = chart_result(row["result_json"])
         with active.connect() as connection:
             revision = active.revision(connection, project_id, row["revision_id"])
-        plan = json.loads(revision["plan_json"])
+        plan = content(revision["plan_json"])
         return Response(
             to_json(trace({"plan": plan, "sources": result["sources"]}, result)),
             media_type="application/json",

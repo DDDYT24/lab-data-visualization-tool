@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from labviz_api.scientific_imports import scientific_module
 
+from . import saved_work
+
 if TYPE_CHECKING:
     import pandas as pd
 else:
@@ -30,7 +32,6 @@ from .figure_spec import (
     as_figure,
     chart_ids,
     layer_ids,
-    parse_figure,
 )
 from .models import ChartSpec
 from .plan_notes import marked_plan
@@ -55,7 +56,6 @@ from .workflow_template import (
     WorkflowTemplate,
     WorkflowTemplateV2,
     chart_key,
-    parse_template,
     small_image,
     with_charts,
 )
@@ -112,7 +112,7 @@ def save_template(
 
 def template_view(identifier: str, text: str, created: str) -> dict[str, Any]:
     """A template as the list shows it: its tables and the panels each one fills."""
-    spec = parse_template(text)
+    spec = saved_work.template(text)
     return {
         "id": identifier,
         "createdAt": created,
@@ -220,7 +220,7 @@ def template_from_board(
         ).fetchone()
         if board is None:
             raise PreparationError("figure-not-found", "Choose a saved figure.")
-        stored = parse_figure(board["spec_json"])
+        stored = saved_work.figure(board["spec_json"])
         figure = as_figure(stored)
         keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
         panels = [source(c, project_id, key) for key in keys]

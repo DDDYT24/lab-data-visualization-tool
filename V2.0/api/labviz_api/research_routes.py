@@ -39,6 +39,7 @@ from .research_tables import (
     saved_table,
 )
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+from .saved_work import content
 from .workbook_files import read_workbook
 from .workbook_routes import register_workbook_routes
 
@@ -441,7 +442,7 @@ def register_research_routes(
                 "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
             ).fetchone()
             version = active_store.revision(connection, project_id, revision)
-            plan = json.loads(version["plan_json"])
+            plan = content(version["plan_json"])
             # A counts or survival table is kept beside the current data.
             current = head is not None and head["revision_id"] == revision
             if not current and not is_chart_table(plan):

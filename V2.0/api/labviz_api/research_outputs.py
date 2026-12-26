@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from . import saved_work
 from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
 from .engine.stats import SUMMARIES, summary_label
@@ -29,7 +30,7 @@ from .engine.stats.fit_comparison import (
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import level_name
 from .engine.text import Text
-from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
+from .figure_spec import as_figure, layer_ids, styled_label
 from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
@@ -644,7 +645,7 @@ def materialize(
             "坐标轴、文字和密度轮廓保留矢量。嵌入点无法逐个编辑，保留完整源数据 CSV。"
         )
     # Legends and methods name a panel as the figure draws it; files and CSV use its label.
-    figure = as_figure(parse_figure(json.dumps(board["spec"])))
+    figure = as_figure(saved_work.figure(json.dumps(board["spec"])))
     names = [styled_label(figure, i) for i in range(len(figure.panels))]
     names_en = [name or f"Panel {i + 1}" for i, name in enumerate(names)]
     names_zh = [name or f"面板 {i + 1}" for i, name in enumerate(names)]

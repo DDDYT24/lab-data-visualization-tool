@@ -23,8 +23,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from pydantic_core import from_json, to_json
 
-from . import __version__
-from .figure_spec import AnyFigure, as_figure, layer_ids, parse_figure
+from . import __version__, saved_work
+from .figure_spec import AnyFigure, as_figure, layer_ids
 from .refusals import PreparationError
 from .research_charts import ScientificChartSpec
 from .research_contract import Digest, ResearchModel
@@ -262,7 +262,7 @@ def build_bundle(
 ) -> tuple[BundleManifest, bytes]:
     board = read_board(store, project_id, board_id)
     scene = json.loads(artifact_row(store, project_id, board_id, "scene_json")["scene_json"])
-    figure = parse_figure(json.dumps(board["spec"]))
+    figure = saved_work.figure(json.dumps(board["spec"]))
     stacks = layer_ids(figure)
     charts: list[BundleChart] = []
     revisions: dict[str, BundleRevision] = {}

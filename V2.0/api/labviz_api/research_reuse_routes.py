@@ -11,6 +11,7 @@ from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, Request, Up
 from fastapi.responses import Response
 from pydantic import Field, TypeAdapter, ValidationError
 
+from . import saved_work
 from .refusals import PreparationError, readable
 from .research_contract import ResearchModel
 from .research_outputs import (
@@ -33,7 +34,7 @@ from .research_reuse import (
 )
 from .research_store import ResearchStore
 from .research_tiff import tiff_resolution
-from .workflow_template import AnyTemplate, parse_template, template_file
+from .workflow_template import AnyTemplate, template_file
 
 #: The largest template file read; a recipe without data is far smaller.
 MAX_TEMPLATE_FILE = 1_000_000
@@ -191,7 +192,7 @@ def register_reuse_routes(
         """
         with work():
             active = available()
-            spec = parse_template(template_text(active, project_id, template_id))
+            spec = saved_work.template(template_text(active, project_id, template_id))
             try:
                 if tables is None:
                     fields = FieldMapping.model_validate({"fields": json.loads(mapping)}).fields

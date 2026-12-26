@@ -7,6 +7,7 @@ version left out is filled in here and nowhere else.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any, cast, get_args
 
@@ -14,12 +15,14 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
 from .engine.layers import LAYERS
+from .figure_spec import FigureBoardSpec, FigureSpec, figure_version
 from .models import ChartSpec
 from .refusals import later_version
 from .research_charts import ScientificChartSpec, chosen_styles
 from .research_count_chart import CountChartRequest
 from .research_preparation import PreparationPlan
 from .research_survival_chart import SurvivalChartRequest
+from .workflow_template import StoredTemplate, WorkflowTemplate, upgrade_template
 
 #: What a captured panel can be: a chart of an imported file, or that of a count or survival table.
 CAPTURED_KINDS = {*get_args(ChartSpec.model_fields["type"].annotation), "contingency", "survival"}
@@ -35,7 +38,11 @@ def known[Model: BaseModel](model: type[Model], saved: str | dict[str, Any]) -> 
 
 
 def content(saved: str) -> dict[str, Any]:
-    """Saved work as it is stored, also that of a later version: only to hand it on unread."""
+    """Saved work as it is stored, also that of a later version.
+
+    Only to hand it on, or for what every version says the same way: whether a recipe is that of a
+    chart table, and the names of its columns.
+    """
     return cast(dict[str, Any], from_json(saved, cache_strings="all", allow_inf_nan=False))
 
 
@@ -105,3 +112,17 @@ def captured_panel(saved: str) -> dict[str, Any]:
         if chart in panel:
             request(panel[chart])
     return panel
+
+
+def figure(saved: str) -> FigureBoardSpec | FigureSpec:
+    """A saved figure, read by the model its `schemaVersion` names."""
+    if figure_version(json.loads(saved)) == "v2":
+        return known(FigureSpec, saved)
+    return known(FigureBoardSpec, saved)
+
+
+def template(saved: str) -> StoredTemplate:
+    """A saved template of either version, as the second."""
+    if figure_version(json.loads(saved)) == "v1":
+        return upgrade_template(known(WorkflowTemplate, saved))
+    return known(StoredTemplate, saved)

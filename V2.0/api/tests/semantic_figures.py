@@ -12,7 +12,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from labviz_api.figure_spec import layer_ids, parse_figure
+from labviz_api import saved_work
+from labviz_api.figure_spec import layer_ids
 
 IDENTITY = re.compile(r"(sha256|hash|createdat)$", re.IGNORECASE)
 
@@ -30,7 +31,7 @@ def figure_content(client: TestClient, base: str, board: str) -> dict[str, Any]:
     saved = client.get(f"{base}/figure-boards/{board}")
     assert saved.status_code == 200, saved.text
     body = saved.json()
-    spec = parse_figure(json.dumps(body["spec"]))
+    spec = saved_work.figure(json.dumps(body["spec"]))
     keys = list(dict.fromkeys(key for stack in layer_ids(spec) for key in stack))
     results = [client.get(f"{base}/charts/{key}").json() for key in keys]
     revisions = list(dict.fromkeys(result["revisionId"] for result in results))

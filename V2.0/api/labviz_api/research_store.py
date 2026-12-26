@@ -18,7 +18,7 @@ from .research_dataset import encode_raw, freeze_raw, load_raw
 from .research_preparation import prepare, table_groups
 from .research_rows import write_rows
 from .research_tables import is_chart_table
-from .saved_work import table_plan
+from .saved_work import content, table_plan
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact
@@ -354,8 +354,8 @@ class ResearchStore:
         ).fetchone()
         future: list[str] = json.loads(stored)
         for at, revision_id in enumerate(future):
-            plan = self.revision(connection, project_id, revision_id)["plan_json"]
-            if not is_chart_table(json.loads(plan)):
+            row = self.revision(connection, project_id, revision_id)
+            if not is_chart_table(content(row["plan_json"])):
                 return future[at:]
         return []
 
@@ -366,7 +366,7 @@ class ResearchStore:
         at: str | None = revision_id
         while at is not None:
             row = self.revision(connection, project_id, at)
-            if not is_chart_table(json.loads(row["plan_json"])):
+            if not is_chart_table(content(row["plan_json"])):
                 return at
             at = row["parent_id"]
         return None
