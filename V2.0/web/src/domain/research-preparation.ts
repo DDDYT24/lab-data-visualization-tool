@@ -65,6 +65,8 @@ export const researchViewSchema = z.object({
   // The counts and the survival table kept beside the measurements. Where one still is the
   // current revision, as 2.6 saved it, the measurements are an earlier one.
   tables: z.array(z.object({ tableType: z.enum(["contingency", "survival"]), revisionId: z.string() })).optional(),
+  // The kinds of tables beside them that only a later version can open; absent when none.
+  laterTables: z.number().optional(),
   measurementsId: z.string().nullable().optional(),
 });
 export const researchPreviewSchema = z.object({

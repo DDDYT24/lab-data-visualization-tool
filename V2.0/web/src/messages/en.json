@@ -1146,7 +1146,8 @@
   "laterWork": {
     "charts": "Not shown: {count, plural, one {# chart} other {# charts}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
     "figures": "Not shown: {count, plural, one {# figure} other {# figures}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
-    "templates": "Not shown: {count, plural, one {# template} other {# templates}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version."
+    "templates": "Not shown: {count, plural, one {# template} other {# templates}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
+    "tables": "Not shown: {count, plural, one {# table} other {# tables}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version."
   },
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",

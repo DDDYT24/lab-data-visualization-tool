@@ -34,7 +34,7 @@ from .research_reuse import (
 )
 from .research_store import ResearchStore
 from .research_tiff import tiff_resolution
-from .workflow_template import AnyTemplate, template_file
+from .workflow_template import AnyTemplate
 
 #: The largest template file read; a recipe without data is far smaller.
 MAX_TEMPLATE_FILE = 1_000_000
@@ -169,7 +169,7 @@ def register_reuse_routes(
 
     @router.get("/templates/{template_id}")
     def read(project_id: str, template_id: str) -> dict[str, Any]:
-        return template_file(template_text(available(), project_id, template_id))
+        return saved_work.template_file(template_text(available(), project_id, template_id))
 
     uploads = File(..., alias="file")
     mapping_form = Form("{}")

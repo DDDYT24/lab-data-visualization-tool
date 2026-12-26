@@ -31,9 +31,10 @@ CAPTURED_KINDS = {
 
 def known[Model: BaseModel](model: type[Model], saved: str | dict[str, Any]) -> Model:
     try:
+        # Some models leave out what they do not know when a request is read.
         if isinstance(saved, str):
-            return model.model_validate_json(saved)
-        return model.model_validate(saved)
+            return model.model_validate_json(saved, extra="forbid")
+        return model.model_validate(saved, extra="forbid")
     except ValidationError as error:
         raise later_version() from error
 
@@ -74,8 +75,7 @@ def chart_result(saved: str) -> dict[str, Any]:
 
 
 def chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
-    """The choices a saved result was computed from, without the styles that were filled in."""
-    known(ScientificChartSpec, result["spec"])
+    """The choices behind what `chart_result` gave, without the styles that were filled in."""
     return known(ScientificChartSpec, {**result["spec"], "categoryStyles": chosen_styles(result)})
 
 
@@ -105,7 +105,10 @@ def panel_header(saved: str) -> dict[str, Any]:
 def captured_panel(saved: str) -> dict[str, Any]:
     """A panel that was captured whole, with its data."""
     panel = panel_header(saved)
-    table_request(panel)
+    if table_request(panel) is None:
+        if "legacySpec" not in panel:
+            raise later_version()
+        known(ChartSpec, panel["legacySpec"])
     return panel
 
 
@@ -121,3 +124,11 @@ def template(saved: str) -> StoredTemplate:
     if figure_version(json.loads(saved)) == "v1":
         return upgrade_template(known(WorkflowTemplate, saved))
     return known(StoredTemplate, saved)
+
+
+def template_file(saved: str) -> dict[str, Any]:
+    """A saved template as a file: its recipe alone."""
+    template(saved)
+    stored = content(saved)
+    stored.pop("snapshot", None)
+    return stored

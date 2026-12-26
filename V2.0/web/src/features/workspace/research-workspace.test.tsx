@@ -9,7 +9,7 @@ import { DesktopSession } from "@/components/layout/desktop-session";
 import type { EditLabel } from "@/domain/edit-history";
 import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
-import { labvizApi } from "@/lib/api/labviz-api";
+import { labvizApi, LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { forgetHandoff, handedOver, handOver } from "@/lib/handoff";
 import en from "@/messages/en.json";
@@ -173,6 +173,33 @@ it("shows neither files nor a table until the project has answered", async () =>
   await act(async () => { answer(measured()); await waiting; });
   await vi.waitFor(() => expect(grid()?.textContent).toContain("7.25"));
   expect(container.textContent).not.toContain("Choose research files");
+});
+
+it("opens a project whose table a later version saved, and goes back and forth past it", async () => {
+  const refused = new LabVizApiError("Saved by a later version.", 422, "later-version", {});
+  const saved = draft([["Control", "Treated"], ["7.25", "8.25"]]);
+  const read = vi.spyOn(researchApi, "savedTable").mockRejectedValue(refused);
+  const later = { ...measured(), canUndo: true };
+  await renderWorkspace("en", later);
+  const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
+  const told = () => container.querySelector('[data-testid="later-tables"]')?.textContent;
+  await vi.waitFor(() => expect(told()).toContain("1 table"));
+  expect(grid()).toBeUndefined();
+  expect(container.textContent).not.toContain("Reload saved status");
+  // The history leads out of it, and back to it.
+  read.mockResolvedValue({ table: saved });
+  const history = vi.spyOn(researchApi, "history").mockResolvedValue({ ...measured(), revisionId: "earlier", canRedo: true });
+  await openDetails();
+  await act(async () => button("Undo research change").click());
+  expect(grid()).toContain("7.25");
+  expect(told()).toBeUndefined();
+  read.mockRejectedValue(refused);
+  history.mockResolvedValue(later);
+  await openDetails();
+  await act(async () => button("Redo").click());
+  expect(history).toHaveBeenLastCalledWith("empty-project", "redo", "earlier");
+  expect(told()).toContain("1 table");
+  expect(container.textContent).not.toContain("Reload saved status");
 });
 
 it("keeps an applied table and its charts while a count draft is open", async () => {

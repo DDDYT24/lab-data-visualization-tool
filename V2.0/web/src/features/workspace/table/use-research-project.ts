@@ -13,6 +13,7 @@ import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, ty
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
 import { useEditHistory } from "@/features/workspace/shared/use-edit-history";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchApi, type WorkbookComparison } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
 import { startOf } from "@/lib/workspace-store";
@@ -23,12 +24,20 @@ const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 // The type matters too: in a grouped or XY table the first column holds no observations.
 const sameTable = (a: TableDraft, b: TableDraft) => a.tableType === b.tableType && tablePatch({ cells: a.cells }, { cells: b.cells }) === null;
 
-/** The table a revision was pasted or typed from; null for one made from files. */
-async function savedTableOf(projectId: string, view: ResearchView, beside: string | null = null): Promise<TableDraft | null> {
+/**
+ * The table a revision was pasted or typed from; null for one made from files. The current one may
+ * be `locked`: only a later version can open it, and the rest of the project is shown without it.
+ */
+async function savedTableOf(projectId: string, view: ResearchView, beside: string | null = null): Promise<{ saved: TableDraft | null; locked: boolean }> {
   const sources = view.data?.sources ?? [];
-  if (!beside && (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE)) return null;
-  const { table } = await researchApi.savedTable(projectId, beside ?? view.revisionId!);
-  return table && { ...table, struck: table.struck && strikes(table.cells, table.struck) };
+  if (!beside && (!view.revisionId || sources.length !== 1 || sources[0].name !== PASTED_TABLE)) return { saved: null, locked: false };
+  try {
+    const { table } = await researchApi.savedTable(projectId, beside ?? view.revisionId!);
+    return { saved: table && { ...table, struck: table.struck && strikes(table.cells, table.struck) }, locked: false };
+  } catch (cause) {
+    if (beside || !(cause instanceof LabVizApiError && cause.code === "later-version")) throw cause;
+    return { saved: null, locked: true };
+  }
 }
 
 /**
@@ -40,7 +49,7 @@ async function settleDraft(projectId: string, view: ResearchView) {
   if (before === undefined || before === view.revisionId) return;
   const left = desktopDraftValue(key) as { dirty?: boolean; entry?: string; table?: TableDraft };
   if (left.dirty) {
-    const saved = left.entry === "table" ? await savedTableOf(projectId, view) : null;
+    const saved = left.entry === "table" ? (await savedTableOf(projectId, view)).saved : null;
     if (!saved || !left.table || !sameTable(left.table, saved)) return;
   }
   forgetDesktopDraft(key);
@@ -75,6 +84,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const [view, setView] = useState<ResearchView | null>(null);
   // The counts or survival table in the grid that is kept beside the current data.
   const [beside, setBeside] = useState<string | null>(null);
+  // The current table was saved by a later version and is not in the grid.
+  const [locked, setLocked] = useState(false);
   const [preview, setPreview] = useState<ResearchPreview | null>(null);
   const [plan, setPlan] = useState<PreparationPlan>(emptyPlan);
   const [files, setFiles] = useState<File[]>([]);
@@ -187,8 +198,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
         setColumns(result.data.columns);
       }
       // A revision made from a table opens that table again, to be edited and applied.
-      const saved = await savedTableOf(projectId, result);
+      const { saved, locked } = await savedTableOf(projectId, result);
       if (!active) return;
+      setLocked(locked);
       if (saved) { setEntry("table"); setTable(saved); }
       // A desktop draft that was worked in already holds what was handed over.
       const draft = desktopDraftValue(`research:${projectId}`) as { dirty?: boolean } | undefined;
@@ -436,13 +448,13 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   async function accept(next: ResearchView, opened: string | null = null, saves = false) {
     const nextBeside = opened === next.revisionId ? null : opened;
     // Read the saved grid first, so a failed read leaves the whole draft as it was.
-    const saved = await savedTableOf(projectId, next, nextBeside);
+    const { saved, locked } = await savedTableOf(projectId, next, nextBeside);
     if (saves && saved) edits.load((now) => rebaseSteps(now, table, saved));
     // The steps lead back to tables and plans of the revision before.
     else edits.restart(next.revisionId !== view?.revisionId || nextBeside !== beside);
     forgetHandoff(projectId);
     if (next.revisionId !== view?.revisionId) moveDesktopDrafts(projectId, view?.revisionId ?? null, next.revisionId);
-    setView(next); setBeside(nextBeside); setPreview(null);
+    setView(next); setLocked(locked); setBeside(nextBeside); setPreview(null);
     setCancelled(false);
     setFiles([]); setDirty(false); onAccept();
     setParked(null); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
@@ -494,7 +506,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
   ];
   return {
-    projectId, opened, view, preview, data, beside, holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
+    projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
     edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,

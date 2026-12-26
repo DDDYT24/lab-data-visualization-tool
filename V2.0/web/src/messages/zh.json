@@ -1146,7 +1146,8 @@
   "laterWork": {
     "charts": "未显示 {count} 张图表：由较新版本的 LabViz 保存，请用该版本打开。",
     "figures": "未显示 {count} 张组合图：由较新版本的 LabViz 保存，请用该版本打开。",
-    "templates": "未显示 {count} 个模板：由较新版本的 LabViz 保存，请用该版本打开。"
+    "templates": "未显示 {count} 个模板：由较新版本的 LabViz 保存，请用该版本打开。",
+    "tables": "未显示 {count} 个表格：由较新版本的 LabViz 保存，请用该版本打开。"
   },
   "researchChart": {
     "savedHere": "此图已保存在本机。",

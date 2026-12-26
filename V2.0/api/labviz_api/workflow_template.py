@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 from typing import Annotated, Any, Literal
 
 from pydantic import Discriminator, Field, Tag, model_validator
@@ -255,13 +254,6 @@ def upgrade_template(template: WorkflowTemplate) -> StoredTemplate:
         from_board=True,
         styles_every_group=True,
     )
-
-
-def template_file(text: str) -> dict[str, Any]:
-    """A stored template as a file: its recipe alone."""
-    stored: dict[str, Any] = json.loads(text)
-    stored.pop("snapshot", None)
-    return stored
 
 
 def small_image(png: bytes) -> str:

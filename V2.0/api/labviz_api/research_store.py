@@ -8,14 +8,14 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 from uuid import uuid4
 
 from .artifacts import local_artifact_store
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
-from .research_preparation import prepare, table_groups
+from .research_preparation import ChartTableType, prepare, table_groups
 from .research_rows import write_rows
 from .research_tables import is_chart_table
 from .saved_work import content, table_plan
@@ -107,6 +107,15 @@ class ResearchStore:
         version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
         return load_raw(connection, self.artifacts, version)
 
+    def kept(self, connection: sqlite3.Connection, project_id: str, revision_id: str) -> str | None:
+        """The snapshot kept of a revision, also one that a later version prepared: to show it."""
+        row = connection.execute(
+            "SELECT p.prepared_json FROM research_prepared p "
+            "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
+            (project_id, revision_id),
+        ).fetchone()
+        return None if row is None else str(row["prepared_json"])
+
     def prepared(
         self,
         connection: sqlite3.Connection,
@@ -116,19 +125,14 @@ class ResearchStore:
         keep: bool = True,
         must_keep: bool = True,
     ) -> str:
-        """Return a revision's prepared snapshot, rebuilding the cache when it is missing.
+        """Return a revision's prepared snapshot to compute from, and keep it when it was not.
 
         Without `keep` nothing is written, for a chart that is not saved. Without `must_keep` a
         full disk is no error, for a caller that does not read the cache in SQL afterwards.
         """
-        row = connection.execute(
-            "SELECT p.prepared_json FROM research_prepared p "
-            "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
-            (project_id, revision_id),
-        ).fetchone()
-        if row is not None:
-            return str(row["prepared_json"])
         plan = table_plan(self.revision(connection, project_id, revision_id)["plan_json"])
+        if (kept := self.kept(connection, project_id, revision_id)) is not None:
+            return kept
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
         if keep:
             try:
@@ -151,7 +155,7 @@ class ResearchStore:
             head = connection.execute(
                 "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
             ).fetchone()
-            if head is not None:
+            if head and self.kept(connection, project_id, head["revision_id"]) is None:
                 self.prepared(connection, project_id, head["revision_id"])
 
     def insert_revision(
@@ -372,8 +376,11 @@ class ResearchStore:
         return None
 
 
-def saved_tables(connection: sqlite3.Connection, project_id: str) -> list[dict[str, str]]:
-    """The counts and the survival table of a project: of each the current or else the last one."""
+def saved_tables(connection: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+    """The counts and the survival table of a project: of each the current or else the last one.
+
+    `laterTables`, absent when none, counts the kinds that only a later version can open.
+    """
     rows = connection.execute(
         "SELECT r.id, json_extract(r.plan_json,'$.steps[0].tableType') AS kind "
         "FROM research_revisions r LEFT JOIN research_heads h ON h.revision_id=r.id "
@@ -385,7 +392,11 @@ def saved_tables(connection: sqlite3.Connection, project_id: str) -> list[dict[s
     found: dict[str, str] = {}
     for row in rows:
         found.setdefault(row["kind"], row["id"])
-    return [{"tableType": kind, "revisionId": found[kind]} for kind in sorted(found)]
+    known = sorted(found.keys() & set(get_args(ChartTableType)))
+    later = len(found) - len(known)
+    return {"tables": [{"tableType": kind, "revisionId": found[kind]} for kind in known]} | (
+        {"laterTables": later} if later else {}
+    )
 
 
 def snapshot(prepared: dict[str, Any]) -> str:
@@ -410,7 +421,8 @@ def _snapshot_labels(
 ) -> tuple[str, ...]:
     """Read from a revision's whole snapshot, which never changes."""
     with store.connect() as connection:
-        store.prepared(connection, project_id, revision_id)
+        if store.kept(connection, project_id, revision_id) is None:
+            store.prepared(connection, project_id, revision_id)
         (labels,) = connection.execute(
             f"SELECT {LABELS.format(field)} FROM "
             "(SELECT prepared_json AS prepared FROM research_prepared WHERE revision_id=?)",
@@ -470,10 +482,11 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     view = data_view(store, project_id)
     head = view["revisionId"]
     with store.connect() as connection:
-        return view | {
-            "tables": saved_tables(connection, project_id),
-            "measurementsId": head and store.measurements(connection, project_id, head),
-        }
+        return (
+            view
+            | saved_tables(connection, project_id)
+            | {"measurementsId": head and store.measurements(connection, project_id, head)}
+        )
 
 
 def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:

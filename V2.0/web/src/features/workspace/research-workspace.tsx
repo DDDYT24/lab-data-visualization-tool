@@ -16,6 +16,7 @@ import { rememberResearchNavigation, researchTaskFromQuery, asksForDetails, type
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 import { InBar } from "./shared/bar-places";
+import { LaterWork } from "./shared/later-work";
 import { COLUMN_HEIGHT, ownScroll } from "./shared/own-scroll";
 import { traceStore } from "./shared/trace";
 import { TableChartTypes } from "./chart/chart-type-strip";
@@ -140,6 +141,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           {text("Reload saved status", "刷新已保存状态")}
         </Button>
       }>{refusalText(error)}</Alert>}
+      {task === "data" && <LaterWork of="tables" count={project.laterTables} />}
       {view && !view.supported ? <Alert severity="info">
         {text("Research preparation currently requires the local SQLite profile.", "研究数据准备目前适用于本地 SQLite 版本。")}
       </Alert> : <>

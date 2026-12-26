@@ -122,6 +122,11 @@ def another_summary(result: dict[str, Any]) -> None:
     result["spec"].update(summary="mode")
 
 
+def another_figure(spec: dict[str, Any]) -> None:
+    spec.update(schemaVersion=3)
+    spec.pop("panels")
+
+
 def another_test(result: dict[str, Any]) -> None:
     result["spec"]["test"].update(method="later_test")
 
@@ -183,18 +188,25 @@ def unknown_step(plan: dict[str, Any]) -> None:
     plan["steps"].append({"kind": "peaks"})
 
 
+@pytest.mark.parametrize("cached", [True, False], ids=["with its snapshot", "without"])
 @pytest.mark.parametrize("change", [unknown_field, unknown_step])
 def test_a_table_prepared_in_an_unknown_way_is_refused_by_name(
     work: tuple[Store, str, dict[str, str]],
     tmp_path: Path,
     change: Callable[[dict[str, Any]], None],
+    cached: bool,
 ) -> None:
     store, url, ids = work
     (row,) = store.ask("SELECT id,plan_json FROM research_revisions")
     plan = json.loads(row["plan_json"])
     change(plan)
     store.ask("UPDATE research_revisions SET plan_json=?", json.dumps(plan))
-    store.ask("DELETE FROM research_prepared")
+    if cached:  # As the later version left it, which writes the table and its snapshot together.
+        (kept,) = store.ask("SELECT prepared_json FROM research_prepared")
+        snapshot = json.loads(kept["prepared_json"]) | {"plan": plan}
+        store.ask("UPDATE research_prepared SET prepared_json=?", json.dumps(snapshot))
+    else:
+        store.ask("DELETE FROM research_prepared")
     before = store.saved()
     chart = {"revisionId": row["id"], "spec": {"kind": "grouped_strip", "summary": "mean_sd"}}
     drawn = figure([ids["chart"]], "A")
@@ -212,10 +224,100 @@ def test_a_table_prepared_in_an_unknown_way_is_refused_by_name(
         for path in (f"table?revision={row['id']}", f"charts/{ids['chart']}/trace"):
             answer = client.get(f"{url}/{path}")
             assert (answer.status_code, answer.json().get("code")) == (422, "later-version"), path
-        # What was saved from it is still shown.
+        # The project opens, and what was saved from the table is still shown.
+        if cached:
+            assert client.get(url).json()["revisionId"] == row["id"]
         for path in (f"charts/{ids['chart']}", f"figure-boards/{ids['board']}"):
             assert client.get(f"{url}/{path}").status_code == 200
     assert store.saved() == before
+
+
+def test_a_later_kind_of_table_is_counted_and_the_project_opens(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path
+) -> None:
+    store, url, _ = work
+    cells = [["Outcome", "WT", "KO"], ["Yes", "8", "3"], ["No", "4", "9"]]
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        research = Research(client, url.split("/")[4])
+        research.save("contingency", cells)
+        assert "laterTables" not in client.get(url).json()
+    (row,) = [
+        row
+        for row in store.ask("SELECT * FROM research_revisions")
+        if json.loads(row["plan_json"])["steps"][0]["kind"] == "chart_table"
+    ]
+    plan = json.loads(row["plan_json"])
+    plan["steps"][0]["tableType"] = "roc"
+    store.insert("research_revisions", row | {"id": uuid4().hex, "plan_json": json.dumps(plan)})
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        view = client.get(url).json()
+    assert view["tables"] == [{"tableType": "contingency", "revisionId": row["id"]}]
+    assert view["laterTables"] == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda panel: panel["legacySpec"].update(insets=[]),
+        lambda panel: panel["legacySpec"]["fitting"].update(weights="1/y"),
+        lambda panel: panel["legacySpec"]["fitting"].update(model="spline"),
+        lambda panel: panel.update(rocChart=panel.pop("legacySpec")),
+    ],
+    ids=["unknown field", "unknown nested field", "unknown model", "unknown chart"],
+)
+def test_a_captured_chart_of_an_imported_file_is_not_drawn_without_what_is_unknown(
+    work: tuple[Store, str, dict[str, str]],
+    tmp_path: Path,
+    change: Callable[[dict[str, Any]], None],
+) -> None:
+    store, url, _ = work
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        captured = client.post(f"{url}/figure-sources").json()["id"]
+        saved = client.post(f"{url}/figure-boards", json=figure([captured], "A"))
+        assert saved.status_code == 200, saved.text
+        (row,) = store.ask("SELECT * FROM research_figure_sources WHERE id=?", captured)
+        panel = json.loads(row["result_json"])
+        change(panel)
+        store.ask(
+            "UPDATE research_figure_sources SET result_json=? WHERE id=?",
+            json.dumps(panel),
+            captured,
+        )
+        for path, body in (
+            ("figure-boards", figure([captured], "A", title="Again")),
+            ("figure-drafts?session=s&sequence=1", figure([captured], "A")),
+            ("templates", {"boardId": saved.json()["id"], "name": "New"}),
+        ):
+            answer = client.post(f"{url}/{path}", json=body)
+            assert (answer.status_code, answer.json()["code"]) == (422, "later-version"), path
+
+
+def test_a_copy_keeps_what_is_unknown_or_is_refused_by_name(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path
+) -> None:
+    store, url, ids = work
+    duplicate = f"/api/v1/projects/{url.split('/')[4]}/duplicate"
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        copied = client.post(duplicate)
+        assert copied.status_code == 200, copied.text
+        owner = copied.json()["projectId"]
+        for table, column in SAVED.items():
+            rows = store.ask(f"SELECT {column} FROM {table} WHERE project_id=?", owner)
+            assert len(rows) == 2
+            assert any(
+                '"insets"' in row[column]
+                or '"peaks"' in row[column]
+                or '"schemaVersion": 3' in row[column]
+                for row in rows
+            ), table
+        # A figure of a later shape: which of its fields name a chart is not known.
+        store.later("research_figure_boards", ids["board"], another_figure)
+        answer = client.post(duplicate)
+        assert (answer.status_code, answer.json()["code"]) == (422, "later-version")
 
 
 def test_a_captured_chart_of_another_kind_is_not_offered(
