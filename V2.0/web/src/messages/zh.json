@@ -1445,6 +1445,7 @@
     "excludeNotInGrid": "未作更改：这些数值不属于网格中的表格。请先打开或预览对应的表格，再重试。",
     "pasted": "已粘贴 {count} 个单元格",
     "numericHeader": "首行数字已用作列名。如果这些数字是数据，请在上方加一行列名后重新粘贴。",
+    "pasteChanged": "未粘贴：读取所复制的区域时，表格有了变化。请重新粘贴。",
     "cleared": "已清空表格",
     "exclusionsDropped": "已移除 {count} 条排除：无法确定它们现在对应哪个数值。请按需重新排除。",
     "measurement": "测量名称",

@@ -21,7 +21,7 @@ import { TracedCell } from "./traced-cell";
 const PAGE = 100;
 const withFoot = { footer: TableFoot };
 
-type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean; dropped?: number } | { kind: "row-limit"; after: string[][] };
+type Status = { kind: "pasted" | "cleared"; after: string[][]; count: number; numericHeader?: boolean; dropped?: number } | { kind: "row-limit"; after: string[][] } | { kind: "changed"; after: string[][] };
 
 /** The key that makes the grid open a cell's editor for a paste (MUI X's `isPasteShortcut`). */
 const pasteShortcut = (event: KeyboardEvent) =>
@@ -129,9 +129,9 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
 
   // A range pasted on the placeholders is the user's table, header row included.
   const isUntouched = () => JSON.stringify(cells) === JSON.stringify(templateTable(value.tableType, t));
-  function write(block: string[][], row: number, column: number) {
-    // Saving, for one, may have begun since.
-    if (disabled) return;
+  function write(block: string[][], row: number, column: number, on: string[][]) {
+    // Rows may have come, gone or been saved since: where the range belongs is no longer known.
+    if (disabled || cells !== on) { setStatus({ kind: "changed", after: cells }); return; }
     const untouched = isUntouched();
     const next = untouched ? pasteInto([], block, 0, 0) : pasteInto(cells, block, row, column);
     if (next.length > MAX_ROWS + 1) { setStatus({ kind: "row-limit", after: cells }); return; }
@@ -153,12 +153,12 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     const rowId = target.closest("[data-id]")?.getAttribute("data-id");
     const field = target.closest("[data-field]")?.getAttribute("data-field") ?? "";
     const row = rowId ? Number(rowId) : 0;
-    // A large range takes Excel a few seconds; the table can be edited meanwhile.
+    // A large range takes Excel a few seconds.
     const slow = setTimeout(() => setReading(true), 300);
     const block = await pastedCells(text, row === 0 || isUntouched());
     clearTimeout(slow);
     setReading(false);
-    latest.current(block, row, field.startsWith("c") ? Number(field.slice(1)) : 0);
+    latest.current(block, row, field.startsWith("c") ? Number(field.slice(1)) : 0, cells);
   }
 
   /** Empties a chosen range in one step; whether the key was for it. */
@@ -295,6 +295,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
       </Box>
       {shown && (shown.kind === "row-limit"
         ? <Alert severity="error">{refusalText({ code: "row-limit", params: {}, message: "" })}</Alert>
+        : shown.kind === "changed" ? <Alert severity="warning">{t("pasteChanged")}</Alert>
         : <Alert severity={shown.dropped ? "warning" : "info"} role="status" data-testid="research-table-status">
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
           {shown.numericHeader && ` ${t("numericHeader")}`}

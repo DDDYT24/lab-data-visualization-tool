@@ -43,14 +43,14 @@ const template = [["Group A", "Group B"], ...Array.from({ length: 5 }, () => [""
 const figure = tableFigureStore();
 const trace = traceStore();
 
-async function render(next: TableDraft, locale: "en" | "zh" = "en") {
+async function render(next: TableDraft, locale: "en" | "zh" = "en", disabled = false) {
   value = next;
   if (!root) {
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   }
   await act(async () => root!.render(
     <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zh} timeZone="UTC">
-      <ResearchTableEntry value={value} figure={figure} trace={trace} onChange={(changed, label) => { value = changed; edited = label; }} />
+      <ResearchTableEntry value={value} disabled={disabled} figure={figure} trace={trace} onChange={(changed, label) => { value = changed; edited = label; }} />
     </NextIntlClientProvider>,
   ));
   await openSetup();
@@ -397,20 +397,34 @@ it("writes a paste from the focused cell", async () => {
   expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
 });
 
-it("keeps an edit made while Excel is asked for the digits of a large range", async () => {
+it("writes a range that Excel took long to read only into the table it was pasted on", async () => {
   Object.assign(window, { labvizDesktopTransport: { url: "http://127.0.0.1:51234/preferences", token: "test-only" } });
   let tell: (answer: unknown) => void = () => {};
   vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { tell = resolve; })));
+  const answer = () => act(async () => { tell({ ok: true, json: async () => ({ numbers: [[0, 0, "5.0123"], [1, 0, "6"]] }) }); });
   try {
-    await render(draft([["WT", "KO"], ["1", ""], ["", ""]]));
+    const table = draft([["WT", "KO"], ["1", ""], ["", ""]]);
+    await render(table);
     await paste("5.0\r\n6.0\r\n", { row: 1, field: "c1" });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
     expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
-    await render(draft([["WT", "KO"], ["1", ""], ["3", ""]]));
-    await act(async () => { tell({ ok: true, json: async () => ({ numbers: [[0, 0, "5.0123"], [1, 0, "6"]] }) }); });
-    expect(value.cells).toEqual([["WT", "KO"], ["1", "5.0123"], ["3", "6.0"]]);
+    // Drawn again meanwhile, as by an answer of the server, it is the same table.
+    await render({ ...table });
+    await answer();
+    expect(value.cells).toEqual([["WT", "KO"], ["1", "5.0123"], ["", "6.0"]]);
     await render(value);
     expect(container.querySelector('[role="progressbar"]')).toBeNull();
+
+    // A row less, another table, a save that began: nothing is written, and that is said.
+    for (const next of [draft([["WT", "KO"], ["", ""]]), draft([["WT", "KO"], ["7", ""], ["8", ""]]), null]) {
+      await render(table);
+      await paste("5.0\r\n6.0\r\n", { row: 1, field: "c1" });
+      await render(next ?? table, "en", !next);
+      value = table;
+      await answer();
+      expect(value).toBe(table);
+      expect(container.textContent).toContain("Nothing was pasted: the table changed");
+    }
     // On an untouched table the first row names the columns.
     await render(draft(template));
     await paste("0.1\tKO\r\n4.1\t2\r\n", { row: 2, field: "c1" });

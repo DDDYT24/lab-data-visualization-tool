@@ -1445,6 +1445,7 @@
     "excludeNotInGrid": "Nothing changed: these values are not those of the table in the grid. Open or preview their table, then try again.",
     "pasted": "{count, plural, one {# cell pasted} other {# cells pasted}}",
     "numericHeader": "The numbers in the first row serve as column names. If they are data, paste again with a header row above them.",
+    "pasteChanged": "Nothing was pasted: the table changed while the range was being read. Paste it again.",
     "cleared": "Table cleared",
     "exclusionsDropped": "{count, plural, one {# exclusion was} other {# exclusions were}} removed: it is not certain which value {count, plural, one {it belongs} other {they belong}} to now. Exclude again where needed.",
     "measurement": "Measurement",
