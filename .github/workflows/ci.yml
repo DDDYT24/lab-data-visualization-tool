@@ -78,10 +78,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Python packages
+      # Reviewed 2026-12-26, owner approved; any other advisory still fails. Remove each with its fix.
+      # CVE-2026-137940 (pillow, no fixed release): a crash in ImageMath, which LabViz never uses;
+      # it opens only PNG files that it made itself.
+      # CVE-2026-25087 (pyarrow, fixed in 23.0.1): pre-buffered Arrow IPC files in C++; the Python
+      # bindings are not affected and LabViz reads Parquet only. A newer pyarrow writes other
+      # Parquet bytes, so it is a step with checks of its own.
+      - name: Python packages (only owner-reviewed findings pass)
         run: >-
           pipx run --spec pip-audit==2.10.1 pip-audit --disable-pip --require-hashes
           -r V2.0/api/requirements.lock.txt -r V2.0/api/requirements-dev.lock.txt
+          --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-25087
       - name: Rust packages of the desktop window
         if: ${{ !cancelled() }}
         run: |
