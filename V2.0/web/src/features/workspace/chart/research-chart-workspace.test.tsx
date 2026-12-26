@@ -1094,12 +1094,34 @@ it("says which peak the data do not show and gives it up in one step", async () 
   const asked = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.peakFit;
   await render(); await takeType("Peaks"); await generate();
   expect(asked()).toEqual({ shape: "pseudo_voigt", baseline: "curve" });
-  vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("no", 422, "peaks-strayed", { x: "20", to: "26" }));
+  vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("no", 422, "peaks-indistinct", { x: "20" }));
   const refused = () => container.querySelector('[data-testid="chart-refusal"]');
   await act(async () => shared.change({ peakFit: { shape: "gaussian", baseline: "line", positions: [12, 20] } }, true));
-  await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); expect(refused()?.textContent).toContain("moves the peak at 20 to 26"); });
+  await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); expect(refused()?.textContent).toContain("a peak of its own at 20"); });
+  // The figure on the screen is not the one that a place would be added to.
+  expect(buttonNamed("Add a peak on the figure")!.getAttribute("aria-disabled")).toBe("true");
   await act(async () => Array.from(refused()!.querySelectorAll("button")).find((one) => one.textContent === "Remove this peak")!.click());
   await vi.waitFor(() => expect(asked()).toEqual({ shape: "gaussian", baseline: "line", positions: [12] }));
+});
+
+it("lets peaks be placed where they cannot be found", async () => {
+  emptyHistory();
+  const asked = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.peakFit;
+  await render(); await takeType("Peaks"); await generate();
+  const add = () => buttonNamed("Add a peak on the figure") as HTMLButtonElement;
+  vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("no", 422, "peaks-many", { n: 34, limit: 20 }));
+  await act(async () => shared.change({ peakFit: { shape: "gaussian", baseline: "line", positions: null } }, true));
+  await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); expect(buttonNamed("Place them yourself")).toBeDefined(); });
+  // There is no figure of peaks to place one in.
+  expect(add().disabled).toBe(true);
+  await act(async () => buttonNamed("Place them yourself")!.click());
+  await vi.waitFor(() => expect(asked()).toEqual({ shape: "gaussian", baseline: "line", positions: [] }));
+  // The place is asked for in that figure; other settings give it up.
+  expect(buttonNamed("Click where the peak is")).toBeDefined();
+  await act(async () => shared.change({ peakFit: { shape: "lorentzian", baseline: "line", positions: [] } }, true));
+  expect(buttonNamed("Click where the peak is")).toBeUndefined();
+  await act(async () => shared.change({ peakFit: { shape: "gaussian", baseline: "line", positions: [] } }, true));
+  expect(buttonNamed("Click where the peak is")).toBeUndefined();
 });
 
 describe("the strip of chart types", () => {
@@ -1113,7 +1135,7 @@ describe("the strip of chart types", () => {
   const shownKind = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.kind;
   const small = () => vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => drawnChart(input, { hash: `small:${JSON.parse(input).spec.kind}` }));
   /** All small drawings are there. */
-  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); });
+  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(6); });
 
   it("draws the types that fit from the table, dims the others and says what they lack", async () => {
     emptyHistory(); const idle = small();

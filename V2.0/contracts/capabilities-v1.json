@@ -863,10 +863,6 @@
       "low",
       "high"
     ],
-    "peaks-strayed": [
-      "x",
-      "to"
-    ],
     "plan-invalid": [],
     "preview-expired": [],
     "prism-empty": [],

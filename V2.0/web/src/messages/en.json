@@ -969,11 +969,10 @@
     "pair-key-required": "Pairing needs sample, pair and time fields.",
     "pair-times": "Choose two time labels; the data must hold exactly those two.",
     "peaks-indistinct": "The data do not show a peak of its own at {x}.",
-    "peaks-many": "There are {n} peaks here; at most {limit} are fitted together. Keep a smaller range of X.",
-    "peaks-many-points": "This curve has {n} points; peaks are fitted to at most {limit}. Keep a smaller range of X, or fewer points.",
+    "peaks-many": "There are {n} peaks here; at most {limit} are fitted together.",
+    "peaks-many-points": "This curve has {n} points; peaks are fitted to at most {limit}. Use a part of the table.",
     "peaks-one-curve": "Peaks are fitted to one curve. Keep one group of this table.",
-    "peaks-outside": "A peak at {x} is outside the data, which run from {low} to {high}.",
-    "peaks-strayed": "The fit moves the peak at {x} to {to}. Add a peak at {to}, or remove this one.",
+    "peaks-outside": "The top of the peak at {x} is outside the data, which run from {low} to {high}.",
     "plan-invalid": "The saved drawing data cannot be read. The saved image and files are not affected.",
     "preview-expired": "This preview is no longer current. Preview again.",
     "research-busy": "Research processing is busy. Retry shortly.",
@@ -1221,7 +1220,8 @@
     "previous": "Previous units",
     "next": "Next units",
     "emptyXY": "Show observed points, add a mean summary, or choose a fit.",
-    "removePeak": "Remove this peak"
+    "removePeak": "Remove this peak",
+    "placePeaks": "Place them yourself"
   },
   "chartTypes": {
     "label": "Chart types",

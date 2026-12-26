@@ -23,6 +23,11 @@ SHAPES = {
     "lorentzian": Text("Lorentzian", "洛伦兹"),
     "pseudo_voigt": Text("Pseudo-Voigt", "伪 Voigt"),
 }
+PATTERN = Text(
+    "The residuals have a pattern: the baseline or the shape does not suit these data, a "
+    "peak is missing, or the readings were smoothed, and the errors are larger than stated.",
+    "残差有规律：基线或峰形不适合这些数据、漏了峰，或读数被平滑过，实际误差更大。",
+)
 NAMES = ("centre", "width", "height", "area", "mixture")
 FIT_COLOR = "#17191b"
 BASELINE_COLOR = "#7a858d"
@@ -151,13 +156,16 @@ def disclosures(fitted: Result, zh: bool) -> list[str]:
     below = "。图下方为同一比例的残差。" if zh else ". Below: residuals on the same scale."
     lines = [method(fitted, zh) + below]
     if fitted["patterned"]:
-        lines.append(
-            "残差有规律：基线或峰形不适合这些数据，或读数被平滑过，实际误差更大。"
-            if zh
-            else "The residuals have a pattern: the baseline or the shape does not suit these "
-            "data, or the readings were smoothed, and the errors are larger than stated."
-        )
+        lines.append(getattr(PATTERN, "zh" if zh else "en"))
     return lines
+
+
+def caption(fitted: Result, zh: bool) -> str:
+    """The method, and what a reader of the errors has to know, without a full stop at the end."""
+    lines = [method(fitted, zh)]
+    if fitted["patterned"]:
+        lines.append(getattr(PATTERN, "zh" if zh else "en").rstrip("。."))
+    return ("。" if zh else ". ").join(lines)
 
 
 def line(identifier: str, group: str, color: str, x: list[float], y: list[float]) -> Mark:
@@ -253,7 +261,13 @@ def plan(context: PlanContext) -> LayerPlan:
     ]
     heights = labels(centres, tops, across, reach)
     built.notes = [
-        {"kind": "text", "x": centre, "y": height, "text": place_label(peak["centre"], across)}
+        {
+            "kind": "text",
+            "x": centre,
+            "y": height,
+            "text": place_label(peak["centre"], across),
+            "at": "data",
+        }
         for centre, height, peak in zip(centres, heights, fitted["components"], strict=True)
     ]
     built.y_values = [*total, *moved, *(height + LABEL_GAP * reach for height in heights)]

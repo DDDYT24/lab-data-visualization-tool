@@ -969,11 +969,10 @@
     "pair-key-required": "配对需要样本、配对键和时间字段。",
     "pair-times": "请选择两个时间点，且数据中只能有这两个时间点。",
     "peaks-indistinct": "数据里看不出 {x} 处另有一个峰。",
-    "peaks-many": "这里有 {n} 个峰，最多可以一起拟合 {limit} 个。请缩小 X 的范围。",
-    "peaks-many-points": "这条曲线有 {n} 个点，寻峰最多支持 {limit} 个。请缩小 X 的范围或减少点数。",
+    "peaks-many": "这里有 {n} 个峰，最多可以一起拟合 {limit} 个。",
+    "peaks-many-points": "这条曲线有 {n} 个点，寻峰最多支持 {limit} 个。请只用表格的一部分。",
     "peaks-one-curve": "寻峰一次只拟合一条曲线，请只保留表格中的一组。",
-    "peaks-outside": "{x} 处的峰在数据范围（{low} 至 {high}）之外。",
-    "peaks-strayed": "拟合把 {x} 处的峰移到了 {to}。请在 {to} 处加一个峰，或去掉这个峰。",
+    "peaks-outside": "{x} 处的峰，峰顶在数据范围（{low} 至 {high}）之外。",
     "plan-invalid": "无法读取已保存的绘图数据，已保存的图片和文件不受影响。",
     "preview-expired": "预览已过期，请重新预览。",
     "research-busy": "研究数据正在处理中，请稍后重试。",
@@ -1221,7 +1220,8 @@
     "previous": "上一页实验单位",
     "next": "下一页实验单位",
     "emptyXY": "请显示原始观测点、添加均值汇总或选择拟合模型。",
-    "removePeak": "去掉这个峰"
+    "removePeak": "去掉这个峰",
+    "placePeaks": "自己标出峰"
   },
   "chartTypes": {
     "label": "图表类型",

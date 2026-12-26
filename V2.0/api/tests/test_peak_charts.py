@@ -161,9 +161,8 @@ def test_labels_are_as_exact_as_the_axis_and_do_not_lie_over_each_other() -> Non
     assert first == 86 and second >= first + 7 and third == 46
 
 
-def test_a_figure_holds_the_chart_and_its_caption_names_the_fit() -> None:
-    result = chart()
-    source = {
+def source_of(result: dict[str, Any]) -> dict[str, Any]:
+    return {
         "revisionId": "revision",
         "kind": "peaks",
         "title": "",
@@ -176,6 +175,11 @@ def test_a_figure_holds_the_chart_and_its_caption_names_the_fit() -> None:
         "xSignature": ["numeric"],
         "ySignature": ["numeric"],
     }
+
+
+def test_a_figure_holds_the_chart_and_its_caption_names_the_fit() -> None:
+    result = chart()
+    source = source_of(result)
     spec = figure(["a", "b"], "AB", layout={"rows": 1, "cols": 2})
     spec["canvas"] = {"sizePreset": "journal_183"}
     artifacts, _ = render_board([source, source], FigureSpec.model_validate(spec))
@@ -188,6 +192,33 @@ def test_a_figure_holds_the_chart_and_its_caption_names_the_fit() -> None:
         "伪 Voigt 峰与 3 次多项式基线"
     )
     assert draw_plan(marked_plan(result), formats=("svg",))["svg"]
+
+
+def labels_of(result: dict[str, Any], **panel: Any) -> list[tuple[float, float, str]]:
+    spec = figure(["a"], "A", layout={"rows": 1, "cols": 1})
+    spec["panels"][0] |= panel
+    artifacts, _ = render_board([source_of(result)], FigureSpec.model_validate(spec))
+    notes = json.loads(artifacts["plan:A"])["panels"][0]["notes"]
+    return [(note["x"], note["y"], note["text"]) for note in notes]
+
+
+def test_the_labels_of_a_figure_stay_over_their_peaks() -> None:
+    result = chart()
+    alone = marked_plan(result)["panels"][0]["notes"]
+    first, second = [(note["x"], note["y"], note["text"]) for note in alone]
+    note = {"kind": "text", "x": 5.0, "y": 60.0, "text": "here"}
+    assert labels_of(result, annotations=[note]) == [first, second, (5.0, 60.0, "here")]
+    assert labels_of(result, axes={"x": {"domain": [5, 20]}}) == [first]
+    # Where the axis ends below a peak its label stands at the top, still over it.
+    [cut, lower] = labels_of(result, axes={"y": {"domain": [0, 50]}})
+    assert (cut[0], lower[0]) == (first[0], second[0])
+    assert 45 < cut[1] <= 50 and 45 < lower[1] <= 50
+
+
+def test_a_caption_says_when_the_errors_are_too_small() -> None:
+    poor = source_of(chart(peakFit={"shape": "gaussian", "baseline": "constant"}))
+    assert "errors are larger than stated." in chart_caption(poor, "en")
+    assert "实际误差更大。" in chart_caption(poor, "zh")
 
 
 def test_what_new_data_changed_names_each_peak() -> None:

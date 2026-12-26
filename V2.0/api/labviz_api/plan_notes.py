@@ -393,7 +393,8 @@ def planned_note(
     else:
         xs, ys = [float(v) for v in note["x"]], [float(note["y"])]
     if kind == "text":
-        return {"kind": kind, "x": xs[0], "y": ys[0], "text": note["text"]}
+        placed = {"kind": kind, "x": xs[0], "y": ys[0], "text": note["text"]}
+        return placed | ({"at": note["at"]} if "at" in note else {})
     label = note.get("label", "")
     if kind in ("hline", "vline"):
         return {"kind": kind, "value": (ys or xs)[0], "label": label}

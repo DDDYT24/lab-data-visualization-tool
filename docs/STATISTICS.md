@@ -217,21 +217,39 @@ together by least squares, every point with the same weight.
   taken when it lowers the AIC by more than 10. The result states the degree. The baseline is never
   subtracted beforehand: that takes the tails of the peaks with it and makes the areas too small.
 - **Finding:** a maximum is a peak when it stands out by more than noise alone would, and by at least 2 %
-  of the range of the data, at some width of Gaussian smoothing. The smoothing only finds peaks; the fit
-  uses the data as they are. A shoulder without a maximum of its own is not found: add it by hand.
-  One or two readings that stand alone, as a cosmic ray leaves them, are not taken for a peak, though they
-  stay in the fit. A weak peak only two points wide can be missed for the same reason.
-- **A peak added by hand** is refused when the data are explained as well without it: when leaving it out,
-  or merging it with a neighbour closer than one width, raises the AIC by no more than 10. So is one that
-  the fit moves by more than its own width and 5 % of the range of x, to fill in for a peak left out elsewhere.
+  of the range of the data, at some width of Gaussian smoothing. The noise is measured where the curve is
+  quietest. The smoothing only finds peaks; the fit uses the data as they are.
+  - Only peaks that point up and have their maximum inside the data are found. A shoulder without a maximum
+    of its own is not: add it by hand.
+  - One or two readings that stand alone, as a cosmic ray leaves them, are not taken for a peak, though they
+    stay in the fit. A weak peak only two points wide can be missed for the same reason.
+  - Noise that was smoothed before it came here looks like small peaks. Beside real peaks it is mostly told
+    apart; a curve that holds nothing else can still be given some.
+- **A peak has to show in the data.** It does not when its height is less than about 4 standard errors or
+  its area less than 2, when the fit moves it by more than its own width and 5 % of the range of x, or when
+  one peak explains it and a neighbour closer than one width as well (the AIC rises by no more than 10). A
+  found peak that does not show is left out; for one placed by hand the fit is refused with its place. A
+  peak whose centre ends at the edge of the data is refused too: its area would be a guess.
+  - A peak placed by hand while others are left out is judged by the residuals around it. Its standard
+    errors still count all residuals, those of the peaks left out as well.
 - Standard errors come from the Jacobian at the solution and RSS/(*n* − *p*); that of the area takes the
   correlation of height, width and mixture into account. A mixture that ends at 0 or 1 is held there.
-  They do not count that the degree of the baseline was chosen from the same data. For three overlapping
-  pseudo-Voigt peaks on a curve (400 simulated spectra), 82 to 91 % of the areas were within 2 standard
-  errors of the truth instead of 95 %.
+- **The errors hold for a baseline that the polynomial can follow.** Three overlapping pseudo-Voigt peaks,
+  200 simulated spectra for each baseline, areas within 2 standard errors of the truth (95 % would be right):
+
+  | True baseline under the peaks | First, second and third peak |
+  | --- | --- |
+  | level, line or parabola | 95 to 98 % |
+  | falling exponentially to 1/e over 0.4 of the range of x | 90, 40 and 73 % |
+  | the same over 0.17 of the range | 32, 38 and 43 % |
+  | the same over the whole range, twice as high | 45, 92 and 80 % |
+  | a part of a sine wave | 60, 24 and 26 % |
+
+  None of these fits showed a pattern in its residuals. Where wide peaks cover most of the baseline, record
+  it without the sample, or compare areas between spectra that were fitted the same way.
 - **Residuals with a pattern** (Durbin-Watson ratio more than 5 standard errors below 2) are named under
-  the figure. The baseline or the shape does not suit the data, or the readings were smoothed, and the
-  errors are larger than stated. In crowded pseudo-Voigt peaks a wrong baseline can hide without one.
+  the figure and in its caption. The baseline or the shape does not suit the data, a peak is
+  missing, or the readings were smoothed, and the errors are larger than stated.
 
 ## Comparing two EC50s
 

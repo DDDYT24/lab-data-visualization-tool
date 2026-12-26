@@ -40,13 +40,19 @@ const toggle = { textTransform: "none", px: 0.5, minHeight: 36, flex: "1 1 auto"
 const row = { display: "flex", alignItems: "center", height: 40, borderRadius: 1, transition: "background-color 150ms", ...still };
 
 /** How the peaks are fitted, and which. An option that is pointed at is shown in the figure before it is taken. */
-export function ChartPeaks({ editor: { settings, change }, peaks = [], placing = false, onPlacing, onPeek, hovered, onHover, onPart }: ChartSettingsProps & {
+export function ChartPeaks({ editor: { settings, change }, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: ChartSettingsProps & {
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
 }) {
   const t = useTranslations("chartSettings");
-  const fit = settings.peakFit;
+  const fit = settings.peakFit, drawn = peaks ?? [];
+  const add = useRef<HTMLButtonElement>(null), placed = useRef(placing);
+  // What had the focus is gone when a peak is placed or taken out: the keyboard goes on from here.
+  useEffect(() => {
+    if (placed.current && !placing && document.activeElement === document.body) add.current?.focus({ preventScroll: true });
+    placed.current = placing;
+  }, [placing]);
   // One that was taken out is gone at once, not when the next fit is there.
-  const listed = fit.positions ? peaks.filter(({ position }) => fit.positions!.some((place) => samePlace(place, position))) : peaks;
+  const listed = fit.positions ? drawn.filter(({ position }) => fit.positions!.some((place) => samePlace(place, position))) : drawn;
   const heading = (text: string) => <Typography component="h3" variant="body2" sx={{ fontWeight: 600, px: 0.75, minHeight: 36, display: "flex", alignItems: "center", flex: 1 }}>{text}</Typography>;
   const choice = <T extends string>(name: string, options: readonly T[], value: T, label: (key: T) => string, taken: (key: T) => PeakFit) => <Box>
     {heading(name)}
@@ -76,13 +82,15 @@ export function ChartPeaks({ editor: { settings, change }, peaks = [], placing =
               <Typography component="span" variant="body2" color="text.secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>{peak.centre.text.split(" ± ")[0]}</Typography>
             </ButtonBase>
             <IconButton size="small" aria-label={t("peak.remove", { name: peak.name })} title={t("peak.remove", { name: peak.name })}
-              onClick={() => { onHover(null); change({ peakFit: withoutPeak(fit, peaks, peak.position) }, true); }}
+              onClick={() => { onHover(null); add.current?.focus({ preventScroll: true }); change({ peakFit: withoutPeak(fit, drawn, peak.position) }, true); }}
               sx={{ color: "text.disabled", "li:hover &, &:focus-visible": { color: "text.secondary" }, "&:focus-visible": focusRing }}><CloseRoundedIcon fontSize="small" /></IconButton>
           </Box>;
         })}
       </Box>
-      {!listed.length && <Typography variant="body2" color="text.secondary" sx={{ px: 0.75, py: 1 }}>{t("peak.none")}</Typography>}
-      <Button fullWidth size="small" variant={placing ? "contained" : "outlined"} aria-pressed={placing} startIcon={<AddRoundedIcon />} onClick={() => onPlacing?.(!placing)} sx={{ mt: 0.5, minHeight: 36 }}>
+      {(peaks || fit.positions) && !listed.length && <Typography variant="body2" color="text.secondary" sx={{ px: 0.75, py: 1 }}>{t("peak.none")}</Typography>}
+      {/* It keeps the focus where a fit is refused right after a peak was placed. */}
+      <Button ref={add} fullWidth size="small" disabled={!peaks} variant={placing ? "contained" : "outlined"} aria-pressed={placing} startIcon={<AddRoundedIcon />} aria-disabled={!onPlacing || undefined}
+        onClick={() => onPlacing?.(!placing)} sx={{ mt: 0.5, minHeight: 36, ...(!onPlacing && { opacity: 0.5, cursor: "default" }) }}>
         {t(placing ? "peak.place" : "peak.add")}</Button>
     </Box>
   </Stack>;

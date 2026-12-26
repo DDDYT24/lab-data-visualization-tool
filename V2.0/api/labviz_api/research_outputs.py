@@ -330,7 +330,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             else (f"。{point_counts}，按{unit_name}计")
         )
         if fitted:
-            method = peaks.method(fitted, locale == "zh")
+            method = peaks.caption(fitted, locale == "zh")
             description += f". {method}" if locale == "en" else f"。{method}"
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"

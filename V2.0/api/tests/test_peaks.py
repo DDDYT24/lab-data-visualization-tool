@@ -134,14 +134,93 @@ def test_noise_alone_has_no_peak() -> None:
     assert all(fit.df == 498 for fit in fits)
 
 
+def test_every_place_that_cannot_be_fitted_is_named() -> None:
+    x = np.linspace(0, 40, 81)
+    y = spectrum(x, [(50, 12, 4, 0), (80, 26, 5, 0)], 0.8) + 10 + 0.2 * x
+    asked: list[list[float]] = [
+        [12, 26, 26 + beside] for beside in (0, 0.001, 0.1, -0.1, 0.4, 1, -2)
+    ]
+    # Between two readings, closer to each other than these are.
+    asked += [
+        [26, 26.1, 26.2],
+        [12, 12.001, 26],
+        *([12.0, 26.0, float(at)] for at in range(0, 41, 5)),
+    ]
+    for places in asked:
+        with pytest.raises(PreparationError) as refused:
+            peaks.fit_peaks(x.tolist(), y.tolist(), "gaussian", "line", places)
+        assert refused.value.code == "peaks-indistinct", places
+        assert float(refused.value.params["x"]) in places
+
+
+def test_a_peak_whose_top_is_not_in_the_data_is_refused() -> None:
+    x = np.linspace(0, 100, 500)
+    y = spectrum(x, [(100, -3, 8, 0.3), (50, 50, 8, 0.3)], 1)
+    with pytest.raises(PreparationError) as refused:
+        peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve", [0, 50])
+    assert (refused.value.code, refused.value.params["x"]) == ("peaks-outside", "0")
+    found = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve")
+    assert [round(peak.centre.value) for peak in found.peaks] == [50]
+
+
+def test_one_of_many_peaks_can_be_placed_alone() -> None:
+    x = np.linspace(100, 549.5, 900)
+    y = spectrum(x, [(60, 107.5 + 15 * i, 4, 0) for i in range(30)], 0.3) + 10
+    fit = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve", [331.5])
+    assert [peak.centre.value for peak in fit.peaks] == pytest.approx([332.5], abs=0.1)
+    # The others are left in the residuals, and that is said.
+    assert fit.patterned
+    with pytest.raises(PreparationError):
+        peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve", [325])
+
+
+def test_dips_are_no_peaks() -> None:
+    x = np.linspace(0, 100, 500)
+    y = 200 - spectrum(x, [(100, 30, 6, 0.3), (60, 60, 8, 0.5)], 1)
+    assert not peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve").peaks
+
+
+def smoothed(points: int, seed: int) -> Any:
+    """Noise as an instrument gives it that averages over nine readings, with a deviation of 1."""
+    white = np.random.default_rng(seed).normal(0, 3, points + 8)
+    return np.convolve(white, np.ones(9) / 9, "valid")
+
+
+def test_smoothed_and_rounded_noise_is_not_taken_for_peaks() -> None:
+    x = np.linspace(0, 100, 1000)
+    rows = [(50.0, 30.0, 6.0, 0.3), (35.0, 60.0, 8.0, 0.5)]
+    found = [len(peaks.find_peaks(spectrum(x, rows, 0) + smoothed(1000, s))) for s in range(20)]
+    assert found.count(2) >= 19
+    rounded = [np.round(np.random.default_rng(s).normal(0, 0.4, 1000)) for s in range(20)]
+    assert not any(peaks.find_peaks(y) for y in rounded)
+
+
+@pytest.mark.parametrize("points", [200, 1500])
+def test_peaks_that_stand_side_by_side_are_no_noise(points: int) -> None:
+    x = np.arange(float(points))
+    centres = np.arange(10, points - 5, 20.0)
+    y = spectrum(x, [(100, centre, 8, 0) for centre in centres], 1)
+    assert peaks.find_peaks(y) == pytest.approx(centres, abs=1)
+
+
+def test_narrow_peaks_among_many_points_are_all_fitted() -> None:
+    x = np.linspace(0, 1000, 20_000)
+    rows = [(100.0, 25.0 + 50 * i, 0.15, 0.5) for i in range(20)]
+    y = spectrum(x, rows, 1) + 20
+    fit = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve")
+    assert [peak.centre.value for peak in fit.peaks] == pytest.approx(
+        [centre for _, centre, _, _ in rows], abs=0.005
+    )
+    assert not fit.patterned
+
+
 def test_a_peak_does_not_wander_off_to_one_that_was_left_out() -> None:
     x = np.arange(1100, 1700, 2.0)
     rows = [(78.0, 1350.0, 92.0, 0.7), (55.0, 1500.0, 70.0, 0.3), (100.0, 1585.0, 52.0, 0.6)]
     y = spectrum(x, rows, 1.7, seed=6) + 40
     with pytest.raises(PreparationError) as refused:
         peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve", [1350, 1500])
-    assert (refused.value.code, refused.value.params["x"]) == ("peaks-strayed", "1500")
-    assert float(refused.value.params["to"]) == pytest.approx(1580, abs=15)
+    assert (refused.value.code, refused.value.params["x"]) == ("peaks-indistinct", "1500")
     # A hand is not exact: beside the peaks is good enough.
     near = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve", [1330, 1510, 1600])
     assert [peak.centre.value for peak in near.peaks] == pytest.approx([1350, 1500, 1585], abs=3)

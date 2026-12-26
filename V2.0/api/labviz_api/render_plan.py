@@ -308,6 +308,10 @@ class TextNote(ResearchModel):
     x: float
     y: float
     text: str
+    # It names what is drawn at its place and stays there; a result moves with the panel.
+    at: Literal["data"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
 
 
 class RuleNote(ResearchModel):

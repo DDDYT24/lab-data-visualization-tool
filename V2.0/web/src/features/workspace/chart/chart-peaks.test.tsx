@@ -64,6 +64,8 @@ describe("the list of peaks", () => {
     expect(change).toHaveBeenCalledWith({ peakFit: { ...defaultPeakFit, positions: [26] } }, true);
     await list({ ...defaultPeakFit, positions: [26] });
     expect(rows()).toEqual(["Peak 226.25"]);
+    // The button that had the focus is gone.
+    expect(document.activeElement).toBe(button(en.chartSettings.peak.add));
   });
 
   it("goes back to finding the peaks only when they were chosen", async () => {

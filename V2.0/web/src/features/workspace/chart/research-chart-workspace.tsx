@@ -101,8 +101,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const [part, setPart] = useState<ChartPart | null>(null);
   const [hovered, setHovered] = useState<ChartPart | null>(null);
   const [resultsOpen, setResultsOpen] = useState(false);
-  /** The place of a new peak is being chosen in the figure. */
-  const [placing, setPlacing] = useState(false);
+  /** The place of a new peak is being chosen in the figure of this chart, table and fit, and of no other. */
+  const [placingIn, setPlacingIn] = useState<{ chart?: string; source: ChartDraftSource | null; kind: string; fit: PeakFit } | null>(null);
   /** How the peaks would be fitted by the option that is pointed at. */
   const [peek, setPeek] = useState<PeakFit | null>(null);
   const resultsId = useId();
@@ -273,6 +273,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   // One that was taken stays until its figure is drawn.
   const peekPlan = peekInput && peeked?.of === peekInput && !(upToDate && sameValue(peek, settings.peakFit)) ? peeked.plan : null;
   const setPeakFit = (peakFit: PeakFit) => editor.change({ peakFit }, true);
+  const placing = placingIn !== null && placingIn.source === source && placingIn.chart === chart?.id && placingIn.kind === settings.kind && sameValue(placingIn.fit, settings.peakFit);
+  // It ends there: coming back does not begin it again.
+  if (placingIn && !placing) setPlacingIn(null);
+  const setPlacing = (on: boolean, fit = settings.peakFit) => setPlacingIn(on ? { chart: chart?.id, source, kind: settings.kind, fit } : null);
   // The last comparison keeps its place, unseen, while the next is computed: no old p is shown.
   // Saving asks for nothing, and what it saves is what is drawn.
   const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked)) && !draft.view?.pending);
@@ -313,9 +317,16 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
 
   // A peak that the data do not show is told by its place, and can be given up there.
   const unseen = draft.error as { code?: string; params?: { x?: string } } | null;
-  const refusedPeak = settings.peakFit.positions && ["peaks-indistinct", "peaks-outside", "peaks-strayed"].includes(unseen?.code ?? "") ? Number(unseen?.params?.x) : null;
+  const refusedPeak = settings.peakFit.positions && ["peaks-indistinct", "peaks-outside"].includes(unseen?.code ?? "") ? Number(unseen?.params?.x) : null;
+  // Where they cannot be found, the figure comes without peaks, and they are placed in it.
+  const unfound = choices.takes("peakFit") && !settings.peakFit.positions && ["peaks-many", "fit-nonconvergent"].includes(unseen?.code ?? "");
+  function placeThem() {
+    const fit = { ...settings.peakFit, positions: [] };
+    setPeakFit(fit); setPlacing(true, fit);
+  }
   const refusal = !!draft.error && <Alert severity="error" data-testid="chart-refusal" action={refusedPeak !== null
-    ? <Button color="inherit" size="small" onClick={() => setPeakFit(withoutPeak(settings.peakFit, [], refusedPeak))}>{text("removePeak")}</Button> : isRefusal(draft.error) ? undefined
+    ? <Button color="inherit" size="small" onClick={() => setPeakFit(withoutPeak(settings.peakFit, [], refusedPeak))}>{text("removePeak")}</Button>
+    : unfound ? <Button color="inherit" size="small" onClick={placeThem}>{text("placePeaks")}</Button> : isRefusal(draft.error) ? undefined
     : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
     {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>;
 
@@ -361,8 +372,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             selected={tracing.knows ? [] : selected} showParameterTables={!shownSpec.fit || fitInPlan}
             over={(canvas) => <>
               <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={openPart} tracing={tracing} />
-              {placing && peaks && <PeakPlacer chart={canvas} plan={plan} onCancel={() => setPlacing(false)}
-                onPlace={(x) => { setPlacing(false); setPeakFit(withPeak(settings.peakFit, peaks, x)); }} />}
+              {placing && peaks && upToDate && <PeakPlacer chart={canvas} plan={plan} onCancel={() => setPlacing(false)}
+                onPlace={(x) => { setPlacingIn(null); setPeakFit(withPeak(settings.peakFit, peaks, x)); }} />}
             </>} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>
               {interactive(chart) && <Alert severity="warning" role="status">{t("Interactive view unavailable; showing the saved image.", "交互视图暂不可用，显示已保存的图片。")}</Alert>}
@@ -431,7 +442,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
           </TextField>}
           <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
             numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
         </Box>
       </Paper>

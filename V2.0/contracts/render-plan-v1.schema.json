@@ -1738,6 +1738,18 @@
         "text": {
           "title": "Text",
           "type": "string"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "const": "data",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "At"
         }
       },
       "required": [

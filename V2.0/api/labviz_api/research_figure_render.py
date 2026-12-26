@@ -65,6 +65,7 @@ from .plan_notes import (
     chart_marks,
     check_note,
     comparison,
+    inside,
     resolve_brackets,
 )
 from .plan_ticks import PLAIN_CONTROL, axis_position, axis_value
@@ -510,14 +511,24 @@ def check_layers(panels: list[list[dict[str, Any]]]) -> None:
 def position_result_notes(
     panel: dict[str, Any], notes: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
+    """Results stand under the top of the panel, one below the other; what names something in the
+    data stays over it, and goes with it where the axes end before it."""
+
     def at(dimension: str, fraction: float) -> float:
         axis = panel["axes"][dimension]
         scale = axis["scale"]
         low, high = (axis_position(scale, edge) for edge in axis["domain"])
         return axis_value(scale, low + fraction * (high - low))
 
-    return [
-        {**note, "x": at("x", 0.5), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(notes)
+    axes, highest = panel["axes"], at("y", 0.95)
+    named = [
+        {**note, "y": min(note["y"], highest)}
+        for note in notes
+        if "at" in note and inside(axes["x"], note["x"]) and note["y"] >= min(axes["y"]["domain"])
+    ]
+    results = [note for note in notes if "at" not in note]
+    return named + [
+        {**note, "x": at("x", 0.5), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(results)
     ]
 
 
