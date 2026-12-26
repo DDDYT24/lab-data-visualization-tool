@@ -48,6 +48,8 @@ CURVE_DEGREES = (1, 2, 3, 4, 5)
 AIC_MARGIN = 10.0
 #: How far from its place, as a share of the range of x, a narrow peak may end: a hand is not exact.
 STRAY = 0.05
+#: How far inside the data a place can be when its peak has its top beyond them.
+FLANK = 0.5
 #: An area is told from none when it is this many times its standard error.
 AREA_ERRORS = 2
 #: Residuals below this part of the range of the data cannot be seen, whatever their pattern.
@@ -509,7 +511,8 @@ def _unshown(
     for index, (peak, centre) in enumerate(zip(found, centres, strict=True)):
         at, width = peak["centre"].value, peak["width"].value
         if abs(at) >= 1 - ROUNDING:
-            return index, "peaks-outside"
+            # Only a place near the edge can be the flank of a peak beyond it.
+            return index, "peaks-outside" if abs(at - centre) <= FLANK else "peaks-indistinct"
         if abs(at - centre) > max(width, 2 * STRAY) or width >= 2:
             return index, "peaks-indistinct"
         if peak["height"].value <= ROUNDING:

@@ -153,6 +153,15 @@ def test_every_place_that_cannot_be_fitted_is_named() -> None:
         assert float(refused.value.params["x"]) in places
 
 
+@pytest.mark.parametrize("seed", range(1, 7))
+def test_a_place_far_from_the_edge_is_never_called_outside_the_data(seed: int) -> None:
+    x = np.linspace(0, 40, 81)
+    y = spectrum(x, [(80, 26, 5, 0)], 0.8, seed) + 10 + 0.2 * x
+    with pytest.raises(PreparationError) as refused:
+        peaks.fit_peaks(x.tolist(), y.tolist(), "gaussian", "line", [12, 26])
+    assert (refused.value.code, refused.value.params["x"]) == ("peaks-indistinct", "12")
+
+
 def test_a_peak_whose_top_is_not_in_the_data_is_refused() -> None:
     x = np.linspace(0, 100, 500)
     y = spectrum(x, [(100, -3, 8, 0.3), (50, 50, 8, 0.3)], 1)

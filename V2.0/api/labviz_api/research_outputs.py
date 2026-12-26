@@ -714,6 +714,9 @@ def materialize(
                             filename,
                         ]
                     )
+                if fitted := layer_science.get("peakFit"):
+                    test_methods_en.append(peaks.caption(fitted, False) + ".")
+                    test_methods_zh.append(peaks.caption(fitted, True) + "。")
             sheet = workbook.create_sheet(tab_name)
             xlsx_row(sheet, ["Source observations"])
             xlsx_row(sheet, headers)

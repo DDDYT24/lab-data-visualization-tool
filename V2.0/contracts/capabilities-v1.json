@@ -661,6 +661,7 @@
     "axis-control-invalid": [],
     "axis-log-bars": [],
     "axis-log-nonpositive": [],
+    "axis-residuals-linear": [],
     "axis-ticks-outside": [],
     "bracket-chart": [],
     "bracket-method": [],

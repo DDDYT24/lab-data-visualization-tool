@@ -848,6 +848,7 @@
     "axis-control-invalid": "坐标轴界限和刻度必须递增，且至少有两个刻度。",
     "axis-log-bars": "柱形从零开始，只能使用线性坐标轴。",
     "axis-log-nonpositive": "对数轴的数值和界限都必须大于零。",
+    "axis-residuals-linear": "峰下方的残差需要线性的纵轴。",
     "axis-ticks-outside": "所有刻度都必须位于坐标轴范围内。",
     "bundle-classic": "这张图的面板都是经典图表，保存时没有记录制作步骤，因此无法重新计算。",
     "bundle-size": "这张图的数据太大，无法生成复现包。",
@@ -1725,7 +1726,7 @@
       "centre": "中心",
       "width": "半高全宽",
       "area": "面积",
-      "numbered": "峰 {name}"
+      "at": "{place} 处的峰"
     }
   }
 }

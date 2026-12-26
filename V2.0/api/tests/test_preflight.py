@@ -312,7 +312,7 @@ def test_the_tiff_of_a_figure_of_another_version_says_that_it_is_drawn_again(
         return "tiff-redrawn" in codes, "draws its TIFF again" in draft.text
 
     assert said(170) == (False, False)
-    monkeypatch.setattr("labviz_api.research_figure_board.__version__", "2.8.0")
+    monkeypatch.setattr("labviz_api.research_figure_board.__version__", "0.0.0")
     assert said(171) == (True, True)
     # Versions before 2.7 stored neither the TIFF nor which of them drew the figure.
     monkeypatch.undo()

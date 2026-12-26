@@ -224,6 +224,7 @@ def difference(
     """
     if before is None:
         before = after.model_copy(update={"facts": [], "total": 0})
+    before, after = _peaks_by_place(before, after)
     same_method = before.method == after.method
     same_version = before.method_version == after.method_version
     same_unit = before.unit == after.unit
@@ -278,6 +279,46 @@ def difference(
         "rows": rows,
         "total": max(before.total, after.total) if cut else len(rows),
     }
+
+
+def _peaks_by_place(before: ResultFacts, after: ResultFacts) -> tuple[ResultFacts, ResultFacts]:
+    """Both results with each fitted peak named by its place instead of its number.
+
+    One more peak on the left gives all others a new number. The two that stand nearest are the
+    same peak when they are no further apart than the narrower of them is wide.
+    """
+
+    def peaks(side: ResultFacts) -> dict[Any, dict[str, float]]:
+        found: dict[Any, dict[str, float]] = {}
+        for fact in side.facts:
+            if fact.kind == "fit" and fact.level is not None:
+                found.setdefault(fact.level, {})[fact.name] = fact.value
+        return found
+
+    def placed(side: ResultFacts, places: dict[Any, float]) -> ResultFacts:
+        facts = [
+            fact.model_copy(update={"level": places[fact.level]})
+            if fact.kind == "fit" and fact.level is not None
+            else fact
+            for fact in side.facts
+        ]
+        return side.model_copy(update={"facts": facts})
+
+    was, now = peaks(before), peaks(after)
+    old_places = {level: peak["centre"] for level, peak in was.items()}
+    new_places = {level: peak["centre"] for level, peak in now.items()}
+    apart = sorted(
+        (abs(old_places[old] - new_places[new]), old, new)
+        for old in was
+        for new in now
+        if abs(old_places[old] - new_places[new]) <= min(was[old]["width"], now[new]["width"])
+    )
+    paired: dict[Any, Any] = {}
+    for _, old, new in apart:
+        if old not in paired and new not in paired.values():
+            paired[old] = new
+    places = {old: new_places[paired[old]] if old in paired else old_places[old] for old in was}
+    return placed(before, places), placed(after, new_places)
 
 
 def _turned(fact: Fact) -> Fact:

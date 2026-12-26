@@ -50,7 +50,7 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
     const statistic = row.kind === "statistic" && effect ? "F" : name;
     const pair = row.other !== null ? `${formatLevel(row.group, language)} − ${formatLevel(row.other, language)}`
       : row.group === null && row.name === "comparison" ? formatLevel(null, language) : row.group;
-    const level = row.level === null ? null : row.kind === "fit" ? t("peak.numbered", { name: row.level }) : formatLevel(row.level, language);
+    const level = row.level === null ? null : row.kind === "fit" ? t("peak.at", { place: formatLevel(row.level, language) }) : formatLevel(row.level, language);
     const of = [effect, pair, level].filter((part) => part !== null);
     const head = row.name === "comparison" ? (row.kind === "p" ? t("adjustedP") : t("difference")) : statistic;
     // A test's own P says which test it is; a changed test has its alert instead.

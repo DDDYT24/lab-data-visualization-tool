@@ -27,7 +27,7 @@ from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_figure_render import render_board
 from labviz_api.research_outputs import chart_caption
-from labviz_api.result_difference import result_facts
+from labviz_api.result_difference import difference, result_facts
 
 __all__ = ["lab"]
 
@@ -36,8 +36,8 @@ X = np.linspace(0, 40, 81)
 ROWS = [(50.0, 12.0, 4.0, 0.0), (80.0, 26.0, 5.0, 0.0)]
 
 
-def table(noise: float = 0.8, group: str = "") -> str:
-    y = spectrum(X, ROWS, noise) + 10 + 0.2 * X
+def table(noise: float = 0.8, group: str = "", rows: Any = ROWS, seed: int = 1) -> str:
+    y = spectrum(X, rows, noise, seed) + 10 + 0.2 * X
     lines = [f"{a:g},{b:.2f}{group}" for a, b in zip(X, y, strict=True)]
     return "\n".join(["shift,v" + (",g" if group else ""), *lines])
 
@@ -224,11 +224,61 @@ def test_a_caption_says_when_the_errors_are_too_small() -> None:
     assert "实际误差更大。" in chart_caption(poor, "zh")
 
 
+def test_a_figure_keeps_the_axis_of_the_residuals_linear() -> None:
+    for scale in ("log10", "symlog"):
+        with pytest.raises(PreparationError) as error:
+            labels_of(chart(), axes={"y": {"scale": scale}})
+        assert error.value.code == "axis-residuals-linear"
+
+
+@pytest.mark.parametrize(
+    ("peaks", "changed"),
+    [
+        ([(15.0, 4.0, 2.5, 0.0), *ROWS], [("new", 4), ("kept", 12), ("kept", 26)]),
+        (ROWS[1:], [("kept", 26), ("gone", 12)]),
+    ],
+)
+def test_new_data_are_compared_peak_by_peak_and_not_by_number(
+    peaks: list[tuple[float, ...]], changed: list[tuple[str, float]]
+) -> None:
+    before = result_facts(chart())
+    rows = difference(before, result_facts(chart(table(rows=peaks, seed=4))))["rows"]
+    states = {(True, True): "kept", (True, False): "gone", (False, True): "new"}
+    centres = [row for row in rows if row["name"] == "centre"]
+    assert [
+        (states[bool(row["before"]), bool(row["after"])], round(row["level"])) for row in centres
+    ] == changed
+    for row in rows:
+        if row["name"] == "area" and row["change"] is not None:
+            assert abs(row["change"]) < 0.05 * row["before"]["value"]
+
+
 def test_what_new_data_changed_names_each_peak() -> None:
     facts = [fact for fact in result_facts(chart()).facts if fact.kind == "fit"]
     assert [(fact.level, fact.name) for fact in facts] == [
         (index, name) for index in (1, 2) for name in ("centre", "width", "area")
     ]
+
+
+def test_the_methods_of_an_output_name_the_fit_of_each_layer(lab: Lab) -> None:
+    revision = applied(
+        lab.client, lab.project, table().encode(), {"mapping": {"value": "v", "x": "shift"}}
+    )
+    good, poor = (
+        lab.post(
+            "/charts",
+            {
+                "revisionId": revision,
+                "spec": {"kind": "peaks", "peakFit": {"shape": "gaussian", "baseline": baseline}},
+            },
+        )
+        for baseline in ("line", "constant")
+    )
+    prepared = lab.post("/outputs/preview", {"boardId": lab.board([good, poor])})
+    first, second = prepared["notes"]["methodsEn"].split("\n\n")[:2]
+    assert "Gaussian peaks and a straight baseline, fitted together by least squares." in first
+    assert "pattern" not in first and "The residuals have a pattern" in second
+    assert "高斯峰与直线基线" in prepared["notes"]["methodsZh"]
 
 
 def test_a_saved_chart_comes_back_as_it_was(tmp_path: Path) -> None:
@@ -267,5 +317,6 @@ def test_a_figure_of_peaks_is_computed_again_and_drawn_from_new_data(
     check = checked(lab.preview(lab.template(board)["id"], [data(2)]))
     (report,) = check["panels"]
     rows = rows_of(report["difference"], "fit", "centre")
-    assert [row["level"] for row in rows] == [1, 2] and all(row["change"] for row in rows)
+    assert [row["level"] for row in rows] == [row["after"]["value"] for row in rows]
+    assert [round(row["level"]) for row in rows] == [12, 26] and all(row["change"] for row in rows)
     assert lab.apply(check)

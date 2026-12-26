@@ -12,7 +12,7 @@ from ..fit.peaks import MAX_PEAKS, Estimate, fit_peaks
 from ..precision import canonical
 from ..stats.units import fit_values
 from ..text import Text
-from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
+from .base import RESIDUALS, Groups, Layer, LayerPlan, Mark, PlanContext, Result
 from .xy import observed_x, place_points
 
 if TYPE_CHECKING:
@@ -123,10 +123,16 @@ def told(fitted: Result) -> Result:
     }
 
 
-def table(fitted: Result, zh: bool) -> Result:
+def named(fitted: Result, zh: bool) -> str:
     shape = getattr(SHAPES[fitted["shape"]], "zh" if zh else "en")
+    if not zh:
+        return f"{shape} peaks"
+    return f"{shape} 峰" if shape[-1].isascii() else f"{shape}峰"
+
+
+def table(fitted: Result, zh: bool) -> Result:
     return {
-        "title": f"{shape}峰" if zh else f"{shape} peaks",
+        "title": named(fitted, zh),
         "columns": ["峰", "中心 ± 标准误", "半高全宽 ± 标准误", "面积 ± 标准误"]
         if zh
         else ["Peak", "Centre ± SE", "FWHM ± SE", "Area ± SE"],
@@ -139,17 +145,15 @@ def table(fitted: Result, zh: bool) -> Result:
 
 def method(fitted: Result, zh: bool) -> str:
     """What was fitted, as a caption and the lines under the chart say it."""
-    shape = getattr(SHAPES[fitted["shape"]], "zh" if zh else "en")
     degree = fitted["degree"]
     if zh:
         under = {0: "水平基线", 1: "直线基线"}.get(degree, f"{degree} 次多项式基线")
-        after = " " if shape[-1].isascii() else ""
         join = " " if under[0].isascii() else ""
-        return f"{shape}{after}峰与{join}{under}一起用最小二乘法拟合"
+        return f"{named(fitted, zh)}与{join}{under}一起用最小二乘法拟合"
     under = {0: "a level baseline", 1: "a straight baseline"}.get(
         degree, f"a polynomial baseline of degree {degree}"
     )
-    return f"{shape} peaks and {under}, fitted together by least squares"
+    return f"{named(fitted, zh)} and {under}, fitted together by least squares"
 
 
 def disclosures(fitted: Result, zh: bool) -> list[str]:
@@ -246,9 +250,7 @@ def plan(context: PlanContext) -> LayerPlan:
     built.above.append(
         line("fit:zero", name, BASELINE_COLOR, [x[0], x[-1]], [zero, zero]) | {"width": 0.8}
     )
-    built.above.append(
-        line("fit:residuals", name, FIT_COLOR, residuals["x"], moved) | {"width": 0.8}
-    )
+    built.above.append(line(RESIDUALS, name, FIT_COLOR, residuals["x"], moved) | {"width": 0.8})
     if curves:
         built.parameter_tables.append(table(fitted, zh))
     across = x[-1] - x[0]

@@ -29,6 +29,7 @@ RefusalCode = Literal[
     "axis-control-invalid",
     "axis-log-bars",
     "axis-log-nonpositive",
+    "axis-residuals-linear",
     "axis-ticks-outside",
     "bundle-classic",
     "bundle-size",

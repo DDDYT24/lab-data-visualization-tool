@@ -11,6 +11,8 @@ from ..text import Text
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
 
+#: The line of residuals that a layer draws below its data, on their scale.
+RESIDUALS = "fit:residuals"
 Mark = dict[str, Any]
 Result = dict[str, Any]
 # Included observations by group label.
