@@ -17,7 +17,7 @@ from pydantic import Field
 
 from . import saved_work
 from .artifacts import MEDIA_TYPES, remember
-from .engine.layers import LAYERS
+from .engine.layers import LAYERS, peaks
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -299,9 +299,12 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             for group in plotted
             for cell in group.get("cells", [group])
         ]
-        # Per-time summaries have no single summaryN for the whole group.
+        fitted = science.get("peakFit")
+        # Per-time summaries have no single summaryN for the whole group. The readings along one
+        # curve are not units.
         if (
             layer
+            and not fitted
             and layer.x_axis == "numeric"
             and spec["summaryUnit"] == "experimental_unit"
             and all(group["independentUnits"] is not None for group in plotted)
@@ -326,6 +329,9 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             if locale == "en"
             else (f"。{point_counts}，按{unit_name}计")
         )
+        if fitted:
+            method = peaks.method(fitted, locale == "zh")
+            description += f". {method}" if locale == "en" else f"。{method}"
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
         if named_unit(chart["unit"]):

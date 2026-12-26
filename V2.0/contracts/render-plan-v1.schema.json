@@ -1004,6 +1004,7 @@
             "factor_strip",
             "factor_bar",
             "xy",
+            "peaks",
             "histogram",
             "box",
             "bar",

@@ -10,12 +10,12 @@ const told = (asked: Parameters<typeof chartTypes>[0]) => chartTypes(asked).map(
 it.each([
   ["a column table", { table: "column", mapping: { value: "Value", group: "Group", experimentalUnit: "Unit" } }, [
     "grouped_strip", "violin", "bar_points", "box_points",
-    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "peaks: x", "contingency: contingency", "survival: survival"]],
   ["a grouped table", { table: "grouped", mapping: { value: "Value", group: "Group", factorB: "Time" } }, [
     "factor_strip", "factor_bar", "grouped_strip", "violin", "bar_points", "box_points",
-    "paired: sample+pair+time", "xy: x", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "xy: x", "peaks: x", "contingency: contingency", "survival: survival"]],
   ["an XY table", { table: "xy", mapping: { value: "Value", group: "Group", x: "Dose", factorB: null } }, [
-    "xy", "grouped_strip", "violin", "bar_points", "box_points",
+    "xy", "peaks", "grouped_strip", "violin", "bar_points", "box_points",
     "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "contingency: contingency", "survival: survival"]],
   ["a counts table", { table: "contingency" }, ["contingency", ...layerKinds.map((key) => `${key}: measured`), "survival: survival"]],
   ["a survival table", { table: "survival" }, ["survival", ...layerKinds.map((key) => `${key}: measured`), "contingency: contingency"]],
@@ -26,7 +26,7 @@ it.each([
 it("fits no type to files whose measurement is not named", () => {
   const files = (mapping: Record<string, string | null>) => chartTypes({ files: true, mapping }).filter(({ lacks }) => !lacks).map(({ key }) => key);
   expect(files({ group: "Group", x: "Dose" })).toEqual([]);
-  expect(files({ value: "Value", x: "Dose" })).toEqual(["xy", "grouped_strip", "violin", "bar_points", "box_points"]);
+  expect(files({ value: "Value", x: "Dose" })).toEqual(["xy", "peaks", "grouped_strip", "violin", "bar_points", "box_points"]);
 });
 
 it("names what only the registry says a type needs", () => {

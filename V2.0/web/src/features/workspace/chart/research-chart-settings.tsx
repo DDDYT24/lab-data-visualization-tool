@@ -14,6 +14,7 @@ import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
 import { partKey, samePart, type ChartPart } from "./chart-parts";
+import { ChartPeaks } from "./chart-peaks";
 import { OrderList } from "./order-list";
 import { ChartTestChoice, ChartTestNeeds, ChartTestTip } from "./research-chart-test";
 
@@ -36,7 +37,7 @@ const sheet = { "@media (max-width:1199.95px)": { position: "fixed", zIndex: "ap
 /** The settings of the chart: of the whole figure, or of the part of it that is open. */
 export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, numbers, ...props }: Props) {
   const t = useTranslations("chartSettings");
-  const { choices, data } = props;
+  const { choices, data, peaks } = props;
   const section = useRef<HTMLDivElement>(null);
   /** What had the focus in the figure when a part was opened there, to go back to; a row of the list is found again by its part. */
   const opener = useRef<HTMLElement | null>(null);
@@ -44,7 +45,8 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
     switch (part.kind) {
       case "xAxis": return choices.takes("pairTimes") || (choices.takes("conditions") && data.groups.length > 0);
       case "summary": return choices.takes("summary");
-      case "curve": return choices.numericX;
+      case "curve": return choices.takes("fit");
+      case "peak": return !!peaks?.some(({ name }) => name === part.name);
       case "test": return choices.chosenTest !== null;
       case "group": return data.groups.includes(part.name);
       case "level": return choices.coloursLevels && data.levels.includes(part.name);
@@ -78,7 +80,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
     {part ? <Stack key={key} spacing={2} data-testid="chart-part" sx={{ ...forwards, ...sheet }}>
       <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={close} sx={{ alignSelf: "flex-start", ml: -1 }}>{t("back")}</Button>
       <Typography component="h3" variant="subtitle1" tabIndex={-1} sx={{ fontWeight: 600, outline: 0, overflowWrap: "anywhere" }}>
-        {"name" in part ? <LabelMarkup label={part.name} /> : t(`part.${part.kind}`)}</Typography>
+        {part.kind === "peak" ? t("partNamed.peak", { name: part.name }) : "name" in part ? <LabelMarkup label={part.name} /> : t(`part.${part.kind}`)}</Typography>
       {numbers}
       <ChartPartSettings part={part} {...props} />
     </Stack> : <Box sx={backwards}><Overview {...props} exists={exists} onPart={onPart} hovered={hovered} onHover={onHover} /></Box>}
@@ -119,14 +121,15 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       onChange={(_, next: "vertical" | "horizontal" | null) => { if (next) change({ orientation: next === "vertical" ? null : next }, true); }}>
       {(["vertical", "horizontal"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`orientation.${key}`)}</ToggleButton>)}
     </ToggleButtonGroup>}
-    <Box data-testid="chart-test">
+    {choices.takes("peakFit") && <ChartPeaks {...props} hovered={hovered} onHover={onHover} onPart={onPart} />}
+    {layer.tests && <Box data-testid="chart-test">
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {choices.chosenTest ? opens({ kind: "test" }, true) : heading(t("part.test"))}
         <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
       </Stack>
       <ChartTestChoice {...testProps(props)} disabled={testsClosed} />
       <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
-    </Box>
+    </Box>}
     {choices.markable && <Box>
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {heading(t("marks.title"))}
@@ -154,7 +157,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     </Box>}
     {choices.takes("showPoints") && <FormControlLabel label={t("showPoints")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}
       control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.points} onChange={(_, points) => change({ points }, true)} />} />}
-    {data.groups.length > 0 && <Box>
+    {!choices.takes("peakFit") && data.groups.length > 0 && <Box>
       {heading(t("groupsHeading"))}
       {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels, (groupOrder) => change({ groupOrder }, true))}
     </Box>}

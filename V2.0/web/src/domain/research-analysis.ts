@@ -144,6 +144,7 @@ export type TestSpec = {
  */
 export function methodsFor(kind: LayerKind, mapping: Record<string, string | null | undefined> | undefined, auc = false) {
   const paired = layers[kind].xAxis === "pairTimes";
+  if (!layers[kind].tests) return [];
   return methodKeys.filter((key) => {
     const family = methods[key].family;
     if (auc) return family === "two_groups" || family === "groups";

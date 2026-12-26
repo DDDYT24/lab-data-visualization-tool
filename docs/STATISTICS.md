@@ -15,6 +15,7 @@ of a test beside it; whether they hold, and whether the design is sound, is for 
 - [Counts](#counts)
 - [Survival](#survival)
 - [Curve fits](#curve-fits)
+- [Peaks](#peaks)
 - [Comparing two EC50s](#comparing-two-ec50s)
 - [Area under the curve and normalisation](#area-under-the-curve-and-normalisation)
 - [Charts made from an imported file](#charts-made-from-an-imported-file)
@@ -199,6 +200,39 @@ Least squares on the measured scale, every point with the same weight.
 
 The line drawn with a Pearson correlation is the ordinary least-squares line.
 
+## Peaks
+
+One curve at a time, up to 20,000 points and 20 peaks. All peaks and the baseline under them are fitted
+together by least squares, every point with the same weight.
+
+| Shape | Height *h*, centre *c*, full width at half maximum *w*, u = (x − c)/w | Area |
+| --- | --- | --- |
+| Gaussian | h·e^(−4 ln 2·u²) | 1.0645·h·w |
+| Lorentzian | h / (1 + 4u²) | 1.5708·h·w |
+| Pseudo-Voigt | η·Lorentzian + (1 − η)·Gaussian of the same width, 0 ≤ η ≤ 1 | the same mixture of both areas |
+
+- **State the shape with every area.** Two shapes can leave nearly the same residuals and areas that
+  differ by a third or more, because the tails of a Lorentzian reach far out.
+- **Baseline:** level, a line, or a curve. The curve is a polynomial of degree 1 to 5; a higher degree is
+  taken when it lowers the AIC by more than 10. The result states the degree. The baseline is never
+  subtracted beforehand: that takes the tails of the peaks with it and makes the areas too small.
+- **Finding:** a maximum is a peak when it stands out by more than noise alone would, and by at least 2 %
+  of the range of the data, at some width of Gaussian smoothing. The smoothing only finds peaks; the fit
+  uses the data as they are. A shoulder without a maximum of its own is not found: add it by hand.
+  One or two readings that stand alone, as a cosmic ray leaves them, are not taken for a peak, though they
+  stay in the fit. A weak peak only two points wide can be missed for the same reason.
+- **A peak added by hand** is refused when the data are explained as well without it: when leaving it out,
+  or merging it with a neighbour closer than one width, raises the AIC by no more than 10. So is one that
+  the fit moves by more than its own width and 5 % of the range of x, to fill in for a peak left out elsewhere.
+- Standard errors come from the Jacobian at the solution and RSS/(*n* − *p*); that of the area takes the
+  correlation of height, width and mixture into account. A mixture that ends at 0 or 1 is held there.
+  They do not count that the degree of the baseline was chosen from the same data. For three overlapping
+  pseudo-Voigt peaks on a curve (400 simulated spectra), 82 to 91 % of the areas were within 2 standard
+  errors of the truth instead of 95 %.
+- **Residuals with a pattern** (Durbin-Watson ratio more than 5 standard errors below 2) are named under
+  the figure. The baseline or the shape does not suit the data, or the readings were smoothed, and the
+  errors are larger than stated. In crowded pseudo-Voigt peaks a wrong baseline can hide without one.
+
 ## Comparing two EC50s
 
 One 4PL curve is fitted to each experimental unit. Welch's t-test then compares the log10 EC50s of
@@ -268,7 +302,11 @@ The tests compare LabViz with numbers computed by R 4.6.2 from synthetic data. T
 | Kaplan-Meier, log-rank | `survfit`, `survdiff` (survival 3.8-12) | 1e-9 |
 | 4PL, per-unit EC50 ratio | `drm` (drc 4.0-0), `t.test` | 2e-3; p-value of the ratio 5e-3 |
 | Michaelis-Menten, one-phase | `nls` | 2e-3 |
+| Peaks | `nls` with exact derivatives | 1e-6; residual sum of squares 1e-9 |
 | Area under the curve | trapezoids written out in R | 1e-12 |
+
+The peaks are also checked against the certified values of NIST for
+[Gauss1, Gauss2 and Gauss3](https://www.itl.nist.gov/div898/strd/nls/nls_main.shtml), to 1e-6.
 
 Two parts have no key from R. The error bars are checked against values worked out by hand. The fits of
 charts made from an imported file are checked against

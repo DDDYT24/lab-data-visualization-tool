@@ -9,6 +9,15 @@ export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters
 export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
 export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum as FitModel[];
 
+export type PeakShape = "gaussian" | "lorentzian" | "pseudo_voigt";
+export type PeakBaseline = "constant" | "line" | "curve";
+const peakFields = specJson.$defs.PeakFitSpec.properties;
+export const peakShapes = peakFields.shape.enum as PeakShape[];
+export const peakBaselines = peakFields.baseline.enum as PeakBaseline[];
+/** Without positions the server finds the peaks. */
+export type PeakFit = { shape: PeakShape; baseline: PeakBaseline; positions?: number[] | null };
+export const defaultPeakFit: PeakFit = { shape: peakFields.shape.default as PeakShape, baseline: peakFields.baseline.default as PeakBaseline, positions: null };
+
 export type Condition = { label: string; groups: string[] };
 export type ConditionTable = { groups: string[]; rows: Condition[] };
 /** `group` is a level of factor B in a chart coloured by levels. */
@@ -45,6 +54,8 @@ export type ScientificChartSpec = {
   conditions?: ConditionTable;
   /** Drawn lying, with the groups from the top down; absent in an upright chart. */
   orientation?: "horizontal";
+  /** How the peaks of a spectrum are fitted; absent in every other chart. */
+  peakFit?: PeakFit;
 };
 type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**
@@ -89,6 +100,13 @@ const summaryFields = {
   summary: z.number().nullable(), summaryN: z.number().nullable(),
   interval: z.tuple([z.number(), z.number()]).optional(),
 };
+const estimate = z.object({ estimate: z.number(), se: z.number(), text: z.string() });
+/** The fitted peaks from left to right: `position` is where the fit of one began, `share` its part of the area of all. */
+const fittedPeaksSchema = z.object({
+  degree: z.number(), residualSd: z.number(), patterned: z.boolean(),
+  components: z.array(z.object({ position: z.number(), centre: estimate, width: estimate, height: estimate, area: estimate, mixture: estimate, share: z.number() })),
+});
+export type FittedPeak = z.infer<typeof fittedPeaksSchema>["components"][number];
 export const scientificChartSchema = chartHeader.extend({
   /** The styles somebody chose; the spec names one for every label. */
   chosenStyles: z.array(z.object({ group: z.string().nullable(), color: z.string(), marker: z.enum(["o", "s", "^", "D", "v"]) })),
@@ -102,6 +120,7 @@ export const scientificChartSchema = chartHeader.extend({
   analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
   /** The most of its comparisons whose brackets leave room for the data; null without any. */
   marksFit: z.enum(["all", "control", "none"]).nullable().optional(),
+  peakFit: fittedPeaksSchema.optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
@@ -167,7 +186,7 @@ const drawnChartSchema = chartTraceSchema.extend({
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
     spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
-    analysis: true, normalisation: true, marksFit: true, densityMethods: true,
+    analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
   /** What the settings can name. */

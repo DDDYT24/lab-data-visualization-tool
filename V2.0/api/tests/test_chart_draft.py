@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import sqlite3
 import threading
 import time
@@ -92,6 +93,16 @@ GAPPED["cells"][2][3] = ""
 DOSES = rows("xy", "R13", "concentration_uM", "viability_pct", "compound")
 CURVE = {"model": "four_parameter_logistic"}
 
+SPECTRUM = {
+    "tableType": "xy",
+    "cells": [
+        ["shift", "All"],
+        *(
+            [f"{x / 2:g}", f"{10 + (x * 7 % 5) / 10 + 50 * math.exp(-((x / 2 - 12) ** 2) / 6):.2f}"]
+            for x in range(61)
+        ),
+    ],
+}
 TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
     "R01": (
         column("R01", "group"),
@@ -143,6 +154,10 @@ TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
     "R15": (
         rows("xy", "R15", "time_h", "abundance"),
         [{"kind": "xy", "fit": {"model": "one_phase_decay"}}],
+    ),
+    "a spectrum": (
+        SPECTRUM,
+        [{"kind": "peaks"}, {"kind": "peaks", "peakFit": {"shape": "gaussian", "positions": [12]}}],
     ),
     "R18": (
         rows("xy", "R18", "predictor", "response"),

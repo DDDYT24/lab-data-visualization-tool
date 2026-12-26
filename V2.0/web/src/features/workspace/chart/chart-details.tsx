@@ -25,6 +25,14 @@ function downloadExample(example: ScientificChartSpec["kind"]) {
       for (let r = 1; r <= 3; r++) rows.push(`s${s},A,${r},${s + r - 2},mV,baseline,`);
     }
   }
+  if (layers[example].options.includes("peakFit")) {
+    rows.length = 1;
+    // Two peaks on a sloping line, with a ripple in the place of noise.
+    for (let s = 1; s <= 200; s++) {
+      const x = 1000 + 4 * s, peak = (at: number, half: number) => 1 / (1 + (x - at) / half * ((x - at) / half));
+      rows.push(`s${s},A,1,${(20 + s / 20 + 80 * peak(1350, 45) + 100 * peak(1585, 30) + Math.sin(s * 7)).toFixed(2)},mV,baseline,,${x}`);
+    }
+  }
   const url = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = `labviz-${example}-example.csv`;
   anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);

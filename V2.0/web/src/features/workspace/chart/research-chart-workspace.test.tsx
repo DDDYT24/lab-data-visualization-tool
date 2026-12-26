@@ -1089,6 +1089,19 @@ describe("the figure on the screen and what is saved", () => {
   });
 });
 
+it("says which peak the data do not show and gives it up in one step", async () => {
+  emptyHistory();
+  const asked = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.peakFit;
+  await render(); await takeType("Peaks"); await generate();
+  expect(asked()).toEqual({ shape: "pseudo_voigt", baseline: "curve" });
+  vi.mocked(researchChartApi.draft).mockRejectedValue(new LabVizApiError("no", 422, "peaks-strayed", { x: "20", to: "26" }));
+  const refused = () => container.querySelector('[data-testid="chart-refusal"]');
+  await act(async () => shared.change({ peakFit: { shape: "gaussian", baseline: "line", positions: [12, 20] } }, true));
+  await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); expect(refused()?.textContent).toContain("moves the peak at 20 to 26"); });
+  await act(async () => Array.from(refused()!.querySelectorAll("button")).find((one) => one.textContent === "Remove this peak")!.click());
+  await vi.waitFor(() => expect(asked()).toEqual({ shape: "gaussian", baseline: "line", positions: [12] }));
+});
+
 describe("the strip of chart types", () => {
   const strip = () => container.querySelector<HTMLElement>('[data-testid="chart-types"]')!;
   const tile = (key: string) => strip().querySelector<HTMLElement>(`[data-type="${key}"]`)!;
@@ -1106,9 +1119,9 @@ describe("the strip of chart types", () => {
     emptyHistory(); const idle = small();
     await render(); await settled();
     expect(Array.from(strip().querySelectorAll<HTMLElement>("[data-type]"), (one) => `${one.dataset.type} ${one.dataset.fits}`).slice(0, 7))
-      .toEqual(["xy true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false", "factor_strip false"]);
+      .toEqual(["xy true", "peaks true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false"]);
     // The figure on the screen is not asked for twice.
-    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy"]);
+    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks"]);
     expect(tile("paired").title).toBe("Needs files with sample, pair and time columns");
     expect(tile("factor_bar").title).toBe("Needs a grouped table");
     expect(tile("survival").title).toBe("Needs a survival table");
@@ -1310,7 +1323,7 @@ describe("the strip of chart types", () => {
     await render("en", 2, { values: LIVE_VALUES + 1 }); await pause(600);
     expect(idle).not.toHaveBeenCalled();
     expect(strip().querySelectorAll("img")).toHaveLength(0);
-    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(10);
+    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(11);
     await pointAt("violin");
     expect(preview()).toBeNull();
     await act(async () => tile("violin").click());

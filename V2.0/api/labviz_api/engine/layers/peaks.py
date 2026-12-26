@@ -1,0 +1,276 @@
+"""The peaks of one curve on their baseline, with the residuals under them."""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from ...refusals import PreparationError
+from ..fit.peaks import MAX_PEAKS, Estimate, fit_peaks
+from ..precision import canonical
+from ..stats.units import fit_values
+from ..text import Text
+from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
+from .xy import observed_x, place_points
+
+if TYPE_CHECKING:
+    from ...research_charts import ScientificChartSpec
+
+SHAPES = {
+    "gaussian": Text("Gaussian", "高斯"),
+    "lorentzian": Text("Lorentzian", "洛伦兹"),
+    "pseudo_voigt": Text("Pseudo-Voigt", "伪 Voigt"),
+}
+NAMES = ("centre", "width", "height", "area", "mixture")
+FIT_COLOR = "#17191b"
+BASELINE_COLOR = "#7a858d"
+POINTS = {"color": "#5b6670", "size": 2.2, "opacity": 0.6}
+#: A peak is drawn where it is higher than this part of the range of the data.
+VISIBLE = 0.002
+#: In parts of that range: from a curve to the label over it, between two labels that would meet,
+#: and from the data to the residuals. ``LABEL_WIDTH`` is a part of the x axis.
+LABEL_GAP, LABEL_STEP, RESIDUAL_GAP, LABEL_WIDTH = 0.06, 0.07, 0.08, 0.06
+
+
+def check(spec: ScientificChartSpec) -> None:
+    if spec.test is not None:
+        raise PreparationError("stats-method-kind", "A chart of peaks compares no groups.")
+
+
+def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
+    if len(groups) != 1:
+        raise PreparationError("peaks-one-curve", "Peaks are fitted to one curve; keep one group.")
+    assert spec.peak_fit is not None
+    place_points(result, observed_x(result))
+    x, y = fit_values(next(iter(groups.values())))
+    request = spec.peak_fit
+    fit = fit_peaks(x, y, request.shape, request.baseline, request.positions)
+    total = sum(peak.area.value for peak in fit.peaks)
+
+    def rounded(estimate: Estimate) -> Result:
+        return {"estimate": canonical(estimate.value), "se": canonical(estimate.se)}
+
+    order = np.argsort(x, kind="stable")
+    result["peakFit"] = {
+        "method": "peaks-least-squares-v1",
+        "shape": request.shape,
+        "baseline": request.baseline,
+        "degree": fit.degree,
+        "n": fit.n,
+        "df": fit.df,
+        "rss": canonical(fit.rss),
+        "residualSd": canonical(math.sqrt(fit.rss / fit.df)),
+        "patterned": fit.patterned,
+        "components": [
+            {
+                "position": canonical(peak.position),
+                **{name: rounded(getattr(peak, name)) for name in NAMES},
+                "share": canonical(peak.area.value / total),
+            }
+            for peak in fit.peaks
+        ],
+        "x": [canonical(value) for value in fit.x.tolist()],
+        "baselineCurve": [canonical(value) for value in fit.baseline.tolist()],
+        "curves": [[canonical(value) for value in curve.tolist()] for curve in fit.curves],
+        "residuals": {
+            "x": [x[index] for index in order],
+            "y": [canonical(y[index] - float(fit.fitted[index])) for index in order],
+        },
+    }
+
+
+def stated(estimate: Result) -> tuple[str, str]:
+    """A value to the place of the second digit of its error, and that error."""
+    value, se = estimate["estimate"], estimate["se"]
+    if not se:
+        return f"{value:.5g}", "0"
+    places = 1 - math.floor(math.log10(se))
+    if places > 6 or max(abs(value), se) >= 1e7:
+        digits = max(2, math.floor(math.log10(max(abs(value), se))) + places + 1)
+        return f"{value:.{min(digits, 10) - 1}e}", f"{se:.1e}"
+    shown = max(0, places)
+    return f"{round(value, places):.{shown}f}", f"{round(se, places):.{shown}f}"
+
+
+def place_label(centre: Result, across: float) -> str:
+    """The centre as it can be read off the axis, and no further than its error allows."""
+    exact = stated(centre)[0]
+    places = max(0, 3 - math.floor(math.log10(across)))
+    shorter = f"{centre['estimate']:.{places}f}"
+    return min(exact, shorter, key=len)
+
+
+def told(fitted: Result) -> Result:
+    """The numbers of the fit in the words of the figure, without its curves."""
+    curves = {"x", "baselineCurve", "curves", "residuals"}
+
+    def with_text(estimate: Result) -> Result:
+        value, error = stated(estimate)
+        # A mixture that is held at its bound has no error.
+        return estimate | {"text": f"{value} ± {error}" if estimate["se"] else value}
+
+    return {name: value for name, value in fitted.items() if name not in curves} | {
+        "components": [
+            peak | {name: with_text(peak[name]) for name in NAMES} for peak in fitted["components"]
+        ]
+    }
+
+
+def table(fitted: Result, zh: bool) -> Result:
+    shape = getattr(SHAPES[fitted["shape"]], "zh" if zh else "en")
+    return {
+        "title": f"{shape}峰" if zh else f"{shape} peaks",
+        "columns": ["峰", "中心 ± 标准误", "半高全宽 ± 标准误", "面积 ± 标准误"]
+        if zh
+        else ["Peak", "Centre ± SE", "FWHM ± SE", "Area ± SE"],
+        "rows": [
+            [str(index), *(" ± ".join(stated(peak[name])) for name in ("centre", "width", "area"))]
+            for index, peak in enumerate(fitted["components"], 1)
+        ],
+    }
+
+
+def method(fitted: Result, zh: bool) -> str:
+    """What was fitted, as a caption and the lines under the chart say it."""
+    shape = getattr(SHAPES[fitted["shape"]], "zh" if zh else "en")
+    degree = fitted["degree"]
+    if zh:
+        under = {0: "水平基线", 1: "直线基线"}.get(degree, f"{degree} 次多项式基线")
+        after = " " if shape[-1].isascii() else ""
+        join = " " if under[0].isascii() else ""
+        return f"{shape}{after}峰与{join}{under}一起用最小二乘法拟合"
+    under = {0: "a level baseline", 1: "a straight baseline"}.get(
+        degree, f"a polynomial baseline of degree {degree}"
+    )
+    return f"{shape} peaks and {under}, fitted together by least squares"
+
+
+def disclosures(fitted: Result, zh: bool) -> list[str]:
+    below = "。图下方为同一比例的残差。" if zh else ". Below: residuals on the same scale."
+    lines = [method(fitted, zh) + below]
+    if fitted["patterned"]:
+        lines.append(
+            "残差有规律：基线或峰形不适合这些数据，或读数被平滑过，实际误差更大。"
+            if zh
+            else "The residuals have a pattern: the baseline or the shape does not suit these "
+            "data, or the readings were smoothed, and the errors are larger than stated."
+        )
+    return lines
+
+
+def line(identifier: str, group: str, color: str, x: list[float], y: list[float]) -> Mark:
+    return {
+        "kind": "polyline",
+        "id": identifier,
+        "group": group,
+        "color": color,
+        "width": 1.4,
+        "lineStyle": "solid",
+        "markerSize": 0,
+        "axis": "y",
+        "x": x,
+        "y": y,
+        "decimation": None,
+    }
+
+
+def labels(centres: list[float], tops: list[float], across: float, high: float) -> list[float]:
+    """How high each label stands, from left to right, so that no two lie over each other."""
+    placed: list[tuple[float, float]] = []
+    for centre, top in zip(centres, tops, strict=True):
+        y = top + LABEL_GAP * high
+        near = sorted(other for x, other in placed if centre - x < LABEL_WIDTH * across)
+        for other in near:
+            if abs(y - other) < LABEL_STEP * high:
+                y = other + LABEL_STEP * high
+        placed.append((centre, y))
+    return [y for _, y in placed]
+
+
+def plan(context: PlanContext) -> LayerPlan:
+    result, fitted = context.result, context.result["peakFit"]
+    zh = result["spec"]["locale"] == "zh"
+    x, baseline, curves = fitted["x"], fitted["baselineCurve"], fitted["curves"]
+    total = [sum(values) for values in zip(baseline, *curves, strict=True)]
+    values = [point["y"] for point in result["points"]]
+    low, high = min([*values, *total]), max([*values, *total])
+    reach = high - low
+    built = LayerPlan(
+        x_axis={
+            "scale": "linear",
+            "domain": (x[0], x[-1]),
+            "title": result.get("xField", "X"),
+            "grid": True,
+        },
+        disclosures=disclosures(fitted, zh),
+        points=POINTS,
+    )
+    centres = [peak["centre"]["estimate"] for peak in fitted["components"]]
+    for index, curve in enumerate(curves):
+        shown = [i for i, value in enumerate(curve) if value >= VISIBLE * reach]
+        if not shown:
+            continue
+        part = slice(shown[0], shown[-1] + 1)
+        built.below.append(
+            {
+                "kind": "band",
+                "id": f"peak:{index}",
+                "group": f"峰 {index + 1}" if zh else f"Peak {index + 1}",
+                "color": context.series(index),
+                "opacity": 0.3,
+                "axis": "y",
+                "x": x[part],
+                "lower": baseline[part],
+                "upper": [a + b for a, b in zip(baseline[part], curve[part], strict=True)],
+            }
+        )
+    built.above.append(
+        line("fit:baseline", "基线" if zh else "Baseline", BASELINE_COLOR, x, baseline)
+        | {"lineStyle": "dashed", "width": 1.0}
+    )
+    built.above.append(line("fit:total", "拟合" if zh else "Fit", FIT_COLOR, x, total))
+    residuals = fitted["residuals"]
+    zero = low - RESIDUAL_GAP * reach - max(residuals["y"])
+    name = "残差" if zh else "Residuals"
+    moved = [zero + value for value in residuals["y"]]
+    built.above.append(
+        line("fit:zero", name, BASELINE_COLOR, [x[0], x[-1]], [zero, zero]) | {"width": 0.8}
+    )
+    built.above.append(
+        line("fit:residuals", name, FIT_COLOR, residuals["x"], moved) | {"width": 0.8}
+    )
+    if curves:
+        built.parameter_tables.append(table(fitted, zh))
+    across = x[-1] - x[0]
+    points = [(point["x"], point["y"]) for point in result["points"]] + list(
+        zip(x, total, strict=True)
+    )
+    tops = [
+        max(y for at, y in points if abs(at - centre) <= LABEL_WIDTH / 4 * across)
+        for centre in centres
+    ]
+    heights = labels(centres, tops, across, reach)
+    built.notes = [
+        {"kind": "text", "x": centre, "y": height, "text": place_label(peak["centre"], across)}
+        for centre, height, peak in zip(centres, heights, fitted["components"], strict=True)
+    ]
+    built.y_values = [*total, *moved, *(height + LABEL_GAP * reach for height in heights)]
+    return built
+
+
+LAYER = Layer(
+    kind="peaks",
+    title=Text("Peaks", "寻峰"),
+    short=Text("Peaks", "寻峰"),
+    options=("peak_fit",),
+    roles=("x",),
+    x_axis="numeric",
+    tests=False,
+    geometry=(),
+    limits={"maximumPeaks": MAX_PEAKS},
+    check=check,
+    compute=compute,
+    plan=plan,
+)

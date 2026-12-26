@@ -130,6 +130,11 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
             )
             for parameter in curve["parameters"]
         ]
+    for index, peak in enumerate((result.get("peakFit") or {}).get("components", []), 1):
+        facts += [
+            Fact(kind="fit", name=name, level=index, value=peak[name]["estimate"])
+            for name in ("centre", "width", "area")
+        ]
     summary = result["spec"]["summary"]
     for group in result["groups"]:
         for cell in group.get("cells", [group]):

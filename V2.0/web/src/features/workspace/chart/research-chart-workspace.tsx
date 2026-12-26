@@ -13,7 +13,7 @@ import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import { hasInexactIntervals } from "@/domain/research-analysis";
-import type { ChartDraftInput, ChartDraftSource, ChartHistory, ChartOrigin, DraftTable, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import type { ChartDraftInput, ChartDraftSource, ChartHistory, ChartOrigin, DraftTable, DrawnChart, PeakFit, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { InBar } from "@/features/workspace/shared/bar-places";
@@ -29,6 +29,7 @@ import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart, Drawn } from "./chart-parts";
 import { ChartResultLine, RESULT_LINE_HEIGHT } from "./chart-result-line";
+import { drawnPeaks, PeakPlacer, withoutPeak, withPeak } from "./chart-peaks";
 import { ChartTypePreview, ChartTypeStrip, useLackText } from "./chart-type-strip";
 import { missingRoles } from "./chart-types";
 import { CopyFigure } from "./copy-figure";
@@ -38,6 +39,7 @@ import { SavedChartExports, SavedChartSource } from "./saved-chart-details";
 import { TraceNumbers } from "./trace-numbers";
 import { useChartDraft } from "./use-chart-draft";
 import { useChartTypes } from "./use-chart-types";
+import { useTypePictures } from "./use-type-pictures";
 import { useChartTrace } from "./use-chart-trace";
 
 /** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
@@ -99,6 +101,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const [part, setPart] = useState<ChartPart | null>(null);
   const [hovered, setHovered] = useState<ChartPart | null>(null);
   const [resultsOpen, setResultsOpen] = useState(false);
+  /** The place of a new peak is being chosen in the figure. */
+  const [placing, setPlacing] = useState(false);
+  /** How the peaks would be fitted by the option that is pointed at. */
+  const [peek, setPeek] = useState<PeakFit | null>(null);
   const resultsId = useId();
   // What the unsaved table, or the saved chart `of`, offers the settings, as the server last read it.
   const [read, setRead] = useState<{ of: string | null; data: DrawnChart["data"] } | null>(null);
@@ -261,6 +267,12 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const types = useChartTypes({ projectId, source, place: dataPlace, data, onData, settings, language, known: older ? known !== null || !!draft.error : !table || known !== null || !!draft.error, live: size <= LIVE_VALUES,
     idle: active && (!pending || older !== null) && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error || blank,
     onTake: (kind) => editor.change(changedKind(settings, kind), true) });
+  const peaks = useMemo(() => drawnPeaks(shownChart?.peakFit?.components, plan), [shownChart, plan]);
+  const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: { shape: peek.shape, baseline: peek.baseline, ...(peek.positions && { positions: peek.positions }) } }, ...source }) : null;
+  const peeked = useTypePictures({ projectId, wanted: peekInput ? { [settings.kind]: peekInput } : {}, order: [settings.kind], idle: active && !busy && !computing && size <= LIVE_VALUES, drawn: null })[settings.kind];
+  // One that was taken stays until its figure is drawn.
+  const peekPlan = peekInput && peeked?.of === peekInput && !(upToDate && sameValue(peek, settings.peakFit)) ? peeked.plan : null;
+  const setPeakFit = (peakFit: PeakFit) => editor.change({ peakFit }, true);
   // The last comparison keeps its place, unseen, while the next is computed: no old p is shown.
   // Saving asks for nothing, and what it saves is what is drawn.
   const resultsAreCurrent = unchanged || ((draft.current || (busy && saveAsked)) && !draft.view?.pending);
@@ -299,7 +311,11 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     }, (cause: unknown) => setError({ cause }));
   }
 
-  const refusal = !!draft.error && <Alert severity="error" data-testid="chart-refusal" action={isRefusal(draft.error) ? undefined
+  // A peak that the data do not show is told by its place, and can be given up there.
+  const unseen = draft.error as { code?: string; params?: { x?: string } } | null;
+  const refusedPeak = settings.peakFit.positions && ["peaks-indistinct", "peaks-outside", "peaks-strayed"].includes(unseen?.code ?? "") ? Number(unseen?.params?.x) : null;
+  const refusal = !!draft.error && <Alert severity="error" data-testid="chart-refusal" action={refusedPeak !== null
+    ? <Button color="inherit" size="small" onClick={() => setPeakFit(withoutPeak(settings.peakFit, [], refusedPeak))}>{text("removePeak")}</Button> : isRefusal(draft.error) ? undefined
     : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
     {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>;
 
@@ -343,7 +359,11 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           </Stack> : plan && shownSpec ? <RenderPlanChart label={nameOf(shownSpec)} onSelect={selectObservations} plan={plan}
             // Points whose cells are known are ringed over the drawing, which then stays as it is.
             selected={tracing.knows ? [] : selected} showParameterTables={!shownSpec.fit || fitInPlan}
-            over={(canvas) => <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={openPart} tracing={tracing} />} />
+            over={(canvas) => <>
+              <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={openPart} tracing={tracing} />
+              {placing && peaks && <PeakPlacer chart={canvas} plan={plan} onCancel={() => setPlacing(false)}
+                onPlace={(x) => { setPlacing(false); setPeakFit(withPeak(settings.peakFit, peaks, x)); }} />}
+            </>} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>
               {interactive(chart) && <Alert severity="warning" role="status">{t("Interactive view unavailable; showing the saved image.", "交互视图暂不可用，显示已保存的图片。")}</Alert>}
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
@@ -353,7 +373,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             : <Stack sx={{ height: CHART_HEIGHT, alignItems: "center", justifyContent: "center" }}>
               <Typography color="text.secondary">{text("figureHere")}</Typography></Stack>}
         </Box>
-        {active && <ChartTypePreview of={types.preview} />}
+        {active && <ChartTypePreview of={types.preview ?? (peekPlan && { kind: settings.kind, plan: peekPlan })} />}
       </Paper>
       {selectedRow && <Typography role="status" variant="body2" data-testid="chart-selection">
         {selectedRow.sampleLabel ?? "?"} · {selectedRow.group ?? t("Undeclared group", "未声明分组")} · {selectedRow.value ?? "—"} {shownUnit(selectedRow.unit)} ·{" "}
@@ -411,7 +431,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
           </TextField>}
           <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
             numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
         </Box>
       </Paper>

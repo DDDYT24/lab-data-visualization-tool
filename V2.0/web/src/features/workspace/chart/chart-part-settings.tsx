@@ -5,12 +5,13 @@ import { useTranslations } from "next-intl";
 
 import { summaries } from "@/domain/capabilities";
 import { changedTest, namedControl, type ChartChoices, type ChartData, type Normalise } from "@/domain/chart-settings";
-import type { CategoryStyle, MarksShown, ScientificChartSpec } from "@/domain/research-charts";
+import type { CategoryStyle, MarksShown, PeakFit, ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, still } from "@/components/common/styles";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
+import { PeakNumbers, type DrawnPeak } from "./chart-peaks";
 import { ChartTestOptions, ChartXYSettings, type ChartTestProps } from "./research-chart-test";
 
 export type ChartSettingsProps = {
@@ -19,6 +20,10 @@ export type ChartSettingsProps = {
   drawn: ScientificChartSpec | undefined;
   /** The most of the comparisons that the last computed figure had room to mark. */
   marksFit: MarksShown;
+  /** The fitted peaks of the figure on the screen, and what the workspace does with them. */
+  peaks?: DrawnPeak[]; placing?: boolean; onPlacing?: (placing: boolean) => void;
+  /** An option of the fit that is pointed at, to show what it would draw. */
+  onPeek?: (fit: PeakFit | null) => void;
 };
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
@@ -36,6 +41,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
   const { takes, numericX, fit, auc } = choices;
   const { normalise } = settings;
   switch (part.kind) {
+    case "peak": return <PeakNumbers {...props} name={part.name} />;
     case "title": return <ResearchLabelField size="small" label={t("chartTitle")} value={settings.title}
       onChange={(event) => change({ title: event.target.value })} />;
     case "yAxis": return <Stack spacing={2}>

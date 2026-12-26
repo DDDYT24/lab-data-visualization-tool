@@ -25,7 +25,8 @@
       "roles": [],
       "xAxis": "group",
       "limits": {},
-      "defaultSummary": "mean_sd"
+      "defaultSummary": "mean_sd",
+      "tests": true
     },
     "paired": {
       "title": {
@@ -46,7 +47,8 @@
       ],
       "xAxis": "pairTimes",
       "limits": {},
-      "defaultSummary": "none"
+      "defaultSummary": "none",
+      "tests": true
     },
     "violin": {
       "title": {
@@ -69,7 +71,8 @@
       "limits": {
         "observationsPerGroup": 3
       },
-      "defaultSummary": "mean_sd"
+      "defaultSummary": "mean_sd",
+      "tests": true
     },
     "bar_points": {
       "title": {
@@ -90,7 +93,8 @@
       "limits": {
         "minimumSummaries": 1
       },
-      "defaultSummary": "mean_sd"
+      "defaultSummary": "mean_sd",
+      "tests": true
     },
     "box_points": {
       "title": {
@@ -109,7 +113,8 @@
       "roles": [],
       "xAxis": "group",
       "limits": {},
-      "defaultSummary": "none"
+      "defaultSummary": "none",
+      "tests": true
     },
     "factor_strip": {
       "title": {
@@ -130,7 +135,8 @@
       ],
       "xAxis": "groupFactorB",
       "limits": {},
-      "defaultSummary": "mean_sd"
+      "defaultSummary": "mean_sd",
+      "tests": true
     },
     "factor_bar": {
       "title": {
@@ -153,7 +159,8 @@
       "limits": {
         "minimumSummaries": 1
       },
-      "defaultSummary": "mean_sd"
+      "defaultSummary": "mean_sd",
+      "tests": true
     },
     "xy": {
       "title": {
@@ -175,7 +182,30 @@
       ],
       "xAxis": "numeric",
       "limits": {},
-      "defaultSummary": "none"
+      "defaultSummary": "none",
+      "tests": true
+    },
+    "peaks": {
+      "title": {
+        "en": "Peaks",
+        "zh": "寻峰"
+      },
+      "short": {
+        "en": "Peaks",
+        "zh": "寻峰"
+      },
+      "options": [
+        "peakFit"
+      ],
+      "roles": [
+        "x"
+      ],
+      "xAxis": "numeric",
+      "limits": {
+        "maximumPeaks": 20
+      },
+      "defaultSummary": "none",
+      "tests": false
     }
   },
   "summaries": {
@@ -816,6 +846,27 @@
     "output-review": [],
     "pair-key-required": [],
     "pair-times": [],
+    "peaks-indistinct": [
+      "x"
+    ],
+    "peaks-many": [
+      "n",
+      "limit"
+    ],
+    "peaks-many-points": [
+      "n",
+      "limit"
+    ],
+    "peaks-one-curve": [],
+    "peaks-outside": [
+      "x",
+      "low",
+      "high"
+    ],
+    "peaks-strayed": [
+      "x",
+      "to"
+    ],
     "plan-invalid": [],
     "preview-expired": [],
     "prism-empty": [],

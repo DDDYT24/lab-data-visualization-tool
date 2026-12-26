@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
+from .engine.layers import peaks
 from .engine.layers.counts import column_numbers, group_counts
 from .plan_notes import bracket_label
 from .refusals import PreparationError
@@ -239,6 +240,8 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
         "normalisation": result.get("normalisation"),
         # The most of its comparisons that can be marked; charts without marks have none.
         "marksFit": result.get("marksFit"),
+        # The fitted peaks; what is drawn of them is in the plan.
+        **({"peakFit": peaks.told(result["peakFit"])} if "peakFit" in result else {}),
         "densityMethods": [
             {
                 k: v

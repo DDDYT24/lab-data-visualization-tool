@@ -5,7 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, NoReturn
 
 from ...refusals import later_version
-from . import bar_points, box_points, factor_bar, factor_strip, grouped_strip, paired, violin, xy
+from . import (
+    bar_points,
+    box_points,
+    factor_bar,
+    factor_strip,
+    grouped_strip,
+    paired,
+    peaks,
+    violin,
+    xy,
+)
 from .base import Layer
 
 
@@ -26,6 +36,7 @@ LAYERS: dict[str, Layer] = Layers(
         factor_strip,
         factor_bar,
         xy,
+        peaks,
     )
 )
 

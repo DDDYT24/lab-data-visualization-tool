@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 
 import plans from "../../../../contracts/fixtures/v25-research-plans.json";
+import spectrum from "../../../../contracts/fixtures/v28-peaks-plan.json";
 import type { RenderPlan } from "@/domain/render-plan";
 import { pictureOption } from "./plan-picture";
 import { buildPlanOption, planText } from "./render-plan-option";
 
-it.each(Object.entries(plans))("draws every mark of %s where the figure has it, and no words", (_, item) => {
+it.each(Object.entries({ ...plans, spectrum }))("draws every mark of %s where the figure has it, and no words", (_, item) => {
   const plan = item as unknown as RenderPlan;
   const small = pictureOption(plan), figure = buildPlanOption({ plan, text: planText(false) });
   const marks = plan.panels.flatMap((panel) => panel.marks).length;

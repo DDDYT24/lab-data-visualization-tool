@@ -264,7 +264,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const lying = [...PANEL_LABELS].filter((_, index) => index < count && lies(chartOf(panels[index]!.chartId)));
   // A figure of lying charts only shares its axes as they are seen; in a mixed one the service shares none.
   const [acrossMode, upMode] = onScreen({ orientation: count > 0 && lying.length === count ? "horizontal" : null }, "shared_x", "shared_y");
-  const hasFit = panels.slice(0, count).flatMap(panelLayers).some((id) => chartOf(id)?.spec.fit);
+  const hasFit = panels.slice(0, count).flatMap(panelLayers).some((id) => { const spec = chartOf(id)?.spec; return spec?.fit || spec?.peakFit; });
   const complete = panels.slice(0, count).every((panel) => panel.chartId && panelLayers(panel).every((id) => chartOf(id)));
   const problems = draftProblems(draft);
   // An unsaved draft is drawn as it is edited; a saved figure, once someone asks to edit on it.
