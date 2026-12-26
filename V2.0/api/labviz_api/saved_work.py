@@ -1,24 +1,107 @@
 """The one place that reads what LabViz has saved, for the version that runs now.
 
 Saved work was checked when it was saved. What this version does not take was saved by a later one,
-and is refused by that name instead of being read without the part that is unknown.
+and is refused by that name instead of being read without the part that is unknown. What an earlier
+version left out is filled in here and nowhere else.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from pydantic_core import from_json
 
+from .engine.layers import LAYERS
+from .models import ChartSpec
 from .refusals import later_version
+from .research_charts import ScientificChartSpec, chosen_styles
+from .research_count_chart import CountChartRequest
 from .research_preparation import PreparationPlan
+from .research_survival_chart import SurvivalChartRequest
+
+#: What a captured panel can be: a chart of an imported file, or that of a count or survival table.
+CAPTURED_KINDS = {*get_args(ChartSpec.model_fields["type"].annotation), "contingency", "survival"}
+
+
+def known[Model: BaseModel](model: type[Model], saved: str | dict[str, Any]) -> Model:
+    try:
+        if isinstance(saved, str):
+            return model.model_validate_json(saved)
+        return model.model_validate(saved)
+    except ValidationError as error:
+        raise later_version() from error
+
+
+def content(saved: str) -> dict[str, Any]:
+    """Saved work as it is stored, also that of a later version: only to hand it on unread."""
+    return cast(dict[str, Any], from_json(saved, cache_strings="all", allow_inf_nan=False))
 
 
 def table_plan(saved: str | dict[str, Any]) -> PreparationPlan:
     """The recipe a table was prepared with, as text or out of a prepared table."""
-    try:
-        if isinstance(saved, str):
-            return PreparationPlan.model_validate_json(saved)
-        return PreparationPlan.model_validate(saved)
-    except ValidationError as error:
-        raise later_version() from error
+    return known(PreparationPlan, saved)
+
+
+def chart_choices(saved: str) -> dict[str, Any]:
+    """The spec of a saved chart, as it is stored."""
+    spec = content(saved)
+    known(ScientificChartSpec, spec)
+    return spec
+
+
+def chart_result(saved: str) -> dict[str, Any]:
+    """What was computed for a saved chart, or the first page of it, as it is stored."""
+    result = content(saved)
+    # The rest of a result can be read only where its spec is known.
+    known(ScientificChartSpec, result["spec"])
+    return result
+
+
+def chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
+    """The choices a saved result was computed from, without the styles that were filled in."""
+    known(ScientificChartSpec, result["spec"])
+    return known(ScientificChartSpec, {**result["spec"], "categoryStyles": chosen_styles(result)})
+
+
+def count_request(captured: dict[str, Any]) -> CountChartRequest:
+    """What the panel of a count table is drawn from again."""
+    return known(CountChartRequest, captured["request"])
+
+
+def survival_request(captured: dict[str, Any]) -> SurvivalChartRequest:
+    """What the panel of a survival table is drawn from again."""
+    return known(SurvivalChartRequest, captured["request"])
+
+
+REQUESTS: dict[str, Callable[[dict[str, Any]], BaseModel]] = {
+    "countChart": count_request,
+    "survivalChart": survival_request,
+}
+
+
+def panel_kind(saved: str) -> str:
+    """The kind of a captured panel."""
+    if saved not in LAYERS and saved not in CAPTURED_KINDS:
+        raise later_version()
+    return saved
+
+
+def panel_header(saved: str) -> dict[str, Any]:
+    """What is kept beside a chart or a captured panel."""
+    header = content(saved)
+    if "spec" in header:
+        known(ScientificChartSpec, header["spec"])
+    else:
+        panel_kind(header["kind"])
+    return header
+
+
+def captured_panel(saved: str) -> dict[str, Any]:
+    """A panel that was captured whole, with its data."""
+    panel = panel_header(saved)
+    for chart, request in REQUESTS.items():
+        if chart in panel:
+            request(panel[chart])
+    return panel

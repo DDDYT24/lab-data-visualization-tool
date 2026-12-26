@@ -22,10 +22,10 @@ from labviz_api.research_charts import (
     ScientificChartSpec,
     compute_chart,
     new_chart_spec,
-    saved_chart_spec,
 )
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_strip import StripSpec, build_strip
+from labviz_api.saved_work import chart_spec
 
 KINDS = [kind for kind, layer in LAYERS.items() if "jitter" in layer.geometry]
 Row = tuple[str, str, str, float]
@@ -249,7 +249,7 @@ def test_a_figure_draws_the_points_where_the_chart_has_them(kind: str) -> None:
 def test_a_chart_without_the_method_places_points_by_their_id(kind: str) -> None:
     result = new_chart(prepared(TABLE), kind, jitterMethod=None)
     assert "jitterMethod" not in result["spec"]
-    assert "jitterMethod" not in saved_chart_spec(result).model_dump()
+    assert "jitterMethod" not in chart_spec(result).model_dump()
     assert result["jitterMethod"] == "sha256-first-uint32-v1"
     assert build_research_plan(result)["geometry"]["jitter"] == GEOMETRY["jitter"]["rule"]
     ids = [point["observation"]["id"] for point in result["points"]]

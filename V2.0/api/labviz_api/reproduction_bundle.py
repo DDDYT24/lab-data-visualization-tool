@@ -26,7 +26,7 @@ from pydantic_core import from_json, to_json
 from . import __version__
 from .figure_spec import AnyFigure, as_figure, layer_ids, parse_figure
 from .refusals import PreparationError
-from .research_charts import ScientificChartSpec, saved_chart_spec
+from .research_charts import ScientificChartSpec
 from .research_contract import Digest, ResearchModel
 from .research_count_chart import CountChartRequest
 from .research_dataset import LABELS, origins
@@ -35,7 +35,7 @@ from .research_figure_sources import source
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
-from .saved_work import table_plan
+from .saved_work import chart_spec, count_request, survival_request, table_plan
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
@@ -298,17 +298,17 @@ def build_bundle(
                     kind="research",
                     title=panel["title"],
                     revision=list(revisions).index(identifier),
-                    spec=saved_chart_spec(science),
+                    spec=chart_spec(science),
                 )
             elif counts := panel.get("countChart"):
-                request = CountChartRequest.model_validate(counts["request"])
+                request = count_request(counts)
                 chart = BundleChart(id=key, kind="counts", title=panel["title"], counts=request)
             elif survival := panel.get("survivalChart"):
                 chart = BundleChart(
                     id=key,
                     kind="survival",
                     title=panel["title"],
-                    survival=SurvivalChartRequest.model_validate(survival["request"]),
+                    survival=survival_request(survival),
                 )
             else:
                 chart = BundleChart(id=key, kind="classic", title=panel["title"])

@@ -25,10 +25,10 @@ from labviz_api.research_charts import (
     ScientificChartSpec,
     compute_chart,
     new_chart_spec,
-    saved_chart_spec,
 )
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_store import ResearchStore, current_view, present
+from labviz_api.saved_work import chart_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
@@ -298,7 +298,7 @@ def test_an_order_of_comparison_never_shortens_a_test() -> None:
     part = new_chart(data, **{**NO_ORDER, "groupOrder": "table"}, comparisonOrder=["Drug 10"])
     assert part["spec"]["comparisonOrder"] == ["Drug 10", "Vehicle", "Drug 1"]
     assert part["analysis"]["result"]["df"] == [2, 21]
-    assert compute_chart(data, saved_chart_spec(part))["resultSha256"] == part["resultSha256"]
+    assert compute_chart(data, chart_spec(part))["resultSha256"] == part["resultSha256"]
 
 
 def test_a_created_chart_and_the_list_of_groups_follow_the_table(tmp_path: Path) -> None:

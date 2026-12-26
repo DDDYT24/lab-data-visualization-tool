@@ -38,7 +38,7 @@ from .processing import ProcessingError
 from .refusals import PreparationError
 from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
-from .research_charts import ScientificChartSpec, compute_chart, saved_chart_spec
+from .research_charts import ScientificChartSpec, compute_chart
 from .research_dataset import encode_raw
 from .research_figure_board import artifact_row, insert_artifacts
 from .research_figure_render import render_board
@@ -46,7 +46,7 @@ from .research_figure_sources import digest, legacy_snapshot, scientific_source,
 from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
 from .result_difference import difference, result_facts
-from .saved_work import table_plan
+from .saved_work import chart_spec, table_plan
 from .workflow_template import (
     StoredTemplate,
     TemplateChart,
@@ -156,7 +156,7 @@ def raise_count_table() -> NoReturn:
 
 def scientific_recipe(panel: dict[str, Any], table: int) -> TemplateChart:
     science = panel["scientific"]
-    chart = saved_chart_spec(science)
+    chart = chart_spec(science)
     analysis, compared = science.get("analysis"), []
     family = METHODS[chart.test.method].family if chart.test else None
     if chart.test and chart.comparison_order and family == "two_groups":

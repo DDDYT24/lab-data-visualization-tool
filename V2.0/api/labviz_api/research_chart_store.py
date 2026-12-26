@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -14,9 +13,10 @@ from .engine.layers.counts import column_numbers, group_counts
 from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
-from .research_charts import ScientificChartSpec, chosen_styles
+from .research_charts import chosen_styles
 from .research_panel_headers import install_headers, remember_header, scientific_header
 from .research_store import ResearchStore
+from .saved_work import chart_result
 from .storage.base import ObjectIntegrityError
 
 
@@ -179,8 +179,7 @@ def read_chart_page(
         if row["first_page"] is not None:
             # IDs/timestamp are read from this chart, so duplicated projects retain
             # their remapped identity while the frozen rows and method remain exact.
-            first_page = json.loads(row["first_page"])
-            ScientificChartSpec.stored(first_page["spec"])
+            first_page = chart_result(row["first_page"])
             return {
                 **first_page,
                 "id": row["id"],
@@ -189,8 +188,7 @@ def read_chart_page(
                 "hasPlan": row["plan_sha256"] is not None,
             }
     chart = chart_row(store, project_id, chart_id)
-    result = json.loads(chart["result_json"])
-    ScientificChartSpec.stored(result["spec"])
+    result = chart_result(chart["result_json"])
     if observation is None:
         return chart_view(chart, offset, result=result)
     for index, item in enumerate(chart_observations(result)):
@@ -252,11 +250,7 @@ def result_view(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def chart_view(
-    row: dict[str, Any], offset: int = 0, *, result: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    if result is None:
-        result = json.loads(row["result_json"])
+def chart_view(row: dict[str, Any], offset: int = 0, *, result: dict[str, Any]) -> dict[str, Any]:
     observations = chart_observations(result)
     return {
         "id": row["id"],

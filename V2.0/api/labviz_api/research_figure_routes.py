@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import gc
-import json
 from collections.abc import Callable
 from threading import Lock
 from time import perf_counter
@@ -36,11 +35,12 @@ from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
 from .research_figure_moves import FigureMove
 from .research_figure_render import render_board
-from .research_figure_sources import check_header, legacy_snapshot, save_source
+from .research_figure_sources import legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest, survival_source
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
+from .saved_work import chart_choices, panel_kind
 
 
 def register_figure_routes(
@@ -273,25 +273,16 @@ def register_figure_routes(
     ) -> dict[str, Any]:
         require_access(repository, project_id, user, guest_token, ready=True)
         with available().connect() as connection:
-            rows = [
-                {
-                    "id": r["id"],
-                    "revisionId": r["revision_id"],
-                    "createdAt": r["created_at"],
-                    "spec": json.loads(r["spec_json"]),
-                    "legacy": False,
-                }
-                for r in connection.execute(
-                    "SELECT c.id,c.revision_id, "
-                    "coalesce(json_extract(h.header_json, '$.spec'), "
-                    "json_extract(c.result_json, '$.spec')) AS spec_json, "
-                    "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
-                    "ON h.id=c.id AND h.project_id=c.project_id "
-                    "WHERE c.project_id=? ORDER BY c.created_at DESC",
-                    (project_id,),
-                )
-            ]
-            for r in connection.execute(
+            charts = connection.execute(
+                "SELECT c.id,c.revision_id, "
+                "coalesce(json_extract(h.header_json, '$.spec'), "
+                "json_extract(c.result_json, '$.spec')) AS spec_json, "
+                "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
+                "ON h.id=c.id AND h.project_id=c.project_id "
+                "WHERE c.project_id=? ORDER BY c.created_at DESC",
+                (project_id,),
+            ).fetchall()
+            panels = connection.execute(
                 "SELECT c.id,c.created_at, "
                 "coalesce(json_extract(h.header_json, '$.revisionId'), "
                 "json_extract(c.result_json, '$.revisionId')) AS revision_id, "
@@ -303,23 +294,25 @@ def register_figure_routes(
                 "ON h.id=c.id AND h.project_id=c.project_id "
                 "WHERE c.project_id=? ORDER BY c.created_at DESC",
                 (project_id,),
-            ):
-                rows.append(
-                    {
-                        "id": r["id"],
-                        "revisionId": r["revision_id"],
-                        "createdAt": r["created_at"],
-                        "spec": {"kind": r["kind"], "title": r["title"]},
-                        "legacy": True,
-                    }
-                )
+            ).fetchall()
 
-        def offered(chart: dict[str, Any]) -> dict[str, Any]:
-            check_header(chart["spec"] if chart["legacy"] else chart)
-            return chart
+        def offered(row: Any, spec: dict[str, Any], legacy: bool) -> dict[str, Any]:
+            return {
+                "id": row["id"],
+                "revisionId": row["revision_id"],
+                "createdAt": row["created_at"],
+                "spec": spec,
+                "legacy": legacy,
+            }
 
-        charts, later = readable(rows, offered)
-        return {"charts": charts, "later": later}
+        def captured(row: Any) -> dict[str, Any]:
+            return offered(row, {"kind": panel_kind(row["kind"]), "title": row["title"]}, True)
+
+        listed, later = readable(
+            charts, lambda row: offered(row, chart_choices(row["spec_json"]), False)
+        )
+        more, also_later = readable(panels, captured)
+        return {"charts": listed + more, "later": later + also_later}
 
     @app.post("/api/v1/projects/{project_id}/research/figure-sources")
     def capture(

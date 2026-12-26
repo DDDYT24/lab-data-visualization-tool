@@ -30,6 +30,7 @@ from .research_preview import preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 from .research_trace import trace
+from .saved_work import chart_choices, chart_result, content
 
 
 class CreateScientificChart(ResearchModel):
@@ -38,13 +39,11 @@ class CreateScientificChart(ResearchModel):
 
 
 def chart_header(row: Any) -> dict[str, Any]:
-    spec = json.loads(row["spec_json"])
-    ScientificChartSpec.stored(spec)
     return {
         "id": row["id"],
         "revisionId": row["revision_id"],
         "createdAt": row["created_at"],
-        "spec": spec,
+        "spec": chart_choices(row["spec_json"]),
     }
 
 
@@ -230,8 +229,7 @@ def register_chart_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active = available()
         row = chart_row(active, project_id, chart_id)
-        result = json.loads(row["result_json"])
-        ScientificChartSpec.stored(result["spec"])
+        result = chart_result(row["result_json"])
         with active.connect() as connection:
             revision = active.revision(connection, project_id, row["revision_id"])
         plan = json.loads(revision["plan_json"])
@@ -269,7 +267,7 @@ def register_chart_routes(
                 for mark in plan["panels"][0]["marks"]
             ):
                 result = chart_row(active, project_id, chart_id, "json")["result_json"]
-                sources = {0: {"scientific": json.loads(result)}}
+                sources = {0: {"scientific": chart_result(result)}}
             return inspect_chart(
                 plan=plan,
                 sources=sources,
@@ -304,12 +302,12 @@ def register_chart_routes(
                     if error.code != "chart-plan-missing":
                         raise
                     row = chart_row(active, project_id, chart_id, "json")
-                    plan = marked_plan(json.loads(row["result_json"]))
+                    plan = marked_plan(chart_result(row["result_json"]))
                 payload = draw_plan(plan, formats=("tiff",), tiff_dpi=resolution)["tiff"]
                 result_sha = plan["source"]["resultSha256"]
         elif format == "json":
             row = chart_row(active, project_id, chart_id, format)
-            result = json.loads(row["result_json"])
+            result = content(row["result_json"])
             result_sha = result["resultSha256"]
             payload = json.dumps(
                 {"chartId": chart_id, "revisionId": row["revision_id"], "result": result},

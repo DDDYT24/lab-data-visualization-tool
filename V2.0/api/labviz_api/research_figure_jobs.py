@@ -36,9 +36,10 @@ from .research_figure_board import (
     refusal_text,
 )
 from .research_figure_render import check_figure, check_layers, check_shared, render_board
-from .research_figure_sources import check_header, source
+from .research_figure_sources import source
 from .research_panel_headers import HEADER_ONLY, remember_header, source_header
 from .research_store import ResearchStore
+from .saved_work import panel_header
 
 LOGGER = logging.getLogger(__name__)
 
@@ -162,8 +163,7 @@ class FigureJobs:
                             "Choose saved panels belonging to this project.",
                         )
                     if cached:
-                        headers[chart_id] = json.loads(cached["header_json"])
-                        check_header(headers[chart_id])
+                        headers[chart_id] = panel_header(cached["header_json"])
                     else:
                         # Older charts are upgraded once, without rewriting their frozen bytes.
                         headers[chart_id] = source_header(source(connection, project_id, chart_id))
