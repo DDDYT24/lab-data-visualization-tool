@@ -78,6 +78,8 @@ export type HeldNumber = [row: number, column: number, held: string];
 
 /** Digits with their separators, a power of ten, and around them signs, brackets and a currency. */
 const SHOWN_NUMBER = /^[\s+\-−(\p{Sc}]*([.,]?\d(?:[.,'’\s]?\d)*[.,]?)(?:E([+-]\d+))?[\s)\-\p{Sc}]*$/iu;
+/** A whole number in groups of thousands, or as India writes it: 1,234,567 and 12,34,567. */
+const GROUPED = /^[1-9]\d{0,2}(?:\D\d{2,3})*\D\d{3}$/;
 
 /**
  * What a cell holds, where that rounds to the number it shows: 4.123456 for "4.1", 1234.5 for
@@ -93,14 +95,18 @@ function heldCell(shown: string, held: string): string {
   if (!digits) return number === 0 && shown.trim() === "-" ? "0" : shown;
   const whole = Number(digits.replace(/\D/g, ""));
   const size = Math.abs(number) / 10 ** Number(power ?? 0);
-  // The last separator is a decimal sign or one of thousands.
+  // The last separator is a decimal sign, or one of thousands.
   const decimals = /[.,]([^.,]*)$/.exec(digits)?.[1]!.replace(/\D/g, "").length ?? 0;
-  return [decimals, 0].some((places) => Math.abs(size * 10 ** places - whole) <= 0.5000001) ? String(number) : shown;
+  return (GROUPED.test(digits) ? [decimals, 0] : [decimals]).some((places) => Math.abs(size * 10 ** places - whole) <= 0.5000001) ? String(number) : shown;
 }
 
-/** The cells of a copied range with the numbers its spreadsheet holds; names in the first row stay as they are shown. */
-export function withHeldNumbers(cells: string[][], numbers: HeldNumber[], names: boolean): string[][] {
+/**
+ * The cells of a copied range with the numbers its spreadsheet holds. `named`: the first row names
+ * the columns and stays as it is shown, unless it is all numbers, which may be data.
+ */
+export function withHeldNumbers(cells: string[][], numbers: HeldNumber[], named: boolean): string[][] {
   const full = cells.map((row) => [...row]);
+  const names = named && !numericFirstRow(cells);
   for (const [row, column, held] of numbers) {
     const shown = full[row]?.[column];
     if (shown !== undefined && (row > 0 || !names)) full[row]![column] = heldCell(shown, held);

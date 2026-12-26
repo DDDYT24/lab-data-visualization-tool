@@ -35,6 +35,8 @@ it.each([
   ["4,1", "4.123456", "4.123456"],
   ["1\u202f234,50 €", "1234.5", "1234.5"],
   ["1.234,5", "1234.5", "1234.5"],
+  ["1.234", "1234.4", "1234.4"],
+  ["12,34,567", "1234567.2", "1234567.2"],
 ])("takes from a cell that shows %j and holds %s the number %s", (shown, held, taken) => {
   expect(withHeldNumbers([[shown]], [[0, 0, held]], false)).toEqual([[taken]]);
 });
@@ -46,6 +48,9 @@ it.each([
   ["a percentage", "12%", "0.12345"],
   ["a unit", "10 uM", "10"],
   ["millions", "1.2", "1234567"],
+  ["thousands", "0.950", "950.4"],
+  ["thousands of one digit", "1.2", "12.3"],
+  ["millions with six places", "1.234567", "1234567"],
   ["a fraction", "1 1/2", "1.5"],
   ["a hidden zero", "", "0"],
   ["a dash", "-", "0.4"],
@@ -60,6 +65,8 @@ it("leaves names as they are shown, and asks nothing of cells that are not there
   expect(withHeldNumbers(cells, [[0, 0, "0.123"], [0, 1, "1000"], [1, 0, "4.123"], [1, 5, "9"], [7, 0, "9"]], true)).toEqual([["0.1", "1,000"], ["4.123", ""]]);
   expect(withHeldNumbers(cells, [[0, 0, "0.123"], [0, 1, "1000"]], false)).toEqual([["0.123", "1000"], ["4.1", ""]]);
   expect(cells[1]).toEqual(["4.1", ""]);
+  // Numbers alone may be data, for which the names are still to come.
+  expect(withHeldNumbers([["4.1", "5.2"], ["4.2", "5.3"]], [[0, 0, "4.123"], [0, 1, "5.234"], [1, 0, "4.234"]], true)).toEqual([["4.123", "5.234"], ["4.234", "5.3"]]);
 });
 
 it("finds the group whose header was given another name", () => {

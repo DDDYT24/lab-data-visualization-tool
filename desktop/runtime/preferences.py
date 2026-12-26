@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import ctypes
 from ctypes import wintypes
 import io
@@ -92,11 +93,20 @@ class SheetNumbers:
 
     Excel puts them on the clipboard as "XML Spreadsheet". The text beside it, all that a page is
     given, holds what the cells show: 4.1 for 4.123456. Another program made it, so XML with a
-    document type is refused.
+    document type is refused. A number shown in thousands, 950.4 as "0.950", is left out: what is
+    shown is meant.
     """
+
+    #: A comma behind the digits of a format divides by a thousand; one between them only parts them.
+    THOUSANDS = re.compile(r"[0#?],+(?![,0#?])")
 
     def __init__(self):
         self.found: list[list] = []
+        self.style: str | None = None  # the one being read
+        self.scaled: set[str | None] = set()
+        self.row_style: str | None = None
+        self.column_styles: list[tuple[range, str]] = []
+        self.skip = False
         self.row = self.column = self.next_row = self.next_column = 0
         self.digits: list[str] | None = None  # of the number being read
 
@@ -109,7 +119,7 @@ class SheetNumbers:
         parser.EndElementHandler = self.end
         try:
             parser.Parse(sheet, True)
-        except expat.ExpatError as error:
+        except (expat.ExpatError, LookupError) as error:  # not XML, or in an unknown encoding
             raise ValueError("Clipboard table cannot be read") from error
         return self.found
 
@@ -118,16 +128,29 @@ class SheetNumbers:
 
     def start(self, name: str, attributes: dict[str, str]) -> None:
         # Empty rows and cells are left out; what follows them says where it stands.
-        index = attributes.get(SHEET + "Index")
+        index, style = attributes.get(SHEET + "Index"), attributes.get(SHEET + "StyleID")
         if name == SHEET + "Row":
             self.row = int(index) - 1 if index else self.next_row
             self.next_row = self.row + 1 + int(attributes.get(SHEET + "Span", 0))
-            self.next_column = 0
+            self.next_column, self.row_style = 0, style
         elif name == SHEET + "Cell":
             self.column = int(index) - 1 if index else self.next_column
             self.next_column = self.column + 1 + int(attributes.get(SHEET + "MergeAcross", 0))
-        elif name == SHEET + "Data" and attributes.get(SHEET + "Type") == "Number":
+            style = style or self.row_style or next((of for columns, of in self.column_styles if self.column in columns), "Default")
+            self.skip = style in self.scaled
+        elif name == SHEET + "Data" and attributes.get(SHEET + "Type") == "Number" and not self.skip:
             self.digits = []
+        elif name == SHEET + "Column":  # before the first row
+            first = int(index) - 1 if index else self.next_column
+            self.next_column = first + 1 + int(attributes.get(SHEET + "Span", 0))
+            if style:
+                self.column_styles.append((range(first, self.next_column), style))
+        elif name == SHEET + "Style":
+            self.style = attributes.get(SHEET + "ID")
+            if attributes.get(SHEET + "Parent") in self.scaled:
+                self.scaled.add(self.style)
+        elif name == SHEET + "NumberFormat" and (shape := attributes.get(SHEET + "Format")):
+            (self.scaled.add if self.THOUSANDS.search(shape) else self.scaled.discard)(self.style)
 
     def characters(self, text: str) -> None:
         if self.digits is not None:
@@ -239,6 +262,8 @@ class WindowsClipboard:
 
         So a page learns no more of the clipboard than the digits of what it was given.
         """
+        if not pasted.split():
+            return None
         for _ in range(10):
             if self.user.OpenClipboard(None):
                 break

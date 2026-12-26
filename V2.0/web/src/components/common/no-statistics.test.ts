@@ -44,6 +44,8 @@ const ALLOWED: Record<string, RegExp[]> = {
   "domain/edit-history.ts": [/\.reduce\(\(sum, step\) => sum \+ step\.size, 0\)/g, /\bsize \+= older\.size;/g],
   // The room the columns or rows of a figure share.
   "domain/figure-spec.ts": [/ratios\.reduce\(\(sum, ratio\) => sum \+ ratio, 0\)/g],
+  // How many places a pasted number is shown with.
+  "domain/table-draft.ts": [/Math\.abs\(number\) \/ 10 \*\* Number\(power \?\? 0\)/g, /size \* 10 \*\* places/g],
   // The order layers are drawn in.
   "domain/figure-draft.ts": [/\.sort\(\(a, b\) => a\.layer\.style\.zIndex - b\.layer\.style\.zIndex/g],
   // Whether the pointer is on a mark, and how long a retry waits.

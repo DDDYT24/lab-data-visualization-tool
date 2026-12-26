@@ -24,13 +24,13 @@ def picture(mode="RGBA", size=(3, 2), colour=(10, 20, 30, 0), **options):
     return stream.getvalue()
 
 
-def sheet(rows, before=""):
+def sheet(rows, before="", styles='<Style ss:ID="s62"><NumberFormat ss:Format="0.0"/></Style>'):
     """A copied range as Excel 16 writes it."""
     return f"""<?xml version="1.0"?>{before}
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles><Style ss:ID="s62"><NumberFormat ss:Format="0.0"/></Style></Styles>
+ <Styles>{styles}</Styles>
  <Worksheet ss:Name="Sheet1">
   <Table ss:ExpandedColumnCount="3" ss:ExpandedRowCount="6" ss:DefaultRowHeight="13.8">
    <Column ss:Index="2" ss:Width="63"/>
@@ -178,9 +178,22 @@ class NativeClipboardTests(unittest.TestCase):
         self.assertEqual(module.SheetNumbers().read(sheet("")), [])
         entity = '<!DOCTYPE x [<!ENTITY a "9">]>'
         number = '<Row><Cell><Data ss:Type="Number">4&a;</Data></Cell></Row>'
-        for name, value in {"document type": sheet(number, entity), "cut": RANGE[:-40], "no place": sheet('<Row ss:Index="x"/>'), "not XML": b"4.1"}.items():
+        for name, value in {"document type": sheet(number, entity), "cut": RANGE[:-40], "no place": sheet('<Row ss:Index="x"/>'), "not XML": b"4.1",
+                "unknown encoding": RANGE.replace(b'version="1.0"', b'version="1.0" encoding="foo"', 1)}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 module.SheetNumbers().read(value)
+
+    def test_numbers_shown_in_thousands_are_left_as_they_are_shown(self):
+        """950.4 in the format 0.000, reads 0.950: its digits would be a thousand times what is shown."""
+        cell = '<Cell{}><Data ss:Type="Number">{}</Data></Cell>'.format
+        styles = "".join(f'<Style ss:ID="{name}"{more}>{f'<NumberFormat ss:Format="{shape}"/>' if shape else ""}</Style>' for name, more, shape in (
+            ("k", "", "0.000,"), ("grouped", "", "#,##0.0"), ("M", "", "[&gt;=1000000]0.0,,&quot;M&quot;;0"), ("k2", ' ss:Parent="k"', ""), ("own", ' ss:Parent="k"', "0.0")))
+        # Its own format counts, else that of its row, else that of its column.
+        rows = ('<Column ss:Index="2" ss:Span="1" ss:StyleID="k"/>'
+            + "<Row>" + cell("", 1) + cell("", 2) + cell(' ss:StyleID="grouped"', 3) + cell("", 4) + "</Row>"
+            + "<Row>" + cell(' ss:StyleID="k"', 5) + cell(' ss:Index="4" ss:StyleID="M"', 6) + cell(' ss:StyleID="k2"', 7) + cell(' ss:StyleID="own"', 8) + "</Row>"
+            + '<Row ss:StyleID="k">' + cell("", 9) + cell(' ss:StyleID="grouped"', 10) + "</Row>")
+        self.assertEqual(module.SheetNumbers().read(sheet(rows, styles=styles)), [[0, 0, "1"], [0, 2, "3"], [0, 3, "4"], [1, 5, "8"], [2, 1, "10"]])
 
     def copied(self, text, rows=RANGE, **options):
         clipboard = self.clipboard(**options)
@@ -199,6 +212,8 @@ class NativeClipboardTests(unittest.TestCase):
         self.assertTrue(clipboard.user.closed)
         with patch.object(module, "CLIPBOARD_SHEET_LIMIT", 100):
             self.assertIsNone(clipboard.sheet("WT\t2 025\n4.1\t\t0.3\n"))
+        # A page that was given nothing is told nothing, whatever a clipboard without text holds.
+        self.assertIsNone(self.copied(" ").sheet(" \n"))
         del clipboard.user.held[49912]  # not copied in Excel
         self.assertIsNone(clipboard.sheet("WT\t2 025\n4.1\t\t0.3\n"))
         with patch.object(module.time, "sleep") as wait:
