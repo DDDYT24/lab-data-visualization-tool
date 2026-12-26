@@ -30,9 +30,10 @@ from test_clear_layout import (
 from test_figure_layout import figure
 from test_figure_moves import Editor, apply
 from test_group_order import TUMOUR, new_chart, prepared, tumour
+from test_reproduction_bundle import same, saved_bundle
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
-from test_template_difference import Lab, source
+from test_template_difference import Lab, plan_of, source
 
 from labviz_api.engine.layers import LAYERS
 from labviz_api.figure_spec import FigureSpec
@@ -454,8 +455,10 @@ def test_a_lying_and_an_upright_panel_stand_in_one_figure() -> None:
     files, scene = render_board(sources, board())
     stand, lie = panels_of(files)
     assert "orientation" not in stand and lie["orientation"] == "horizontal"
-    # Told apart by the way they lie only: the same marks, brackets and ticks.
-    assert lie["marks"] == stand["marks"] and lie["notes"] == stand["notes"]
+    # The same marks and comparisons; only the room for the brackets is that of each panel.
+    assert lie["marks"] == stand["marks"]
+    said = [[(note["label"], note["x"]) for note in panel["notes"]] for panel in (lie, stand)]
+    assert said[0] == said[1] and len(said[0]) == 3
     # What the error bars are stands below either plot: with the groups, or with the values.
     assert (stand["axes"]["x"].pop("title"), stand["axes"]["y"].pop("title")) == (
         "Mean ± SD",
@@ -465,7 +468,8 @@ def test_a_lying_and_an_upright_panel_stand_in_one_figure() -> None:
         "",
         "volume\nMean ± SD",
     )
-    assert lie["axes"]["y"] == stand["axes"]["y"]
+    assert lie["axes"]["y"]["scale"] == stand["axes"]["y"]["scale"]
+    assert lie["axes"]["y"]["domain"][0] == stand["axes"]["y"]["domain"][0] == 0
     drawn = render_board(sources, board(), draft=True)[1]
     for label, lying in (("A", False), ("B", True)):
         plot, groups, values = (element(drawn, k, label) for k in ("panel", "xAxis", "yAxis"))
@@ -580,11 +584,9 @@ def test_the_other_parts_of_lying_panels_land_where_they_were_dropped(scale: str
         method=test["method"],
         comparisonMethod=test["result"]["comparisons"]["method"],
     ).model_dump(by_alias=True, mode="json")
-    for panel, body in enumerate(
-        ({"annotations": [bound], "axes": {"y": {"scale": scale}}}, {"axes": {"y": {}}})
-    ):
-        given = spec.panels[panel].model_dump(by_alias=True) | body
-        spec.panels[panel] = type(spec.panels[panel]).model_validate(given)
+    body = spec.panels[0].model_dump(by_alias=True)
+    body |= {"annotations": [bound], "axes": {"y": {"scale": scale}}}
+    spec.panels[0] = type(spec.panels[0]).model_validate(body)
     view = Editor(sources)
     parts = [e for e in view.draw(spec)["elements"] if e["reach"] is not None]
     kinds = {(e["kind"], e["panel"]) for e in parts}
@@ -638,7 +640,7 @@ def test_a_wider_column_shows_more_of_the_names_beside_a_lying_plot() -> None:
         spec = board("AB", canvas={"sizePreset": "journal_183"})
         spec.layout.column_ratios = list(ratios)
         svg = render_board(sources, spec)[0]["svg"].decode()
-        return re.findall(r">(Com[^<]*)<", svg)[0]
+        return str(re.findall(r">(Com[^<]*)<", svg)[0])
 
     assert len(name(1, 3)) > len(name(1, 1)) > len(name(3, 1))
 
@@ -723,6 +725,33 @@ def test_a_saved_lying_chart_is_the_same_when_it_is_opened_again(tmp_path: Path)
         old, new = (json.loads(seen(client, base, key)[1]) for key in (chart["id"], later["id"]))
         assert new["panels"][0].pop("title") == "Again" != old["panels"][0].pop("title")
         assert new["panels"] == old["panels"] and new["panels"][0]["orientation"] == "horizontal"
+
+
+def test_a_mixed_figure_is_computed_again_and_drawn_on_newer_data(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        lab = Lab(client)
+        first = lab.chart("R05", source("R05"), kind="bar_points")
+        lying = lab.post(
+            "/charts",
+            {"revisionId": first["revisionId"], "spec": first["spec"] | LYING},
+        )
+        board = lab.board([first, lying])
+        assert len(same(saved_bundle(lab, board, tmp_path))) == 4
+
+        shorter = b"\n".join(source("R05").splitlines()[:-1])
+        revision = applied(client, lab.project, shorter, plan_of("R05"))
+        spec = client.get(f"{lab.base}/figure-boards/{board}").json()["spec"]
+        redrawn = lab.post("/figure-redraws", {"figure": spec, "revisionId": revision})
+        assert (redrawn["redrawn"], redrawn["kept"]) == (["A", "B"], [])
+        again = lab.post("/figure-boards", redrawn["figure"])["id"]
+        ways = [
+            client.get(f"{lab.base}/figure-boards/{again}/plans/{panel}")
+            .json()["panels"][0]
+            .get("orientation")
+            for panel in "AB"
+        ]
+        assert ways == [None, "horizontal"]
 
 
 def test_a_template_edited_to_lie_gives_its_chart_and_its_figure(tmp_path: Path) -> None:
