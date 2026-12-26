@@ -27,6 +27,7 @@ import { unseen } from "@/components/common/styles";
 import { useDesktopDraft, desktopDraftBase } from "@/components/layout/desktop-session";
 import { InBar } from "@/features/workspace/shared/bar-places";
 import { GenerationProgress } from "@/features/workspace/shared/generation-progress";
+import { LaterWork } from "@/features/workspace/shared/later-work";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 import { EditHistoryButtons, useEditHistory } from "@/features/workspace/shared/use-edit-history";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -69,7 +70,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const t = (en: string, cn: string) => zh ? cn : en;
   const language = zh ? "zh" : "en";
   const [catalog, setCatalog] = useState<FigureSources>({ charts: [] });
-  const [history, setHistory] = useState<FigureBoardHistory>({ boards: [] });
+  const [history, setHistory] = useState<FigureBoardHistory>({ boards: [], later: 0 });
   const historyRefresh = useRef({ projectId, refreshKey });
   const [editOpen, setEditOpen] = useState(true);
   const [readyPreview, setReadyPreview] = useState<FigureBoard | null>(null);
@@ -155,9 +156,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       // A draft of a layout that was never saved has no figure, also when one was saved since.
       const kept = desktopDraftBase(`figure:${projectId}`);
       const selected = kept ? kept.figure : result.boards[0]?.id;
+      if (active) setHistory(result);
       const board = selected ? await researchFigureApi.get(projectId, selected) : null;
       if (!active) return;
-      setHistory(result);
       if (board) {
         if (figureFilesReady(board)) setReadyPreview(board);
         setSaved(board); setDraft(draftFromSpec(board.spec));
@@ -403,7 +404,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
             const dropped = await moving.current?.done.catch(() => null);
             const board = await researchFigureApi.save(projectId, specFromDraft(dropped ?? draft));
             accept(board);
-            setHistory((previous) => ({ boards: [board, ...previous.boards] }));
+            setHistory((previous) => ({ ...previous, boards: [board, ...previous.boards] }));
             onSaved?.();
           }, "save")}>{t("Save new layout revision", "保存新的布局版本")}</Button>
       </InBar>
@@ -420,6 +421,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         {loading ? t("Loading layout…", "正在加载布局…") : busy && operation === "save" ? t("Saving layout…", "正在保存布局…") : busy && operation === "capture" ? t("Capturing and validating chart…", "正在捕获并验证图表…") : busy && operation === "load" ? t("Loading saved layout…", "正在加载已保存布局…") : error ? operation === "save" ? t("Save failed — draft retained", "保存失败：已保留草稿") : t("Request failed — draft retained", "请求失败：已保留草稿") : dirty || !saved ? t("Unsaved layout", "布局尚未保存") : t("Saved locally", "已保存到本地")}
       </Typography>
       {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
+      <LaterWork of="figures" count={history.later} />
       {complete && (!sameRevision || (!!saveData && drawnFromData)) && redrawn?.draft !== draft && <Alert severity="info" data-testid="figure-older-data"
         sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 180px" }, "& .MuiAlert-action": { alignItems: "center", pt: 0, whiteSpace: "nowrap" } }}
         action={currentRevision && <Button color="inherit" size="small" disabled={blocked} onClick={() => void redraw()}>{redrawText(saveData ? "saveAndRedraw" : "redraw")}</Button>}>

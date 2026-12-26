@@ -129,7 +129,7 @@ async function generate() {
 }
 
 function emptyHistory() {
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [], later: 0 });
   vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
   return vi.spyOn(researchChartApi, "create").mockRejectedValue({ message: "End of test request" });
 }
@@ -256,11 +256,8 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
   expect(create.mock.lastCall?.[2]?.summary).toBe("none");
 });
 
-it("draws a new chart from a desktop draft of 2.6 with this version's defaults, also after undo", async () => {
-  const create = emptyHistory();
-  const older = { ...newChartSettings(), groupOrder: undefined, kind: "bar_points", summary: "none", summaryUnit: "experimental_unit" };
-  const undo = [{ label: { key: "title" }, patch: { ...older, title: "" }, size: 1 }];
-  const value = { ...older, title: "Mine", history: { undo, redo: [] }, selectedChartId: null, selectedChartOffset: 0 };
+/** The project as the desktop opens it again, with this draft of its chart. */
+async function withDesktopDraft(value: object, check: () => Promise<void>) {
   const initial = {
     format: "labviz-desktop-checkpoint-v1", profileId: "one", route: "/", checkpointId: "one",
     entries: { "chart:project": { version: 1, projectId: "project", base: { research: "revision" }, value } },
@@ -269,6 +266,18 @@ it("draws a new chart from a desktop draft of 2.6 with this version's defaults, 
   Object.assign(window, { labvizDesktop: { profileId: "one" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
   try {
     await render("en", 2, {}, DesktopSession);
+    await check();
+  } finally {
+    Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+  }
+}
+
+it("draws a new chart from a desktop draft of 2.6 with this version's defaults, also after undo", async () => {
+  const create = emptyHistory();
+  const older = { ...newChartSettings(), groupOrder: undefined, kind: "bar_points", summary: "none", summaryUnit: "experimental_unit" };
+  const undo = [{ label: { key: "title" }, patch: { ...older, title: "" }, size: 1 }];
+  const value = { ...older, title: "Mine", history: { undo, redo: [] }, selectedChartId: null, selectedChartOffset: 0 };
+  await withDesktopDraft(value, async () => {
     await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false), { timeout: 10_000 });
     const sent = async () => { await generate(); return create.mock.lastCall?.[2]; };
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "Mine", groupOrder: "table" });
@@ -277,9 +286,7 @@ it("draws a new chart from a desktop draft of 2.6 with this version's defaults, 
     await act(async () => Array.from(container.querySelectorAll("button")).find((el) => el.getAttribute("aria-label")?.startsWith("Undo"))!.click());
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "", groupOrder: "table" });
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
-  } finally {
-    Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
-  }
+  });
 });
 
 it("draws the groups as the table has them until an order is chosen", async () => {
@@ -526,7 +533,7 @@ it.each([
       { group: "Drug", ec50: 0.6, lower: 0.4, upper: 0.8, level: 0.95 },
     ] },
   });
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header], later: 0 });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 44,
     excluded: 0, totalRows: 44, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   await render(locale);
@@ -579,7 +586,7 @@ it.each([
       estimate: pooled ? { name: "ec50_difference", value: 1.25, lower: null, upper: null, level: 0.95 }
         : { name: "ec50_ratio", value: 2, lower: 1.3, upper: 2.9, level: 0.95 } },
   });
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header], later: 0 });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 6,
     excluded: 0, totalRows: 6, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => String(url).endsWith("/artifact/json")
@@ -628,7 +635,7 @@ it.each([[0.99, "1", true], [0.95, "1", false], [0.99, "2", false]])("offers to 
     result: { statistic: { name: "F", value: 3 }, df: [2, 6], p: 0.04, exact: null, estimate: null },
   });
   const create = emptyHistory();
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header], later: 0 });
   vi.spyOn(researchChartApi, "get").mockResolvedValue({ ...header, resultSha256: "sha", hasPlan: false, observations: 9,
     excluded: 0, totalRows: 9, offset: 0, pairCount: 0, sources: [], rows: [], groups: [], chosenStyles: [], pairs: [], densityMethods: [], analysis });
   await render();
@@ -970,7 +977,7 @@ describe("the figure on the screen and what is saved", () => {
   it("asks a saved chart for its excluded values when they are looked at", async () => {
     emptyHistory();
     const chart = { ...saved("first", { kind: "grouped_strip", title: "First", locale: "en", summary: "none", jitterSeed: "s" }), excluded: 1 } as ScientificChart;
-    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart] });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart], later: 0 });
     const get = vi.spyOn(researchChartApi, "get").mockImplementation(async (_, __, offset) => offset === 6
       ? { ...chart, offset, rows: [{ lineage: [{ sourceId: "s", row: 4, column: "Drug" }], reportedText: "0.51", exclusionReason: "spilled" }] } as unknown as ScientificChart : chart);
     await render(); await settle();
@@ -992,10 +999,23 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Copy figure")!.getAttribute("aria-busy")).toBe("true");
   });
 
+  it("opens its own chart in a project that a later version saved one in, and says what is missing", async () => {
+    emptyHistory();
+    const own = saved("own", { kind: "bar_points", title: "Own", locale: "en", jitterSeed: "s" });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [own], later: 1 });
+    const get = vi.spyOn(researchChartApi, "get").mockResolvedValue(own);
+    // The one open last was the later version's.
+    await withDesktopDraft({ ...newChartSettings(), kind: "peaks", selectedChartId: "later" }, async () => {
+      await settle();
+      expect(get.mock.calls.map(([, id]) => id)).toEqual(["own"]);
+      expect(container.querySelector('[data-testid="later-charts"]')!.textContent).toBe("Not shown: 1 chart saved by a later version of LabViz. Open it with that version.");
+    });
+  });
+
   it("keeps the step of an edit made while a saved chart is fetched", async () => {
     emptyHistory();
     const first = saved("first", { kind: "bar_points", title: "First", locale: "en", jitterSeed: "s" });
-    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first] });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first], later: 0 });
     const get = vi.spyOn(researchChartApi, "get").mockResolvedValue(first);
     await render(); await settle();
     let arrive!: (chart: ScientificChart) => void;
@@ -1014,7 +1034,7 @@ describe("the figure on the screen and what is saved", () => {
     emptyHistory();
     const first = saved("first", { kind: "bar_points", title: "First", locale: "en", summary: "mean_sem", summaryUnit: "sample", jitterSeed: "s" });
     const second = saved("second", { kind: "grouped_strip", title: "Second", locale: "en", jitterSeed: "s" });
-    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first, second] });
+    vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [first, second], later: 0 });
     vi.spyOn(researchChartApi, "get").mockImplementation(async (_, id) => (id === "first" ? first : second));
     await render(); await settle();
     const shown = () => Array.from(container.querySelectorAll('[role="combobox"]'), (el) => el.textContent);
@@ -1206,7 +1226,7 @@ describe("the strip of chart types", () => {
     /** Such a chart is open. Its data have an x, those of the project have none. */
     const old = async (extra: Partial<ChartsProps> = {}) => {
       emptyHistory();
-      vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart("old", "before")] });
+      vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [chart("old", "before")], later: 0 });
       vi.spyOn(researchChartApi, "get").mockResolvedValue(chart("old", "before"));
       vi.spyOn(researchChartApi, "plan").mockResolvedValue(drawnChart('{"spec":{"title":"Saved"}}').plan);
       const holding = (input: string, hash?: string): ReturnType<typeof drawnChart> => ({ ...drawnChart(input, { hash }), data: JSON.parse(input).chartId

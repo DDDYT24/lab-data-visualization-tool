@@ -50,7 +50,7 @@ async function setup(actual=false,initial:Record<string,unknown>|null=null){
 }
 async function click(id:string){await act(async()=>container.querySelector<HTMLButtonElement>(id)!.click());}
 async function save(){await act(async()=>window.labvizDesktopCheckpoint!('test-checkpoint'));}
-beforeEach(()=>{vi.useRealTimers();apiState.list.mockResolvedValue({charts:[]});apiState.get.mockResolvedValue(null);apiState.get.mockClear();apiState.preflight.mockReset().mockResolvedValue({findings:[], warningCount:0, noteCount:0, widthMm:203.2, heightMm:139.7, unavailablePanels:[]});});
+beforeEach(()=>{vi.useRealTimers();apiState.list.mockResolvedValue({charts:[], later: 0});apiState.get.mockResolvedValue(null);apiState.get.mockClear();apiState.preflight.mockReset().mockResolvedValue({findings:[], warningCount:0, noteCount:0, widthMm:203.2, heightMm:139.7, unavailablePanels:[]});});
 afterEach(async()=>{if(root)await act(async()=>root!.unmount());root=undefined;container?.remove();vi.unstubAllGlobals();});
 it('preserves a draft and checkpoint across normal editor unmount and return',async()=>{
  await setup();await click('#edit');await save();expect(captured.entries[key].value.title).toBe('UNSAVED title');
@@ -88,6 +88,7 @@ it('forgets only the explicitly deleted project and allows later checkpointing',
 });
 it('reloads saved chart pagination from the service instead of serializing result rows',async()=>{
  const chartId='chart-offset';
+ apiState.list.mockResolvedValue({charts:[{id:chartId,revisionId:'r1',createdAt:'',spec:{kind:'grouped_strip',title:'Saved offset'}}],later:0});
  apiState.get.mockResolvedValue({id:chartId,revisionId:'r1',spec:{kind:'grouped_strip',title:'Saved offset',pairTimes:[],jitterSeed:'test',summary:'none',summaryUnit:'experimental_unit'},observations:300,excluded:0,groups:[],densityMethods:[],rows:[],sources:[],pairs:[],hasPlan:false,pairCount:0,offset:100,totalRows:300,resultSha256:'0123456789abcdef'});
  await setup(true,{format:'labviz-desktop-checkpoint-v1',route:'/workspace/p1',checkpointId:'old',entries:{'chart:p1':{version:1,projectId:'p1',base:{research:'r1'},value:{pointRendering:'auto',kind:'grouped_strip',title:'Unsaved offset',seed:'test',summary:'none',summaryUnit:'experimental_unit',first:'before',second:'after',bandwidth:'',scale:'equal_width',points:true,selectedChartId:chartId,selectedChartOffset:100}}}});
  expect(apiState.get).toHaveBeenCalledWith('p1',chartId,100);
@@ -102,7 +103,7 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
   const chartId = "chart-preflight";
   apiState.list.mockResolvedValue({ charts: [{
     id: chartId, revisionId: "r1", createdAt: "", spec: { kind: "grouped_strip", title: "Saved chart" },
-  }] });
+  }], later: 0 });
   apiState.get.mockResolvedValue({
     id: chartId, revisionId: "r1", spec: { kind: "grouped_strip", title: "Saved chart", pairTimes: [],
       jitterSeed: "test", summary: "none", summaryUnit: "experimental_unit" },

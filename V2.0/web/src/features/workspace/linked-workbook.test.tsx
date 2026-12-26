@@ -83,7 +83,7 @@ beforeEach(() => {
   vi.spyOn(researchApi, "get").mockResolvedValue(view);
   vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
     batchLabel: "Batch", cells, excluded, workbook: origin() } });
-  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [] });
+  vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [], later: 0 });
   vi.spyOn(researchChartApi, "draft").mockImplementation(async (...[, , , , input]) => drawnChart(input));
 });
 afterEach(async () => {

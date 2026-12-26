@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { layerKinds } from "./capabilities";
 import { figureBoardSpecSchema, type FigureBoardSpec } from "./figure-board-spec";
 import { figureSpecSchema, type FigureSpec } from "./figure-spec";
+import { savedList } from "./saved-list";
 
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
@@ -15,7 +15,7 @@ export type FigureSources = z.infer<typeof figureSourceSchema>;
 // The v1 schema is generated from JSON Schema and has no static type, so the union is typed here once.
 export const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
 const boardHeader = z.object({ id: z.string(), createdAt: z.string(), spec: storedSpec });
-export const figureBoardHistorySchema = z.object({ boards: z.array(boardHeader) });
+export const figureBoardHistorySchema = z.object({ boards: savedList(boardHeader) }).transform(({ boards: { known, later } }) => ({ boards: known, later }));
 export const figureBoardSchema = boardHeader.extend({
   composed: z.boolean().default(false),
   artifactState: z.enum(["queued", "running", "ready", "failed", "unavailable"]).optional(),
@@ -25,7 +25,7 @@ export const figureBoardSchema = boardHeader.extend({
   artifactRefusalParams: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   panels: z.array(z.object({
     label: z.string().regex(/^[A-Za-z]$/), chartId: z.string(), revisionId: z.string(),
-    kind: z.enum([...layerKinds, "line", "scatter", "box", "heatmap", "contingency", "survival"]), title: z.string(), unit: z.string(),
+    kind: z.string(), title: z.string(), unit: z.string(),
     observations: z.number(), independentUnits: z.number().nullable(), resultSha256: z.string(),
   })),
 });

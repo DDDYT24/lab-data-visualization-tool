@@ -117,19 +117,20 @@ def register_reuse_routes(
 
     @router.get("/templates")
     def templates(project_id: str) -> dict[str, Any]:
+        """The project's templates, newest first, and how many only a later version can read."""
         with available().connect() as c:
-            return {
-                "templates": [
-                    template_view(r["id"], r["spec_json"], r["created_at"])
-                    for r in c.execute(
-                        (
-                            "SELECT * FROM research_templates WHERE project_id=? ORDER BY "
-                            "created_at DESC"
-                        ),
-                        (project_id,),
-                    )
-                ]
-            }
+            rows = c.execute(
+                "SELECT * FROM research_templates WHERE project_id=? ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        listed = []
+        for row in rows:
+            try:
+                listed.append(template_view(row["id"], row["spec_json"], row["created_at"]))
+            except PreparationError as error:
+                if error.code != "later-version":
+                    raise
+        return {"templates": listed, "later": len(rows) - len(listed)}
 
     @router.post("/templates")
     def create(

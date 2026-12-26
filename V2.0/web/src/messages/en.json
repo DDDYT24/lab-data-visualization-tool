@@ -958,6 +958,7 @@
     "invalid-repeat": "Technical repeats must be positive whole numbers.",
     "invalid-research-plan": "The preparation settings are not valid: {detail}",
     "invalid-role": "The sample type must be sample, blank, standard or control.",
+    "later-version": "This was saved by a later version of LabViz. Open it with that version.",
     "limit-required": "A reading below detection or quantification needs the numeric limit.",
     "missing-field": "Missing fields: {fields}",
     "missing-pivot-key": "A group lacks a measurement; nothing is filled in.",
@@ -1102,7 +1103,7 @@
     "export-operation-in-use": "This export operation ID is already in use. Try again with a new ID.",
     "figure-preview-unavailable": "PDF figures cannot be previewed. Download the file instead.",
     "idempotency-key-reused": "This upload does not match an earlier request. Choose the file again.",
-    "invalid-contract-response": "The API returned data in a form this version does not read.",
+    "invalid-contract-response": "This version of LabViz cannot read this. If a later version saved it, open it there.",
     "invalid-text": "The text holds a broken character. Type or paste it again.",
     "job-not-found": "This processing job does not exist or has expired.",
     "local-access-denied": "The local launcher could not unlock this session.",
@@ -1142,6 +1143,11 @@
     "cells": "Cells",
     "nOf": "n ({unit})",
     "unit": { "sample": "samples", "experimental_unit": "experimental units" }
+  },
+  "laterWork": {
+    "charts": "Not shown: {count, plural, one {# chart} other {# charts}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
+    "figures": "Not shown: {count, plural, one {# figure} other {# figures}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
+    "templates": "Not shown: {count, plural, one {# template} other {# templates}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version."
   },
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",

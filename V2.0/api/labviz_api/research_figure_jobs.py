@@ -44,7 +44,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 # Preparation errors that depend on the machine or the moment, not on the saved figure.
-RETRYABLE_CODES = frozenset({"chart-cjk-font", "research-busy"})
+RETRYABLE_CODES = frozenset({"chart-cjk-font", "later-version", "research-busy"})
 JOB_CANCELLED = "job-cancelled"
 CANCELLED_ERROR = job_error_text(JOB_CANCELLED, "Figure generation cancelled.")
 #: Failures told by a code that do not lie in the figure, so the same one can be drawn again.
@@ -303,8 +303,8 @@ class FigureJobs:
                 except PreparationError as error:
                     # The figure cannot be drawn as saved (a note outside its axes, a log
                     # axis over zero): another attempt would fail the same way. A missing
-                    # font or a busy service belongs to this machine and moment instead, so
-                    # that failure stays retryable.
+                    # font, a busy service or a figure of a later version belongs to this
+                    # installation and moment instead, so that failure stays retryable.
                     failure = str(error) if error.code in RETRYABLE_CODES else refusal_text(error)
                 except Exception as failed:
                     try:

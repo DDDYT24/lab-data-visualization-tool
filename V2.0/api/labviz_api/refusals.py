@@ -133,6 +133,7 @@ RefusalCode = Literal[
     "invalid-repeat",
     "invalid-research-plan",
     "invalid-role",
+    "later-version",
     "limit-required",
     "missing-field",
     "missing-pivot-key",
@@ -364,3 +365,10 @@ class PreparationError(ValueError):
 
     def body(self) -> dict[str, Any]:
         return {"code": self.code, "message": str(self), "params": self.params}
+
+
+def later_version() -> PreparationError:
+    """For saved work with a kind or a field unknown here, as after going back to this version."""
+    return PreparationError(
+        "later-version", "This was saved by a later version of LabViz. Open it with that version."
+    )

@@ -18,6 +18,7 @@ import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { InBar } from "@/features/workspace/shared/bar-places";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
+import { LaterWork } from "@/features/workspace/shared/later-work";
 import type { TraceStore } from "@/features/workspace/shared/trace";
 import { COLUMN_HEIGHT, ownScroll } from "@/features/workspace/shared/own-scroll";
 import { ChartTestResults, TestNotices } from "@/features/workspace/shared/research-chart-results";
@@ -88,7 +89,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const language = zh ? "zh" : "en";
   const refusalText = useRefusalText();
   const { settings, setSettings } = editor;
-  const [history, setHistory] = useState<ChartHistory>({ charts: [] });
+  const [history, setHistory] = useState<ChartHistory>({ charts: [], later: 0 });
   const [opened, setOpened] = useState<Opened | null>(null);
   const [selection, setSelection] = useState<{ of: string; ids: string[] } | null>(null);
   const [busy, setBusy] = useState(true);
@@ -157,7 +158,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     let mounted = true;
     researchChartApi.list(projectId).then(async (list) => {
       if (!mounted) return;
-      const selected = initialSelection.current ?? list.charts[0]?.id;
+      const selected = (list.charts.find(({ id }) => id === initialSelection.current) ?? list.charts[0])?.id;
       const saved = selected ? await researchChartApi.get(projectId, selected, initialOffset.current) : null;
       if (!mounted) return;
       initialSelection.current = saved?.id; setHistory(list);
@@ -224,7 +225,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       initialSelection.current = created.id;
       const same = drawn?.chart.resultSha256 === created.resultSha256 ? drawn : null;
       setOpened({ chart: created, settings, revisionId: revision, plan: same?.plan, drawn: same?.chart });
-      setHistory((old) => ({ charts: [created, ...old.charts] }));
+      setHistory((old) => ({ ...old, charts: [created, ...old.charts] }));
       draft.clear(); onSaved?.();
     });
   }
@@ -264,8 +265,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const analysis = resultsAreCurrent && !(draft.error && !unchanged) ? compared?.analysis : null;
   const comparisonNames = compared && "revisionId" in compared && compared.revisionId !== revisionId ? {}
     : { group: data.mapping?.group, factorB: data.mapping?.factorB, x: data.mapping?.x };
-  // A chart saved by a later version can be of a kind this one does not know.
-  const nameOf = (item: ScientificChartSpec) => item.title || layers[item.kind as string]?.short[language] || item.kind;
+  const nameOf = (item: ScientificChartSpec) => item.title || layers[item.kind].short[language];
   const showFit = settings.showFitParameters ?? (unchanged && savedSpec?.fit ? interactive(chart!) : true);
   const fitInPlan = showFit && shownSpec?.locale === language && !!plan?.panels.some((panel) => panel.parameterTables?.length);
 
@@ -318,6 +318,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
       {error && <Alert severity="error">{error.tableSaved ? text("tableSavedOnly", { reason: refusalText(error.cause) })
         : <>{t("Chart unavailable: ", "图表暂不可用：")}{refusalText(error.cause)}</>}</Alert>}
+      <LaterWork of="charts" count={history.later} />
       {!blank && refusal}
       {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
       {!!drawn?.exclusionNotice && <Alert severity="warning" data-testid="chart-exclusions-unplaced">

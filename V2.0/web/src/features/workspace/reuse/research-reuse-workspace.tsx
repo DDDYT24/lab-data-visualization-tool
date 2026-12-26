@@ -6,6 +6,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack,
 import { useDesktopDraft } from "@/components/layout/desktop-session";
 import type { FigureBoardSpec } from "@/domain/figure-board-spec";
 import type { FigureBoardHistory } from "@/domain/research-figure-board";
+import { LaterWork } from "@/features/workspace/shared/later-work";
 import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "@/features/workspace/shared/tiff-download";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { ReproductionBundle } from "./reproduction-bundle";
@@ -18,7 +19,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
 }) {
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
-  const [boards, setBoards] = useState<FigureBoardHistory["boards"]>([]);
+  const [{ boards, later }, setHistory] = useState<FigureBoardHistory>({ boards: [], later: 0 });
   const [outputs, setOutputs] = useState<SavedOutput[]>([]);
   const [board, setBoard] = useState("");
   const [dpi, setDpi] = useState(defaultTiffDpi);
@@ -39,7 +40,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
     let active = true;
     Promise.all([researchFigureApi.list(projectId), api.outputs(projectId)]).then(([b, o]) => {
       if (!active) return;
-      setBoards(b.boards); setOutputs(o.outputs);
+      setHistory(b); setOutputs(o.outputs);
     }).catch((e: unknown) => { if (active) setError(e); });
     return () => { active = false; };
   }, [projectId, refreshKey]);
@@ -57,8 +58,9 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
       <MenuItem value="">{t("Choose a saved figure", "选择已保存组合图")}</MenuItem>
       {boards.map((b) => <MenuItem key={b.id} value={b.id}>{(b.spec as FigureBoardSpec).title || t("Untitled", "未命名")} · {b.id.slice(0, 8)}</MenuItem>)}
     </TextField>
+    <LaterWork of="figures" count={later} />
     <ResearchTemplates projectId={projectId} board={board} revision={revision} pending={pending} onApplied={async () => {
-      await onApplied(); setBoards((await researchFigureApi.list(projectId)).boards);
+      await onApplied(); setHistory(await researchFigureApi.list(projectId));
     }} />
     <Typography component="h3" variant="h6">{t("Freeze research output", "冻结研究输出")}</Typography>
     <TiffDpiField disabled={busy} value={dpi} onChange={value => { setDpi(value); setOutputCheck(null); setReviewed(false); }} />

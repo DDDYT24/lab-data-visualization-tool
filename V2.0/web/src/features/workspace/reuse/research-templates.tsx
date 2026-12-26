@@ -10,6 +10,7 @@ import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { researchApi } from "@/lib/api/research-api";
 import { researchReuseApi as api, type ReplacementPreview, type TemplateRecord } from "@/lib/api/research-reuse-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
+import { LaterWork } from "@/features/workspace/shared/later-work";
 import { ResultDifferenceTable } from "@/features/workspace/shared/result-difference-table";
 
 /** The new file for one of the template's tables, and what it calls the old columns. */
@@ -25,6 +26,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
   const refusalText = useRefusalText();
   const workbooks = useWorkbooks(projectId);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
+  const [later, setLater] = useState(0);
   const [template, setTemplate] = useState("");
   const [name, setName] = useState("");
   const [tables, setTables] = useState<(NewTable | null)[]>([]);
@@ -38,7 +40,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
   }, !busy, busy);
   useEffect(() => {
     let active = true;
-    api.templates(projectId).then((list) => { if (active) setTemplates(list.templates); })
+    api.templates(projectId).then((list) => { if (active) { setTemplates(list.templates); setLater(list.later); } })
       .catch((cause: unknown) => { if (active) setError(cause); });
     return () => { active = false; };
   }, [projectId]);
@@ -92,6 +94,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       }} /></Button>
       {selected && <Button component="a" sx={{ flexShrink: 0 }} href={api.templateUrl(projectId, selected.id)} download="workflow-template.json">{t("download")}</Button>}
     </Stack>
+    <LaterWork of="templates" count={later} />
     {selected && <>
       {pending && <Alert severity="info">{t("pending")}</Alert>}
       {inputs.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
