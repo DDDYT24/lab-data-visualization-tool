@@ -15,9 +15,13 @@ from labviz_api.table_charts import TABLE_CHARTS, TableChart, TableChartRequest,
 PACKAGE = Path(__file__).resolve().parents[1] / "labviz_api"
 KEYS: set[str] = {table.key for table in TABLE_CHARTS}
 REQUESTS = {table.request.__name__ for table in TABLE_CHARTS}
+NAMES = {"COUNTS", "SURVIVAL"}
+KINDS = {table.kind for table in TABLE_CHARTS}
 #: The entries, and the two modules that compute the charts.
 ENTRIES = {"table_charts.py", "research_count_chart.py", "research_survival_chart.py"}
 STAYS: dict[str, set[str]] = {
+    # Draws each in a way of its own: bars with counts, or curves with a table under them.
+    "research_figure_render.py": NAMES,
     # Stands below the entries, and takes the colours of a figure's groups from the legend.
     "research_styles.py": KEYS,
     # The fields of a published file format.
@@ -32,7 +36,29 @@ STAYS: dict[str, set[str]] = {
 def named(tree: ast.AST) -> set[str]:
     words = {str(node.value) for node in ast.walk(tree) if isinstance(node, ast.Constant)}
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-    return (words & KEYS) | (names & REQUESTS)
+    names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    entries = {
+        name.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "table_charts"
+        for name in node.names
+    }
+    imported = {node.name for node in ast.walk(tree) if isinstance(node, ast.alias)}
+    return (
+        (words & KEYS) | ((names | imported) & REQUESTS) | (entries & NAMES) | kinds_compared(tree)
+    )
+
+
+def kinds_compared(tree: ast.AST) -> set[str]:
+    """Comparisons of the kind of a plan or a panel with one of the two."""
+    return {
+        ast.unparse(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and any(isinstance(side, ast.Constant) and side.value in KINDS for side in node.comparators)
+        and isinstance(node.left, ast.Subscript)
+        and ast.unparse(node.left.slice) == "'kind'"
+    }
 
 
 def test_the_two_charts_are_told_apart_by_their_entries_only() -> None:
