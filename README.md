@@ -14,7 +14,7 @@
 [![Windows](https://img.shields.io/badge/Windows-desktop-2563eb)](https://github.com/DDDYT24/lab-data-visualization-tool/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md) · [V2.6 notes](V2.0/RELEASE_NOTES_V2.6.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md) · [V2.7 notes](V2.0/RELEASE_NOTES_V2.7.md)
 
 </div>
 
@@ -82,12 +82,12 @@ Everything runs locally. No account, database server or online service is needed
 Download the setup file and `SHA256SUMS.txt` from [Releases](https://github.com/DDDYT24/lab-data-visualization-tool/releases) and check the hash first:
 
 ```powershell
-Get-FileHash .\LabViz-2.6.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\LabViz-2.7.0-Setup.exe -Algorithm SHA256
 ```
 
 I bring my own Python, Node.js, scientific libraries and fonts, and open in my own window. Start **LabViz** from the Start menu. Closing the window saves a checkpoint, and the next start returns to the same workspace. Uninstalling keeps your data.
 
-Installing over V2.5.0 keeps that version and a snapshot of your data from before the upgrade. The [V2.6 notes](V2.0/RELEASE_NOTES_V2.6.md) give the steps back.
+Installing over V2.5.0 keeps that version and a snapshot of your data from before the upgrade. The [V2.7 notes](V2.0/RELEASE_NOTES_V2.7.md) give the steps back.
 
 See [install, backup and recovery](V2.0/docs/INSTALL_V2.3.md).
 
@@ -98,7 +98,7 @@ You need Git, Python 3.12 or 3.13, and Node.js 22.22.2 or later (packaging uses 
 ```powershell
 git clone https://github.com/DDDYT24/lab-data-visualization-tool.git
 Set-Location -LiteralPath .\lab-data-visualization-tool
-git checkout v2.6.0
+git checkout v2.7.0
 .\start-labviz.cmd
 ```
 

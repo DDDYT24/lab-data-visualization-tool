@@ -85,11 +85,14 @@ try {
     const opened = Date.now() - started;
     for (const button of await page.getByRole('button', { name: 'Use current saved state' }).all()) await button.click();
     // The figure is looked at first when the draft was left there; the table is where the values are.
+    // The layout is shown a moment before its draft is put back, so the title is read a little later.
     let figure = '';
     const drew = before.some(item => item.project === project && item.event === 'step' && item.figure);
-    if (drew) { await tab('Figures'); await expect(board.getByRole('combobox', { name: 'Chart for panel A', exact: true })).toBeVisible(); await expect(board.getByTestId('figure-save-state')).not.toHaveText('Loading layout…'); figure = await figureTitle.inputValue(); await tab('Data and chart'); }
+    if (drew) { await tab('Figures'); await expect(board.getByRole('combobox', { name: 'Chart for panel A', exact: true })).toBeVisible(); await expect(board.getByTestId('figure-save-state')).not.toHaveText('Loading layout…'); await page.waitForTimeout(500); figure = await figureTitle.inputValue(); await tab('Data and chart'); }
     await page.waitForTimeout(500);
     const later = await page.getByTestId('desktop-recovery-warning').allInnerTexts();
+    // The program opens where it was left, which can be the figure before anything was changed on it.
+    await tab('Data and chart');
     now = await see(figure);
     const files = {};
     for (const item of known) Object.assign(files, await saved(item));

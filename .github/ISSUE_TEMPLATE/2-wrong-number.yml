@@ -14,7 +14,7 @@ body:
     attributes:
       label: LabViz version / LabViz 版本
       description: Shown under Help > Report a problem; from source, also the Git tag or commit. / 见“帮助 > 报告问题”；从源代码运行时请加上 Git 标签或提交号。
-      placeholder: "2.6.0"
+      placeholder: "2.7.0"
     validations:
       required: true
   - type: input
