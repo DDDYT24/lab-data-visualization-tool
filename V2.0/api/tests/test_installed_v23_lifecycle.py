@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Thread
 from uuid import uuid4
 
 import pytest
@@ -26,6 +30,7 @@ from labviz_api.installed_lifecycle import (
     verify_installed,
 )
 from labviz_api.installed_profile import DATA_EPOCH, InstalledProfile, cookie_suffix
+from labviz_api.installed_server import local_server
 from labviz_api.main import create_app
 from labviz_api.source_data import file_sha
 
@@ -401,3 +406,30 @@ def test_a_foreign_folder_with_a_file_is_still_not_adopted(
     (root / "notes.txt").write_bytes(b"mine")
     with pytest.raises(ValueError, match="never adopted"):
         InstalledProfile.open(root, create=True)
+
+
+def test_the_connection_outlives_a_slow_reader() -> None:
+    app = FastAPI()
+    app.get("/")(lambda: "answer")
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    server = local_server(app, port)
+    thread = Thread(target=server.run)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 30
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
+            connection.request("GET", "/")
+            assert connection.getresponse().read() == b'"answer"'
+            held = connection.sock
+            time.sleep(7)  # Uvicorn closes a connection 5 s after its answer unless told otherwise.
+            connection.request("GET", "/")
+            assert connection.getresponse().read() == b'"answer"'
+            assert connection.sock is held
+    finally:
+        server.should_exit = True
+        thread.join(30)
+    assert not thread.is_alive()

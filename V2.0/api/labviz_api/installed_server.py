@@ -7,9 +7,24 @@ import os
 import secrets
 
 import uvicorn
-from fastapi import Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 
 from .installed_profile import APP_ID, environment_profile
+
+
+def local_server(app: FastAPI, port: int) -> uvicorn.Server:
+    return uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            access_log=False,
+            # Counted from when the answer was handed over, not from when it was read:
+            # with the default of 5 s a slow computer could not finish a large download.
+            timeout_keep_alive=600,
+            timeout_graceful_shutdown=30,
+        )
+    )
 
 
 def main() -> None:
@@ -28,15 +43,7 @@ def main() -> None:
         from .desktop_lifecycle import install
 
         install(app, profile, key)
-    server = uvicorn.Server(
-        uvicorn.Config(
-            app,
-            host="127.0.0.1",
-            port=args.port,
-            access_log=False,
-            timeout_graceful_shutdown=30,
-        )
-    )
+    server = local_server(app, args.port)
 
     @app.post("/api/v1/local/shutdown")
     def shutdown(
