@@ -258,12 +258,14 @@ it("leaves the summary to the server until one is chosen, and can go back", asyn
 
 /** The project as the desktop opens it again, with this draft of its chart. */
 async function withDesktopDraft(value: object, check: () => Promise<void>) {
+  // A profile's drafts are read once.
+  const profileId = crypto.randomUUID();
   const initial = {
-    format: "labviz-desktop-checkpoint-v1", profileId: "one", route: "/", checkpointId: "one",
+    format: "labviz-desktop-checkpoint-v1", profileId, route: "/", checkpointId: "one",
     entries: { "chart:project": { version: 1, projectId: "project", base: { research: "revision" }, value } },
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
-  Object.assign(window, { labvizDesktop: { profileId: "one" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+  Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
   try {
     await render("en", 2, {}, DesktopSession);
     await check();
@@ -1011,6 +1013,22 @@ describe("the figure on the screen and what is saved", () => {
       expect(container.querySelector('[data-testid="later-charts"]')!.textContent).toBe("Not shown: 1 chart saved by a later version of LabViz. Open it with that version.");
     });
   });
+
+  it.each([[false, "Own", "Saved"], [true, "Theirs, changed", "Not saved"]] as const)(
+    "shows its own chart with its own settings where a later version's was open last (changed: %s)", async (unsaved, named, state) => {
+      emptyHistory();
+      const own = saved("own", { kind: "bar_points", title: "Own", locale: "en", jitterSeed: "s" });
+      vi.mocked(researchChartApi.list).mockResolvedValue({ charts: [own], later: 1 });
+      vi.spyOn(researchChartApi, "get").mockResolvedValue(own);
+      const openedSettings = { ...newChartSettings(), title: "Theirs" };
+      const theirs = { ...openedSettings, title: unsaved ? "Theirs, changed" : "Theirs", selectedChartId: "later", openedSettings, unsaved };
+      await withDesktopDraft(theirs, async () => {
+        await settle();
+        expect(container.querySelector('[data-testid="chart-state"]')?.textContent).toBe(state);
+        await open("title");
+        expect(container.querySelector<HTMLInputElement>('input[maxlength="160"]')!.value).toBe(named);
+      });
+    });
 
   it("keeps the step of an edit made while a saved chart is fetched", async () => {
     emptyHistory();

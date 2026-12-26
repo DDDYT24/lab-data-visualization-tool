@@ -14,7 +14,7 @@ from .engine.layers.counts import column_numbers, group_counts
 from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
-from .research_charts import chosen_styles
+from .research_charts import ScientificChartSpec, chosen_styles
 from .research_panel_headers import install_headers, remember_header, scientific_header
 from .research_store import ResearchStore
 from .storage.base import ObjectIntegrityError
@@ -179,17 +179,20 @@ def read_chart_page(
         if row["first_page"] is not None:
             # IDs/timestamp are read from this chart, so duplicated projects retain
             # their remapped identity while the frozen rows and method remain exact.
+            first_page = json.loads(row["first_page"])
+            ScientificChartSpec.stored(first_page["spec"])
             return {
-                **json.loads(row["first_page"]),
+                **first_page,
                 "id": row["id"],
                 "revisionId": row["revision_id"],
                 "createdAt": row["created_at"],
                 "hasPlan": row["plan_sha256"] is not None,
             }
     chart = chart_row(store, project_id, chart_id)
-    if observation is None:
-        return chart_view(chart, offset)
     result = json.loads(chart["result_json"])
+    ScientificChartSpec.stored(result["spec"])
+    if observation is None:
+        return chart_view(chart, offset, result=result)
     for index, item in enumerate(chart_observations(result)):
         if item["id"] == observation:
             return chart_view(chart, index // CHART_PAGE_ROWS * CHART_PAGE_ROWS, result=result)

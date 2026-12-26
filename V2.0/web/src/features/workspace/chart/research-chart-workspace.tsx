@@ -142,10 +142,13 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     unsaved: !unchanged && !sameValue(settings, newChartSettings()),
   }, (stored) => {
     const kept = storedChartSettings(stored);
+    // The chart they were of cannot be opened here, as one that a later version saved: only changes not saved are kept.
+    const gone = !!stored.selectedChartId && active && chart?.id !== stored.selectedChartId;
+    if (gone && stored.unsaved === false) return;
     // Until 2.6 a saved chart was shown beside controls of its own. Those never used are the chart's now.
     if (!stored.openedSettings && sameValue(kept, newChartSettings())) return;
     setSettings(kept);
-    setOpened((old) => old && { ...old, settings: stored.openedSettings ? storedChartSettings(stored.openedSettings) : null });
+    setOpened((old) => old && { ...old, settings: stored.openedSettings && !gone ? storedChartSettings(stored.openedSettings) : null });
     const { history: older } = stored as { history?: EditStack<ChartSettings> | null };
     if (older) editor.takeOver(older);
   }, !active || !busy, active && busy);

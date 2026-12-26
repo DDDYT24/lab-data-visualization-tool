@@ -30,7 +30,7 @@ export type OutputNotes = z.infer<typeof notesSchema>;
 export type SavedOutput = z.infer<typeof outputSchema>;
 export const researchReuseApi = {
   /** `later`: how many of them only a later version can read. */
-  templates(id: string) { return request(path(id) + "/templates", z.object({ templates: z.array(templateRecord), later: z.number().default(0) })); },
+  templates(id: string) { return request(path(id) + "/templates", z.object({ templates: z.array(templateRecord), later: z.number() })); },
   create(id: string, boardId: string, name: string) { return request(path(id) + "/templates", templateRecord, json({ boardId, name })); },
   /** The server reads the file: its size and its recipe are checked there. */
   import(id: string, file: File) { return request(path(id) + "/templates/import", templateRecord, { method: "POST", headers: { "Content-Type": "application/json" }, body: file }); },

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 import type { RenderPlan } from "@/domain/render-plan";
+import { DesktopSession } from "@/components/layout/desktop-session";
 import { WithBar } from "@/features/workspace/shared/bar-fixture";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
@@ -26,7 +27,7 @@ it("loads the chart axes when the appearance tab opens and reuses them", async (
   const board = { id: "board", createdAt: "", spec: { ...spec, panelChartIds: [...spec.panelChartIds] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
   vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, composed: true, panels: [] });
-  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
     { id: "chart", revisionId: "revision", createdAt: "", legacy: false, spec: { kind: "grouped_strip", title: "Raw" } },
   ] });
   const axis: RenderPlan["panels"][number]["axes"]["x"] = {
@@ -73,7 +74,7 @@ it("keeps the undo steps of a figure when it is saved", async () => {
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
   vi.mocked(researchFigureApi.get).mockResolvedValue(board);
-  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
     { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
   vi.mocked(researchFigureApi.save).mockImplementation(async (_, spec) => ({ ...board, id: "next", spec }));
   const container = document.body.appendChild(document.createElement("div"));
@@ -108,7 +109,7 @@ it("goes back to the layout that was open, which then is the saved one again", a
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: id, panelChartIds: ["chart"] } });
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board("first"), board("second")], later: 0 });
   vi.mocked(researchFigureApi.get).mockImplementation(async (_, id) => board(id));
-  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
     { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -141,7 +142,7 @@ it("opens a cancelled figure with a focused action that becomes Cancel generatio
   const board = { id: "board", createdAt: "", composed: false, panels: [],
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
-  vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [] });
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [] });
   vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, artifactState: "failed", artifactRefusal: "job-cancelled" });
   vi.mocked(researchFigureApi.retry).mockResolvedValue({ ...board, artifactState: "queued" });
   const container = document.body.appendChild(document.createElement("div"));
@@ -173,7 +174,7 @@ it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
     const board = { id: "board", createdAt: "", composed: true, panels: [],
       spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
-    vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+    vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
       { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "", fit } }] });
     vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, artifactState: "ready" });
     const container = document.body.appendChild(document.createElement("div"));
@@ -197,7 +198,7 @@ it.each([["contingency", "counts:1", false], ["survival", "survival:1", false], 
       spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
     vi.mocked(researchFigureApi.get).mockResolvedValue(board);
-    vi.mocked(researchFigureApi.sources).mockResolvedValue({ charts: [
+    vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
       { id: "chart", revisionId, createdAt: "", legacy: kind !== "xy", spec: { kind, title: "Counts" } },
     ] });
     const container = document.body.appendChild(document.createElement("div"));
@@ -225,7 +226,7 @@ it.each([["the applied data", false], ["a changed table, saved first", true]] as
     vi.mocked(researchFigureApi.get).mockResolvedValue(board);
     const chart = (id: string, revisionId: string, title: string) => ({ id, revisionId, createdAt: "", legacy: false, spec: { kind: "xy" as const, title } });
     const old = [chart("old", changedTable ? "now" : "before", "First"), chart("other", "elsewhere", "Second")];
-    vi.mocked(researchFigureApi.sources).mockResolvedValueOnce({ charts: old }).mockResolvedValue({ charts: [...old, chart("new", "next", "First")] });
+    vi.mocked(researchFigureApi.sources).mockResolvedValueOnce({ later: 0, charts: old }).mockResolvedValue({ later: 0, charts: [...old, chart("new", "next", "First")] });
     vi.mocked(researchFigureApi.redraw).mockReset().mockResolvedValue({ figure: { ...spec, panelChartIds: ["new", "other"] },
       charts: { old: "new" }, redrawn: ["A"], kept: [{ panels: ["B"], title: "Second", refusal: null, redrawable: false }] });
     const saveData = vi.fn(async () => "next");
@@ -252,3 +253,40 @@ it.each([["the applied data", false], ["a changed table, saved first", true]] as
       vi.unstubAllGlobals();
     }
   });
+
+it.each([false, true])("opens its own figure where a later version's was open last (changed: %s)", async (unsaved) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  const spec = { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Own figure", panelChartIds: ["chart"] };
+  const board = { id: "own", createdAt: "", spec, composed: true, panels: [] };
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 1 });
+  vi.mocked(researchFigureApi.get).mockClear().mockResolvedValue(board);
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 2, charts: [
+    { id: "chart", revisionId: "revision", createdAt: "", legacy: false, spec: { kind: "xy", title: "Raw" } },
+  ] });
+  // A profile's drafts are read once.
+  const profileId = crypto.randomUUID();
+  const initial = { format: "labviz-desktop-checkpoint-v1", profileId, route: "/", checkpointId: "one", entries: {
+    "figure:project": { version: 1, projectId: "project", base: { research: "revision", figure: "later" }, value: { draft: {}, unsaved } },
+  } };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
+  Object.assign(window, { labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<DesktopSession localRuntime><WithBar><ResearchFigureWorkspace projectId="project" currentRevision="revision" refreshKey={0} /></WithBar></DesktopSession>));
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(vi.mocked(researchFigureApi.get).mock.calls.map(([, id]) => id)).toEqual(["own"]);
+    expect(Array.from(container.querySelectorAll("input"), (field) => field.value)).toContain("Own figure");
+    expect(container.querySelector('[data-testid="later-figures"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="later-charts"]')).not.toBeNull();
+    // Edits of the other figure are kept until the user lets them go.
+    expect(container.querySelector('[data-testid="desktop-recovery-warning"]')?.textContent ?? "").toContain(unsaved ? "Use current saved state" : "");
+    expect(container.querySelector('[data-testid="desktop-recovery-warning"]') !== null).toBe(unsaved);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    vi.unstubAllGlobals();
+  }
+});

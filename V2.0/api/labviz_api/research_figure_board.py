@@ -19,7 +19,7 @@ from . import __version__
 from .artifacts import MEDIA_TYPES, remember
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
 from .preflight import PreflightReport, inspect_figure
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_chart_store import read_stored_plan
 from .research_figure_render import drawn_inches, render_board
 from .research_figure_sources import source
@@ -304,12 +304,17 @@ def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "WHERE project_id=? ORDER BY created_at DESC,id DESC",
             (project_id,),
         ).fetchall()
-    return {
-        "boards": [
-            {"id": row["id"], "spec": json.loads(row["spec_json"]), "createdAt": row["created_at"]}
-            for row in rows
-        ]
-    }
+
+    def header(row: Any) -> dict[str, Any]:
+        parse_figure(row["spec_json"])
+        return {
+            "id": row["id"],
+            "spec": json.loads(row["spec_json"]),
+            "createdAt": row["created_at"],
+        }
+
+    boards, later = readable(rows, header)
+    return {"boards": boards, "later": later}
 
 
 def newest_drawings(store: ResearchStore) -> dict[str, dict[str, str]]:

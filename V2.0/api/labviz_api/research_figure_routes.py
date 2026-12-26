@@ -18,7 +18,7 @@ from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     SceneIndex,
@@ -36,7 +36,7 @@ from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
 from .research_figure_moves import FigureMove
 from .research_figure_render import render_board
-from .research_figure_sources import legacy_snapshot, save_source
+from .research_figure_sources import check_header, legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest, survival_source
@@ -273,7 +273,7 @@ def register_figure_routes(
     ) -> dict[str, Any]:
         require_access(repository, project_id, user, guest_token, ready=True)
         with available().connect() as connection:
-            charts = [
+            rows = [
                 {
                     "id": r["id"],
                     "revisionId": r["revision_id"],
@@ -304,7 +304,7 @@ def register_figure_routes(
                 "WHERE c.project_id=? ORDER BY c.created_at DESC",
                 (project_id,),
             ):
-                charts.append(
+                rows.append(
                     {
                         "id": r["id"],
                         "revisionId": r["revision_id"],
@@ -313,7 +313,13 @@ def register_figure_routes(
                         "legacy": True,
                     }
                 )
-        return {"charts": charts}
+
+        def offered(chart: dict[str, Any]) -> dict[str, Any]:
+            check_header(chart["spec"] if chart["legacy"] else chart)
+            return chart
+
+        charts, later = readable(rows, offered)
+        return {"charts": charts, "later": later}
 
     @app.post("/api/v1/projects/{project_id}/research/figure-sources")
     def capture(

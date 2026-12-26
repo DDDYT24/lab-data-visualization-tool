@@ -220,6 +220,9 @@ and drafts**. LabViz restarts its services for a moment and then shows the folde
 folder to another drive. Linked workbooks are not in it, but the places where they lie are: keep that
 in mind before you give a backup to somebody else.
 
+Work saved in an older LabViz opens in a newer one, but not always the other way round. Make a backup
+before you go back to an older version. What it cannot open stays as it is and opens again in the newer one.
+
 ## When LabViz refuses
 
 The message says where and why, and what to do. For example, with `n/a` in a cell:

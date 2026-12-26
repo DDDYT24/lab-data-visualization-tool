@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { figureBoardSpecSchema, type FigureBoardSpec } from "./figure-board-spec";
 import { figureSpecSchema, type FigureSpec } from "./figure-spec";
-import { savedList } from "./saved-list";
 
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
@@ -9,13 +8,13 @@ export const figureSourceSchema = z.object({ charts: z.array(z.object({
   spec: z.object({
     kind: z.string(), title: z.string(), pairTimes: z.array(z.string()).optional(), fit: z.object({ model: z.string() }).nullish(),
   }),
-})) });
+})), later: z.number() });
 export type FigureSources = z.infer<typeof figureSourceSchema>;
 // A board stores either version; the API reads it by schemaVersion and returns it as stored.
 // The v1 schema is generated from JSON Schema and has no static type, so the union is typed here once.
 export const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
 const boardHeader = z.object({ id: z.string(), createdAt: z.string(), spec: storedSpec });
-export const figureBoardHistorySchema = z.object({ boards: savedList(boardHeader) }).transform(({ boards: { known, later } }) => ({ boards: known, later }));
+export const figureBoardHistorySchema = z.object({ boards: z.array(boardHeader), later: z.number() });
 export const figureBoardSchema = boardHeader.extend({
   composed: z.boolean().default(false),
   artifactState: z.enum(["queued", "running", "ready", "failed", "unavailable"]).optional(),

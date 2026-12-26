@@ -6,6 +6,7 @@ carries the codes to it, and a test fails while a code has no text in zh.json or
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
 RefusalCode = Literal[
@@ -372,3 +373,16 @@ def later_version() -> PreparationError:
     return PreparationError(
         "later-version", "This was saved by a later version of LabViz. Open it with that version."
     )
+
+
+def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tuple[list[Item], int]:
+    """The saved rows of a list as `read` gives them, and how many only a later version can read."""
+    listed, later = [], 0
+    for row in rows:
+        try:
+            listed.append(read(row))
+        except PreparationError as error:
+            if error.code != "later-version":
+                raise
+            later += 1
+    return listed, later

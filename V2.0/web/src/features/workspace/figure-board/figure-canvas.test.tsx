@@ -38,7 +38,7 @@ beforeEach(async () => {
   pending.length = 0;
   vi.spyOn(researchFigureApi, "list").mockResolvedValue({ boards: [board, { ...board, id: "other" }] } as never);
   vi.spyOn(researchFigureApi, "get").mockResolvedValue(board as never);
-  vi.spyOn(researchFigureApi, "sources").mockResolvedValue({ charts: [{ id: chartId, revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+  vi.spyOn(researchFigureApi, "sources").mockResolvedValue({ later: 0, charts: [{ id: chartId, revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
   vi.spyOn(researchChartApi, "plan").mockRejectedValue(new Error("no plan"));
   vi.spyOn(researchFigureApi, "draft").mockImplementation((_, __, sequence, spec, signal) => new Promise((done, fail) => {
     pending.push({ sequence, spec: JSON.parse(spec), signal: signal!, done: done as never, fail });

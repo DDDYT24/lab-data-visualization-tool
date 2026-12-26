@@ -14,7 +14,7 @@ from pydantic_core import to_json
 from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .plan_notes import marked_plan
 from .preflight import PreflightReport, inspect_chart
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
@@ -35,6 +35,17 @@ from .research_trace import trace
 class CreateScientificChart(ResearchModel):
     revision_id: str
     spec: ScientificChartSpec
+
+
+def chart_header(row: Any) -> dict[str, Any]:
+    spec = json.loads(row["spec_json"])
+    ScientificChartSpec.stored(spec)
+    return {
+        "id": row["id"],
+        "revisionId": row["revision_id"],
+        "createdAt": row["created_at"],
+        "spec": spec,
+    }
 
 
 def register_chart_routes(
@@ -72,17 +83,8 @@ def register_chart_routes(
                 "WHERE c.project_id=? ORDER BY c.created_at DESC, c.id DESC",
                 (project_id,),
             ).fetchall()
-        return {
-            "charts": [
-                {
-                    "id": row["id"],
-                    "revisionId": row["revision_id"],
-                    "createdAt": row["created_at"],
-                    "spec": json.loads(row["spec_json"]),
-                }
-                for row in rows
-            ]
-        }
+        charts, later = readable(rows, chart_header)
+        return {"charts": charts, "later": later}
 
     @app.post("/api/v1/projects/{project_id}/research/charts")
     def create_chart(
@@ -229,6 +231,7 @@ def register_chart_routes(
         active = available()
         row = chart_row(active, project_id, chart_id)
         result = json.loads(row["result_json"])
+        ScientificChartSpec.stored(result["spec"])
         with active.connect() as connection:
             revision = active.revision(connection, project_id, row["revision_id"])
         plan = json.loads(revision["plan_json"])

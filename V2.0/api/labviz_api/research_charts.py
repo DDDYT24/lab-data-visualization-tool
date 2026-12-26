@@ -547,9 +547,9 @@ def chosen_styles(result: dict[str, Any]) -> list[dict[str, Any]]:
 
 def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
     """The choices a saved result was computed from, without the styles that were filled in."""
-    return ScientificChartSpec.model_validate(
-        {**result["spec"], "categoryStyles": chosen_styles(result)}
-    )
+    # The rest of a result can be read only where its spec is known.
+    ScientificChartSpec.stored(result["spec"])
+    return ScientificChartSpec.stored({**result["spec"], "categoryStyles": chosen_styles(result)})
 
 
 def compute_chart(

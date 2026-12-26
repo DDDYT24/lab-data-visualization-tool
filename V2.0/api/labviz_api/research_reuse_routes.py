@@ -11,7 +11,7 @@ from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, Request, Up
 from fastapi.responses import Response
 from pydantic import Field, TypeAdapter, ValidationError
 
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_contract import ResearchModel
 from .research_outputs import (
     RESEARCH_OUTPUT,
@@ -123,14 +123,10 @@ def register_reuse_routes(
                 "SELECT * FROM research_templates WHERE project_id=? ORDER BY created_at DESC",
                 (project_id,),
             ).fetchall()
-        listed = []
-        for row in rows:
-            try:
-                listed.append(template_view(row["id"], row["spec_json"], row["created_at"]))
-            except PreparationError as error:
-                if error.code != "later-version":
-                    raise
-        return {"templates": listed, "later": len(rows) - len(listed)}
+        listed, later = readable(
+            rows, lambda row: template_view(row["id"], row["spec_json"], row["created_at"])
+        )
+        return {"templates": listed, "later": later}
 
     @router.post("/templates")
     def create(

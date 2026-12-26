@@ -958,7 +958,7 @@
     "invalid-repeat": "技术重复编号必须是正整数。",
     "invalid-research-plan": "数据准备设置无效：{detail}",
     "invalid-role": "样本类别必须是 sample、blank、standard 或 control。",
-    "later-version": "这部分内容由更新版本的 LabViz 保存，请用该版本打开。",
+    "later-version": "这部分内容由较新版本的 LabViz 保存，请用该版本打开。",
     "limit-required": "低于检出限或定量限的读数必须提供限值。",
     "missing-field": "缺少字段：{fields}",
     "missing-pivot-key": "某一组缺少测量值，系统不会自动填补。",
@@ -1103,7 +1103,7 @@
     "export-operation-in-use": "此导出操作 ID 已使用，请用新的 ID 重试。",
     "figure-preview-unavailable": "PDF 图不能预览，请下载文件查看。",
     "idempotency-key-reused": "这次上传与之前的上传请求不一致，请重新选择文件。",
-    "invalid-contract-response": "此版本的 LabViz 无法读取这部分内容。如果由更新的版本保存，请用该版本打开。",
+    "invalid-contract-response": "处理服务返回的数据格式与此版本不符。",
     "invalid-text": "文字中含有损坏的字符，请重新输入或粘贴。",
     "job-not-found": "这个处理任务不存在或已过期。",
     "local-access-denied": "本地启动器未能解锁这次会话。",
@@ -1145,9 +1145,9 @@
     "unit": { "sample": "样本", "experimental_unit": "实验单位" }
   },
   "laterWork": {
-    "charts": "未显示 {count} 张图表：由更新版本的 LabViz 保存，请用该版本打开。",
-    "figures": "未显示 {count} 张组合图：由更新版本的 LabViz 保存，请用该版本打开。",
-    "templates": "未显示 {count} 个模板：由更新版本的 LabViz 保存，请用该版本打开。"
+    "charts": "未显示 {count} 张图表：由较新版本的 LabViz 保存，请用该版本打开。",
+    "figures": "未显示 {count} 张组合图：由较新版本的 LabViz 保存，请用该版本打开。",
+    "templates": "未显示 {count} 个模板：由较新版本的 LabViz 保存，请用该版本打开。"
   },
   "researchChart": {
     "savedHere": "此图已保存在本机。",

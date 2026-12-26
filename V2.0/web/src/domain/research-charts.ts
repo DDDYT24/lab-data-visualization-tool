@@ -4,7 +4,6 @@ import type { LayerKind, SummaryKey } from "./capabilities";
 import { analysisSchema, normalisationSchema, type TestSpec } from "./research-analysis";
 import { renderPlanSchema } from "./render-plan";
 import { researchDataSchema, researchTableSchema, type PreparationPlan, type TableInput } from "./research-preparation";
-import { savedList } from "./saved-list";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
 export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
@@ -84,7 +83,8 @@ const chartHeader = z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(),
   spec: scientificChartSpecSchema,
 });
-export const chartHistorySchema = z.object({ charts: savedList(chartHeader) }).transform(({ charts: { known, later } }) => ({ charts: known, later }));
+/** `later`: how many the project has beside these that only a later version can read. */
+export const chartHistorySchema = z.object({ charts: z.array(chartHeader), later: z.number() });
 const summaryFields = {
   summary: z.number().nullable(), summaryN: z.number().nullable(),
   interval: z.tuple([z.number(), z.number()]).optional(),

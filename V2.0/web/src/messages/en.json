@@ -1103,7 +1103,7 @@
     "export-operation-in-use": "This export operation ID is already in use. Try again with a new ID.",
     "figure-preview-unavailable": "PDF figures cannot be previewed. Download the file instead.",
     "idempotency-key-reused": "This upload does not match an earlier request. Choose the file again.",
-    "invalid-contract-response": "This version of LabViz cannot read this. If a later version saved it, open it there.",
+    "invalid-contract-response": "The API returned data in a form this version does not read.",
     "invalid-text": "The text holds a broken character. Type or paste it again.",
     "job-not-found": "This processing job does not exist or has expired.",
     "local-access-denied": "The local launcher could not unlock this session.",

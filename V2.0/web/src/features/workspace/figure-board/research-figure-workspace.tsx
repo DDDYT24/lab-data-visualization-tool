@@ -24,7 +24,7 @@ import type { Distance, FigureBoard, FigureBoardHistory, FigurePart, FigureSourc
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi, type FigureRedraw } from "@/lib/api/research-figure-api";
 import { unseen } from "@/components/common/styles";
-import { useDesktopDraft, desktopDraftBase } from "@/components/layout/desktop-session";
+import { desktopDraftBase, desktopDraftValue, forgetDesktopDraft, useDesktopDraft } from "@/components/layout/desktop-session";
 import { InBar } from "@/features/workspace/shared/bar-places";
 import { GenerationProgress } from "@/features/workspace/shared/generation-progress";
 import { LaterWork } from "@/features/workspace/shared/later-work";
@@ -69,7 +69,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const zh = useLocale().startsWith("zh");
   const t = (en: string, cn: string) => zh ? cn : en;
   const language = zh ? "zh" : "en";
-  const [catalog, setCatalog] = useState<FigureSources>({ charts: [] });
+  const [catalog, setCatalog] = useState<FigureSources>({ charts: [], later: 0 });
   const [history, setHistory] = useState<FigureBoardHistory>({ boards: [], later: 0 });
   const historyRefresh = useRef({ projectId, refreshKey });
   const [editOpen, setEditOpen] = useState(true);
@@ -155,7 +155,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     researchFigureApi.list(projectId).then(async (result) => {
       // A draft of a layout that was never saved has no figure, also when one was saved since.
       const kept = desktopDraftBase(`figure:${projectId}`);
-      const selected = kept ? kept.figure : result.boards[0]?.id;
+      // One that a later version saved cannot be opened here.
+      const gone = !!kept?.figure && !result.boards.some(({ id }) => id === kept.figure);
+      if (gone && (desktopDraftValue(`figure:${projectId}`) as { unsaved?: boolean }).unsaved === false) forgetDesktopDraft(`figure:${projectId}`);
+      const selected = kept && !gone ? kept.figure : result.boards[0]?.id;
       if (active) setHistory(result);
       const board = selected ? await researchFigureApi.get(projectId, selected) : null;
       if (!active) return;
@@ -185,6 +188,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const cancelled = saved?.artifactRefusal === "job-cancelled";
   // It does not lie in the figure: the same revision can be drawn once there is room.
   const storageFull = saved?.artifactRefusal === "storage-full";
+  // Nor does this, but only the version that saved the chart can draw it.
+  const repeatable = storageFull || saved?.artifactRefusal === "later-version";
   useEffect(() => {
     if (!active || !savedIdentifier || !["queued", "running"].includes(artifactState ?? "")) return;
     const identifier = savedIdentifier;
@@ -422,6 +427,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </Typography>
       {!!error && <Alert severity="error">{operation === "save" ? t("Save failed; layout draft retained. ", "保存失败，已保留布局草稿。") : t("Request failed; layout draft retained. ", "请求失败，已保留布局草稿。")}{refusalText(error)}{operation === "load" && !dirty && <Button onClick={() => { setError(null); setLoading(true); setLoadAttempt((n) => n + 1); }}>{t("Retry loading layout", "重新加载布局")}</Button>}</Alert>}
       <LaterWork of="figures" count={history.later} />
+      <LaterWork of="charts" count={catalog.later} />
       {complete && (!sameRevision || (!!saveData && drawnFromData)) && redrawn?.draft !== draft && <Alert severity="info" data-testid="figure-older-data"
         sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 180px" }, "& .MuiAlert-action": { alignItems: "center", pt: 0, whiteSpace: "nowrap" } }}
         action={currentRevision && <Button color="inherit" size="small" disabled={blocked} onClick={() => void redraw()}>{redrawText(saveData ? "saveAndRedraw" : "redraw")}</Button>}>
@@ -451,10 +457,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         </Stack>
         {generating && <GenerationProgress label={generationLabel} />}
       </Paper>}
-      {saved?.artifactRefusal && !cancelled && !storageFull && <Alert severity="error" data-testid="figure-refused">
+      {saved?.artifactRefusal && !cancelled && !repeatable && <Alert severity="error" data-testid="figure-refused">
         {t("This revision cannot be drawn: ", "此修订无法绘制：")}{refusalText({ code: saved.artifactRefusal, params: saved.artifactRefusalParams, message: saved.artifactError })} {t("Change the draft and save a new revision.", "请修改草稿后保存新的修订。")}
       </Alert>}
-      {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && (!saved.artifactRefusal || storageFull) && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}{storageFull && ` ${refusalText({ code: "storage-full" })}`}
+      {(saved?.artifactState === "failed" || saved?.artifactState === "unavailable") && (!saved.artifactRefusal || repeatable) && <Alert severity="error">{t("Layout saved locally; figure generation failed. Retry uses the same saved inputs.", "布局已保存到本地，但组合图生成失败。重试将使用同一份已保存输入。")}{repeatable && ` ${refusalText({ code: saved.artifactRefusal! })}`}
         <Button disabled={blocked} onClick={() => void retryFigure(saved.id)}>{busy && operation === "retry" ? t("Retrying figure generation…", "正在重试生成组合图…") : t("Retry figure generation", "重试生成组合图")}</Button>
       </Alert>}
       {saved && !state.downloadsReady && <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }} data-testid="figure-download-gate">

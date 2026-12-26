@@ -40,8 +40,8 @@ describe.each(projects)("$title", ({ id }) => {
     for (const revision of [view.revisionId!, ...kept]) await researchApi.savedTable(id, revision);
     await researchApi.page(id, "samples", 0, view.revisionId);
     await researchApi.page(id, "observations", 0, view.revisionId);
-    await researchFigureApi.sources(id);
     // None of it is taken for work of a later version, which a list leaves out.
+    expect((await researchFigureApi.sources(id)).later).toBe(0);
     expect((await researchReuseApi.templates(id)).later).toBe(0);
     const { boards, later } = await researchFigureApi.list(id);
     expect(later).toBe(0);
@@ -66,19 +66,4 @@ it("opens every chart, and goes on from it with all that was chosen", async () =
   }
   // The API saves these anew and finds the same charts (`api/tests/test_saved_work.py`).
   await expect(`${JSON.stringify(specs, null, 1)}\n`).toMatchFileSnapshot("../../../../contracts/fixtures/v25-store/goes-on.json");
-});
-
-it("lists its own work beside that of a later version", async () => {
-  const at = (list: string) => Object.keys(given).find((url) => url.endsWith(list) && Object.values(given[url] as object)[0].length > 0)!;
-  const beside = (list: string, name: string, ...changes: object[]) => {
-    const own = (given[list] as Record<string, { spec: object }[]>)[name]!;
-    vi.stubGlobal("fetch", async () => Response.json({ [name]: [...changes.map((change) => ({ ...own[0]!, id: "later", spec: { ...own[0]!.spec, ...change } })), ...own] }));
-    return own.map((item) => (item as unknown as { id: string }).id);
-  };
-  const charts = beside(at("/research/charts"), "charts", { kind: "peaks" }, { insets: [] });
-  const listed = await researchChartApi.list("p");
-  expect([listed.charts.map(({ id }) => id), listed.later]).toEqual([charts, 2]);
-  const boards = beside(at("/research/figure-boards"), "boards", { insets: [] }, { schemaVersion: 3 });
-  const figures = await researchFigureApi.list("p");
-  expect([figures.boards.map(({ id }) => id), figures.later]).toEqual([boards, 2]);
 });

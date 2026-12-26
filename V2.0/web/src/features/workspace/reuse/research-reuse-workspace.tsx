@@ -21,7 +21,9 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
   const t = (en: string, cn: string) => zh ? cn : en;
   const [{ boards, later }, setHistory] = useState<FigureBoardHistory>({ boards: [], later: 0 });
   const [outputs, setOutputs] = useState<SavedOutput[]>([]);
-  const [board, setBoard] = useState("");
+  const [chosen, setBoard] = useState("");
+  // A draft can name one that a later version saved.
+  const board = boards.some(({ id }) => id === chosen) ? chosen : "";
   const [dpi, setDpi] = useState(defaultTiffDpi);
   const [outputCheck, setOutputCheck] = useState<OutputPreview | null>(null);
   const [notes, setNotes] = useState<OutputNotes | null>(null);
@@ -32,7 +34,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
   const refusalText = useRefusalText();
   const [message, setMessage] = useState("");
   useDesktopDraft(`reuse:${projectId}`, projectId, { research: revision }, {
-    board, notes, unsaved: notes !== null,
+    board: chosen, notes, unsaved: notes !== null,
   }, draft => {
     setBoard(draft.board); setNotes(draft.notes); setOutputCheck(null); setReviewed(false);
   }, !busy, busy);
