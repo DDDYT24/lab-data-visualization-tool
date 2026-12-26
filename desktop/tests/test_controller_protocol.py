@@ -39,6 +39,21 @@ class ControllerProtocolTests(unittest.TestCase):
     def test_valid_drain_status_is_accepted(self):
         self.assertTrue(self.invoke(self.status())['idle'])
 
+    def test_a_request_without_values_leaves_in_one_send(self):
+        import http.client
+        for action,value,parts in [('drain',{},1),('cancel-drain',{},1),('activity',None,1),('draft-bases',[],2)]:
+            sent=[]
+            class Connection:
+                def sendall(self,data):sent.append(bytes(data))
+                def makefile(self,*_):return io.BytesIO(answer)
+                def close(self):pass
+            body=json.dumps({**self.status(),'projects':{}}).encode()
+            answer=b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body
+            control=module.ApiControl({'apiPort':12345,'profileId':'profile'},'synthetic-test-key')
+            with patch.object(control,'verify_api'),patch.object(http.client.HTTPConnection,'connect',lambda self:setattr(self,'sock',Connection())):
+                control.call(action,value)
+            with self.subTest(action=action):self.assertEqual(len(sent),parts,sent)
+
     def test_missing_malformed_or_inconsistent_counters_fail_closed(self):
         for field,value in [('requests',1),('imports',-1),('draining','yes'),('format','unknown'),('profileId','other'),('generation',True)]:
             status=self.status();status[field]=value
