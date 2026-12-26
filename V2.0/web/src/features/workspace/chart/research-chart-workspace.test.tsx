@@ -1135,6 +1135,25 @@ describe("the strip of chart types", () => {
     expect(chosenTest()).toBe("Welch's t-test");
   });
 
+  it("takes a press that slips a little, and none that slides off before it is let go", async () => {
+    emptyHistory(); small();
+    await render(); await settled();
+    const press = async (key: string, slides: number) => {
+      tile(key).setPointerCapture = vi.fn();
+      await act(async () => {
+        tile(key).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 40, clientY: 20 }));
+        tile(key).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientX: 40 + slides, clientY: 20 }));
+      });
+    };
+    await press("violin", 200);
+    expect(tile("violin").getAttribute("aria-pressed")).toBe("false");
+    await press("violin", 5);
+    expect(tile("violin").getAttribute("aria-pressed")).toBe("true");
+    // A screen reader clicks without a press before it.
+    await act(async () => tile("bar_points").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientX: 400 })));
+    expect(tile("bar_points").getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("goes from type to type by the arrow keys, with one stop for Tab", async () => {
     emptyHistory(); small();
     await render(); await settled();

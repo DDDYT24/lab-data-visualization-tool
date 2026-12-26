@@ -161,6 +161,23 @@ test("a type is taken by a press during which the first figure comes", async ({ 
   await expect(xy).toHaveAttribute("aria-pressed", "true");
 });
 
+test("a press takes its type wherever the strip moves, also as the first act after typing in a saved table", async ({ page }) => {
+  const charts = await paste(page);
+  await page.getByRole("button", { name: "Save chart", exact: true }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+  await page.locator('[data-id="1"] [data-field="c0"]').click();
+  await page.keyboard.type("150");
+  // The press ends the edit, and a figure with more to say than the last one moves the strip.
+  const violin = tile(charts, "Violin");
+  await violin.hover();
+  await page.mouse.down();
+  await strip(charts).evaluate((list) => { list.style.marginTop = "90px"; });
+  await page.mouse.up();
+  await expect(violin).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-id="1"] [data-field="c0"]')).toHaveText(/150/);
+  await expect(page.getByTestId("chart-state")).toHaveText("Not saved");
+});
+
 test("files say in the place of the figure which column a type needs, and lead to its field", async ({ page }) => {
   await unlock(page);
   await openEmptyTable(page);

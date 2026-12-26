@@ -16,6 +16,8 @@ import { chartTypes, isOwnChart, type ChartType, type ChartTypeKey, type DataPla
 const WIDTH = 96, HEIGHT = 58;
 /** Crossing the strip on the way to somewhere else shows nothing. */
 const POINT_MS = 80;
+/** How far a pointer slips during a press that is still meant. */
+const SLIP = 16;
 const none: readonly string[] = [];
 const ignore = () => {};
 
@@ -81,6 +83,8 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
   const zh = useLocale().startsWith("zh");
   const say = useLackText();
   const strip = useRef<HTMLDivElement>(null);
+  /** Where the pointer went down. A key and a screen reader click without one. */
+  const press = useRef<{ x: number; y: number }>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [stop, setStop] = useState<ChartTypeKey | null>(null);
   /** The type whose lack is told. */
@@ -119,7 +123,15 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
       return <Tooltip key={key} describeChild title={lacks ? say(lacks, place) : ""} leaveTouchDelay={4000}
         open={told === key} onOpen={() => setTold(key)} onClose={() => setTold((old) => old === key ? null : old)}>
         <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks} data-current={current}
-          onClick={() => { if (closed) setTold(key); else onTake(key); }}
+          // A press is on this type also when the strip moves under it, as with a figure that needs more room.
+          onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); press.current = { x: event.clientX, y: event.clientY }; }}
+          onClick={({ detail, clientX, clientY }) => {
+            const from = detail ? press.current : undefined;
+            press.current = undefined;
+            // One that slides off before it is let go is taken back.
+            if (from && Math.max(Math.abs(clientX - from.x), Math.abs(clientY - from.y)) > SLIP) return;
+            if (closed) setTold(key); else onTake(key);
+          }}
           onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
           sx={{ flex: "none", width: WIDTH, flexDirection: "column", justifyContent: "flex-start", gap: 0.5, borderRadius: 1, cursor: closed ? "default" : "pointer",

@@ -58,7 +58,9 @@ export function useChartTypes({ projectId, source, place, data: { mapping, group
   return {
     preview: preview && !isOwnChart(large) ? { kind: large!, plan: preview } : null,
     strip: {
-      types: held ? held.map((key) => types.find((type) => type.key === key)!) : types, chosen: kind, place, ready: known,
+      types: held ? held.map((key) => types.find((type) => type.key === key)!) : types, chosen: kind, place,
+      // The columns of an edited table are read again; those of its revision stand until then.
+      ready: known || mapping !== null,
       onPoint: setPointed, onInside: (inside: boolean) => setHeld(inside ? (old) => old ?? types.map(({ key }) => key) : null),
       onTake: (key: ChartTypeKey) => { if (isOwnChart(key) || key === kind) return; setTaken(key); onTake(key); },
     },
