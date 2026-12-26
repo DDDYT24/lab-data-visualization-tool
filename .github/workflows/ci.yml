@@ -56,6 +56,7 @@ jobs:
       - name: Preserve browser failure evidence
         # Also of a flow that passed only when it was tried again: without it the reason is lost.
         if: ${{ failure() || hashFiles('V2.0/web/test-results/**/trace.zip') != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: browser-failure-evidence
@@ -240,6 +241,7 @@ jobs:
       - name: Preserve live failure evidence
         # Also of a spec that passed only when it was tried again: without it the reason is lost.
         if: ${{ failure() || hashFiles('V2.0/web/test-results/**/trace.zip') != '' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: live-chart-evidence-${{ matrix.part }}
