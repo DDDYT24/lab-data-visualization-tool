@@ -397,6 +397,31 @@ it("writes a paste from the focused cell", async () => {
   expect(value.cells).toEqual([["WT", "KO"], ["1", ""], ["7", ""]]);
 });
 
+it("keeps an edit made while Excel is asked for the digits of a large range", async () => {
+  Object.assign(window, { labvizDesktopTransport: { url: "http://127.0.0.1:51234/preferences", token: "test-only" } });
+  let tell: (answer: unknown) => void = () => {};
+  vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { tell = resolve; })));
+  try {
+    await render(draft([["WT", "KO"], ["1", ""], ["", ""]]));
+    await paste("5.0\r\n6.0\r\n", { row: 1, field: "c1" });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+    await render(draft([["WT", "KO"], ["1", ""], ["3", ""]]));
+    await act(async () => { tell({ ok: true, json: async () => ({ numbers: [[0, 0, "5.0123"], [1, 0, "6"]] }) }); });
+    expect(value.cells).toEqual([["WT", "KO"], ["1", "5.0123"], ["3", "6.0"]]);
+    await render(value);
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
+    // On an untouched table the first row names the columns.
+    await render(draft(template));
+    await paste("0.1\tKO\r\n4.1\t2\r\n", { row: 2, field: "c1" });
+    await act(async () => { tell({ ok: true, json: async () => ({ numbers: [[0, 0, "0.123"], [1, 0, "4.123"], [1, 1, "2"]] }) }); });
+    expect(value.cells).toEqual([["0.1", "KO"], ["4.123", "2"]]);
+  } finally {
+    vi.unstubAllGlobals();
+    Object.assign(window, { labvizDesktopTransport: undefined });
+  }
+});
+
 it("replaces an untouched template with a paste, and clears back to it", async () => {
   await render(draft(template));
   await paste("Time\tWT\r\n0 h\t1\r\n");

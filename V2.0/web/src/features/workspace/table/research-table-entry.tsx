@@ -10,8 +10,9 @@ import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
-import { clipboardCells, clipboardText, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { clipboardText, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
 import { holds, movedCells, type TraceStore } from "@/features/workspace/shared/trace";
+import { pastedCells } from "@/lib/pasted-cells";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { useCellRange, useRevealed } from "./cell-range";
 import { FOOT_ROW, HeadName, TableFigureContext, TableFoot, type TableFigureStore } from "./table-foot";
@@ -60,6 +61,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   const [setupChosen, setSetupChosen] = useState<boolean | null>(null);
   const setupId = useId();
   const [rowMenu, setRowMenu] = useState<{ row: number; anchor: HTMLElement } | null>(null);
+  const [reading, setReading] = useState(false);
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
   const width = Math.max(1, ...cells.map((row) => row.length));
@@ -125,14 +127,12 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
   // Shown until the cells change again.
   const shown = status?.after === cells ? status : null;
 
-  function paste(text: string, target: HTMLElement) {
-    const block = clipboardCells(text);
-    const rowId = target.closest("[data-id]")?.getAttribute("data-id");
-    const field = target.closest("[data-field]")?.getAttribute("data-field") ?? "";
-    const row = rowId ? Number(rowId) : 0;
-    const column = field.startsWith("c") ? Number(field.slice(1)) : 0;
-    // A range pasted on the placeholders is the user's table, header row included.
-    const untouched = JSON.stringify(cells) === JSON.stringify(templateTable(value.tableType, t));
+  // A range pasted on the placeholders is the user's table, header row included.
+  const isUntouched = () => JSON.stringify(cells) === JSON.stringify(templateTable(value.tableType, t));
+  function write(block: string[][], row: number, column: number) {
+    // Saving, for one, may have begun since.
+    if (disabled) return;
+    const untouched = isUntouched();
     const next = untouched ? pasteInto([], block, 0, 0) : pasteInto(cells, block, row, column);
     if (next.length > MAX_ROWS + 1) { setStatus({ kind: "row-limit", after: cells }); return; }
     const count = block.flat().length;
@@ -146,6 +146,19 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     if (count > 1 && untouched) setSetupChosen(false);
     if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader, dropped });
     set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
+  }
+  const latest = useRef(write);
+  useEffect(() => { latest.current = write; });
+  async function paste(text: string, target: HTMLElement) {
+    const rowId = target.closest("[data-id]")?.getAttribute("data-id");
+    const field = target.closest("[data-field]")?.getAttribute("data-field") ?? "";
+    const row = rowId ? Number(rowId) : 0;
+    // A large range takes Excel a few seconds; the table can be edited meanwhile.
+    const slow = setTimeout(() => setReading(true), 300);
+    const block = await pastedCells(text, row === 0 || isUntouched());
+    clearTimeout(slow);
+    setReading(false);
+    latest.current(block, row, field.startsWith("c") ? Number(field.slice(1)) : 0);
   }
 
   /** Empties a chosen range in one step; whether the key was for it. */
@@ -239,7 +252,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           const text = event.clipboardData.getData("text/plain");
           if (!text) return;
           event.preventDefault();
-          paste(text, target);
+          void paste(text, target);
         }}
         sx={{ display: "flex", flexDirection: "column", height: Math.min(42 + 36 * Math.min(cells.length, PAGE) + (paged ? 52 : 0) + (foot ? 2 * FOOT_ROW + 1 : 0), 460), width: "100%",
           "& .MuiDataGrid-root": { border: 0 }, "& .MuiDataGrid-cell": { position: "relative" }, "& .labviz-table-header": { fontWeight: 600, bgcolor: "action.hover" },
@@ -253,6 +266,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
           columns={columns}
           rowHeight={36}
           columnHeaderHeight={40}
+          loading={reading}
           disableColumnMenu
           disableRowSelectionOnClick
           hideFooter={!paged && !foot}

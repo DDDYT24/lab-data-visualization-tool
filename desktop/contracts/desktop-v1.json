@@ -47,6 +47,14 @@
     "outcomes": ["current", "failed", "newer"],
     "refusals": ["update-answer", "update-request", "update-setting-not-saved", "update-unreachable"]
   },
+  "pastedNumbers": {
+    "since": "optional: a runtime before V2.7 answers 403",
+    "route": "POST /clipboard/numbers",
+    "request": "the text of a paste",
+    "answer": "numbers: a list of [row, column, number] with every digit Excel holds; empty unless the clipboard still has that text and its range as \"XML Spreadsheet\"",
+    "maximumTextBytes": 16777216,
+    "maximumSheetBytes": 67108864
+  },
   "problemReport": {
     "since": "optional: a runtime before V2.7 answers 403",
     "route": "GET /problems",

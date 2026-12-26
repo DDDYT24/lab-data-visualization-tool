@@ -73,6 +73,41 @@ export function clipboardCells(text: string): string[][] {
 export const clipboardText = (cells: string[][]) =>
   cells.map((row) => row.map((cell) => (/[\t\r\n"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join("\t")).join("\n");
 
+/** A number of a copied range, by its place in it, with every digit the spreadsheet holds. */
+export type HeldNumber = [row: number, column: number, held: string];
+
+/** Digits with their separators, a power of ten, and around them signs, brackets and a currency. */
+const SHOWN_NUMBER = /^[\s+\-−(\p{Sc}]*([.,]?\d(?:[.,'’\s]?\d)*[.,]?)(?:E([+-]\d+))?[\s)\-\p{Sc}]*$/iu;
+
+/**
+ * What a cell holds, where that rounds to the number it shows: 4.123456 for "4.1", 1234.5 for
+ * "1,234.5" or "1 234,5". Anything else stays as it is shown, so a paste never says something
+ * other than the sheet: a unit, a percentage, thousands shown as "1.2".
+ */
+function heldCell(shown: string, held: string): string {
+  // A spreadsheet counts with 15 digits; those after them only come from the binary form of 0.1.
+  const number = Number(Number(held).toPrecision(15));
+  if (shown.trim() && Number(shown) === number) return shown;
+  const [, digits, power] = SHOWN_NUMBER.exec(shown) ?? [];
+  // Accounting formats show zero as a dash.
+  if (!digits) return number === 0 && shown.trim() === "-" ? "0" : shown;
+  const whole = Number(digits.replace(/\D/g, ""));
+  const size = Math.abs(number) / 10 ** Number(power ?? 0);
+  // The last separator is a decimal sign or one of thousands.
+  const decimals = /[.,]([^.,]*)$/.exec(digits)?.[1]!.replace(/\D/g, "").length ?? 0;
+  return [decimals, 0].some((places) => Math.abs(size * 10 ** places - whole) <= 0.5000001) ? String(number) : shown;
+}
+
+/** The cells of a copied range with the numbers its spreadsheet holds; names in the first row stay as they are shown. */
+export function withHeldNumbers(cells: string[][], numbers: HeldNumber[], names: boolean): string[][] {
+  const full = cells.map((row) => [...row]);
+  for (const [row, column, held] of numbers) {
+    const shown = full[row]?.[column];
+    if (shown !== undefined && (row > 0 || !names)) full[row]![column] = heldCell(shown, held);
+  }
+  return full;
+}
+
 /** The cells with `block` written from (row, column), the grid grown to hold it. */
 export function pasteInto(cells: string[][], block: string[][], row: number, column: number): string[][] {
   const width = Math.max(0, ...cells.map((line) => line.length), ...block.map((line) => column + line.length));

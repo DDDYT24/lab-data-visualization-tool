@@ -16,6 +16,7 @@ import uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from xml.parsers import expat
 
 from session import atomic
 
@@ -34,9 +35,13 @@ CLIPBOARD_TEXT_LIMIT = 131072
 # A figure at 300 dpi is well under 1 MB; the decoded picture is what needs the memory.
 CLIPBOARD_IMAGE_LIMIT = 16 * 1024 * 1024
 CLIPBOARD_IMAGE_PIXELS = 32_000_000
+# The text of a pasted table, and the same table as Excel holds it: 36 MB for 100,000 rows of three columns.
+CLIPBOARD_TABLE_LIMIT = 16 * 1024 * 1024
+CLIPBOARD_SHEET_LIMIT = 64 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_END = b"\0\0\0\0IEND\xaeB`\x82"
 CF_UNICODETEXT, CF_DIB = 13, 8
+SHEET = "urn:schemas-microsoft-com:office:spreadsheet "
 
 
 def clipboard_bytes(text: str) -> bytes:
@@ -80,6 +85,58 @@ def clipboard_bitmap(png: bytes) -> bytes:
     pixels = ground.tobytes("raw", "BGR", (width * 3 + 3) & ~3, -1)
     per_metre = [round(value / 0.0254) for value in dpi]
     return struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), *per_metre, 0, 0) + pixels
+
+
+class SheetNumbers:
+    """The numbers of a range copied in Excel, with every digit, each as [row, column, number].
+
+    Excel puts them on the clipboard as "XML Spreadsheet". The text beside it, all that a page is
+    given, holds what the cells show: 4.1 for 4.123456. Another program made it, so XML with a
+    document type is refused.
+    """
+
+    def __init__(self):
+        self.found: list[list] = []
+        self.row = self.column = self.next_row = self.next_column = 0
+        self.digits: list[str] | None = None  # of the number being read
+
+    def read(self, sheet: bytes) -> list[list]:
+        parser = expat.ParserCreate(namespace_separator=" ")
+        parser.buffer_text = True
+        parser.StartDoctypeDeclHandler = self.refuse
+        parser.StartElementHandler = self.start
+        parser.CharacterDataHandler = self.characters
+        parser.EndElementHandler = self.end
+        try:
+            parser.Parse(sheet, True)
+        except expat.ExpatError as error:
+            raise ValueError("Clipboard table cannot be read") from error
+        return self.found
+
+    def refuse(self, *_args) -> None:
+        raise ValueError("Clipboard table has a document type")
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        # Empty rows and cells are left out; what follows them says where it stands.
+        index = attributes.get(SHEET + "Index")
+        if name == SHEET + "Row":
+            self.row = int(index) - 1 if index else self.next_row
+            self.next_row = self.row + 1 + int(attributes.get(SHEET + "Span", 0))
+            self.next_column = 0
+        elif name == SHEET + "Cell":
+            self.column = int(index) - 1 if index else self.next_column
+            self.next_column = self.column + 1 + int(attributes.get(SHEET + "MergeAcross", 0))
+        elif name == SHEET + "Data" and attributes.get(SHEET + "Type") == "Number":
+            self.digits = []
+
+    def characters(self, text: str) -> None:
+        if self.digits is not None:
+            self.digits.append(text)
+
+    def end(self, _name: str) -> None:
+        if self.digits is not None:
+            self.found.append([self.row, self.column, "".join(self.digits)])
+            self.digits = None
 
 
 class WindowsClipboard:
@@ -161,16 +218,42 @@ class WindowsClipboard:
 
     def holds(self, kind: int, encoded: bytes) -> bool:
         """Whether the open clipboard gives back exactly these bytes."""
+        return (self.read(kind) or b"").startswith(encoded)
+
+    def read(self, kind: int, limit: int | None = None) -> bytes | None:
+        """What the open clipboard holds of this kind, with whatever follows its end."""
         observed = self.user.GetClipboardData(kind)
-        if not observed or self.kernel.GlobalSize(observed) < len(encoded):
-            return False
+        size = self.kernel.GlobalSize(observed) if observed else 0
+        if not size or (limit and size > limit):
+            return None
         pointer = self.kernel.GlobalLock(observed)
         if not pointer:
-            return False
+            return None
         try:
-            return ctypes.string_at(pointer, len(encoded)) == encoded
+            return ctypes.string_at(pointer, size)
         finally:
             self.kernel.GlobalUnlock(observed)
+
+    def sheet(self, pasted: str) -> bytes | None:
+        """The copied range as Excel holds it, while the clipboard still has the text that was pasted.
+
+        So a page learns no more of the clipboard than the digits of what it was given.
+        """
+        for _ in range(10):
+            if self.user.OpenClipboard(None):
+                break
+            time.sleep(0.02)  # another program is looking at it
+        else:
+            return None
+        try:
+            text = (self.read(CF_UNICODETEXT, 2 * CLIPBOARD_TABLE_LIMIT) or b"").decode("utf-16-le", "replace").partition("\0")[0]
+            # A browser may write line ends and fixed spaces in another way.
+            if text.split() != pasted.split():
+                return None
+            sheet = self.read(self.user.RegisterClipboardFormatW("XML Spreadsheet"), CLIPBOARD_SHEET_LIMIT)
+            return sheet and sheet.partition(b"\0")[0]
+        finally:
+            self.user.CloseClipboard()
 
 
 def write_clipboard_text(text: str) -> bool:
@@ -186,6 +269,12 @@ def write_clipboard_image(png: bytes, bitmap: bytes) -> bool:
     return WindowsClipboard().write_image(png, bitmap)
 
 
+def read_clipboard_sheet(pasted: str) -> bytes | None:
+    if os.name != "nt":
+        return None
+    return WindowsClipboard().sheet(pasted)
+
+
 def copy_text(body: bytes) -> bool:
     value = json.loads(body)
     if not isinstance(value, dict) or set(value) != {"text"}:
@@ -198,10 +287,17 @@ def copy_image(body: bytes) -> bool:
     return write_clipboard_image(body, clipboard_bitmap(body))
 
 
-# What each clipboard address takes: the type of the body, its limit, seconds to send it, and what copies it.
+def held_numbers(body: bytes) -> list[list]:
+    """The numbers behind the text of a paste; none where it did not come from Excel."""
+    sheet = read_clipboard_sheet(body.decode())
+    return SheetNumbers().read(sheet) if sheet else []
+
+
+# What each clipboard address takes: the type of the body, its limit, seconds to send it, and what does the work.
 CLIPBOARD = {
     "/clipboard/write": ("application/json", CLIPBOARD_BODY_LIMIT, 2, copy_text),
     "/clipboard/image": ("image/png", CLIPBOARD_IMAGE_LIMIT, 10, copy_image),
+    "/clipboard/numbers": ("text/plain", CLIPBOARD_TABLE_LIMIT, 10, held_numbers),
 }
 
 
@@ -375,7 +471,7 @@ class Preferences:
                     if not self.headers_for_origin() or not hmac.compare_digest(self.headers.get('X-LabViz-Desktop', ''), service.token):
                         self.deny_post()
                         return
-                    kind, limit, seconds, copy = CLIPBOARD[self.path]
+                    kind, limit, seconds, work = CLIPBOARD[self.path]
                     self.connection.settimeout(seconds)
                     try:
                         count = int(self.headers.get('Content-Length', '0'))
@@ -392,8 +488,11 @@ class Preferences:
                         body = self.rfile.read(count)
                         if len(body) != count:
                             raise ValueError('Incomplete clipboard request')
-                        copied = copy(body)
-                        self.respond(200 if copied else 409, {'copied': copied, 'verified': copied})
+                        done = work(body)
+                        if isinstance(done, list):
+                            self.respond(200, {'numbers': done})
+                        else:
+                            self.respond(200 if done else 409, {'copied': done, 'verified': done})
                     except (ValueError, TypeError, OSError):
                         self.respond(400, {'copied': False, 'verified': False})
                     return

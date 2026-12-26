@@ -13,8 +13,9 @@ import type { ResearchTable } from "@/domain/research-preparation";
 import { WEB_FILE_LIMIT_BYTES } from "@/lib/file-policy";
 import { forgetDesktopDraft, useDesktopDraft } from "@/components/layout/desktop-session";
 import { handOver, keepStartCells, useStartCells } from "@/lib/handoff";
+import { pastedCells } from "@/lib/pasted-cells";
 import { researchHref } from "@/lib/research-navigation";
-import { clipboardCells, MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
+import { MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
 import { useWorkspaceStore } from "@/lib/workspace-store";
@@ -111,8 +112,7 @@ export function HomeScreen() {
     });
   }
 
-  function openTable(given: string[][]) {
-    if (given.length > MAX_ROWS + 1) return setError({ of: "table", text: refusalText({ code: "row-limit", params: {}, message: "" }) });
+  function openTable(table: string[][] | Promise<string[][]>) {
     // The project has the cells now: they are not offered here again.
     const used = () => {
       setLeaving(cells);
@@ -122,6 +122,8 @@ export function HomeScreen() {
       forgetDesktopDraft(DRAFT);
     };
     void start(async () => {
+      const given = await table;
+      if (given.length > MAX_ROWS + 1) throw { code: "row-limit", params: {}, message: "" };
       const draft = newTableDraft(tt);
       let refusal: ResearchTable["refusal"] = null;
       // Names and values are saved at once; anything else goes along as typed, to be put right there.
@@ -183,7 +185,8 @@ export function HomeScreen() {
       if (!block) return given.current.openFiles(copied);
       const [row, column] = (cell ?? "0-0").split("-").map(Number);
       const before = usedCells(given.current.cells);
-      given.current.openTable(before.length ? usedCells(pasteInto(before, clipboardCells(text), row, column)) : clipboardCells(text));
+      const pasted = pastedCells(text, !before.length || row === 0);
+      given.current.openTable(before.length ? pasted.then((block) => usedCells(pasteInto(before, block, row, column))) : pasted);
     };
     const over = (event: DragEvent) => {
       if (!files(event)) return;

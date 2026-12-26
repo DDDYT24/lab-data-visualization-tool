@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { clipboardCells, clipboardText, renamedGroup, type TableDraft } from "./table-draft";
+import { clipboardCells, clipboardText, renamedGroup, withHeldNumbers, type TableDraft } from "./table-draft";
 
 const table = (header: string[], rows = [["1", "2", "3", "4"]], tableType: TableDraft["tableType"] = "column") => (
   { tableType, cells: [header, ...rows] } as TableDraft);
@@ -13,6 +13,53 @@ it("copies cells as a spreadsheet does, and reads them back", () => {
   const cells = [["Dose", "1.50"], ["", 'a "b"'], ["two\nlines", "a\tb"]];
   expect(clipboardText(cells)).toBe('Dose\t1.50\n\t"a ""b"""\n"two\nlines"\t"a\tb"');
   expect(clipboardCells(clipboardText(cells))).toEqual(cells);
+});
+
+// What Excel 16 shows in a cell and what it holds, both as it puts them on the clipboard.
+it.each([
+  ["4.1", "4.123456", "4.123456"],
+  ["7.0", "6.987654", "6.987654"],
+  ["0.333333333", "0.33333333333333331", "0.333333333333333"],
+  ["1.23457E-05", "1.23456789E-5", "0.0000123456789"],
+  ["1.3E+01", "12.5", "12.5"],
+  ["1.23457E+13", "12345678901234", "12345678901234"],
+  // The button for thousands: spaces around the number, and a dash for zero.
+  [" 1,234,567.89 ", "1234567.8910000001", "1234567.891"],
+  [" -1,234.57 ", "-1234.567", "-1234.567"],
+  [" -   ", "0", "0"],
+  ["(1,234.57)", "-1234.567", "-1234.567"],
+  ["-$1,234.57", "-1234.567", "-1234.567"],
+  // A format that shows no sign.
+  ["4.2", "-4.16", "-4.16"],
+  // A comma for the decimal sign.
+  ["4,1", "4.123456", "4.123456"],
+  ["1\u202f234,50 €", "1234.5", "1234.5"],
+  ["1.234,5", "1234.5", "1234.5"],
+])("takes from a cell that shows %j and holds %s the number %s", (shown, held, taken) => {
+  expect(withHeldNumbers([[shown]], [[0, 0, held]], false)).toEqual([[taken]]);
+});
+
+it.each([
+  ["the digits it shows already", "7.0", "7"],
+  ["a sum in its binary form", "0.3", "0.30000000000000004"],
+  ["leading zeros", "007", "7"],
+  ["a percentage", "12%", "0.12345"],
+  ["a unit", "10 uM", "10"],
+  ["millions", "1.2", "1234567"],
+  ["a fraction", "1 1/2", "1.5"],
+  ["a hidden zero", "", "0"],
+  ["a dash", "-", "0.4"],
+  ["another number", "4.1", "4.16"],
+  ["no number", "4.1", "x"],
+])("leaves a cell with %s as it is shown", (_, shown, held) => {
+  expect(withHeldNumbers([[shown]], [[0, 0, held]], false)).toEqual([[shown]]);
+});
+
+it("leaves names as they are shown, and asks nothing of cells that are not there", () => {
+  const cells = [["0.1", "1,000"], ["4.1", ""]];
+  expect(withHeldNumbers(cells, [[0, 0, "0.123"], [0, 1, "1000"], [1, 0, "4.123"], [1, 5, "9"], [7, 0, "9"]], true)).toEqual([["0.1", "1,000"], ["4.123", ""]]);
+  expect(withHeldNumbers(cells, [[0, 0, "0.123"], [0, 1, "1000"]], false)).toEqual([["0.123", "1000"], ["4.1", ""]]);
+  expect(cells[1]).toEqual(["4.1", ""]);
 });
 
 it("finds the group whose header was given another name", () => {

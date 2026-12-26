@@ -71,9 +71,9 @@ const button = (name: string) => [...document.querySelectorAll("button")].find((
 const settled = () => new Promise((resolve) => setTimeout(resolve, 260));
 /** Whether closing the tab is asked about. */
 const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-async function paste(text: string) {
+async function paste(text: string, on: Element = document.body) {
   const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [], getData: () => text } });
-  await act(async () => { document.body.dispatchEvent(event); });
+  await act(async () => { on.dispatchEvent(event); });
 }
 
 beforeEach(() => {
@@ -192,6 +192,24 @@ it("hands a refused paste over whole, until it is saved or discarded", async () 
   await paste("1\t2\n3\t4\n");
   expect(handedOver("p2")).toMatchObject({ table: { cells: [["1", "2"], ["3", "4"]] }, pasted: true });
   expect(asks()).toBe(true);
+});
+
+it("saves the digits that Excel does not show, but names as they are shown", async () => {
+  await start();
+  Object.assign(window, { labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "t" } });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ numbers: [[0, 1, "0.123"], [1, 0, "4.123456"]] }) })));
+  await paste("WT\t0.1\n4.1\t7\n");
+  expect(api.createTableProject.mock.lastCall![0]).toMatchObject({ table: { cells: [["WT", "0.1"], ["4.123456", "7"]] } });
+});
+
+it("takes every digit of values pasted below names that were typed", async () => {
+  await start();
+  Object.assign(window, { labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "t" } });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ numbers: [[0, 1, "0.123"], [1, 0, "4.123456"]] }) })));
+  await type("0-0", "WT");
+  await type("0-1", "KO");
+  await paste("5\t0.1\n4.1\t7\n", cell("1-0"));
+  expect(api.createTableProject.mock.lastCall![0]).toMatchObject({ table: { cells: [["WT", "KO"], ["5", "0.123"], ["4.123456", "7"]] } });
 });
 
 it("opens a file with the longest name Windows allows", async () => {

@@ -23,6 +23,9 @@ The [README](../README.md#install-windows) says where to get the setup file and 
 To copy a table from this page, use the copy button in its corner. You can paste it into Excel first or
 straight into LabViz.
 
+Numbers pasted from Excel keep all the digits that Excel holds, also those its cells do not show. This
+needs the installed program, and Excel still open; in a browser you get the digits shown.
+
 ## 1. Two groups and a t-test
 
 One column per group, one animal per cell, names in the first row.
