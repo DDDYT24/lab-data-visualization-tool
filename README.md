@@ -39,7 +39,7 @@ Hi, I'm LabViz. Paste a table from Excel and the figure is there, every value as
 
 **3. Compose, check, export.** Put the charts on one figure at journal width. The window and the exported PNG, SVG or PDF draw from the same plan, so the preview and the file agree down to the tick marks.
 
-The [guide](docs/GUIDE.md) has five recipes with tables you can copy: two groups, repeat readings, dose response, a linked workbook, and a figure done again on new data.
+The [guide](docs/GUIDE.md) has six recipes with tables you can copy: two groups, repeat readings, dose response, a linked workbook, a figure done again on new data, and the peaks of a spectrum.
 
 ## Things I drew
 

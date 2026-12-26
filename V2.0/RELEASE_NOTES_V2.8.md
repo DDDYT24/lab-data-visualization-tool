@@ -9,8 +9,9 @@ No researcher outside the project has tried V2.8 (see Known issues).
 **Peaks.** For a spectrum, a chromatogram or any other single curve with peaks:
 - LabViz finds the peaks, or you click where they are. Shape (Gaussian, Lorentzian or pseudo-Voigt) and baseline (level, line or curve) can be chosen.
 - All peaks and the baseline are fitted together. Each peak gets its centre, full width at half maximum, height and area with standard errors, and its share of the area.
-- The peaks are drawn and numbered on the figure. They can go on composed figures and into templates, and are described in the caption and the methods text.
+- The peaks are drawn on the figure with their centres, and listed in a table under it. They can go on composed figures and into templates, and are described in the caption and the methods text.
 - A place where the data show no peak is refused and named. A fit that leaves a pattern in its residuals says so under the figure.
+- When new data are put into a template, each peak is compared with the one at the same place, not with the one of the same number.
 - The fits agree with the NIST reference values for Gauss1, Gauss2 and Gauss3 and with fits in R. [How peaks are found and fitted, and how far the errors hold](../docs/STATISTICS.md#peaks).
 
 **Horizontal charts on figures.**
@@ -38,7 +39,7 @@ When it worked, it prints one line that contains `"activated": true` and `"expli
 Use this command rather than installing V2.7.0 over V2.8.0. Nothing is changed or lost that way, and V2.8.0 opens it all again, but in V2.7.0:
 
 - charts with peaks, and templates that hold one, are counted as saved by a later version and not shown;
-- figures with peaks or horizontal charts can be seen and downloaded, but not drawn again.
+- figures with peaks or horizontal charts can be seen and downloaded, but not drawn again; those with peaks are not checked before export.
 
 For V2.5.0, see the [V2.7 notes](RELEASE_NOTES_V2.7.md#data-and-the-way-back).
 
@@ -53,7 +54,8 @@ Peaks:
 - The standard errors hold where the baseline is one that a polynomial can follow. Under a strongly curved baseline the true error of an area can be several times larger.
 - Small peaks can be missed in data that were smoothed before, or where many narrow peaks stand close together. Add them by hand.
 - A peak placed alone, while its neighbours are left out, can get an area that is far too large on a curved baseline. The note under the figure warns of it.
-- A long curve without real peaks can take more than ten seconds. The fit can be cancelled.
+- A long curve without real peaks, such as 20,000 points that only drift, can take half a minute or more to fit, and as long again when it is saved.
+- On figures, a chart with peaks keeps a linear vertical axis, because the residuals are drawn under it. In small panels the centres can touch the curve, and the table of peaks can run over its panel; the check before export warns of the table. Set the **Fit parameter table** to **Leave out** or use fewer panels in a row.
 - Peaks have not been tried in a table that is linked to a workbook.
 
 Horizontal charts cannot carry a condition table.
