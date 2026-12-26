@@ -18,7 +18,7 @@ from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     SceneIndex,
@@ -36,9 +36,10 @@ from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
 from .research_figure_moves import FigureMove
 from .research_figure_render import render_board
-from .research_figure_sources import legacy_snapshot, save_source
+from .research_figure_sources import check_header, legacy_snapshot, save_source
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
+from .research_survival_chart import SurvivalChartRequest, survival_source
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
 
 
@@ -158,6 +159,7 @@ def register_figure_routes(
             assert jobs is not None
             started = perf_counter()
             view = jobs.save(project_id, body)
+            repository.mark_changed(project_id)
             response.status_code = 202
             response.headers["Server-Timing"] = (
                 f"durableLayout;dur={(perf_counter() - started) * 1000:.2f}"
@@ -178,6 +180,7 @@ def register_figure_routes(
                     timings,
                     batch_sources=True,
                 )
+                repository.mark_changed(project_id)
                 large = sum(panel["observations"] for panel in view["panels"]) > 20_000
                 response.headers["Server-Timing"] = ", ".join(
                     f"{key};dur={value:.2f}" for key, value in timings.items()
@@ -233,7 +236,9 @@ def register_figure_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         assert jobs is not None
-        return jobs.retry(project_id, board_id)
+        view = jobs.retry(project_id, board_id)
+        repository.mark_changed(project_id)
+        return view
 
     @app.post("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/cancel")
     def cancel(
@@ -268,7 +273,7 @@ def register_figure_routes(
     ) -> dict[str, Any]:
         require_access(repository, project_id, user, guest_token, ready=True)
         with available().connect() as connection:
-            charts = [
+            rows = [
                 {
                     "id": r["id"],
                     "revisionId": r["revision_id"],
@@ -299,7 +304,7 @@ def register_figure_routes(
                 "WHERE c.project_id=? ORDER BY c.created_at DESC",
                 (project_id,),
             ):
-                charts.append(
+                rows.append(
                     {
                         "id": r["id"],
                         "revisionId": r["revision_id"],
@@ -308,7 +313,13 @@ def register_figure_routes(
                         "legacy": True,
                     }
                 )
-        return {"charts": charts}
+
+        def offered(chart: dict[str, Any]) -> dict[str, Any]:
+            check_header(chart["spec"] if chart["legacy"] else chart)
+            return chart
+
+        charts, later = readable(rows, offered)
+        return {"charts": charts, "later": later}
 
     @app.post("/api/v1/projects/{project_id}/research/figure-sources")
     def capture(
@@ -345,10 +356,35 @@ def register_figure_routes(
                         "figure-capture-failed", str(error), detail=str(error)
                     ) from error
                 identifier = save_source(active, project_id, result)
+                repository.mark_changed(project_id)
                 large = len(result["rows"]) > 20_000
                 del result
                 if large:
                     gc.collect()
+                return {"id": identifier}
+        finally:
+            slots.release()
+
+    def capture_table_chart(
+        project_id: str, repository: Any, freeze: Callable[[], dict[str, Any]]
+    ) -> dict[str, str]:
+        """Save the chart of a table, unless a figure of the project can already choose it."""
+        active = available()
+        if not slots.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            with execution:
+                frozen = freeze()
+                with active.connect() as connection:
+                    same = connection.execute(
+                        "SELECT id FROM research_figure_sources WHERE project_id=? "
+                        "AND json_extract(result_json, '$.resultSha256')=?",
+                        (project_id, frozen["resultSha256"]),
+                    ).fetchone()
+                if same:
+                    return {"id": same["id"]}
+                identifier = save_source(active, project_id, frozen)
+                repository.mark_changed(project_id)
                 return {"id": identifier}
         finally:
             slots.release()
@@ -363,22 +399,19 @@ def register_figure_routes(
     ) -> dict[str, str]:
         """Freeze the count chart of a table so that a figure can hold it."""
         require_access(repository, project_id, user, guest_token, ready=True)
-        active = available()
-        if not slots.acquire(blocking=False):
-            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
-        try:
-            with execution:
-                frozen = count_source(body)
-                with active.connect() as connection:
-                    same = connection.execute(
-                        "SELECT id FROM research_figure_sources WHERE project_id=? "
-                        "AND json_extract(result_json, '$.resultSha256')=?",
-                        (project_id, frozen["resultSha256"]),
-                    ).fetchone()
-                # The same chart again is the source a figure can already choose.
-                return {"id": same["id"] if same else save_source(active, project_id, frozen)}
-        finally:
-            slots.release()
+        return capture_table_chart(project_id, repository, lambda: count_source(body.new()))
+
+    @app.post("/api/v1/projects/{project_id}/research/figure-sources/survival")
+    def capture_survival(
+        project_id: str,
+        body: SurvivalChartRequest,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, str]:
+        """Freeze the survival chart of a table so that a figure can hold it."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        return capture_table_chart(project_id, repository, lambda: survival_source(body.new()))
 
     @app.get("/api/v1/projects/{project_id}/research/figure-boards/{board_id}/artifact/{format}")
     def artifact(
@@ -388,6 +421,7 @@ def register_figure_routes(
         dpi: str = "600",
         download: bool = False,
         preview: bool = False,
+        preview_width: int = Query(default=1400, ge=160, le=1400, alias="previewWidth"),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -403,7 +437,7 @@ def register_figure_routes(
         else:
             payload = artifact_row(active, project_id, board_id, format)[format]
         if preview and format == "png" and not download:
-            payload = preview_png(project_id, board_id, payload, 1400)
+            payload = preview_png(project_id, board_id, payload, preview_width)
         return Response(
             payload,
             media_type={

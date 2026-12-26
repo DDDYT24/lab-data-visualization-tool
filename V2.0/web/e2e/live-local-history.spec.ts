@@ -1,16 +1,12 @@
 import { expect, test } from "./fixtures";
 import { readFile } from "node:fs/promises";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Run with a real local-mode API and test key.");
 
 test("real local history is account-free and hides cloud actions after launcher bootstrap", async ({ page, browser }) => {
   const key = process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!;
-  const unlocked = page.waitForResponse((response) =>
-    response.url().endsWith("/api/v1/local/session") &&
-    response.request().method() === "POST",
-  );
-  await page.goto(`/#labviz-access=${key}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page, QUICK_PLOT);
   await page.locator('input[type="file"]').setInputFiles({
     name: "local-history-e2e.csv",
     mimeType: "text/csv",

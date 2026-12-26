@@ -12,7 +12,7 @@ from test_api import _chart
 from test_research_api import project, settings, unlock
 from test_research_figure_board import charts
 
-import labviz_api.processing as processing
+import labviz_api.classic_chart_render as classic_render
 import labviz_api.research_figure_jobs as figure_jobs
 import labviz_api.research_tiff as research_tiff
 from labviz_api import cancellation
@@ -233,7 +233,7 @@ def test_classic_cancel_before_or_during_render_preserves_storage_and_export_byt
         early = client.post(url, headers={"X-Export-Operation": "early"}, json=body)
         assert early.status_code == 409 and early.json()["code"] == "export-cancelled"
 
-        target, name = (research_tiff, "encode_tiff") if tiff else (processing, "draw_panel")
+        target, name = (research_tiff, "encode_tiff") if tiff else (classic_render, "draw_panel")
         original = getattr(target, name)
 
         def pause(*args: Any, **kwargs: Any) -> Any:

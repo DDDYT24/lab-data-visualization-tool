@@ -13,7 +13,8 @@
   "legacyReadMapping": {
     "temporary-cloud": "temporary-local",
     "local": "saved-local",
-    "saved-cloud": "saved-local only when owner_user_id is local-profile; all other owners remain subject to the existing access denial."
+    "saved-cloud": "saved-local only when owner_user_id is local-profile; all other owners remain subject to the existing access denial.",
+    "saved-table": "saved-local. The row of a project without an imported file (source.kind table or example); its preview_json, quality_json and chart_json are null. V2.5 does not know this mode: it lists its other projects and refuses to open this one, and the row is unchanged."
   },
   "migrationPolicy": {
     "databaseRows": "Existing SQLite rows are interpreted through this API mapping; storage rows and ownership are not rewritten by a read.",

@@ -11,6 +11,7 @@ import csv
 import hashlib
 import io
 import re
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
@@ -28,8 +29,10 @@ from .research_preparation import (
     PreparationPlan,
     PrismOrigin,
     RoleMapping,
+    StruckCells,
     TableBlock,
     TableStep,
+    WorkbookOrigin,
     fail,
     stable_id,
 )
@@ -48,6 +51,20 @@ LINE_BREAK = re.compile(r"\r\n|\r|\n")
 NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+def short_list(labels: list[str], between: str) -> str:
+    """The first three names, and how many more there are."""
+    more = f" +{len(labels) - 3}" if len(labels) > 3 else ""
+    return between.join(labels[:3]) + more
+
+
+class ExcludedCell(ResearchModel):
+    """A value left out by hand, at the cell it is in now. Row 0 is the header."""
+
+    row: Annotated[int, Field(ge=0)]
+    column: Annotated[int, Field(ge=0)]
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
 class TableRequest(ResearchModel):
     table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells
@@ -58,14 +75,16 @@ class TableRequest(ResearchModel):
     x_unit: Label = "unspecified"
     #: The browser's word for a blank row header, in the user's language.
     row_header: Label | None = None
-    #: Cells struck out in Prism, as [row, column] of ``cells``; their values are excluded.
-    struck: Annotated[
-        list[Annotated[list[int], Field(min_length=2, max_length=2)]],
-        Field(max_length=LIMITS["aggregateRows"]),
-    ] = Field(default_factory=list)
+    #: Their values are excluded; a counts or survival table leaves them out of its result.
+    struck: StruckCells = Field(default_factory=list)
     #: The reason written for them, in the user's language.
     struck_reason: Label = "Excluded in Prism"
+    #: The grid moves them with their cells; ids are of one table and cannot be carried over.
+    excluded: Annotated[list[ExcludedCell], Field(max_length=LIMITS["aggregateRows"])] = Field(
+        default_factory=list
+    )
     origin: PrismOrigin | None = None
+    workbook: WorkbookOrigin | None = None
 
     @model_validator(mode="after")
     def units_have_rows(self) -> TableRequest:
@@ -76,6 +95,8 @@ class TableRequest(ResearchModel):
 
 def grid(request: TableRequest) -> list[list[str]]:
     """The table as rows of cells, rectangular, without trailing blank rows or columns."""
+    # Half of a character is no text; the app words the error (``half_character_handler``).
+    "".join(map("".join, request.cells)).encode()
     width = 0
     height = 0
     limit = LIMITS["columnsPerFile"]
@@ -145,44 +166,113 @@ def tsv(headers: list[str], body: list[list[str]]) -> str:
     return output.getvalue()
 
 
-def count_table(rows: list[list[str]], row_header: str | None) -> dict[str, Any]:
+def struck_values(
+    rows: list[list[str]], struck: Sequence[Sequence[int]], first: int
+) -> list[tuple[int, int]]:
+    """The named cells below the header, from column ``first`` on, that hold a value."""
+    return sorted(
+        {
+            (row, column)
+            for row, column in struck
+            if 1 <= row < len(rows)
+            and first <= column < len(rows[row])
+            and rows[row][column].strip()
+        }
+    )
+
+
+def without_struck_counts(
+    rows: list[list[str]], struck: Sequence[Sequence[int]]
+) -> list[list[str]]:
+    """The count table as if its struck counts were not there.
+
+    A group or an outcome whose every count is struck out is gone as a whole, and the table of
+    the others is a table of its own. A single struck count is unknown: a zero would claim that
+    nothing was observed, and leaving out its group or its outcome would drop counts nobody
+    struck and test another question. Such a table is refused.
+    """
+    out = struck_values(rows, struck, 1)
+    if not out:
+        return rows
+    kept = {
+        (row, column)
+        for row, cells in enumerate(rows)
+        for column, cell in enumerate(cells)
+        if row and column and cell.strip()
+    }.difference(out)
+    gone_rows = {row for row, _ in out} - {row for row, _ in kept}
+    gone_columns = {column for _, column in out} - {column for _, column in kept}
+    for row, column in out:
+        if row not in gone_rows and column not in gone_columns:
+            group, outcome = rows[0][column].strip() or "?", rows[row][0].strip() or "?"
+            fail(
+                "contingency-struck",
+                f"The count of {outcome} in {group} is struck out; the test needs every count.",
+                group=group,
+                outcome=outcome,
+            )
+    return [
+        [cell for column, cell in enumerate(cells) if column not in gone_columns]
+        for row, cells in enumerate(rows)
+        if row not in gone_rows
+    ]
+
+
+def count_table(
+    rows: list[list[str]], row_header: str | None, struck: Sequence[Sequence[int]] = ()
+) -> dict[str, Any]:
     """M3 grid columns are groups (A), and rows are outcomes (B)."""
+    entered = rows
+    rows = without_struck_counts(rows, struck)
     if len(rows) < 2 or not any(cell.strip() for row in rows[1:] for cell in row[1:]):
         fail("contingency-empty", "Enter counts before running a test.")
     headers = [cell.strip() for cell in rows[0]]
-    if any(len(header) > HEADER_LENGTH for header in headers):
+    if any(len(header.strip()) > HEADER_LENGTH for header in entered[0]):
         fail("table-header-length", "Shorten each header to 255 characters or fewer.")
     groups = headers[1:]
     if not all(groups) or len(set(groups)) != len(groups):
         fail("invalid-columns", "Group headers must be non-empty and unique.")
     body = rows[1:]
     outcomes = [row[0].strip() for row in body]
-    for row_number, outcome in enumerate(outcomes, start=2):
-        if not outcome:
+    for row_number, row in enumerate(entered[1:], start=2):
+        if not row[0].strip():
             fail("table-row-label", "Enter an outcome in the first column.", row=row_number)
     if len(set(outcomes)) != len(outcomes):
         fail("contingency-outcomes", "Each outcome must have a unique label.")
     counts = count_matrix(tuple(zip(*(row[1:] for row in body), strict=True)))
-    headers[0] = headers[0] or row_header or ROW_HEADERS["grouped"]
+    corner, *names = (cell.strip() for cell in entered[0])
     return {
         "cells": [
-            headers,
-            *([outcome, *row[1:]] for outcome, row in zip(outcomes, body, strict=True)),
+            [corner or row_header or ROW_HEADERS["grouped"], *names],
+            *([row[0].strip(), *row[1:]] for row in entered[1:]),
         ],
         "table": {"groups": groups, "outcomes": outcomes, "counts": counts},
         "refusal": None,
     }
 
 
-def survival_table(rows: list[list[str]]) -> dict[str, Any]:
-    """Each row describes one subject followed to an event or a censoring time."""
+def survival_table(rows: list[list[str]], struck: Sequence[Sequence[int]] = ()) -> dict[str, Any]:
+    """Each row describes one subject followed to an event or a censoring time.
+
+    A subject with a struck value is left out whole, from the number at risk on: without its
+    time or its event it says nothing, and kept as censored it would claim a follow-up.
+    """
     if not rows:
         fail("empty-input", "No measurement rows were found.")
     header = [cell.strip().lower() for cell in rows[0]]
     if len(header) != 3 or set(header) != {"time", "event", "group"}:
         fail("survival-columns", "Use three columns named time, event and group.")
     time, event, group = (header.index(name) for name in ("time", "event", "group"))
-    values = survival_rows([(row[time], row[event], row[group]) for row in rows[1:]])
+    out = {row for row, _ in struck_values(rows, struck, 0)}
+    kept = [number for number in range(1, len(rows)) if number not in out]
+    subjects = [(rows[number][time], rows[number][event], rows[number][group]) for number in kept]
+    try:
+        values = survival_rows(subjects)
+    except PreparationError as error:
+        # The method counts the rows it was given; the grid shows the struck ones as well.
+        if "row" in error.params:
+            error.params["row"] = kept[int(error.params["row"]) - 2] + 1
+        raise
     return {"cells": [header, *rows[1:]], "table": {"rows": values}, "refusal": None}
 
 
@@ -202,32 +292,30 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
     return result
 
 
-def struck_out(
-    request: TableRequest, namespace: str, headers: list[str], body: list[list[str]]
-) -> list[ExclusionDecision]:
-    """Exclusions for the struck cells that hold a value, under the ids the import gives them."""
-    if not request.struck:
-        return []
-    source = stable_id(namespace, hashlib.sha256(tsv(headers, body).encode()).hexdigest())
+def excluded_cells(request: TableRequest, rows: list[list[str]]) -> dict[tuple[int, int], str]:
+    """The reason of every value left out, struck out or by hand; the user's own reason wins."""
     first = 0 if request.table_type == "column" else 1
-    cells = sorted({(row, column) for row, column in request.struck})
-    return [
-        ExclusionDecision(
-            observation_id=stable_id(stable_id(source, str(row + 1)), headers[column]),
-            reason=request.struck_reason,
-        )
-        for row, column in cells
-        if 1 <= row <= len(body)
-        and first <= column < len(headers)
-        and body[row - 1][column].strip()
-    ]
+    by_hand = {(item.row, item.column): item.reason for item in request.excluded}
+    reasons = dict.fromkeys(struck_values(rows, request.struck, first), request.struck_reason)
+    reasons |= {at: by_hand[at] for at in struck_values(rows, list(by_hand), first)}
+    return dict(sorted(reasons.items()))
+
+
+def unplaced(
+    request: TableRequest, placed: dict[tuple[int, int], str] | None = None
+) -> dict[str, Any]:
+    """Names the cells left out by hand that hold no measurement, so none is dropped unsaid."""
+    cells = sorted({(item.row, item.column) for item in request.excluded} - set(placed or {}))
+    if not cells:
+        return {}
+    return {"exclusionNotice": {"code": "exclusions-unplaced", "cells": [list(at) for at in cells]}}
 
 
 def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> dict[str, Any]:
     table_type = request.table_type
     try:
         if table_type == "contingency" or table_type == "survival":
-            result = read_chart_grid(rows, table_type, request.row_header)
+            result = read_chart_grid(rows, table_type, request.row_header, request.struck)
             headers, *body = result["cells"]
             columns = chart_columns(len(headers))
             plan = PreparationPlan(
@@ -240,24 +328,29 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
                         table_type=table_type,
                         headers=headers,
                         replicates=request.replicates,
+                        struck=[list(at) for at in struck_values(rows, request.struck, 0)],
                     )
                 ],
                 # As for measurement tables: the next grid the user saves starts from this plan.
                 analysis_unit="experimental_unit",
+                workbook=request.workbook,
             )
             result["source"] = {
                 "name": PASTED_NAME,
                 "text": tsv(columns, body),
                 "plan": plan.model_dump(mode="json", by_alias=True),
             }
-            return result
+            return result | unplaced(request)
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
         headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
     except PreparationError as error:
         return {"cells": rows, "table": None, "refusal": error.body()}
     body = rows[1:]
-    exclusions = struck_out(request, namespace, headers, body)
+    reasons = excluded_cells(request, rows)
+    text = tsv(headers, body)
+    source = stable_id(namespace, hashlib.sha256(text.encode()).hexdigest())
+    by_hand = {(item.row, item.column) for item in request.excluded}
     step = TableStep(
         kind="table_to_long",
         table_type=table_type,
@@ -265,7 +358,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         row_field=row_field,
         replicates=request.replicates,
         origin=request.origin,
-        struck_reason=request.struck_reason if exclusions else None,
+        struck_reason=request.struck_reason if set(reasons) - by_hand else None,
     )
     mapping = RoleMapping(
         value="value",
@@ -284,24 +377,37 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
     plan = PreparationPlan(
         mapping=mapping,
         steps=[step],
-        exclusions=exclusions,
+        # Under the ids the import gives the cells.
+        exclusions=[
+            ExclusionDecision(
+                observation_id=stable_id(stable_id(source, str(row + 1)), headers[column]),
+                reason=reason,
+            )
+            for (row, column), reason in reasons.items()
+        ],
         analysis_unit="experimental_unit",
+        workbook=request.workbook,
     )
     return {
         "cells": [headers, *body],
         "table": {
             "name": PASTED_NAME,
-            "text": tsv(headers, body),
+            "text": text,
             "plan": plan.model_dump(mode="json", by_alias=True),
         },
         "refusal": None,
-    }
+    } | unplaced(request, reasons)
 
 
 def read_chart_grid(
-    cells: list[list[str]], kind: ChartTableType, row_header: str | None = None
+    cells: list[list[str]],
+    kind: ChartTableType,
+    row_header: str | None = None,
+    struck: Sequence[Sequence[int]] = (),
 ) -> dict[str, Any]:
-    return count_table(cells, row_header) if kind == "contingency" else survival_table(cells)
+    if kind == "contingency":
+        return count_table(cells, row_header, struck)
+    return survival_table(cells, struck)
 
 
 def chart_columns(width: int) -> list[str]:
@@ -320,12 +426,25 @@ def validate_chart_source(raw: dict[str, Any], step: ChartTableStep) -> None:
     ]:
         detail = "Save the chart table from its grid."
         fail("invalid-research-plan", detail, detail=detail)
-    read_chart_grid([step.headers, *source_cells(raw, columns)], step.table_type)
+    cells = [step.headers, *source_cells(raw, columns)]
+    read_chart_grid(cells, step.table_type, struck=step.struck)
 
 
 def from_table(plan: dict[str, Any]) -> bool:
     """True when the plan reads a table first; any later steps (a filter) are the user's."""
     return bool(plan["steps"]) and plan["steps"][0]["kind"] in {"table_to_long", "chart_table"}
+
+
+def table_columns(plan: dict[str, Any]) -> list[str]:
+    """The columns of the grid a measurement table was read from, as the import names them."""
+    step = plan["steps"][0]
+    row_field = [step["rowField"]] if step["rowField"] else []
+    return [*row_field, *(column for block in step["blocks"] for column in block["columns"])]
+
+
+def is_chart_table(plan: dict[str, Any]) -> bool:
+    """Whether a revision keeps a counts or survival table, which holds no measurements."""
+    return bool(plan["steps"]) and plan["steps"][0]["kind"] == "chart_table"
 
 
 def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | None:
@@ -336,13 +455,16 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
     columns = [name for name in raw["columns"] if not name.startswith("__labviz_")]
     mapping = plan["mapping"]
     reason = steps[0].get("struckReason")
-    out = {item["observationId"] for item in plan["exclusions"] if item["reason"] == reason}
-    # Those the user has taken back since are no longer struck out.
-    struck = [
-        [line, column]
+    reasons = {item["observationId"]: item["reason"] for item in plan["exclusions"]}
+    out = [
+        {"row": line, "column": column, "reason": reasons[cell]}
         for line, row in enumerate(raw["rows"], 1)
         for column, name in enumerate(columns)
-        if out and stable_id(row["id"], name) in out
+        if reasons and (cell := stable_id(row["id"], name)) in reasons
+    ]
+    # Those the user has taken back since are no longer struck out.
+    struck = steps[0].get("struck") or [
+        [item["row"], item["column"]] for item in out if item["reason"] == reason
     ]
     return {
         "tableType": steps[0]["tableType"],
@@ -355,8 +477,10 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         name: value
         for name, value in (
             ("origin", steps[0].get("origin")),
+            ("workbook", plan.get("workbook")),
             ("struck", struck),
             ("struckReason", reason if struck else None),
+            ("excluded", [item for item in out if item["reason"] != reason]),
         )
         if value
     }

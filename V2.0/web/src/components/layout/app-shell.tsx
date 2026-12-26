@@ -3,17 +3,9 @@ import type { ReactNode } from "react";
 
 import { AppHeader } from "./app-header";
 
-export function AppShell({
-  children,
-  landing = false,
-}: {
-  children: ReactNode;
-  landing?: boolean;
-}) {
-  return (
-    <Box sx={{ minHeight: "100vh" }}>
-      <AppHeader landing={landing} />
-      <Box component="main">{children}</Box>
-    </Box>
-  );
+export function AppShell({ children }: { children: ReactNode }) {
+  return <Box sx={{ minHeight: "100vh" }}>
+    <AppHeader />
+    <Box component="main">{children}</Box>
+  </Box>;
 }

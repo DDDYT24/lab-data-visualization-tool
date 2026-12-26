@@ -126,6 +126,19 @@ class PrismOrigin(ResearchModel):
     table: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class WorkbookOrigin(ResearchModel):
+    """The version of a linked workbook that the data were read from: a name, never a path."""
+
+    file: Annotated[str, Field(pattern=r"^[^\\/:]+$", max_length=255)]
+    #: None for a text file, which has no sheets.
+    sheet: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    #: The row of the column names.
+    header_row: Annotated[int, Field(ge=1, le=LIMITS["aggregateRows"] + 1)] = 1
+    sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    #: Cells were changed in LabViz since they were read.
+    edited: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
 class TableStep(ResearchModel):
     """A column, grouped or XY table, read cell by cell into one row per value.
 
@@ -164,6 +177,11 @@ class TableStep(ResearchModel):
 
 
 ChartTableType = Literal["contingency", "survival"]
+#: Cells struck out in Prism, as [row, column] of a table whose row 0 is its header.
+StruckCells = Annotated[
+    list[Annotated[list[int], Field(min_length=2, max_length=2)]],
+    Field(max_length=LIMITS["aggregateRows"]),
+]
 
 
 class ChartTableStep(ResearchModel):
@@ -177,6 +195,8 @@ class ChartTableStep(ResearchModel):
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
     )
+    #: The table is kept with these values and given back with them struck out.
+    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 Step = Annotated[
@@ -198,6 +218,8 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
+    #: Where the data come from when they follow a workbook.
+    workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def chart_table_is_standalone(self) -> PreparationPlan:
@@ -218,10 +240,49 @@ def fail(code: RefusalCode, message: str, **params: str | int) -> None:
     raise PreparationError(code, message, **params)
 
 
+def source_reader(name: str, payload: bytes) -> Any:
+    """The lines of a CSV, TSV or TXT file, read as strictly wherever such a file is taken."""
+    if len(payload) > LIMITS["singleFileBytes"]:
+        fail("single-file-limit", f"{name}: the file exceeds 50 MiB.", file=name)
+    extension = Path(name).suffix.lower()
+    if extension not in {".csv", ".tsv", ".txt"}:
+        fail("unsupported-research-format", "Research stacking accepts CSV, TSV or TXT.")
+    if b"\0" in payload:
+        # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter.
+        fail("source-encoding", "Use UTF-8 CSV/TSV files.")
+    try:
+        text = payload.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
+    # A text file does not say what separates its columns: tabs, as in a range copied
+    # from a spreadsheet, when its first line holds one.
+    first_line = text.lstrip("\r\n").split("\n", 1)[0]
+    tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
+    return csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",", strict=True)
+
+
+def numbered(columns: list[str]) -> list[str]:
+    """``WT, WT`` as ``WT, WT (2)``: the names the table entry gives the replicates of a group."""
+    named: list[str] = []
+    for index, column in enumerate(columns):
+        run = 1
+        while run <= index and columns[index - run] == column:
+            run += 1
+        named.append(column if run == 1 else f"{column} ({run})")
+    return named
+
+
 def parse_sources(
-    namespace: str, files: list[tuple[str, bytes]], *, batch: str | None = None
+    namespace: str,
+    files: list[tuple[str, bytes]],
+    *,
+    batch: str | None = None,
+    replicates: bool = False,
 ) -> dict[str, Any]:
-    """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table)."""
+    """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table).
+
+    With ``replicates``, columns of one name side by side are read as the table entry reads them.
+    """
     if not 1 <= len(files) <= LIMITS["filesPerImport"]:
         fail("file-count-limit", "Choose between one and five CSV/TSV files.")
     if sum(len(payload) for _, payload in files) > LIMITS["aggregateBytes"]:
@@ -231,26 +292,18 @@ def parse_sources(
     expected: list[str] | None = None
     hashes: set[str] = set()
     for name, payload in files:
-        if len(payload) > LIMITS["singleFileBytes"]:
-            fail("single-file-limit", f"{name}: the file exceeds 50 MiB.", file=name)
-        extension = Path(name).suffix.lower()
-        if extension not in {".csv", ".tsv"}:
-            fail("unsupported-research-format", "Research stacking accepts CSV or TSV.")
+        reader = source_reader(name, payload)
         digest = hashlib.sha256(payload).hexdigest()
         if digest in hashes:
             fail("duplicate-source", "The same source bytes were supplied more than once.")
         hashes.add(digest)
         try:
-            text = payload.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
-        reader = csv.reader(
-            io.StringIO(text, newline=""),
-            delimiter="\t" if extension == ".tsv" else ",",
-            strict=True,
-        )
-        try:
-            columns = next(reader)
+            # A workbook's rows above its column names come as blank lines, which keep Excel's
+            # row numbers.
+            while not (columns := next(reader)):
+                pass
+            if replicates:
+                columns = numbered(columns)
             if (
                 not columns
                 or any(not field.strip() for field in columns)
@@ -542,9 +595,14 @@ def read_table(
             level_text = cells[step.row_field or ""].strip()
             level = x if step.table_type == "xy" else level_text
             if level in levels:
+                file = str(cells.get("__labviz_source", ""))
+                files = len({row["cells"].get("__labviz_source") for row in rows})
                 fail(
                     "table-repeated-level",
-                    f"Row {line}: {level_text} is already a row; a unit is measured once at it.",
+                    f"{f'{file}, row' if files > 1 else 'Row'} {line}: {level_text} is already a "
+                    "row; a unit is measured once at it.",
+                    file=file,
+                    files=files,
                     row=line,
                     level=level_text,
                 )
@@ -886,3 +944,15 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "history": history,
         "plan": plan.model_dump(mode="json", by_alias=True),
     }
+
+
+def table_groups(plan: dict[str, Any], found: list[str | None]) -> list[str | None]:
+    """The groups in the order of the table: its columns, or as `found` in its rows."""
+    # A blank first cell must not put a group's column after the next one's.
+    blocks = [
+        block["label"]
+        for step in plan.get("steps", [])
+        if step["kind"] == "table_to_long"
+        for block in step["blocks"]
+    ]
+    return [*(label for label in blocks if label in found), *(g for g in found if g not in blocks)]

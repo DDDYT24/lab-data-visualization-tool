@@ -1,15 +1,17 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { QUICK_PLOT, titleChart, unlock, openDetails, previewPreparation, applyPreparation, fromMenu, details, closeDetails, takeType } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
+// From 1400 px on the settings of a panel stand beside the figure; one-interface.spec.ts opens them as a sheet.
+test.use({ viewport: { width: 1440, height: 1000 } });
 
 test("figure layouts preserve saved panels and recover drafts", async ({ page, expectConsoleError }, testInfo) => {
   // Five widths, two languages and accessibility scans: about a minute here, more on a busy computer.
   test.setTimeout(180_000);
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  // A figure that also takes a chart of the quick plot: the file is imported there first.
+  await unlock(page, QUICK_PLOT);
   const rows = ["sample,value,unit,time,pair,group"];
   for (let s = 1; s <= 6; s++) {
     rows.push(`s${s},${s},mV,before,p${s},A`, `s${s},${s + 2},mV,after,p${s},A`);
@@ -19,8 +21,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
   await page.getByRole("button", { name: "Research workspace", exact: true }).click();
   const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  await research.getByRole("button", { name: `Use the file just imported: ${source.name}`, exact: true }).click();
   await expect(research.getByText(/12 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -31,17 +32,17 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     await research.getByRole("combobox", { name: label, exact: true }).fill(field);
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");
   }
-  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
-  await expect(research.getByTestId("research-counts")).toContainText("Observations: 12");
-  await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await previewPreparation(page);
+  await expect(page.getByTestId("research-counts")).toContainText("Observations: 12");
+  await applyPreparation(page);
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
-  for (const [family, title] of [["Grouped raw points", "Raw layout"], ["Violin distribution", "Distribution layout"]]) {
-    await charts.getByRole("combobox", { name: "Chart family", exact: true }).click();
-    await page.getByRole("option", { name: family, exact: true }).click();
-    await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill(title);
-    await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
+  for (const [family, title] of [["Raw points", "Raw layout"], ["Violin", "Distribution layout"]]) {
+    await takeType(charts, family);
+    await titleChart(charts, title);
+    await page.getByRole("button", { name: "Save chart" }).click();
+    await expect(page.getByTestId("chart-state")).toHaveText("Saved");
     await expect(charts.getByRole("img", { name: title, exact: true })).toBeVisible();
   }
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
@@ -58,7 +59,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     await board.getByRole("textbox", { name: "Figure title", exact: true }).fill(title);
     const committed = page.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/research/figure-boards?deferArtifacts=true"));
-    await board.getByRole("button", { name: "Save new layout revision" }).click();
+    await page.getByRole("button", { name: "Save new layout revision" }).click();
     const response = await committed;
     expect(response.status()).toBe(202);
     const revision = await response.json();
@@ -67,7 +68,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     const reopened = await page.request.get(response.url().split("?")[0] + "/" + revision.id);
     expect((await reopened.json()).spec.title).toBe(title);
     await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
-    await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
+    await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   };
   await select("Chart for panel A", /Raw layout/);
   await save("One panel");
@@ -75,10 +76,10 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveAttribute("alt", "B: Raw layout");
   await board.getByRole("button", { name: "Clear panel B", exact: true }).click();
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveCount(0);
-  await board.getByRole("button", { name: "Undo: chart of panel B", exact: true }).focus();
+  await page.getByRole("button", { name: "Undo: chart of panel B", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveAttribute("alt", "B: Raw layout");
-  await board.getByRole("button", { name: "Redo: chart of panel B", exact: true }).click();
+  await page.getByRole("button", { name: "Redo: chart of panel B", exact: true }).click();
   await expect(board.getByTestId("figure-panel-B").getByRole("img")).toHaveCount(0);
   await select("Chart for panel B", /Distribution layout/);
   await save("Two panels");
@@ -90,7 +91,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await board.getByRole("button", { name: "Move panel A later" }).focus();
   await page.keyboard.press("Enter");
   await expect(imageA).toHaveAttribute("alt", "A: Distribution layout");
-  await page.getByRole("tab", { name: "Data", exact: true }).click();
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   await expect(imageA).toHaveAttribute("alt", "A: Distribution layout");
   await save("Reordered panels");
@@ -121,24 +122,24 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
       await board.getByRole("button", { name: "Selected panel settings", exact: true }).click();
       await expect(page.getByRole("button", { name: "Return to figure", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Return to figure", exact: true }).click();
-      await page.getByRole("button", { name: "Project list", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Return to active task", exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "Return to active task", exact: true }).click();
+      await openDetails(page);
+      await expect(details(page).getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+      await closeDetails(page);
     }
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   const accessibility = await new AxeBuilder({ page }).include('[data-testid="research-workspace"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   await testInfo.attach("phase5-axe", { body: JSON.stringify(accessibility), contentType: "application/json" });
   expect(accessibility.violations).toEqual([]);
-  await page.getByRole("button", { name: "Switch to dark theme", exact: true }).click();
+  await fromMenu(page, "Switch to dark theme");
   const darkAccessibility = await new AxeBuilder({ page }).include('[data-testid="research-workspace"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(darkAccessibility.violations).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("phase5-workspace-dark.png") });
-  await page.getByRole("button", { name: "Switch to light theme", exact: true }).click();
+  await fromMenu(page, "Switch to light theme");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await board.screenshot({ path: testInfo.outputPath("figure-desktop.png") });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+  await expect(page.getByTestId("research-workspace")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Figures", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
   await expect(board.getByTestId("figure-panel-D")).toBeVisible();
@@ -184,7 +185,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   const sourceTable = inspector.getByRole("table", { name: "Figure source observations" });
   await expect(sourceTable.getByRole("row")).toHaveCount(5);
   await expect(inspector.locator('circle[stroke="#8d5000"]')).not.toHaveCount(0);
-  await page.getByRole("tab", { name: "Quality", exact: true }).click();
+  await page.getByRole("tab", { name: "Outputs", exact: true }).click();
   await expect(inspector).toHaveCount(0);
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   await expect(selectedInputSummary).toContainText("Selected inputs: 1");
@@ -228,7 +229,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   await save("Mixed composed figure");
   await expect.poll(() => composed.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+  await expect(page.getByTestId("research-workspace")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Figures", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
   await expect(board.getByRole("textbox", { name: "Figure title", exact: true })).toHaveValue("Mixed composed figure");
@@ -251,7 +252,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   });
   expectConsoleError(/422/);
   await board.getByRole("textbox", { name: "Figure title", exact: true }).fill("Keep draft");
-  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
   await expect(board.getByText(/Injected save failure/)).toBeVisible();
   await expect(board.getByRole("textbox", { name: "Figure title", exact: true })).toHaveValue("Keep draft");
   await expect(board.getByTestId("figure-save-state")).toHaveText("Save failed — draft retained");
@@ -268,17 +269,16 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
     await route.fulfill({ response, json: { ...revision, composed: false, artifactState: "unavailable" } });
   });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+  await expect(page.getByTestId("research-workspace")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Figures", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
   await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
   await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toHaveCount(0);
-  await expect(board.getByRole("button", { name: "Save new layout revision" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save new layout revision" })).toBeEnabled();
   await page.unroute(legacyRead);
-  await board.getByRole("button", { name: "Save new layout revision" }).click();
-  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible();
-  await page.getByLabel("Language").click();
-  await page.getByRole("option", { name: "中文", exact: true }).click();
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
+  await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
+  await fromMenu(page, "中文");
   await expect(board.getByRole("heading", { name: "组合图布局", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -291,9 +291,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
 
 /** A project with an applied research revision, a raw-points chart and a violin, open on the Figures tab; with `dose`, also a chart of two factors, which has a legend. */
 async function openFigures(page: Page, dose = false) {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const rows = ["sample,group,value,unit,dose"];
   for (let s = 1; s <= 8; s++) rows.push(`s${s},${s % 2 ? "Control" : "Treated"},${s * 3},mV,${s <= 4 ? "Low" : "High"}`);
   const source = rows.join("\n") + "\n";
@@ -338,7 +336,7 @@ test("a six-panel mosaic with a log axis and a bracket saves, draws and reopens"
   for (const [index, label] of [..."ABCDEF"].entries()) await select(`Chart for panel ${label}`, index % 2 ? /Spread/ : /Points/);
   await board.getByRole("button", { name: "Inspect panel A", exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected panel inspector" });
-  await select("Inspector section", "Appearance");
+  await page.getByRole("tab", { name: "Panel appearance", exact: true }).click();
   const editor = inspector.getByTestId("figure-panel-editor");
   await expect(editor.getByText("Categories", { exact: true })).toBeVisible();
   await select("Y axis scale", "Log 10");
@@ -354,7 +352,7 @@ test("a six-panel mosaic with a log axis and a bracket saves, draws and reopens"
   await page.screenshot({ path: testInfo.outputPath("figure-six-panel-editor.png"), fullPage: true });
   const committed = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().endsWith("/research/figure-boards?deferArtifacts=true"));
-  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
   const response = await committed;
   expect(response.status(), await response.text()).toBe(202);
   const revision = await response.json();
@@ -384,7 +382,7 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await select("Chart for panel A", /Points/);
   await board.getByRole("button", { name: "Inspect panel A", exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected panel inspector" });
-  await select("Inspector section", "Appearance");
+  await page.getByRole("tab", { name: "Panel appearance", exact: true }).click();
   const layers = inspector.getByRole("list", { name: "Layers of panel A", exact: true });
   await expect(layers.getByRole("listitem")).toHaveText([/Points/]);
   await inspector.getByRole("button", { name: "Add layer to panel A", exact: true }).click();
@@ -394,8 +392,8 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await layers.getByRole("button", { name: /^Move Spread .* down$/ }).click();
   await expect(layers.getByRole("listitem")).toHaveText([/Points/, /Spread/]);
   // Layer edits are figure edits: undo and redo step through the order and the added layer.
-  const undo = board.getByRole("button", { name: /^Undo/ });
-  const redo = board.getByRole("button", { name: /^Redo/ });
+  const undo = page.getByRole("button", { name: /^Undo/ });
+  const redo = page.getByRole("button", { name: /^Redo/ });
   await undo.click();
   await expect(layers.getByRole("listitem")).toHaveText([/Spread/, /Points/]);
   await undo.click();
@@ -410,7 +408,7 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await page.screenshot({ path: testInfo.outputPath("figure-layers-editor.png"), fullPage: true });
   const committed = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().endsWith("/research/figure-boards?deferArtifacts=true"));
-  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
   const response = await committed;
   expect(response.status(), await response.text()).toBe(202);
   const revision = await response.json();
@@ -433,7 +431,7 @@ test("a violin added under raw points saves as two layers in order and reopens",
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   await expect(board.getByTestId("figure-panel-A")).toContainText("2 layers");
   await board.getByRole("button", { name: "Inspect panel A", exact: true }).click();
-  await select("Inspector section", "Appearance");
+  await page.getByRole("tab", { name: "Panel appearance", exact: true }).click();
   await expect(inspector.getByRole("list", { name: "Layers of panel A", exact: true }).getByRole("listitem")).toHaveText([/Points/, /Spread/]);
 });
 
@@ -454,8 +452,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await page.setViewportSize({ width, height: 1000 });
     if (locale === "zh") {
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.getByLabel("Language", { exact: true }).click();
-      await page.getByRole("option", { name: "中文", exact: true }).click();
+      await fromMenu(page, "中文");
       await expect(canvas.getByRole("button", { name: "面板 A", exact: true })).toBeVisible();
     }
     const part = (en: string, zh: string) => canvas.getByRole("button", { name: t(en, zh), exact: true });
@@ -533,7 +530,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     };
     await expect(canvas.getByRole("button", { name: "Legend of panel B", exact: true })).toBeVisible({ timeout: 60_000 });
     await board.getByRole("button", { name: "Inspect panel A", exact: true }).click();
-    await select("Inspector section", "Appearance");
+    await page.getByRole("tab", { name: "Panel appearance", exact: true }).click();
     await page.getByRole("button", { name: "Add annotation to panel A", exact: true }).click();
     await page.getByRole("menuitem", { name: "Text", exact: true }).click();
     await expect(canvas.getByRole("button", { name: "Annotation 1 of panel A", exact: true })).toBeVisible({ timeout: 60_000 });
@@ -541,10 +538,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await page.setViewportSize({ width, height: 1000 });
     if (locale === "zh") {
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.getByLabel("Language", { exact: true }).click();
-      await page.getByRole("option", { name: "中文", exact: true }).click();
-      // The closing menu still covers the page, and the mouse below does not wait as a click does.
-      await expect(page.locator('[role="listbox"]')).toHaveCount(0);
+      await fromMenu(page, "中文");
     }
     const part = (en: string, zh: string) => canvas.getByRole("button", { name: t(en, zh), exact: true });
     const note = part("Annotation 1 of panel A", "面板 A 的标注 1"), legend = part("Legend of panel B", "面板 B 的图例");
@@ -576,6 +570,13 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       expect(Math.hypot(after.x - figure.x, after.y - figure.y), "the figure stays in place on the screen").toBeLessThan(2);
       return took;
     };
+    if (width === 1440) {
+      // The bar stays over the page: a part that the keyboard comes to is not under it.
+      await legend.evaluate((part) => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollBy(0, part.getBoundingClientRect().top - 20); });
+      expect((await legend.boundingBox())!.y).toBeCloseTo(20, 0);
+      await legend.focus();
+      expect((await legend.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByRole("banner").boundingBox())!.height);
+    }
     await canvas.scrollIntoViewIfNeeded();
     await shot("start");
     const scale = (await image.boundingBox())!.width / 900;
@@ -599,7 +600,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     for (let i = 0; i < 10; i++) {
       await drag(note, (i % 2 ? -9 : 12) * Math.max(scale, 0.5), (i % 3 ? 5 : -8) * Math.max(scale, 0.5));
       if (i === 4) {
-        await board.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
+        await page.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
         await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
         // The check of the saved figure, above, is the last thing that makes the page longer.
         await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -611,9 +612,9 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     }
     const last = await middle(note);
     expect(Math.hypot(last[0] - start[0], last[1] - start[1])).toBeGreaterThan(4);
-    const undo = board.getByRole("button", { name: new RegExp(t("^Undo: annotation of panel A", "^撤销：面板 A 的标注")) });
+    const undo = page.getByRole("button", { name: new RegExp(t("^Undo: annotation of panel A", "^撤销：面板 A 的标注")) });
     for (let i = 0; i < 10; i++) await undo.click();
-    await expect(board.getByRole("button", { name: new RegExp(t("^Undo: panel sizes", "^撤销：面板大小")) })).toBeEnabled();
+    await expect(page.getByRole("button", { name: new RegExp(t("^Undo: panel sizes", "^撤销：面板大小")) })).toBeEnabled();
     await settled();
     await expect.poll(async () => { const now = await middle(note); return Math.hypot(now[0] - start[0], now[1] - start[1]); }, { timeout: 60_000 }).toBeLessThan(1);
 
@@ -646,7 +647,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await page.mouse.down();
     await page.mouse.move(was[0] + figure.x - 15, was[1] + figure.y, { steps: 4 });
     await page.mouse.up();
-    await board.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
+    await page.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
     const saved = (await saving).postDataJSON() as { panels: { annotations: { x: number }[] }[] };
     await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
     await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -654,6 +655,8 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     expect((await middle(note))[0] - was[0]).toBeCloseTo(-15, 0);
     expect(saved.panels[0]!.annotations[0]!.x).not.toBe(1);
 
+    // From the top: scrolled, the bar stands over a part of the board, and what is half under it counts as too small.
+    await page.evaluate(() => window.scrollTo(0, 0));
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).include('[data-testid="figure-workspace"]').analyze();
     // On a phone the parts of two columns are closer than 24px. Their places are those of the figure,
     // which WCAG 2.5.8 allows; they are told from the form's controls by those places.
@@ -673,7 +676,7 @@ test("the draft drawn above a field does not move the field", async ({ page }) =
   const { select } = await openFigures(page);
   const board = page.getByTestId("figure-workspace");
   await select("Chart for panel A", /Points/);
-  await board.getByRole("button", { name: "Save new layout revision" }).click();
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
   await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   await page.reload();
   await page.getByRole("tab", { name: "Figures", exact: true }).click();

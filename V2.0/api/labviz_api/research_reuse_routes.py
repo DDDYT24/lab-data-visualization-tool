@@ -11,7 +11,7 @@ from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, Request, Up
 from fastapi.responses import Response
 from pydantic import Field, TypeAdapter, ValidationError
 
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_contract import ResearchModel
 from .research_outputs import (
     RESEARCH_OUTPUT,
@@ -117,29 +117,30 @@ def register_reuse_routes(
 
     @router.get("/templates")
     def templates(project_id: str) -> dict[str, Any]:
+        """The project's templates, newest first, and how many only a later version can read."""
         with available().connect() as c:
-            return {
-                "templates": [
-                    template_view(r["id"], r["spec_json"], r["created_at"])
-                    for r in c.execute(
-                        (
-                            "SELECT * FROM research_templates WHERE project_id=? ORDER BY "
-                            "created_at DESC"
-                        ),
-                        (project_id,),
-                    )
-                ]
-            }
+            rows = c.execute(
+                "SELECT * FROM research_templates WHERE project_id=? ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        listed, later = readable(
+            rows, lambda row: template_view(row["id"], row["spec_json"], row["created_at"])
+        )
+        return {"templates": listed, "later": later}
 
     @router.post("/templates")
-    def create(project_id: str, body: TemplateRequest) -> dict[str, Any]:
+    def create(
+        project_id: str, body: TemplateRequest, repository: Any = repository_dep
+    ) -> dict[str, Any]:
         with work():
             active = available()
-            return save_template(
+            saved = save_template(
                 active,
                 project_id,
                 template_from_board(active, project_id, body.board_id, body.name),
             )
+            repository.mark_changed(project_id)
+            return saved
 
     async def template_bytes(request: Request) -> bytes:
         data = b""
@@ -152,14 +153,18 @@ def register_reuse_routes(
     template_body = Depends(template_bytes)
 
     @router.post("/templates/import")
-    def import_template(project_id: str, body: bytes = template_body) -> dict[str, Any]:
+    def import_template(
+        project_id: str, body: bytes = template_body, repository: Any = repository_dep
+    ) -> dict[str, Any]:
         try:
             spec = TEMPLATE_FILE.validate_json(body)
         except (ValidationError, ValueError) as error:
             raise PreparationError(
                 "template-file", "This file is not a template this version can read."
             ) from error
-        return save_template(available(), project_id, spec)
+        saved = save_template(available(), project_id, spec)
+        repository.mark_changed(project_id)
+        return saved
 
     @router.get("/templates/{template_id}")
     def read(project_id: str, template_id: str) -> dict[str, Any]:
@@ -223,7 +228,7 @@ def register_reuse_routes(
                     raise PreparationError(
                         "aggregate-byte-limit", "The combined input exceeds 100 MiB."
                     )
-            raws = [parse_sources(project_id, [payload]) for payload in payloads]
+            raws = [parse_sources(project_id, [file], replicates=True) for file in payloads]
             return preview_template(
                 active,
                 project_id,
@@ -233,9 +238,13 @@ def register_reuse_routes(
             )
 
     @router.post("/template-apply")
-    def apply(project_id: str, body: ApplyTemplate) -> dict[str, Any]:
+    def apply(
+        project_id: str, body: ApplyTemplate, repository: Any = repository_dep
+    ) -> dict[str, Any]:
         with work():
-            return apply_template(available(), project_id, body.token, body.expected_revision)
+            applied = apply_template(available(), project_id, body.token, body.expected_revision)
+            repository.mark_changed(project_id)
+            return applied
 
     @router.post("/outputs/preview")
     def output_preview(project_id: str, body: OutputRequest, dpi: str = "600") -> dict[str, Any]:
@@ -243,18 +252,26 @@ def register_reuse_routes(
             return preview_output(available(), project_id, body.board_id, tiff_resolution(dpi))
 
     @router.post("/outputs")
-    def freeze(project_id: str, body: FreezeRequest) -> dict[str, Any]:
+    def freeze(
+        project_id: str, body: FreezeRequest, repository: Any = repository_dep
+    ) -> dict[str, Any]:
         if not body.reviewed_included_data:
             raise PreparationError("output-review", "Review included data and identifiers first.")
         with work():
-            return freeze_output(available(), project_id, body.token, body.notes)
+            output = freeze_output(available(), project_id, body.token, body.notes)
+            repository.mark_changed(project_id)
+            return output
 
     @router.post("/outputs/bundle")
-    def bundle(project_id: str, body: BundleRequest) -> dict[str, Any]:
+    def bundle(
+        project_id: str, body: BundleRequest, repository: Any = repository_dep
+    ) -> dict[str, Any]:
         if not body.reviewed_included_data:
             raise PreparationError("output-review", "Review included data and identifiers first.")
         with work():
-            return save_bundle(available(), project_id, body.board_id)
+            output = save_bundle(available(), project_id, body.board_id)
+            repository.mark_changed(project_id)
+            return output
 
     @router.get("/outputs")
     def outputs(project_id: str) -> dict[str, Any]:

@@ -5,35 +5,47 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable
-from time import perf_counter
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Cookie, FastAPI, Query
 from fastapi.responses import Response
-from pydantic_core import from_json
+from pydantic_core import to_json
 
+from .cancellation import OPERATION_ID_PATTERN, CancelResponse
+from .plan_notes import marked_plan
 from .preflight import PreflightReport, inspect_chart
-from .refusals import PreparationError
-from .render_plan import build_research_plan
+from .refusals import PreparationError, readable
+from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
     chart_row,
-    chart_view,
     install_charts,
     read_chart_page,
     read_chart_plan,
-    save_chart,
 )
-from .research_charts import ScientificChartSpec, compute_chart
+from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
+from .research_new_chart import save_new_chart
 from .research_preview import preview_png
 from .research_store import ResearchStore
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution, tiff_work
+from .research_trace import trace
 
 
 class CreateScientificChart(ResearchModel):
     revision_id: str
     spec: ScientificChartSpec
+
+
+def chart_header(row: Any) -> dict[str, Any]:
+    spec = json.loads(row["spec_json"])
+    ScientificChartSpec.stored(spec)
+    return {
+        "id": row["id"],
+        "revisionId": row["revision_id"],
+        "createdAt": row["created_at"],
+        "spec": spec,
+    }
 
 
 def register_chart_routes(
@@ -47,8 +59,10 @@ def register_chart_routes(
     slots: Any,
     execution: Any,
 ) -> None:
+    drafts = None
     if store is not None:
         install_charts(store)
+        drafts = app.state.chart_drafts = ChartDrafts(store, execution)
 
     @app.get("/api/v1/projects/{project_id}/research/charts")
     def list_charts(
@@ -69,17 +83,8 @@ def register_chart_routes(
                 "WHERE c.project_id=? ORDER BY c.created_at DESC, c.id DESC",
                 (project_id,),
             ).fetchall()
-        return {
-            "charts": [
-                {
-                    "id": row["id"],
-                    "revisionId": row["revision_id"],
-                    "createdAt": row["created_at"],
-                    "spec": json.loads(row["spec_json"]),
-                }
-                for row in rows
-            ]
-        }
+        charts, later = readable(rows, chart_header)
+        return {"charts": charts, "later": later}
 
     @app.post("/api/v1/projects/{project_id}/research/charts")
     def create_chart(
@@ -97,54 +102,93 @@ def register_chart_routes(
         large = False
         try:
             with execution:
-                started = perf_counter()
-                app.state.evict_research_scene()
-                current = active.current(project_id, prepared_only=True)
-                if current is None or current["id"] != body.revision_id:
-                    raise PreparationError(
-                        "research-conflict", "Reload the applied research revision."
-                    )
-                # Batch one bounded compute/render/save under the execution lock.
-                # Release the large acyclic snapshot before collecting the
-                # renderer's cycles, instead of repeatedly scanning live data.
-                cyclic_enabled = gc.isenabled()
-                if cyclic_enabled:
-                    gc.disable()
-                try:
-                    prepared = from_json(
-                        current["prepared_json"], cache_strings="all", allow_inf_nan=False
-                    )
-                    del current
-                    result = compute_chart(prepared, body.spec)
-                    del prepared
-                    large = len(result["points"]) > 20_000
-                    computed = perf_counter()
-                    plan = build_research_plan(result)
-                    artifacts = draw_plan(plan)
-                    rendered = perf_counter()
-                    identifier = save_chart(
-                        active, project_id, body.revision_id, result, artifacts, plan
-                    )
-                    stored = perf_counter()
-                    view = chart_view(
-                        chart_row(active, project_id, identifier, header_only=True), result=result
-                    )
-                    # The response owns only its bounded first page. Release the full
-                    # snapshot and exports before collecting Matplotlib's cycles.
-                    del result, plan, artifacts
-                finally:
-                    if cyclic_enabled:
-                        gc.enable()
-                response.headers["Server-Timing"] = (
-                    f"compute;dur={(computed - started) * 1000:.2f}, "
-                    f"render;dur={(rendered - computed) * 1000:.2f}, "
-                    f"persist;dur={(stored - rendered) * 1000:.2f}"
+                view, response.headers["Server-Timing"], large = save_new_chart(
+                    active,
+                    project_id,
+                    body.revision_id,
+                    body.spec,
+                    app.state.evict_research_scene,
                 )
+                repository.mark_changed(project_id)
                 return view
         finally:
             slots.release()
             if large:
                 gc.collect()
+
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts")
+    def draft_chart(
+        project_id: str,
+        body: ChartDraftRequest,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        part: Literal["plan", "results"] = "results",
+        idle: bool = False,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """What saving this table and this chart would give; nothing is stored.
+
+        `plan` leaves out a comparison that takes longer than the drawing and says so with
+        `pending`; the same request with `results` and the same sequence then gives all of it. A
+        newer draft of the same editor ends this one. An `idle` one is `superseded` too when any
+        other research work is running or comes: ask again later.
+        """
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        view, timings = drafts.answer(
+            project_id, session, sequence, body, compare=part != "plan", idle=idle
+        )
+        return Response(
+            to_json(view),
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store", "Server-Timing": timings},
+        )
+
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts/png")
+    def draft_picture(
+        project_id: str,
+        body: ChartDraftRequest,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """The PNG saving this table and this chart would give, to copy it; nothing is stored.
+
+        A session of its own keeps it from ending the drafts of the editor. A newer picture of the
+        same session ends this one, which is then answered without content.
+        """
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        drawn = drafts.picture(project_id, session, sequence, body)
+        if drawn is None:
+            return Response(status_code=204)
+        picture, result_sha = drawn
+        return Response(
+            picture,
+            media_type="image/png",
+            headers={"Cache-Control": "private, no-store", "X-LabViz-Result-SHA256": result_sha},
+        )
+
+    @app.post("/api/v1/projects/{project_id}/research/chart-drafts/cancel")
+    def cancel_draft(
+        project_id: str,
+        session: Annotated[str, Query(pattern=OPERATION_ID_PATTERN)],
+        sequence: Annotated[int, Query(ge=0)],
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> CancelResponse:
+        """End an editor's drafts up to this one, as when it closes or a test takes too long."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        assert drafts is not None
+        return {"status": drafts.cancel(project_id, session, sequence)}
 
     @app.get("/api/v1/projects/{project_id}/research/charts/{chart_id}")
     def read_chart(
@@ -170,6 +214,29 @@ def register_chart_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         return Response(
             read_chart_plan(available(), project_id, chart_id),
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.get("/api/v1/projects/{project_id}/research/charts/{chart_id}/trace")
+    def chart_trace(
+        project_id: str,
+        chart_id: str,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> Response:
+        """The cells behind a saved chart's points and results, as a draft names them."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        active = available()
+        row = chart_row(active, project_id, chart_id)
+        result = json.loads(row["result_json"])
+        ScientificChartSpec.stored(result["spec"])
+        with active.connect() as connection:
+            revision = active.revision(connection, project_id, row["revision_id"])
+        plan = json.loads(revision["plan_json"])
+        return Response(
+            to_json(trace({"plan": plan, "sources": result["sources"]}, result)),
             media_type="application/json",
             headers={"Cache-Control": "private, no-store"},
         )
@@ -237,7 +304,7 @@ def register_chart_routes(
                     if error.code != "chart-plan-missing":
                         raise
                     row = chart_row(active, project_id, chart_id, "json")
-                    plan = build_research_plan(json.loads(row["result_json"]))
+                    plan = marked_plan(json.loads(row["result_json"]))
                 payload = draw_plan(plan, formats=("tiff",), tiff_dpi=resolution)["tiff"]
                 result_sha = plan["source"]["resultSha256"]
         elif format == "json":

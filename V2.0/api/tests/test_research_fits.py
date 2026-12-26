@@ -11,11 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
 from scipy.special import expit
-from scipy.stats import binomtest, f, t, ttest_ind
+from scipy.stats import binomtest, t, ttest_ind
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 
+from labviz_api import research_chart_render
 from labviz_api.engine.fit import nonlinear
 from labviz_api.engine.stats import fit_comparison
 from labviz_api.main import create_app
@@ -100,7 +101,7 @@ def test_declared_repeats_produce_the_same_fit_and_ec50_as_hand_averaged_values(
     analysis = result["analysis"]
     assert [row["n"] for row in analysis["groups"]] == [24, 24]
     assert result["fits"]["method"] == "nonlinear-least-squares-v2"
-    assert analysis["methodVersion"] == "ec50-extra-sum-of-squares-v2"
+    assert analysis["methodVersion"] == "ec50-intervals-v1"
     assert analysis["result"] == manual["analysis"]["result"]
     assert analysis["repeats"] is None
     ids = []
@@ -116,26 +117,7 @@ def test_declared_repeats_produce_the_same_fit_and_ec50_as_hand_averaged_values(
     # An undeclared reading remains an individual fit value even beside declared repeats.
     prepared["observations"][0]["technicalRepeat"] = None
     mixed = run(prepared, nonlinear.LOGISTIC, compareEc50=True)["analysis"]
-    assert mixed["repeats"] == {"observations": 49, "units": 48}
     assert [row["n"] for row in mixed["groups"]] == [25, 24]
-
-
-def test_ec50_null_simulation_with_technical_repeats() -> None:
-    rng = np.random.default_rng(481609)
-    prepared = technical_fit_input()
-    observations = prepared["observations"]
-    means = np.array([100 / (1 + item["xValue"] ** 1.4) for item in observations[::5]])
-    rejected = 0
-    simulations = 160
-    for _ in range(simulations):
-        # Identical true curves. Five readings share each independent unit's random error.
-        signal = means + rng.normal(0, 2, size=len(means))
-        values = np.repeat(signal, 5) + rng.normal(0, 0.3, size=len(observations))
-        for item, value in zip(observations, values, strict=True):
-            item["value"] = float(value)
-        result = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
-        rejected += result["analysis"]["result"]["p"] < 0.05
-    assert 0.01 <= rejected / simulations <= 0.10
 
 
 def unit_curves() -> dict[str, Any]:
@@ -230,7 +212,7 @@ def test_per_unit_ec50_detects_shift_and_reports_geometric_mean_ratio() -> None:
         ("unit-fit-failed", "4PL fit failed for unit A0", "A0 的 4PL 拟合失败"),
     ],
 )
-def test_ec50_pooled_fallback_is_stored_and_disclosed(
+def test_curves_without_comparable_units_get_intervals_and_no_p(
     reason: str, english: str, chinese: str
 ) -> None:
     prepared = unit_curves()
@@ -269,23 +251,85 @@ def test_ec50_pooled_fallback_is_stored_and_disclosed(
             ),
         )
         analysis = chart["analysis"]
-        assert analysis["method"] == "ec50_extra_sum_of_squares"
+        assert analysis["method"] == "ec50_intervals"
         fallback = {"reason": reason}
         if reason in {"incomplete-unit-curve", "unit-fit-failed"}:
             fallback.update(group="A", experimentalUnit="A0")
-        assert analysis["ec50Fallback"] == fallback
-        assert "unitEc50s" not in analysis["result"]
-        assert analysis["result"]["statistic"]["name"] == "F"
-        disclosures = "\n".join(build_research_plan(chart)["disclosures"])
-        assert message in disclosures
+        assert analysis["ec50NotCompared"] == fallback
+        numbers = analysis["result"]
+        nothing = ("statistic", "df", "p", "exact", "estimate")
+        assert [numbers.pop(key) for key in nothing] == [None] * 5
+        curves = {curve["group"]: parameters(curve)["EC50"] for curve in chart["fits"]["curves"]}
+        assert numbers == {
+            "curveEc50s": [
+                {
+                    "group": group,
+                    "ec50": curves[group]["estimate"],
+                    "lower": curves[group]["lower"],
+                    "upper": curves[group]["upper"],
+                    "level": 0.95,
+                }
+                for group in ("A", "B")
+            ]
+        }
+        # The reason, each EC50 with its interval, and what a comparison needs, wherever it is read.
+        needed = "at least two units per group" if locale == "en" else "每组至少两个单位"
+        interval = "95% CI [" if locale == "en" else "95% 置信区间 ["
         text_key = "textEn" if locale == "en" else "textZh"
-        assert message in statistical_annotation(analysis, "test")[text_key]
-        if reason != "units-not-declared":
-            assert analysis["repeats"] is not None
-            assert ("observations from" if locale == "en" else "个观测") in disclosures
+        for text in (
+            "\n".join(build_research_plan(chart)["disclosures"]),
+            statistical_annotation(analysis, "test")[text_key],
+        ):
+            assert message in text and needed in text
+            assert text.count(interval) == 2
+            assert "p =" not in text and " F" not in text
 
 
-def test_reference_dose_response_and_nested_model_comparison() -> None:
+@pytest.mark.parametrize("locale", ["en", "zh"])
+def test_the_footer_with_the_intervals_stays_below_the_table(
+    monkeypatch: pytest.MonkeyPatch, locale: str
+) -> None:
+    prepared = unit_curves()
+    set_unit_responses(
+        prepared,
+        {f"{g}{i}": math.log(0.2) for g in "AB" for i in range(3)},
+        np.random.default_rng(4),
+    )
+    prepared["observations"][0]["experimentalUnit"] = None
+    chart = compute_chart(
+        prepared,
+        ScientificChartSpec.model_validate(
+            {
+                "kind": "xy",
+                "locale": locale,
+                "fit": {"model": nonlinear.LOGISTIC, "compareEc50": True},
+            }
+        ),
+    )
+    measured = []
+    fit_margins = research_chart_render.fit_text_margins
+
+    def measure(figure: Any, axes: list[Any]) -> None:
+        fit_margins(figure, axes)
+        renderer = figure.canvas.get_renderer()
+        [footer], [_, table] = figure.texts, figure.axes
+        measured.append(
+            (
+                footer.get_text().count("\n") + 1,
+                footer.get_window_extent(renderer),
+                table.get_window_extent(renderer),
+            )
+        )
+
+    monkeypatch.setattr(research_chart_render, "fit_text_margins", measure)
+    draw_plan(build_research_plan(chart), formats=("png",))
+    [(lines, footer, table)] = measured
+    assert lines == 8
+    assert footer.y0 > 0
+    assert footer.y1 <= table.y0
+
+
+def test_reference_dose_response_without_declared_units() -> None:
     result = reference("R13", compare=True)
     first, second = result["fits"]["curves"]
     assert [first["group"], second["group"]] == ["Compound A", "Compound B"]
@@ -294,25 +338,18 @@ def test_reference_dose_response_and_nested_model_comparison() -> None:
         parameters(second)["EC50"]["estimate"],
     ] == pytest.approx([0.08, 0.6], rel=0.35)
     analysis = result["analysis"]
-    assert analysis["method"] == "ec50_extra_sum_of_squares"
-    assert analysis["ec50Fallback"] == {"reason": "units-not-declared"}
+    assert analysis["method"] == "ec50_intervals"
+    assert analysis["ec50NotCompared"] == {"reason": "units-not-declared"}
     assert len(analysis["inputObservationIds"]) == analysis["observationCount"] == 54
     assert (
         sorted(first["inputObservationIds"] + second["inputObservationIds"])
         == analysis["inputObservationIds"]
     )
-    numbers = analysis["result"]
-    assert numbers["df"] == [1, 46]
-    shared, separated = numbers["models"]["sharedEC50"], numbers["models"]["separateEC50"]
-    rss = first["rss"] + second["rss"]
-    assert separated["rss"] == pytest.approx(rss)
-    assert shared["rss"] > rss
-    statistic = (shared["rss"] - rss) * 46 / rss
-    assert numbers["statistic"] == {"name": "F", "value": pytest.approx(statistic)}
-    assert numbers["p"] == pytest.approx(f.sf(statistic, 1, 46))
-    assert 0 < numbers["p"] < 0.001
-    assert separated["aic"] == pytest.approx(54 * math.log(2 * math.pi * math.e * rss / 54) + 18)
-    assert separated["aic"] < shared["aic"]
+    assert analysis["result"]["p"] is None
+    assert [row["group"] for row in analysis["result"]["curveEc50s"]] == [
+        "Compound A",
+        "Compound B",
+    ]
     assert build_research_plan(result)["panels"][0]["axes"]["x"]["scale"] == "log10"
 
 
@@ -359,7 +396,7 @@ def test_r13_wald_errors_use_the_residual_jacobian() -> None:
             )
 
 
-def test_4pl_supports_rising_responses_and_equal_ec50_curves() -> None:
+def test_4pl_supports_rising_responses() -> None:
     dose = np.repeat([0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 100.0], 2)
     mean = 10.0 + 80.0 / (1.0 + (dose / 1.5) ** -1.3)
     noise = np.tile([-0.4, 0.4], len(dose) // 2)
@@ -370,9 +407,6 @@ def test_4pl_supports_rising_responses_and_equal_ec50_curves() -> None:
     fit2 = nonlinear.fit_model(nonlinear.LOGISTIC, x, second, 0.95)
     assert fit1.parameter("Hill") == pytest.approx(-1.3)
     assert fit2.parameter("EC50") == pytest.approx(1.5)
-    comparison = fit_comparison.compare_ec50([(x, first, fit1), (x, second, fit2)], 0.95)
-    assert comparison["statistic"]["value"] == pytest.approx(0.0, abs=1e-8)
-    assert comparison["p"] == pytest.approx(1.0, abs=1e-6)
 
 
 def test_jacobian_standard_errors_and_wald_interval_match_an_analytic_jacobian() -> None:
@@ -425,7 +459,7 @@ def test_fit_refusals(model: nonlinear.Model, rows: str, code: str) -> None:
 def test_optimizer_refusals(
     monkeypatch: pytest.MonkeyPatch, solved: SimpleNamespace, code: str
 ) -> None:
-    monkeypatch.setattr(nonlinear, "least_squares", lambda *a, **kw: solved)
+    monkeypatch.setattr("scipy.optimize.least_squares", lambda *a, **kw: solved)
     with pytest.raises(PreparationError) as error:
         reference("R15")
     assert error.value.code == code
@@ -442,15 +476,6 @@ def test_ec50_comparison_requires_two_curves_and_a_4pl_model() -> None:
             compareEc50=True,
         )
     assert error.value.code == "fit-comparison-kind"
-
-
-def test_ec50_refuses_a_restricted_fit_with_an_impossibly_low_rss(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(fit_comparison, "shared_ec50_rss", lambda curves: 0.0)
-    with pytest.raises(PreparationError) as error:
-        reference("R13", compare=True)
-    assert error.value.code == "fit-comparison-undefined"
 
 
 @pytest.mark.parametrize("case", ["R13", "R15"])
@@ -551,7 +576,10 @@ def r_fit_cases() -> dict[str, Any]:
 def test_r_fit_answer_keys(name: str, r_fit_cases: dict[str, Any]) -> None:
     case = r_fit_cases[name]
     if name == "R13 shared vs separate EC50":
-        numbers = reference("R13", compare=True)["analysis"]["result"]
+        # 2.6 tested pooled curves; what it stored is still drawn and is what R computes.
+        path = FIXTURES.parent / "v26/stored-results.json"
+        stored = json.loads(path.read_text(encoding="utf-8"))["results"]["pooled EC50"]
+        numbers = stored["result"]["analysis"]["result"]
         assert numbers["df"] == case["df"]
         assert numbers["p"] == pytest.approx(case["p"], rel=2e-3, abs=1e-12)
         assert numbers["statistic"]["value"] == pytest.approx(case["statistic"], rel=2e-3)
@@ -578,3 +606,26 @@ def test_r_fit_answer_keys(name: str, r_fit_cases: dict[str, Any]) -> None:
             assert by_parameter[parameter][field] == pytest.approx(
                 expected[field], rel=2e-3, abs=1e-4
             ), f"{parameter} {field}"
+
+
+def test_the_per_unit_ratio_matches_r(r_fit_cases: dict[str, Any]) -> None:
+    case = r_fit_cases["R13 per-unit EC50 ratio"]
+    body = (FIXTURES / "R13_dose_response.csv").read_text(encoding="utf-8")
+    prepared = prepared_csv(
+        body,
+        value="viability_pct",
+        group="compound",
+        x="concentration_uM",
+        sample="replicate",
+        experimentalUnit="replicate",
+    )
+    analysis = run(prepared, nonlinear.LOGISTIC, compareEc50=True)["analysis"]
+    assert analysis["method"] == "ec50_per_unit_welch"
+    numbers = analysis["result"]
+    assert numbers["statistic"]["value"] == pytest.approx(case["statistic"], rel=2e-3)
+    assert numbers["df"] == pytest.approx(case["df"], rel=2e-3)
+    assert numbers["p"] == pytest.approx(case["p"], rel=5e-3)
+    for ours, theirs in (("value", "ratio"), ("lower", "lower"), ("upper", "upper")):
+        assert numbers["estimate"][ours] == pytest.approx(case[theirs], rel=2e-3)
+    fitted = {row["experimentalUnit"]: row["ec50"] for row in numbers["unitEc50s"]}
+    assert fitted == pytest.approx({row["unit"]: row["ec50"] for row in case["units"]}, rel=2e-3)

@@ -20,6 +20,11 @@ from .render_contract import GEOMETRY
 from .research_contract import ResearchModel
 
 JITTER = GEOMETRY["jitter"]
+JITTER_RANGE = 2**32
+# The golden section of the range: each step lands in the widest gap the steps before it left, so
+# a small group stays apart, and a value added at its end moves none of the others.
+JITTER_STEP = 2654435769
+JitterMethod = Literal["group_position"]
 
 
 class StripSpec(ResearchModel):
@@ -27,6 +32,8 @@ class StripSpec(ResearchModel):
     kind: Literal["grouped_strip"] = "grouped_strip"
     jitter_seed: str = Field(default=JITTER["defaultSeed"], min_length=1, max_length=128)
     jitter_width: float = Field(default=JITTER["defaultWidth"], ge=0, le=JITTER["maxWidth"])
+    #: Absent, a point's offset comes from its observation ID, which any edit of the table changes.
+    jitter_method: JitterMethod | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 @lru_cache(maxsize=16)
@@ -66,12 +73,40 @@ def copy_observation(item: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def build_strip(prepared: dict[str, Any], spec: StripSpec) -> dict[str, Any]:
+def position_draws(observations: list[dict[str, Any]], seed: str, by_level: bool) -> dict[str, int]:
+    """Each observation's uint32 from its position in its group (and factor B level).
+
+    A group starts at the first SHA256 uint32 of compact UTF-8 JSON [seed, group, level] and takes
+    one golden-ratio step per observation, in table order. An excluded observation keeps its
+    position, so excluding or restoring it moves no other.
+    """
+    draws = {}
+    following: dict[tuple[str | None, str | None], int] = {}
+    for item in observations:
+        place = (item["group"], item.get("factorB") if by_level else None)
+        if place not in following:
+            encoded = json.dumps([seed, *place], ensure_ascii=False, separators=(",", ":"))
+            digest = hashlib.sha256(encoded.encode("utf-8")).digest()
+            following[place] = int.from_bytes(digest[:4], "big")
+        draws[item["id"]] = following[place]
+        following[place] = (following[place] + JITTER_STEP) % JITTER_RANGE
+    return draws
+
+
+def build_strip(
+    prepared: dict[str, Any],
+    spec: StripSpec,
+    order: list[str | None] | None = None,
+    *,
+    by_level: bool = False,
+) -> dict[str, Any]:
     """Use the complete prepare() result, never a paginated API view.
 
-    Horizontal offset = width * (2 * first SHA256 uint32 / (2**32 - 1) - 1).
-    Hash input is compact UTF-8 JSON [seed, observation ID]. Categories sort by
-    Unicode code point, with unknown (null) first. Y is the unmodified value.
+    Horizontal offset = width * (2 * uint32 / (2**32 - 1) - 1). The uint32 is the first of the
+    SHA256 of compact UTF-8 JSON [seed, observation ID], or that of `position_draws` when the spec
+    names the method; `by_level` then counts within each factor B level. Categories follow `order`,
+    which names every group of the data; without one they sort by Unicode code point, with unknown
+    (null) first. Y is the unmodified value.
     """
     observations = prepared["observations"]
     if len(observations) != prepared["summary"]["observations"]:
@@ -94,14 +129,28 @@ def build_strip(prepared: dict[str, Any], spec: StripSpec) -> dict[str, Any]:
     buckets: dict[str | None, list[dict[str, Any]]] = {}
     for item in included:
         buckets.setdefault(item["group"], []).append(item)
-    labels = sorted({item["group"] for item in included}, key=lambda x: (x is not None, x or ""))
+    if order is None:
+        labels = sorted(buckets, key=lambda x: (x is not None, x or ""))
+    else:
+        labels = [label for label in order if label in buckets]
     positions = {label: index for index, label in enumerate(labels)}
     points = []
     # Same compact JSON bytes as json.dumps([seed, id]), without 100k encoder instances.
     prefix = ("[" + json.encoder.encode_basestring(spec.jitter_seed) + ",").encode("utf-8")
-    for item in sorted(included, key=lambda item: item["id"]):
-        encoded = prefix + json.encoder.encode_basestring(item["id"]).encode("utf-8") + b"]"
-        fraction = int.from_bytes(hashlib.sha256(encoded).digest()[:4], "big") / (2**32 - 1)
+    if spec.jitter_method is None:
+        draws = None
+        drawn = sorted(included, key=lambda item: item["id"])
+    else:
+        # In table order too: IDs change with any edit, and would reorder every point.
+        draws = position_draws(observations, spec.jitter_seed, by_level)
+        drawn = included
+    for item in drawn:
+        if draws is None:
+            encoded = prefix + json.encoder.encode_basestring(item["id"]).encode("utf-8") + b"]"
+            draw = int.from_bytes(hashlib.sha256(encoded).digest()[:4], "big")
+        else:
+            draw = draws[item["id"]]
+        fraction = draw / (JITTER_RANGE - 1)
         offset = spec.jitter_width * (2 * fraction - 1)
         points.append(
             {
@@ -142,6 +191,6 @@ def build_strip(prepared: dict[str, Any], spec: StripSpec) -> dict[str, Any]:
         "excluded": [
             copy_observation(item) for item in observations if item["exclusionReason"] is not None
         ],
-        "jitterMethod": "sha256-first-uint32-v1",
+        "jitterMethod": "sha256-first-uint32-v1" if draws is None else JITTER["positionRule"],
         "sampled": False,
     }

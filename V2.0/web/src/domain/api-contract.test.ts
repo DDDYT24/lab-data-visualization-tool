@@ -40,6 +40,15 @@ describe("LabViz API v1 contract", () => {
     expect(result.success).toBe(true);
   });
 
+  it("keeps the values a failed import is worded with", () => {
+    const job = {
+      apiVersion: "v1", id: "job-1", projectId: "project-1", stage: "failed", progress: 100,
+      message: "The workbook has no worksheet named 'Day 2'.", errorCode: "sheet-not-found",
+    };
+    expect(processingJobSchema.parse({ ...job, errorParams: { sheet: "Day 2" } }).errorParams).toEqual({ sheet: "Day 2" });
+    expect(processingJobSchema.parse(job).errorParams).toBeUndefined();
+  });
+
   it("rejects progress outside the 0 to 100 range", () => {
     const result = processingJobSchema.safeParse({
       apiVersion: "v1",

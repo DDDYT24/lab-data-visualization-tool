@@ -1,4 +1,4 @@
-"""Every reason the research API refuses a request, and what each one carries.
+"""Every reason the API refuses a file, a table or a request, and what each one carries.
 
 The browser shows a refusal by its code in the user's language. `contracts/capabilities-v1.json`
 carries the codes to it, and a test fails while a code has no text in zh.json or en.json.
@@ -6,6 +6,7 @@ carries the codes to it, and a test fails while a code has no text in zh.json or
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
 RefusalCode = Literal[
@@ -41,6 +42,7 @@ RefusalCode = Literal[
     "chart-density-small",
     "chart-interval-small",
     "chart-bar-summary",
+    "chart-comparison-order",
     "chart-conditions-groups",
     "chart-conditions-undeclared",
     "chart-missing-factor",
@@ -55,6 +57,8 @@ RefusalCode = Literal[
     "chart-normalise-zero",
     "chart-not-found",
     "chart-numeric-range",
+    "chart-orientation-conditions",
+    "chart-orientation-kind",
     "chart-pair-identity",
     "chart-pair-incompatible",
     "chart-pair-key-reused",
@@ -73,6 +77,7 @@ RefusalCode = Literal[
     "contingency-noninteger",
     "contingency-outcomes",
     "contingency-shape",
+    "contingency-struck",
     "contingency-zero-margin",
     "duplicate-field",
     "duplicate-or-missing-pair",
@@ -80,6 +85,8 @@ RefusalCode = Literal[
     "duplicate-source",
     "empty-input",
     "empty-selection",
+    "example-not-found",
+    "exclusion-size",
     "figure-build-refused",
     "figure-build-state",
     "figure-canvas-too-large",
@@ -93,6 +100,7 @@ RefusalCode = Literal[
     "figure-layer-revision",
     "figure-layer-unplanned",
     "figure-layer-unsupported",
+    "figure-panel-horizontal",
     "figure-mark",
     "figure-not-found",
     "figure-not-ready",
@@ -112,7 +120,6 @@ RefusalCode = Literal[
     "figure-type",
     "file-count-limit",
     "fit-comparison-kind",
-    "fit-comparison-undefined",
     "fit-nonconvergent",
     "fit-parameter-boundary",
     "fit-too-few",
@@ -127,6 +134,7 @@ RefusalCode = Literal[
     "invalid-repeat",
     "invalid-research-plan",
     "invalid-role",
+    "later-version",
     "limit-required",
     "missing-field",
     "missing-pivot-key",
@@ -152,6 +160,8 @@ RefusalCode = Literal[
     "prism-table-type",
     "prism-unreadable",
     "prism-unsafe",
+    "project-title-of-chart",
+    "project-without-file",
     "row-limit",
     "row-width",
     "schema-mismatch",
@@ -218,17 +228,61 @@ RefusalCode = Literal[
     "workbook-format",
     "workbook-formula",
     "workbook-header",
+    "workbook-header-blank",
+    "workbook-name-long",
+    "workbook-same-name",
+    "workbook-sheet-gone",
     "workbook-unreadable",
     "workbook-unsafe",
+    # The import, cleaning, fits and export of a file's chart (`ProcessingError`).
+    "cjk-font-unavailable",
+    "duplicate-columns",
+    "empty-chart-data",
+    "empty-file",
+    "empty-table",
+    "empty-workbook",
+    "figure-too-large",
+    "file-too-large",
+    "fit-not-suitable",
+    "formula-without-value",
+    "invalid-chart-fields",
+    "invalid-fit-method",
+    "invalid-group-field",
+    "invalid-interval",
+    "invalid-quality-rule",
+    "invalid-text-encoding",
+    "nested-values",
+    "robust-interval-unsupported",
+    "robust-not-converged",
+    "sheet-not-found",
+    "surface-collinear",
+    "surface-duplicate-coordinates",
+    "surface-insufficient-points",
+    "surface-invalid-values",
+    "surface-irregular-grid",
+    "surface-missing-grid",
+    "too-many-cells",
+    "too-many-columns",
+    "too-many-groups",
+    "uneven-rows",
+    "unreadable-file",
+    "unreadable-workbook",
+    "unsafe-workbook",
+    "unsupported-format",
+    "unsupported-interval-method",
+    "unsupported-interval-model",
+    "unsupported-robust-model",
 ]
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
 PARAMS: dict[RefusalCode, tuple[str, ...]] = {
+    "chart-comparison-order": ("groups",),
     "chart-conditions-groups": ("groups",),
     "chart-many-levels": ("limit",),
     "chart-normalise-control": ("batch",),
     "conflicting-sample": ("sample",),
     "contingency-fisher-too-large": ("limit",),
+    "contingency-struck": ("group", "outcome"),
     "figure-capture-failed": ("detail",),
     "figure-incompatible-axis": ("axis",),
     "figure-shared-axis-control": ("axis",),
@@ -252,7 +306,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-duplicate-block": ("block",),
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
-    "table-repeated-level": ("row", "level"),
+    "table-repeated-level": ("file", "files", "row", "level"),
     "table-row-label": ("row",),
     "table-unread-column": ("column",),
     "prism-table-type": ("type",),
@@ -260,12 +314,28 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "template-unit": ("expected", "found"),
     "workbook-formula": ("cell",),
     "workbook-header": ("row",),
+    "workbook-header-blank": ("cell", "header"),
+    "workbook-sheet-gone": ("sheet",),
+    "duplicate-columns": ("columns",),
+    "file-too-large": ("limit",),
+    # `reason` picks the sentence, `where` names the columns or the number of the panel.
+    "fit-not-suitable": ("reason",),
+    "formula-without-value": ("cell",),
+    "invalid-chart-fields": ("reason", "where"),
+    "invalid-quality-rule": ("columns",),
+    "nested-values": ("column",),
+    "sheet-not-found": ("sheet",),
+    "surface-duplicate-coordinates": ("count",),
+    "surface-invalid-values": ("count",),
+    "surface-missing-grid": ("count",),
+    "unreadable-file": ("file",),
 }
 
 DEFAULT_STATUS = 422
 STATUS: dict[RefusalCode, int] = {
     "chart-not-found": 404,
     "chart-plan-missing": 404,
+    "example-not-found": 404,
     "figure-files-missing": 404,
     "figure-not-found": 404,
     "figure-plan-missing": 404,
@@ -274,6 +344,8 @@ STATUS: dict[RefusalCode, int] = {
     "figure-build-state": 409,
     "figure-not-ready": 409,
     "preview-expired": 409,
+    "project-title-of-chart": 409,
+    "project-without-file": 409,
     "research-conflict": 409,
     "research-busy": 429,
     "research-local-only": 501,
@@ -294,3 +366,23 @@ class PreparationError(ValueError):
 
     def body(self) -> dict[str, Any]:
         return {"code": self.code, "message": str(self), "params": self.params}
+
+
+def later_version() -> PreparationError:
+    """For saved work with a kind or a field unknown here, as after going back to this version."""
+    return PreparationError(
+        "later-version", "This was saved by a later version of LabViz. Open it with that version."
+    )
+
+
+def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tuple[list[Item], int]:
+    """The saved rows of a list as `read` gives them, and how many only a later version can read."""
+    listed, later = [], 0
+    for row in rows:
+        try:
+            listed.append(read(row))
+        except PreparationError as error:
+            if error.code != "later-version":
+                raise
+            later += 1
+    return listed, later

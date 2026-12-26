@@ -8,9 +8,12 @@ from typing import cast
 from sqlalchemy import func, select
 
 from labviz_api.db.models import ProjectLifecycleEvent, StoredObject
+from labviz_api.persistence.references import (
+    collect_project_object_ids,
+    finalize_purged_project_objects,
+)
 
 from .leases import LeaseStore, WorkItemLease
-from .references import collect_project_object_ids, finalize_purged_project_objects
 from .safety import MaintenanceSafety
 
 

@@ -10,8 +10,11 @@ from uuid import uuid4
 from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, remember
+from .engine.layers.counts import column_numbers, group_counts
+from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
+from .research_charts import ScientificChartSpec, chosen_styles
 from .research_panel_headers import install_headers, remember_header, scientific_header
 from .research_store import ResearchStore
 from .storage.base import ObjectIntegrityError
@@ -40,6 +43,11 @@ def install_charts(store: ResearchStore) -> None:
 
 
 CHART_PAGE_ROWS = 100
+#: What `chart_view` says of a chart. Raise it whenever a view gains, loses or changes a field: the
+#: first page kept with a chart is read only by the version that wrote it, and built from the
+#: result by every other. Releases before 2.7 kept theirs without a version and read any page, so
+#: the page stays as they wrote it and its version stands beside it.
+CHART_VIEW_VERSION = 1
 
 
 def save_chart(
@@ -84,6 +92,7 @@ def save_chart(
             ).items()
             if key not in {"id", "revisionId", "createdAt"}
         }
+        header["firstPageVersion"] = CHART_VIEW_VERSION
         remember_header(connection, project_id, identifier, header)
     return identifier
 
@@ -158,8 +167,10 @@ def read_chart_page(
                 "SELECT c.id,c.revision_id,c.created_at,c.plan_sha256,"
                 "json_extract(h.header_json, '$.firstPage') AS first_page "
                 "FROM research_charts c LEFT JOIN research_panel_headers h "
-                "ON h.id=c.id AND h.project_id=c.project_id WHERE c.id=? AND c.project_id=?",
-                (chart_id, project_id),
+                "ON h.id=c.id AND h.project_id=c.project_id "
+                "AND json_extract(h.header_json, '$.firstPageVersion')=? "
+                "WHERE c.id=? AND c.project_id=?",
+                (CHART_VIEW_VERSION, chart_id, project_id),
             ).fetchone()
         if row is None:
             raise PreparationError(
@@ -168,17 +179,20 @@ def read_chart_page(
         if row["first_page"] is not None:
             # IDs/timestamp are read from this chart, so duplicated projects retain
             # their remapped identity while the frozen rows and method remain exact.
+            first_page = json.loads(row["first_page"])
+            ScientificChartSpec.stored(first_page["spec"])
             return {
-                **json.loads(row["first_page"]),
+                **first_page,
                 "id": row["id"],
                 "revisionId": row["revision_id"],
                 "createdAt": row["created_at"],
                 "hasPlan": row["plan_sha256"] is not None,
             }
     chart = chart_row(store, project_id, chart_id)
-    if observation is None:
-        return chart_view(chart, offset)
     result = json.loads(chart["result_json"])
+    ScientificChartSpec.stored(result["spec"])
+    if observation is None:
+        return chart_view(chart, offset, result=result)
     for index, item in enumerate(chart_observations(result)):
         if item["id"] == observation:
             return chart_view(chart, index // CHART_PAGE_ROWS * CHART_PAGE_ROWS, result=result)
@@ -187,6 +201,55 @@ def read_chart_page(
 
 def chart_observations(result: dict[str, Any]) -> list[dict[str, Any]]:
     return [*(p["observation"] for p in result["points"]), *result["excluded"]]
+
+
+def told_analysis(analysis: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An analysis with each p of its test as the brackets of the figure say it. The stored one,
+    whose hash is the chart's, stays as it is."""
+    if analysis is None:
+        return None
+
+    def told(part: dict[str, Any]) -> dict[str, Any]:
+        return part if part.get("p") is None else part | {"pText": bracket_label(part["p"], "p")}
+
+    result = told(analysis["result"])
+    if result.get("comparisons"):
+        rows = [told(row) for row in result["comparisons"]["rows"]]
+        result = result | {"comparisons": result["comparisons"] | {"rows": rows}}
+    if result.get("effects"):
+        result = result | {"effects": [told(effect) for effect in result["effects"]]}
+    return analysis | {"result": result}
+
+
+def result_view(result: dict[str, Any]) -> dict[str, Any]:
+    """What a chart's result says beside its source rows; a chart that is not saved has it too."""
+    return {
+        "spec": result["spec"],
+        # The spec names a style for every label; these are the ones to go on with.
+        "chosenStyles": chosen_styles(result),
+        "resultSha256": result["resultSha256"],
+        "groups": result["groups"],
+        "sources": result["sources"],
+        "observations": len(result["points"]),
+        "excluded": len(result["excluded"]),
+        # Beside each group, what its values count as; charts saved before 2.7 may have none.
+        "counts": group_counts(result),
+        "columnNumbers": column_numbers(result),
+        # The chart's test (P13); charts saved without one, V2.4's included, have none.
+        "analysis": told_analysis(result.get("analysis")),
+        # What each value was divided by, when the chart normalises to a control.
+        "normalisation": result.get("normalisation"),
+        # The most of its comparisons that can be marked; charts without marks have none.
+        "marksFit": result.get("marksFit"),
+        "densityMethods": [
+            {
+                k: v
+                for k, v in d.items()
+                if k not in {"grid", "density", "halfWidths", "observationIds"}
+            }
+            for d in result["densities"]
+        ],
+    }
 
 
 def chart_view(
@@ -199,28 +262,11 @@ def chart_view(
         "id": row["id"],
         "revisionId": row["revision_id"],
         "createdAt": row["created_at"],
-        "spec": result["spec"],
-        "resultSha256": result["resultSha256"],
-        "groups": result["groups"],
-        "sources": result["sources"],
-        "observations": len(result["points"]),
-        "excluded": len(result["excluded"]),
+        **result_view(result),
         "totalRows": len(observations),
         "offset": offset,
         "rows": observations[offset : offset + CHART_PAGE_ROWS],
         "pairCount": len(result["pairs"]),
         "pairs": result["pairs"][offset : offset + CHART_PAGE_ROWS],
-        # The chart's test (P13); charts saved without one, V2.4's included, have none.
-        "analysis": result.get("analysis"),
-        # What each value was divided by, when the chart normalises to a control.
-        "normalisation": result.get("normalisation"),
         "hasPlan": row.get("plan_sha256") is not None,
-        "densityMethods": [
-            {
-                k: v
-                for k, v in d.items()
-                if k not in {"grid", "density", "halfWidths", "observationIds"}
-            }
-            for d in result["densities"]
-        ],
     }

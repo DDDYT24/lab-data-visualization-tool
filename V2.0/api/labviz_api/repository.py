@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from labviz_api.artifacts import MEDIA_TYPES, ArtifactStore, local_artifact_store, remember, sweep
-from labviz_api.persistence_types import ProjectCreation
+from labviz_api.persistence_types import ProjectCreation, storage_full
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
 from labviz_api.research_rows import copy_rows
 
@@ -41,12 +41,41 @@ def expires_in(seconds: int) -> str:
     return iso_at(utc_now() + timedelta(seconds=seconds))
 
 
+#: The storage mode of a saved project that has no imported file. V2.5 and V2.6 do not know it:
+#: their project list leaves such a project out, where one without a quick plot would fail it.
+TABLE_MODE = "saved-table"
+
+
+def saved_mode(source_json: str, mode: str) -> str:
+    """The mode a project is saved in: `mode` for an imported file, else `TABLE_MODE`."""
+    return mode if json.loads(source_json).get("kind", "file") == "file" else TABLE_MODE
+
+
+def error_text(code: str | None, params: Mapping[str, str | int] | None) -> str | None:
+    """The code of a failed job for its column, with the values its text needs when it has any.
+
+    The message keeps a column of its own, so an earlier version, which shows a code it does not
+    know by the message, still reads the job.
+    """
+    return json.dumps({"code": code, "params": params}, ensure_ascii=False) if params else code
+
+
+def job_row(row: sqlite3.Row) -> dict[str, Any]:
+    job = {**row, "error_params": None}
+    if (job["error_code"] or "").startswith("{"):
+        stored = json.loads(job["error_code"])
+        job |= {"error_code": stored["code"], "error_params": stored["params"]}
+    return job
+
+
 class ProjectRepository:
     """Small SQLite repository suitable for the local V2 development service."""
 
     def __init__(self, database_path: Path, project_ttl_seconds: int) -> None:
         self.database_path = database_path
         self.project_ttl_seconds = project_ttl_seconds
+        # Jobs whose failure a full disk kept out of the database, by the identifier of the job.
+        self.unrecorded: dict[str, dict[str, Any]] = {}
         database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
@@ -549,6 +578,42 @@ class ProjectRepository:
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
+    ) -> None:
+        try:
+            self._write_job(job_id, stage, progress, message, error_code, error_params)
+            self.unrecorded.pop(job_id, None)
+        except sqlite3.Error as error:
+            if stage != "failed" or not storage_full(error):
+                raise
+            self.unrecorded[job_id] = {
+                "stage": stage,
+                "progress": progress,
+                "message": message,
+                "error_code": error_code,
+                "error_params": error_params,
+            }
+
+    def _with_failure(self, row: sqlite3.Row | None) -> dict[str, Any] | None:
+        """A job as it stands: also with a failure that could not be written, which is tried again.
+
+        Otherwise the page would wait for a job that nobody works on.
+        """
+        if row is None:
+            return None
+        failure = self.unrecorded.get(row["id"])
+        if failure is not None:
+            self.update_job(row["id"], **failure)
+        return job_row(row) | (failure or {})
+
+    def _write_job(
+        self,
+        job_id: str,
+        stage: str,
+        progress: float,
+        message: str,
+        error_code: str | None,
+        error_params: dict[str, str | int] | None,
     ) -> None:
         updated_at = iso_now()
         with self._connect() as connection:
@@ -581,12 +646,35 @@ class ProjectRepository:
                 SET stage = ?, progress = ?, message = ?, error_code = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (stage, progress, message, error_code, updated_at, job_id),
+                (
+                    stage,
+                    progress,
+                    message,
+                    error_text(error_code, error_params),
+                    updated_at,
+                    job_id,
+                ),
             )
 
     def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int:
         cutoff = iso_at(utc_now() - timedelta(seconds=stale_after_seconds))
         with self._connect() as connection:
+            # A project without a file has none to upload again.
+            without_file = connection.execute(
+                """
+                UPDATE jobs
+                SET stage = 'failed', progress = 100,
+                    message = 'LabViz stopped before this project was ready. Open it again.',
+                    error_code = 'project-interrupted', updated_at = ?
+                WHERE stage IN ('queued', 'uploading', 'parsing', 'profiling')
+                  AND updated_at < ?
+                  AND project_id IN (
+                      SELECT id FROM projects
+                      WHERE json_extract(source_json, '$.kind') IN ('table', 'example')
+                  )
+                """,
+                (iso_now(), cutoff),
+            )
             cursor = connection.execute(
                 """
                 UPDATE jobs
@@ -598,7 +686,7 @@ class ProjectRepository:
                 """,
                 (iso_now(), cutoff),
             )
-        return cursor.rowcount
+        return without_file.rowcount + cursor.rowcount
 
     def ping(self) -> bool:
         try:
@@ -681,7 +769,7 @@ class ProjectRepository:
         self.cleanup_expired()
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        return dict(row) if row else None
+        return self._with_failure(row)
 
     def get_job_for_project(self, project_id: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
@@ -689,7 +777,7 @@ class ProjectRepository:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE project_id = ?", (project_id,)
             ).fetchone()
-        return dict(row) if row else None
+        return self._with_failure(row)
 
     def complete_project(
         self,
@@ -749,6 +837,18 @@ class ProjectRepository:
             # version, so they go with both, as they do when the report is rebuilt.
             connection.execute("DELETE FROM decisions WHERE project_id = ?", (project_id,))
 
+    def _prolong(self, connection: sqlite3.Connection, project_id: str) -> None:
+        """Keep a temporary project that is in use. Reading is no change, so its time stays."""
+        connection.execute(
+            "UPDATE projects SET expires_at = ? WHERE id = ? AND storage_mode = 'temporary-cloud'",
+            (expires_in(self.project_ttl_seconds), project_id),
+        )
+
+    def mark_changed(self, project_id: str) -> None:
+        """Move the project to the front of the list: something was saved in it."""
+        with self._connect() as connection:
+            self._touch(connection, project_id)
+
     def _touch(self, connection: sqlite3.Connection, project_id: str) -> None:
         connection.execute(
             """
@@ -764,13 +864,14 @@ class ProjectRepository:
         )
 
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None:
+        """The project's row. With ``touch`` a temporary project lives on for its full time."""
         self.cleanup_expired(collect_orphans=False)
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
-            if row and touch:
-                self._touch(connection, project_id)
+            if row and touch and row["storage_mode"] == "temporary-cloud":
+                self._prolong(connection, project_id)
                 row = connection.execute(
                     "SELECT * FROM projects WHERE id = ?", (project_id,)
                 ).fetchone()
@@ -1044,6 +1145,11 @@ class ProjectRepository:
                 connection.execute("DELETE FROM exports WHERE project_id = ?", (project_id,))
         return now
 
+    def rename_project(self, project_id: str, title: str) -> None:
+        with self._connect() as connection:
+            self._touch(connection, project_id)
+            connection.execute("UPDATE projects SET title = ? WHERE id = ?", (title, project_id))
+
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
         self.cleanup_expired(collect_orphans=False)
         if owner_user_id is None:
@@ -1056,25 +1162,35 @@ class ProjectRepository:
                      WHERE project_id = projects.id AND format = 'png'
                        AND thumbnail_sha256 IS NOT NULL
                      ORDER BY created_at DESC LIMIT 1) AS thumbnail_snapshot_id,
+                    (SELECT MAX(created_at) FROM figure_snapshots
+                     WHERE project_id = projects.id AND format = 'png'
+                       AND thumbnail_sha256 IS NOT NULL) AS thumbnail_created_at,
                     (SELECT COUNT(*) FROM figure_snapshots
                      WHERE project_id = projects.id) AS figure_snapshot_count,
                     (SELECT COALESCE(SUM(byte_size), 0) FROM figure_snapshots
                      WHERE project_id = projects.id) AS figure_storage_bytes
                 FROM projects
-                WHERE owner_user_id = ? AND storage_mode IN ('saved-cloud', 'local')
+                WHERE owner_user_id = ?
+                    AND storage_mode IN ('saved-cloud', 'local', 'saved-table')
                 ORDER BY updated_at DESC
                 """,
                 (owner_user_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def save_local_project(self, project_id: str, owner_user_id: str) -> str:
-        """Durably retain a processed local import without preserving the original upload."""
+    def save_local_project(
+        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+    ) -> str:
+        """Durably retain a processed local import without preserving the original upload.
+
+        ``ready`` is the job that filled the project, and its last message. Both are written in one
+        transaction, so a project is never listed before it can be opened.
+        """
         updated_at = iso_now()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT description, current_revision_id FROM projects WHERE id = ?",
+                "SELECT description, current_revision_id, source_json FROM projects WHERE id = ?",
                 (project_id,),
             ).fetchone()
             if row is None:
@@ -1092,12 +1208,18 @@ class ProjectRepository:
                 )
             connection.execute(
                 """
-                UPDATE projects SET storage_mode = 'local', owner_user_id = ?,
+                UPDATE projects SET storage_mode = ?, owner_user_id = ?,
                     guest_token_digest = NULL, expires_at = NULL, updated_at = ?,
                     current_revision_id = ?
                 WHERE id = ?
                 """,
-                (owner_user_id, updated_at, revision_id, project_id),
+                (
+                    saved_mode(row["source_json"], "local"),
+                    owner_user_id,
+                    updated_at,
+                    revision_id,
+                    project_id,
+                ),
             )
             connection.execute(
                 """
@@ -1110,6 +1232,15 @@ class ProjectRepository:
                 """,
                 (owner_user_id, updated_at, project_id),
             )
+            if ready is not None:
+                connection.execute(
+                    """
+                    UPDATE jobs SET stage = 'ready', progress = 100, message = ?,
+                        error_code = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (ready[1], updated_at, ready[0]),
+                )
         return updated_at
 
     def save_project(self, project_id: str, owner_user_id: str) -> str:
@@ -1117,7 +1248,7 @@ class ProjectRepository:
         with self._connect() as connection:
             project = connection.execute(
                 """
-                SELECT description, current_revision_id FROM projects
+                SELECT description, current_revision_id, source_json FROM projects
                 WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
                 """,
                 (project_id, owner_user_id),
@@ -1138,12 +1269,20 @@ class ProjectRepository:
             connection.execute(
                 """
                 UPDATE projects
-                SET storage_mode = 'saved-cloud', owner_user_id = ?,
+                SET storage_mode = ?, owner_user_id = ?,
                     guest_token_digest = NULL, expires_at = NULL, updated_at = ?,
                     current_revision_id = COALESCE(current_revision_id, ?)
                 WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
                 """,
-                (owner_user_id, updated_at, revision_id, project_id, owner_user_id),
+                (
+                    # Another owner's project is not selected, and not updated either.
+                    saved_mode(project["source_json"], "saved-cloud") if project else "",
+                    owner_user_id,
+                    updated_at,
+                    revision_id,
+                    project_id,
+                    owner_user_id,
+                ),
             )
             connection.execute(
                 """
@@ -1183,7 +1322,7 @@ class ProjectRepository:
                     id, title, description, current_revision_id, source_json, storage_mode,
                     owner_user_id, expires_at, updated_at, chart_json, preview_json,
                     quality_json, experiment_run_id
-                ) VALUES (?, ?, ?, ?, ?, 'saved-cloud', ?, NULL, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -1191,6 +1330,7 @@ class ProjectRepository:
                     source["description"],
                     copy_revision_id,
                     source["source_json"],
+                    saved_mode(source["source_json"], "saved-cloud"),
                     owner_user_id,
                     now,
                     source["chart_json"],
@@ -1300,6 +1440,7 @@ class ProjectRepository:
 
             # Copy applied research history atomically with the project. Observation/source
             # identities describe the same acquired data; only revision ownership changes.
+            # Every row keeps its time: the lists and the project's last drawing go by it.
             research_exists = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_revisions'"
             ).fetchone()
@@ -1319,7 +1460,7 @@ class ProjectRepository:
                             revision_ids[row["parent_id"]] if row["parent_id"] else None,
                             version_ids[row["dataset_version_id"]],
                             row["plan_json"],
-                            now,
+                            row["created_at"],
                         ),
                     )
                     connection.execute(
@@ -1367,7 +1508,7 @@ class ProjectRepository:
                                 chart["png_sha256"],
                                 chart["pdf_sha256"],
                                 chart["plan_sha256"],
-                                now,
+                                chart["created_at"],
                             ),
                         )
 
@@ -1393,7 +1534,7 @@ class ProjectRepository:
                                         chart_ids[source_panel["id"]],
                                         project_id,
                                         source_panel["result_json"],
-                                        now,
+                                        source_panel["created_at"],
                                     ),
                                 )
                         headers_exist = connection.execute(
@@ -1439,7 +1580,12 @@ class ProjectRepository:
                             connection.execute(
                                 "INSERT INTO research_figure_boards "
                                 "(id,project_id,spec_json,created_at) VALUES (?,?,?,?)",
-                                (new_board_id, project_id, json.dumps(board_spec), now),
+                                (
+                                    new_board_id,
+                                    project_id,
+                                    json.dumps(board_spec),
+                                    board["created_at"],
+                                ),
                             )
                             if sources_exist:
                                 connection.execute(
@@ -1503,7 +1649,12 @@ class ProjectRepository:
                                     "INSERT INTO research_templates "
                                     "(id,project_id,spec_json,created_at) "
                                     "VALUES (?,?,?,?)",
-                                    (uuid4().hex, project_id, template["spec_json"], now),
+                                    (
+                                        uuid4().hex,
+                                        project_id,
+                                        template["spec_json"],
+                                        template["created_at"],
+                                    ),
                                 )
                             for output in connection.execute(
                                 "SELECT * FROM research_outputs WHERE project_id=?",
@@ -1522,7 +1673,7 @@ class ProjectRepository:
                                         output["manifest_json"],
                                         output["notes_json"],
                                         output["sha256"],
-                                        now,
+                                        output["created_at"],
                                     ),
                                 )
 
@@ -1729,6 +1880,8 @@ class ProjectRepository:
                 "DELETE FROM figure_snapshots WHERE project_id = ? AND id = ?",
                 (project_id, snapshot_id),
             )
+            if cursor.rowcount:
+                self._touch(connection, project_id)
         return cursor.rowcount == 1
 
     def get_export(self, export_id: str) -> dict[str, Any] | None:

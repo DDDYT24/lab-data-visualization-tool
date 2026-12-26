@@ -54,10 +54,14 @@ LAYER = Layer(
     kind="box_points",
     title=Text("Box with points", "箱线图叠加原始点"),
     short=Text("Box with points", "箱线图叠加原始点"),
-    options=("summary", "conditions"),
+    options=("summary", "conditions", "orientation"),
     geometry=("jitter", "quantile"),
     compute=compute,
     plan=plan,
+    plain_note=Text(
+        "Box: median and quartiles; whiskers to the furthest reading within 1.5 IQR",
+        "箱：中位数和四分位数；须线到 1.5 倍四分位距内最远的读数",
+    ),
     output_note=Text(
         "Quartiles interpolate at rank 1 + (n - 1)p (R type 7); Prism uses (n + 1)p.",
         "四分位数在秩 1 + (n − 1)p 处插值（R 的类型 7）；Prism 用 (n + 1)p。",

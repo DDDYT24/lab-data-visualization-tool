@@ -16,7 +16,7 @@ else:
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 from uuid import uuid4
 
 from pydantic_core import from_json, to_json
@@ -25,9 +25,20 @@ from .engine.layers import LAYERS
 from .models import ChartSpec
 from .plan_classic import envelope_positions
 from .processing import _json_value, analyze_chart, serialize_dataframe
-from .refusals import PreparationError
+from .refusals import PreparationError, later_version
+from .research_charts import ScientificChartSpec, saved_chart_spec
+from .research_count_chart import CountChartRequest
 from .research_panel_headers import remember_header, source_header
 from .research_preparation import stable_id
+from .research_survival_chart import SurvivalChartRequest
+
+#: What a captured panel can be: a chart of an imported file, or that of a count or survival table.
+CAPTURED_KINDS = {*get_args(ChartSpec.model_fields["type"].annotation), "contingency", "survival"}
+#: What the panel of a table is drawn from again.
+CAPTURED_REQUESTS: dict[str, type[CountChartRequest | SurvivalChartRequest]] = {
+    "countChart": CountChartRequest,
+    "survivalChart": SurvivalChartRequest,
+}
 
 
 def digest(value: Any) -> str:
@@ -44,6 +55,8 @@ def legacy_snapshot(
     sample_namespace: str | None = None,
 ) -> dict[str, Any]:
     before = repository.get_workspace(project_id)
+    if before["chart"] is None:
+        raise PreparationError("project-without-file", "This project has no imported file.")
     chart = ChartSpec.model_validate(before["chart"])
     if chart.type not in {"line", "scatter", "box", "heatmap"}:
         raise PreparationError(
@@ -283,22 +296,34 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
     }
 
 
+def check_header(header: dict[str, Any]) -> None:
+    """Refuses a chart that a later version saved, by its panel header alone."""
+    if "spec" in header:
+        ScientificChartSpec.stored(header["spec"])
+    elif header["kind"] not in LAYERS and header["kind"] not in CAPTURED_KINDS:
+        raise later_version()
+
+
 def source(connection: Any, project_id: str, identifier: str) -> dict[str, Any]:
     row = connection.execute(
         "SELECT revision_id,result_json FROM research_charts WHERE project_id=? AND id=?",
         (project_id, identifier),
     ).fetchone()
     if row:
-        return scientific_source(
-            from_json(row["result_json"], cache_strings="all", allow_inf_nan=False),
-            row["revision_id"],
-        )
+        result = from_json(row["result_json"], cache_strings="all", allow_inf_nan=False)
+        saved_chart_spec(result)
+        return scientific_source(result, row["revision_id"])
     row = connection.execute(
         "SELECT result_json FROM research_figure_sources WHERE project_id=? AND id=?",
         (project_id, identifier),
     ).fetchone()
     if row:
-        return dict(from_json(row["result_json"], cache_strings="all", allow_inf_nan=False))
+        captured = dict(from_json(row["result_json"], cache_strings="all", allow_inf_nan=False))
+        check_header(captured)
+        for chart, request in CAPTURED_REQUESTS.items():
+            if chart in captured:
+                request.stored(captured[chart]["request"])
+        return captured
     raise PreparationError(
         "figure-chart-unavailable", "Choose saved panels belonging to this project."
     )

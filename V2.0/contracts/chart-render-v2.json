@@ -13,6 +13,7 @@
   },
   "jitter": {
     "rule": "sha256-uniform-v1",
+    "positionRule": "golden-ratio-by-position-v1",
     "defaultSeed": "labviz-strip-v1",
     "defaultWidth": 0.3,
     "maxWidth": 0.45
@@ -56,5 +57,20 @@
   "layers": {
     "max": 8,
     "step": 10
+  },
+  "layout": {
+    "rule": "clear-text-v1",
+    "names": {
+      "latinEm": 0.62,
+      "wideEm": 1,
+      "scriptEm": 0.45,
+      "share": 0.9,
+      "lineEm": 1.25,
+      "smallest": 0.8,
+      "maxLines": 4,
+      "maxSlantedEm": 24,
+      "beside": 0.35,
+      "angles": [45, 90]
+    }
   }
 }

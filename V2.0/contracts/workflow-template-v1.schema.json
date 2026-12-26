@@ -257,6 +257,19 @@
           "title": "Panelcount",
           "type": "integer"
         },
+        "runs": {
+          "anyOf": [
+            {
+              "const": "separate",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runs"
+        },
         "fitting": {
           "$ref": "#/$defs/FittingSpec"
         },
@@ -319,6 +332,19 @@
           ],
           "title": "Replicates",
           "type": "string"
+        },
+        "struck": {
+          "items": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 100000,
+          "title": "Struck",
+          "type": "array"
         }
       },
       "required": [
@@ -971,6 +997,17 @@
           "maxItems": 2,
           "title": "Pairtimes",
           "type": "array"
+        },
+        "workbook": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbookOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1306,6 +1343,19 @@
           "title": "Jitterwidth",
           "type": "number"
         },
+        "jitterMethod": {
+          "anyOf": [
+            {
+              "const": "group_position",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jittermethod"
+        },
         "showPoints": {
           "default": true,
           "title": "Showpoints",
@@ -1437,6 +1487,88 @@
           "default": null,
           "title": "Levelorder"
         },
+        "groupOrder": {
+          "anyOf": [
+            {
+              "const": "table",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grouporder"
+        },
+        "comparisonOrder": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparisonorder"
+        },
+        "palette": {
+          "anyOf": [
+            {
+              "const": "distinct_12",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Palette"
+        },
+        "valueTitle": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valuetitle"
+        },
+        "errorLabel": {
+          "anyOf": [
+            {
+              "const": "below_axis",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorlabel"
+        },
         "conditions": {
           "anyOf": [
             {
@@ -1447,6 +1579,59 @@
             }
           ],
           "default": null
+        },
+        "marks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignificanceMarks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "countLabels": {
+          "anyOf": [
+            {
+              "enum": [
+                "n",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Countlabels"
+        },
+        "wording": {
+          "anyOf": [
+            {
+              "const": "plain",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wording"
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "const": "horizontal",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orientation"
         }
       },
       "title": "ScientificChartSpec",
@@ -1538,6 +1723,46 @@
         "color"
       ],
       "title": "SeriesSpec",
+      "type": "object"
+    },
+    "SignificanceMarks": {
+      "additionalProperties": false,
+      "description": "Which comparisons of the chart's test have a bracket on the figure, and what it says.",
+      "properties": {
+        "show": {
+          "default": "all",
+          "enum": [
+            "all",
+            "control",
+            "none"
+          ],
+          "title": "Show",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "label": {
+          "default": "p",
+          "enum": [
+            "p",
+            "stars"
+          ],
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "title": "SignificanceMarks",
       "type": "object"
     },
     "TableBlock": {
@@ -1950,6 +2175,55 @@
         "valueField"
       ],
       "title": "WideStep",
+      "type": "object"
+    },
+    "WorkbookOrigin": {
+      "additionalProperties": false,
+      "description": "The version of a linked workbook that the data were read from: a name, never a path.",
+      "properties": {
+        "file": {
+          "maxLength": 255,
+          "pattern": "^[^\\\\/:]+$",
+          "title": "File",
+          "type": "string"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "headerRow": {
+          "default": 1,
+          "maximum": 100001,
+          "minimum": 1,
+          "title": "Headerrow",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "edited": {
+          "default": false,
+          "title": "Edited",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "title": "WorkbookOrigin",
       "type": "object"
     }
   },

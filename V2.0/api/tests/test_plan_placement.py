@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from labviz_api.plan_axes import axis_position
+from labviz_api.plan_ticks import axis_position
 from labviz_api.render_plan import RenderPlan
 
 ROOT = Path(__file__).resolve().parents[1]

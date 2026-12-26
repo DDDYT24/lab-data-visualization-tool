@@ -1,20 +1,37 @@
-# 安全说明
+# Security
 
-LabViz 的默认部署是单机本地运行。安全边界包括本机操作系统账户、磁盘权限、备份介质、
-浏览器会话以及是否有人能够访问本机的 3000/8000 端口。
+[English](SECURITY.md) · [简体中文](SECURITY.zh-CN.md)
 
-## 报告安全问题
+LabViz runs on one computer by default. What protects it is the operating system account, the
+permissions of the disk, the backup media, the browser session, and whether anyone can reach the
+ports LabViz uses on that computer. `start-labviz.cmd` uses 3001 (web) and 8001 (API) by default;
+the installed program picks free ports each time it starts.
 
-请通过 GitHub 的私密 Security Advisory 报告可复现的安全问题；如果仓库未开启该入口，
-请先在公开 Issue 中只留下“不包含敏感细节的联系请求”，不要粘贴实验数据、密钥、数据库文件、
-登录验证码或可访问的分享链接。报告应包含受影响版本、运行系统、复现步骤和预期/实际结果。
+## Supported versions
 
-## 使用本地部署时
+Only the latest release is supported: a problem is fixed in the next one. Older releases stay
+available for download and get no fixes. Work saved in an older version opens in a newer one.
 
-- 默认绑定 `127.0.0.1`，不要在没有 HTTPS、身份认证和访问控制的情况下开放端口。
-- 将 `V2.0/api/.labviz/` 和备份视为敏感数据目录。
-- 不要把 `.env`、远程数据库凭据、对象存储凭据或真实实验数据提交到 Git。
-- 依赖安装和升级应使用仓库中的锁定文件，并在升级后运行完整验证。
-- 发现数据已暴露时，立即停止服务、收回分享链接、保护或更换相关凭据，并保留时间线。
+## Reporting a security problem
 
-云端、多主机和远程对象存储属于维护者自行配置的扩展部署，不是普通本地用户的必要组件。
+Report a security problem that can be reproduced through a private GitHub Security Advisory. If the
+repository does not offer that, open a public issue that holds only a request for contact, without
+any sensitive detail. Do not paste experimental data, keys, database files, sign-in codes or share
+links that still work. A report should give the affected version, the operating system, the steps to
+reproduce the problem, and the expected and the actual result.
+
+## When you run LabViz locally
+
+- It binds to `127.0.0.1` by default. Do not open the ports to others without HTTPS, sign-in and
+  access control.
+- Treat the data folder and every backup as sensitive: `V2.0/api/.labviz/` when you run from source,
+  `%LOCALAPPDATA%\LabVizDesktopPreview` for the installed program.
+- Do not commit `.env`, credentials of remote databases or object storage, or real experimental data
+  to Git.
+- Install and upgrade dependencies from the lock files in the repository, and run the full
+  verification after an upgrade.
+- If data have been exposed, stop the service at once, withdraw share links, protect or replace the
+  credentials concerned, and keep a timeline.
+
+Cloud, multi-host and remote object storage deployments are extensions that a maintainer sets up.
+Ordinary local use does not need them.

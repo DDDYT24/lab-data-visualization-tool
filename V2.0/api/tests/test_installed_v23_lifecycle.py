@@ -7,11 +7,15 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from labviz_api.config import Settings
 from labviz_api.installed_lifecycle import (
     backup_profile,
     import_legacy,
@@ -22,6 +26,7 @@ from labviz_api.installed_lifecycle import (
     verify_installed,
 )
 from labviz_api.installed_profile import DATA_EPOCH, InstalledProfile, cookie_suffix
+from labviz_api.main import create_app
 from labviz_api.source_data import file_sha
 
 
@@ -324,3 +329,75 @@ def test_a_failed_migration_leaves_the_data_epoch_unchanged(
     )
     assert result.returncode != 0, result.stdout + result.stderr
     assert profile.epoch() == DATA_EPOCH - 1
+
+
+def installed_app(profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    monkeypatch.setenv("LABVIZ_INSTALL_LINE", "2.3")
+    monkeypatch.setenv("LABVIZ_PROFILE_ROOT", str(profile.root))
+    monkeypatch.setenv("LABVIZ_PROFILE_ID", profile.identifier)
+    return create_app(
+        Settings(
+            database_path=profile.data / "labviz.db",
+            object_storage_root=profile.data / "objects",
+            allowed_origins=("http://127.0.0.1:3001",),
+            public_web_url="http://127.0.0.1:3001",
+            local_access_key="k" * 43,
+        )
+    )
+
+
+def test_what_a_kill_left_running_is_over_at_the_next_start(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(installed_app(profile, monkeypatch)) as client:
+        client.post("/api/v1/local/session", headers={"X-LabViz-Local-Key": "k" * 43})
+        files = {"file": ("a.csv", b"x,y\n1,2\n2,3\n", "text/csv")}
+        job = client.post("/api/v1/projects", files=files).json()["job"]["id"]
+    objects = profile.data / "objects"
+    kept = {path for path in objects.rglob("*") if path.is_file()}
+    for name in ("artifacts/.labviz-upload-a", ".labviz-meta-b"):
+        (objects / name).parent.mkdir(exist_ok=True)
+        (objects / name).write_bytes(b"half")
+    with closing(sqlite3.connect(profile.data / "labviz.db")) as db, db:
+        now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        db.execute("UPDATE jobs SET stage='parsing', updated_at=? WHERE id=?", (now, job))
+    with TestClient(installed_app(profile, monkeypatch)) as client:
+        client.post("/api/v1/local/session", headers={"X-LabViz-Local-Key": "k" * 43})
+        assert client.get(f"/api/v1/jobs/{job}").json()["stage"] == "failed"
+    assert {path for path in objects.rglob("*") if path.is_file()} == kept
+
+
+def test_a_first_start_that_was_cut_off_is_no_unknown_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    root = tmp_path / "LabVizV23"
+    root.mkdir()
+    (root / f"profile.json.new-{uuid4().hex}").write_bytes(b"{")
+    profile = InstalledProfile.open(root, create=True)
+    # Killed while the database was made: it is there, and the epoch has to be too.
+    with (
+        monkeypatch.context() as cut,
+        pytest.raises(RuntimeError, match="killed"),
+    ):
+        cut.setattr("labviz_api.main.prepare_local_database", killed)
+        installed_app(profile, monkeypatch)
+    assert (profile.data / "labviz.db").exists()
+    assert profile.epoch() == DATA_EPOCH
+    with TestClient(installed_app(profile, monkeypatch)) as client:
+        assert client.get("/api/v1/health").status_code == 200
+
+
+def killed(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError("killed")
+
+
+def test_a_foreign_folder_with_a_file_is_still_not_adopted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    root = tmp_path / "LabVizV23"
+    root.mkdir()
+    (root / "notes.txt").write_bytes(b"mine")
+    with pytest.raises(ValueError, match="never adopted"):
+        InstalledProfile.open(root, create=True)

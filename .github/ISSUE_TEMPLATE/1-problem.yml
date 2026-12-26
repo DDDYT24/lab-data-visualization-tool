@@ -1,0 +1,59 @@
+name: Something does not work / 功能有问题
+description: An error, a crash, or something that behaves in an unexpected way. / 报错、崩溃，或表现与预期不同。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Do not attach unpublished or personal data**, also not in screenshots or file names. Rebuild the problem with a few made-up numbers.
+        **此页面是公开的。请不要附上未发表的数据或个人信息**，截图和文件名中也不要出现。请用几个编造的数字重现问题。
+
+        Security problem? Read [SECURITY](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/SECURITY.md) first. / 安全问题请先看[安全说明](https://github.com/DDDYT24/lab-data-visualization-tool/blob/main/SECURITY.zh-CN.md)。
+  - type: input
+    id: version
+    attributes:
+      label: LabViz version / LabViz 版本
+      description: Shown under Help > Report a problem; from source, also the Git tag or commit. / 见“帮助 > 报告问题”；从源代码运行时请加上 Git 标签或提交号。
+      placeholder: "2.6.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows version / Windows 版本
+      placeholder: Windows 11 25H2
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps / 操作步骤
+      description: What you did, one step a line. / 做了什么，一行一步。
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what you expected / 实际结果和预期结果
+      description: Copy the text of an error message as it is, and paste the report from Help > Report a problem. / 请原样复制错误信息，并粘贴“帮助 > 报告问题”中的报告。
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A small made-up example / 编造的小例子
+      description: A few rows are enough. / 几行就够。
+      render: text
+      placeholder: |
+        group,value
+        A,1.0
+        B,2.0
+  - type: checkboxes
+    id: data
+    attributes:
+      label: Data / 数据
+      options:
+        - label: Nothing here is unpublished or personal data. / 这里没有未发表的数据或个人信息。
+          required: true

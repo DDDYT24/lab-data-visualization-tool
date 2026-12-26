@@ -1,0 +1,203 @@
+import { expect, it } from "vitest";
+
+import { layerKinds, layers } from "./capabilities";
+import { changedKind, changedTest, chartChoices, chartSettingsEdit, namedControl, newChartSettings, settingsOfChart, storedChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "./chart-settings";
+import { defaultTest } from "./research-analysis";
+import type { CategoryStyle } from "./research-charts";
+
+/** Settings as 2.6 stored them: without an order of the groups, and with the summary it began with. */
+const older = (part: Partial<ChartSettings> = {}): Partial<ChartSettings> => (
+  { ...newChartSettings(), groupOrder: undefined, summary: "none", summaryUnit: "experimental_unit", ...part }
+);
+
+it("reads the summary that 2.6 began with as not chosen", () => {
+  expect(storedChartSettings(older({ title: "Mine" }))).toEqual({ ...newChartSettings(), title: "Mine" });
+});
+
+it.each<Partial<ChartSettings>>([
+  { summary: "mean_sem" }, { summary: "median_iqr", summaryUnit: "sample" }, { summaryUnit: "observation" },
+])("keeps the summary chosen in 2.6: %o", (chosen) => {
+  expect(storedChartSettings(older(chosen))).toMatchObject({ summary: "none", summaryUnit: "experimental_unit", ...chosen });
+});
+
+it("keeps what this version stored, also when it is what 2.6 began with", () => {
+  const settings: ChartSettings = { ...newChartSettings(), summary: "none", summaryUnit: "experimental_unit" };
+  expect(storedChartSettings(settings)).toEqual(settings);
+});
+
+it("goes on from a saved chart: its settings ask for the same chart again", () => {
+  const data = { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, groups: ["Control", "Drug"], levels: ["1", "7"] };
+  const chosen: ChartSettings = {
+    ...newChartSettings(), kind: "bar_points", title: "Weights", seed: "mine", summary: "mean_sem", summaryUnit: "sample",
+    groupOrder: ["Drug"], normalise: { control: "Control", scale: "percent" }, pointRendering: "vector",
+    conditions: { groups: ["Control", "Drug"], rows: [{ label: "LPS", groups: ["Drug"] }] },
+  };
+  const { spec } = chartChoices(chosen, data, "en");
+  // What the server writes into a new chart comes back with it.
+  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "", wording: "plain",
+    marks: { show: "all", label: "p", control: "Control" }, countLabels: "n" };
+  const again = settingsOfChart(saved(filled));
+  expect(again).toEqual({ ...chosen, valueTitle: "", marks: { show: "all", label: "p" }, countLabels: "n", control: "Control", base: expect.anything() });
+  expect(chartChoices(again, data, "en").spec).toEqual(filled);
+});
+
+/** A saved chart as the API answers it: what it has not is left out, and every label has a style. */
+const saved = (spec: object, chosenStyles: CategoryStyle[] = [], groups = ["Control", "Drug"]) => ({
+  spec: Object.fromEntries(Object.entries({ ...spec, categoryStyles: groups.map((group) => ({ group, color: "#1768ac", marker: "o" })) }).filter(([, value]) => value !== null)),
+  groups: groups.map((label) => ({ label })), chosenStyles,
+}) as unknown as Parameters<typeof settingsOfChart>[0];
+const v25 = { schemaVersion: 1, kind: "bar_points", title: "Old", locale: "en", jitterSeed: "s", jitterWidth: 0.2, showPoints: true, summary: "mean", summaryUnit: "sample",
+  pairTimes: [], bandwidth: null, densityScale: "equal_width", pointRendering: "auto" };
+const red: CategoryStyle = { group: "Drug", color: "#c00000", marker: "s" };
+
+it("keeps what the version of a saved chart left open, and what no control holds", () => {
+  const data = { mapping: {}, groups: ["Drug", "Control"], levels: [] };
+  const opened = settingsOfChart(saved(v25, [red]));
+  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null, marks: null, countLabels: null, wording: null };
+  expect(chartChoices({ ...opened, title: "New" }, data, "en").spec).toEqual({ ...v25, ...absent, title: "New", categoryStyles: [red], test: null, normalise: null });
+  // In a new chart nothing is said about them, so the server gives them today's defaults.
+  const fresh = chartChoices(newChartSettings(), data, "en").spec!;
+  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary", "marks", "countLabels", "wording"]) expect(fresh).not.toHaveProperty(key);
+  const xy = { ...v25, kind: "xy", fit: { model: "four_parameter_logistic", confidence: 0.99, compareEc50: false }, auc: { baseline: "value", value: 3 } };
+  expect(chartChoices({ ...settingsOfChart(saved(xy)), title: "New" }, { ...data, mapping: { x: "dose" } }, "en").spec)
+    .toMatchObject({ fit: xy.fit, auc: xy.auc });
+});
+
+it("compares the groups of a saved chart as before when they are drawn in another order", () => {
+  const data = { mapping: {}, groups: ["Vehicle", "Drug 1"], levels: [] };
+  const old = settingsOfChart(saved({ ...v25, test: defaultTest("welch_t") }, [], ["Drug 1", "Vehicle"]));
+  expect(chartChoices(old, data, "en").spec).not.toHaveProperty("comparisonOrder");
+  const order = ["Vehicle", "Drug 1"];
+  expect(chartChoices({ ...old, groupOrder: order }, data, "en").spec).toMatchObject({ groupOrder: order, comparisonOrder: ["Drug 1", "Vehicle"] });
+  // Two groups named by hand say the direction themselves.
+  expect(chartChoices({ ...old, groupOrder: order, test: { ...old.test!, groups: order } }, data, "en").spec).not.toHaveProperty("comparisonOrder");
+  const later = settingsOfChart(saved({ ...v25, groupOrder: "table", comparisonOrder: ["Drug 1", "Vehicle"] }));
+  expect(chartChoices({ ...later, groupOrder: order }, data, "en").spec).toMatchObject({ comparisonOrder: ["Drug 1", "Vehicle"] });
+});
+
+it("marks the comparisons a chart can show, and no comparison in a chart from before there were marks", () => {
+  const data = { mapping: {}, groups: ["Vehicle", "Drug 1", "Drug 2"], levels: [] };
+  const tested = (method: Parameters<typeof defaultTest>[0]) => ({ ...newChartSettings(), kind: "bar_points" as const, test: defaultTest(method) });
+  expect(chartChoices(newChartSettings(), data, "en").markable).toBeNull();
+  expect(chartChoices(tested("welch_t"), data, "en").markable).toBe("one");
+  const tukey = { ...tested("one_way_anova"), test: { ...defaultTest("one_way_anova"), comparisons: "tukey" as const } };
+  expect(chartChoices(tukey, data, "en")).toMatchObject({ markable: "several", marks: { show: "all", label: "p" } });
+  expect(chartChoices({ ...tukey, test: { ...tukey.test, comparisons: "none" } }, data, "en").markable).toBeNull();
+  // The control named in the list of groups is the one that is marked.
+  expect(chartChoices({ ...tukey, marks: { show: "control", label: "stars" }, control: "Drug 1" }, data, "en").spec)
+    .toMatchObject({ marks: { show: "control", label: "stars", control: "Drug 1" } });
+  const old = settingsOfChart(saved({ ...v25, test: tukey.test }, [], data.groups));
+  expect(chartChoices(old, data, "en")).toMatchObject({ marks: null, spec: { marks: null } });
+  expect(chartChoices({ ...old, marks: { show: "all", label: "p" } }, data, "en").spec).toMatchObject({ marks: { show: "all", label: "p", control: null } });
+});
+
+it("has one control for the list, the test and the marks, and a choice of its own for the normalisation", () => {
+  const data = { mapping: {}, groups: ["A", "B", "C"], levels: [] };
+  const compared = (comparisons: "tukey" | "dunnett") => ({ ...defaultTest("one_way_anova"), comparisons });
+  let settings: ChartSettings = { ...newChartSettings(), kind: "bar_points", marks: { show: "control", label: "p" } };
+  const take = (part: Partial<ChartSettings>) => { settings = { ...settings, ...part }; };
+  const normalised = (control: string) => take({ normalise: { control, scale: "fold" } });
+  const agrees = (control: string, normalisedTo: string) => {
+    const { control: listed, spec } = chartChoices(settings, data, "en");
+    expect(listed).toBe(control);
+    if (settings.control) expect(spec!.marks!.control).toBe(control);
+    if (settings.test?.comparisons === "dunnett") expect(spec!.test!.control).toBe(control);
+    expect(spec!.normalise!.control).toBe(normalisedTo);
+  };
+  // Nothing is named: the first group, whatever the values are normalised to.
+  take(changedTest(settings, compared("tukey"), "A")); normalised("B"); agrees("A", "B");
+  // One action names it for all of them.
+  take(namedControl(settings, "B")); agrees("B", "B");
+  normalised("C"); agrees("B", "C");
+  // A test chosen now compares with it; another named beside the test leaves the normalisation.
+  take(changedTest(settings, compared("dunnett"), chartChoices(settings, data, "en").control)); agrees("B", "C");
+  take(changedTest(settings, { ...settings.test!, control: "A" }, "B")); agrees("A", "C");
+  normalised("B"); agrees("A", "B");
+  take(changedTest(settings, compared("tukey"), "A")); agrees("A", "B");
+  // A field that was emptied compares with the first group again.
+  take(changedTest(settings, compared("dunnett"), "C")); take(changedTest(settings, { ...settings.test!, control: null }, "C"));
+  expect(chartChoices(settings, data, "en")).toMatchObject({ control: "A", spec: { test: { control: null }, marks: { control: null } } });
+  take(namedControl(settings, "C")); agrees("C", "C");
+  // A control that left the data is none.
+  expect(chartChoices({ ...settings, test: null, normalise: null }, { ...data, groups: ["A", "B"] }, "en")).toMatchObject({ control: "A", spec: { marks: { control: null } } });
+});
+
+it("leaves a test between groups behind on the way to a numeric axis, and no other test", () => {
+  const strip: ChartSettings = { ...newChartSettings(), kind: "grouped_strip", test: defaultTest("welch_t") };
+  expect(changedKind(strip, "xy")).toEqual({ kind: "xy", test: null });
+  expect(changedKind(strip, "violin")).toEqual({ kind: "violin" });
+  expect(changedKind({ ...strip, aucEnabled: true }, "xy")).toEqual({ kind: "xy" });
+  expect(changedKind({ ...strip, test: defaultTest("pearson") }, "xy")).toEqual({ kind: "xy" });
+  // Chosen for the numeric chart itself, it stays.
+  expect(changedKind({ ...strip, kind: "xy" }, "xy")).toEqual({ kind: "xy" });
+});
+
+it("opens a chart of 2.5 with another group for the test than for the normalisation, and keeps both while one is changed", () => {
+  const data = { mapping: {}, groups: ["Untreated", "Vehicle", "Drug"], levels: [] };
+  const dunnett = { ...defaultTest("one_way_anova"), comparisons: "dunnett" as const, control: "Vehicle" };
+  const old = settingsOfChart(saved({ ...v25, normalise: { control: "Untreated", scale: "fold" }, test: dunnett }, [], data.groups));
+  const of = (settings: ChartSettings) => { const { spec, control } = chartChoices(settings, data, "en"); return [spec!.normalise!.control, spec!.test!.control, control]; };
+  expect(of(old)).toEqual(["Untreated", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, ...changedTest(old, { ...dunnett, control: "Drug" }, "Vehicle") })).toEqual(["Untreated", "Drug", "Drug"]);
+  expect(of({ ...old, ...changedTest(old, { ...dunnett, confidence: 0.99 }, "Vehicle") })).toEqual(["Untreated", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, normalise: { control: "Drug", scale: "fold" } })).toEqual(["Drug", "Vehicle", "Vehicle"]);
+  expect(of({ ...old, ...namedControl(old, "Drug") })).toEqual(["Drug", "Drug", "Drug"]);
+});
+
+it("takes all that was chosen for a group along to its new name, and nothing of one that is gone", () => {
+  const style = (group: string, color: string) => ({ group, color, marker: "o" }) satisfies CategoryStyle;
+  const welch = { ...defaultTest("welch_t"), groups: ["Drug", "Control"] };
+  const spec = { ...v25, groupOrder: ["Drug", "Control", "Third"], comparisonOrder: ["Control", "Drug", "Third"], test: welch };
+  const settings: ChartSettings = {
+    ...settingsOfChart(saved(spec, [style("Drug", "#FF0000"), style("KO", "#00FF00")], ["Control", "Drug", "Third"])), kind: "bar_points",
+    normalise: { control: "Drug", scale: "fold" }, control: "Drug", conditions: { groups: ["Drug", "Control"], rows: [{ label: "Dose", groups: ["Drug"] }] },
+  };
+  const data = { mapping: {}, groups: ["Control", "Drug", "Third"], levels: [] };
+  const before = chartChoices(settings, data, "en").spec!;
+  const after = chartChoices(withRenamedGroup(settings, "Drug", "KO"), { ...data, groups: ["Control", "KO", "Third"] }, "en").spec!;
+  expect(before.comparisonOrder).toEqual(["Control", "Drug", "Third"]);
+  const styles = [style("Drug", "#FF0000")];
+  expect(JSON.stringify(after)).toBe(JSON.stringify({ ...before, categoryStyles: styles }).replaceAll("Drug", "KO"));
+  // Where the colours are those of the levels, one of the same name keeps its own.
+  expect(withRenamedGroup({ ...settings, kind: "factor_bar" }, "Drug", "KO").styles).toBe(settings.styles);
+});
+
+it("leaves the measurement to the server again when its name is cleared", () => {
+  const data = { mapping: {}, groups: ["Control"], levels: [] };
+  const named = settingsOfChart(saved({ ...v25, valueTitle: "Weight" }));
+  expect(chartChoices(named, data, "en").spec).toMatchObject({ valueTitle: "Weight" });
+  expect(chartChoices({ ...named, valueTitle: null }, data, "en").spec).not.toHaveProperty("valueTitle");
+});
+
+it("has no spec while a setting is missing", () => {
+  const data = { mapping: {}, groups: ["Control"], levels: [] };
+  expect(chartChoices(newChartSettings(), data, "en").spec).not.toBeNull();
+  expect(chartChoices({ ...newChartSettings(), seed: "" }, data, "en").spec).toBeNull();
+  expect(chartChoices({ ...newChartSettings(), normalise: { control: " ", scale: "fold" } }, data, "en").spec).toBeNull();
+  expect(chartChoices({ ...newChartSettings(), kind: "xy", points: false }, data, "en")).toMatchObject({ spec: null, emptyXY: true, missingRoles: true });
+});
+
+it("asks for a lying chart only where it was chosen and the kind can lie, and goes on from one", () => {
+  const upright = newChartSettings(), lying = { ...upright, orientation: "horizontal" as const };
+  const data = { mapping: {}, groups: ["A", "B"], levels: [] };
+  const specOf = (settings: ChartSettings) => chartChoices(settings, data, "en").spec!;
+  expect(specOf(upright)).not.toHaveProperty("orientation");
+  const can = layerKinds.filter((kind) => specOf({ ...lying, kind, summary: "mean_sd" }).orientation === "horizontal");
+  expect(can).toEqual(layerKinds.filter((kind) => ["group", "groupFactorB"].includes(layers[kind].xAxis)));
+  expect(chartSettingsEdit(upright, lying)).toEqual({ key: "orientation" });
+  const saved = { spec: { ...specOf(lying), summary: "none", summaryUnit: "sample" }, groups: [{ label: "A" }, { label: "B" }], chosenStyles: [] } as unknown as Parameters<typeof settingsOfChart>[0];
+  const again = settingsOfChart(saved);
+  expect(again.orientation).toBe("horizontal");
+  expect(specOf({ ...again, orientation: null })).not.toHaveProperty("orientation");
+  expect(storedChartSettings({ kind: again.kind }).orientation).toBeNull();
+});
+
+it("renames several groups at once, also two that swap their names", () => {
+  const settings = { ...newChartSettings(), groupOrder: ["WT", "KO", "Third"], control: "WT",
+    styles: [{ group: "WT", color: "#111111", marker: "o" }, { group: "KO", color: "#222222", marker: "s" }] as CategoryStyle[] };
+  const next = withRenamedGroups(settings, { WT: "KO", KO: "WT", Third: "Fourth" });
+  expect(next.groupOrder).toEqual(["KO", "WT", "Fourth"]);
+  expect(next.control).toBe("KO");
+  expect(next.styles.map(({ group, color }) => [group, color])).toEqual([["KO", "#111111"], ["WT", "#222222"]]);
+  expect(withRenamedGroups(settings, {})).toBe(settings);
+});

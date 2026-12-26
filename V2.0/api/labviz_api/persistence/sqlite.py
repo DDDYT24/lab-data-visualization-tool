@@ -111,6 +111,7 @@ class SqliteProjectStore:
         progress: float,
         message: str,
         error_code: str | None = None,
+        error_params: dict[str, str | int] | None = None,
     ) -> None:
         self.repository.update_job(
             job_id,
@@ -118,6 +119,7 @@ class SqliteProjectStore:
             progress=progress,
             message=message,
             error_code=error_code,
+            error_params=error_params,
         )
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
@@ -158,6 +160,9 @@ class SqliteProjectStore:
                 and project.get("dataset_version_id")
             )
         return project
+
+    def mark_changed(self, project_id: str) -> None:
+        self.repository.mark_changed(project_id)
 
     def save_chart(self, project_id: str, chart: dict[str, Any]) -> str:
         return self.repository.save_chart(project_id, chart)
@@ -289,8 +294,10 @@ class SqliteProjectStore:
         del guest_token_digest
         return self.repository.save_project(project_id, owner_user_id)
 
-    def save_local_project(self, project_id: str, owner_user_id: str) -> str:
-        return self.repository.save_local_project(project_id, owner_user_id)
+    def save_local_project(
+        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+    ) -> str:
+        return self.repository.save_local_project(project_id, owner_user_id, ready=ready)
 
     def update_project_description(
         self,
@@ -307,7 +314,8 @@ class SqliteProjectStore:
                 """
                 SELECT id, description, current_revision_id, updated_at
                 FROM projects
-                WHERE id = ? AND storage_mode = 'saved-cloud' AND owner_user_id = ?
+                WHERE id = ? AND storage_mode IN ('saved-cloud', 'saved-table')
+                    AND owner_user_id = ?
                 """,
                 (project_id, owner_user_id),
             ).fetchone()
@@ -410,7 +418,12 @@ class SqliteProjectStore:
     def list_projects(self, owner_user_id: str | None) -> list[dict[str, Any]]:
         projects = self.repository.list_projects(owner_user_id)
         for project in projects:
-            project["experiment"] = self.repository.get_experiment_context(project["id"])
+            # Each lookup opens the database, and few projects name an experiment.
+            project["experiment"] = (
+                self.repository.get_experiment_context(project["id"])
+                if project["experiment_run_id"]
+                else None
+            )
         return projects
 
     def list_deleted_projects(self, owner_user_id: str) -> list[dict[str, Any]]:
@@ -421,12 +434,17 @@ class SqliteProjectStore:
         project = self.repository.get_project(project_id, touch=False)
         if project is None:
             raise PersistenceNotFound("Project does not exist.")
+        # A project without an imported file has none of the three.
+        preview, quality, chart = (
+            json.loads(project[column]) if project[column] else None
+            for column in ("preview_json", "quality_json", "chart_json")
+        )
         return {
             "project": project,
-            "preview": json.loads(project["preview_json"]),
-            "quality": json.loads(project["quality_json"]),
+            "preview": preview,
+            "quality": quality,
             "decisions": self.repository.get_decisions(project_id),
-            "chart": json.loads(project["chart_json"]),
+            "chart": chart,
             "shares": self.repository.list_shares(project_id),
         }
 
@@ -565,7 +583,7 @@ class SqliteProjectStore:
     def _make_figure_thumbnail(payload: bytes) -> bytes | None:
         """Create a compact PNG preview without changing the archived export bytes."""
         try:
-            with Image.open(io.BytesIO(payload)) as image:
+            with Image.open(io.BytesIO(payload), formats=("PNG",)) as image:
                 if image.width * image.height > 16_000_000:
                     return None
                 image.thumbnail((640, 400), Image.Resampling.LANCZOS)

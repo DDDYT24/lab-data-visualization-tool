@@ -15,10 +15,11 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
+from . import __version__
 from .artifacts import MEDIA_TYPES, remember
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
 from .preflight import PreflightReport, inspect_figure
-from .refusals import PreparationError
+from .refusals import PreparationError, readable
 from .research_chart_store import read_stored_plan
 from .research_figure_render import drawn_inches, render_board
 from .research_figure_sources import source
@@ -261,6 +262,19 @@ def read_board(store: ResearchStore, project_id: str, identifier: str) -> dict[s
         return board_view(connection, row)
 
 
+def tiff_is_redrawn(connection: sqlite3.Connection, board_id: str) -> bool:
+    """Whether another version saved the figure: its TIFF is drawn by this one and can differ.
+
+    Versions before 2.7 did not write theirs down.
+    """
+    row = connection.execute(
+        "SELECT json_extract(scene_json, '$.labvizVersion') AS version "
+        "FROM research_figure_artifacts WHERE board_id=?",
+        (board_id,),
+    ).fetchone()
+    return row is not None and row["version"] != __version__
+
+
 def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
     """Replay the immutable layout and full source layers without creating an artifact row."""
     if not board["composed"]:
@@ -290,12 +304,32 @@ def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "WHERE project_id=? ORDER BY created_at DESC,id DESC",
             (project_id,),
         ).fetchall()
-    return {
-        "boards": [
-            {"id": row["id"], "spec": json.loads(row["spec_json"]), "createdAt": row["created_at"]}
-            for row in rows
-        ]
-    }
+
+    def header(row: Any) -> dict[str, Any]:
+        parse_figure(row["spec_json"])
+        return {
+            "id": row["id"],
+            "spec": json.loads(row["spec_json"]),
+            "createdAt": row["created_at"],
+        }
+
+    boards, later = readable(rows, header)
+    return {"boards": boards, "later": later}
+
+
+def newest_drawings(store: ResearchStore) -> dict[str, dict[str, str]]:
+    """The last chart or drawn figure of every project: its `view`, `id` and `created_at`."""
+    with store.connect() as connection:
+        # With one max(), SQLite takes the other columns from the row that holds it.
+        rows = connection.execute(
+            "SELECT project_id, view, id, max(created_at) AS created_at FROM ("
+            "SELECT project_id, 'analysis' AS view, id, created_at FROM research_charts "
+            "UNION ALL "
+            "SELECT b.project_id, 'figures', b.id, b.created_at FROM research_figure_boards b "
+            "JOIN research_figure_artifacts a ON a.board_id=b.id"
+            ") GROUP BY project_id"
+        ).fetchall()
+    return {row["project_id"]: dict(row) for row in rows}
 
 
 def insert_artifacts(
@@ -419,6 +453,8 @@ def board_preflight(
     svg = artifact_row(store, project_id, board_id, "svg")["svg"]
     png = artifact_row(store, project_id, board_id, "png")["png"]
     pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
+    with store.connect() as connection:
+        redrawn = tiff_is_redrawn(connection, board_id)
     return inspect_figure(
         native=drawn_inches(spec, [plans.get(label) for label in labels]),
         labels=labels,
@@ -430,6 +466,7 @@ def board_preflight(
         provenance=spec.provenance_on_figure,
         width_mm=width_mm,
         tiff_dpi=tiff_dpi,
+        tiff_redrawn=redrawn,
     )
 
 

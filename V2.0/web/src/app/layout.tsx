@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh.json";
 
 import "./globals.css";
+import { resolveLocale } from "./locale";
 import { AppProviders } from "./providers";
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
-  const locale = cookieStore.get("labviz-locale")?.value === "zh" ? "zh" : "en";
+  const locale = resolveLocale(cookieStore.get("labviz-locale")?.value, (await headers()).get("accept-language"));
   const messages = locale === "zh" ? zhMessages : enMessages;
 
   return (

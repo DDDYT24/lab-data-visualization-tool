@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "./fixtures";
+import { unlock, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
 test("template replacement and frozen research output survive reopen", async ({ page }, testInfo) => {
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const source = "s,repeat,v,unit\na,1,1,mV\na,2,3,mV\nb,1,5,mV\nb,2,7,mV\n";
   const upload = await page.request.post("/api/v1/projects", { multipart: { file: { name: "original.csv", mimeType: "text/csv", buffer: Buffer.from(source) } } });
   expect(upload.ok()).toBeTruthy();
@@ -76,7 +75,7 @@ test("template replacement and frozen research output survive reopen", async ({ 
   expect(held.headers()["content-disposition"]).toContain("reproduction-");
   await reuse.screenshot({ path: testInfo.outputPath("reuse-desktop.png") });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Back to quick plot", exact: true })).toBeVisible();
+  await expect(page.getByTestId("research-workspace")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Outputs", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".MuiDataGrid-root")).toHaveCount(0);
   await expect(link).toBeVisible();
@@ -91,9 +90,7 @@ test("a figure of two tables says what each new file changed", async ({ page, ex
   const fixture = (name: string) => readFileSync(path.resolve(process.cwd(), "../contracts/fixtures/v25", name), "utf8");
   const groups = fixture("R01_two_groups_unpaired.csv");
   const course = fixture("R12_time_course.csv");
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const upload = await (await page.request.post("/api/v1/projects", { multipart: { file: { name: "first.csv", mimeType: "text/csv", buffer: Buffer.from(groups) } } })).json();
   await expect.poll(async () => (await (await page.request.get(`/api/v1/jobs/${upload.job.id}`)).json()).stage).toBe("ready");
   const base = `/api/v1/projects/${upload.projectId}/research`;
@@ -145,8 +142,7 @@ test("a figure of two tables says what each new file changed", async ({ page, ex
   expect((await (await page.request.get(base + "/figure-boards")).json()).boards).toHaveLength(2);
 
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByLabel("Language", { exact: true }).click();
-  await page.getByRole("option", { name: "中文", exact: true }).click();
+  await fromMenu(page, "中文");
   await page.setViewportSize({ width: 390, height: 844 });
   await templates.getByRole("combobox", { name: "模板", exact: true }).click();
   await page.getByRole("option", { name: /Two tables/ }).click();

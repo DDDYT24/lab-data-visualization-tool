@@ -22,23 +22,26 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { InfoTip } from "@/components/common/info-tip";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
-import { InterfaceModeSelect, useInterfaceMode } from "@/components/layout/interface-mode";
 
 import {
   defaultUserPreferences,
   loadUserPreferences,
   saveUserPreferences,
   type UserPreferences,
-} from "./user-preferences";
+} from "@/lib/user-preferences";
+import { UpdateError, useUpdates } from "@/lib/updates";
 
 type SettingsRowProps = {
   title: string;
-  description: string;
+  description?: string;
+  /** Detail behind an icon, where the title says enough. */
+  info?: string;
   control: ReactNode;
 };
 
-function SettingsRow({ title, description, control }: SettingsRowProps) {
+function SettingsRow({ title, description, info, control }: SettingsRowProps) {
   return (
     <Stack
       direction={{ xs: "column", sm: "row" }}
@@ -50,22 +53,35 @@ function SettingsRow({ title, description, control }: SettingsRowProps) {
       }}
     >
       <Box sx={{ maxWidth: 620 }}>
-        <Typography sx={{ fontWeight: 700 }} variant="body2">
-          {title}
+        <Typography component="div" sx={{ fontWeight: 700 }} variant="body2">
+          {title}{info && <InfoTip label={title}>{info}</InfoTip>}
         </Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
+        {description && <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body2">
           {description}
-        </Typography>
+        </Typography>}
       </Box>
       <Box sx={{ flex: "0 0 auto", minWidth: { sm: 220 } }}>{control}</Box>
     </Stack>
   );
 }
 
+function UpdateSetting() {
+  const t = useTranslations("settings");
+  const locale = useLocale();
+  const { available, status, automatic } = useUpdates();
+  if (!available || !status) return null;
+  return <>
+    <Divider />
+    <SettingsRow title={t("updatesTitle")} info={t("updatesDetail")} control={
+      <FormControlLabel label={t("enable")} control={<Switch checked={automatic.isPending ? automatic.variables : status.automatic} disabled={automatic.isPending}
+        onChange={(event) => automatic.mutate(event.target.checked)} slotProps={{ input: { "aria-label": t("updatesTitle") } }} />} />
+    } />
+    {automatic.error instanceof UpdateError && <Alert severity="error" sx={{ mb: 2 }}>{automatic.error.words?.[locale === "zh" ? "zh" : "en"] ?? t("updatesFailed")}</Alert>}
+  </>;
+}
+
 export function SettingsScreen() {
   const t = useTranslations("settings");
-  const zh = useLocale().startsWith("zh");
-  const { persistent: interfacePersistent } = useInterfaceMode();
   // Keep server and first client render identical; localStorage is available after hydration.
   const [preferences, setPreferences] = useState<UserPreferences>(defaultUserPreferences);
   const [saved, setSaved] = useState(false);
@@ -96,10 +112,6 @@ export function SettingsScreen() {
       </Box>
 
       <Paper sx={{ border: 1, borderColor: "divider", px: 3, py: 1 }}>
-        <SettingsRow control={<InterfaceModeSelect />} title={zh ? "界面模式" : "Interface mode"}
-          description={zh ? "概览 A 使用概览首页与项目内容栏。切换界面保留当前草稿和科研设置。" : "Overview A adds recent projects and a project contents panel. Switching interfaces keeps current drafts and research settings."} />
-        {!interfacePersistent && <Alert severity="warning">{zh ? "浏览器未能保存界面偏好，本次切换仅在当前页面生效。" : "The browser could not save this preference. The selected interface is active for this page."}</Alert>}
-        <Divider />
         <Typography component="h2" sx={{ fontWeight: 750, pt: 2 }}>
           {t("languageSection")}
         </Typography>
@@ -298,6 +310,7 @@ export function SettingsScreen() {
           description={t("retentionDescription")}
           title={t("retentionTitle")}
         />
+        <UpdateSetting />
       </Paper>
 
       <Alert severity={saved ? "success" : "info"}>

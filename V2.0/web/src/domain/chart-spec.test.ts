@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { chartSpecSchema, defaultChartSpec, updateDefaultChartTitle } from "./chart-spec";
 
 it("updates the default title when the plotted fields change and keeps a custom title", () => {
-  expect(updateDefaultChartTitle(defaultChartSpec, "Dose", "Voltage")).toBe("Voltage over Dose");
+  expect(updateDefaultChartTitle(defaultChartSpec, "Dose", "Voltage")).toBe("Voltage vs Dose");
+  // A title an earlier version made is still the default one.
+  const stored = { ...defaultChartSpec, title: "Response over time" };
+  expect(updateDefaultChartTitle(stored, "Dose", "Voltage")).toBe("Voltage vs Dose");
   const titled = { ...defaultChartSpec, title: "Run 02" };
   expect(updateDefaultChartTitle(titled, "Dose", "Voltage")).toBe("Run 02");
 });

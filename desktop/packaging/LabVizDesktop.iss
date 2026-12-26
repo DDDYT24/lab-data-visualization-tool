@@ -19,11 +19,13 @@
 
 [Setup]
 AppId={{CA2B3AF4-BFB0-4541-8EA5-2E978F105D63}
-AppName=LabViz Desktop Preview
-AppVersion=2.6.0
-AppVerName=LabViz Desktop Preview 2.6.0
+AppName=LabViz
+AppVersion=2.7.0-beta.1
+AppVerName=LabViz 2.7.0-beta.1
+UninstallDisplayName=LabViz
 AppPublisher=LabViz
 DefaultDirName={localappdata}\Programs\LabVizDesktopPreview
+; No shortcut uses the group any more. The V2.5.0 setup takes it over from here when it is run again.
 DefaultGroupName=LabViz Desktop Preview
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -31,7 +33,7 @@ MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=LabViz-Desktop-2.6.0-Private-Setup
+OutputBaseFilename=LabViz-2.7.0-beta.1-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -40,8 +42,8 @@ UninstallDisplayIcon={app}\LabViz.exe
 CloseApplications=no
 RestartApplications=no
 SetupMutex=Local\LabVizDesktopPreview-Setup
-VersionInfoVersion=2.6.0.1
-VersionInfoDescription=LabViz private desktop preview
+VersionInfoVersion=2.7.0.1
+VersionInfoDescription=LabViz Setup
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -54,17 +56,18 @@ Source: "identity.json"; DestDir: "{app}"; DestName: "desktop-installation.json"
 Source: "prepare-install.ps1"; DestDir: "{app}\maintenance"; Flags: ignoreversion
 Source: "webview2.ps1"; DestDir: "{app}\maintenance"; Flags: ignoreversion
 Source: "webview2.json"; DestDir: "{app}\maintenance"; Flags: ignoreversion
+Source: "shortcuts.ps1"; Flags: dontcopy
 Source: "{#SupportZip}"; DestDir: "{app}\maintenance"; DestName: "installer-support.zip"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\LabViz Desktop Preview"; Filename: "{app}\LabViz.exe"; WorkingDir: "{app}"; Check: CreateUserShortcuts
-Name: "{userdesktop}\LabViz Desktop Preview"; Filename: "{app}\LabViz.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: CreateUserShortcuts
+Name: "{userprograms}\{code:MenuName}"; Filename: "{app}\LabViz.exe"; WorkingDir: "{app}"; Check: CreateUserShortcuts
+Name: "{userdesktop}\{code:DesktopName}"; Filename: "{app}\LabViz.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: CreateUserShortcuts
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut / 创建桌面快捷方式"; Flags: unchecked
 
 [Run]
-Filename: "{app}\LabViz.exe"; Description: "Open LabViz Desktop Preview / 打开桌面预览"; Flags: nowait postinstall skipifsilent; Check: CanLaunchDesktop
+Filename: "{app}\LabViz.exe"; Description: "Open LabViz / 打开 LabViz"; Flags: nowait postinstall skipifsilent; Check: CanLaunchDesktop
 
 [UninstallDelete]
 Type: files; Name: "{app}\current-candidate.json"
@@ -78,10 +81,32 @@ Type: dirifempty; Name: "{app}\maintenance"
 [Code]
 var
   Prepared, Completed, ActivationFailed: Boolean;
+  TakenNames: Integer;
 
 function CreateUserShortcuts(): Boolean;
 begin
   Result := ExpandConstant('{param:ACCEPTANCEROOT|}') = '';
+end;
+
+{ The rules are in shortcuts.ps1. Its answer to 'Taken': 1 for the Start menu, 2 for the desktop. }
+function Shortcuts(Action: String): Integer;
+begin
+  ExtractTemporaryFile('shortcuts.ps1');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\shortcuts.ps1') + '" -Action ' + Action +
+      ' -Target "' + ExpandConstant('{app}\LabViz.exe') + '" -Menu "' + ExpandConstant('{userprograms}') +
+      '" -Desktop "' + ExpandConstant('{userdesktop}') + '"', '', SW_HIDE, ewWaitUntilTerminated, Result) then
+    Result := 3;
+end;
+
+function MenuName(Param: String): String;
+begin
+  if (TakenNames and 1) <> 0 then Result := 'LabViz Desktop' else Result := 'LabViz';
+end;
+
+function DesktopName(Param: String): String;
+begin
+  if (TakenNames and 2) <> 0 then Result := 'LabViz Desktop' else Result := 'LabViz';
 end;
 
 function CanLaunchDesktop(): Boolean;
@@ -137,6 +162,7 @@ begin
   if not Maintain('Prepare', True) then
     Result := 'Desktop preparation or WebView2 installation failed. Finish active work, check the connection and select Retry. Earlier programs and data are retained. / 准备或组件补装失败，请完成任务、检查网络后重试，原程序和资料保留。'
   else Prepared := True;
+  if Prepared and CreateUserShortcuts() then TakenNames := Shortcuts('Taken');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -145,12 +171,13 @@ var
 begin
   if CurStep = ssPostInstall then begin
     ActivationFailed := True;
+    if CreateUserShortcuts() then Shortcuts('Retire');
     Temporary := ExpandConstant('{app}\pending-candidate.new.json');
     if not SaveStringToFile(Temporary, '{"appId":"org.labviz.desktop.preview","packageId":"{#PackageId}"}', False) or
        not MoveFileEx(Temporary, ExpandConstant('{app}\pending-candidate.json'), 9) then
       RaiseException('Cannot atomically prepare desktop activation. Data is retained.');
     if not Maintain('Activate', False) then
-      RaiseException('The new desktop candidate could not activate. Previous files and data were retained. Run setup again to retry. / 新候选激活失败，已有资料保留，请重新运行安装器。');
+      RaiseException('The new version of LabViz could not be activated. Previous files and data were retained. Run setup again to retry. / 新版本激活失败，已有资料保留，请重新运行安装器。');
     Completed := True;
     ActivationFailed := False;
   end;

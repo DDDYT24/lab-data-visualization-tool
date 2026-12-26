@@ -29,7 +29,7 @@ CJK-capable font before rendering any figure that contains CJK text.
 From `V2.0/api`, using the repository's Python 3.12/3.13 environment:
 
 ```powershell
-& .venv\Scripts\python.exe -c "from labviz_api.processing import _cjk_font_info; print(_cjk_font_info())"
+& .venv\Scripts\python.exe -c "from labviz_api.render_fonts import _cjk_font_info; print(_cjk_font_info())"
 & .venv\Scripts\python.exe -m pytest tests/test_v22_samples.py::test_cjk_exports_use_a_cjk_capable_font_without_missing_glyph_warnings -q
 ```
 

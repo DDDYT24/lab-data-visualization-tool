@@ -26,8 +26,8 @@ from labviz_api.figure_spec import (
     upgrade_board,
 )
 from labviz_api.main import create_app
-from labviz_api.plan_axes import axis_position
 from labviz_api.plan_notes import STAR_LEGEND, apply_notes, bracket_label, comparison
+from labviz_api.plan_ticks import axis_position
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_chart_render import draw_plan

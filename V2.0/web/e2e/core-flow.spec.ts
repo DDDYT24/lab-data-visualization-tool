@@ -8,7 +8,7 @@ test("uploads a 1.87 MB CSV and completes inspect, chart, export, and download",
   const observations = await installMockApi(page, { dataDelayMs: 500 });
   const csv = createCsvNearSize();
 
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
   await page.locator('input[type="file"]').setInputFiles({
     buffer: csv,
     mimeType: "text/csv",
@@ -82,9 +82,9 @@ test("uploads a 1.87 MB CSV and completes inspect, chart, export, and download",
   expect(await download.failure()).toBeNull();
 });
 
-test("opens a dropped CSV from the centered home import area", async ({ page }) => {
+test("opens a dropped CSV from the quick plot import area", async ({ page }) => {
   await installMockApi(page);
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
 
   const dropArea = page.getByRole("region", { name: "Drop a CSV or Excel file here" });
   await expect(dropArea).toBeVisible();
@@ -160,10 +160,10 @@ test("switches the principal interface to Simplified Chinese", async ({ page }) 
 
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "让实验数据，清晰而有洞察" }),
+    page.getByRole("heading", { level: 1, name: "开始" }),
   ).toBeVisible();
-  await expect(page.getByRole("region", { name: "拖放 CSV 或 Excel 文件到这里" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "选择文件" })).toBeVisible();
+  await expect(page.getByRole("grid", { name: "新表格" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "打开文件" })).toBeVisible();
 });
 
 test("renders an unknown route without browser runtime errors", async ({

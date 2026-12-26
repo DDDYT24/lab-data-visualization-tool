@@ -24,6 +24,32 @@ export function formatP(p: number) {
   return p < 0.0001 ? "< 0.0001" : `= ${formatPValue(p)}`;
 }
 
+/** "p = 0.0006" as the server words it, or worded here where it sent the number alone. */
+export const pWords = ({ p, pText }: { p: number; pText?: string }) => pText ?? `p ${formatP(p)}`;
+
+/** "2, 21": the degrees of freedom of a statistic. */
+export function formatDf(df: number | number[] | null | undefined) {
+  if (df === null || df === undefined) return "—";
+  return (Array.isArray(df) ? df : [df]).map(formatNumber).join(", ");
+}
+
+/** "(95% CI 71.7 to 259.3)", an open side as infinite; empty without an interval. */
+export function formatInterval(lower: number | null, upper: number | null, level: number, language: Language) {
+  if (lower === null && upper === null) return "";
+  const to = language === "zh" ? " 至 " : " to ";
+  const confidence = `${Number((level * 100).toPrecision(4))}% CI`;
+  return `(${confidence} ${lower === null ? "−∞" : formatNumber(lower)}${to}${upper === null ? "∞" : formatNumber(upper)})`;
+}
+
+/** What an analysis found, for a line of text: "F(2, 21) = 90.8, p < 0.0001", one for each effect it tested. */
+export function resultTexts(analysis: Analysis, names: FactorNames, language: Language): { term: string | null; text: string }[] {
+  const { statistic, p, pText, df, effects } = analysis.result;
+  const text = (of: { name: string; value: number }, freedom: typeof df, found: { p: number; pText?: string }) =>
+    `${of.name}${freedom === null ? "" : `(${formatDf(freedom)})`} = ${formatNumber(of.value)}${language === "zh" ? "，" : ", "}${pWords(found)}`;
+  if (statistic && p !== null) return [{ term: null, text: text(statistic, df, { p, pText }) }];
+  return (effects ?? []).map((effect) => ({ term: termName(effect.term, analysis, names, language), text: text(effect.statistic, effect.df, effect) }));
+}
+
 /** A space between Chinese and Latin text or digits, as Chinese typesetting puts it. */
 function spaced(text: string) {
   return text.replace(/([一-鿿])([A-Za-z0-9(])/g, "$1 $2").replace(/([A-Za-z0-9)%])([一-鿿])/g, "$1 $2");
@@ -171,6 +197,9 @@ export function methodLabel(method: string, language: Language) {
   if (method === "ec50_extra_sum_of_squares") {
     return language === "zh" ? "EC50 额外平方和 F 检验" : "EC50 extra sum-of-squares F test";
   }
+  if (method === "ec50_intervals") {
+    return language === "zh" ? "各曲线的 EC50，未作比较" : "EC50 of each curve, not compared";
+  }
   return methods[method]?.label[language] ?? method;
 }
 
@@ -178,7 +207,7 @@ export function analysisMethodLabel(analysis: Analysis, language: Language) {
   return methodLabel(analysis.method, language);
 }
 
-function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {
+function ec50Reason(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {
   const zh = language === "zh";
   let reason: string;
   switch (fallback.reason) {
@@ -198,7 +227,19 @@ function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language
       break;
   }
   if ("group" in fallback && fallback.group !== null) reason += ` (${fallback.group})`;
-  return zh ? `使用合并曲线检验，原因是${reason}。` : ` The test used pooled curves because ${reason}.`;
+  return reason;
+}
+
+function poolingNotice(fallback: NonNullable<Analysis["ec50Fallback"]>, language: Language) {
+  const reason = ec50Reason(fallback, language);
+  return language === "zh" ? `使用合并曲线检验，原因是${reason}。` : ` The test used pooled curves because ${reason}.`;
+}
+
+/** Why the EC50s were not compared, and what a comparison needs. */
+export function notComparedText(reason: NonNullable<Analysis["ec50NotCompared"]>, language: Language) {
+  return language === "zh"
+    ? `未比较 EC50：${ec50Reason(reason, language)}。比较需要每个值都声明实验单位，且每组至少两个单位。每个单位需要五个剂量，并能拟合出曲线。`
+    : `The EC50s were not compared: ${ec50Reason(reason, language)}. A comparison needs an experimental unit on every value and at least two units per group. Each unit needs five doses and a curve that fits.`;
 }
 
 export function methodsSentence(
@@ -217,6 +258,11 @@ export function methodsSentence(
     const count = counts(n, language);
     core = zh ? `对${groupNames.join("和")}的每个实验单位分别拟合 4PL 曲线，用双侧 Welch t 检验比较 log10 EC50（实验单位数 n = ${count}）。将估计差值和置信区间反变换为 EC50 几何均值比及其区间。`
       : `A 4PL curve was fitted to each experimental unit in ${groupNames.join(" and ")} (n = ${count} units). A two-sided Welch t-test compared log10 EC50, and the difference and its confidence interval were back-transformed to a geometric mean EC50 ratio and interval.`;
+  } else if (analysis.method === "ec50_intervals") {
+    const curves = (analysis.result.curveEc50s ?? []).map((curve) =>
+      `${formatLevel(curve.group, language)} ${formatNumber(curve.ec50)} (${formatNumber(curve.level * 100)}% ${zh ? "置信区间" : "CI"} [${formatNumber(curve.lower)}, ${formatNumber(curve.upper)}])`);
+    core = zh ? `对每组拟合一条 4PL 曲线，EC50 为：${curves.join("；")}。区间只描述一次拟合，不代表实验之间的一致程度；未比较两者。`
+      : `One 4PL curve was fitted to each group, with EC50: ${curves.join("; ")}. The intervals describe one fit, not the agreement between experiments, and the EC50s were not compared.`;
   } else if (analysis.method === "ec50_extra_sum_of_squares") {
     core = zh ? `用${label}比较${groupNames.join("和")}的共享与独立 EC50 模型。`
       : `An ${label} compared the shared and separate EC50 models for ${groupNames.join(" and ")}.`;

@@ -15,14 +15,9 @@ from pydantic import ValidationError
 from test_research_charts import prepared_csv
 
 from labviz_api.label_markup import parse_label, prepare_label
+from labviz_api.plan_ticks import nice_axis
 from labviz_api.refusals import PreparationError
-from labviz_api.render_plan import (
-    RenderPlan,
-    build_research_plan,
-    grayscale,
-    merge_layers,
-    nice_axis,
-)
+from labviz_api.render_plan import RenderPlan, build_research_plan, grayscale, merge_layers
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
@@ -448,15 +443,16 @@ def test_conditions_say_nothing_about_a_group_nobody_filled_in() -> None:
         "chart-conditions-groups",
         {"groups": "B"},
     )
-    # The last row has no group.
+    # The last row has no group: refused until the table is filled in for such rows too.
+    rows = "s,v,g\na,1,A\nb,2,A\nc,3,\n"
+    mapping = {"sample": "s", "experimentalUnit": "s", "group": "g"}
     with pytest.raises(PreparationError, match="a group for every row"):
-        chart(
-            "s,v,g\na,1,A\nb,2,A\nc,3,\n",
-            {"conditions": table},
-            sample="s",
-            experimentalUnit="s",
-            group="g",
-        )
+        chart(rows, {"conditions": table}, **mapping)
+    filled = {"groups": ["A", None], "rows": [{"label": "Drug", "groups": ["A"]}]}
+    plan = build_research_plan(chart(rows, {"conditions": filled}, **mapping))
+    names = [tick["label"].split("\n")[0] for tick in plan["panels"][0]["axes"]["x"]["ticks"]]
+    cells = dict(zip(names, plan["panels"][0]["conditions"][0]["cells"], strict=True))
+    assert cells == {"A": "+", "Undeclared": "−"}
     with pytest.raises(ValidationError, match="only groups of its table"):
         ScientificChartSpec.model_validate(
             {"conditions": {**table, "rows": [{"label": "Drug", "groups": ["B"]}]}}

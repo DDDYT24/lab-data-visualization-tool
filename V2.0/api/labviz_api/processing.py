@@ -1,4 +1,4 @@
-"""Tabular parsing, quality inspection, sampling, and figure rendering."""
+"""Tabular parsing, quality inspection, sampling, and chart analysis."""
 
 from __future__ import annotations
 
@@ -7,199 +7,51 @@ from typing import TYPE_CHECKING
 from labviz_api.scientific_imports import scientific_module
 
 if TYPE_CHECKING:
-    import matplotlib
     import numpy as np
     import pandas as pd
 else:
-    matplotlib = scientific_module("matplotlib")
     np = scientific_module("numpy")
     pd = scientific_module("pandas")
 
-import base64
 import csv
 import io
 import json
 import math
-import os
 import re
-import threading
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime
-from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
-from zipfile import BadZipFile, ZipFile
 
-from .cancellation import CancelToken
 from .cleaning_recipe import EXCLUDING_ACTIONS, FrozenRows
 from .engine.fit.classic import MAX_ANALYSIS_POINTS as MAX_ANALYSIS_POINTS
 from .engine.fit.classic import _advanced_analysis_disclosures, _fit_analysis
 from .engine.fit.errors import ProcessingError as ProcessingError
 from .engine.fit.numeric import _numeric
+from .line_runs import GroupRuns, Runs
 from .models import ChartSpec, JsonScalar
 from .plan_classic import SERIES_KINDS, build_classic_plan, envelope_positions
 from .render_contract import GEOMETRY
-from .render_plan_draw import dense_bars, draw_panel
-
-if os.environ.get("LABVIZ_DESKTOP_MODE") == "1":
-    os.environ["MPLBACKEND"] = "Agg"
-else:
-    matplotlib.use("Agg")
+from .workbook_archive import MAX_SHEET_ROWS, unsaved_formula, validate_xlsx_archive
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".txt", ".json", ".xlsx"}
 MAX_PREVIEW_ROWS = 200
 MAX_PREVIEW_CELLS = 15_000
 MAX_FINDING_ROW_IDS = 100
-MAX_XLSX_ENTRIES = 5_000
-MAX_XLSX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
+MAX_TABLE_COLUMNS = 500
+#: A full table of the largest upload: a digit and a comma for each cell. Rows that leave cells out
+#: could ask for thousands of times as many.
+MAX_TABLE_CELLS = 25_000_000
+#: The groups a chart of a file can draw apart.
+MAX_CLASSIC_GROUPS = 12
 MAX_GRID_CANDIDATE_COLUMNS = 12
 MIN_GRID_COVERAGE = 0.8
+#: What a spreadsheet runs when it opens a CSV file; after a sign only what calls or refers.
+FORMULA = re.compile(r"\s*(?:[=@]|[+-]\s*[\w(].*[(|!])", re.DOTALL)
 UNIT_PATTERN = re.compile(r"^\s*(.*?)\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$")
-CJK_FONT_ENV = "LABVIZ_CJK_FONT_PATH"
-CJK_FONT_NAMES = (
-    "NotoSansSC-Regular.ttf",
-    # Windows can install this one. Matplotlib draws its default weight, Thin.
-    "NotoSansSC-VF.ttf",
-    "NotoSansCJKsc-Regular.otf",
-    "NotoSansCJK-Regular.ttc",
-    "msyh.ttc",
-    "simsun.ttc",
-    "Deng.ttf",
-    "PingFang.ttc",
-)
-
-
-def _cjk_font_candidates() -> list[Path]:
-    candidates: list[Path] = []
-    configured = os.environ.get(CJK_FONT_ENV, "").strip()
-    if configured:
-        candidates.append(Path(configured).expanduser())
-
-    asset_root = Path(__file__).resolve().parents[2] / "assets" / "fonts"
-    candidates.extend(asset_root / name for name in CJK_FONT_NAMES)
-
-    windir = os.environ.get("WINDIR", "")
-    if windir:
-        candidates.extend(Path(windir) / "Fonts" / name for name in CJK_FONT_NAMES)
-
-    candidates.extend(
-        Path(path) / name
-        for path in (
-            "/usr/share/fonts/opentype/noto",
-            "/usr/share/fonts/truetype/noto",
-            "/usr/local/share/fonts",
-            "/System/Library/Fonts",
-            "/Library/Fonts",
-        )
-        for name in CJK_FONT_NAMES
-    )
-    return candidates
-
-
-@lru_cache(maxsize=1)
-def _cjk_font_info() -> tuple[str, str] | None:
-    """Return a registered CJK family and its source path, if one is available."""
-    from matplotlib import font_manager
-
-    seen: set[Path] = set()
-    for candidate in _cjk_font_candidates():
-        resolved = candidate.resolve() if candidate.exists() else candidate
-        if resolved in seen or not resolved.is_file():
-            continue
-        seen.add(resolved)
-        try:
-            font_manager.fontManager.addfont(str(resolved))
-            family = font_manager.FontProperties(fname=str(resolved)).get_name()
-        except (OSError, RuntimeError, ValueError):
-            continue
-        if family:
-            # Text that names the family must be drawn from this file. An installed copy of the
-            # same family (Windows can add its own Noto Sans SC, another revision with other
-            # metrics) would otherwise win the lookup, and exports would depend on the machine.
-            # addfont above cleared matplotlib's lookup cache, so no stale match remains.
-            manager = font_manager.fontManager
-            manager.ttflist = [
-                font
-                for font in manager.ttflist
-                if font.name != family or Path(font.fname).resolve() == resolved
-            ]
-            return family, str(resolved)
-    return None
-
-
-def cjk_font_properties(
-    info: tuple[str, str], generic: str, size: float | str | None = None
-) -> Any:
-    """The CJK file for every glyph, with its family name for the text SVG viewers draw."""
-    from matplotlib.font_manager import FontProperties
-
-    return FontProperties(family=[info[0], generic], fname=info[1], size=size)
-
-
-#: Matplotlib's rcParams are global and `rc_context` restores a snapshot of all of them on exit,
-#: so two threads saving with different settings can undo each other mid-save. Every save that
-#: sets rcParams holds this lock: classic exports here, research charts and figures in
-#: research_chart_render.
-RENDER_LOCK = threading.RLock()
-
-
-def embed_svg_font(svg: bytes, figure: Any, font_path: str, family: str) -> bytes:
-    """Embed the glyphs a figure's text uses, so SVG text renders without the OS font."""
-    from fontTools import subset
-
-    font = subset.load_font(font_path, subset.Options())
-    subsetter = subset.Subsetter()
-    subsetter.populate(
-        text="".join(item.get_text() for item in figure.findobj(matplotlib.text.Text))
-    )
-    subsetter.subset(font)
-    font_buffer = io.BytesIO()
-    font.save(font_buffer)
-    font.close()
-    encoded = base64.b64encode(font_buffer.getvalue()).decode("ascii")
-    css = (
-        f"<style>@font-face{{font-family:'{family}';"
-        f"src:url(data:font/ttf;base64,{encoded}) format('truetype');}}</style>"
-    )
-    return svg.replace(b"<defs>", b"<defs>" + css.encode("utf-8"), 1)
-
-
-def _contains_cjk(value: object) -> bool:
-    text = str(value)
-    return any(
-        0x2E80 <= ord(character) <= 0x2FFF
-        or 0x3040 <= ord(character) <= 0x30FF
-        or 0x31A0 <= ord(character) <= 0x31FF
-        or 0x3400 <= ord(character) <= 0x4DBF
-        or 0x4E00 <= ord(character) <= 0x9FFF
-        or 0xAC00 <= ord(character) <= 0xD7AF
-        for character in text
-    )
-
-
-def _chart_needs_cjk_font(frame: pd.DataFrame, chart: ChartSpec) -> bool:
-    visible_text = [
-        chart.title,
-        chart.subtitle,
-        chart.x_axis.title,
-        chart.x_axis.unit,
-        chart.y_axis.title,
-        chart.y_axis.unit,
-        *(item.label for item in chart.series),
-    ]
-    if any(_contains_cjk(value) for value in visible_text):
-        return True
-    for column in frame.columns:
-        if _contains_cjk(column):
-            return True
-        if not pd.api.types.is_numeric_dtype(frame[column]) and any(
-            _contains_cjk(value) for value in frame[column].dropna()
-        ):
-            return True
-    return False
 
 
 class GridShape(TypedDict):
@@ -223,35 +75,46 @@ def validate_upload(payload: bytes, filename: str, max_upload_bytes: int) -> str
         raise ProcessingError("The uploaded file is empty.", "empty-file")
     if len(payload) > max_upload_bytes:
         limit_mb = max_upload_bytes // (1024 * 1024)
-        raise ProcessingError(f"The website accepts files up to {limit_mb} MB.", "file-too-large")
+        raise ProcessingError(
+            f"The website accepts files up to {limit_mb} MB.", "file-too-large", limit=limit_mb
+        )
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ProcessingError("Choose an XLSX, CSV, TSV, TXT, or JSON file.", "unsupported-format")
     return suffix
 
 
-def validate_xlsx_archive(payload: bytes) -> None:
-    try:
-        with ZipFile(io.BytesIO(payload)) as archive:
-            members = archive.infolist()
-            if len(members) > MAX_XLSX_ENTRIES:
-                raise ProcessingError(
-                    "The workbook contains too many internal files.", "unsafe-workbook"
-                )
-            total_size = sum(member.file_size for member in members)
-            if total_size > MAX_XLSX_UNCOMPRESSED_BYTES:
-                raise ProcessingError(
-                    "The expanded workbook is too large to process safely.", "unsafe-workbook"
-                )
-    except BadZipFile as exc:
+def _check_size(rows: int, columns: int) -> None:
+    """Refuse a table before memory is taken for the cells its rows leave out."""
+    if columns > MAX_TABLE_COLUMNS:
         raise ProcessingError(
-            "The workbook is unreadable or password protected.", "unreadable-workbook"
-        ) from exc
+            "The table contains more than 500 columns. Split it before uploading.",
+            "too-many-columns",
+        )
+    if rows * columns > MAX_TABLE_CELLS:
+        raise ProcessingError(
+            "The table has more than 25 million cells. Split it before uploading.",
+            "too-many-cells",
+        )
+
+
+def _uneven_rows() -> ProcessingError:
+    """pandas takes the first cells of rows longer than the header for the names of the rows and
+    moves every other value one column over."""
+    return ProcessingError(
+        "The rows have more cells than the header. Name every column, row names too, and "
+        "check what separates the columns.",
+        "uneven-rows",
+    )
 
 
 def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) -> None:
     if suffix not in {".csv", ".tsv", ".txt"}:
         return
+    # UTF-16 without its mark decodes as UTF-8 with a NUL after each letter, and pandas ends a
+    # number at a NUL.
+    if b"\0" in payload:
+        raise ProcessingError("The text file is not valid UTF-8 data.", "invalid-text-encoding")
     try:
         text = payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -267,7 +130,8 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
             delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",\t;|").delimiter
         except csv.Error:
             delimiter = "\t" if "\t" in text else ","
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    # Like pandas, without the blank lines.
+    reader = (row for row in csv.reader(io.StringIO(text), delimiter=delimiter) if row)
     header: list[str] | None = None
     for _ in range(header_row):
         try:
@@ -276,6 +140,11 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
             break
     if header is None:
         return
+    first = next(reader, [])
+    _check_size(payload.count(b"\n"), max(len(header), len(first)))
+    # What separates the columns of a .txt file is only guessed here.
+    if suffix != ".txt" and len(first) > len(header):
+        raise _uneven_rows()
     column_names = [
         str(column).strip() or f"Column {index + 1}" for index, column in enumerate(header)
     ]
@@ -284,7 +153,81 @@ def _validate_delimited_headers(payload: bytes, suffix: str, header_row: int) ->
         raise ProcessingError(
             f"Column names must be unique after trimming: {', '.join(sorted(duplicates))}",
             "duplicate-columns",
+            columns=", ".join(sorted(duplicates)),
         )
+
+
+def _json_table(payload: bytes) -> Any:
+    """The parsed JSON; its size is checked before pandas fills in what records leave out."""
+
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        item = dict(pairs)
+        if len(item) != len(pairs):
+            # JSON readers keep the last value of a repeated name and drop the others.
+            name = Counter(name for name, _ in pairs).most_common(1)[0][0]
+            raise ProcessingError(
+                f"A record names '{name:.100}' twice.", "duplicate-columns", columns=f"{name:.100}"
+            )
+        return item
+
+    parsed = json.loads(payload.decode("utf-8-sig"), object_pairs_hook=once)
+    if isinstance(parsed, list | dict):
+        items = parsed.values() if isinstance(parsed, dict) else parsed
+        names: set[str] = set()
+        longest = 0
+        for item in items:
+            if isinstance(item, dict):
+                names.update(item)
+            elif isinstance(item, list):
+                longest = max(longest, len(item))
+        sides = max(len(names), longest, 1), len(parsed)
+        _check_size(*(sides if isinstance(parsed, dict) else reversed(sides)))
+    return parsed
+
+
+def _bound_rows(sheet: Any) -> None:
+    """Stop reading a worksheet at the size of table that is taken.
+
+    A few bytes can place a value in the last row and column of Excel, and pandas makes every row
+    as wide as the widest.
+    """
+    cells_by_row = sheet._cells_by_row
+
+    def bounded(*args: Any, **kwargs: Any) -> Iterator[tuple[Any, ...]]:
+        width = 1
+        for number, row in enumerate(cells_by_row(*args, **kwargs), 1):
+            for column in range(len(row), width, -1):
+                if row[column - 1].value is not None:
+                    width = column
+                    break
+            if number > MAX_SHEET_ROWS:
+                raise ProcessingError("A sheet has more rows than Excel allows.", "unsafe-workbook")
+            _check_size(number, width)
+            yield row
+
+    sheet._cells_by_row = bounded
+
+
+def _plain_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    """Whole numbers beyond 64 bits as decimal numbers, as a number has one type everywhere.
+
+    They would be stored as another number, or not at all.
+    """
+    for column in frame.columns:
+        series = frame[column]
+        if series.dtype == "uint64":
+            frame[column] = series.astype("float64")
+        elif series.dtype == object:
+            values = series.dropna()
+            if any(isinstance(value, list | dict) for value in values):
+                raise ProcessingError(
+                    f"'{column!s:.100}' holds lists or records instead of single values.",
+                    "nested-values",
+                    column=f"{column!s:.100}",
+                )
+            if len(values) and all(type(value) in (int, float) for value in values):
+                frame[column] = series.astype("float64")
+    return frame
 
 
 def load_dataframe(
@@ -320,8 +263,7 @@ def load_dataframe(
                 encoding="utf-8-sig",
             )
         elif suffix == ".json":
-            parsed = json.loads(payload.decode("utf-8-sig"))
-            frame = pd.DataFrame(parsed)
+            frame = pd.DataFrame(_json_table(payload))
         else:
             validate_xlsx_archive(payload)
             workbook = pd.ExcelFile(source, engine="openpyxl")
@@ -333,8 +275,23 @@ def load_dataframe(
                 raise ProcessingError(
                     f"The workbook has no worksheet named '{sheet_name}'.",
                     "sheet-not-found",
+                    sheet=sheet_name,
                 )
+            sheet = workbook.book[sheet_name]
+            _bound_rows(sheet)
             frame = workbook.parse(sheet_name=sheet_name, header=pandas_header)
+            if frame.isna().to_numpy().any():
+                with sheet._get_source() as part:
+                    cell = unsaved_formula(part, header_row)
+                if cell:
+                    raise ProcessingError(
+                        f"{cell} is a formula without a saved value. Open the workbook in Excel, "
+                        "save it and choose it again.",
+                        "formula-without-value",
+                        cell=cell,
+                    )
+        if suffix == ".txt" and not frame.index.equals(pd.RangeIndex(len(frame))):
+            raise _uneven_rows()
     except ProcessingError:
         raise
     except UnicodeDecodeError as exc:
@@ -343,18 +300,16 @@ def load_dataframe(
         ) from exc
     except Exception as exc:
         raise ProcessingError(
-            f"Could not read '{Path(filename).name}' as tabular data.", "unreadable-file"
+            f"Could not read '{Path(filename).name}' as tabular data.",
+            "unreadable-file",
+            file=Path(filename).name,
         ) from exc
 
     if frame.columns.empty:
         raise ProcessingError("The file does not contain any columns.", "empty-table")
     if frame.empty:
         raise ProcessingError("The selected table contains no data rows.", "empty-table")
-    if len(frame.columns) > 500:
-        raise ProcessingError(
-            "The table contains more than 500 columns. Split it before uploading.",
-            "too-many-columns",
-        )
+    _check_size(len(frame), len(frame.columns))
 
     column_names = [
         str(column).strip() or f"Column {index + 1}" for index, column in enumerate(frame.columns)
@@ -364,9 +319,10 @@ def load_dataframe(
         raise ProcessingError(
             f"Column names must be unique after trimming: {', '.join(sorted(duplicates))}",
             "duplicate-columns",
+            columns=", ".join(sorted(duplicates)),
         )
     frame.columns = column_names
-    return frame, sheet_name, available_sheets, header_row
+    return _plain_columns(frame), sheet_name, available_sheets, header_row
 
 
 def _column_label_and_unit(column: str) -> tuple[str, str | None]:
@@ -723,6 +679,7 @@ def build_quality_report(
         raise ProcessingError(
             f"Valid ranges require existing numeric columns: {', '.join(invalid)}",
             "invalid-quality-rule",
+            columns=", ".join(invalid),
         )
 
     for column in frame.select_dtypes(include="number").columns:
@@ -1019,13 +976,14 @@ def default_chart_spec(
         "title": (
             f"{y_label} distribution"
             if chart_type in {"histogram", "box"}
-            else f"{y_label} over {x_label}"
+            else f"{y_label} vs {x_label}"
         ),
         "xAxis": {"field": x_field, "title": x_label, "unit": x_unit or ""},
         "yAxis": {"field": y_field, "title": y_label, "unit": y_unit or ""},
         "series": series,
         "groupField": group_field,
         "panelCount": 1,
+        "runs": "separate",
         "export": {
             "format": "png",
             "dpi": 300,
@@ -1033,6 +991,22 @@ def default_chart_spec(
             "grayscalePreview": False,
         },
     }
+
+
+def formula_free(frame: pd.DataFrame) -> pd.DataFrame:
+    """The table for a CSV file, in which no text of the source file runs as a formula.
+
+    Such a text gets an apostrophe. Labels that start like one, as the genotype ``+/+``, stay.
+    """
+
+    def plain(value: Any) -> Any:
+        return "'" + value if isinstance(value, str) and FORMULA.match(value) else value
+
+    safe = frame.rename(columns=plain)
+    for column in safe.columns:
+        if _column_kind(safe[column]) == "text":
+            safe[column] = safe[column].map(plain)
+    return safe
 
 
 def serialize_dataframe(frame: pd.DataFrame) -> bytes:
@@ -1183,7 +1157,10 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
     missing = sorted(field for field in fields if field not in frame.columns)
     if missing:
         raise ProcessingError(
-            f"Chart fields are missing: {', '.join(missing)}", "invalid-chart-fields"
+            f"Chart fields are missing: {', '.join(missing)}",
+            "invalid-chart-fields",
+            reason="missing",
+            where=", ".join(missing),
         )
 
     if chart.group_field and chart.type not in {"line", "scatter", "bar"}:
@@ -1198,6 +1175,8 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
         raise ProcessingError(
             "The X field must be different from every response field.",
             "invalid-chart-fields",
+            reason="repeated",
+            where=chart.x_axis.field,
         )
 
     numeric_fields = [item.field for item in chart.series]
@@ -1209,16 +1188,22 @@ def validate_chart_fields(frame: pd.DataFrame, chart: ChartSpec) -> None:
                 raise ProcessingError(
                     f"3D surface panel {panel} needs separate Y and Z fields.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             if len(panel_fields) > 2:
                 raise ProcessingError(
                     f"3D surface panel {panel} accepts exactly one Y field and one Z field.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             if panel_fields[0] == panel_fields[1]:
                 raise ProcessingError(
                     "3D surface Y and Z fields must be different.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
     if chart.fitting.model != "none" or chart.uncertainty.mode != "none":
         numeric_fields.append(chart.x_axis.field)
@@ -1385,7 +1370,7 @@ def _chart_recommendations(frame: pd.DataFrame, chart: ChartSpec) -> list[dict[s
         repeated_x = int(frame[x_field].nunique(dropna=True)) < int(frame[x_field].notna().sum())
         reason_code = (
             "chart.recommendation.surface-grid-line"
-            if chart.type == "line" and repeated_x
+            if chart.type == "line" and chart.runs is None and repeated_x
             else "chart.recommendation.surface-grid"
         )
         reason = (
@@ -1483,7 +1468,7 @@ def _grouped_frames(frame: pd.DataFrame, chart: ChartSpec) -> list[tuple[Any, pd
         return [(None, frame)]
     complete_groups = frame[chart.group_field].dropna()
     group_values = sorted(complete_groups.unique().tolist(), key=lambda value: str(value))
-    if len(group_values) > 12:
+    if len(group_values) > MAX_CLASSIC_GROUPS:
         raise ProcessingError(
             "The selected grouping field has more than 12 groups. Filter or combine groups first.",
             "too-many-groups",
@@ -1495,15 +1480,18 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
     validate_chart_fields(frame, chart)
     x_field = chart.x_axis.field
     analyses = []
-    grouped_frames = _grouped_frames(frame, chart)
+    grouped_frames = [
+        (value, rows, _group_runs(rows, chart)) for value, rows in _grouped_frames(frame, chart)
+    ]
     for series in chart.series:
-        for group_value, series_frame in grouped_frames:
+        for group_value, series_frame, group_runs in grouped_frames:
             fit: dict[str, Any] | None = None
             uncertainty: dict[str, Any] | None = None
             residual_diagnostic: dict[str, Any] | None = None
             disclosures: list[dict[str, Any]] = []
             fit_warnings: list[str] = []
             uncertainty_warnings: list[str] = []
+            refusals: list[dict[str, Any]] = []
             if chart.type in {"line", "scatter", "bar"}:
                 try:
                     fit, fit_warnings, residual_diagnostic, disclosures = _fit_analysis(
@@ -1511,12 +1499,14 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     )
                 except ProcessingError as exc:
                     fit_warnings = [str(exc)]
+                    refusals.append(exc.body())
                 try:
                     uncertainty, uncertainty_warnings = _uncertainty_analysis(
                         series_frame, x_field, series.field, chart
                     )
                 except ProcessingError as exc:
                     uncertainty_warnings = [str(exc)]
+                    refusals.append(exc.body())
             if not disclosures:
                 complete_count = 0
                 if x_field in series_frame.columns and series.field in series_frame.columns:
@@ -1527,6 +1517,9 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     fit_status="insufficient-data" if fit_warnings else "not-requested",
                 )
             group_label = str(group_value) if group_value is not None else None
+            points, runs = _series_points(
+                series_frame, chart, series.field, group_runs, reduce=True
+            )
             analyses.append(
                 {
                     "field": series.field,
@@ -1537,12 +1530,24 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
                     ),
                     "panel": series.panel,
                     "group": _json_value(group_value),
-                    "points": _series_points(series_frame, x_field, series.field, reduce=True),
+                    "points": points,
+                    **(
+                        {
+                            "runs": {
+                                "source": runs.source,
+                                "fields": runs.fields,
+                                "count": runs.count,
+                            }
+                        }
+                        if runs
+                        else {}
+                    ),
                     "fit": fit,
                     "uncertainty": uncertainty,
                     "residualDiagnostic": residual_diagnostic,
                     "disclosures": disclosures,
                     "warnings": [*fit_warnings, *uncertainty_warnings],
+                    **({"refusals": refusals} if refusals else {}),
                 }
             )
     return {
@@ -1552,11 +1557,28 @@ def analyze_chart(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
     }
 
 
+def _group_runs(frame: pd.DataFrame, chart: ChartSpec) -> GroupRuns | None:
+    """The runs of one group's rows, where the chart draws a line for each."""
+    x_field = chart.x_axis.field
+    if chart.type != "line" or chart.runs != "separate" or x_field not in frame.columns:
+        return None
+    used = {x_field, *(item.field for item in chart.series)}
+    used |= {chart.group_field or x_field, chart.uncertainty.error_field or x_field}
+    return GroupRuns(frame[frame[x_field].notna()], x_field, used)
+
+
 def _series_points(
-    frame: pd.DataFrame, x_field: str, y_field: str, *, reduce: bool = False
-) -> list[dict[str, Any]]:
+    frame: pd.DataFrame,
+    chart: ChartSpec,
+    y_field: str,
+    group_runs: GroupRuns | None,
+    *,
+    reduce: bool = False,
+) -> tuple[list[dict[str, Any]], Runs | None]:
+    """The points of one series in the order of the table, each with its run where runs are told."""
+    x_field = chart.x_axis.field
     if x_field not in frame.columns or y_field not in frame.columns:
-        return []
+        return [], None
     if x_field == y_field:
         numeric = pd.to_numeric(frame[y_field], errors="coerce").dropna()
         if reduce:
@@ -1565,27 +1587,35 @@ def _series_points(
             {"x": _json_value(value), "y": float(value)}
             for value in numeric.tolist()
             if math.isfinite(float(value))
-        ]
+        ], None
     complete = frame[[x_field, y_field]].dropna()
     numeric_y = pd.to_numeric(complete[y_field], errors="coerce")
     complete = complete[numeric_y.notna()].copy()
     complete[y_field] = numeric_y[numeric_y.notna()]
+    runs: Runs | None = None
+    if group_runs is not None:
+        runs = group_runs.of(np.asarray(group_runs.rows.index.isin(complete.index)))
+    numbers = runs.index if runs and runs.count > 1 else None
     if reduce:
-        complete = complete.iloc[envelope_positions(complete[y_field].to_numpy(dtype=float))]
-    return [
+        keep = envelope_positions(complete[y_field].to_numpy(dtype=float))
+        complete = complete.iloc[keep]
+        numbers = numbers[keep] if numbers is not None else None
+    points: list[dict[str, Any]] = [
         {"x": _json_value(x), "y": float(y)}
         for x, y in zip(complete[x_field].tolist(), complete[y_field].tolist(), strict=True)
-        if math.isfinite(float(y))
     ]
+    if numbers is not None:
+        points = [{**point, "run": int(run)} for point, run in zip(points, numbers, strict=True)]
+    return [point for point in points if math.isfinite(point["y"])], runs
 
 
 def series_rows(frame: pd.DataFrame, chart: ChartSpec) -> list[list[dict[str, Any]]]:
     """Every row of each analysis series, in the order ``analyze_chart`` lists them."""
-    groups = _grouped_frames(frame, chart)
+    groups = [(rows, _group_runs(rows, chart)) for _, rows in _grouped_frames(frame, chart)]
     return [
-        _series_points(group_frame, chart.x_axis.field, series.field)
+        _series_points(rows, chart, series.field, group_runs)[0]
         for series in chart.series
-        for _, group_frame in groups
+        for rows, group_runs in groups
     ]
 
 
@@ -1707,6 +1737,7 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "3D surface fields contain "
             f"{diagnostic['nonFinitePoints']} non-finite point(s); fix or remove those rows.",
             "surface-invalid-values",
+            count=diagnostic["nonFinitePoints"],
         )
     if status == "insufficient-points":
         return ProcessingError(
@@ -1724,12 +1755,14 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "The selected X/Y coordinates contain "
             f"{diagnostic['duplicateCoordinateRows']} duplicate row(s); keep one Z value per pair.",
             "surface-duplicate-coordinates",
+            count=diagnostic["duplicateCoordinateRows"],
         )
     if status == "missing-grid":
         return ProcessingError(
             "The selected X/Y coordinates are missing "
             f"{diagnostic['missingGridCells']} grid cell(s); provide a complete rectangular grid.",
             "surface-missing-grid",
+            count=diagnostic["missingGridCells"],
         )
     if status == "irregular-grid":
         return ProcessingError(
@@ -1737,7 +1770,12 @@ def _surface_diagnostic_error(diagnostic: dict[str, Any]) -> ProcessingError:
             "or a scatter plot.",
             "surface-irregular-grid",
         )
-    return ProcessingError("The selected 3D points do not span a surface.", "invalid-chart-fields")
+    return ProcessingError(
+        "The selected 3D points do not span a surface.",
+        "invalid-chart-fields",
+        reason="other",
+        where="",
+    )
 
 
 def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, Any]:
@@ -1805,6 +1843,8 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
                 raise ProcessingError(
                     "Each correlation heatmap needs at least two numeric series.",
                     "invalid-chart-fields",
+                    reason="heatmap",
+                    where=panel,
                 )
             correlation = frame[fields].corr().to_numpy(dtype=float)
             heatmaps.append(
@@ -1824,6 +1864,8 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
                 raise ProcessingError(
                     "Each 3D surface needs Y and Z series in addition to the X field.",
                     "invalid-chart-fields",
+                    reason="surface",
+                    where=panel,
                 )
             y_field, z_field = items[0].field, items[1].field
             _numeric(frame, [chart.x_axis.field, y_field, z_field])
@@ -1858,276 +1900,6 @@ def _derived_chart_preview(frame: pd.DataFrame, chart: ChartSpec) -> dict[str, A
         "surfacePoints": surface_points,
         "surfaceDiagnostics": surface_diagnostics,
     }
-
-
-def _analysis_export_note(analyses: list[dict[str, Any]]) -> str:
-    notes: list[str] = []
-    for analysis in analyses:
-        fit = analysis.get("fit")
-        if not fit:
-            continue
-        diagnostic = analysis.get("residualDiagnostic") or {}
-        confidence = fit.get("confidenceMethod", "none")
-        interval_kind = fit.get("intervalKind", "none")
-        if interval_kind == "pointwise-mean":
-            interval = f"pointwise {confidence} mean interval"
-        elif interval_kind == "prediction":
-            interval = f"{confidence} prediction interval"
-        elif interval_kind == "simultaneous":
-            interval = f"{confidence} simultaneous mean band"
-        else:
-            interval = "no confidence band"
-        rmse = diagnostic.get("rmse")
-        residual_note = f", residual RMSE={float(rmse):.4g}" if rmse is not None else ""
-        notes.append(
-            f"{analysis['label']}: n={fit['sampleSize']}, excluded={fit['excludedCount']}; "
-            f"{fit['fitMethod']}, {interval}{residual_note}. "
-            "Assumptions: selected model form and representative complete observations. "
-            "Deferred: multiplicity correction across series or groups."
-        )
-    return "\n".join(notes)
-
-
-def render_chart(
-    frame: pd.DataFrame,
-    chart: ChartSpec,
-    *,
-    provenance: dict[str, Any] | None = None,
-    tiff_dpi: int | None = None,
-    cancellation: CancelToken | None = None,
-    _target_figure: Any = None,
-    _target_axes: Any = None,
-    _frozen_analysis: dict[str, Any] | None = None,
-    _series_colors: dict[str, str] | None = None,
-    _plan: dict[str, Any] | None = None,
-) -> bytes:
-    from matplotlib.figure import Figure
-
-    if cancellation is not None:
-        cancellation.check()
-    if frame.empty:
-        raise ProcessingError("There are no rows available to export.", "empty-chart-data")
-    export = chart.export_settings
-    resolved_font_family: str = export.font_family
-    resolved_font_properties: Any | None = None
-    if _chart_needs_cjk_font(frame, chart):
-        cjk_font = _cjk_font_info()
-        if cjk_font is None:
-            raise ProcessingError(
-                "Chinese labels require a CJK-capable font. Install Noto Sans SC or set "
-                f"{CJK_FONT_ENV} to an OFL-compatible font file.",
-                "cjk-font-unavailable",
-            )
-        resolved_font_family = cjk_font[0]
-        resolved_font_properties = cjk_font_properties(cjk_font, "sans-serif")
-    sizes = {
-        "single-column": (3.35, 2.6),
-        "double-column": (7.1, 4.4),
-        "a4": (8.27, 11.69),
-        "custom": (6.0, 4.0),
-    }
-    figure_size = sizes[export.size_preset]
-    if export.size_preset == "custom":
-        assert export.width is not None and export.height is not None
-        unit_scale = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}[export.unit]
-        figure_size = (export.width * unit_scale, export.height * unit_scale)
-    if tiff_dpi is not None:
-        from .research_tiff import check_raster_size
-
-        check_raster_size(*figure_size, tiff_dpi)
-    if figure_size[0] * figure_size[1] * (tiff_dpi or export.dpi) ** 2 > 50_000_000:
-        raise ProcessingError(
-            "The requested dimensions and DPI would use too much memory. Choose a smaller size.",
-            "figure-too-large",
-        )
-
-    figure = _target_figure or Figure(figsize=figure_size, dpi=export.dpi)
-    column_count = 1 if chart.panel_count == 1 else 2
-    row_count = math.ceil(chart.panel_count / column_count)
-    axes = _target_axes or [
-        figure.add_subplot(
-            row_count,
-            column_count,
-            index + 1,
-            projection="3d" if chart.type == "surface3d" else None,
-        )
-        for index in range(chart.panel_count)
-    ]
-    derived = _frozen_analysis or analyze_chart(frame, chart)
-    if cancellation is not None:
-        cancellation.check()
-    analyses = derived["series"]
-    preview = derived["preview"]
-    if chart.type == "surface3d":
-        invalid_diagnostics = [
-            diagnostic
-            for diagnostic in preview["surfaceDiagnostics"]
-            if diagnostic["status"] != "valid"
-        ]
-        if invalid_diagnostics:
-            raise _surface_diagnostic_error(invalid_diagnostics[0])
-    plan = _plan or classic_plan(frame, chart, derived, series_colors=_series_colors)
-    if plan is None:
-        raise ProcessingError(
-            "The selected 3D points do not span a surface.", "invalid-chart-fields"
-        )
-
-    for panel_index, axis in enumerate(axes, start=1):
-        if cancellation is not None:
-            cancellation.check()
-        panel_series = [
-            (series_index, item)
-            for series_index, item in enumerate(chart.series)
-            if item.panel == panel_index
-        ]
-        if not panel_series:
-            axis.set_axis_off()
-            continue
-        secondary_axis: Any | None = None
-        if (
-            chart.secondary_y_axis.enabled
-            and chart.type in {"line", "scatter", "bar"}
-            and any(item.y_axis == "secondary" for _, item in panel_series)
-        ):
-            secondary_axis = axis.twinx()
-
-        draw_panel(
-            axis,
-            next(p for p in plan["panels"] if p["id"] == str(panel_index)),
-            secondary=secondary_axis,
-            dense=plan["rendering"]["rasterizePoints"],
-        )
-
-        if chart.panel_count == 1:
-            axis.set_title(f"{chart.title}\n{chart.subtitle}" if chart.subtitle else chart.title)
-        else:
-            axis.set_title(f"Panel {panel_index}")
-        _configure_legend(axis, export.legend_position)
-        if secondary_axis is not None:
-            _configure_legend(secondary_axis, export.legend_position)
-
-    if cancellation is not None:
-        cancellation.check()
-    if _target_axes is not None:
-        return b""
-
-    if chart.panel_count > 1:
-        figure.suptitle(
-            f"{chart.title}\n{chart.subtitle}" if chart.subtitle else chart.title,
-            fontsize=export.font_size + 2,
-        )
-    footer_parts: list[str] = []
-    if provenance:
-        acquisition = [f"Experiment: {provenance['title']}", f"run: {provenance['runLabel']}"]
-        if provenance.get("replicateId"):
-            acquisition.append(f"replicate: {provenance['replicateId']}")
-        if provenance.get("batchId"):
-            acquisition.append(f"batch: {provenance['batchId']}")
-        acquisition.extend(
-            [
-                f"experiment ID: {provenance['experimentId']}",
-                f"run ID: {provenance['experimentRunId']}",
-            ]
-        )
-        footer_parts.append("; ".join(acquisition) + ".")
-    analysis_note = _analysis_export_note(analyses)
-    if analysis_note:
-        footer_parts.append(analysis_note)
-    footer_note = "\n".join(footer_parts)
-    if footer_note:
-        figure.text(
-            0.01,
-            0.01,
-            footer_note,
-            color="#4B5563",
-            fontsize=max(6, export.font_size - 2),
-            ha="left",
-            va="bottom",
-            wrap=True,
-        )
-    for text in figure.findobj(match=lambda item: hasattr(item, "set_fontfamily")):
-        styled_text = cast(Any, text)
-        if tiff_dpi is not None and isinstance(styled_text, matplotlib.text.Text):
-            from .label_markup import prepare_label
-
-            prepare_label(styled_text)
-        if resolved_font_properties is not None:
-            styled_text.set_fontproperties(resolved_font_properties)
-        else:
-            styled_text.set_fontfamily(resolved_font_family)
-        if hasattr(styled_text, "get_fontsize") and styled_text.get_fontsize() == 10:
-            styled_text.set_fontsize(export.font_size)
-    if chart.type == "surface3d":
-        # A 3D axis places fixed tick labels only when it is drawn; unplaced, they make
-        # tight_layout give up with a warning.
-        figure.draw_without_rendering()
-    figure.tight_layout(rect=(0, 0.1, 1, 1) if footer_note else None)
-    if tiff_dpi is not None:
-        from .research_tiff import encode_tiff
-
-        with RENDER_LOCK:
-            if cancellation is not None:
-                cancellation.check()
-            payload = encode_tiff(
-                figure,
-                tiff_dpi,
-                background=export.background_color,
-                transparent=export.transparent_background,
-            )
-        if cancellation is not None:
-            cancellation.check()
-        return payload
-    output = io.BytesIO()
-    save_kwargs: dict[str, Any] = {
-        "format": export.format,
-        "dpi": export.dpi,
-        "bbox_inches": "tight",
-        "facecolor": "none" if export.transparent_background else export.background_color,
-        "transparent": export.transparent_background,
-    }
-    with RENDER_LOCK:
-        if cancellation is not None:
-            cancellation.check()
-        if export.format == "svg":
-            with matplotlib.rc_context({"svg.fonttype": "none"}):
-                figure.savefig(output, **save_kwargs)
-            if resolved_font_properties is not None:
-                if cancellation is not None:
-                    cancellation.check()
-                output = io.BytesIO(
-                    embed_svg_font(
-                        output.getvalue(),
-                        figure,
-                        str(resolved_font_properties.get_file()),
-                        resolved_font_family,
-                    )
-                )
-        elif export.format == "pdf":
-            with matplotlib.rc_context({"pdf.fonttype": 42}):
-                figure.savefig(output, **save_kwargs)
-        else:
-            figure.savefig(output, **save_kwargs)
-    if cancellation is not None:
-        cancellation.check()
-    return output.getvalue()
-
-
-def _configure_legend(axis: Any, position: str) -> None:
-    handles, labels = axis.get_legend_handles_labels()
-    if not handles or position == "none":
-        return
-    locations = {
-        "auto": "best",
-        "top": "upper center",
-        "bottom": "lower center",
-        "left": "center left",
-        "right": "center right",
-    }
-    location = locations[position]
-    if location == "best" and dense_bars(axis):
-        # The search for the best place tests every bar; see BAR_PATCH_LIMIT.
-        location = "upper right"
-    axis.legend(handles, labels, loc=location)
 
 
 def sample_csv_bytes() -> bytes:

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -15,6 +17,8 @@ from urllib.parse import urlsplit
 MAX_FILE = 50 * 1024 * 1024
 MAX_FILES_TOTAL = 100 * 1024 * 1024
 MAX_SNAPSHOT = 16 * 1024 * 1024
+# Unsaved work in 100 projects, the most the API answers for at once, with up to ten screens each.
+MAX_ENTRIES = 1000
 MAX_STAGING = 512 * 1024 * 1024
 MAX_CAPTURE_RESERVE = MAX_FILES_TOTAL
 NAMESPACES = {
@@ -74,6 +78,31 @@ def atomic(path: Path, data: bytes):
             io_path(temporary).unlink()
 
 
+def full(error) -> bool:
+    """Whether a write failed because the disk, or the user's share of it, has no room left."""
+    if isinstance(error, OSError):
+        # 39 is ERROR_HANDLE_DISK_FULL, which has no errno of its own.
+        return error.errno in (errno.ENOSPC, errno.EDQUOT) or getattr(error, "winerror", None) == 39
+    return getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+
+
+def failure(error) -> dict:
+    """What the page is told of a failed write; it says a full disk in the user's language."""
+    if full(error):
+        return {"code": "storage-full", "message": "There is no room left on the disk."}
+    # The text of the system names the file, and the page gets no path.
+    return {"message": getattr(error, "strerror", None) or str(error)}
+
+
+def staged_files(node) -> set:
+    """The files a snapshot refers to."""
+    if isinstance(node, dict):
+        if "__labvizFile" in node:
+            return {node["__labvizFile"]}
+        return set().union(*map(staged_files, node.values()))
+    return set().union(*map(staged_files, node)) if isinstance(node, list) else set()
+
+
 class Session:
     def __init__(self, root: Path, profile_id: str, bases, figures=None):
         self.root, self.profile_id, self.bases = unlinked(root), profile_id, bases
@@ -91,7 +120,27 @@ class Session:
         self.activity = {"ready": False, "busy": True, "pendingRequests": 0}
         self.last_heartbeat = 0.0
         self.error = None
+        self.discard_unfinished()
         self.loaded()
+
+    def fail(self, message, code=None):
+        self._error, self.error_code = message, code
+
+    @property
+    def error(self):
+        return self._error
+
+    @error.setter
+    def error(self, message):
+        # The code belongs to one message; whoever sets another has none unless it says so.
+        self.fail(message)
+
+    def discard_unfinished(self):
+        """A write that was cut off left a file without its name; nothing refers to it."""
+        for folder in (self.root, self.files):
+            for path in io_path(folder).glob("*.new-*"):
+                if re.fullmatch(r".+\.new-[a-f0-9]{32}", path.name) and path.is_file() and not path.is_symlink():
+                    path.unlink(missing_ok=True)
 
     def loaded(self):
         if not unlinked(self.path).exists():
@@ -114,7 +163,7 @@ class Session:
                 + str(error)
             )
 
-    def validate(self, value, check_bases=True):
+    def validate(self, value, check_bases=True, read_files=True):
         if not isinstance(value, dict) or set(value) != {
             "format",
             "profileId",
@@ -140,7 +189,7 @@ class Session:
         ):
             raise ValueError("Invalid recovery route")
         entries = value["entries"]
-        if not isinstance(entries, dict) or len(entries) > 100:
+        if not isinstance(entries, dict) or len(entries) > MAX_ENTRIES:
             raise ValueError("Too many draft components")
         references = {}
 
@@ -157,10 +206,10 @@ class Session:
                     ):
                         raise ValueError("Invalid staged file reference")
                     identifier = node["__labvizFile"]
-                    data = self.file(identifier)
-                    if len(data) != node["size"]:
+                    size = len(self.file(identifier)) if read_files else self.file_size(identifier)
+                    if size != node["size"]:
                         raise ValueError("Staged file size differs")
-                    references[identifier] = len(data)
+                    references[identifier] = size
                 else:
                     for item in node.values():
                         walk(item, depth + 1)
@@ -196,7 +245,7 @@ class Session:
             }:
                 raise ValueError("Unknown draft baseline")
             walk(entry["value"])
-        if sum(references.values()) > MAX_FILES_TOTAL or len(references) > 15:
+        if sum(references.values()) > MAX_FILES_TOTAL or len(references) > 100:
             raise ValueError("Staged source files exceed the checkpoint limit")
         if check_bases and projects:
             actual = self.bases(sorted(projects))
@@ -224,12 +273,18 @@ class Session:
                 )
         return value
 
-    def file(self, identifier):
+    def staged_path(self, identifier):
         if not isinstance(identifier, str) or not re.fullmatch(
             "[a-f0-9]{64}", identifier
         ):
             raise ValueError("Invalid staging identity")
-        path = unlinked(self.files / identifier)
+        return unlinked(self.files / identifier)
+
+    def file_size(self, identifier):
+        return self.staged_path(identifier).stat().st_size
+
+    def file(self, identifier):
+        path = self.staged_path(identifier)
         if path.stat().st_size > MAX_FILE:
             raise ValueError("Staged file exceeds the limit")
         data = path.read_bytes()
@@ -303,28 +358,11 @@ class Session:
                             retained,
                         )
                 raise
-            data = encoded(
-                {
-                    "format": "labviz-desktop-checkpoint-envelope-v1",
-                    "sha256": hashlib.sha256(encoded(value)).hexdigest(),
-                    "payload": value,
-                }
-            )
-            if len(data) > MAX_SNAPSHOT:
-                raise ValueError("The draft snapshot exceeds 16 MiB")
-            if self.warning and self.path.exists():
-                atomic(
-                    self.root / ("checkpoint.invalid-" + uuid.uuid4().hex + ".json"),
-                    self.path.read_bytes(),
-                )
-            elif self.path.exists():
+            if self.path.exists() and not self.warning:
                 atomic(self.root / "checkpoint.previous.json", self.path.read_bytes())
-            atomic(self.path, data)
-            self.initial = value
+            data = self.store(value)
             self.acknowledged = self.pending
             self.error = None
-            self.warning = None
-            self.staged_in_checkpoint.clear()
             # Cleanup is deliberately after durable replacement. A failed write
             # must leave every source needed by the previous state untouched.
             try:
@@ -336,6 +374,44 @@ class Session:
                 "checkpointId": self.pending,
                 "sha256": hashlib.sha256(data).hexdigest(),
             }
+
+    def store(self, value):
+        """Replace the snapshot whole; one that could not be read is kept beside it."""
+        data = encoded(
+            {
+                "format": "labviz-desktop-checkpoint-envelope-v1",
+                "sha256": hashlib.sha256(encoded(value)).hexdigest(),
+                "payload": value,
+            }
+        )
+        if len(data) > MAX_SNAPSHOT:
+            raise ValueError("The draft snapshot exceeds 16 MiB")
+        if self.warning and self.path.exists():
+            atomic(
+                self.root / ("checkpoint.invalid-" + uuid.uuid4().hex + ".json"),
+                self.path.read_bytes(),
+            )
+        atomic(self.path, data)
+        self.initial, self.warning = value, None
+        self.staged_in_checkpoint.clear()
+        return data
+
+    def keep(self, value):
+        """Keep the draft while the person works, so that an end nobody asked for loses only the last moment.
+
+        It pauses nothing and answers no request to pause. A project saved since does not refuse it:
+        the page settles that when the draft is opened, as for a kill between the two.
+        """
+        with self.lock:
+            self.validate(value, check_bases=False, read_files=False)
+            held = staged_files(self.initial)
+            self.store(value)
+            if held - staged_files(value):
+                try:
+                    self.collect_unreferenced(kept=True)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                    pass  # As for a checkpoint: the draft is kept, tidying up can wait.
+            return {"saved": True}
 
     def protected_sources(self):
         """Inspect all retained snapshots before reserving or reclaiming space.
@@ -382,10 +458,10 @@ class Session:
                     return None
             return references, candidates
 
-    def collect_unreferenced(self):
+    def collect_unreferenced(self, kept=False):
         """Delete unreferenced owned sources only after a durable replacement."""
         with self.lock:
-            if self.acknowledged is None or self.acknowledged != self.pending:
+            if not kept and (self.acknowledged is None or self.acknowledged != self.pending):
                 return 0
             protected = self.protected_sources()
             if protected is None:
@@ -412,12 +488,20 @@ class Session:
             "initial": self.initial,
             "warning": self.warning,
             "format": "labviz-desktop-session-v1",
+            # A page asks for /session/draft and /session/state only when it finds this.
+            "runningDraft": True,
         }
 
     def handle(self, handler):
         """Called only after the exact Origin and random token have been checked."""
         path = handler.path
         try:
+            if handler.command == "GET" and path == "/session/state":
+                # The page that is opened again has to start from the draft of now, not of the start.
+                with self.lock:
+                    state = {"initial": self.initial, "warning": self.warning}
+                handler.respond(200, state)
+                return
             if handler.command == "GET" and path.startswith("/session/files/"):
                 data = self.file(path.removeprefix("/session/files/"))
                 handler.send_response(200)
@@ -443,6 +527,8 @@ class Session:
                 value = json.loads(raw)
                 if path == "/session/checkpoint":
                     result = self.commit(value)
+                elif path == "/session/draft":
+                    result = self.keep(value)
                 elif path == "/session/activity":
                     with self.lock:
                         if (
@@ -452,13 +538,14 @@ class Session:
                         ):
                             raise ValueError("Invalid client activity")
                         self.activity, self.last_heartbeat = value, time.monotonic()
-                    result = {"error": self.error, "warning": self.warning}
+                    result = {"error": self.error, "code": self.error_code, "warning": self.warning}
                 elif path == "/session/checkpoint-error":
                     with self.lock:
                         if value.get("checkpointId") == self.pending:
-                            self.error = str(
-                                value.get("message", "Draft capture failed")
-                            )[:1000]
+                            self.fail(
+                                str(value.get("message", "Draft capture failed"))[:1000],
+                                "storage-full" if value.get("code") == "storage-full" else None,
+                            )
                     result = {"retained": True}
                 elif path == "/session/acknowledge-warning":
                     with self.lock:
@@ -468,5 +555,7 @@ class Session:
                     raise ValueError("Unknown desktop session request")
             handler.respond(200, result)
         except (ValueError, KeyError, TypeError, OSError) as error:
-            self.error = str(error)
-            handler.respond(409, {"saved": False, "message": self.error})
+            told = failure(error)
+            if path != "/session/draft":  # What fails there is tried again and holds nothing up.
+                self.fail(**told)
+            handler.respond(409, {"saved": False, **told})

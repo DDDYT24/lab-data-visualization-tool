@@ -10,10 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from labviz_api.auth import AuthService, MemoryEmailSender
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.main import create_app
 from labviz_api.models import ChartSpec
-from labviz_api.processing import ProcessingError, analyze_chart, render_chart
+from labviz_api.processing import ProcessingError, analyze_chart
 from labviz_api.repository import ProjectRepository
 
 ANSWER_KEY_PATH = (

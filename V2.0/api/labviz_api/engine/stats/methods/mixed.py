@@ -17,17 +17,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import linalg, optimize, stats
 
+from ....cancellation import checkpoint
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import level_pairs, t_comparisons
 from .base import Inputs, Level, Method, Outcome, require_residual_variance
 from .factorial import designed
+
+if TYPE_CHECKING:
+    from scipy import linalg, optimize, stats
+else:
+    linalg = scientific_module("scipy.linalg")
+    optimize = scientific_module("scipy.optimize")
+    stats = scientific_module("scipy.stats")
 
 Array = NDArray[Any]
 #: Where the criterion is first looked at: the variance of units over the residual one. Units that
@@ -111,6 +119,7 @@ def fit(readings: Array, member: NDArray[np.int64], groups: int) -> Fit:
 
     def solve(ratio: float) -> tuple[list[Array], list[Array], list[Array], float]:
         """Generalised least squares for the ratio of the variance of units to the residual one."""
+        checkpoint()
         share = [ratio / (1 + n * ratio) for n in size]
         information = weighted(1.0, [-part for part in share])
         means, rests, squares = [], [], 0.0
@@ -352,12 +361,12 @@ MIXED = (
             "A random intercept per unit, Type III tests with Kenward-Roger degrees of freedom. "
             "The groups at each level, and the levels within each group, are compared on the "
             "fitted model, with one error for all levels; the repeated-measures ANOVA uses each "
-            "level's own error. Prism 11 fits this model; Prism 8 to 10 use other degrees of "
+            "level's own error. Prism fits this model from 11.2 on; 8 to 11.1 use other degrees of "
             "freedom, so their p-values differ when readings are missing.",
             "每个单位一个随机截距；III 型检验，Kenward-Roger 自由度。"
             "各水平上的组间比较与组内各水平的比较都基于拟合的模型，所有水平共用一个误差；"
-            "重复测量方差分析则用各水平自身的误差。Prism 11 拟合的是这个模型；"
-            "Prism 8 至 10 的自由度算法不同，有缺失读数时 p 值会不同。",
+            "重复测量方差分析则用各水平自身的误差。Prism 从 11.2 起拟合的是这个模型；"
+            "Prism 8 至 11.1 的自由度算法不同，有缺失读数时 p 值会不同。",
         ),
     ),
 )

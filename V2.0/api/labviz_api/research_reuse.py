@@ -33,9 +33,10 @@ from .figure_spec import (
     parse_figure,
 )
 from .models import ChartSpec
+from .plan_notes import marked_plan
 from .processing import ProcessingError
 from .refusals import PreparationError
-from .render_plan import build_research_plan, plan_bytes
+from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
 from .research_charts import ScientificChartSpec, compute_chart, saved_chart_spec
 from .research_dataset import encode_raw
@@ -156,12 +157,16 @@ def scientific_recipe(panel: dict[str, Any], table: int) -> TemplateChart:
     science = panel["scientific"]
     chart = saved_chart_spec(science)
     analysis, compared = science.get("analysis"), []
-    if (
+    family = METHODS[chart.test.method].family if chart.test else None
+    if chart.test and chart.comparison_order and family == "two_groups":
+        # The only two groups were not chosen among others: two other names replace them.
+        if len(chart.comparison_order) == 2:
+            compared, chart.test.groups = chart.test.groups, []
+    elif (
         analysis
         and chart.test
         and not chart.test.groups
-        and METHODS[chart.test.method].family
-        in {"one_sample", "two_groups", "paired_readings", "association"}
+        and family in {"one_sample", "two_groups", "paired_readings", "association"}
     ):
         compared = [group["group"] for group in analysis["groups"]]
     return TemplateChart(
@@ -218,7 +223,7 @@ def template_from_board(
         figure = as_figure(stored)
         keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
         panels = [source(c, project_id, key) for key in keys]
-        if any("countChart" in panel for panel in panels):
+        if any("countChart" in panel or "survivalChart" in panel for panel in panels):
             raise_count_table()
         for placed, stack in zip(figure.panels, layer_ids(figure), strict=True):
             if any(
@@ -268,7 +273,8 @@ def table_recipe(store: ResearchStore, c: Any, project_id: str, revision_id: str
         store.revision(c, project_id, revision_id)["plan_json"]
     )
     plan.exclusions = []
-    # Other data have not come from this Prism file.
+    # Other data have not come from this workbook or Prism file.
+    plan.workbook = None
     for step in plan.steps:
         if isinstance(step, TableStep):
             step.origin = step.struck_reason = None
@@ -412,7 +418,7 @@ def legacy_replacement(
 
 def refusal_view(error: Exception) -> dict[str, Any] | None:
     """The code and values the browser words; other errors carry only their message."""
-    if not isinstance(error, PreparationError):
+    if not isinstance(error, PreparationError | ProcessingError):
         return None
     return {"code": error.code, "params": error.params}
 
@@ -469,11 +475,16 @@ def renamed_chart(
         test["groups"] = [renames.group(group) for group in test["groups"]]
         test["control"] = renames.group(test["control"])
         compared = [renames.group(group) for group in recipe.compared_groups]
-        # Data whose groups have other names are compared as a new chart of them would be.
-        if set(compared) <= found and (
-            compared != recipe.compared_groups or set(compared) != found
+        # Data whose groups have other names are compared as a new chart of them would be. Groups
+        # the test names itself are kept, under their new names.
+        if (
+            compared
+            and set(compared) <= found
+            and (compared != recipe.compared_groups or set(compared) != found)
         ):
             test["groups"] = compared
+    if marks := chart.get("marks"):
+        marks["control"] = renames.group(marks["control"])
     if table := chart.get("conditions"):
         for part in (table, *table["rows"]):
             part["groups"] = [renames.group(group) for group in part["groups"]]
@@ -482,6 +493,9 @@ def renamed_chart(
             del chart["conditions"]
     if isinstance(order := chart.get("levelOrder"), list):
         chart["levelOrder"] = [renames.level(level) for level in order]
+    for key in ("groupOrder", "comparisonOrder"):
+        if isinstance(order := chart.get(key), list):
+            chart[key] = [renames.group(group) for group in order]
     if style_every_group:
         known = {style["group"] for style in chart["categoryStyles"]}
         groups = {o[field] for o in prepared["observations"]}
@@ -514,6 +528,46 @@ def brackets_of(figure: FigureSpec, key: str) -> list[BoundBracket]:
         for note in panel.annotations
         if isinstance(note, BoundBracket) and note.chart_id == key
     ]
+
+
+def chart_on(
+    recipe: TemplateChart,
+    renames: Renames,
+    prepared: dict[str, Any],
+    brackets: list[BoundBracket],
+    *,
+    style_every_group: bool = False,
+) -> dict[str, Any]:
+    """The result of the chart on other data; the figure's brackets on it follow their names."""
+    chart = renamed_chart(recipe, renames, prepared, style_every_group=style_every_group)
+    for note in brackets:
+        follow_names(note, renames)
+    try:
+        result = compute_chart(prepared, chart)
+    except PreparationError as error:
+        if brackets and error.code in COMPARISON_GONE:
+            raise PreparationError(
+                "bracket-result-gone",
+                "Replacement data no longer holds the selected comparison.",
+            ) from error
+        raise
+    if result["unit"] != recipe.expected_unit:
+        raise PreparationError(
+            "template-unit",
+            f"Expected {recipe.expected_unit}; got {result['unit']}. "
+            "Add an explicit conversion to the recipe.",
+            expected=recipe.expected_unit,
+            found=result["unit"],
+        )
+    for note in brackets:
+        # Missing readings turn a repeated-measures ANOVA into the mixed model, and
+        # complete ones turn it back.
+        if chart.test is not None and (
+            note.method == chart.test.method
+            or (note.method, chart.test.method) == ("mixed_model", "repeated_anova")
+        ):
+            note.method = result["analysis"]["method"]
+    return result
 
 
 def preview_template(
@@ -550,40 +604,13 @@ def preview_template(
                 if recipe.source not in prepared:
                     prepared[recipe.source] = prepare(table.raw, map_plan(plan, table.mapping))
                 renames = Renames(plan, table.mapping)
-                chart = renamed_chart(
+                result = chart_on(
                     recipe,
                     renames,
                     prepared[recipe.source],
+                    brackets_of(spec.figure, chart_key(i)),
                     style_every_group=spec.styles_every_group,
                 )
-                brackets = brackets_of(spec.figure, chart_key(i))
-                for note in brackets:
-                    follow_names(note, renames)
-                try:
-                    result = compute_chart(prepared[recipe.source], chart)
-                except PreparationError as error:
-                    if brackets and error.code in COMPARISON_GONE:
-                        raise PreparationError(
-                            "bracket-result-gone",
-                            "Replacement data no longer holds the selected comparison.",
-                        ) from error
-                    raise
-                if result["unit"] != recipe.expected_unit:
-                    raise PreparationError(
-                        "template-unit",
-                        f"Expected {recipe.expected_unit}; got {result['unit']}. "
-                        "Add an explicit conversion to the recipe.",
-                        expected=recipe.expected_unit,
-                        found=result["unit"],
-                    )
-                for note in brackets:
-                    # Missing readings turn a repeated-measures ANOVA into the mixed model, and
-                    # complete ones turn it back.
-                    if chart.test is not None and (
-                        note.method == chart.test.method
-                        or (note.method, chart.test.method) == ("mixed_model", "repeated_anova")
-                    ):
-                        note.method = result["analysis"]["method"]
                 kind, count = "scientific", len(result["points"])
                 styles = result["spec"]["categoryStyles"]
                 before = spec.snapshot.charts[i] if spec.snapshot else None
@@ -707,7 +734,7 @@ def apply_template(
                 revisions[entry["source"]] = (uuid4().hex, parent)
                 parent = revisions[entry["source"]][0]
             revision = revisions[entry["source"]][0]
-            plan = build_research_plan(result)
+            plan = marked_plan(result)
             artifacts = draw_plan(plan)
             charts.append(
                 (

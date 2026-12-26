@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIResponse } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { chooseTest, openFiles, openPart, titleChart, unlock, openResults, previewPreparation, applyPreparation, takeType } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -13,18 +14,11 @@ const values = {
 
 test("a chart carries a test: picker, stored results, methods sentence and copy", async ({ page }, testInfo) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const rows = ["animal,group,value"];
   for (const [group, list] of Object.entries(values)) list.forEach((value, i) => rows.push(`${group[0]}${i + 1},${group},${value}`));
   const source = { name: "two-groups.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
-  await page.locator('input[type="file"]').setInputFiles(source);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
-  await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(source);
+  const research = await openFiles(page, source);
   await expect(research.getByText(/16 source rows/)).toBeVisible();
   await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
   for (const [label, field] of [
@@ -33,25 +27,29 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
     await research.getByRole("combobox", { name: label, exact: true }).fill(field);
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");
   }
-  await research.getByRole("button", { name: "Preview preparation", exact: true }).click();
-  await expect(research.getByTestId("research-counts")).toContainText("Observations: 16");
-  await research.getByRole("button", { name: "Apply preview and save revision" }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await previewPreparation(page);
+  await expect(page.getByTestId("research-counts")).toContainText("Observations: 16");
+  await applyPreparation(page);
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
 
   // Without factor B or x the picker offers no two-factor, repeated or association test.
   const picker = charts.getByTestId("chart-test");
-  await picker.getByRole("combobox").first().click();
-  await expect(page.getByRole("option", { name: "Welch's t-test", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Two-way ANOVA", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: "Pearson correlation", exact: true })).toHaveCount(0);
-  await page.getByRole("option", { name: "Welch's t-test", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "None", exact: true })).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Welch's t-test", exact: true })).toBeVisible();
+  await picker.getByRole("button", { name: "Other tests", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "One-way ANOVA", exact: true })).toBeVisible();
+  await expect(picker.getByRole("radio", { name: "Two-way ANOVA", exact: true })).toHaveCount(0);
+  await expect(picker.getByRole("radio", { name: "Pearson correlation", exact: true })).toHaveCount(0);
+  await chooseTest(charts, "Welch's t-test");
   await expect(picker.getByRole("button", { name: "What this test assumes", exact: true })).toBeVisible();
-  await charts.getByRole("textbox", { name: "Chart title", exact: true }).fill("Tested chart");
-  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await titleChart(charts, "Tested chart");
+  await page.getByRole("button", { name: "Save chart" }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   await expect(charts.getByRole("img", { name: "Tested chart", exact: true })).toBeVisible();
 
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
   const table = results.getByRole("table", { name: "Test results", exact: true });
   await expect(table.getByRole("row")).toHaveCount(2);
@@ -79,37 +77,36 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
 
 test("repeated measures with readings missing give the mixed model and say so", async ({ page }) => {
   const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   // R12 without the last readings of three animals on the diet.
   const gone = /^g2-1,Diet,(90|120),|^g2-2,Diet,120,|^g2-3,Diet,(60|90|120),/;
   const text = (await readFile("../contracts/fixtures/v25/R12_time_course.csv", "utf8")).split(/\r?\n/).filter((line) => !gone.test(line)).join("\n");
   const file = { name: "time-course.csv", mimeType: "text/csv", buffer: Buffer.from(text) };
   const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
-  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
-  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
-  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const { projectId } = await json(await page.request.post("/api/v1/projects/table", { data: { table: null } }));
+  const base = `/api/v1/projects/${projectId}/research`;
   const mapping = { value: "glucose", group: "group", sample: "animal", experimentalUnit: "animal", x: "time_min" };
   const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
-  await page.goto(`/workspace/${upload.projectId}`);
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.goto(`/workspace/${projectId}`);
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  await expect(charts.getByRole("button", { name: "Generate and save chart" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Save chart" })).toBeEnabled();
   const picker = charts.getByTestId("chart-test");
-  await picker.getByRole("combobox").first().click();
-  await expect(page.getByRole("option", { name: "Mixed model (REML)", exact: true })).toBeVisible();
-  await page.getByRole("option", { name: "Repeated-measures ANOVA", exact: true }).click();
-  await picker.getByRole("combobox", { name: "Comparisons", exact: true }).click();
+  await expect(picker.getByRole("radio", { name: "Mixed model (REML)", exact: true })).toBeVisible();
+  await chooseTest(charts, "Repeated-measures ANOVA");
+  await openPart(charts, "test");
+  await charts.getByRole("combobox", { name: "Comparisons", exact: true }).click();
   await page.getByRole("option", { name: /each/ }).first().click();
-  await charts.getByRole("button", { name: "Generate and save chart" }).click();
+  await page.getByRole("button", { name: "Save chart" }).click();
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
 
+  // What a reader has to know of the test stands under the figure, also while the results are closed.
+  await expect(charts.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
+  await expect(charts.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
-  await expect(results.getByTestId("chart-test-mixed")).toContainText("a mixed model was fitted");
-  await expect(results.getByTestId("chart-test-drop-out")).toContainText("3 units have no readings after some level");
   await expect(results.getByRole("table", { name: "Test results", exact: true }).getByRole("row")).toHaveCount(4);
   await expect(results.getByTestId("methods-sentence")).toContainText("with 6 of 144 readings missing; the groups were compared at each level on the fitted model");
   if (shots) await results.screenshot({ path: `${shots}/mixed-model.png` });
@@ -117,41 +114,41 @@ test("repeated measures with readings missing give the mixed model and say so", 
 
 test("levels are compared in natural or chosen order and bound to a figure's axis", async ({ page }) => {
   const shots = process.env.LABVIZ_E2E_SCREENSHOTS;
-  const unlocked = page.waitForResponse((r) => r.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY}`);
-  expect((await unlocked).ok()).toBeTruthy();
+  await unlock(page);
   const days = ["Day 0", "Day 7", "Day 14"];
   const rows = [1, 2, 3, 4, 5].flatMap((mouse) => days.map((day, k) => `M${mouse},M${mouse} ${day},Drug,${day},${10 * k + mouse + (mouse * k) % 3}`));
   const file = { name: "days.csv", mimeType: "text/csv", buffer: Buffer.from(["mouse,reading,group,day,size", ...rows].join("\n")) };
   const json = async (response: APIResponse) => { expect(response.ok(), await response.text()).toBeTruthy(); return response.json(); };
-  const upload = await json(await page.request.post("/api/v1/projects", { multipart: { file: { ...file, buffer: Buffer.from("x,y\n1,2\n") } } }));
-  await expect.poll(async () => (await json(await page.request.get(`/api/v1/jobs/${upload.job.id}`))).stage).toBe("ready");
-  const base = `/api/v1/projects/${upload.projectId}/research`;
+  const { projectId } = await json(await page.request.post("/api/v1/projects/table", { data: { table: null } }));
+  const base = `/api/v1/projects/${projectId}/research`;
   const mapping = { value: "size", group: "group", sample: "reading", experimentalUnit: "mouse", factorB: "day" };
   const { token } = await json(await page.request.post(`${base}/preview`, { multipart: { files: file, plan: JSON.stringify({ mapping }) } }));
   await json(await page.request.post(`${base}/apply`, { data: { token } }));
 
-  await page.goto(`/workspace/${upload.projectId}`);
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+  await page.goto(`/workspace/${projectId}`);
+  await page.getByRole("tab", { name: "Data and chart", exact: true }).click();
   const charts = page.getByTestId("research-charts");
-  const generate = charts.getByRole("button", { name: "Generate and save chart" });
+  const generate = page.getByRole("button", { name: "Save chart" });
   await expect(generate).toBeEnabled();
   const choose = async (label: string, option: string) => {
     await charts.getByRole("combobox", { name: label, exact: true }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
   };
-  await choose("Chart family", "Grouped strip");
-  await choose("Statistical test", "Repeated-measures ANOVA");
+  await takeType(charts, "Grouped strip");
+  await chooseTest(charts, "Repeated-measures ANOVA");
+  await openPart(charts, "test");
   await choose("Comparisons", "Each level with the first");
   await generate.click();
+  await openResults(charts);
   const results = charts.getByTestId("chart-test-results");
   const compared = results.getByRole("grid").or(results.getByRole("table", { name: "Comparisons", exact: true }));
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 7\) − \(Day 0\)/, /Drug: \(Day 14\) − \(Day 0\)/]);
   await expect(results.getByTestId("methods-sentence")).toContainText("each level was compared with Day 0 on each unit's own change");
   if (shots) await charts.screenshot({ path: `${shots}/levels-natural.png` });
 
-  await choose("Order of day", "Day 7");
+  await openPart(charts, null);
+  await charts.getByRole("button", { name: "Move Day 7", exact: true }).press("ArrowUp");
+  await expect(charts.getByRole("list", { name: "Order of day", exact: true }).getByRole("listitem")).toHaveText(["Day 7", "Day 0", "Day 14"]);
   await generate.click();
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 0\) − \(Day 7\)/, /Drug: \(Day 14\) − \(Day 7\)/]);
 });

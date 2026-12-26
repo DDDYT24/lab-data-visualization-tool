@@ -10,13 +10,19 @@ the pooled error, adjusted together.
 from __future__ import annotations
 
 from itertools import combinations
+from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy import stats
 
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import t_comparisons
 from .base import Inputs, Level, Method, Outcome, require_residual_variance
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 
 def _contrasts(k: int) -> np.ndarray:

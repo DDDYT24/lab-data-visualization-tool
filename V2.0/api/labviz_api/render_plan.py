@@ -10,39 +10,35 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
-import sys
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
-from .engine.stats import SummaryKey, summary_label
-from .engine.stats.fit_comparison import METHOD_LABELS, UNIT_METHOD, pooling_notice, ratio_text
+from .engine.layers.counts import averages_repeats, count_text, unit_counts
+from .engine.stats import SUMMARIES, SummaryKey, summary_label
+from .engine.stats.fit_comparison import (
+    INTERVALS_METHOD,
+    METHOD_LABELS,
+    UNIT_METHOD,
+    not_compared,
+    pooling_notice,
+    ratio_text,
+)
+from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain, controlled_axis, nice_axis
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
 from .research_styles import COLORS
 
 CONTRACT = "render-plan-v1"
-AXIS_NICE_RULE = GEOMETRY["axis"]["rule"]
-# Matplotlib's default data margin, kept so new plans frame data as rc.2 charts did.
-AXIS_MARGIN = GEOMETRY["axis"]["margin"]
-AXIS_MAX_TICKS = GEOMETRY["axis"]["maxTicks"]
-# The axes of a 3D chart are drawn short and at an angle, so they hold fewer labels.
-AXIS_MAX_TICKS_3D = GEOMETRY["axis"]["maxTicks3d"]
-AXIS_STEP_MULTIPLES = GEOMETRY["axis"]["stepMultiples"]
-# Below this span, relative to the values, ticks cannot be told apart: treat them as one value.
-AXIS_MIN_RELATIVE_SPAN = GEOMETRY["axis"]["minRelativeSpan"]
-# Labels stay in plain digits for these powers of ten, where Matplotlib also leaves them plain.
-AXIS_PLAIN_EXPONENTS = range(
-    GEOMETRY["axis"]["plainExponents"][0], GEOMETRY["axis"]["plainExponents"][1] + 1
-)
 DENSE_POINT_THRESHOLD = GEOMETRY["points"]["denseThreshold"]
 # Layers of one panel: how many, and how far each higher one is lifted in draw depth.
 LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
+# Room above the values for a result written across the plot, as a share of their range.
+RESULT_ROOM = 0.2
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 Marker = Literal["o", "s", "^", "D", "v", "|"]
@@ -73,7 +69,7 @@ class Tick(ResearchModel):
 
 
 class Axis(ResearchModel):
-    # A log10 or symlog axis places values with plan_axes.axis_position; marks stay in data units.
+    # A log10 or symlog axis places values with plan_ticks.axis_position; marks stay in data units.
     scale: Literal["linear", "category", "log10", "symlog"]
     domain: tuple[float, float]
     ticks: list[Tick]
@@ -137,6 +133,10 @@ class PolylineMark(LayeredMark):
     axis: YAxisName
     x: list[float]
     y: list[float]
+    #: Where a new run starts: the line does not lead to these points from the one before.
+    breaks: list[int] | None = Field(
+        default=None, min_length=1, json_schema_extra=absent_when_unset
+    )
     decimation: Decimation | None
 
 
@@ -362,8 +362,16 @@ class Panel(ResearchModel):
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
 
+    # The panel is drawn lying: what the x axis states runs down the left side, what the y axis
+    # states runs along the bottom. Marks and notes keep their x and y. Absent: upright.
+    orientation: Literal["horizontal"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
     @model_validator(mode="after")
     def check_conditions(self) -> Panel:
+        if self.conditions and self.orientation:
+            raise ValueError("A lying panel has no conditions under its axis.")
         if any(len(row.cells) != len(self.axes.x.ticks) for row in self.conditions or []):
             raise ValueError("Conditions need one cell per x tick.")
         return self
@@ -392,6 +400,8 @@ class PlanGeometry(ResearchModel):
     histogram: str | None
     quantile: str | None
     decimation: str | None
+    # How texts, legend and names are kept apart. Absent: placed as before 2.7.
+    layout: str | None = Field(default_factory=lambda: None, exclude_if=lambda value: value is None)
 
 
 class PlanRendering(ResearchModel):
@@ -412,61 +422,6 @@ class RenderPlan(ResearchModel):
 
 def rasterize_points(mode: str, count: int) -> bool:
     return mode == "raster" or (mode == "auto" and count > DENSE_POINT_THRESHOLD)
-
-
-def tick_labels(values: list[float], step: float) -> list[str]:
-    """Labels that stand alone; very large or small values carry their own exponent."""
-    top = math.floor(math.log10(max(abs(value) for value in values)))
-    if top in AXIS_PLAIN_EXPONENTS:
-        digits = max(0, -math.floor(math.log10(step)))
-        labels = [f"{value:.{digits}f}" for value in values]
-    else:
-        digits = max(0, top - math.floor(math.log10(step)))
-        parts = [f"{value:.{digits}e}".split("e") for value in values]
-        labels = [
-            f"{mantissa}e{int(power)}" if value else "0"
-            for value, (mantissa, power) in zip(values, parts, strict=True)
-        ]
-    # U+2212 is the minus sign Matplotlib prints, rather than a hyphen.
-    return [label.replace("-", "\u2212") for label in labels]
-
-
-def nice_axis(low: float, high: float) -> tuple[tuple[float, float], list[dict[str, Any]]]:
-    """Frame the data as Matplotlib does; tick at the smallest 1/2/5 x 10^k step that fits."""
-    if high - low <= max(abs(low), abs(high)) * AXIS_MIN_RELATIVE_SPAN:
-        low -= abs(low) * AXIS_MARGIN or AXIS_MARGIN
-        high += abs(high) * AXIS_MARGIN or AXIS_MARGIN
-    margin = (high - low) * AXIS_MARGIN
-    low, high = low - margin, high + margin
-    if not sys.float_info.min <= high - low < math.inf:
-        raise PreparationError("chart-axis-range", "These values are too extreme to plot.")
-    return (low, high), axis_ticks(low, high)
-
-
-def bar_domain(low: float, high: float) -> tuple[float, float]:
-    """Bars grow from zero, so the axis starts there and only the far end gets a margin."""
-    (start, end), _ = nice_axis(low, high)
-    if low < high:
-        start = 0.0 if low == 0 else start
-        end = 0.0 if high == 0 else end
-    return start, end
-
-
-def axis_ticks(low: float, high: float, limit: int = AXIS_MAX_TICKS) -> list[dict[str, Any]]:
-    """Tick a finished domain; a shared axis uses this after panels merge their domains."""
-    magnitude = 10.0 ** math.floor(math.log10((high - low) / limit))
-    # A 10x step always fits: the span is under `limit` of them.
-    for multiple in AXIS_STEP_MULTIPLES:
-        step = multiple * magnitude
-        start = math.ceil(low / step - 1e-9)
-        end = math.floor(high / step + 1e-9)
-        if end - start + 1 <= limit:
-            break
-    digits = max(0, -math.floor(math.log10(step)))
-    # Integer multiples avoid accumulated floating error; rounding removes representation noise.
-    values = [round(i * step, digits) + 0.0 for i in range(start, end + 1)]
-    labels = tick_labels(values, step)
-    return [{"value": value, "label": label} for value, label in zip(values, labels, strict=True)]
 
 
 def grayscale(color: str) -> str:
@@ -491,10 +446,13 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     if axis["scale"] == "linear":
         axis["ticks"] = axis_ticks(low, high)
     elif axis["scale"] == "log10":
-        from .plan_axes import controlled_axis
-
         axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
+
+
+def categories(axis: dict[str, Any]) -> list[tuple[float, str]]:
+    """The names on a category axis, without the counts, which charts word in different ways."""
+    return [(tick["value"], tick["label"].partition("\n")[0]) for tick in axis["ticks"]]
 
 
 def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
@@ -520,7 +478,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
         for name in ("x", "y"):
             axis, more = panel["axes"][name], other["axes"][name]
             if axis["scale"] != more["scale"] or (
-                axis["scale"] == "category" and axis["ticks"] != more["ticks"]
+                axis["scale"] == "category" and categories(axis) != categories(more)
             ):
                 raise PreparationError(
                     "figure-layer-axis",
@@ -548,7 +506,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             tables.extend(table for table in other["parameterTables"] if table not in tables)
         # Each rule names how some marks were made: a violin layer brings its density rule.
         for rule, value in plan["geometry"].items():
-            if merged["geometry"][rule] is None:
+            if merged["geometry"].get(rule) is None:
                 merged["geometry"][rule] = value
         merged["disclosures"].extend(
             line for line in plan["disclosures"] if line not in merged["disclosures"]
@@ -578,6 +536,35 @@ def check_stored_plan(payload: bytes) -> None:
         raise PreparationError("plan-invalid", "The saved drawing data cannot be read.")
 
 
+def plain_disclosures(result: dict[str, Any]) -> list[str]:
+    """What a chart worded for a paper draws, in the line under it."""
+    spec, layer = result["spec"], LAYERS[result["spec"]["kind"]]
+    zh = spec["locale"] == "zh"
+    lines = []
+    if spec["summary"] != "none":
+        text = str(getattr(SUMMARIES[spec["summary"]].label, spec["locale"]))
+        if averages_repeats(result):
+            text += (
+                "；同一单位的重复读数先取平均"
+                if zh
+                else "; repeated readings of a unit are averaged first"
+            )
+        lines.append(text)
+    if layer.plain_note:
+        lines.append(getattr(layer.plain_note, spec["locale"]))
+    # No group stands on these axes to have its n under it.
+    if layer.x_axis in {"pairTimes", "numeric"} and spec.get("countLabels") != "none":
+        counts = [count for group in unit_counts(result).values() for count in group]
+        text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
+        if len(result["groups"]) > 1:
+            text = f"每组 {text}" if zh else f"{text} per group"
+        lines.append(text)
+    if excluded := len(result["excluded"]):
+        noun = "value" if excluded == 1 else "values"
+        lines.append(f"已排除 {excluded} 个值" if zh else f"{excluded} {noun} excluded")
+    return lines
+
+
 def build_research_plan(
     result: dict[str, Any],
     *,
@@ -590,7 +577,7 @@ def build_research_plan(
 ) -> dict[str, Any]:
     """Plan one computed scientific chart; arguments mirror research_chart_render.render_chart.
 
-    `category_counts` False leaves the "obs=, units=" line out of each category name.
+    `category_counts` False leaves the counts under each category name out.
     """
     spec = result["spec"]
     layer = LAYERS[spec["kind"]]
@@ -627,8 +614,6 @@ def build_research_plan(
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
     elif drawn.x_axis["scale"] == "log10":
-        from .plan_axes import controlled_axis
-
         try:
             drawn.x_axis = controlled_axis(
                 drawn.x_axis, {"scale": "log10"}, list(drawn.x_axis["domain"])
@@ -637,6 +622,11 @@ def build_research_plan(
             raise PreparationError(
                 "chart-axis-range", "These values are too extreme to plot."
             ) from exc
+    lying = spec.get("orientation") == "horizontal"
+    if lying:
+        # From high to low, so that the first group is at the top.
+        drawn.x_axis["domain"] = drawn.x_axis["domain"][::-1]
+    plain = spec.get("wording") == "plain"
     marks, y_values = drawn.below, drawn.y_values
     if spec["showPoints"]:
         field = "factorB" if "factorLevels" in result else "group"
@@ -668,20 +658,26 @@ def build_research_plan(
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
     else:
-        domain, y_ticks = nice_axis(min(y_values), max(y_values))
-    units = {p["observation"]["experimentalUnit"] for p in result["points"]}
-    unit_text = "?" if None in units else str(len(units))
-    disclosures = [
-        f"Observations={len(result['points'])}; independent units={unit_text}; "
-        f"excluded={len(result['excluded'])}"
-    ]
-    if layer.plan_note:
-        disclosures.append(layer.plan_note)
-    if spec["summary"] != "none":
-        disclosures.append(
-            f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
-            "declared repeat means when grouping."
-        )
+        low, high = min(y_values), max(y_values)
+        # A result written across the top of a new chart has that room to itself.
+        room = RESULT_ROOM * (high - low) if plain and drawn.result_text is not None else 0.0
+        domain, y_ticks = nice_axis(low, high + room)
+    if plain:
+        disclosures = plain_disclosures(result)
+    else:
+        units = {p["observation"]["experimentalUnit"] for p in result["points"]}
+        unit_text = "?" if None in units else str(len(units))
+        disclosures = [
+            f"Observations={len(result['points'])}; independent units={unit_text}; "
+            f"excluded={len(result['excluded'])}"
+        ]
+        if layer.plan_note:
+            disclosures.append(layer.plan_note)
+        if spec["summary"] != "none":
+            disclosures.append(
+                f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
+                "declared repeat means when grouping."
+            )
     zh = spec["locale"] == "zh"
     if fits := result.get("fits"):
         averaged = fits["method"] == "nonlinear-least-squares-v2"
@@ -709,6 +705,8 @@ def build_research_plan(
                 n = ", ".join(str(group["n"]) for group in analysis["groups"])
                 unit = "实验单位" if zh else "experimental units"
                 disclosures.append(f"{label} (n = {n} {unit}). {ratio_text(analysis, locale)}")
+            elif analysis["method"] == INTERVALS_METHOD:
+                disclosures += not_compared(analysis, locale)
             elif notice := pooling_notice(analysis, locale):
                 disclosures.append(f"{label}. {notice}")
     if drawn.x_axis["scale"] == "log10":
@@ -732,6 +730,15 @@ def build_research_plan(
                 else f"Experimental units with missing internal time points: {count}. "
                 "AUC was calculated at the observed times."
             )
+    geometry = {
+        rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
+        for rule in ("jitter", "density", "histogram", "quantile", "decimation")
+    }
+    if geometry["jitter"] and spec.get("jitterMethod"):
+        geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
+    # A lying chart is always a new drawing, also from a spec saved before the rule.
+    if plain or lying:
+        geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
         "contract": CONTRACT,
@@ -743,10 +750,7 @@ def build_research_plan(
         "geometry": {
             "contract": GEOMETRY["contractVersion"],
             "axis": AXIS_NICE_RULE,
-            **{
-                rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
-                for rule in ("jitter", "density", "histogram", "quantile", "decimation")
-            },
+            **geometry,
         },
         "rendering": {
             "pointRendering": mode,
@@ -755,7 +759,7 @@ def build_research_plan(
         "panels": [
             {
                 "id": "A",
-                "title": spec["title"] or getattr(layer.title, spec["locale"]),
+                "title": spec["title"] or ("" if plain else getattr(layer.title, spec["locale"])),
                 "axes": {
                     "x": drawn.x_axis,
                     "y": {
@@ -775,6 +779,8 @@ def build_research_plan(
         ],
         "disclosures": disclosures,
     }
+    if lying:
+        plan["panels"][0]["orientation"] = "horizontal"
     if conditions := spec.get("conditions"):
         plan["panels"][0]["conditions"] = [
             {

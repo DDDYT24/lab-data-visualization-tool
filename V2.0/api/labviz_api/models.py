@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 
 API_VERSION: Literal["v1"] = "v1"
 MAX_PROJECT_DESCRIPTION_UTF8_BYTES = 4_000
 JsonScalar = str | int | float | bool | None
+RunSource = Literal["single", "columns", "order", "unknown"]
 SurfaceDiagnosticStatus = Literal[
     "valid",
     "invalid-values",
@@ -36,6 +45,9 @@ class VersionedModel(ContractModel):
 
 class SourceFile(ContractModel):
     name: str
+    #: What the project started from. Only a file has a preview, quality findings and a quick
+    #: plot; a typed or pasted table, and an example, live in the research workspace.
+    kind: Literal["file", "table", "example"] = "file"
     size: int = Field(ge=0)
     media_type: str
     sheet_name: str | None = None
@@ -103,6 +115,10 @@ class ProcessingJob(VersionedModel):
     progress: float = Field(ge=0, le=100)
     message: str
     error_code: str | None = None
+    #: The values the browser's text for the code needs.
+    error_params: dict[str, str | int] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ExperimentInput(ContractModel):
@@ -119,6 +135,7 @@ class ExperimentContext(ExperimentInput):
 
 class ProjectSession(VersionedModel):
     project_id: str
+    title: str
     storage_mode: Literal[
         "temporary-cloud",
         "saved-cloud",
@@ -303,6 +320,9 @@ class ChartSpec(ContractModel):
     series: list[SeriesSpec] = Field(min_length=1, max_length=20)
     group_field: str | None = None
     panel_count: int = Field(ge=1, le=4)
+    #: A line chart draws each run of its table as its own line; charts without it join every row
+    #: in the order of the table, as before 2.7.
+    runs: Literal["separate"] | None = Field(default=None, exclude_if=lambda value: value is None)
     fitting: FittingSpec = Field(default_factory=FittingSpec)
     uncertainty: UncertaintySpec = Field(default_factory=UncertaintySpec)
     secondary_y_axis: SecondaryYAxisSpec = Field(default_factory=SecondaryYAxisSpec)
@@ -340,6 +360,10 @@ class SavedChartResponse(VersionedModel):
     updated_at: str
 
 
+class RenameProjectRequest(ContractModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
 class UpdateProjectDescriptionRequest(ContractModel):
     description: str
     expected_revision_id: UUID
@@ -368,11 +392,33 @@ class ProjectDescriptionResponse(VersionedModel):
     updated_at: str
 
 
+class ExampleProject(ContractModel):
+    """An example the server can make a project of."""
+
+    slug: str
+    title: LocalizedText
+    synthetic: Literal[True] = True
+    #: The research view that shows its finished chart or figure.
+    view: Literal["analysis", "figures"]
+
+
+class ExampleProjectList(VersionedModel):
+    examples: list[ExampleProject]
+
+
+ProjectView = Literal["data", "analysis", "figures"]
+
+
 class ProjectSummary(ContractModel):
     id: str
     title: str
     source_name: str
-    chart_type: Literal["line", "scatter", "bar", "histogram", "box", "heatmap", "surface3d"]
+    source_kind: Literal["file", "table", "example"] = "file"
+    #: The quick plot's chart; null for a project without an imported file.
+    chart_type: Literal["line", "scatter", "bar", "histogram", "box", "heatmap", "surface3d"] | None
+    #: The research view that shows the drawing of `thumbnail_url`, or an empty table to fill;
+    #: null opens the quick plot.
+    view: ProjectView | None = None
     updated_at: str
     storage_mode: Literal["saved-cloud", "local", "saved-local"]
     thumbnail_url: str | None = None
@@ -465,11 +511,13 @@ class UpdateShareRequest(ContractModel):
 
 
 class ProjectWorkspace(VersionedModel):
+    """The quick plot's state. A project without an imported file has none: three nulls."""
+
     session: ProjectSession
-    preview: DataPreview
-    quality: QualityReport
+    preview: DataPreview | None
+    quality: QualityReport | None
     decisions: list[CleaningDecision]
-    chart: ChartSpec
+    chart: ChartSpec | None
     shares: list[ShareSummary]
 
 
@@ -543,6 +591,15 @@ class AnalysisDisclosure(ContractModel):
 class SeriesPoint(ContractModel):
     x: JsonScalar
     y: float
+    run: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+
+
+class SeriesRuns(ContractModel):
+    """The runs a line chart draws apart; without a line where the rows do not tell them."""
+
+    source: RunSource
+    fields: list[str]
+    count: int = Field(ge=0)
 
 
 class SeriesAnalysis(ContractModel):
@@ -551,11 +608,16 @@ class SeriesAnalysis(ContractModel):
     panel: int
     group: JsonScalar = None
     points: list[SeriesPoint]
+    runs: SeriesRuns | None = Field(default=None, exclude_if=lambda value: value is None)
     fit: FitAnalysis | None = None
     uncertainty: UncertaintyAnalysis | None = None
     residual_diagnostic: ResidualDiagnostic | None = None
     disclosures: list[AnalysisDisclosure] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    #: Why there is no fit or error bar: code, values and the message that `warnings` holds too.
+    refusals: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class HistogramBin(ContractModel):

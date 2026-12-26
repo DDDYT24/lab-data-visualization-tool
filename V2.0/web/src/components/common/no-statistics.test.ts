@@ -17,36 +17,43 @@ const FORBIDDEN: [string, RegExp][] = [
 ];
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const sources = ["components/common", "features/workspace", "domain"].flatMap((folder) => readdirSync(root + folder)
+const sources = ["components", "features/workspace", "domain", "lib"].flatMap((folder) => readdirSync(root + folder, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
-  .map((name) => `${folder}/${name}`));
+  .map((name) => `${folder}/${name.replaceAll("\\", "/")}`));
 
 // Names of things the API computes and drawing arithmetic, as they read once their text is gone.
 const ALLOWED: Record<string, RegExp[]> = {
+  // The width of a name, from those of its characters.
+  "components/common/category-names.ts": [/\.reduce\(\(width, em\) => width \+ em, 0\)/g],
   // How many y axes the panels before this one have.
   "components/common/render-plan-option.ts": [/\.reduce\(\(sum, item\) => sum \+ \(item\.axes\.y2 \? 2 : 1\), 0\)/g],
-  // Where a value sits along a log axis: the same rule as plan_axes.axis_position.
+  // Where a value sits along a log axis: the same rule as plan_ticks.axis_position.
   "domain/render-plan.ts": [
     /Math\.log10\((?:value|1 \+ )/g, /10 \*\* (?:position|Math\.abs\(position\))/g,
     /bandwidth: number;/g, /(?:density|histogram|quantile): string \| null;/g,
   ],
   "domain/research-charts.ts": [/bandwidth: (?:number \| null;|z\.number\(\),)/g],
   "domain/api-contract.ts": [/histograms: z\.array\(/g],
-  "domain/chart-settings.ts": [/bandwidth: (?:string;|"",)/g],
+  // The bandwidth a user types is a setting sent to the API.
+  "domain/chart-settings.ts": [
+    /bandwidth: (?:string;|"",)/g, /\bbandwidth: spec\.bandwidth \? String\(spec\.bandwidth\) : "",/g, /summaryUnit, bandwidth, points\b/g,
+    /&& bandwidth !== "" && !\(Number\(bandwidth\) > 0\);/g,
+    /bandwidth: takes\(""\) && bandwidth !== "" \? Number\(bandwidth\) : null,/g,
+  ],
   // How much room the undo steps take.
   "domain/edit-history.ts": [/\.reduce\(\(sum, step\) => sum \+ step\.size, 0\)/g, /\bsize \+= older\.size;/g],
   // The room the columns or rows of a figure share.
   "domain/figure-spec.ts": [/ratios\.reduce\(\(sum, ratio\) => sum \+ ratio, 0\)/g],
+  // How many places a pasted number is shown with.
+  "domain/table-draft.ts": [/Math\.abs\(number\) \/ 10 \*\* Number\(power \?\? 0\)/g, /size \* 10 \*\* places/g],
   // The order layers are drawn in.
   "domain/figure-draft.ts": [/\.sort\(\(a, b\) => a\.layer\.style\.zIndex - b\.layer\.style\.zIndex/g],
   // Whether the pointer is on a mark, and how long a retry waits.
   "domain/figure-point-hit.ts": [/\(mark\.cx \* 1000 - x\) \*\* 2 \+ \(mark\.cy \* 1000 - y\) \*\* 2 <= radius \*\* 2/g],
   "features/workspace/use-workspace-project.ts": [/500 \* 2 \*\* attempt/g],
-  // The bandwidth a user types is a setting sent to the API.
-  "features/workspace/research-chart-workspace.tsx": [
-    /\bsecond, bandwidth, scale\b/g, /change\(\{ bandwidth: e\.target\.value \}\)/g, /value=\{bandwidth\}/g,
-    /&& bandwidth !== "" && !\(Number\(bandwidth\) > 0\);/g,
-    /bandwidth: takes\(""\) && bandwidth !== "" \? Number\(bandwidth\) : null,/g,
+  "features/workspace/chart/chart-parts.ts": [/\(ax - bx\) \*\* 2 \+ \(ay - by\) \*\* 2/g],
+  "features/workspace/chart/chart-details.tsx": [
+    /\bseed, bandwidth, scale\b/g, /change\(\{ bandwidth: event\.target\.value \}\)/g, /value=\{bandwidth\}/g,
   ],
 };
 
@@ -77,7 +84,7 @@ const SUM = "sum, the start of a mean";
 const ORDER = "numeric sort, the start of an order statistic";
 const POWER = "power, exponential, logarithm or root";
 
-describe("no statistics in the chart components, the workspace or the domain", () => {
+describe("no statistics in the components, the workspace, the domain or lib", () => {
   it.each(sources)("%s computes no statistic", (name) => {
     expect(statisticsIn(readFileSync(root + name, "utf8"), name)).toEqual([]);
   });

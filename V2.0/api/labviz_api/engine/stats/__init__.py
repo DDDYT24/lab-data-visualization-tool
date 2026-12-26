@@ -25,3 +25,11 @@ def summary_label(key: str, locale: str) -> str:
     if summary and (summary.half_width or summary.quartiles):
         return str(getattr(summary.label, locale))
     return key
+
+
+def error_label(key: str, locale: str) -> str | None:
+    """A summary and its error bars in the few words an axis has room for; None without bars."""
+    summary = SUMMARIES.get(key)
+    if summary is None or not (summary.half_width or summary.quartiles):
+        return None
+    return str(getattr(summary.short or summary.label, locale))

@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 
 from labviz_api.db.models import OrphanStagingCandidate, StorageInventoryCheckpoint
+from labviz_api.persistence.references import lock_staging_key, staging_key_has_database_owner
 from labviz_api.storage import (
     InvalidStorageCursor,
     ObjectInfo,
@@ -18,7 +19,6 @@ from labviz_api.storage import (
 )
 
 from .leases import LeaseStore, RetryPolicy, TaskLease
-from .references import lock_staging_key, staging_key_has_database_owner
 from .safety import MaintenanceSafety, PermanentWorkerFailure
 
 DELETION_TOMBSTONE_SECONDS = 86_400

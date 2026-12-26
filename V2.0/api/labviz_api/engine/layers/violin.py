@@ -6,6 +6,7 @@ import math
 from statistics import stdev
 from typing import TYPE_CHECKING
 
+from ...cancellation import checkpoint
 from ...refusals import PreparationError
 from ...render_contract import GEOMETRY
 from ...scientific_imports import scientific_module
@@ -27,6 +28,7 @@ MIN_OBSERVATIONS = 3
 
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     for group in result["groups"]:
+        checkpoint()
         items = groups[group["label"]]
         values = [float(item["value"]) for item in items]
         if len(values) < MIN_OBSERVATIONS:
@@ -130,12 +132,14 @@ LAYER = Layer(
     kind="violin",
     title=Text("Violin distribution", "小提琴分布图"),
     short=Text("Violin", "小提琴图"),
-    options=("summary", "bandwidth", "show_points", "conditions"),
+    options=("summary", "bandwidth", "show_points", "conditions", "orientation"),
+    default_summary="mean_sd",
     geometry=("jitter", "density"),
     limits={"observationsPerGroup": MIN_OBSERVATIONS},
     compute=compute,
     plan=plan,
     plan_note="Gaussian KDE of observations; density is not additional data.",
+    plain_note=Text("Violin: Gaussian kernel density of the readings", "小提琴：读数的高斯核密度"),
     footer_note="Gaussian KDE of observations; density is not extra data.",
     output_note=Text(
         "Gaussian KDE; density is not additional observations.", "高斯核密度不是额外观测。"

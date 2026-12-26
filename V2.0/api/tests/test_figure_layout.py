@@ -19,7 +19,7 @@ from test_research_figure_board import charts
 
 from labviz_api.figure_spec import FigureSpec, panel_cells
 from labviz_api.main import create_app
-from labviz_api.plan_axes import axis_position
+from labviz_api.plan_ticks import axis_position
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan
 from labviz_api.research_figure_render import (
@@ -533,7 +533,7 @@ def test_the_count_line_can_be_left_out(saved: Any) -> None:
         return [tick["label"] for tick in plan["panels"][0]["axes"]["x"]["ticks"]]
 
     counted, plain = ticks(figure(ids, "A")), ticks(figure(ids, "A", categoryCounts=False))
-    assert all("\nobs=" in label for label in counted)
+    assert all("\nn = " in label for label in counted)
     assert plain == [label.split("\n")[0] for label in counted]
 
 
@@ -594,6 +594,8 @@ def test_with_the_footer_the_layout_is_unchanged(
     saved: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, base, ids = saved
+    # As with the charts saved before new figures were laid out by what their texts need.
+    monkeypatch.setattr("labviz_api.research_figure_render.drawn_today", lambda source: False)
     body = figure(ids, "ABCD", layout={"rows": 2, "cols": 2}, provenanceOnFigure=True)
     layout = drawn_layout(monkeypatch, client, base, body)
     assert layout["bottom"] == pytest.approx(BOTTOM[2])

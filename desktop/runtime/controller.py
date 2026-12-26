@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -24,10 +25,13 @@ from preferences import Preferences
 from process_job import OwnedJob
 from session import Session
 from maintenance import DATA_EPOCH, Maintenance
+from updates import UpdateCheck
+from workbook_links import Dialog, WorkbookLinks
 
 APP_ID = "55B46BB7-101E-46DC-951A-3DE7E402EDD0"
 DESKTOP_ID = "org.labviz.desktop.preview"
 AUDIT_PATH = None
+STATUS_LOCK = threading.Lock()  # The page's requests for a dialog are emitted from their own threads.
 
 
 class DataBlob(ctypes.Structure):
@@ -50,11 +54,14 @@ def read(path: Path):
 
 def write(path: Path, value) -> None:
     temporary = path.with_name(path.name + ".new-" + uuid.uuid4().hex)
-    with temporary.open("x", encoding="utf-8") as stream:
-        json.dump(value, stream)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(value, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def emit(kind: str, **values) -> None:
@@ -70,7 +77,8 @@ def emit(kind: str, **values) -> None:
             stream.write(
                 json.dumps({"event": kind, "utcSeconds": time.time(), **values}) + "\n"
             )
-    print(json.dumps({"type": kind, **values}), flush=True)
+    with STATUS_LOCK:
+        print(json.dumps({"type": kind, **values}), flush=True)
 
 
 def local_key(path: Path) -> str:
@@ -242,6 +250,11 @@ def stop_services(child, ready, profile, job, logs, reason):
     return receipt
 
 
+def program_version(payload: Path) -> str:
+    source = (payload / "V2.0/api/labviz_api/__init__.py").read_text(encoding="utf-8")
+    return re.search(r'^__version__ = "([^"]+)"', source, re.M).group(1)
+
+
 def quiet_clock_resumed(previous, now):
     """A scheduler/system pause never supplies evidence of quiet user time."""
     return previous is not None and (now < previous or now - previous > 5)
@@ -367,11 +380,18 @@ def main() -> None:
     for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONPYCACHEPREFIX", "NODE_PATH"):
         environment.pop(name, None)
     requests: queue.Queue[str] = queue.Queue()
+    # A window from before the workbook link stops at a message it does not know, so only one
+    # that says it can show the dialog is asked for it.
+    dialog = Dialog(emit) if config.get("workbookDialog") is True else None
 
     def input_reader() -> None:
         for line in sys.stdin:
             try:
                 value = json.loads(line)
+                if value["action"] == "workbook-chosen":
+                    if dialog:
+                        dialog.answer(value)
+                    continue
                 requests.put(str(value["action"]))
             except (ValueError, KeyError, TypeError):
                 requests.put(line.strip())
@@ -381,6 +401,8 @@ def main() -> None:
     hidden, stopping, downloads = False, False, set()
     exit_request, exit_notice = ExitRequest(), None
     idle_seconds = min(1800, max(1, int(config.get("idleSeconds", 45))))
+    # Kept while the services sleep, so that waking up asks nothing again.
+    updates = UpdateCheck(owner / "session/update-check.json", program_version(payload))
     cycle = 0
     while not stopping:
         maintenance.reopen_suspension()
@@ -391,7 +413,7 @@ def main() -> None:
             if cycle > 1
             else "Starting local services",
         )
-        ready, preferences, failure, job = None, None, None, None
+        ready, preferences, failure, job, links = None, None, None, None, None
         suspended = False
         with (logs / "services.log").open("ab") as log:
             child = subprocess.Popen(
@@ -456,11 +478,18 @@ def main() -> None:
                     api.bases,
                     api.figures,
                 )
+                # In the session folder, which every version backs up, restores and rolls back whole.
+                links = WorkbookLinks(owner / "session/workbook-links.json", api.bases, dialog)
                 preferences.session = session
                 preferences.maintenance = maintenance
+                preferences.workbook_links = links
+                preferences.updates = updates
+                preferences.lifecycle = AUDIT_PATH
                 descriptor = {
                     **preferences.descriptor(),
                     "session": session.descriptor(),
+                    "workbookLinks": {"canChoose": dialog is not None},
+                    "updates": True,
                 }
                 route = session.initial["route"] if session.initial else "/"
                 if session.initial:
@@ -658,12 +687,13 @@ def main() -> None:
                                 session.error
                                 or "Draft saving timed out. The workspace and services were retained."
                             )
+                            code = session.error_code
                             session.cancel()
                             gate("cancel-drain", {})
                             phase, blocked = "idle", True
-                            session.error = message
+                            session.fail(message, code)
                             emit("sleep-blocked", message=message)
-                            maintenance.fail(message)
+                            maintenance.fail(message, code)
                             maintenance_mode = False
                         elif session.acknowledged == pending_id and session.idle():
                             status = gate("activity")
@@ -703,6 +733,8 @@ def main() -> None:
                 failure = str(error)
                 emit("failed", message=failure)
             finally:
+                if links:
+                    links.close()
                 if preferences:
                     preferences.close()
                 outcome = stop_services(child, ready, profile, job, logs, failure)

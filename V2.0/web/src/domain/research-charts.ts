@@ -2,7 +2,8 @@ import { z } from "zod";
 import specJson from "../../../contracts/scientific-chart-v1.schema.json";
 import type { LayerKind, SummaryKey } from "./capabilities";
 import { analysisSchema, normalisationSchema, type TestSpec } from "./research-analysis";
-import { researchDataSchema } from "./research-preparation";
+import { renderPlanSchema } from "./render-plan";
+import { researchDataSchema, researchTableSchema, type PreparationPlan, type TableInput } from "./research-preparation";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
 export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
@@ -10,11 +11,15 @@ export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum a
 
 export type Condition = { label: string; groups: string[] };
 export type ConditionTable = { groups: string[]; rows: Condition[] };
+/** `group` is a level of factor B in a chart coloured by levels. */
+export type CategoryStyle = { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" };
+export type MarksShown = "all" | "control" | "none";
+export type SignificanceMarks = { show: MarksShown; label: "p" | "stars"; control: string | null };
 export type ScientificChartSpec = {
   schemaVersion: 1; kind: LayerKind; title: string; locale: "en" | "zh";
   jitterSeed: string; jitterWidth: number; showPoints: boolean; summary: "none" | SummaryKey;
   summaryUnit: "observation" | "sample" | "experimental_unit"; pairTimes: string[];
-  categoryStyles?: { group: string | null; color: string; marker: "o" | "s" | "^" | "D" | "v" }[];
+  categoryStyles?: CategoryStyle[];
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
@@ -22,9 +27,32 @@ export type ScientificChartSpec = {
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
   levelOrder?: "natural" | string[];
+  /** The groups on the axis and in the legend; charts saved before 2.7 have none and follow the labels. */
+  groupOrder?: "table" | string[];
+  /** The colours by the order drawn; charts saved before 2.7 have none and colour by name. */
+  palette?: "distinct_12";
+  /** The groups as they are compared: a difference is the earlier minus the later. The server fills it. */
+  comparisonOrder?: (string | null)[];
+  /** What was measured, the y axis title; charts saved before 2.7 have none and show the unit or the column's name. */
+  valueTitle?: string;
+  /** Where a composed figure names the error bars, and how a point is placed; charts saved before 2.7 have neither. */
+  errorLabel?: "below_axis"; jitterMethod?: "group_position";
+  /** The brackets of the test on the figure; charts saved before 2.7 have none. */
+  marks?: SignificanceMarks;
+  /** The counts under the group names, and the texts of a paper's figure; charts saved before 2.7 have neither. */
+  countLabels?: "n" | "none"; wording?: "plain";
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
+  /** Drawn lying, with the groups from the top down; absent in an upright chart. */
+  orientation?: "horizontal";
 };
+type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
+/**
+ * What a new chart is asked for: the server gives what is left out today's default. Null keeps
+ * what a chart means that was saved before the field existed.
+ */
+export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit" | Later>
+  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">> & { [Field in Later]?: ScientificChartSpec[Field] | null };
 
 // The paged chart response omits these fields. Read them from the frozen JSON
 // artifact only when the user opens the results.
@@ -55,16 +83,25 @@ const chartHeader = z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(),
   spec: scientificChartSpecSchema,
 });
-export const chartHistorySchema = z.object({ charts: z.array(chartHeader) });
+/** `later`: how many the project has beside these that only a later version can read. */
+export const chartHistorySchema = z.object({ charts: z.array(chartHeader), later: z.number() });
 const summaryFields = {
   summary: z.number().nullable(), summaryN: z.number().nullable(),
   interval: z.tuple([z.number(), z.number()]).optional(),
 };
 export const scientificChartSchema = chartHeader.extend({
+  /** The styles somebody chose; the spec names one for every label. */
+  chosenStyles: z.array(z.object({ group: z.string().nullable(), color: z.string(), marker: z.enum(["o", "s", "^", "D", "v"]) })),
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
+  /** What the values of each group count as, from the least to the most of its places; `n` is null where they are no independent units. Charts saved before 2.7 have none. */
+  counts: z.array(z.object({ n: z.tuple([z.number(), z.number()]).nullable(), readings: z.tuple([z.number(), z.number()]) })).optional(),
+  /** By source column, how many of its values the chart holds and their mean; null for normalised ones, absent before 2.7. */
+  columnNumbers: z.array(z.object({ column: z.string(), n: z.number(), mean: z.number() })).nullish(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),
   // Charts saved without a test or a normalisation, V2.4's included, have none.
   analysis: analysisSchema.nullable().optional(), normalisation: normalisationSchema.nullable().optional(),
+  /** The most of its comparisons whose brackets leave room for the data; null without any. */
+  marksFit: z.enum(["all", "control", "none"]).nullable().optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
@@ -84,5 +121,71 @@ export const scientificChartSchema = chartHeader.extend({
     gridSize: z.number(), inputUnit: z.string(), boundaryCorrection: z.string(),
   })),
 });
+
+/** The chart data of an unsaved table, with what a save adds to it. */
+export type DraftTable = TableInput & {
+  tableType: "column" | "grouped" | "xy"; cells: string[][];
+  /** The user's own steps, without the one that reads the table. */
+  steps?: Record<string, unknown>[]; analysisUnit?: PreparationPlan["analysisUnit"]; batchLabel?: string;
+};
+/** What a chart that is not saved is drawn from: such a table, the applied revision, or the data of a saved chart. */
+export type ChartDraftSource = { table: DraftTable } | { revisionId: string } | { chartId: string };
+export type ChartDraftInput = { spec: NewChartSpec } & ChartDraftSource;
+const chartDataSchema = z.object({
+  mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
+});
+const cell = z.tuple([z.number(), z.number(), z.number()]);
+const traced = {
+  /** Ids of the plan's marks, `index` the place in them; `bracket:n` is the plan's bracket n. */
+  marks: z.array(z.string()), index: z.number().nullable(),
+  /** The levels compared, for a comparison within the group `at`. */
+  groups: z.array(z.string().nullable()), at: z.union([z.string(), z.number()]).nullable(),
+  n: z.array(z.number().nullable()),
+  /** The cells behind it: source, column, first and last row. */
+  cells: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+};
+const ends = { lower: z.number().nullable(), upper: z.number().nullable() };
+/** Where a chart's numbers come from. */
+export const chartTraceSchema = z.object({
+  /** By observation: source, row and column of its value. Row 0 is the header; the column is one of `columns`, those of the grid. */
+  columns: z.array(z.string()), cells: z.record(z.string(), cell),
+  /** The first of the excluded values, their cells as in `cells`. */
+  excludedCells: z.array(z.object({ cell, text: z.string(), reason: z.string() })),
+  /** What stands behind each mean, curve and bracket, with the numbers of the stored result. */
+  traced: z.array(z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("summary"), ...traced, statistic: z.string(), unit: z.string(), estimate: z.number(), ...ends }),
+    z.object({ kind: z.literal("curve"), ...traced, level: z.number(), parameters: z.array(z.object({ name: z.string(), estimate: z.number(), ...ends })) }),
+    z.object({ kind: z.literal("comparison"), ...traced, unit: z.string(), statistic: z.string().nullable(), level: z.number().nullish(), estimate: z.number().nullable(), ...ends, p: z.number().nullable(), pText: z.string().nullable() }),
+  ])),
+});
+export type ChartTrace = z.infer<typeof chartTraceSchema>;
+export type Traced = ChartTrace["traced"][number];
+const drawnChartSchema = chartTraceSchema.extend({
+  superseded: z.literal(false), sequence: z.number(),
+  /** The comparison is still to come: ask for the results with the same sequence number. */
+  pending: z.boolean(),
+  plan: renderPlanSchema,
+  chart: scientificChartSchema.pick({
+    spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
+    analysis: true, normalisation: true, marksFit: true, densityMethods: true,
+  }).extend(chartDetailsSchema.shape.result.shape),
+  notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
+  /** What the settings can name. */
+  data: chartDataSchema,
+});
+export const chartDraftSchema = z.union([
+  drawnChartSchema,
+  z.object({
+    superseded: z.literal(false), sequence: z.number(), refusal: researchTableSchema.shape.refusal.unwrap(),
+    /** Null when the table itself could not be read. */
+    data: chartDataSchema.nullable(),
+  }),
+  z.object({ superseded: z.literal(true), sequence: z.number() }),
+]);
+/** A chart that is not saved. */
+export type DrawnChart = z.infer<typeof drawnChartSchema>;
 export type ScientificChart = z.infer<typeof scientificChartSchema>;
 export type ChartHistory = z.infer<typeof chartHistorySchema>;
+
+/** What a chart was made from, by which it can be made again. */
+export type ChartOrigin = { seed: string; sha256: string; revisionId: string };

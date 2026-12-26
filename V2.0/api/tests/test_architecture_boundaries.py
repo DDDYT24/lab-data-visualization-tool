@@ -731,7 +731,7 @@ def test_every_sqlite_insert_names_its_columns() -> None:
 
 def test_the_engine_imports_no_route_store_or_renderer() -> None:
     """Methods and chart kinds compute; what serves, saves or draws them stays outside."""
-    outside = {"refusals", "render_contract", "scientific_imports"}
+    outside = {"cancellation", "refusals", "render_contract", "scientific_imports"}
     libraries = {"numpy", "scipy"}
     engine = V2_ROOT / "api" / "labviz_api" / "engine"
     offenders: list[str] = []

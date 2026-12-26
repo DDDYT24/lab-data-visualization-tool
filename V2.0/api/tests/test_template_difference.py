@@ -20,7 +20,7 @@ from test_research_chart_api import applied
 from test_research_tests import R12, r12_by_reading
 
 from labviz_api.main import create_app
-from labviz_api.research_preparation import LIMITS
+from labviz_api.research_preparation import LIMITS, numbered
 from labviz_api.research_styles import category_style
 from labviz_api.workflow_template import MAX_IMAGE, small_image
 
@@ -256,6 +256,8 @@ def test_an_incomplete_experiment_changes_method_and_unit_not_the_estimate(lab: 
     for kind in ("estimate", "statistic", "p", "n"):
         assert rows_of(difference, kind)
         assert all(row["change"] is None for row in rows_of(difference, kind))
+    # Curves that cannot be compared by unit get no p-value in its place.
+    assert all(row["after"] is None for row in rows_of(difference, "p"))
     # The curves are the same model fitted to observations before and after.
     assert all(row["change"] is not None for row in rows_of(difference, "fit"))
 
@@ -452,6 +454,52 @@ def test_a_large_picture_is_made_small_enough() -> None:
     stream = io.BytesIO()
     Image.fromarray(noise).save(stream, format="PNG")
     assert len(small_image(stream.getvalue())) <= MAX_IMAGE
+
+
+def test_a_small_picture_keeps_the_colours_of_the_marks() -> None:
+    # Mostly white and greys, as a figure is, with a few points of one group.
+    pixels = np.full((400, 600, 3), 255, dtype=np.uint8)
+    pixels[:, :300] = np.linspace(0, 255, 300, dtype=np.uint8)[None, :, None]
+    orange = (217, 95, 2)
+    pixels[200:206, 500:506] = orange
+    stream = io.BytesIO()
+    Image.fromarray(pixels).save(stream, format="PNG")
+    with Image.open(io.BytesIO(base64.b64decode(small_image(stream.getvalue())))) as small:
+        shown = np.asarray(small.convert("RGB")).astype(int)[202, 502]
+    assert np.abs(shown - orange).max() <= 8
+
+
+def with_repeats(content: bytes, names: str) -> bytes:
+    first, *rows = content.decode().splitlines()
+    return "\n".join([f"{first},{names}", *(f"{row},1,2" for row in rows)]).encode()
+
+
+def test_new_data_may_repeat_a_column_name_as_a_pasted_table_may(lab: Lab) -> None:
+    saved = lab.chart("R01", with_repeats(source("R01"), "Dye,Dye (2)"))
+    template = lab.template(lab.board([saved]))["id"]
+    # The page asks for the columns first, to offer them for those of the template.
+    given = with_repeats(second_batch("R01"), "Dye,Dye")
+    inspect = f"{lab.base}/inspect"
+    named = lab.client.post(inspect + "?replicates=true", files={"files": ("new.csv", given)})
+    assert {"Dye", "Dye (2)"} <= set(named.json()["columns"])
+    assert lab.client.post(inspect, files={"files": ("new.csv", given)}).status_code == 422
+    checked(lab.preview(template, [given]))
+    apart = lab.preview(template, [with_repeats(second_batch("R01"), "Dye,value")])
+    assert (apart.status_code, apart.json()["code"]) == (422, "invalid-columns")
+
+
+@pytest.mark.parametrize(
+    ("columns", "named"),
+    [
+        (["x", "A", "A", "A", "B", "B"], ["x", "A", "A (2)", "A (3)", "B", "B (2)"]),
+        (["A", "B", "A"], ["A", "B", "A"]),
+        (["A", "A (2)"], ["A", "A (2)"]),
+    ],
+)
+def test_repeated_names_are_numbered_side_by_side_only(
+    columns: list[str], named: list[str]
+) -> None:
+    assert numbered(columns) == named
 
 
 def renamed_groups(name: str, names: dict[str, str]) -> bytes:

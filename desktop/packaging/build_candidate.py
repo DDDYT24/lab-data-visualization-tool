@@ -20,7 +20,7 @@ sys.path.insert(0,str(ROOT/'desktop/packaging'))
 from session import encoded, unlinked
 from maintenance import DATA_EPOCH
 import provenance
-from licenses import python_inventory, rust_inventory, web_inventory
+from licenses import matches_lock, python_inventory, rust_inventory, web_inventory
 
 
 def sha(path):
@@ -33,6 +33,7 @@ def freeze(bundle, output, cargo):
     licenses=bundle/'licenses';licenses.mkdir(exist_ok=True)
     web=web_inventory(ROOT,bundle)
     python=python_inventory(bundle)
+    matches_lock(python,ROOT/'V2.0/api/requirements.lock.txt')
     rust=rust_inventory(ROOT,bundle,cargo)
     inventory={'python':python,'rust':rust,'webReviewIssues':web['reviewIssues'],'webLockSha256':sha(ROOT/'V2.0/web/package-lock.json'),'pythonLockSha256':sha(ROOT/'V2.0/api/requirements.lock.txt'),'cargoLockSha256':sha(ROOT/'desktop/host/Cargo.lock'),'runtimeVersions':json.loads((ROOT/'V2.0/packaging/windows-v23/runtimes.json').read_text(encoding='utf-8'))}
     (licenses/'DEPENDENCIES.json').write_bytes(encoded(inventory))
@@ -41,7 +42,7 @@ def freeze(bundle, output, cargo):
     files=sorted(p for p in bundle.rglob('*') if p.is_file())
     with ThreadPoolExecutor(max_workers=8) as pool:hashes=list(pool.map(sha,files))
     manifest={'format':'labviz-desktop-package-v1','appId':'org.labviz.desktop.preview','dataEpoch':DATA_EPOCH,'checkpointSchema':1,
-        'version':'2.6.0','sourceCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+        'version':'2.7.0-beta.1','sourceCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
         'sourceDirty':provenance.git_identity(ROOT)['dirty'],'tauriVersion':'2.12.4','webview2':json.loads((bundle/'webview2.json').read_text(encoding='utf-8')),
         'buildProvenance': {name:sha(bundle/'provenance'/name) for name in ['host.json','web.json','stage.json']},
         'webBuildId':json.loads((bundle/'app/candidate-build.json').read_text(encoding='utf-8'))['webBuildId'],

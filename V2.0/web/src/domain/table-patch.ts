@@ -1,3 +1,5 @@
+import { edit, type Edit, type EditStack } from "./edit-history";
+
 /** What turns one table into another: the rows that differ, and the other fields that do. */
 export type TablePatch = { length: number; rows: [index: number, row: string[]][]; fields: Record<string, unknown> };
 
@@ -13,21 +15,24 @@ export function tablePatch<T extends { cells: string[][] }>(from: T, to: T): Tab
     ? { length: to.cells.length, rows, fields } : null;
 }
 
-/** Names the cells of a table in a few characters (cyrb53 and the length): a name is kept for every table previewed. */
-export function tableDigest(text: string): string {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let at = 0; at < text.length; at += 1) {
-    const code = text.charCodeAt(at);
-    a = Math.imul(a ^ code, 2654435761);
-    b = Math.imul(b ^ code, 1597334677);
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return `${text.length}:${(b >>> 0).toString(16)}${(a >>> 0).toString(16).padStart(8, "0")}`;
-}
-
 export function patchTable<T extends { cells: string[][] }>(table: T, patch: TablePatch): T {
   const cells = table.cells.slice(0, patch.length);
   for (const [index, row] of patch.rows) cells[index] = row;
   return { ...table, ...patch.fields, cells };
+}
+
+/**
+ * The steps of a table (`from`) that was saved and came back tidied (`to`). The nearest one each
+ * way leads from there to where it led before; those beyond it start from that place, and stay.
+ */
+export function rebaseSteps<T extends { cells: string[][] }, P extends { cells: TablePatch | null }>(stack: EditStack<P>, from: T, to: T): EditStack<P> {
+  const rebase = (steps: Edit<P>[]) => {
+    const nearest = steps.findLastIndex(({ patch }) => patch.cells);
+    return steps.flatMap((step, at) => {
+      if (at !== nearest) return [step];
+      const patch = { ...step.patch, cells: tablePatch(to, patchTable(from, step.patch.cells!)) };
+      return Object.values(patch).some(Boolean) ? [edit(step.label, patch)] : [];
+    });
+  };
+  return { undo: rebase(stack.undo), redo: rebase(stack.redo) };
 }

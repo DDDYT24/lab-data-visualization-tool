@@ -17,14 +17,20 @@ is the paired t-test. All are adjusted together.
 from __future__ import annotations
 
 from itertools import combinations
+from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy import stats
 
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import level_pairs, t_comparisons
 from .base import Inputs, Level, Method, Outcome, level_name, require_residual_variance
 from .factorial import designed
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 
 def _within(

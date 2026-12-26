@@ -68,7 +68,7 @@ V2.0/web/
 └── src/theme/               MUI theme and design tokens
 ```
 
-Folders are created only when they contain real code. A future desktop application may extract shared packages only after reuse is proven.
+Which folder may import which is in [`TECH_STACK_AUDIT.md`](TECH_STACK_AUDIT.md), "Web Layers". Folders are created only when they contain real code. A future desktop application may extract shared packages only after reuse is proven.
 
 ## 4. Module Boundaries
 

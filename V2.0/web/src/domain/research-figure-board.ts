@@ -1,28 +1,20 @@
 import { z } from "zod";
-import generatedSpec from "../../../contracts/figure-board-v1.schema.json";
-import { layerKinds } from "./capabilities";
+import { figureBoardSpecSchema, type FigureBoardSpec } from "./figure-board-spec";
 import { figureSpecSchema, type FigureSpec } from "./figure-spec";
 
-export type FigureBoardSpec = {
-  schemaVersion: 1; title: string; axisMode: "independent" | "shared_x" | "shared_y" | "shared_xy"; palette?: "blue_teal" | "grayscale"; fontSize?: number; gridVisible?: boolean; pointRendering?: "auto" | "vector" | "raster"; panelTitles?: string[]; panelChartIds: string[];
-};
-export const figureBoardSpecSchema = z.fromJSONSchema(
-  generatedSpec as Parameters<typeof z.fromJSONSchema>[0],
-).refine((value) => [1, 2, 4].includes((value as FigureBoardSpec).panelChartIds.length),
-  "Choose one, two or four panels");
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
   // `pairTimes` tells which research charts can share a panel's axes; `fit`, which have fit parameters.
   spec: z.object({
     kind: z.string(), title: z.string(), pairTimes: z.array(z.string()).optional(), fit: z.object({ model: z.string() }).nullish(),
   }),
-})) });
+})), later: z.number() });
 export type FigureSources = z.infer<typeof figureSourceSchema>;
 // A board stores either version; the API reads it by schemaVersion and returns it as stored.
 // The v1 schema is generated from JSON Schema and has no static type, so the union is typed here once.
-const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
+export const storedSpec = z.union([figureBoardSpecSchema, figureSpecSchema]) as unknown as z.ZodType<FigureBoardSpec | FigureSpec>;
 const boardHeader = z.object({ id: z.string(), createdAt: z.string(), spec: storedSpec });
-export const figureBoardHistorySchema = z.object({ boards: z.array(boardHeader) });
+export const figureBoardHistorySchema = z.object({ boards: z.array(boardHeader), later: z.number() });
 export const figureBoardSchema = boardHeader.extend({
   composed: z.boolean().default(false),
   artifactState: z.enum(["queued", "running", "ready", "failed", "unavailable"]).optional(),
@@ -32,7 +24,7 @@ export const figureBoardSchema = boardHeader.extend({
   artifactRefusalParams: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   panels: z.array(z.object({
     label: z.string().regex(/^[A-Za-z]$/), chartId: z.string(), revisionId: z.string(),
-    kind: z.enum([...layerKinds, "line", "scatter", "box", "heatmap", "contingency"]), title: z.string(), unit: z.string(),
+    kind: z.string(), title: z.string(), unit: z.string(),
     observations: z.number(), independentUnits: z.number().nullable(), resultSha256: z.string(),
   })),
 });

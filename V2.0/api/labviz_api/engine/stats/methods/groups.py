@@ -1,8 +1,8 @@
 """Several groups: one-way and Welch ANOVA, Kruskal-Wallis, and the comparisons that follow them.
 
-SciPy computes the omnibus tests, Tukey-Kramer and Games-Howell (`tukey_hsd`, the latter with
-`equal_var=False`) and Dunnett (seeded, as its integration is randomized). Dunn's test and the
-adjustments are written here from their formulas; R is the answer key. Comparisons list every pair
+SciPy computes the omnibus tests and the studentized range of Tukey-Kramer and Games-Howell;
+Dunnett is integrated in `dunnett.py`. Dunn's test and the adjustments are written here from their
+formulas; R is the answer key. Comparisons list every pair
 in the chart's group order, the first minus the second; Dunnett compares each group with the
 control, the group minus the control.
 """
@@ -12,15 +12,24 @@ from __future__ import annotations
 import math
 from functools import cache
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import optimize, special, stats
 
+from ....cancellation import checkpoint
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...text import Text
 from .adjust import adjust
 from .base import Inputs, Method, Outcome, effectively_constant, require_residual_variance
+from .dunnett import dunnett
+
+if TYPE_CHECKING:
+    from scipy import optimize, special, stats
+else:
+    optimize = scientific_module("scipy.optimize")
+    special = scientific_module("scipy.special")
+    stats = scientific_module("scipy.stats")
 
 
 def _omnibus(name: str, statistic: float, df: list[float], p: float) -> Outcome:
@@ -118,6 +127,7 @@ def _games_howell_intervals(inputs: Inputs) -> dict[tuple[int, int], tuple[float
     low = float(stats.studentized_range.ppf(inputs.confidence, k, 1e6))
     intervals = {}
     for i, j in _pairs(inputs.labels):
+        checkpoint()
         error = math.sqrt(spread[i] + spread[j])
         df = (spread[i] + spread[j]) ** 2 / (
             spread[i] ** 2 / (len(inputs.samples[i]) - 1)
@@ -130,56 +140,66 @@ def _games_howell_intervals(inputs: Inputs) -> dict[tuple[int, int], tuple[float
 
 
 def _tukey(inputs: Inputs, equal_var: bool) -> list[dict[str, Any]]:
-    result = stats.tukey_hsd(*inputs.samples, equal_var=equal_var)
+    """The numbers of SciPy's `tukey_hsd`, to the last digit.
+
+    That function integrates the studentized range for each pair twice and for each group against
+    itself, in one call that cannot be stopped; here each pair is one step.
+    """
+    k = len(inputs.samples)
+    sizes = [len(sample) for sample in inputs.samples]
+    means = [np.mean(sample) for sample in inputs.samples]
+    variances = [np.var(sample, ddof=1) for sample in inputs.samples]
+    bounds = {}
     if equal_var:
-        interval = result.confidence_interval(confidence_level=inputs.confidence)
-        bounds = {
-            (i, j): (float(interval.low[i, j]), float(interval.high[i, j]))
-            for i, j in _pairs(inputs.labels)
-        }
+        pooled_df = sum(sizes) - k
+        squares = np.asarray(variances) * (np.asarray(sizes) - 1)
+        pooled = np.sum(squares) / pooled_df
+        critical = stats.studentized_range.ppf(inputs.confidence, k, pooled_df)
     else:
         bounds = _games_howell_intervals(inputs)
-    return [
-        {
-            "groups": [inputs.labels[i], inputs.labels[j]],
-            "estimate": float(result.statistic[i, j]),
-            "lower": bounds[i, j][0],
-            "upper": bounds[i, j][1],
-            "statistic": None,
-            "p": float(result.pvalue[i, j]),
-            "pUnadjusted": None,
-        }
-        for i, j in _pairs(inputs.labels)
-    ]
+    rows = []
+    for i, j in _pairs(inputs.labels):
+        checkpoint()
+        difference = means[i] - means[j]
+        df: float
+        if equal_var:
+            share = 2 / sizes[0] if len(set(sizes)) == 1 else 1 / sizes[j] + 1 / sizes[i]
+            error, df = np.sqrt(share * pooled / 2), pooled_df
+            bounds[i, j] = (
+                float(difference - critical * error),
+                float(difference + critical * error),
+            )
+        else:
+            first, second = variances[i] / sizes[i], variances[j] / sizes[j]
+            error = np.sqrt(first + second) / 2**0.5
+            df = (first + second) ** 2 / (first**2 / (sizes[i] - 1) + second**2 / (sizes[j] - 1))
+        rows.append(
+            {
+                "groups": [inputs.labels[i], inputs.labels[j]],
+                "estimate": float(difference),
+                "lower": bounds[i, j][0],
+                "upper": bounds[i, j][1],
+                "statistic": None,
+                "p": float(stats.studentized_range.sf(np.abs(difference) / error, k, df)),
+                "pUnadjusted": None,
+            }
+        )
+    return rows
 
 
 def _dunnett(inputs: Inputs) -> list[dict[str, Any]]:
     control = inputs.labels.index(inputs.control) if inputs.control in inputs.labels else 0
     others = [i for i in range(len(inputs.samples)) if i != control]
-    result = stats.dunnett(
-        *(inputs.samples[i] for i in others),
-        control=inputs.samples[control],
-        alternative=inputs.alternative,
-        rng=np.random.default_rng(inputs.seed),
+    rows = dunnett(
+        [inputs.samples[i] for i in others],
+        inputs.samples[control],
+        inputs.alternative,
+        inputs.confidence,
     )
-    interval = result.confidence_interval(confidence_level=inputs.confidence)
-    centre = float(np.mean(inputs.samples[control]))
     return [
-        {
-            "groups": [inputs.labels[i], inputs.labels[control]],
-            "estimate": float(np.mean(inputs.samples[i])) - centre,
-            "lower": _finite(interval.low[k]),
-            "upper": _finite(interval.high[k]),
-            "statistic": float(result.statistic[k]),
-            "p": float(result.pvalue[k]),
-            "pUnadjusted": None,
-        }
-        for k, i in enumerate(others)
+        {"groups": [inputs.labels[i], inputs.labels[control]], **row, "pUnadjusted": None}
+        for i, row in zip(others, rows, strict=True)
     ]
-
-
-def _finite(value: float) -> float | None:
-    return float(value) if math.isfinite(value) else None
 
 
 def _dunn(inputs: Inputs) -> list[dict[str, Any]]:
@@ -218,6 +238,7 @@ def _dunn(inputs: Inputs) -> list[dict[str, Any]]:
 
 
 def _follow(inputs: Inputs, outcome: Outcome) -> Outcome:
+    checkpoint()
     comparisons = {
         "tukey": lambda: _tukey(inputs, True),
         "games_howell": lambda: _tukey(inputs, False),
@@ -269,12 +290,13 @@ GROUPS = (
             "Independent groups of roughly normal values with equal variances.",
             "各组相互独立，数值近似正态，方差相等。",
         ),
+        follow_up_versions={"dunnett": "2"},
         reference='aov; TukeyHSD; multcomp::glht(mcp(group = "Dunnett"))',
         note=Text(
-            "Dunnett's integration is randomized in R and SciPy alike; LabViz fixes its seed, so "
-            "a result repeats, and agrees with R within 1e-3.",
-            "Dunnett 的积分在 R 和 SciPy 中都是随机化的；"
-            "LabViz 固定种子，结果可重复，与 R 相差不超过 1e-3。",
+            "R integrates Dunnett's distribution at random and LabViz does not: p-values agree "
+            "within 1e-3 and intervals within 0.5% of their width.",
+            "R 对 Dunnett 分布做随机化积分，LabViz 不用随机数："
+            "p 值相差不超过 1e-3，区间相差不超过其宽度的 0.5%。",
         ),
     ),
     Method(

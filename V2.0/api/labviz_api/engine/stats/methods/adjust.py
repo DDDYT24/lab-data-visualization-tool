@@ -6,12 +6,17 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import stats
 
+from ....scientific_imports import scientific_module
 from .base import Adjustment, Comparisons, Inputs, Level
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 
 def adjust(p: list[float], method: Adjustment) -> list[float]:

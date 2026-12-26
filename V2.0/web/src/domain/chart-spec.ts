@@ -70,6 +70,8 @@ export const chartSpecSchema = z.object({
   series: z.array(seriesSchema).min(1).max(20),
   groupField: z.string().min(1).nullable().default(null),
   panelCount: z.number().int().min(1).max(4),
+  // Absent in charts from before 2.7: their line joins every row in the order of the table.
+  runs: z.literal("separate").optional(),
   fitting: fittingSchema.prefault({}),
   uncertainty: uncertaintySchema.prefault({}),
   secondaryYAxis: secondaryYAxisSchema.prefault({}),
@@ -97,16 +99,17 @@ export const chartSpecSchema = z.object({
 export type ChartSpec = z.infer<typeof chartSpecSchema>;
 
 export function updateDefaultChartTitle(chart: ChartSpec, x: string, y: string) {
-  const previous = `${chart.yAxis.title} over ${chart.xAxis.title}`;
+  // Before 2.7 the default title said "over", whatever X was.
+  const previous = ["vs", "over"].map((word) => `${chart.yAxis.title} ${word} ${chart.xAxis.title}`.toLowerCase());
   if (!["line", "scatter", "bar", "heatmap", "surface3d"].includes(chart.type) ||
-      (chart.title && chart.title.toLowerCase() !== previous.toLowerCase())) return chart.title;
-  return `${y} over ${x}`;
+      (chart.title && !previous.includes(chart.title.toLowerCase()))) return chart.title;
+  return `${y} vs ${x}`;
 }
 
 export const defaultChartSpec: ChartSpec = {
   schemaVersion: 1,
   type: "line",
-  title: "Response over time",
+  title: "Response vs Time",
   subtitle: "",
   xAxis: {
     field: "time",
@@ -130,6 +133,7 @@ export const defaultChartSpec: ChartSpec = {
   ],
   groupField: null,
   panelCount: 1,
+  runs: "separate",
   fitting: {
     model: "none",
     polynomialOrder: 2,

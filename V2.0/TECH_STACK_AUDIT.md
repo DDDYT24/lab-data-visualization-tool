@@ -36,13 +36,59 @@ library is present.
   are answer keys only, never shipped).
 - Pillow (MIT-CMU licence) reads and writes images for stored previews (`persistence/sqlite.py`,
   `research_preview.py`). It shipped before as a Matplotlib dependency and is declared directly
-  since V2.5 M1; the locks keep 12.3.0, only their comments changed.
+  since V2.5 M1. The locks have 13.0.0 since V2.7, for its security fixes.
 - SQLAlchemy, Alembic, psycopg, and boto3 implement the selectable persistence boundary,
   migrations, PostgreSQL, and S3-compatible storage.
 - pytest, Ruff, and MyPy are verification-only tools. `httpx2` remains intentional because the
   installed Starlette TestClient selects it.
 - Python 3.12 runtime and development lock files are hash-pinned; range files remain the reviewed
   dependency inputs.
+
+## API Layers
+
+A module of `labviz_api` imports its own layer or a lower one, never a higher one, and no module
+imports itself through others. Imports inside functions count; those under `TYPE_CHECKING` do not.
+
+| Layer, lowest first | Holds |
+| --- | --- |
+| base | settings, refusals, cancellation and other tools that know nothing of charts or projects |
+| contracts | request models, project files, the render contract, colours |
+| engine | statistics, fits and the registry of chart kinds |
+| compute | preparation, tables, analysis, FigureSpec, RenderPlan and its axes and notes |
+| render | Matplotlib drawing, fonts, TIFF and SVG output, preflight of the drawn figure |
+| storage | databases, stored objects, Parquet, local schema and migrations |
+| services | figures, reuse, outputs and reproduction, sign-in, maintenance workers |
+| entry | HTTP routes, the application and the programs that are started |
+
+- The first four layers import no web, database or drawing library, so a number never depends on
+  how it is served, stored or drawn.
+- The map is data in `api/tests/test_layers.py`, and the test enforces it: a new module is added
+  there. The few imports that still break the rule are listed there with their reason. That list
+  only gets shorter: the test also fails when a listed import is gone.
+- What two layers share moves down into the lower one. Folders do not follow the layers, because
+  packaging and desktop scripts name the present paths.
+
+## Web Layers
+
+A file of `web/src` imports its own layer or a lower one, never a higher one, and no file imports
+itself through others. Imports of types and imports in tests count too.
+
+| Layer, lowest first | Holds |
+| --- | --- |
+| messages | texts in both languages |
+| domain | what projects, tables, charts and figures are, and the shapes the API answers with |
+| lib | calls to the API, the state of the open project, tools without a look of their own |
+| theme | the MUI theme |
+| components | what more than one feature shows |
+| features | the screens, one folder each |
+| app | the routes |
+
+- One feature does not import another. `features/workspace` is the screen of a project and holds its
+  subjects together: `table`, `chart`, `figure-board`, `reuse` and `classic`, the older flow from a
+  file to an export. A subject imports neither another one nor the screen; what several of them use
+  stands in `shared`.
+- The map is data in `web/src/layers.test.ts`, and the test enforces it: a new folder is added there.
+  An import that still breaks the rule is listed there with its reason, and that list only gets shorter.
 
 ## Architecture Boundaries
 

@@ -5,17 +5,23 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import least_squares
-from scipy.special import expit
-from scipy.stats import t
 
+from ...cancellation import checkpoint
 from ...refusals import PreparationError
+from ...scientific_imports import scientific_module
 from .numeric import require_finite_pairs
 from .regression import regression_line
+
+if TYPE_CHECKING:
+    from scipy import optimize, special, stats
+else:
+    optimize = scientific_module("scipy.optimize")
+    special = scientific_module("scipy.special")
+    stats = scientific_module("scipy.stats")
 
 Model = Literal[
     "four_parameter_logistic", "michaelis_menten", "one_phase_decay", "one_phase_growth"
@@ -58,7 +64,7 @@ def gaussian_aic(rss: float, n: int, parameters: int) -> float | None:
 def _predict(model: Model, x: Vector, p: Vector) -> Vector:
     if model == LOGISTIC:
         bottom, span, midpoint, hill = p
-        return np.asarray(bottom + span * expit(-hill * (x - midpoint)), dtype=np.float64)
+        return np.asarray(bottom + span * special.expit(-hill * (x - midpoint)), dtype=np.float64)
     if model == "michaelis_menten":
         vmax, km = p
         return np.asarray(vmax * (x / (km + x)), dtype=np.float64)
@@ -136,7 +142,7 @@ def _solve(
     residuals: Callable[[Vector], Vector], start: Vector, lower: Vector, upper: Vector
 ) -> tuple[Vector, Vector, Vector]:
     try:
-        solved = least_squares(
+        solved = optimize.least_squares(
             residuals,
             start,
             bounds=(lower, upper),
@@ -182,6 +188,7 @@ def _parameters(problem: Problem, p: Vector) -> list[tuple[str, float, list[floa
 
 
 def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -> Fit:
+    checkpoint()
     problem = _problem(model, x, y)
     p, residuals, jacobian = _solve(problem.residuals, problem.start, problem.lower, problem.upper)
     _, singular, right = np.linalg.svd(jacobian, full_matrices=False)
@@ -191,7 +198,7 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
     df = n - len(p)
     scaled_rss = float(residuals @ residuals)
     rss = (math.sqrt(scaled_rss) * problem.y_scale) ** 2
-    critical = float(t.ppf((1 + confidence) / 2, df))
+    critical = float(stats.t.ppf((1 + confidence) / 2, df))
     rows = []
     for name, estimate, gradient in _parameters(problem, p):
         projected = (right @ gradient) / singular
@@ -210,33 +217,3 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
     curve_x[[0, -1]] = [min(problem.raw_x), max(problem.raw_x)]
     curve_y = _predict(model, grid, p) * problem.y_scale
     return Fit(rows, rss, n, df, gaussian_aic(rss, n, len(p)), curve_x.tolist(), curve_y.tolist())
-
-
-def shared_ec50_rss(curves: list[tuple[list[float], list[float], Fit]]) -> float:
-    """Refit both 4PL curves with one midpoint and separate bottoms, spans, and Hill slopes."""
-    problems = [_problem(LOGISTIC, x, y) for x, y, _ in curves]
-    midpoints = [math.log(fit.parameter("EC50")) for _, _, fit in curves]
-    start = [sum(midpoints) / len(midpoints)]
-    lower = [-np.inf]
-    for problem, (_, _, fit) in zip(problems, curves, strict=True):
-        bottom, top = fit.parameter("Bottom"), fit.parameter("Top")
-        start.extend(
-            [bottom / problem.y_scale, (top - bottom) / problem.y_scale, fit.parameter("Hill")]
-        )
-        lower.extend([-np.inf, 0, -np.inf])
-    scale = max(problem.y_scale for problem in problems)
-
-    def residuals(p: Vector) -> Vector:
-        return np.concatenate(
-            [
-                problem.residuals(p[[i, i + 1, 0, i + 2]]) * (problem.y_scale / scale)
-                for i, problem in zip(range(1, len(p), 3), problems, strict=True)
-            ]
-        )
-
-    _, residual, jacobian = _solve(
-        residuals, np.asarray(start), np.asarray(lower), np.full(len(start), np.inf)
-    )
-    if np.linalg.matrix_rank(jacobian) < len(start):
-        raise PreparationError("fit-parameter-boundary", "The fit parameters cannot be identified.")
-    return (math.sqrt(float(residual @ residual)) * scale) ** 2

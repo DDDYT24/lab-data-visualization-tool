@@ -56,17 +56,18 @@ async function recreated(cycle){
 try{
  let connection=await connect(),page=connection.page;
  const project=read('export-links.json')[0].href.match(/\/projects\/([^/]+)/)[1];
- await page.goto(connection.origin+`/workspace/${project}?workspace=research&researchTask=analysis`);
+ await page.goto(connection.origin+`/workspace/${project}?workspace=research&researchTask=data`);
  await expect(page.getByTestId('research-workspace')).toBeVisible({timeout:60000});
  await page.waitForRequest(request=>{
   if(new URL(request.url()).pathname!=='/session/activity')return false;
   const state=request.postDataJSON();return state.ready===true&&state.busy===false&&state.pendingRequests===0;
  },{timeout:60000});
- const returnToTask=page.getByRole('button',{name:'Return to active task',exact:true});if(await returnToTask.isVisible())await returnToTask.click();
- await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+ const returnToTask=page.getByRole('button',{name:'Close details',exact:true});if(await returnToTask.isVisible())await returnToTask.click();
+ await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
+ await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:60000});
  const title=page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true});
  await expect(title).toBeEnabled({timeout:60000});await title.fill('D7 retained during cache maintenance');
- await page.getByRole('button',{name:'Save and computation details',exact:true}).click();
+ await page.getByRole('button',{name:'Project details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific(),cycle=read('services.json').cycle;
  const cache=path.join(trial,'profile/appdata/LabVizV23/cache/matplotlib');fs.mkdirSync(cache,{recursive:true});

@@ -8,9 +8,10 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, cast
@@ -25,18 +26,21 @@ from fastapi import (
     File,
     Form,
     Header,
+    HTTPException,
     Request,
     Response,
     UploadFile,
 )
 from fastapi import Path as ApiPath
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from . import __version__
 from .analysis_memo import AnalysisMemo
+from .artifacts import local_artifact_store
 from .auth import AuthError, AuthRepository, AuthService, build_auth_service
 from .cancellation import (
     OPERATION_ID_PATTERN,
@@ -46,6 +50,7 @@ from .cancellation import (
     ExportOperations,
     OperationInUse,
 )
+from .classic_chart_render import render_chart
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
@@ -61,6 +66,7 @@ from .models import (
     CleaningDecisionsResponse,
     CreateShareRequest,
     DataPreview,
+    ExampleProjectList,
     ExperimentContext,
     ExperimentInput,
     ExportJob,
@@ -72,9 +78,11 @@ from .models import (
     ProjectList,
     ProjectSession,
     ProjectSummary,
+    ProjectView,
     ProjectWorkspace,
     QualityReport,
     QualityRulesRequest,
+    RenameProjectRequest,
     RequestEmailCode,
     RequestEmailCodeResponse,
     SampleCatalogResponse,
@@ -97,6 +105,8 @@ from .persistence.exceptions import (
     PersistenceUnavailable,
 )
 from .persistence.sqlite import SqliteProjectStore
+from .persistence_types import STORAGE_FULL_MESSAGE, storage_full
+from .problem_log import ProblemLog, ProblemRecorder, system
 from .processing import (
     ProcessingError,
     analyze_chart,
@@ -104,19 +114,33 @@ from .processing import (
     build_quality_report,
     classic_plan,
     default_chart_spec,
+    formula_free,
     load_dataframe,
-    render_chart,
     sample_csv_bytes,
     validate_upload,
 )
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
-from .repository import ProjectRepository
+from .repository import TABLE_MODE, ProjectRepository
+from .research_figure_board import newest_drawings
 from .research_routes import register_research_routes
-from .research_tiff import tiff_resolution
+from .research_tables import read_pasted
+from .research_tiff import tiff_resolution, tiff_work
 from .sample_catalog import SampleCatalogError, catalog_response, sample_payload, sample_run_field
 from .scientific_imports import prefetch
 from .source_data_routes import register_source_data_routes
+from .table_projects import (
+    EXAMPLE_SOURCE,
+    TABLE_SOURCE,
+    UNTITLED,
+    NewExampleProject,
+    NewTableProject,
+    build_example,
+    example_title,
+    list_examples,
+    save_table,
+    table_source,
+)
 
 LOGGER = logging.getLogger(__name__)
 # Cookies are shared across ports on the same host. Source development must
@@ -128,13 +152,22 @@ LOCAL_COOKIE = f"labviz_local_session{COOKIE_SUFFIX}"
 LOCAL_USER_ID = "local-profile"
 LOCAL_STORAGE_CONTRACT_VERSION: Final[Literal["local-storage-v1"]] = "local-storage-v1"
 API_PREFIX = "/api/v1"
+#: Wide enough for a card at twice the screen's density.
+THUMBNAIL_WIDTH = 480
 
 
 class ApiProblem(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        params: dict[str, str | int] | None = None,
+    ) -> None:
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.params = params
 
 
 def _model_json(value: Any) -> dict[str, Any]:
@@ -198,6 +231,7 @@ def _job_from_row(row: dict[str, Any]) -> ProcessingJob:
         progress=row["progress"],
         message=row["message"],
         error_code=row["error_code"],
+        error_params=row["error_params"],
     )
 
 
@@ -209,11 +243,15 @@ def _project_session(repository: ProjectReader, project: dict[str, Any]) -> Proj
         if storage_mode == "temporary-cloud":
             storage_mode = "temporary-local"
         elif storage_mode == "local" or (
-            storage_mode == "saved-cloud" and project.get("owner_user_id") == LOCAL_USER_ID
+            storage_mode in {"saved-cloud", TABLE_MODE}
+            and project.get("owner_user_id") == LOCAL_USER_ID
         ):
             storage_mode = "saved-local"
+    if storage_mode == TABLE_MODE:
+        storage_mode = "saved-cloud"
     return ProjectSession(
         project_id=project["id"],
+        title=project["title"],
         storage_mode=storage_mode,
         storage_contract_version=(LOCAL_STORAGE_CONTRACT_VERSION if local_profile else None),
         description=project.get("description", ""),
@@ -265,6 +303,10 @@ def _require_project(repository: ProjectReader, project_id: str) -> dict[str, An
     return project
 
 
+def _without_file(project: dict[str, Any]) -> bool:
+    return SourceFile.model_validate_json(project["source_json"]).kind != "file"
+
+
 def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[str, Any]:
     project = _require_project(repository, project_id)
     job = repository.get_job_for_project(project_id)
@@ -273,9 +315,13 @@ def _require_ready_project(repository: ProjectReader, project_id: str) -> dict[s
             422,
             job["error_code"] or "processing-failed",
             job["message"],
+            job["error_params"],
         )
     ready = project.get("ready")
-    if ready is None:
+    if _without_file(project):
+        # Nothing is imported: the project is ready once the table it was created with is saved.
+        ready = job is not None and job["stage"] == "ready"
+    elif ready is None:
         ready = bool(
             project["preview_json"]
             and project["quality_json"]
@@ -303,7 +349,7 @@ def _require_project_access(
         if user is None or user["id"] != project["owner_user_id"]:
             raise ApiProblem(403, "project-access-denied", "This local project is unavailable.")
         return project
-    if project["storage_mode"] != "saved-cloud":
+    if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
         stored_digest = project.get("guest_token_digest")
         if (
             not guest_token
@@ -320,6 +366,19 @@ def _require_project_access(
         raise ApiProblem(401, "authentication-required", "Sign in to open this saved project.")
     if project["owner_user_id"] != user["id"]:
         raise ApiProblem(403, "project-access-denied", "This project belongs to another user.")
+    return project
+
+
+def _require_imported_project(
+    repository: ProjectReader,
+    project_id: str,
+    user: dict[str, str] | None,
+    guest_token: str | None,
+) -> dict[str, Any]:
+    """The project, for what reads its imported file: the quick plot and all that belongs to it."""
+    project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+    if _without_file(project):
+        raise PreparationError("project-without-file", "This project has no imported file.")
     return project
 
 
@@ -439,32 +498,32 @@ def _process_project(
             chart=chart,
         )
         prefetch()
+        message = "Your data is ready to inspect."
         if save_local:
             if not isinstance(repository, SqliteProjectStore):
                 raise RuntimeError("Local projects require SQLite persistence.")
-            repository.save_local_project(project_id, LOCAL_USER_ID)
-        repository.update_job(
-            job_id,
-            stage="ready",
-            progress=100,
-            message="Your data is ready to inspect.",
-        )
+            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+        else:
+            repository.update_job(job_id, stage="ready", progress=100, message=message)
     except ProcessingError as exc:
+        LOGGER.warning("An upload was refused: %s", exc.code, extra={"problem": exc.code})
         repository.update_job(
             job_id,
             stage="failed",
             progress=100,
             message=str(exc),
             error_code=exc.code,
+            error_params=exc.params,
         )
-    except Exception:
+    except Exception as exc:
         LOGGER.exception("Unexpected processing failure for project %s", project_id)
+        full = storage_full(exc)
         repository.update_job(
             job_id,
             stage="failed",
             progress=100,
-            message="LabViz could not process this file safely.",
-            error_code="processing-failed",
+            message=STORAGE_FULL_MESSAGE if full else "LabViz could not process this file safely.",
+            error_code="storage-full" if full else "processing-failed",
         )
 
 
@@ -490,6 +549,10 @@ def create_app(
         if installed.epoch() > DATA_EPOCH:
             installed_guard.close()
             raise ValueError("Newer data requires a compatible runtime or a verified older backup.")
+        if not resolved_settings.database_path.exists():
+            # Before the database is there: a first start cut off after it would leave data
+            # without an epoch, which no later start opens.
+            installed.set_epoch(DATA_EPOCH)
     resolved_repository = repository or ProjectRepository(
         resolved_settings.database_path, resolved_settings.project_ttl_seconds
     )
@@ -501,7 +564,7 @@ def create_app(
             resolved_repository.database_path,
             project_ttl_seconds=resolved_settings.project_ttl_seconds,
         )
-        if installed:
+        if installed and installed.epoch() != DATA_EPOCH:
             # Claim this runtime's epoch only once every migration has run: a profile left
             # half-migrated must stay readable by the release that wrote it.
             installed.set_epoch(DATA_EPOCH)
@@ -526,10 +589,29 @@ def create_app(
             # FastAPI replicas must not race an unfenced lifespan cleanup loop.
             yield
             return
-        resolved_project_store.recover_stale_jobs()
+        package_log = logging.getLogger(__package__)
+        package_log.addHandler(problems)
+        # Nobody else works on an installed profile, whose lock is held here: what a kill left
+        # as running is over, and would keep the desktop program from sleeping and closing.
+        if installed is not None:
+            local_artifact_store(installed.data / "labviz.db").remove_unfinished()
+        try:
+            resolved_project_store.recover_stale_jobs(*([0] if installed_guard is not None else []))
+        except sqlite3.Error as exc:
+            # The projects open on a full disk too.
+            if not storage_full(exc):
+                raise
         figure_jobs = getattr(_app.state, "figure_jobs", None)
-        if figure_jobs is not None:
-            await asyncio.to_thread(figure_jobs.start)
+
+        def start_figures() -> None:
+            try:
+                if figure_jobs is not None:
+                    figure_jobs.start()
+            except sqlite3.Error as exc:
+                if not storage_full(exc):
+                    raise
+
+        await asyncio.to_thread(start_figures)
 
         async def maintain_temporary_data() -> None:
             while True:
@@ -542,6 +624,7 @@ def create_app(
                         if admitted:
                             await asyncio.to_thread(resolved_project_store.cleanup_expired)
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
+                            await asyncio.to_thread(start_figures)
                 except Exception:
                     LOGGER.exception("Local maintenance failed this cycle")
 
@@ -554,10 +637,12 @@ def create_app(
                 await maintenance
             if figure_jobs is not None:
                 await asyncio.to_thread(figure_jobs.close)
+            package_log.removeHandler(problems)
             if installed_guard is not None:
                 installed_guard.close()
 
     analyses = AnalysisMemo()
+    problems = ProblemLog(installed.root / "logs" / "problems.json" if installed else None)
     app = FastAPI(
         title="LabViz API",
         version=__version__,
@@ -571,6 +656,7 @@ def create_app(
     app.state.auth_service = resolved_auth
     if installed_guard is not None:
         weakref.finalize(app, installed_guard.close)
+    app.add_middleware(ProblemRecorder, log=problems)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(resolved_settings.allowed_origins),
@@ -626,7 +712,8 @@ def create_app(
     async def api_problem_handler(_request: Request, exc: ApiProblem) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message},
+            content={"code": exc.code, "message": exc.message}
+            | ({"params": exc.params} if exc.params else {}),
         )
 
     @app.exception_handler(AuthError)
@@ -638,6 +725,8 @@ def create_app(
 
     @app.exception_handler(PersistenceError)
     async def persistence_error_handler(_request: Request, exc: PersistenceError) -> JSONResponse:
+        if storage_full(exc):
+            return await storage_full_handler(_request, exc)
         if isinstance(exc, PersistenceNotFound):
             status_code = 404
         elif isinstance(exc, PersistenceConflict):
@@ -649,6 +738,34 @@ def create_app(
         return JSONResponse(
             status_code=status_code,
             content={"code": exc.code, "message": str(exc)},
+        )
+
+    # A full disk stops any write: of the database, of a file, or of an upload being received,
+    # which FastAPI wraps. Nothing of the write is kept, and it can be asked for again.
+    @app.exception_handler(OSError)
+    @app.exception_handler(sqlite3.Error)
+    async def storage_full_handler(_request: Request, exc: Exception) -> JSONResponse:
+        if not storage_full(exc):
+            raise exc
+        return JSONResponse(
+            status_code=507, content={"code": "storage-full", "message": STORAGE_FULL_MESSAGE}
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_or_full_storage(request: Request, exc: HTTPException) -> Response:
+        if storage_full(exc):
+            return await storage_full_handler(request, exc)
+        return await http_exception_handler(request, exc)
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def half_character_handler(_request: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        # JSON can carry half of a character outside the basic plane, as a cut emoji leaves in a
+        # spreadsheet cell. No text that holds one can be stored or drawn.
+        if exc.reason != "surrogates not allowed":
+            raise exc
+        return JSONResponse(
+            status_code=422,
+            content={"code": "invalid-text", "message": "The text holds half of a character."},
         )
 
     @app.exception_handler(RequestValidationError)
@@ -753,6 +870,14 @@ def create_app(
 
         return {"appId": APP_ID, "profileId": installed.identifier, "pid": os.getpid()}
 
+    @app.get(f"{API_PREFIX}/diagnostics")
+    def diagnostics() -> dict[str, Any]:
+        """What a problem report says of this computer and of the last failures."""
+        if resolved_settings.persistence_backend != "sqlite":
+            # A shared server would tell one user of the failures of others.
+            raise ApiProblem(501, "research-local-only", "Only a local LabViz lists its failures.")
+        return {"system": system(), "problems": problems.listed()}
+
     @app.post(
         f"{API_PREFIX}/projects",
         response_model=ProjectSession,
@@ -781,7 +906,7 @@ def create_app(
         try:
             validate_upload(payload, filename, current_settings.max_upload_bytes)
         except ProcessingError as exc:
-            raise ApiProblem(422, exc.code, str(exc)) from exc
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
         experiment_input = _experiment_input(
             filename=filename,
             title=experiment_title,
@@ -963,6 +1088,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectSession:
         project = _require_project_access(repository, project_id, user, guest_token)
+        prefetch()
         return _project_session(repository, project)
 
     @app.get(f"{API_PREFIX}/jobs/{{job_id}}", response_model=ProcessingJob)
@@ -1007,7 +1133,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectDescriptionResponse:
         project = _require_project_access(repository, project_id, user, None, ready=True)
-        if project["storage_mode"] != "saved-cloud":
+        if project["storage_mode"] not in {"saved-cloud", TABLE_MODE}:
             raise ApiProblem(
                 409,
                 "project-must-be-saved",
@@ -1020,6 +1146,25 @@ def create_app(
             expected_revision_id=body.expected_revision_id.hex,
         )
         return ProjectDescriptionResponse.model_validate(updated)
+
+    @app.patch(f"{API_PREFIX}/projects/{{project_id}}/title", response_model=ProjectSession)
+    def rename_project(
+        project_id: str,
+        body: RenameProjectRequest,
+        user: dict[str, str] | None = Depends(optional_user),
+        guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession:
+        """Name a project without a file. An imported one takes the title of its quick plot."""
+        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        if not _without_file(project):
+            raise PreparationError(
+                "project-title-of-chart", "This project is named by the title of its quick plot."
+            )
+        # Only the local store holds projects without a file.
+        assert isinstance(repository, SqliteProjectStore)
+        repository.repository.rename_project(project_id, body.title)
+        return _project_session(repository, _require_project(repository, project_id))
 
     @app.post(
         f"{API_PREFIX}/projects/{{project_id}}/duplicate",
@@ -1116,10 +1261,10 @@ def create_app(
         ]
         return ProjectWorkspace(
             session=_project_session(repository, project),
-            preview=DataPreview.model_validate(workspace["preview"]),
-            quality=QualityReport.model_validate(workspace["quality"]),
+            preview=workspace["preview"],
+            quality=workspace["quality"],
             decisions=[CleaningDecision.model_validate(item) for item in workspace["decisions"]],
-            chart=ChartSpec.model_validate(workspace["chart"]),
+            chart=workspace["chart"],
             shares=shares,
         )
 
@@ -1130,7 +1275,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> DataPreview:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return DataPreview.model_validate_json(project["preview_json"])
 
     @app.get(f"{API_PREFIX}/projects/{{project_id}}/quality", response_model=QualityReport)
@@ -1140,7 +1285,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         return QualityReport.model_validate_json(project["quality_json"])
 
     @app.put(
@@ -1154,7 +1299,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> QualityReport:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         frame = repository.load_quality_dataframe(project_id)
         ranges = {rule.field: (rule.minimum, rule.maximum) for rule in body.ranges}
         if len(ranges) != len(body.ranges):
@@ -1166,7 +1311,7 @@ def create_app(
         try:
             quality = build_quality_report(project_id, frame, ranges)
         except ProcessingError as exc:
-            raise ApiProblem(422, exc.code, str(exc)) from exc
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
         repository.save_quality_report(
             project_id,
             quality,
@@ -1185,7 +1330,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> CleaningDecisionsResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         quality = QualityReport.model_validate_json(project["quality_json"])
         finding_ids = {item.id for item in quality.findings}
         unknown = [item.finding_id for item in body.decisions if item.finding_id not in finding_ids]
@@ -1217,7 +1362,7 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> SavedChartResponse:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         preview = DataPreview.model_validate_json(project["preview_json"])
         available_fields = {item.field for item in preview.columns}
         selected_fields = {body.chart.x_axis.field, body.chart.y_axis.field}
@@ -1261,30 +1406,47 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
     ) -> ProjectList:
         projects = []
-        for row in repository.list_projects(user["id"] if user else None):
-            chart = ChartSpec.model_validate_json(row["chart_json"])
+        rows = repository.list_projects(user["id"] if user else None)
+        local = bool(getattr(repository, "local_profile", False))
+        drawings = newest_drawings(research.available()) if local and rows else {}
+        root = f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}/projects"
+        for row in rows:
             source = SourceFile.model_validate_json(row["source_json"])
+            home = f"{root}/{quote(row['id'], safe='')}"
+            view: ProjectView | None = None if source.kind == "file" else "data"
+            thumbnail = None
+            drawing = drawings.get(row["id"])
+            if drawing and drawing["created_at"] > (row.get("thumbnail_created_at") or ""):
+                view = "analysis" if drawing["view"] == "analysis" else "figures"
+                place = "charts" if view == "analysis" else "figure-boards"
+                thumbnail = (
+                    f"{home}/research/{place}/{drawing['id']}/artifact/png"
+                    f"?preview=true&previewWidth={THUMBNAIL_WIDTH}"
+                )
+            elif local and row.get("thumbnail_snapshot_id"):
+                snapshot = quote(row["thumbnail_snapshot_id"], safe="")
+                thumbnail = f"{home}/figures/{snapshot}/preview?thumbnail=true"
             projects.append(
                 ProjectSummary(
                     id=row["id"],
                     title=row["title"],
                     source_name=source.name,
-                    chart_type=chart.type,
+                    source_kind=source.kind,
+                    chart_type=(
+                        ChartSpec.model_validate_json(row["chart_json"]).type
+                        if source.kind == "file"
+                        else None
+                    ),
+                    view=view,
                     updated_at=row["updated_at"],
                     storage_mode=(
                         "saved-local"
-                        if getattr(repository, "local_profile", False)
-                        and row["storage_mode"] in {"saved-cloud", "local"}
+                        if local and row["storage_mode"] in {"saved-cloud", "local", TABLE_MODE}
+                        else "saved-cloud"
+                        if row["storage_mode"] == TABLE_MODE
                         else row["storage_mode"]
                     ),
-                    thumbnail_url=(
-                        f"{resolved_settings.public_web_url.rstrip('/')}{API_PREFIX}"
-                        f"/projects/{quote(row['id'], safe='')}/figures/"
-                        f"{quote(row['thumbnail_snapshot_id'], safe='')}/preview?thumbnail=true"
-                        if getattr(repository, "local_profile", False)
-                        and row.get("thumbnail_snapshot_id")
-                        else None
-                    ),
+                    thumbnail_url=thumbnail,
                     figure_snapshot_count=int(row.get("figure_snapshot_count") or 0),
                     figure_storage_bytes=int(row.get("figure_storage_bytes") or 0),
                     experiment=(
@@ -1294,13 +1456,11 @@ def create_app(
                     ),
                 )
             )
+        # The start screen is up; the libraries load before a project is picked.
+        prefetch()
         return ProjectList(
             projects=projects,
-            storage_contract_version=(
-                LOCAL_STORAGE_CONTRACT_VERSION
-                if getattr(repository, "local_profile", False)
-                else None
-            ),
+            storage_contract_version=LOCAL_STORAGE_CONTRACT_VERSION if local else None,
         )
 
     def require_local_gallery(
@@ -1580,7 +1740,7 @@ def create_app(
         repository: ProjectStore = Depends(get_project_store),
         current_settings: Settings = Depends(get_settings),
     ) -> ShareLink:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         if project["storage_mode"] != "saved-cloud":
             repository.save_project(
                 project_id,
@@ -1716,9 +1876,10 @@ def create_app(
             return render_chart(
                 frame, chart, provenance=provenance, tiff_dpi=resolution, cancellation=token
             )
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
+        except ProcessingError as exc:
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
+        except ValidationError as exc:
+            raise ApiProblem(422, "invalid-chart", str(exc)) from exc
 
     @app.post(f"{API_PREFIX}/projects/{{project_id}}/exports/operations/{{operation_id}}/cancel")
     def cancel_export(
@@ -1743,7 +1904,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         resolution = tiff_resolution(dpi)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
@@ -1778,7 +1939,7 @@ def create_app(
             str | None, Header(alias="X-Export-Operation", pattern=OPERATION_ID_PATTERN)
         ] = None,
     ) -> ExportJob:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         with export_rendering(project_id, operation_id) as token:
             payload = render_export(
                 repository, project_id, body.chart, project.get("experiment"), token
@@ -1823,15 +1984,16 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> ChartAnalysis:
-        _require_project_access(repository, project_id, user, guest_token, ready=True)
+        _require_imported_project(repository, project_id, user, guest_token)
         prefetch()
         try:
             frame = repository.load_chart_dataframe(project_id)
             analysis = analyses.analysis(project_id, frame, body.chart)
             plan = classic_plan(frame, body.chart, analysis, detail="preview")
-        except (ProcessingError, ValidationError) as exc:
-            code = exc.code if isinstance(exc, ProcessingError) else "invalid-chart"
-            raise ApiProblem(422, code, str(exc)) from exc
+        except ProcessingError as exc:
+            raise ApiProblem(422, exc.code, str(exc), exc.params) from exc
+        except ValidationError as exc:
+            raise ApiProblem(422, "invalid-chart", str(exc)) from exc
         return ChartAnalysis(
             project_id=project_id,
             series=analysis["series"],
@@ -1863,9 +2025,9 @@ def create_app(
         guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE),
         repository: ProjectStore = Depends(get_project_store),
     ) -> Response:
-        project = _require_project_access(repository, project_id, user, guest_token, ready=True)
+        project = _require_imported_project(repository, project_id, user, guest_token)
         cleaned = repository.load_cleaned_dataframe(project_id)
-        payload = cleaned.to_csv(index=False).encode("utf-8-sig")
+        payload = formula_free(cleaned).to_csv(index=False).encode("utf-8-sig")
         title = str(project["title"])
         filename = f"{title}-cleaned.csv"
         return Response(
@@ -1901,7 +2063,7 @@ def create_app(
 
     register_source_data_routes(app, resolved_settings, optional_user, LOCAL_USER_ID)
 
-    register_research_routes(
+    research = register_research_routes(
         app,
         resolved_settings,
         get_project_store,
@@ -1909,6 +2071,193 @@ def create_app(
         _require_project_access,
         GUEST_COOKIE,
     )
+
+    def start_project(
+        repository: ProjectStore,
+        response: Response,
+        user: dict[str, str] | None,
+        guest_cookie: str | None,
+        idempotency_key: str | None,
+        *,
+        project_id: str,
+        title: str,
+        source: SourceFile,
+        request: BaseModel | str,
+        build: Callable[[Callable[[float], None]], None],
+        background_tasks: BackgroundTasks | None = None,
+    ) -> ProjectSession:
+        """Create a project without an imported file and fill it. A failure leaves no project.
+
+        With `background_tasks` it is filled after the answer, and its job tells how far it is.
+        """
+        guest_token = _guest_token(guest_cookie)
+        _set_guest_cookie(response, guest_token, resolved_settings)
+        document = request if isinstance(request, str) else request.model_dump_json()
+        digest = hashlib.sha256(document.encode()).hexdigest()
+        creation = repository.create_project(
+            project_id=project_id,
+            job_id=uuid4().hex,
+            title=title,
+            source=_model_json(source),
+            source_sha256=digest,
+            guest_token_digest=_guest_digest(guest_token),
+            owner_user_id=user["id"] if user else None,
+            idempotency_key=idempotency_key,
+            request_sha256=digest,
+        )
+
+        def progress(percent: float) -> None:
+            repository.update_job(
+                creation.job_id, stage="profiling", progress=percent, message="Drawing the charts."
+            )
+
+        def fill() -> None:
+            build(progress)
+            job_id, message = creation.job_id, "Your table is ready."
+            if resolved_settings.local_access_key:
+                assert isinstance(repository, SqliteProjectStore)
+                repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+            else:
+                repository.update_job(job_id, stage="ready", progress=100, message=message)
+
+        def fill_later() -> None:
+            # What is not finished stays temporary: no list shows it, and it expires.
+            try:
+                fill()
+            except PreparationError as error:
+                LOGGER.warning(
+                    "A project was refused: %s", error.code, extra={"problem": error.code}
+                )
+                failed(error.code, str(error))
+            except Exception:
+                LOGGER.exception("Project %s could not be filled", project_id)
+                code = "project-failed"
+                failed(code, "LabViz could not make this project.")
+
+        def failed(code: str, message: str) -> None:
+            repository.update_job(
+                creation.job_id, stage="failed", progress=100, message=message, error_code=code
+            )
+
+        if creation.replayed:
+            pass
+        elif background_tasks is not None:
+            background_tasks.add_task(fill_later)
+        else:
+            try:
+                fill()
+            except Exception:
+                repository.delete_project(
+                    project_id,
+                    owner_user_id=user["id"] if user else "",
+                    guest_token_digest=_guest_digest(guest_token),
+                )
+                raise
+        return _project_session(repository, _require_project(repository, creation.project_id))
+
+    @app.post(
+        f"{API_PREFIX}/projects/table",
+        response_model=ProjectSession,
+        status_code=201,
+        responses={422: {"description": "The table cannot be read; nothing is created."}},
+    )
+    def create_table_project(
+        body: NewTableProject,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        user: dict[str, str] | None = Depends(optional_user),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession | JSONResponse:
+        """A project that holds the given table, or an empty one to type into."""
+        store = research.available()
+        project_id = uuid4().hex
+        read = read_pasted(body.table, project_id) if body.table else None
+        if read and read["refusal"]:
+            return JSONResponse(status_code=422, content=read["refusal"])
+
+        def build(_progress: Callable[[float], None]) -> None:
+            if read:
+                with tiff_work(research.slots, research.execution):
+                    batch = (body.batch_label or "").strip() or None
+                    save_table(store, project_id, table_source(read), batch)
+
+        return start_project(
+            repository,
+            response,
+            user,
+            guest_cookie,
+            idempotency_key,
+            project_id=project_id,
+            title=body.title.strip() or getattr(UNTITLED, body.locale),
+            source=SourceFile(
+                name=body.file_name or getattr(TABLE_SOURCE, body.locale),
+                kind="table",
+                size=0,
+                media_type="text/tab-separated-values",
+            ),
+            request=body,
+            build=build,
+        )
+
+    @app.get(f"{API_PREFIX}/examples", response_model=ExampleProjectList)
+    def list_example_projects() -> ExampleProjectList:
+        return ExampleProjectList(examples=list_examples())
+
+    @app.post(
+        f"{API_PREFIX}/examples/{{slug}}/projects",
+        response_model=ProjectSession,
+        status_code=201,
+    )
+    def create_example_project(
+        slug: str,
+        body: NewExampleProject,
+        background_tasks: BackgroundTasks,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+        guest_cookie: str | None = Cookie(default=None, alias=GUEST_COOKIE),
+        user: dict[str, str] | None = Depends(optional_user),
+        repository: ProjectStore = Depends(get_project_store),
+    ) -> ProjectSession:
+        """A project with an example's tables, charts and figure. Its job tells when it is ready."""
+        store = research.available()
+        title = example_title(slug, body.locale)
+        project_id = uuid4().hex
+
+        def build(progress: Callable[[float], None]) -> None:
+            # One of the two places for the whole example, but the lock for one chart at a time:
+            # a table pasted in another window is saved between two of them.
+            with tiff_work(research.slots, nullcontext()):
+                figure = build_example(
+                    store,
+                    project_id,
+                    slug,
+                    body.locale,
+                    app.state.evict_research_scene,
+                    progress,
+                    research.execution,
+                )
+            if figure is not None:
+                app.state.figure_jobs.save(project_id, figure)
+
+        return start_project(
+            repository,
+            response,
+            user,
+            guest_cookie,
+            idempotency_key,
+            project_id=project_id,
+            title=title,
+            source=SourceFile(
+                name=getattr(EXAMPLE_SOURCE, body.locale),
+                kind="example",
+                size=0,
+                media_type="text/tab-separated-values",
+            ),
+            request=f"{slug}:{body.locale}",
+            build=build,
+            background_tasks=background_tasks,
+        )
 
     return app
 

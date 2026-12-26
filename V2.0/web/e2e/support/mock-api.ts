@@ -23,6 +23,15 @@ const sampleField = (
   titleZh: name,
 });
 
+const projectExamples = [
+  ["groups", "analysis", "Three groups and a control test (synthetic example)", "三组比较与对照检验（合成示例）"],
+  ["dose-response", "analysis", "Dose-response with EC50 (synthetic example)", "剂量反应与 EC50（合成示例）"],
+  ["time-course", "analysis", "Time course of two groups (synthetic example)", "两组时间过程（合成示例）"],
+  ["counts", "figures", "Response counts (synthetic example)", "缓解情况计数（合成示例）"],
+  ["survival", "figures", "Survival of three groups (synthetic example)", "三组生存曲线（合成示例）"],
+  ["six-panels", "figures", "Six panels for a journal page (synthetic example)", "期刊版面的六联图（合成示例）"],
+].map(([slug, view, en, zh]) => ({ slug, view, title: { en, zh }, synthetic: true }));
+
 const sampleCatalog = {
   apiVersion: "v1",
   catalogVersion: "v1",
@@ -665,6 +674,10 @@ export async function installMockApi(
       });
     }
 
+    if (method === "GET" && path === "/examples") {
+      return json(route, { apiVersion: "v1", examples: projectExamples });
+    }
+
     if (method === "GET" && path === "/samples") {
       return json(route, sampleCatalog);
     }
@@ -1118,6 +1131,13 @@ export async function installMockApi(
         apiVersion: "v1",
         authenticated: true,
         user: { id: "user-e2e", email: "researcher@example.com" },
+      });
+    }
+
+    if (method === "GET" && path === "/diagnostics") {
+      return json(route, {
+        system: "Windows 11 (26300)",
+        problems: [{ time: UPDATED_AT, code: "project-not-found", status: 404, place: "GET /api/v1/projects/{project_id}/workspace", count: 2 }],
       });
     }
 

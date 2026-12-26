@@ -6,15 +6,18 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from .artifacts import local_artifact_store
+from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
-from .research_preparation import PreparationPlan, prepare
+from .research_preparation import PreparationPlan, prepare, table_groups
 from .research_rows import write_rows
+from .research_tables import is_chart_table
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact
@@ -82,7 +85,8 @@ class ResearchStore:
             ).fetchone()
             if row is None:
                 return None
-            return dict(row) | {"prepared_json": self.prepared(connection, project_id, row["id"])}
+            prepared = self.prepared(connection, project_id, row["id"], must_keep=False)
+            return dict(row) | {"prepared_json": prepared}
 
     def revision(
         self, connection: sqlite3.Connection, project_id: str, revision_id: str
@@ -102,8 +106,20 @@ class ResearchStore:
         version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
         return load_raw(connection, self.artifacts, version)
 
-    def prepared(self, connection: sqlite3.Connection, project_id: str, revision_id: str) -> str:
-        """Return a revision's prepared snapshot, rebuilding the cache when it is missing."""
+    def prepared(
+        self,
+        connection: sqlite3.Connection,
+        project_id: str,
+        revision_id: str,
+        *,
+        keep: bool = True,
+        must_keep: bool = True,
+    ) -> str:
+        """Return a revision's prepared snapshot, rebuilding the cache when it is missing.
+
+        Without `keep` nothing is written, for a chart that is not saved. Without `must_keep` a
+        full disk is no error, for a caller that does not read the cache in SQL afterwards.
+        """
         row = connection.execute(
             "SELECT p.prepared_json FROM research_prepared p "
             "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
@@ -115,10 +131,19 @@ class ResearchStore:
             self.revision(connection, project_id, revision_id)["plan_json"]
         )
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
-        connection.execute(
-            "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) VALUES (?,?)",
-            (revision_id, text),
-        )
+        if keep:
+            try:
+                connection.execute(
+                    "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) "
+                    "VALUES (?,?)",
+                    (revision_id, text),
+                )
+                if not must_keep:
+                    connection.commit()
+            except sqlite3.OperationalError as error:
+                if must_keep or not storage_full(error):
+                    raise
+                connection.rollback()
         return text
 
     def ensure_prepared(self, project_id: str) -> None:
@@ -237,25 +262,38 @@ class ResearchStore:
                 raise PreparationError(
                     "preview-expired", "Preview this plan again before applying."
                 )
+            # A counts or survival table is kept beside the measurements, which stay the head.
+            beside = is_chart_table(json.loads(staged["prepared_json"])["plan"])
+            data = (
+                self.measurements(connection, project_id, expected) if expected and beside else None
+            )
             self.insert_revision(
                 connection,
                 revision_id=revision,
                 project_id=project_id,
-                parent_id=expected,
+                parent_id=data or expected,
                 raw=raw,
                 dataset=dataset,
                 prepared_json=staged["prepared_json"],
                 created_at=datetime.now(UTC).isoformat(),
             )
-            connection.execute(
-                """
-                INSERT INTO research_heads (project_id,revision_id,future_json)
-                VALUES (?,?,'[]')
-                ON CONFLICT(project_id) DO UPDATE
-                SET revision_id=excluded.revision_id,future_json='[]'
-            """,
-                (project_id, revision),
-            )
+            if data is None:
+                # With the measurements undone the table is the head, and they can be redone still.
+                future = (
+                    self.undone_measurements(connection, project_id) if expected and beside else []
+                )
+                connection.execute(
+                    """
+                    INSERT INTO research_heads (project_id,revision_id,future_json)
+                    VALUES (?,?,?)
+                    ON CONFLICT(project_id) DO UPDATE
+                    SET revision_id=excluded.revision_id,future_json=excluded.future_json
+                """,
+                    (project_id, revision, json.dumps(future)),
+                )
+            elif expected and data != expected:
+                # Before 2.7 such a table took the head. It gives it back, as undoing it does.
+                self.set_head(connection, project_id, data, [expected])
             connection.execute(
                 "INSERT INTO research_public_views (id,project_id,data_json) "
                 "SELECT ?,project_id,data_json "
@@ -277,33 +315,133 @@ class ResearchStore:
             """,
                 (project_id,),
             ).fetchone()
-            future = json.loads(row["future_json"])
             if direction == "undo":
                 target = row["parent_id"]
                 if target is None:
                     raise PreparationError(
                         "no-undo", "There is no earlier applied research revision."
                     )
-                future.insert(0, expected)
+                self.set_head(connection, project_id, target, [expected])
             else:
+                future = json.loads(row["future_json"])
                 if not future:
                     raise PreparationError("no-redo", "There is no research revision to redo.")
-                target = future.pop(0)
-            connection.execute(
-                "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
-                (target, json.dumps(future), project_id),
-            )
+                connection.execute(
+                    "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
+                    (future[0], json.dumps(future[1:]), project_id),
+                )
             connection.execute("DELETE FROM research_drafts WHERE project_id=?", (project_id,))
+
+    @staticmethod
+    def set_head(
+        connection: sqlite3.Connection, project_id: str, target: str, undone: list[str]
+    ) -> None:
+        """Go back to an earlier revision; those undone can be redone, the first of them first."""
+        (future,) = connection.execute(
+            "SELECT future_json FROM research_heads WHERE project_id=?", (project_id,)
+        ).fetchone()
+        connection.execute(
+            "UPDATE research_heads SET revision_id=?,future_json=? WHERE project_id=?",
+            (target, json.dumps([*undone, *json.loads(future)]), project_id),
+        )
+
+    def undone_measurements(self, connection: sqlite3.Connection, project_id: str) -> list[str]:
+        """What can be redone, from the first measurements on.
+
+        A table undone before them is left out: redoing it would hide the one saved now.
+        """
+        (stored,) = connection.execute(
+            "SELECT future_json FROM research_heads WHERE project_id=?", (project_id,)
+        ).fetchone()
+        future: list[str] = json.loads(stored)
+        for at, revision_id in enumerate(future):
+            plan = self.revision(connection, project_id, revision_id)["plan_json"]
+            if not is_chart_table(json.loads(plan)):
+                return future[at:]
+        return []
+
+    def measurements(
+        self, connection: sqlite3.Connection, project_id: str, revision_id: str
+    ) -> str | None:
+        """The revision itself, or the nearest one before it, that holds measurements."""
+        at: str | None = revision_id
+        while at is not None:
+            row = self.revision(connection, project_id, at)
+            if not is_chart_table(json.loads(row["plan_json"])):
+                return at
+            at = row["parent_id"]
+        return None
+
+
+def saved_tables(connection: sqlite3.Connection, project_id: str) -> list[dict[str, str]]:
+    """The counts and the survival table of a project: of each the current or else the last one."""
+    rows = connection.execute(
+        "SELECT r.id, json_extract(r.plan_json,'$.steps[0].tableType') AS kind "
+        "FROM research_revisions r LEFT JOIN research_heads h ON h.revision_id=r.id "
+        "WHERE r.project_id=? AND r.plan_json LIKE '%\"chart_table\"%' "
+        "AND json_extract(r.plan_json,'$.steps[0].kind')='chart_table' "
+        "ORDER BY h.revision_id IS NULL, r.created_at DESC, r.rowid DESC",
+        (project_id,),
+    )
+    found: dict[str, str] = {}
+    for row in rows:
+        found.setdefault(row["kind"], row["id"])
+    return [{"tableType": kind, "revisionId": found[kind]} for kind in sorted(found)]
 
 
 def snapshot(prepared: dict[str, Any]) -> str:
     return json.dumps(prepared, allow_nan=False, separators=(",", ":"), sort_keys=True)
 
 
-def _labels(prepared: dict[str, Any], field: str) -> list[str]:
-    """Every label of a role, also of the rows a view leaves out."""
-    items = [*prepared["samples"], *prepared["observations"]]
-    return sorted({str(item[field]) for item in items if item.get(field) is not None})
+def _labels(observations: list[dict[str, Any]], field: str) -> list[str]:
+    """Every label of a role as first met, which is the order a new chart has."""
+    found = (item.get(field) for item in observations)
+    return list(dict.fromkeys(str(label) for label in found if label is not None))
+
+
+#: The labels of a role in the snapshot `prepared`, as `_labels` gives them.
+LABELS = """(SELECT json_group_array(label) FROM (
+    SELECT json_extract(value,'$.{0}') AS label FROM json_each(prepared,'$.observations')
+    WHERE label IS NOT NULL GROUP BY label ORDER BY min(key)))"""
+
+
+@lru_cache(maxsize=32)
+def _snapshot_labels(
+    store: ResearchStore, project_id: str, revision_id: str, field: str
+) -> tuple[str, ...]:
+    """Read from a revision's whole snapshot, which never changes."""
+    with store.connect() as connection:
+        store.prepared(connection, project_id, revision_id)
+        (labels,) = connection.execute(
+            f"SELECT {LABELS.format(field)} FROM "
+            "(SELECT prepared_json AS prepared FROM research_prepared WHERE revision_id=?)",
+            (revision_id,),
+        ).fetchone()
+    return tuple(json.loads(labels))
+
+
+def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
+    """The groups of a stored view in the order of the table; 2.6 stored them sorted."""
+    if "groups" not in data:  # 2.5 did not list them.
+        met = _snapshot_labels(store, project_id, data["revisionId"], "group")
+        return table_groups(data["plan"], list(met))
+    groups: list[Any] = data["groups"]
+    if len(groups) < 2 or groups != sorted(groups):
+        return groups
+    # The first rows are in the view, and mostly have them all.
+    found = _labels(data["observations"], "group")
+    if len(found) < len(groups):
+        found = list(_snapshot_labels(store, project_id, data["revisionId"], "group"))
+    return table_groups(data["plan"], list(found))
+
+
+def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
+    """The groups in the order of the table and the levels of factor B, which a chart can name."""
+    observations = prepared["observations"]
+    return {
+        "groups": table_groups(prepared["plan"], list(_labels(observations, "group"))),
+        "levels": sorted(_labels(observations, "factorB")),
+    }
 
 
 def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[str, Any]:
@@ -318,8 +456,7 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "history": prepared["history"],
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
-        "groups": _labels(prepared, "group"),
-        "levels": _labels(prepared, "factorB"),
+        **listed_labels(prepared),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,
@@ -327,6 +464,20 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
 
 
 def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
+    """The current data, and the counts and survival tables kept beside it.
+
+    `measurementsId` is the current revision but where a table still holds the head, as 2.6 left it.
+    """
+    view = data_view(store, project_id)
+    head = view["revisionId"]
+    with store.connect() as connection:
+        return view | {
+            "tables": saved_tables(connection, project_id),
+            "measurementsId": head and store.measurements(connection, project_id, head),
+        }
+
+
+def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     with store.connect() as connection:
         compact = connection.execute(
             "SELECT r.id,r.parent_id,h.future_json,v.data_json "
@@ -338,6 +489,9 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     if compact is not None:
         data = json.loads(compact["data_json"])
         data["revisionId"] = compact["id"]
+        data["groups"] = _listed_groups(store, project_id, data)
+        if "levels" not in data:  # Nor did 2.5 list these.
+            data["levels"] = sorted(_snapshot_labels(store, project_id, compact["id"], "factorB"))
         return {
             "schemaVersion": 1,
             "supported": True,
@@ -350,11 +504,6 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     binary = (
         "jsonb(p.prepared_json)" if sqlite3.sqlite_version_info >= (3, 45) else "p.prepared_json"
     )
-    labels = """(SELECT json_group_array(label) FROM (
-                    SELECT DISTINCT json_extract(value,'$.{0}') AS label FROM (
-                        SELECT value FROM json_each(prepared,'$.samples')
-                        UNION ALL SELECT value FROM json_each(prepared,'$.observations'))
-                    WHERE label IS NOT NULL ORDER BY label))"""
     store.ensure_prepared(project_id)
     with store.connect() as connection:
         row = connection.execute(
@@ -378,8 +527,8 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                 (SELECT json_group_array(json(value)) FROM
                     (SELECT value FROM json_each(prepared,'$.observations') LIMIT 100))
                     AS observations,
-                {labels.format("group")} AS "groups",
-                {labels.format("factorB")} AS levels
+                {LABELS.format("group")} AS "groups",
+                {LABELS.format("factorB")} AS levels
             FROM snapshot
         """,
             (project_id,),
@@ -393,6 +542,7 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "canRedo": False,
             "data": None,
         }
+    listed = {key: json.loads(row[key]) for key in ("plan", "groups", "levels")}
     return {
         "schemaVersion": 1,
         "supported": True,
@@ -409,14 +559,14 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
                     "sources",
                     "columns",
                     "summary",
-                    "plan",
                     "history",
                     "samples",
                     "observations",
-                    "groups",
-                    "levels",
                 )
             },
+            "plan": listed["plan"],
+            "groups": table_groups(listed["plan"], listed["groups"]),
+            "levels": sorted(listed["levels"]),
             "displayedObservations": min(100, row["observation_count"]),
             "displayedSamples": min(200, row["sample_count"]),
             "previewSampled": row["observation_count"] > 100,

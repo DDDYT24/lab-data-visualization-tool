@@ -69,6 +69,15 @@ def python_inventory(bundle):
     return records
 
 
+def matches_lock(records, lock):
+    """The packaged Python comes from a folder prepared once: refuse it when the lock has moved on since."""
+    plain = lambda name: re.sub(r'[-_.]+', '-', name).lower()
+    locked = {plain(name): version for name, version in re.findall(r'^([\w.-]+)==([^\s;\\]+)', lock.read_text(encoding='utf-8'), re.M)}
+    other = [f"{r['name']} {r['version']} (lock {locked.get(plain(r['name']))})" for r in records if locked.get(plain(r['name'])) != r['version']]
+    if other:
+        raise ValueError('Packaged Python differs from requirements.lock.txt: '+', '.join(other))
+
+
 def rust_inventory(root, bundle, cargo):
     environment = {**os.environ, 'CARGO_HOME': str(cargo), 'RUSTUP_HOME': str(cargo.parent/'rustup')}
     command = [str(cargo/'bin/cargo.exe'), 'tree', '--locked', '--offline', '--target', 'x86_64-pc-windows-msvc',

@@ -21,14 +21,9 @@ from typing import Any
 
 import pandas as pd
 
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.models import ChartSpec
-from labviz_api.processing import (
-    analyze_chart,
-    build_preview,
-    build_quality_report,
-    load_dataframe,
-    render_chart,
-)
+from labviz_api.processing import analyze_chart, build_preview, build_quality_report, load_dataframe
 
 BUDGETS_PATH = Path(__file__).resolve().parents[1] / "samples" / "v22" / "performance_budgets.json"
 

@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from itertools import accumulate
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
+
+from pydantic import Field
 
 from .engine.stats.methods import METHODS, Inputs
 from .engine.text import Text
+from .plan_ticks import AXIS_NICE_RULE, axis_ticks
 from .refusals import PreparationError
-from .render_plan import AXIS_NICE_RULE, CONTRACT, axis_ticks, plan_hash
+from .render_contract import GEOMETRY
+from .render_plan import CONTRACT, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
-from .research_styles import COLORS
-from .research_tables import GridCells, TableRequest, count_table, grid
+from .research_preparation import StruckCells
+from .research_styles import NEW_PALETTE, PaletteName, series_color
+from .research_tables import GridCells, TableRequest, count_table, grid, short_list
 
 COUNTS_ORDER = Text("Counts above each bar follow the legend order.", "柱上计数按图例顺序排列。")
 
@@ -22,13 +27,24 @@ class CountChartRequest(ResearchModel):
     style: Literal["stacked", "percent_stacked"] = "stacked"
     locale: Literal["en", "zh"] = "en"
     method: Literal["chi_square", "fisher_exact"] = "chi_square"
+    #: Requests stored before 2.7 have none and are drawn with `COLORS`.
+    palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    #: Absent when empty, so a chart without struck counts is stored as before.
+    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
+
+    def new(self) -> Self:
+        """The request of a chart made now, with today's palette unless it names one."""
+        if "palette" in self.model_fields_set:
+            return self
+        return self.model_copy(update={"palette": NEW_PALETTE})
 
 
 def counted(request: CountChartRequest) -> dict[str, Any]:
     """The grid's groups, outcomes and counts by group."""
     grid_request = TableRequest(table_type="contingency", cells=request.cells)
     header = "结果" if request.locale == "zh" else "Outcome"
-    return cast(dict[str, Any], count_table(grid(grid_request), header)["table"])
+    return cast(dict[str, Any], count_table(grid(grid_request), header, request.struck)["table"])
 
 
 def count_chart(request: CountChartRequest) -> dict[str, Any]:
@@ -53,7 +69,7 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
         [100 * value / total if percent else value for value in accumulate(row, initial=0)]
         for row, total in zip(counts, totals, strict=True)
     ]
-    colors = [COLORS[index % len(COLORS)] for index in range(len(outcomes))]
+    colors = [series_color(request.palette, index) for index in range(len(outcomes))]
     marks = [
         {
             "kind": "rects",
@@ -91,6 +107,8 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
             "contract": "chart-render-v2",
             "axis": AXIS_NICE_RULE,
             **dict.fromkeys(("jitter", "density", "histogram", "quantile", "decimation")),
+            # As with the palette: what was stored before 2.7 keeps its look.
+            **({"layout": GEOMETRY["layout"]["rule"]} if request.palette is not None else {}),
         },
         "rendering": {"pointRendering": "vector", "rasterizePoints": False},
         "panels": [
@@ -146,6 +164,12 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
     }
 
 
+def table_name(table: dict[str, Any], *, percent: bool) -> str:
+    """What tells a captured count chart from the others in the list of a figure's charts."""
+    outcomes = short_list(table["outcomes"], " / ") + (", %" if percent else "")
+    return f"{outcomes} ({short_list(table['groups'], ', ')})"
+
+
 def count_source(request: CountChartRequest) -> dict[str, Any]:
     """Freeze a count chart as a figure panel. Its rows are the table's cells, not observations."""
     chart = count_chart(request)
@@ -181,7 +205,7 @@ def count_source(request: CountChartRequest) -> dict[str, Any]:
     digest = plan_hash(chart)
     return {
         "kind": "contingency",
-        "title": panel["title"],
+        "title": table_name(table, percent=request.style == "percent_stacked"),
         "countChart": {"request": request.model_dump(), **chart},
         "revisionId": f"counts:{digest[:12]}",
         "unit": "%" if request.style == "percent_stacked" else "count",

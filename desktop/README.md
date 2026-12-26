@@ -1,4 +1,4 @@
-# Windows desktop preview
+# Windows desktop program
 
 2026-10-28 第二部分原生阶段暂停：CSV／XLSX／TSV与中文长路径打开、六格式原生保存已有实测。PDF预览及跨项目状态防护已作源码修复，156项前端测试通过；最新暂存为 `outputs/desktop-d06/p2final28/bundle`，尚无匹配新Setup。按用户要求停止，当前从[阶段记录与暂停点](PART2_NATIVE_PROGRESS_20261028.md)继续，第二部分未整体验收。
 
@@ -51,15 +51,17 @@ This remains a private preview. D6 includes WebView2 detection and signed compon
 
 ## D2 verification snapshot
 
-The desktop entry point is `LabViz.exe` in the staged preview folder. Keep the folder together and double-click the executable. No terminal is required. Closing the window keeps the workspace and local services running in the tray; reopening the executable brings back that instance. Choose **Exit LabViz** in the tray menu to stop it. Explicit exit asks for confirmation because unsaved edits are not yet recoverable across shutdown.
+The desktop entry point is `LabViz.exe` in the staged preview folder. Keep the folder together and double-click the executable. No terminal is required. Closing the window keeps the workspace and local services running in the tray; reopening the executable brings back that instance. Choose **Exit LabViz** in the tray menu to stop it. Explicit exit asks for confirmation. Unsaved edits are kept in `session/checkpoint.json` while you work and come back at the next start.
 
 The preview uses its own `Local AppData/LabVizDesktopPreview` directory. Its WebView data, application preferences, logs, database and object files stay outside replaceable program files. The stable application and V2.3 RC retain their existing profiles. Startup failures offer Retry, Open logs and Exit. A service failure retains the editing window instead of silently discarding its state.
+
+A project can be linked to a workbook that is edited in Excel (`runtime/workbook_links.py`, `workbookLinks` in `contracts/desktop-v1.json`). The native window picks the file; the page gets an id, the file name and a state. The path is written to `session/workbook-links.json` in the profile and nowhere else, so a profile backup contains it. LabViz asks for the time and size of the file once a second while the project is open, and only reads it.
 
 Tauri is selected; see [D1 comparison](D1_COMPARISON.md). The formal host lives in `host`, with the narrow preference bridge and process controller in `runtime`. The unchanged production interface still uses its loopback origin for API calls, images and downloads. Internal new-window links reuse the desktop window. External HTTP, HTTPS and mail links open through the system. Native open/save dialogs preserve the selected file format.
 
 Build the host with `cargo build --release --locked` from `desktop/host`, using a Windows MSVC toolchain. `desktop/scripts/stage_desktop.py --prepare` copies the common verified payload into a new output folder; running it again without `--prepare` verifies the copied files and stages the host and runtime manifest. The script currently reads the shared comparison target directory for `LabViz.exe`, so set `CARGO_TARGET_DIR` to `desktop/prototypes/tauri/target` when building. Python preference tests run with `python -m unittest discover -s desktop/tests -v`. Real controller and GUI acceptance use fresh synthetic profiles under `LabVizD2`; their receipts and binaries remain private and ignored.
 
-This is a private preview folder, not a signed installer. It requires WebView2 on the computer. Installer dependency handling, upgrade/maintenance behavior, clean-machine and physical-offline acceptance belong to D6/D7. Automatic suspension, global task draining and durable unsaved-draft recovery belong to D3/D4 and remain disabled.
+This is a private preview folder, not a signed installer. It requires WebView2 on the computer. Installer dependency handling, upgrade/maintenance behavior, clean-machine and physical-offline acceptance belong to D6/D7. Suspension, task draining and the recovery of unsaved drafts came with D3/D4 and V2.7.
 
 ## Comparison prototypes
 

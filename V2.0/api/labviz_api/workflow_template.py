@@ -12,7 +12,7 @@ import io
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Field, Tag, model_validator
+from pydantic import Discriminator, Field, Tag, ValidationError, model_validator
 
 from .figure_spec import (
     MAX_LAYERS,
@@ -26,6 +26,7 @@ from .figure_spec import (
     upgrade_board,
 )
 from .models import ChartSpec
+from .refusals import later_version
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
 from .research_preparation import PreparationPlan
@@ -52,6 +53,8 @@ def check_legacy_colors(colors: list[dict[str, str | int | None]]) -> None:
 def check_recipe(plan: PreparationPlan) -> None:
     if plan.exclusions:
         raise ValueError("Templates cannot carry row-specific exclusion decisions.")
+    if plan.workbook is not None:
+        raise ValueError("Templates name no workbook.")
 
 
 class TemplatePanel(ResearchModel):
@@ -264,16 +267,19 @@ def template_file(text: str) -> dict[str, Any]:
 
 def parse_template(text: str) -> StoredTemplate:
     """A stored template of either version."""
-    if figure_version(json.loads(text)) == "v1":
-        return upgrade_template(WorkflowTemplate.model_validate_json(text))
-    return StoredTemplate.model_validate_json(text)
+    try:
+        if figure_version(json.loads(text)) == "v1":
+            return upgrade_template(WorkflowTemplate.model_validate_json(text))
+        return StoredTemplate.model_validate_json(text)
+    except ValidationError as error:
+        raise later_version() from error
 
 
 def small_image(png: bytes) -> str:
     """The figure as a small PNG for the difference view, in base64."""
     from PIL import Image
 
-    with Image.open(io.BytesIO(png)) as image:
+    with Image.open(io.BytesIO(png), formats=("PNG",)) as image:
         picture: Any = image.convert("RGBA")
     white = Image.new("RGBA", picture.size, "white")
     white.alpha_composite(picture)
@@ -282,7 +288,10 @@ def small_image(png: bytes) -> str:
         small = picture.copy()
         small.thumbnail((width, 2 * width))
         stream = io.BytesIO()
-        small.quantize(64).save(stream, format="PNG", optimize=True)
+        # The default method averages the few colours of a figure's marks with its many greys.
+        small.quantize(256, method=Image.Quantize.MAXCOVERAGE).save(
+            stream, format="PNG", optimize=True
+        )
         text = base64.b64encode(stream.getvalue()).decode("ascii")
         if len(text) <= MAX_IMAGE:
             return text

@@ -12,6 +12,7 @@ import pytest
 
 from labviz_api.engine.layers import LAYERS, violin
 from labviz_api.engine.stats import SUMMARIES
+from labviz_api.processing import MAX_CLASSIC_GROUPS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS
 from labviz_api.refusals import PARAMS, STATUS, PreparationError, RefusalCode
 from labviz_api.render_plan import RenderPlan
 from labviz_api.research_charts import MAX_GROUPS, ScientificChartSpec
@@ -29,8 +30,8 @@ def test_the_generated_contracts_are_what_the_registries_state(name: str) -> Non
     assert json.loads((CONTRACTS / name).read_text(encoding="utf-8")) == build()[name]
 
 
-def raised() -> list[tuple[str, str, set[str]]]:
-    """Every refusal raised in the API: where, its code, and the names of the values it passes."""
+def raised() -> list[tuple[str, str, dict[str, ast.expr]]]:
+    """Every refusal raised in the API: where, its code, and the values it passes by name."""
     found = []
     for path in API.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -38,25 +39,30 @@ def raised() -> list[tuple[str, str, set[str]]]:
                 "PreparationError",
                 "fail",
                 "reject",
+                "ProcessingError",
             }:
-                code = node.args[0]
+                # ProcessingError(message, code, ...); the others take the code first.
+                code = node.args[int(getattr(node.func, "id", "") == "ProcessingError")]
                 if isinstance(code, ast.Name) and path.name in {
                     "research_preparation.py",
                     "research_charts.py",
                 }:
                     continue  # the bodies of fail() and reject()
+                if isinstance(code, ast.Subscript) and path.name == "research_chart_draft.py":
+                    continue  # passes on the refusal the table was read with
                 assert isinstance(code, ast.Constant), f"{path.name}:{node.lineno}"
                 where = f"{path.name}:{node.lineno}"
-                found.append((where, str(code.value), {str(key.arg) for key in node.keywords}))
+                found.append((where, str(code.value), {str(k.arg): k.value for k in node.keywords}))
     return found
 
 
 def test_every_refusal_is_listed_and_passes_the_values_its_text_needs() -> None:
     calls = raised()
-    assert {code for _, code, _ in calls} == CODES
+    assert {code for _, code, _ in calls} == CODES | UNSEEN.keys()
+    assert not CODES & UNSEEN.keys()
     assert PARAMS.keys() | STATUS.keys() <= CODES
     for where, code, params in calls:
-        assert params == set(PARAMS.get(code, ())), where  # type: ignore[call-overload]
+        assert params.keys() == set(PARAMS.get(code, ())), where  # type: ignore[call-overload]
 
 
 @pytest.mark.parametrize("locale", ["zh", "en"])
@@ -67,20 +73,27 @@ def test_every_refusal_has_a_text_that_uses_only_its_values(locale: str) -> None
     assert texts.keys() == CODES
     for code, text in texts.items():
         assert text.strip()
-        used = set(re.findall(r"{(\w+)}", text))
+        used = set(re.findall(r"{(\w+)(?:}|, (?:select|plural),)", text))
         assert used == set(PARAMS.get(code, ())), code  # type: ignore[call-overload]
+    # Where one code has several causes, `reason` picks the sentence, and each cause has one.
+    causes: dict[str, set[str]] = {}
+    for where, code, params in raised():
+        if "reason" in params:
+            reason = params["reason"]
+            assert isinstance(reason, ast.Constant), where
+            causes.setdefault(code, set()).add(str(reason.value))
+    for code, reasons in causes.items():
+        assert texts[code].startswith("{reason, select, ")
+        assert set(re.findall(r"(?:select,|}) (\w+) {", texts[code])) == reasons, code
 
 
-# Errors whose English message is shown as it is: the classic steps (with every ProcessingError,
-# found below) and the request validation, whose message is the model's own.
-CLASSIC = {
-    "duplicate-quality-rule",
-    "experiment-title-required",
-    "invalid-chart",
-    "invalid-experiment-metadata",
-    "unknown-quality-finding",
-    "validation-error",
+# Codes of ProcessingError that no request can meet, so that they have no text in the browser.
+UNSEEN = {
+    "bootstrap-not-suitable": "a resample changes only Y, and the design already gave a curve",
+    "invalid-error-field": "a chart without its error column fails as a request",
 }
+# Errors whose English message is shown as it is: it is the model's own and names the field.
+UNWORDED = {"invalid-chart", "validation-error"}
 # Errors of the cloud deployment, which no screen of the desktop package meets: accounts, e-mail
 # codes, shares, the readiness probe of the hosted service.
 CLOUD = {
@@ -99,6 +112,8 @@ CLOUD = {
     "share-download-disabled",
     "share-not-found",
 }
+# Codes of what a reply says beside its data. Nothing was refused, and the table words them.
+NOTICES = {"exclusions-unplaced"}
 CODE = re.compile(r"[a-z]+(?:-[a-z][a-z0-9]*)+")  # not "utf-8"
 ERROR = re.compile(r"(?:Error|Problem|Conflict|NotFound|Unavailable|Pending|Migrated)$")
 
@@ -148,9 +163,10 @@ def test_every_service_error_is_worded_or_listed_as_not_worded() -> None:
     texts = json.loads((WEB / "messages/zh.json").read_text(encoding="utf-8"))["serviceErrors"]
     client = {"api-error", "invalid-contract-response", "network-unavailable"}
     assert texts.keys() >= client
-    # A worded code must not also be a ProcessingError, whose own message is shown.
-    assert not texts.keys() & processing
-    assert stated - CODES - processing == (texts.keys() - client) | CLASSIC | CLOUD
+    # Every ProcessingError is a refusal with its values, never a service error without them.
+    assert processing <= CODES | UNSEEN.keys()
+    assert not texts.keys() & (CODES | processing)
+    assert stated - CODES - UNSEEN.keys() == (texts.keys() - client) | UNWORDED | CLOUD | NOTICES
 
 
 def test_the_collector_finds_each_way_a_code_is_stated() -> None:
@@ -211,10 +227,13 @@ OTHER_MEANINGS = {
     "web/src/domain/figure-spec.ts": 3,
     "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
     "api/labviz_api/research_tables.py": 4,
+    "api/labviz_api/research_chart_draft.py": 1,
+    "web/src/domain/research-charts.ts": 1,
     "api/labviz_api/prism_files.py": 2,  # the XY table of Prism
     "web/src/domain/research-preparation.ts": 1,
-    "web/src/features/workspace/research-table-entry.tsx": 2,
-    "web/src/features/workspace/research-workspace.tsx": 1,
+    "web/src/domain/table-draft.ts": 1,
+    "web/src/features/workspace/table/research-table-entry.tsx": 1,
+    "web/src/features/workspace/table/use-research-project.ts": 1,
     "api/labviz_api/research_contract.py": 2,  # the prospective research-v1 contract
     "api/labviz_api/engine/layers/base.py": 1,  # the first word of a stored axis signature
     "web/src/domain/render-plan.ts": 1,  # the violin mark
@@ -249,6 +268,8 @@ def test_the_texts_state_the_limits_the_code_applies() -> None:
         "file-count-limit": LIMITS["filesPerImport"],
         "row-limit": LIMITS["aggregateRows"],
         "single-file-limit": LIMITS["singleFileBytes"] // 2**20,
+        "too-many-columns": MAX_TABLE_COLUMNS,
+        "too-many-groups": MAX_CLASSIC_GROUPS,
     }
     words = {3: "three", 5: "five"}
     for locale in ("zh", "en"):
@@ -256,3 +277,8 @@ def test_the_texts_state_the_limits_the_code_applies() -> None:
         for code, limit in limits.items():
             text = texts["refusals"][code]
             assert f"{limit:,}" in text or words.get(limit, "") in text.split(), (locale, code)
+        cells = {
+            "zh": f"{MAX_TABLE_CELLS // 10**4} 万",
+            "en": f"{MAX_TABLE_CELLS // 10**6} million",
+        }
+        assert cells[locale] in texts["refusals"]["too-many-cells"]

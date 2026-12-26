@@ -19,6 +19,12 @@ class Summary:
     # Symmetric intervals carry a half-width; an IQR carries its two quantiles.
     half_width: Callable[[list[float]], float] | None = None
     quartiles: bool = False
+    #: The label on the axis of a small figure, where it is not the full one.
+    short: Text | None = None
+
+
+#: With fewer values an SD describes one or no difference between two of them.
+SD_MINIMUM = 3
 
 
 def sem(values: list[float]) -> float:
@@ -46,11 +52,16 @@ MEDIAN = Summary("median", Text("Median", "中位数"), median)
 MEAN_SD = Summary("mean_sd", Text("Mean ± SD", "均值 ± 标准差"), mean, stdev)
 MEAN_SEM = Summary("mean_sem", Text("Mean ± SEM", "均值 ± 标准误"), mean, sem)
 MEAN_CI95 = Summary(
-    "mean_ci95", Text("Mean with 95% t confidence interval", "均值及 95% t 置信区间"), mean, ci95
+    "mean_ci95",
+    Text("Mean with 95% t confidence interval", "均值及 95% t 置信区间"),
+    mean,
+    ci95,
+    short=Text("Mean, 95% CI", "均值，95% 置信区间"),
 )
 MEDIAN_IQR = Summary(
     "median_iqr",
     Text("Median with interquartile range", "中位数及四分位区间"),
     median,
     quartiles=True,
+    short=Text("Median, IQR", "中位数，四分位距"),
 )

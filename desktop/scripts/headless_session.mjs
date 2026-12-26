@@ -12,13 +12,17 @@ const require=createRequire(path.join(root,'V2.0/web/package.json'));
 const {chromium}=require('@playwright/test');
 const label=process.argv[2];
 if(!/^[a-zA-Z0-9-]+$/.test(label))throw new Error('Invalid acceptance label');
-const trial=path.join(process.env.USERPROFILE,'LabVizD2',label);
-const restart=process.argv.includes('--restart');
+const trial=path.join(process.env.LABVIZ_TRIAL_ROOT??path.join(process.env.USERPROFILE,'LabVizD2'),label);
+// After a kill there is no record of an exit: the profile is opened as the program would find it.
+const killed=process.argv.includes('--after-kill');
+const restart=killed||process.argv.includes('--restart');
 if(restart){
   const previousHost=JSON.parse(fs.readFileSync(path.join(trial,'host.json')));
   try{process.kill(previousHost.pid,0);throw new Error('The previous headless host is still running');}catch(error){if(error.code!=='ESRCH')throw error;}
-  const previous=JSON.parse(fs.readFileSync(path.join(trial,'exit.json')));
-  if(previous.hostExitCode!==0||previous.survivingOwnedProcesses.length)throw new Error('The previous owned session did not exit cleanly');
+  if(!killed){
+    const previous=JSON.parse(fs.readFileSync(path.join(trial,'exit.json')));
+    if(previous.hostExitCode!==0||previous.survivingOwnedProcesses.length)throw new Error('The previous owned session did not exit cleanly');
+  }
   const archive=['session.json','host.json','services.json','headless-events.jsonl','exit.json','sampler-stop.json','browser-process.json',...fs.readdirSync(trial).filter(name=>/^(?:workflow-|suspend-|probe-|page-errors|resources|export-links|content-verification|upload-guard|failure-|webgl-surface)/.test(name))];
   for(const name of new Set(archive)){
     const old=path.join(trial,name);if(fs.existsSync(old))fs.renameSync(old,path.join(trial,Date.now()+'-'+name));
@@ -33,12 +37,17 @@ const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'desktop-runtime.json
 for(const [name,key] of [['controller.py','controllerSha256'],['preferences.py','preferencesSha256'],['process_job.py','processJobSha256'],['session.py','sessionSha256'],['service_runner.py','serviceRunnerSha256']]) {
   if(createHash('sha256').update(fs.readFileSync(path.join(bundle,'runtime',name))).digest('hex')!==manifest[key])throw new Error('Runtime hash differs: '+name);
 }
+// As the native window does: a runtime from before the workbook link is not offered the dialog.
+const workbookDialog=!!manifest.workbookLinksSha256;
+for(const [name,key] of [['workbook_links.py','workbookLinksSha256'],['updates.py','updatesSha256']]) {
+  if(manifest[key]&&createHash('sha256').update(fs.readFileSync(path.join(bundle,'runtime',name))).digest('hex')!==manifest[key])throw new Error('Runtime hash differs: '+name);
+}
 const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port));});});
 const write=(name,value)=>{const target=path.join(trial,name);fs.writeFileSync(target+'.new',JSON.stringify(value,null,2));fs.renameSync(target+'.new',target);};
 const id=randomUUID().replaceAll('-','');
 write('session.json',{format:'labviz-desktop-acceptance-v1',id,profileRoot:profile,debugPort:port,idleSeconds:Number(process.argv[4]??10),shell:'headless-test-adapter'});
 write('launcher.json',JSON.parse(fs.readFileSync(path.join(trial,'session.json'))));
-write('controller-session.json',{format:'labviz-desktop-session-v1',profileRoot:profile,payloadRoot:path.join(bundle,'app'),candidateId:manifest.candidateId,startupTimeoutSeconds:180,idleSeconds:Number(process.argv[4]??10)});
+write('controller-session.json',{format:'labviz-desktop-session-v1',profileRoot:profile,payloadRoot:path.join(bundle,'app'),candidateId:manifest.candidateId,startupTimeoutSeconds:180,idleSeconds:Number(process.argv[4]??10),...(workbookDialog?{workbookDialog}:{})});
 write('host.json',{pid:process.pid,startedUtcSeconds:Date.now()/1000,scope:'Headless test adapter; not native-window or tray evidence'});
 const python=path.join(bundle,'app/runtime/python/python.exe');
 const error=fs.openSync(path.join(trial,'controller-errors.log'),'a');
@@ -89,6 +98,12 @@ try {
       write('services.json',{...JSON.parse(fs.readFileSync(path.join(profile,'logs/desktop-services.json'))),cycle});
       write('profile/logs/desktop-host.json',{pid:process.pid,profileId:message.profileId,origin,hostLog:eventLog,automaticSuspension:true,scope:'Headless adapter; native window not tested'});
       event('headless-page-created');console.log(JSON.stringify({ready:true,cycle,origin}));
+    }else if(message.type==='choose-workbook') {
+      // Stands for the native dialog: the test names the file beside its session; without one it is cancelled.
+      const choice=path.join(trial,'workbook-choice.txt');
+      const selected=fs.existsSync(choice)?fs.readFileSync(choice,'utf8').trim():null;
+      controller.stdin.write(JSON.stringify({action:'workbook-chosen',requestId:message.requestId,path:selected})+'\n');
+      event('workbook-dialog-answered',{chosen:selected!==null});
     }else if(message.type==='checkpoint') {
       event('checkpoint-requested');
       if(visible&&!message.maintenance){send('show');continue;}

@@ -6,6 +6,7 @@ import {
   chartAnalysisSchema,
   cleaningDecisionsResponseSchema,
   dataPreviewSchema,
+  exampleProjectListSchema,
   exportJobSchema,
   figureSnapshotListSchema,
   processingJobSchema,
@@ -29,11 +30,14 @@ import {
   type SharedChart,
 } from "@/domain/api-contract";
 import type { ChartSpec } from "@/domain/chart-spec";
+import type { TableInput } from "@/domain/research-preparation";
+import { noteProblem, problemSchema } from "@/lib/problem-log";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_LABVIZ_API_URL ?? "/api/v1"
 ).replace(/\/$/, "");
 const emptyResponseSchema = z.null();
+const diagnosticsSchema = z.object({ system: z.string(), problems: z.array(problemSchema) });
 let localBootstrap: Promise<void> | null = null;
 
 function ensureLocalSession(): Promise<void> {
@@ -41,7 +45,8 @@ function ensureLocalSession(): Promise<void> {
   const prefix = "#labviz-access=";
   if (window.location.hash.startsWith(prefix)) {
     const key = decodeURIComponent(window.location.hash.slice(prefix.length));
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    // The router keeps its own state here: without it the way back to this page shows nothing.
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     localBootstrap = fetch(`${API_BASE}/local/session`, {
       method: "POST",
       credentials: "include",
@@ -84,6 +89,7 @@ async function fetchResponse(path: string, init?: RequestInit): Promise<Response
     });
   } catch (error) {
     if (error instanceof LabVizApiError) throw error;
+    if (!init?.signal?.aborted) noteProblem("network-unavailable");
     throw new LabVizApiError(
       "The LabViz processing API could not be reached. Your source file was not changed.",
       0,
@@ -117,6 +123,7 @@ export async function request<T>(path: string, schema: ZodType<T>, init?: Reques
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
+    noteProblem("invalid-contract-response");
     throw new LabVizApiError(
       "The API returned data that does not match the LabViz v1 contract.",
       response.status,
@@ -125,6 +132,18 @@ export async function request<T>(path: string, schema: ZodType<T>, init?: Reques
   }
 
   return parsed.data;
+}
+
+function startRequest(body: object, idempotencyKey?: string, signal?: AbortSignal): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  };
 }
 
 export const labvizApi = {
@@ -180,6 +199,39 @@ export const labvizApi = {
       method: "POST",
       signal,
     });
+  },
+
+  /** A project without a file: the table as typed or pasted, or an empty one to type into. */
+  createTableProject(
+    input: {
+      title?: string;
+      locale: "en" | "zh";
+      table: (TableInput & { cells: string[][] }) | null;
+      batchLabel?: string;
+      /** The file the new project opens. */
+      fileName?: string;
+    },
+    idempotencyKey?: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSession> {
+    return request("/projects/table", projectSessionSchema, startRequest(input, idempotencyKey, signal));
+  },
+
+  listExamples(signal?: AbortSignal) {
+    return request("/examples", exampleProjectListSchema, { signal });
+  },
+
+  createExampleProject(
+    slug: string,
+    locale: "en" | "zh",
+    idempotencyKey?: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSession> {
+    return request(
+      `/examples/${encodeURIComponent(slug)}/projects`,
+      projectSessionSchema,
+      startRequest({ locale }, idempotencyKey, signal),
+    );
   },
 
   getProject(projectId: string, signal?: AbortSignal): Promise<ProjectSession> {
@@ -271,6 +323,11 @@ export const labvizApi = {
     return request("/auth/me", authStateSchema, { signal });
   },
 
+  /** For a problem report: the version of Windows, and the codes and places of the last failures. */
+  getDiagnostics(signal?: AbortSignal) {
+    return request("/diagnostics", diagnosticsSchema, { signal });
+  },
+
   logout(signal?: AbortSignal) {
     return request("/auth/logout", authStateSchema, {
       method: "POST",
@@ -284,6 +341,15 @@ export const labvizApi = {
       projectSessionSchema,
       { method: "POST", signal },
     );
+  },
+
+  /** Only a project without a file has a name of its own. */
+  renameProject(projectId: string, title: string): Promise<ProjectSession> {
+    return request(`/projects/${encodeURIComponent(projectId)}/title`, projectSessionSchema, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+      headers: { "Content-Type": "application/json" },
+    });
   },
 
   updateProjectDescription(

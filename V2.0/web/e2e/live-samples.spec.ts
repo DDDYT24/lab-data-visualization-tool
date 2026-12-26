@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures";
 import { readFile } from "node:fs/promises";
 import manifest from "../../api/samples/v22/manifest.json";
 import budgets from "../../api/samples/v22/performance_budgets.json";
+import { QUICK_PLOT, unlock } from "./support/live";
 
 const sampleSlugs = [
   "time-series",
@@ -32,12 +33,7 @@ test("runs every bundled example through the real API and all exports", async ({
   test.setTimeout(600_000);
   const localKey = process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY;
   if (localKey) {
-    const unlocked = page.waitForResponse((response) =>
-      response.url().endsWith("/api/v1/local/session") &&
-      response.request().method() === "POST",
-    );
-    await page.goto(`/#labviz-access=${encodeURIComponent(localKey)}`);
-    expect((await unlocked).ok()).toBeTruthy();
+    await unlock(page, QUICK_PLOT);
   }
   const pending = new Set<unknown>();
   let activity = Date.now();
@@ -54,7 +50,7 @@ test("runs every bundled example through the real API and all exports", async ({
     // Settle launcher bootstrap prefetch too, before the first hard navigation.
     if (lastWorkspaceUrl || localKey) await page.waitForLoadState("networkidle");
     await settleBeforeNavigation();
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto(QUICK_PLOT, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "View examples" }).click();
     const card = page.locator(`[data-example-slug="${slug}"]`);
     await expect(card).toBeVisible();
@@ -150,12 +146,12 @@ test("runs every bundled example through the real API and all exports", async ({
   await page.reload({ waitUntil: "networkidle" });
   await expect(page).toHaveURL(lastWorkspaceUrl);
   await settleBeforeNavigation();
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto(QUICK_PLOT, { waitUntil: "networkidle" });
   await settleBeforeNavigation();
   await page.goBack({ waitUntil: "networkidle" });
   await expect(page).toHaveURL(lastWorkspaceUrl);
   await settleBeforeNavigation();
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto(QUICK_PLOT, { waitUntil: "networkidle" });
   await settleBeforeNavigation();
   await page.getByLabel("Language").click();
   await page.getByRole("option", { name: "中文" }).click();

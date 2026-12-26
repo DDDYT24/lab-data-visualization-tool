@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { VersionLine } from "./version-line";
+
 type MarkdownBlock =
   | { kind: "heading"; level: 2 | 3; text: string }
   | { kind: "paragraph"; text: string }
@@ -166,6 +168,7 @@ export function AboutScreen() {
       <Typography component="h1" sx={{ fontSize: { xs: 32, md: 40 }, fontWeight: 750 }}>
         {t("title")}
       </Typography>
+      <VersionLine />
       {currentContent?.failed ? (
         <Alert severity="error">{t("loadFailed")}</Alert>
       ) : currentContent?.source ? (

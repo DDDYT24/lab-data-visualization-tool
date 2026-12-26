@@ -16,10 +16,12 @@ export default defineConfig({
   // Keep cold Turbopack compilation from competing with too many browser workers.
   workers: 2,
   expect: {
-    timeout: 10_000,
+    // A live spec waits for the real drawing and saving, which other work on the computer slows; the speed itself has specs of its own.
+    timeout: process.env.LABVIZ_E2E_LIVE ? 30_000 : 10_000,
     toHaveScreenshot: {
       caret: "initial",
-      maxDiffPixelRatio: 0.03,
+      // A page is mostly empty: at 3 % a whole new look still passed.
+      maxDiffPixelRatio: 0.002,
     },
   },
   snapshotPathTemplate: "{testDir}/{testFilePath}-snapshots/{arg}-{platform}{ext}",
@@ -44,19 +46,20 @@ export default defineConfig({
     },
     {
       name: "firefox-smoke",
-      testMatch: /(?:cross-browser|performance|live-samples|overview-interface)\.spec\.ts/,
+      testMatch: /(?:cross-browser|performance|live-samples|one-interface)\.spec\.ts/,
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit-smoke",
-      testMatch: /(?:cross-browser|performance|live-samples|overview-interface)\.spec\.ts/,
+      testMatch: /(?:cross-browser|performance|live-samples|one-interface)\.spec\.ts/,
       use: { ...devices["Desktop Safari"] },
     },
   ],
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: `npm run build && npm run start -- --hostname localhost --port ${port}`,
+        // Longer than any pause of a spec: its own requests, unlike a browser's, fail when the server closes the connection they take up again.
+        command: `npm run build && npm run start -- --hostname localhost --port ${port} --keepAliveTimeout 300000`,
         env: {
           ...process.env,
           LABVIZ_E2E_BUILD: "1",

@@ -4,7 +4,7 @@ import { installMockApi } from "./support/mock-api";
 
 test("sends optional experiment and replicate metadata before upload", async ({ page }) => {
   const observations = await installMockApi(page);
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
 
   await page.getByText("Group repeated acquisitions").click();
   await page.getByLabel("Experiment name").fill("Dose response study");

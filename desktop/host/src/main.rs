@@ -40,6 +40,9 @@ struct Manifest {
     service_runner_sha256: String,
     maintenance_sha256: String,
     installation_sha256: String,
+    // Absent before V2.7. Such a runtime does not know the workbook link and is not offered it.
+    workbook_links_sha256: Option<String>,
+    updates_sha256: Option<String>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +68,7 @@ struct Spec {
     profile: PathBuf,
     profile_base: PathBuf,
     candidate: String,
+    workbook_dialog: bool,
     qa: Option<(PathBuf, Acceptance)>,
 }
 struct State {
@@ -126,6 +130,35 @@ fn checked(path: &Path) -> Result<PathBuf, String> {
         path.to_path_buf()
     })
 }
+fn verify_runtime(manifest: &Manifest, controller: &Path) -> Result<(), String> {
+    let hash = |path: &Path| -> Result<String, String> {
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(fs::read(path).map_err(|e| e.to_string())?)
+        ))
+    };
+    if hash(controller)? != manifest.controller_sha256
+        || hash(&controller.with_file_name("preferences.py"))? != manifest.preferences_sha256
+        || hash(&controller.with_file_name("process_job.py"))? != manifest.process_job_sha256
+        || hash(&controller.with_file_name("session.py"))? != manifest.session_sha256
+        || hash(&controller.with_file_name("service_runner.py"))? != manifest.service_runner_sha256
+        || hash(&controller.with_file_name("maintenance.py"))? != manifest.maintenance_sha256
+        || hash(&controller.with_file_name("installation.py"))? != manifest.installation_sha256
+    {
+        return Err("A desktop runtime file has changed".into());
+    }
+    for (name, expected) in [
+        ("workbook_links.py", &manifest.workbook_links_sha256),
+        ("updates.py", &manifest.updates_sha256),
+    ] {
+        if let Some(expected) = expected {
+            if hash(&controller.with_file_name(name))? != *expected {
+                return Err("A desktop runtime file has changed".into());
+            }
+        }
+    }
+    Ok(())
+}
 fn load(args: &[String]) -> Result<Spec, String> {
     let bootstrap = std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -153,22 +186,7 @@ fn load(args: &[String]) -> Result<Spec, String> {
     };
     let payload = relative(&manifest.payload)?;
     let controller = relative(&manifest.controller)?;
-    let hash = |path: &Path| -> Result<String, String> {
-        Ok(format!(
-            "{:x}",
-            Sha256::digest(fs::read(path).map_err(|e| e.to_string())?)
-        ))
-    };
-    if hash(&controller)? != manifest.controller_sha256
-        || hash(&controller.with_file_name("preferences.py"))? != manifest.preferences_sha256
-        || hash(&controller.with_file_name("process_job.py"))? != manifest.process_job_sha256
-        || hash(&controller.with_file_name("session.py"))? != manifest.session_sha256
-        || hash(&controller.with_file_name("service_runner.py"))? != manifest.service_runner_sha256
-        || hash(&controller.with_file_name("maintenance.py"))? != manifest.maintenance_sha256
-        || hash(&controller.with_file_name("installation.py"))? != manifest.installation_sha256
-    {
-        return Err("A desktop runtime file has changed".into());
-    }
+    verify_runtime(&manifest, &controller)?;
     if !payload.join("runtime/python/python.exe").is_file()
         || !payload.join("candidate-build.json").is_file()
     {
@@ -252,6 +270,7 @@ fn load(args: &[String]) -> Result<Spec, String> {
             profile_base
         },
         candidate: manifest.candidate_id,
+        workbook_dialog: manifest.workbook_links_sha256.is_some(),
         qa,
     })
 }
@@ -345,12 +364,45 @@ fn inspect_acceptance_tray(app: &AppHandle, destination: &Path) {
     }
 }
 fn control(app: &AppHandle, action: &str) {
+    send(app, json!({"action": action}));
+}
+fn send(app: &AppHandle, message: Value) {
     let state = get_state(app);
     if let Some(child) = state.child.lock().unwrap().as_mut() {
         if let Some(input) = child.stdin.as_mut() {
-            let _ = writeln!(input, "{}", json!({"action": action}));
+            let _ = writeln!(input, "{message}");
         }
     };
+}
+/// The chosen path goes to the local controller only: not to the page and not to a log.
+fn choose_workbook(app: &AppHandle, request: &Value) {
+    let app = app.clone();
+    let identifier = request["requestId"].clone();
+    let extensions: Vec<String> = request["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect();
+    // On its own thread, so that status messages and the window behind the dialog keep running.
+    std::thread::spawn(move || {
+        let window = app
+            .get_webview_window("main")
+            .filter(|_| get_state(&app).visible.load(Ordering::SeqCst));
+        let selected = window.and_then(|window| {
+            rfd::FileDialog::new()
+                .set_title("Link a workbook / 链接工作簿")
+                .add_filter("Excel, CSV, TSV, TXT", &extensions)
+                .set_parent(&window)
+                .pick_file()
+        });
+        // A name Windows cannot express as text is sent empty and refused by the controller.
+        let path = selected.map(|path| path.to_str().unwrap_or_default().to_string());
+        send(
+            &app,
+            json!({"action":"workbook-chosen","requestId":identifier,"path":path}),
+        );
+    });
 }
 fn build_startup(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window("startup").is_some() || app.get_webview_window("main").is_some() {
@@ -628,7 +680,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
     }
     let visible = get_state(app).visible.load(Ordering::SeqCst);
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-        .title("LabViz Desktop Preview")
+        .title("LabViz")
         .inner_size(1280.0, 900.0)
         .min_inner_size(820.0, 620.0)
         .zoom_hotkeys_enabled(true)
@@ -683,7 +735,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
                     .unwrap_or("")
                     .to_ascii_lowercase();
                 let mut dialog = rfd::FileDialog::new().set_file_name(name);
-                if ["png", "svg", "pdf", "csv", "json", "zip"].contains(&extension.as_str()) {
+                if ["png", "svg", "pdf", "csv", "json", "zip", "txt"].contains(&extension.as_str()) {
                     dialog = dialog.add_filter(extension.to_uppercase(), &[extension.as_str()]);
                 }
                 if let Some(selected) = dialog.save_file() {
@@ -752,7 +804,7 @@ fn build_main(app: &AppHandle, spec: Spec, value: Value) -> Result<(), String> {
         let _ = startup.destroy();
     }
     if let Some(tray) = app.tray_by_id("desktop") {
-        let _ = tray.set_tooltip(Some("LabViz Desktop Preview"));
+        let _ = tray.set_tooltip(Some("LabViz"));
     }
     if visible {
         let _ = window.set_focus();
@@ -800,7 +852,10 @@ fn begin(app: &AppHandle) {
             let session = state
                 .boot
                 .join(format!("session-{}-{generation}.json", std::process::id()));
-            let content = json!({"format":"labviz-desktop-session-v1","profileRoot":spec.profile,"profileBase":spec.profile_base,"payloadRoot":spec.payload,"candidateId":spec.candidate,"startupTimeoutSeconds":spec.qa.as_ref().and_then(|(_,qa)|qa.startup_timeout_seconds).unwrap_or(180),"idleSeconds":spec.qa.as_ref().and_then(|(_,qa)|qa.idle_seconds).unwrap_or(45)});
+            let mut content = json!({"format":"labviz-desktop-session-v1","profileRoot":spec.profile,"profileBase":spec.profile_base,"payloadRoot":spec.payload,"candidateId":spec.candidate,"startupTimeoutSeconds":spec.qa.as_ref().and_then(|(_,qa)|qa.startup_timeout_seconds).unwrap_or(180),"idleSeconds":spec.qa.as_ref().and_then(|(_,qa)|qa.idle_seconds).unwrap_or(45)});
+            if spec.workbook_dialog {
+                content["workbookDialog"] = json!(true);
+            }
             fs::write(&session, content.to_string()).map_err(|e| e.to_string())?;
             let mut child = Command::new(spec.payload.join("runtime/python/python.exe"))
                 .args(["-B", "-X", "utf8"])
@@ -950,6 +1005,7 @@ fn begin(app: &AppHandle) {
                             }
                         });
                     }
+                    Some("choose-workbook") => choose_workbook(&app, &value),
                     Some("exit-waiting") => event(&state, "exit-waiting-for-active-work"),
                     Some("suspended") => {
                         let next = app.clone();
@@ -1104,7 +1160,7 @@ fn main() {
             ))?;
             TrayIconBuilder::with_id("desktop")
                 .icon(icon)
-                .tooltip("LabViz Desktop Preview")
+                .tooltip("LabViz")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| {
@@ -1219,5 +1275,84 @@ fn main() {
                 .set_description(format!("The desktop window could not start: {error}"))
                 .show();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILES: [(&str, &str); 7] = [
+        ("controller.py", "controllerSha256"),
+        ("preferences.py", "preferencesSha256"),
+        ("process_job.py", "processJobSha256"),
+        ("session.py", "sessionSha256"),
+        ("service_runner.py", "serviceRunnerSha256"),
+        ("maintenance.py", "maintenanceSha256"),
+        ("installation.py", "installationSha256"),
+    ];
+
+    struct Runtime(PathBuf);
+    impl Runtime {
+        fn new(name: &str) -> Self {
+            let folder =
+                std::env::temp_dir().join(format!("labviz-host-{name}-{}", std::process::id()));
+            fs::create_dir_all(&folder).unwrap();
+            for (file, _) in FILES {
+                fs::write(folder.join(file), file).unwrap();
+            }
+            Self(folder)
+        }
+        /// What V2.5.0 and V2.6.0 write into desktop-runtime.json.
+        fn manifest(&self) -> Value {
+            let mut value = json!({"format":"labviz-desktop-runtime-v1","payload":"app",
+                "controller":"runtime/controller.py","candidateId":"candidate"});
+            for (file, key) in FILES {
+                value[key] = json!(format!("{:x}", Sha256::digest(file)));
+            }
+            value
+        }
+        fn verify(&self, value: Value) -> Result<(), String> {
+            let manifest: Manifest = serde_json::from_value(value).unwrap();
+            verify_runtime(&manifest, &self.0.join("controller.py"))
+        }
+    }
+    impl Drop for Runtime {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_runtime_from_before_v27_still_starts() {
+        let runtime = Runtime::new("old");
+        assert_eq!(runtime.verify(runtime.manifest()), Ok(()));
+        let manifest: Manifest = serde_json::from_value(runtime.manifest()).unwrap();
+        assert!(manifest.workbook_links_sha256.is_none() && manifest.updates_sha256.is_none());
+    }
+
+    #[test]
+    fn the_files_new_in_v27_are_checked_when_the_manifest_names_them() {
+        for (file, key) in [
+            ("workbook_links.py", "workbookLinksSha256"),
+            ("updates.py", "updatesSha256"),
+        ] {
+            let runtime = Runtime::new(key);
+            let mut manifest = runtime.manifest();
+            manifest[key] = json!(format!("{:x}", Sha256::digest("new")));
+            assert!(runtime.verify(manifest.clone()).is_err());
+            fs::write(runtime.0.join(file), "new").unwrap();
+            assert_eq!(runtime.verify(manifest.clone()), Ok(()));
+            fs::write(runtime.0.join(file), "changed").unwrap();
+            assert!(runtime.verify(manifest).is_err());
+        }
+    }
+
+    #[test]
+    fn a_changed_runtime_file_is_refused() {
+        let runtime = Runtime::new("changed");
+        let manifest = runtime.manifest();
+        fs::write(runtime.0.join("session.py"), "changed").unwrap();
+        assert!(runtime.verify(manifest).is_err());
     }
 }

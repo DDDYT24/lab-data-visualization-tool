@@ -49,29 +49,66 @@
         "methodVersion": { "enum": ["ec50-extra-sum-of-squares-v1", "ec50-extra-sum-of-squares-v2"] },
         "analysisUnit": { "const": "observation" },
         "result": { "type": "object" },
-        "ec50Fallback": {
+        "ec50Fallback": { "$ref": "#/$defs/reason" }
+      }
+    },
+    {
+      "description": "Curves that cannot be compared by unit: each curve's EC50 with the interval of its fit, and no test.",
+      "required": ["ec50NotCompared"],
+      "properties": {
+        "method": { "const": "ec50_intervals" },
+        "methodVersion": { "const": "ec50-intervals-v1" },
+        "analysisUnit": { "const": "observation" },
+        "ec50Fallback": false,
+        "ec50NotCompared": { "$ref": "#/$defs/reason" },
+        "result": {
           "type": "object",
-          "required": ["reason"],
-          "oneOf": [
-            {
-              "properties": {
-                "reason": { "enum": ["units-not-declared", "too-few-units"] }
-              }
-            },
-            {
-              "required": ["group", "experimentalUnit"],
-              "properties": {
-                "reason": { "enum": ["incomplete-unit-curve", "unit-fit-failed"] },
-                "group": { "type": ["string", "null"] },
-                "experimentalUnit": { "type": "string" }
+          "required": ["statistic", "p", "estimate", "curveEc50s"],
+          "properties": {
+            "statistic": { "type": "null" },
+            "p": { "type": "null" },
+            "estimate": { "type": "null" },
+            "curveEc50s": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "required": ["group", "ec50", "lower", "upper", "level"],
+                "properties": {
+                  "group": { "type": ["string", "null"] },
+                  "ec50": { "$ref": "#/$defs/positive" },
+                  "lower": { "type": "number" },
+                  "upper": { "type": "number" },
+                  "level": { "type": "number", "minimum": 0.5, "maximum": 0.999 }
+                }
               }
             }
-          ]
+          }
         }
       }
     }
   ],
   "$defs": {
-    "positive": { "type": "number", "exclusiveMinimum": 0 }
+    "positive": { "type": "number", "exclusiveMinimum": 0 },
+    "reason": {
+      "type": "object",
+      "required": ["reason"],
+      "oneOf": [
+        {
+          "properties": {
+            "reason": { "enum": ["units-not-declared", "too-few-units"] }
+          }
+        },
+        {
+          "required": ["group", "experimentalUnit"],
+          "properties": {
+            "reason": { "enum": ["incomplete-unit-curve", "unit-fit-failed"] },
+            "group": { "type": ["string", "null"] },
+            "experimentalUnit": { "type": "string" }
+          }
+        }
+      ]
+    }
   }
 }

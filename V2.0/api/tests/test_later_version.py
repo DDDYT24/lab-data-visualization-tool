@@ -1,0 +1,281 @@
+"""Work a later version saved, as after going back to this one: it says so, changes none of it, and
+everything else in the project goes on."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from test_chart_tables_beside_data import MEASUREMENTS, Research
+from test_figure_layout import figure
+from test_research_api import project, settings, unlock
+
+from labviz_api.main import create_app
+from labviz_api.research_figure_board import refusal
+from labviz_api.research_figure_jobs import REPEATABLE
+
+SAVED = {
+    "research_charts": "result_json",
+    "research_figure_boards": "spec_json",
+    "research_templates": "spec_json",
+}
+
+
+class Store:
+    """The database between two starts of the program."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def ask(self, sql: str, *values: Any) -> list[dict[str, Any]]:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            return [dict(row) for row in connection.execute(sql, values)]
+
+    def later(self, table: str, identifier: str, change: Callable[[dict[str, Any]], None]) -> str:
+        """A copy of a saved row with something this version does not know."""
+        (row,) = self.ask(f"SELECT * FROM {table} WHERE id=?", identifier)
+        content = json.loads(row[SAVED[table]])
+        change(content)
+        row |= {"id": uuid4().hex, SAVED[table]: json.dumps(content)}
+        row["created_at"] = "2099-01-01T00:00:00+00:00"
+        self.insert(table, row)
+        # The panel header that is kept beside a chart says the same.
+        for kept in self.ask("SELECT * FROM research_panel_headers WHERE id=?", identifier):
+            header = json.loads(kept["header_json"])
+            for content in (header, header.get("firstPage")):
+                if content:
+                    change(content)
+            header["kind"] = header["spec"]["kind"]
+            self.insert(
+                "research_panel_headers",
+                kept | {"id": row["id"], "header_json": json.dumps(header)},
+            )
+        return str(row["id"])
+
+    def insert(self, table: str, row: dict[str, Any]) -> None:
+        places = ",".join("?" * len(row))
+        self.ask(f"INSERT INTO {table} ({','.join(row)}) VALUES ({places})", *row.values())
+
+    def saved(self) -> dict[str, list[dict[str, Any]]]:
+        return {table: self.ask(f"SELECT * FROM {table} ORDER BY id") for table in SAVED}
+
+
+@pytest.fixture
+def work(tmp_path: Path) -> tuple[Store, str, dict[str, str]]:
+    """A chart, a figure of it and a template from that, each beside one of a later version."""
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        research = Research(client, project(client))
+        revision = research.save("column", MEASUREMENTS)["revisionId"]
+        spec = {"kind": "grouped_strip", "summary": "mean_sd", "test": {"method": "welch_t"}}
+        chart = research.send("POST", "/charts", json={"revisionId": revision, "spec": spec})["id"]
+        boards = f"{research.url}/figure-boards?deferArtifacts=true"
+        board = client.post(boards, json=figure([chart], "A")).json()["id"]
+        body = {"boardId": board, "name": "Mine"}
+        template = research.send("POST", "/templates", json=body)["id"]
+    store = Store(config.database_path)
+    return (
+        store,
+        research.url,
+        {
+            "chart": chart,
+            "board": board,
+            "template": template,
+            "later chart": store.later(
+                "research_charts", chart, lambda result: result["spec"].update(kind="peaks")
+            ),
+            "later board": store.later(
+                "research_figure_boards", board, lambda spec: spec.update(insets=[])
+            ),
+            "later template": store.later(
+                "research_templates", template, lambda spec: spec.update(schemaVersion=3)
+            ),
+        },
+    )
+
+
+def another_kind(result: dict[str, Any]) -> None:
+    result["spec"].update(kind="peaks")
+
+
+def another_shape(result: dict[str, Any]) -> None:
+    result["spec"].update(kind="peaks")
+    for name in ("points", "groups", "rows"):
+        result.pop(name, None)
+
+
+def another_field(result: dict[str, Any]) -> None:
+    result["spec"].update(insets=[])
+
+
+def another_summary(result: dict[str, Any]) -> None:
+    result["spec"].update(summary="mode")
+
+
+def another_test(result: dict[str, Any]) -> None:
+    result["spec"]["test"].update(method="later_test")
+
+
+@pytest.mark.parametrize(
+    "change", [another_kind, another_shape, another_field, another_summary, another_test]
+)
+def test_no_part_of_the_program_takes_its_chart(
+    work: tuple[Store, str, dict[str, str]],
+    tmp_path: Path,
+    change: Callable[[dict[str, Any]], None],
+) -> None:
+    store, url, ids = work
+    chart = store.later("research_charts", ids["chart"], change)
+    # A figure this version can read, with a chart that it cannot.
+    board = store.later(
+        "research_figure_boards",
+        ids["board"],
+        lambda spec: spec["panels"][0]["layers"][0].update(chartId=chart),
+    )
+    (job,) = store.ask("SELECT * FROM research_figure_jobs WHERE board_id=?", ids["board"])
+    store.insert("research_figure_jobs", job | {"board_id": board, "state": "queued"})
+    before = store.saved()
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        drawn = figure([chart], "A")
+        for answer in (
+            client.get(f"{url}/charts/{chart}"),
+            client.get(f"{url}/charts/{chart}/trace"),
+            client.post(f"{url}/figure-boards", json=drawn),
+            client.post(f"{url}/figure-boards?deferArtifacts=true", json=drawn),
+            client.post(f"{url}/templates", json={"boardId": board, "name": "New"}),
+        ):
+            assert (answer.status_code, answer.json()["code"]) == (422, "later-version")
+        for path in ("charts", "figure-sources"):
+            listed = client.get(f"{url}/{path}").json()
+            assert [item["id"] for item in listed["charts"]] == [ids["chart"]]
+            assert listed["later"] == 2
+
+        until = time.monotonic() + 20
+        while (seen := client.get(f"{url}/figure-boards/{board}").json())["artifactState"] in (
+            "queued",
+            "running",
+        ):
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        # Not drawn without what is unknown, and the version that saved it can still draw it.
+        assert (seen["artifactState"], seen["artifactRefusal"]) == ("failed", "later-version")
+        again = client.post(f"{url}/figure-boards/{board}/retry")
+        assert again.status_code < 300, again.text
+    assert store.saved() == before
+
+
+def test_a_captured_chart_of_another_kind_is_not_offered(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path
+) -> None:
+    store, url, ids = work
+    cells = [["Outcome", "WT", "KO"], ["Yes", "8", "3"], ["No", "4", "9"]]
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        captured = client.post(f"{url}/figure-sources/counts", json={"cells": cells}).json()["id"]
+    later = uuid4().hex
+    for table, column in (
+        ("research_figure_sources", "result_json"),
+        ("research_panel_headers", "header_json"),
+    ):
+        (row,) = store.ask(f"SELECT * FROM {table} WHERE id=?", captured)
+        content = json.loads(row[column]) | {"kind": "roc"}
+        content.pop("countChart", None)
+        store.insert(table, row | {"id": later, column: json.dumps(content)})
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        offered = client.get(f"{url}/figure-sources").json()
+        assert {item["id"] for item in offered["charts"]} == {ids["chart"], captured}
+        assert offered["later"] == 2
+        for boards in (f"{url}/figure-boards", f"{url}/figure-boards?deferArtifacts=true"):
+            answer = client.post(boards, json=figure([later], "A"))
+            assert (answer.status_code, answer.json()["code"]) == (422, "later-version")
+
+
+@pytest.mark.parametrize("kind", ["counts", "survival"])
+def test_a_table_captured_with_an_unknown_setting_is_not_drawn_without_it(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path, kind: str
+) -> None:
+    store, url, _ids = work
+    body: dict[str, Any] = (
+        {"cells": [["Outcome", "WT", "KO"], ["Yes", "8", "3"], ["No", "4", "9"]]}
+        if kind == "counts"
+        else {
+            "tableType": "survival",
+            "cells": [
+                ["time", "event", "group"],
+                ["3", "1", "WT"],
+                ["5", "0", "WT"],
+                ["2", "1", "KO"],
+            ],
+        }
+    )
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        captured = client.post(f"{url}/figure-sources/{kind}", json=body).json()["id"]
+        assert client.post(f"{url}/figure-boards", json=figure([captured], "A")).status_code == 200
+
+    later = uuid4().hex
+    (row,) = store.ask("SELECT * FROM research_figure_sources WHERE id=?", captured)
+    result = json.loads(row["result_json"])
+    result["countChart" if kind == "counts" else "survivalChart"]["request"].update(insets=[])
+    store.insert("research_figure_sources", row | {"id": later, "result_json": json.dumps(result)})
+    (row,) = store.ask("SELECT * FROM research_panel_headers WHERE id=?", captured)
+    store.insert("research_panel_headers", row | {"id": later})
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        answer = client.post(f"{url}/figure-boards", json=figure([later], "A"))
+        assert (answer.status_code, answer.json()["code"]) == (422, "later-version")
+
+
+def test_it_is_refused_by_name_and_hides_nothing(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path
+) -> None:
+    store, url, ids = work
+    before = store.saved()
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        for answer in (
+            client.get(f"{url}/charts/{ids['later chart']}/trace"),
+            client.post(f"{url}/figure-boards", json=figure([ids["later chart"]], "A")),
+            client.get(f"{url}/figure-boards/{ids['later board']}"),
+            client.post(f"{url}/templates", json={"boardId": ids["later board"], "name": "New"}),
+        ):
+            assert (answer.status_code, answer.json()["code"]) == (422, "later-version")
+
+        templates = client.get(f"{url}/templates").json()
+        assert [item["id"] for item in templates["templates"]] == [ids["template"]]
+        assert templates["later"] == 1
+        boards = client.get(f"{url}/figure-boards").json()
+        assert [item["id"] for item in boards["boards"]] == [ids["board"]]
+        assert boards["later"] == 1
+        for path in (f"charts/{ids['chart']}/trace", f"figure-boards/{ids['board']}"):
+            assert client.get(f"{url}/{path}").status_code == 200
+    assert store.saved() == before
+
+
+def test_a_figure_it_left_waiting_can_still_be_drawn_there(
+    work: tuple[Store, str, dict[str, str]], tmp_path: Path
+) -> None:
+    store, _, ids = work
+    (job,) = store.ask("SELECT * FROM research_figure_jobs WHERE board_id=?", ids["board"])
+    store.insert("research_figure_jobs", job | {"board_id": ids["later board"], "state": "queued"})
+    asked = "SELECT state,error FROM research_figure_jobs WHERE board_id=?"
+    with TestClient(create_app(settings(tmp_path))):
+        until = time.monotonic() + 20
+        while store.ask(asked, ids["later board"])[0]["state"] in ("queued", "running"):
+            assert time.monotonic() < until
+            time.sleep(0.05)
+    (left,) = store.ask(asked, ids["later board"])
+    told = refusal(left["error"])
+    assert left["state"] == "failed" and told and told["refusal"] in REPEATABLE

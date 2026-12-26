@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { RenderPlan } from "../src/domain/render-plan";
 import { expect, test } from "./fixtures";
+import { openEmptyTable, unlock, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -30,19 +31,10 @@ async function evidenceDirectory(name: string) {
 }
 
 async function openTable(page: Page, type: "Counts" | "Survival", zh: boolean) {
-  const unlocked = page.waitForResponse((response) => response.url().endsWith("/api/v1/local/session"));
-  await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-  expect((await unlocked).ok()).toBeTruthy();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "start.csv", mimeType: "text/csv", buffer: Buffer.from("x,y\n1,2\n"),
-  });
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
-  await page.getByRole("button", { name: "Research workspace", exact: true }).click();
-  const research = page.getByTestId("research-workspace");
-  await expect(research.getByText("Saved state", { exact: true })).toBeVisible();
+  await unlock(page);
+  const research = await openEmptyTable(page);
   if (zh) {
-    await page.getByLabel("Language").click();
-    await page.getByRole("option", { name: "中文", exact: true }).click();
+    await fromMenu(page, "中文");
   }
   await research.getByRole("button", { name: zh ? "表格" : "Table", exact: true }).click();
   await research.getByRole("button", { name: zh ? (type === "Counts" ? "计数表" : "生存表") : type, exact: true }).click();
@@ -141,7 +133,7 @@ for (const { locale, width } of variants) {
     ].join("\n"));
     await expect(cell(research, 1, 1)).toHaveText("0");
     const label = zh ? "Kaplan–Meier 生存曲线" : "Kaplan–Meier survival";
-    const result = research.getByText(zh ? "对数秩检验 χ²(2) = 2.123，p = 0.35。" : "Log-rank χ²(2) = 2.123, p = 0.35.", { exact: true });
+    const result = research.getByText(zh ? "对数秩检验 χ²(2) = 2.123，p = 0.3459。" : "Log-rank χ²(2) = 2.123, p = 0.3459.", { exact: true });
     const risk = research.getByRole("table", { name: zh ? "风险人数" : "Number at risk" });
     const panel = await preview(research, zh, label);
     expect(panel.marks.filter((mark) => mark.kind === "band")).toHaveLength(3);

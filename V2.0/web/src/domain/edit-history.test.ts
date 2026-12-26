@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { chartSettingsEdit, newChartSettings } from "./chart-settings";
-import { edit, emptyStack, MAX_EDITS, MAX_HISTORY, pushEdit, sameValue, stackSize, takeEdit, type EditStack } from "./edit-history";
+import { edit, emptyStack, joinEdits, MAX_EDITS, MAX_HISTORY, pushEdit, sameValue, stackSize, takeEdit, type EditStack } from "./edit-history";
 import { draftFromSpec, emptyDraft, figureEdit, movePanel, sameDraft, specFromDraft, storedDraft, withCount, type FigureDraft } from "./figure-draft";
-import { patchTable, tableDigest, tablePatch } from "./table-patch";
+import { patchTable, rebaseSteps, tablePatch, type TablePatch } from "./table-patch";
 import en from "@/messages/en.json";
 
 const steps = (count: number, patch = "x") => Array.from({ length: count })
@@ -48,12 +48,6 @@ describe("two drafts", () => {
 });
 
 describe("a table patch", () => {
-  it("names the cells of a table by what they hold", () => {
-    const names = Array.from({ length: 2000 }, (_, at) => tableDigest(JSON.stringify(["column", [["A"], [String(at)]]])));
-    expect(new Set(names).size).toBe(2000);
-    expect(tableDigest("[a]")).toBe(tableDigest("[a]"));
-    expect(names[0]!.length).toBeLessThan(24);
-  });
   const row = (size: number) => Array.from({ length: size }, (_, at) => String(at));
   it.each([
     ["a cell", [["A"], ["1"]], [["A"], ["2"]]],
@@ -107,5 +101,28 @@ describe("the name of an edit", () => {
       ...Object.keys(settings).map((key) => chartSettingsEdit(settings, { ...settings, [key]: key === "test" ? { method: "welch_t" } : "other" }).key),
     ];
     expect(keys.filter((key) => !named.includes(key))).toEqual([]);
+  });
+});
+
+describe("the history of a table and its settings", () => {
+  const step = (key: string, size: number) => ({ label: { key }, patch: key, size });
+  it("puts the steps of two histories one after the other, within the limit of one", () => {
+    expect(joinEdits({ undo: [step("a", 1)], redo: [step("b", 1)] }, { undo: [step("c", 1)], redo: [step("d", 1)] }))
+      .toEqual({ undo: [step("a", 1), step("c", 1)], redo: [step("b", 1), step("d", 1)] });
+    const half = MAX_HISTORY / 2;
+    expect(joinEdits({ undo: [step("a", half), step("b", half)], redo: [] }, { undo: [step("c", half)], redo: [] }).undo.map(({ patch }) => patch)).toEqual(["b", "c"]);
+  });
+  it("leads from a tidied table to the same places as before", () => {
+    type Patch = { cells: TablePatch | null; settings?: string };
+    const before = { cells: [["A"], ["1"]] }, edited = { cells: [["A"], ["2 "], [""]] }, further = { cells: [["A"], ["3"]] }, saved = { cells: [["A"], ["2"]] };
+    const of = (from: typeof before, to: typeof before) => edit<Patch>({ key: "paste" }, { cells: tablePatch(from, to) });
+    const setting = edit<Patch>({ key: "title" }, { cells: null, settings: "T" });
+    const older = of(before, { cells: [["Z"]] });
+    const { undo, redo } = rebaseSteps({ undo: [older, of(edited, before), setting], redo: [of(edited, further)] }, edited, saved);
+    expect(undo[0]).toBe(older); expect(undo[2]).toBe(setting);
+    expect(patchTable(saved, undo[1]!.patch.cells!)).toEqual(before);
+    expect(patchTable(saved, redo[0]!.patch.cells!)).toEqual(further);
+    // A step that only did what saving does is gone.
+    expect(rebaseSteps({ undo: [of(edited, saved)], redo: [] }, edited, saved).undo).toEqual([]);
   });
 });

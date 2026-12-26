@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import matrix from "../../../contracts/fixtures/v24/figure-spec.json";
 import { figureSpecSchema, parseFigureSpec, projectBoard, upgradeBoard, type FigureSpec } from "./figure-spec";
-import type { FigureBoardSpec } from "./research-figure-board";
+import type { FigureBoardSpec } from "./figure-board-spec";
 
 describe("FigureSpec v2", () => {
   it.each(matrix.roundTrip)("upgrades and projects v1 board %#", (pair) => {

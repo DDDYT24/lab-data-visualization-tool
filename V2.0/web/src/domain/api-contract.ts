@@ -68,7 +68,11 @@ const downloadLocationSchema = z.union([
   z.string().startsWith("/api/v1/"),
 ]);
 
+/** How a project began. Only one with a file has a preview, a quality report and a quick plot. */
+const sourceKindSchema = z.enum(["file", "table", "example"]).default("file");
+
 export const sourceFileSchema = z.object({
+  kind: sourceKindSchema,
   name: z.string().min(1),
   size: z.number().int().nonnegative(),
   mediaType: z.string(),
@@ -76,6 +80,8 @@ export const sourceFileSchema = z.object({
   availableSheets: z.array(z.string()).default([]),
   headerRow: z.number().int().positive().nullable(),
 });
+
+const refusalParamsSchema = z.record(z.string(), z.union([z.string(), z.number()]));
 
 export const processingJobSchema = z.object({
   apiVersion: apiVersionSchema,
@@ -92,6 +98,8 @@ export const processingJobSchema = z.object({
   progress: z.number().min(0).max(100),
   message: z.string(),
   errorCode: z.string().nullable(),
+  /** The values the text for the code needs. */
+  errorParams: refusalParamsSchema.optional(),
 });
 
 export const experimentContextSchema = z.object({
@@ -106,6 +114,7 @@ export const experimentContextSchema = z.object({
 export const projectSessionSchema = z.object({
   apiVersion: apiVersionSchema,
   projectId: z.string().min(1),
+  title: z.string().min(1).optional(),
   storageMode: z.enum([
     "temporary-cloud",
     "saved-cloud",
@@ -223,7 +232,10 @@ export const projectSummarySchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   sourceName: z.string().min(1),
-  chartType: chartSpecSchema.shape.type,
+  sourceKind: sourceKindSchema,
+  chartType: chartSpecSchema.shape.type.nullable(),
+  /** The research view that holds its last drawing, or its empty table; null opens the quick plot. */
+  view: z.enum(["data", "analysis", "figures"]).nullable().default(null),
   updatedAt: z.string().datetime(),
   storageMode: z.enum(["saved-cloud", "local", "saved-local"]),
   thumbnailUrl: z.string().url().nullable(),
@@ -236,6 +248,17 @@ export const projectListSchema = z.object({
   apiVersion: apiVersionSchema,
   storageContractVersion: z.literal("local-storage-v1").nullable().optional(),
   projects: z.array(projectSummarySchema),
+});
+
+export const exampleProjectListSchema = z.object({
+  apiVersion: apiVersionSchema,
+  examples: z.array(z.object({
+    slug: z.string().min(1),
+    title: z.object({ en: z.string().min(1), zh: z.string().min(1) }),
+    synthetic: z.literal(true),
+    /** Where its result is: a chart under Analysis, or a figure under Figures. */
+    view: z.enum(["analysis", "figures"]),
+  })),
 });
 
 export const figureSnapshotSchema = z.object({
@@ -323,10 +346,10 @@ export const shareSummarySchema = shareLinkSchema.omit({ apiVersion: true });
 export const projectWorkspaceSchema = z.object({
   apiVersion: apiVersionSchema,
   session: projectSessionSchema,
-  preview: dataPreviewSchema,
-  quality: qualityReportSchema,
+  preview: dataPreviewSchema.nullable(),
+  quality: qualityReportSchema.nullable(),
   decisions: z.array(cleaningDecisionSchema),
-  chart: chartSpecSchema,
+  chart: chartSpecSchema.nullable(),
   shares: z.array(shareSummarySchema),
 });
 
@@ -412,13 +435,21 @@ export const chartAnalysisSchema = z.object({
         z.object({
           x: previewValueSchema,
           y: z.number(),
+          run: z.number().int().nonnegative().optional(),
         }),
       ),
+      runs: z.object({
+        source: z.enum(["single", "columns", "order", "unknown"]),
+        fields: z.array(z.string()),
+        count: z.number().int().nonnegative(),
+      }).optional(),
       fit: fitAnalysisSchema.nullable(),
       uncertainty: uncertaintyAnalysisSchema.nullable(),
       residualDiagnostic: residualDiagnosticSchema.nullable().optional(),
       disclosures: z.array(analysisDisclosureSchema).optional(),
       warnings: z.array(z.string()),
+      /** Why there is no fit or error bar; each message is one of the warnings. */
+      refusals: z.array(z.object({ code: z.string(), message: z.string(), params: refusalParamsSchema })).optional(),
     }),
   ),
   preview: z.object({
@@ -508,6 +539,7 @@ export type AuthState = z.infer<typeof authStateSchema>;
 export type ChartAnalysis = z.infer<typeof chartAnalysisSchema>;
 export type DataPreview = z.infer<typeof dataPreviewSchema>;
 export type SampleCatalog = z.infer<typeof sampleCatalogSchema>;
+export type ExampleProject = z.infer<typeof exampleProjectListSchema>["examples"][number];
 export type SampleExample = z.infer<typeof sampleExampleSchema>;
 export type ExperimentContext = z.infer<typeof experimentContextSchema>;
 export type PreviewColumn = z.infer<typeof previewColumnSchema>;

@@ -1,9 +1,12 @@
 """Failure-oriented tests for durable drafts; no scientific database is written."""
 import importlib.util
+import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1] / 'runtime/session.py'
@@ -115,10 +118,113 @@ class SessionTests(unittest.TestCase):
             self.session.commit(value)
 
 
+    def test_every_draft_of_the_web_client_has_a_name_that_is_known_here(self):
+        source = SOURCE.parents[2] / 'V2.0/web/src'
+        calls = [(path.name, call) for path in source.rglob('*.ts*') if '.test.' not in path.name
+                 for call in re.findall(r'(?<!function )useDesktopDraft(?:<[^(]*>)?\(\s*([^,]+),', path.read_text(encoding='utf-8'))]
+        self.assertGreater(len(calls), 10)
+        for name, key in calls:
+            text = (source / 'features/home' / name).read_text(encoding='utf-8') if key.isidentifier() else ''
+            written = re.search(rf'const {key} = (.+);', text).group(1) if text else key
+            self.assertIn(re.match(r'["`]([a-z-]+)', written).group(1), module.NAMESPACES, name)
+
     def test_settings_route_can_checkpoint_and_restore(self):
         value = self.draft(); value['route'] = '/settings'
         self.save(value)
         self.assertEqual(module.Session(self.root, 'profile', lambda _: self.bases).initial['route'], '/settings')
+
+    def keep(self, title, identifier='draft'):
+        value = self.draft(identifier); value['entries']['figure:p1']['value']['title'] = title
+        return self.session.keep(value)
+
+    def test_a_running_draft_is_kept_without_a_request_to_pause(self):
+        self.save()
+        self.session.begin('pause')
+        self.assertEqual(self.keep('typed'), {'saved': True})
+        self.assertEqual((self.session.pending, self.session.acknowledged), ('pause', None))
+        restarted = module.Session(self.root, 'profile', lambda _: self.bases)
+        self.assertEqual(restarted.initial['entries']['figure:p1']['value']['title'], 'typed')
+
+    def test_work_in_many_projects_is_kept(self):
+        value = self.draft('draft')
+        for number in range(60):
+            self.bases[f'q{number}'] = {'research': 'r1', 'figure': 'f1', 'project': 'c1'}
+            for name in ('research', 'chart', 'figure', 'navigation'):
+                value['entries'][f'{name}:q{number}'] = {'version': 1, 'projectId': f'q{number}', 'base': {}, 'value': {}}
+        self.assertEqual(self.session.keep(value), {'saved': True})
+        restarted = module.Session(self.root, 'profile', lambda _: self.bases)
+        self.assertEqual(len(restarted.initial['entries']), 241)
+
+    def test_a_running_draft_is_kept_beside_a_project_saved_since(self):
+        self.bases['p1']['research'] = 'r2'
+        self.keep('typed')
+        self.assertIsNone(self.session.warning)
+        self.assertEqual(list(self.root.glob('checkpoint.conflict-*')), [])
+
+    def test_a_running_draft_keeps_its_files_and_lets_go_of_those_it_dropped(self):
+        value = self.draft('draft')
+        value['entries']['figure:p1']['value']['file'] = first = self.source(b'first')
+        self.session.keep(value)
+        value = self.draft('draft')
+        value['entries']['figure:p1']['value']['file'] = second = self.source(b'second')
+        self.session.keep(value)
+        self.assertEqual([p.name for p in self.session.files.iterdir()], [second['__labvizFile']])
+        self.assertNotEqual(first, second)
+
+    def test_a_draft_that_could_not_be_read_stays_beside_the_next(self):
+        self.save(); self.session.path.write_bytes(b'damaged')
+        self.session = module.Session(self.root, 'profile', lambda _: self.bases)
+        self.assertIsNotNone(self.session.warning)
+        self.keep('typed')
+        self.assertEqual([p.read_bytes() for p in self.root.glob('checkpoint.invalid-*')], [b'damaged'])
+
+    def test_what_a_kill_left_half_written_is_removed_and_nothing_else(self):
+        staged = self.source(b'data')
+        value = self.draft(); value['entries']['figure:p1']['value']['file'] = staged
+        self.save(value)
+        for folder, name in ((self.root, 'checkpoint.json'), (self.session.files, staged['__labvizFile'])):
+            (folder / (name + '.new-' + 'a' * 32)).write_bytes(b'half')
+            (folder / (name + '.new-mine')).write_bytes(b'other')
+        restarted = module.Session(self.root, 'profile', lambda _: self.bases)
+        self.assertEqual(restarted.initial, value)
+        self.assertEqual(sorted(p.name[-9:] for p in self.root.rglob('*.new-*')), ['.new-mine'] * 2)
+
+    def request(self, path, value=None):
+        """Ask as the page does; the answer without the socket."""
+        raw = b'' if value is None else json.dumps(value).encode()
+        handler = SimpleNamespace(path=path, command='GET' if value is None else 'POST', answer=None,
+                                  headers={'Content-Length': str(len(raw))}, rfile=io.BytesIO(raw))
+        handler.respond = lambda status, body: setattr(handler, 'answer', (status, body))
+        self.session.handle(handler)
+        return handler.answer
+
+    def test_a_page_opened_again_gets_the_draft_of_now(self):
+        value = self.draft('draft')
+        self.assertEqual(self.request('/session/draft', value), (200, {'saved': True}))
+        self.assertEqual(self.request('/session/state'), (200, {'initial': value, 'warning': None}))
+
+    def test_a_full_disk_is_told_by_its_code_and_without_a_path(self):
+        self.save(); before = self.session.path.read_bytes()
+        errors = [OSError(28, 'No space left', 'C:/secret'), OSError(22, 'There is not enough', 'C:/secret', 39)]
+        for error in errors:
+            self.session.error = None
+            with patch.object(module.os, 'fsync', side_effect=error):
+                status, body = self.request('/session/draft', self.draft('draft'))
+                self.assertEqual((status, body['code']), (409, 'storage-full'))
+                # What fails while the person works does not hold up a later pause.
+                self.assertIsNone(self.session.error)
+                self.session.begin('b')
+                status, body = self.request('/session/checkpoint', self.draft('b'))
+                self.assertEqual((status, body['code']), (409, 'storage-full'))
+                self.assertNotIn('secret', json.dumps(body))
+            activity = {'ready': True, 'busy': False, 'pendingRequests': 0}
+            self.assertEqual(self.request('/session/activity', activity)[1]['code'], 'storage-full')
+            self.assertEqual(self.session.path.read_bytes(), before)
+            self.assertEqual(list(self.root.rglob('*.new-*')), [])
+        with patch.object(module.os, 'fsync', side_effect=PermissionError(13, 'Access denied', 'C:/secret')):
+            body = self.request('/session/draft', self.draft('draft'))[1]
+            self.assertEqual(body, {'saved': False, 'message': 'Access denied'})
+        self.assertEqual(self.request('/session/draft', self.draft('draft'))[0], 200)
 
     def source(self, data):
         stored = self.session.stage(data)

@@ -21,6 +21,7 @@ from test_research_xy import CSV, MAPPING
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.main import create_app
+from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import (
     PLOT_COLUMNS,
@@ -189,7 +190,7 @@ def test_r20_paragraphs_annotations_and_workbook_reproduce_stored_results(tmp_pa
             label = panel["label"]
             (annotation,) = panel["statisticalAnnotations"]
             stored = json.loads(archive.read(annotation["source"]))
-            assert stored["analysis"] == chart["analysis"]
+            assert told_analysis(stored["analysis"]) == chart["analysis"]
             assert annotation["generated"] is True
             assert annotation["resultSha256"] == chart["resultSha256"]
             assert annotation["groups"] == stored["analysis"]["groups"]

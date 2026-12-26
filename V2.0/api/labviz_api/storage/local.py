@@ -60,6 +60,14 @@ class LocalObjectStorage:
     def inventory_scope(self) -> str:
         return self._inventory_scope
 
+    def remove_unfinished(self) -> None:
+        """Delete the temporary files of `put` and `_write_metadata` that a kill left behind."""
+        for prefix in (".labviz-upload-", ".labviz-meta-"):
+            for path in list(self.root.rglob(prefix + "*")):
+                # A scanner may hold one; the next start tries again.
+                with suppress(OSError):
+                    path.unlink()
+
     def ping(self) -> bool:
         return self.root.is_dir() and os.access(self.root, os.R_OK | os.W_OK)
 
@@ -141,7 +149,14 @@ class LocalObjectStorage:
                         os.link(temporary, destination)
                     except FileExistsError as exc:
                         raise ObjectAlreadyExists(key) from exc
-                self._write_metadata(key, persisted_metadata, overwrite=overwrite)
+                try:
+                    self._write_metadata(key, persisted_metadata, overwrite=overwrite)
+                except OSError:
+                    # A full disk. Without its metadata the object would pass for a finished one
+                    # and refuse the next attempt.
+                    if not overwrite:
+                        destination.unlink()
+                    raise
         finally:
             if temporary.exists():
                 temporary.unlink()

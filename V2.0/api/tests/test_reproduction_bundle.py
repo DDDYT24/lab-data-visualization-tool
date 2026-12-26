@@ -85,6 +85,26 @@ def test_a_composed_figure_keeps_each_table_once(lab: Lab, tmp_path: Path) -> No
     assert len(same(path)) == 8
 
 
+@pytest.mark.parametrize(("moved", "code"), [(5e-4, 3), (0.002, 1)])
+def test_dunnetts_numbers_of_2_6_are_set_aside_when_near(
+    lab: Lab, moved: float, code: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = saved_bundle(lab, lab.board([lab.chart("R05", source("R05"))]), tmp_path)
+
+    def random(result: Any) -> None:
+        result["analysis"]["seed"] = 20261129
+        row = result["analysis"]["result"]["comparisons"]["rows"][0]
+        row.update(p=row["p"] + moved, lower=-450.0, upper=460.0)
+
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["results/1.json"] = changed(entries["results/1.json"], random)
+    # The stored drawing shows the stored p, and is drawn again from it.
+    entries["drawings/1.json"] = entries["drawings/1.json"].replace(b"p = 0.1530", b"p = 0.1535")
+    assert main([str(written(tmp_path, entries))]) == code
+    assert ("not compared: the intervals of Dunnett" in capsys.readouterr().out) == (code == 3)
+
+
 def test_layers_and_notes_are_computed_again(lab: Lab, tmp_path: Path) -> None:
     revision = applied(lab.client, lab.project, source("R05"), plan_of("R05"))
     boxes, dots = (
@@ -417,3 +437,59 @@ def test_a_bundle_made_on_another_computer_gives_the_same(name: str) -> None:
     for comparison in reproduce(read_bundle(path)):
         assert comparison.differences == []
         assert comparison.largest < 1e-12
+
+
+POOLED = Path(__file__).parent / "fixtures/reproduction_pooled_ec50.zip"
+
+
+@pytest.fixture
+def pooled() -> dict[str, bytes]:
+    """Made by LabViz 2.6.0 from the R13 design without experimental units; never made again."""
+    with zipfile.ZipFile(POOLED) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def test_a_pooled_ec50_test_is_named_as_no_longer_run(capsys: pytest.CaptureFixture[str]) -> None:
+    result, drawing = reproduce(read_bundle(POOLED))
+    assert not (result.differences or drawing.differences or drawing.added)
+    assert main([str(POOLED)]) == 3
+    out = capsys.readouterr().out
+    assert "INCOMPLETE result of panel A: EC50 (xy)" in out
+    assert "same       drawing of panel A" in out
+    assert "not compared: the pooled EC50 test (p = 1.8736111892867205e-15 stored; " in out
+    assert "LabViz no longer runs it" in out
+    assert out.endswith("No result differs, but not everything could be compared.\n")
+    assert "are the same" not in out and "The results differ" not in out
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r["fits"]["curves"][0]["parameters"][0].update(value=1),
+        lambda r: r["analysis"]["result"]["estimate"].update(value=-0.7),
+        lambda r: r["analysis"]["ec50Fallback"].update(reason="too-few-units"),
+        lambda r: r["analysis"]["groups"][0].update(n=26),
+        lambda r: r["analysis"].update(result=None),
+        lambda r: r["analysis"].update(result=[]),
+        lambda r: r["analysis"].update(ec50Fallback=None),
+    ],
+)
+def test_another_difference_beside_a_pooled_ec50_test_is_found(
+    pooled: dict[str, bytes],
+    change: Callable[[Any], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pooled["results/1.json"] = changed(pooled["results/1.json"], change)
+    assert main([str(written(tmp_path, pooled))]) == 1
+    assert capsys.readouterr().out.endswith("The results differ.\n")
+
+
+def test_what_the_pooled_ec50_test_counted_is_part_of_it(
+    pooled: dict[str, bytes], tmp_path: Path
+) -> None:
+    pooled["results/1.json"] = changed(
+        pooled["results/1.json"],
+        lambda r: r["analysis"].update(repeats={"observations": 54, "units": 6}),
+    )
+    assert main([str(written(tmp_path, pooled))]) == 3

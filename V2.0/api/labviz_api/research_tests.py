@@ -2,7 +2,9 @@
 
 The test reads the values the chart's summary reads (`summary_values`): one per unit, the mean of
 declared technical repeats. Two groups compare the first named minus the second; paired readings
-compare the second time minus the first, as the paired chart draws them. Two factors are the
+compare the second time minus the first, as the paired chart draws them. Several groups enter
+their test in the chart's `comparison_order` whatever order it draws them in, so another order
+changes no estimate, sign or p; only the lists of the results follow it. Two factors are the
 chart's groups by factor B. Repeated measures follow each unit of a group over the levels of the
 repeated factor: factor B when the revision maps it, otherwise x. A unit is known within its group,
 as the summary knows it. Association reads each unit's x against its value. Shapiro-Wilk and
@@ -17,6 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from itertools import combinations
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
@@ -54,13 +57,18 @@ class TestSpec(ResearchModel):
     adjustment: Adjustment = "holm"
 
 
-#: Dunnett's integration is randomized: a fixed seed makes its result repeat.
-DUNNETT_SEED = 20261129
 #: Every pair of 45 levels in one group; more are no longer a table that is read.
 MAX_LEVEL_COMPARISONS = 1000
 #: The order of text levels of factor B: natural, or the levels named in their order (the others
 #: follow in natural order).
 LevelOrder = Literal["natural"] | Annotated[list[str], Field(max_length=100)]
+#: The order of the groups: as the table has them, or the groups named in their order (the others
+#: follow as in the table).
+GroupOrder = Literal["table"] | Annotated[list[str], Field(max_length=100)]
+#: The tests whose groups are compared with each other, so their order gives differences a sign.
+BETWEEN_GROUPS = {"two_groups", "groups", "two_factor", "repeated"}
+#: Those that compare every group of the chart.
+EVERY_GROUP = BETWEEN_GROUPS - {"two_groups"}
 
 
 def check_kind(test: TestSpec, kind: str) -> None:
@@ -94,22 +102,82 @@ def check_kind(test: TestSpec, kind: str) -> None:
         )
 
 
+def awaited_analysis(result: Result) -> dict[str, Any]:
+    """What the chart's test will compare, before it is computed: which groups, and no result.
+
+    A test that would not say which groups it compares is refused, as it is when it is computed.
+    """
+    levels = result.get("factorLevels", [])
+    test = TestSpec.model_validate(result["spec"]["test"])
+    labels = _compared(result, test)
+    comparisons = test.comparisons
+    pairs: list[tuple[Level, Level, Level]]
+    if comparisons in WITHIN_GROUPS:
+        steps = level_pairs(len(levels), comparisons)
+        pairs = [(levels[i], levels[j], label) for label in labels for i, j in steps]
+    elif comparisons == "per_time":
+        pairs = [(*pair, level) for level in levels for pair in combinations(labels, 2)]
+    elif comparisons == "dunnett":
+        pairs = [(label, test.control, None) for label in labels if label != test.control]
+    else:
+        pairs = [(*pair, None) for pair in combinations(labels, 2)]
+    rows = [{"groups": [one, other], "at": at, "p": 1.0} for one, other, at in pairs]
+    return {
+        "method": test.method,
+        "parameters": test.model_dump(),
+        "groups": [{"group": label} for label in labels],
+        "result": {
+            "p": 1.0,
+            "comparisons": None if comparisons == "none" else {"method": comparisons, "rows": rows},
+        },
+    }
+
+
 def _chosen(test: TestSpec, labels: list[str | None], needed: int) -> list[str | None]:
     if test.groups:
         unknown = [label for label in test.groups if label not in labels]
-        if unknown:
+        # A pair of which the user has named one so far is still to be chosen.
+        if unknown and unknown[0] is not None:
             raise PreparationError(
                 "stats-unknown-group",
                 f"{unknown[0]} is not a group of this chart.",
                 group=str(unknown[0]),
             )
-        if len(test.groups) != needed or len(set(test.groups)) != needed:
+        if unknown or len(test.groups) != needed or len(set(test.groups)) != needed:
             raise PreparationError(
                 "stats-choose-groups", f"Choose {needed} different groups for this test."
             )
         return list(test.groups)
+    if len(labels) == 1 < needed:
+        raise PreparationError("stats-needs-groups", "This test needs two groups in the chart.")
     if len(labels) != needed:
         raise PreparationError("stats-choose-groups", f"Choose {needed} groups for this test.")
+    return labels
+
+
+def _compared(result: Result, test: TestSpec) -> list[str | None]:
+    """The groups the test compares, in the order it compares them."""
+    family = METHODS[test.method].family
+    if family == "paired_readings":
+        return _chosen(test, list(dict.fromkeys(pair["group"] for pair in result["pairs"])), 1)
+    labels = result["spec"].get("comparisonOrder") or [g["label"] for g in result["groups"]]
+    if family not in EVERY_GROUP:
+        return _chosen(test, labels, 2 if family == "two_groups" else 1)
+    # These compare every group of the chart; a filter makes a subset.
+    if test.groups:
+        raise PreparationError(
+            "stats-choose-groups", "This test compares every group of the chart."
+        )
+    if len(labels) < (1 if family == "repeated" else 2):
+        raise PreparationError(
+            "stats-needs-groups", "This test needs at least two groups in the chart."
+        )
+    if test.control is not None and test.control not in labels:
+        raise PreparationError(
+            "stats-unknown-group",
+            f"{test.control} is not a group of this chart.",
+            group=test.control,
+        )
     return labels
 
 
@@ -198,6 +266,32 @@ def _ordered(levels: set[Level], order: LevelOrder | None) -> list[Level]:
         pairs = sorted(zip(numbers, levels, strict=True), key=lambda pair: (pair[0], str(pair[1])))
         return [level for _, level in pairs]
     return sorted(levels, key=_natural if order == "natural" else str)
+
+
+def with_comparison(test: TestSpec, order: list[str | None]) -> TestSpec:
+    """The test naming what it left to the data: its two groups, or its control."""
+    if METHODS[test.method].family == "two_groups" and not test.groups and len(order) == 2:
+        return test.model_copy(update={"groups": order})
+    if test.comparisons == "dunnett" and test.control is None:
+        return test.model_copy(update={"control": next((g for g in order if g is not None), None)})
+    return test
+
+
+def _listed(
+    numbers: dict[str, Any], by_group: list[list[dict[str, Any]]], drawn: list[str | None]
+) -> None:
+    """List groups and comparisons as the chart draws the groups; no number changes."""
+    place = {label: i for i, label in enumerate(drawn)}
+    for entries in by_group:
+        entries.sort(key=lambda entry: place[entry["group"]])
+    if not (comparisons := numbers.get("comparisons")):
+        return
+    rows = comparisons["rows"]
+    if comparisons["method"] in WITHIN_GROUPS:
+        rows.sort(key=lambda row: place[row["at"]])
+        return
+    levels = {level: i for i, level in enumerate(dict.fromkeys(row.get("at") for row in rows))}
+    rows.sort(key=lambda row: (levels[row.get("at")], sorted(place[g] for g in row["groups"])))
 
 
 def _levels(items: list[dict[str, Any]], field: str, order: LevelOrder | None) -> list[Level]:
@@ -314,8 +408,6 @@ def run_test(
     method = METHODS[test.method]
     order = result["spec"].get("levelOrder")
 
-    seed = DUNNETT_SEED if test.comparisons == "dunnett" else 0
-
     def inputs_of(x: list[float], y: list[float] | None, **groups: Any) -> Inputs:
         return Inputs(
             x,
@@ -326,12 +418,12 @@ def run_test(
             comparisons=test.comparisons,
             control=test.control,
             adjustment=test.adjustment,
-            seed=seed,
             **groups,
         )
 
     repeats: dict[str, int] | None = None
     auc_gaps: list[InternalTimeGap] = []
+    chosen = _compared(result, test)
     # Which observation fields are the factors, for a design of more than one.
     design: dict[str, Any] | None = None
     # The samples the assumption checks read, their names, and whether they are independent.
@@ -339,8 +431,7 @@ def run_test(
     names: list[dict[str, Any]] = []
     independent = True
     if method.family == "paired_readings":
-        labels = list(dict.fromkeys(pair["group"] for pair in result["pairs"]))
-        (label,) = _chosen(test, labels, 1) if len(labels) != 1 or test.groups else labels
+        (label,) = chosen
         pairs = [pair for pair in result["pairs"] if pair["group"] == label]
         _enough(test.method, label, len(pairs))
         inputs = inputs_of([pair["second"] for pair in pairs], [pair["first"] for pair in pairs])
@@ -356,27 +447,6 @@ def run_test(
         checked_samples, names = [[pair["delta"] for pair in pairs]], [{"group": label}]
         independent = False
     else:
-        labels = [group["label"] for group in result["groups"]]
-        if method.family in {"groups", "two_factor", "repeated"}:
-            # These compare every group of the chart; a filter makes a subset.
-            if test.groups:
-                raise PreparationError(
-                    "stats-choose-groups", "This test compares every group of the chart."
-                )
-            if len(labels) < (1 if method.family == "repeated" else 2):
-                raise PreparationError(
-                    "stats-needs-groups", "This test needs at least two groups in the chart."
-                )
-            if test.control is not None and test.control not in labels:
-                raise PreparationError(
-                    "stats-unknown-group",
-                    f"{test.control} is not a group of this chart.",
-                    group=test.control,
-                )
-            chosen = labels
-        else:
-            one = method.family in {"one_sample", "association"}
-            chosen = _chosen(test, labels, 1 if one else 2)
         items = [item for label in chosen for item in groups[label]]
         if (
             areas is None
@@ -484,20 +554,27 @@ def run_test(
         raise PreparationError(
             "stats-zero-variance", "The values do not vary; this test cannot be computed."
         )
+    assumptions = checks(checked_samples, names, independent) if checked_samples else None
+    if result["spec"].get("comparisonOrder") and method.family in EVERY_GROUP:
+        # The lists follow the order drawn, where the spec holds another to compare in.
+        normality = assumptions["normality"] if assumptions else []
+        drawn = [group["label"] for group in result["groups"]]
+        _listed(numbers, [group_counts, normality], drawn)
     return {
         "method": method.key,
-        "methodVersion": method.version,
+        "methodVersion": method.version_after(test.comparisons),
         "parameters": {
             **test.model_dump(),
             **({"auc": result["auc"]["parameters"]} if areas is not None else {}),
         },
-        "seed": seed,
+        # Nothing is random. Up to 2.6 Dunnett's integration was, and stored its seed here.
+        "seed": 0,
         "analysisUnit": unit,
         "design": design,
         **analysis_inputs(result, items, group_counts),
         "repeats": repeats,
         "result": numbers,
-        "assumptions": checks(checked_samples, names, independent) if checked_samples else None,
+        "assumptions": assumptions,
         **({"inputTransform": "signed-trapezoidal-auc"} if areas is not None else {}),
         **({"aucMissingInternalTimes": auc_gaps} if auc_gaps else {}),
     }

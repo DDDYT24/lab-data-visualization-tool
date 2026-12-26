@@ -71,7 +71,7 @@ try {
       if(new URL(request.url()).pathname!=='/session/activity')return false;
       const state=request.postDataJSON();return state.ready===true&&state.busy===false&&state.pendingRequests===0;
     },{timeout:60000});
-    const returnToTask=page.getByRole('button',{name:'Return to active task',exact:true});
+    const returnToTask=page.getByRole('button',{name:'Close details',exact:true});
     if(await returnToTask.isVisible())await returnToTask.click();
     // Recovery can restore the saved task and drawer after navigation.
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();
@@ -81,7 +81,7 @@ try {
     await reuse.getByRole('button',{name:'Preview included output files',exact:true}).click();
     await reuse.getByRole('textbox',{name:'Figure legend (English)',exact:true}).fill('D3 retained output notes');
     await reuse.getByRole('textbox',{name:'Template name',exact:true}).fill('D3 unsaved template name');
-    await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const charts=page.getByTestId('research-charts');
     await charts.getByRole('combobox',{name:'Saved charts',exact:true}).click();
     const selectedOption=page.getByRole('option',{name:/D1 Raw/}).first();
@@ -89,8 +89,9 @@ try {
     expect(selectedChart).toBeTruthy();
     await selectedOption.click();
     await expect.poll(()=>charts.getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
+    await charts.locator('[data-part="title"]').click();
     await charts.getByRole('textbox',{name:'Chart title',exact:true}).fill('D3 unsaved chart');
-    await page.getByRole('tab',{name:'Data',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     const sources=page.getByRole('button',{name:'Data sources',exact:true});
     if(await sources.isVisible())await sources.click();
     const research=page.getByTestId('research-workspace');
@@ -110,7 +111,7 @@ try {
     await expect(figureTitle).toBeVisible({timeout:60000});
     await board.getByRole('textbox',{name:'Figure title',exact:true}).fill('D3 first unsaved title');
     await board.getByRole('textbox',{name:'Figure title',exact:true}).fill('D3 final unsaved title');
-    await expect(board.getByRole('button',{name:'Undo: title',exact:true})).toBeEnabled();
+    await expect(page.getByRole('button',{name:'Undo: title',exact:true})).toBeEnabled();
     const before=scientificCounts();const old=read('services.json');const sleeps=countEvent('services-suspended');
     command('hide');await suspended(sleeps);
     const envelope=read('profile/session/checkpoint.json');
@@ -138,16 +139,22 @@ try {
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).not.toHaveValue('D3 final unsaved title');
     await page.getByRole('button',{name:'Redo: title',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Figure title',exact:true})).toHaveValue('D3 final unsaved title');
-    await page.getByRole('tab',{name:'Analysis',exact:true}).click();
-    await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toHaveValue('D3 unsaved chart');
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
+    const titleRow=page.getByTestId('research-charts').locator('[data-part="title"]');
+    const chartTitle=page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true});
+    await titleRow.or(chartTitle).first().waitFor({timeout:60000});
+    if(await titleRow.isVisible())await titleRow.click();
+    await expect(chartTitle).toHaveValue('D3 unsaved chart');
     await expect.poll(()=>page.getByTestId('research-charts').getByRole('combobox',{name:'Saved charts',exact:true}).evaluate(element=>element.parentElement.querySelector('input').value)).toBe(selectedChart);
     await page.getByRole('tab',{name:'Outputs',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Template name',exact:true})).toHaveValue('D3 unsaved template name');
     await page.getByRole('button',{name:'Preview included output files',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Figure legend (English)',exact:true})).toHaveValue('D3 retained output notes');
-    await page.getByRole('tab',{name:'Data',exact:true}).click();
+    await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
     await page.getByRole('button',{name:'Preview preparation',exact:true}).click();
+    // A preview is shown in the details, which open for it.
     await expect(page.getByTestId('research-counts')).toContainText('Observations: 12');
+    await page.getByRole('button',{name:'Close details',exact:true}).click();
     expect(scientificCounts()).toEqual(before);
     check('actual-recreation-restores-drafts-files-undo-notes-and-selected-chart-without-scientific-revisions');
     await page.getByRole('tab',{name:'Figures',exact:true}).click();

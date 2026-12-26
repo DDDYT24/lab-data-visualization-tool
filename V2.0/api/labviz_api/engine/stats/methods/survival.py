@@ -10,14 +10,20 @@ import math
 import warnings
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy import stats
 
 from ....refusals import PreparationError
+from ....scientific_imports import scientific_module
 from ...precision import canonical
 from ...text import Text
 from .base import Inputs, Method, Outcome, SurvivalRow
+
+if TYPE_CHECKING:
+    from scipy import stats
+else:
+    stats = scientific_module("scipy.stats")
 
 Sample = tuple[np.ndarray, np.ndarray]  # sorted times, event mask
 MAX_LOG_RANK_GROUPS = 100

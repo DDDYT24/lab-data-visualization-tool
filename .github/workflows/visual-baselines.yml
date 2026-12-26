@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Capture synthetic visual baselines and check accessibility
-        run: npx playwright test e2e/visual-accessibility.spec.ts --project=chromium --update-snapshots --retries=0
+        run: npx playwright test e2e/visual-accessibility.spec.ts --project=chromium --update-snapshots=all --retries=0
       - name: Publish baselines for review
         uses: actions/upload-artifact@v4
         with:

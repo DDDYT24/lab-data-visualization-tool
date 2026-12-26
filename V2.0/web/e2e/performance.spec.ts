@@ -11,7 +11,7 @@ const BROWSER_BUDGETS = {
 
 test("meets the local browser responsiveness budgets", async ({ page }) => {
   const observations = await installMockApi(page);
-  await page.goto("/");
+  await page.goto("/?workspace=quick");
 
   const importStarted = performance.now();
   await page.getByRole("button", { name: "View examples" }).click();

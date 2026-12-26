@@ -147,6 +147,46 @@ class MaintenanceTests(unittest.TestCase):
         with patch.object(m,'backup',side_effect=OSError('disk full')):result=jobs.execute()
         self.assertEqual(result['state'],'failed');self.assertIn('disk full',result['message'])
 
+    def test_a_backup_without_room_leaves_nothing_and_works_again(self):
+        def data_full(*_):raise sqlite3_full()
+        def sqlite3_full():
+            error=sqlite3.OperationalError('database or disk is full');error.sqlite_errorcode=sqlite3.SQLITE_FULL;return error
+        copy2,copies=m.shutil.copy2,[]
+        def late(*args,**kwargs):
+            copies.append(args)
+            if len(copies)>1:raise OSError(28,'No space left on device','C:/secret')
+            return copy2(*args,**kwargs)
+        before={p:p.read_bytes() for p in self.profile.data.rglob('*') if p.is_file()}
+        for broken in (patch('labviz_api.source_data.backup_data',side_effect=data_full),
+                       patch.object(m.shutil,'copy2',side_effect=late),
+                       patch.object(m.os,'fsync',side_effect=OSError(28,'No space left on device','C:/secret'))):
+            jobs=m.Maintenance(self.owner,self.owner,self.payload);jobs.submit({'action':'backup'})
+            with broken:result=jobs.execute()
+            self.assertEqual((result['state'],result['code']),('failed','storage-full'))
+            self.assertNotIn('secret',json.dumps(result))
+            self.assertIsNone(jobs.pending)
+            self.assertEqual(list((self.owner/'backups').iterdir()),[])
+        self.assertEqual({p:p.read_bytes() for p in self.profile.data.rglob('*') if p.is_file()},before)
+        jobs.submit({'action':'backup'})
+        self.assertEqual(jobs.execute()['state'],'completed')
+
+    def test_a_request_that_could_not_be_written_is_no_request(self):
+        jobs=m.Maintenance(self.owner,self.owner,self.payload)
+        with patch.object(m.os,'fsync',side_effect=OSError(28,'No space left on device')):
+            with self.assertRaises(OSError):jobs.submit({'action':'backup'})
+        self.assertIsNone(jobs.pending);self.assertIsNone(jobs.result)
+        self.assertEqual(jobs.submit({'action':'backup'})['state'],'waiting')
+
+    def test_an_operation_cut_off_by_a_kill_is_over_at_the_next_start(self):
+        kept=self.make_backup()
+        jobs=m.Maintenance(self.owner,self.owner,self.payload);jobs.submit({'action':'backup'})
+        half=self.owner/'backups'/('b'*32);(half/'data').mkdir(parents=True);(half/'data/labviz.db').write_bytes(b'half')
+        jobs=m.Maintenance(self.owner,self.owner,self.payload)
+        self.assertEqual((jobs.result['state'],jobs.result['code']),('failed','interrupted'))
+        self.assertEqual(list((self.owner/'backups').iterdir()),[kept])
+        self.assertEqual(m.read(jobs.status_path)['state'],'failed')
+        self.assertEqual(jobs.submit({'action':'backup'})['state'],'waiting')
+
     def test_linked_backup_directory_cannot_escape_profile(self):
         outside=self.root/'outside';outside.mkdir()
         link=self.owner/'backups';subprocess=__import__('subprocess')
@@ -175,6 +215,31 @@ class MaintenanceTests(unittest.TestCase):
         with self.assertRaises((OSError,ValueError)):m.restored_copy(self.owner,target.name)
         self.assertEqual((self.profile.data/'labviz.db').read_bytes(),before)
 
+
+    def test_workbook_links_go_with_a_backup_a_restored_copy_and_a_rollback(self):
+        from workbook_links import FORMAT, WorkbookLinks
+        name='session/workbook-links.json'
+        links={'format':FORMAT,'links':[{'id':'a'*32,'projectId':'project','path':str(self.root/'Growth.xlsx'),'taken':None}]}
+        m.atomic(self.owner/name,m.encoded(links));directory=self.make_backup()
+        manifest=m.verify(directory,self.payload)
+        self.assertEqual([key for key in manifest['files'] if 'workbook-links' in key],['desktop/'+name])
+        marked=[path.relative_to(directory).as_posix() for path in m.files(directory) if b'Growth.xlsx' in path.read_bytes()]
+        self.assertEqual(marked,['desktop/'+name])
+        target=Path(m.restore(directory,self.owner,self.payload)['restoredProfileRoot'])
+        copy=WorkbookLinks(target/name,lambda projects:{project:{} for project in projects})
+        self.assertEqual(list(copy.records),['a'*32]);copy.close()
+        m.atomic(self.owner/name,m.encoded({**links,'links':[]}))
+        retained=install.restore_desktop(self.owner,directory/'desktop')
+        self.assertEqual(m.read(self.owner/name),links);self.assertEqual(m.read(retained/name)['links'],[])
+
+    def test_a_restored_copy_asks_no_network_share_that_was_not_chosen_here(self):
+        from workbook_links import FORMAT
+        name='session/workbook-links.json'
+        paths=[str(self.root/'Growth.xlsx'),r'\\lab-server\data\Growth.xlsx','//elsewhere/data/Growth.xlsx',r'\\?\UNC\elsewhere\data\Growth.xlsx',r'Z:\Growth.xlsx']
+        write=lambda chosen:m.atomic(self.owner/name,m.encoded({'format':FORMAT,'links':[{'id':f'{index:032x}','projectId':'project','path':path,'taken':None} for index,path in enumerate(chosen)]}))
+        write(paths);directory=self.make_backup();write(paths[1:2])
+        target=Path(m.restore(directory,self.owner,self.payload)['restoredProfileRoot'])
+        self.assertEqual([link['path'] for link in m.read(target/name)['links']],[paths[0],paths[1],paths[4]])
 
     def test_exit_fences_new_maintenance_and_cancel_reopens_it(self):
         jobs=m.Maintenance(self.owner,self.owner,self.payload)

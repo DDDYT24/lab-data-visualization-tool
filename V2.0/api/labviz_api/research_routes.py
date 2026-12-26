@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable
-from typing import Any, Literal
+from collections.abc import Callable, Coroutine
+from typing import Any, Literal, NamedTuple
 
-from fastapi import Cookie, Depends, FastAPI, File, Form, Query, UploadFile
+from fastapi import Cookie, Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
+from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException
 
+from .cancellation import WorkTurn
 from .config import Settings
 from .preflight import PreflightReport, inspect_chart
 from .prism_files import read_prism
@@ -26,9 +30,25 @@ from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
 from .research_survival_chart import SurvivalChartRequest, survival_chart
-from .research_tables import PASTED_NAME, TableRequest, from_table, read_pasted, saved_table
+from .research_tables import (
+    PASTED_NAME,
+    TableRequest,
+    from_table,
+    is_chart_table,
+    read_pasted,
+    saved_table,
+)
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .workbook_files import read_workbook
+from .workbook_routes import register_workbook_routes
+
+
+class ResearchWork(NamedTuple):
+    """What work outside these routes shares with them: the store and the turn to run in."""
+
+    available: Callable[[], ResearchStore]
+    slots: threading.BoundedSemaphore
+    execution: WorkTurn
 
 
 class ApplyResearch(ResearchModel):
@@ -41,6 +61,29 @@ class MoveResearch(ResearchModel):
     expected_revision: str
 
 
+class PreviewRoute(APIRoute):
+    """Names the reason when the plan, a form field, is larger than the 1 MiB the parser takes.
+
+    Only the exclusions grow with the data: about 12,000 of them with short reasons.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def named(request: Request) -> Response:
+            try:
+                return await handle(request)
+            except HTTPException as error:
+                cause = error.__context__
+                if isinstance(cause, MultiPartException) and "maximum size" in cause.message:
+                    raise PreparationError(
+                        "exclusion-size", "The exclusions and their reasons exceed 1 MB."
+                    ) from error
+                raise
+
+        return named
+
+
 def register_research_routes(
     app: FastAPI,
     settings: Settings,
@@ -48,7 +91,7 @@ def register_research_routes(
     user_dependency: Callable[..., Any],
     require_access: Callable[..., Any],
     guest_cookie: str,
-) -> None:
+) -> ResearchWork:
     # This first local feature uses additive SQLite sidecars; PostgreSQL routes stay unchanged.
     store = (
         ResearchStore(settings.database_path) if settings.persistence_backend == "sqlite" else None
@@ -58,7 +101,7 @@ def register_research_routes(
     upload_dep = File(default=None)
     file_dep = File()
     slots = threading.BoundedSemaphore(2)
-    execution = threading.Lock()
+    execution = WorkTurn()
 
     @app.exception_handler(PreparationError)
     async def research_error(_request: Any, error: PreparationError) -> JSONResponse:
@@ -150,6 +193,7 @@ def register_research_routes(
     def inspect_sources(
         project_id: str,
         files: list[UploadFile] = upload_dep,
+        replicates: bool = Query(default=False),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -172,7 +216,7 @@ def register_research_routes(
                             "aggregate-byte-limit", "Combined inputs exceed 100 MiB."
                         )
                     inputs.append((file.filename or "data.csv", payload))
-                raw = parse_sources(project_id, inputs)
+                raw = parse_sources(project_id, inputs, replicates=replicates)
                 return {
                     "columns": raw["columns"],
                     "sources": raw["sources"],
@@ -181,7 +225,6 @@ def register_research_routes(
         finally:
             slots.release()
 
-    @app.post("/api/v1/projects/{project_id}/research/preview")
     def preview_research(
         project_id: str,
         plan_json: str = Form(alias="plan"),
@@ -246,6 +289,13 @@ def register_research_routes(
         finally:
             slots.release()
 
+    app.router.add_api_route(
+        "/api/v1/projects/{project_id}/research/preview",
+        preview_research,
+        methods=["POST"],
+        route_class_override=PreviewRoute,
+    )
+
     @app.post("/api/v1/projects/{project_id}/research/table")
     def read_table(
         project_id: str,
@@ -285,6 +335,9 @@ def register_research_routes(
         project_id: str,
         file: UploadFile = file_dep,
         sheet: str | None = Form(default=None, max_length=255),
+        header_row: int | None = Form(
+            default=None, alias="headerRow", ge=1, le=LIMITS["aggregateRows"] + 1
+        ),
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -297,7 +350,7 @@ def register_research_routes(
         try:
             with execution:
                 payload = file.file.read(LIMITS["singleFileBytes"] + 1)
-                return read_workbook(file.filename or "data.xlsx", payload, sheet)
+                return read_workbook(file.filename or "data.xlsx", payload, sheet, header_row)
         finally:
             slots.release()
 
@@ -319,9 +372,9 @@ def register_research_routes(
         try:
             with execution:
                 if isinstance(body, SurvivalChartRequest):
-                    chart, filename = survival_chart(body), "survival-chart"
+                    chart, filename = survival_chart(body.new()), "survival-chart"
                 else:
-                    chart, filename = count_chart(body), "count-chart"
+                    chart, filename = count_chart(body.new()), "count-chart"
                 if format is None:
                     return chart
                 plan = chart["plan"]
@@ -358,9 +411,9 @@ def register_research_routes(
         try:
             with execution:
                 chart = (
-                    survival_chart(body)
+                    survival_chart(body.new())
                     if isinstance(body, SurvivalChartRequest)
-                    else count_chart(body)
+                    else count_chart(body.new())
                 )
                 return inspect_chart(
                     plan=chart["plan"],
@@ -380,19 +433,21 @@ def register_research_routes(
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
     ) -> dict[str, Any]:
-        """The table the applied revision was pasted or typed from, or null for files."""
+        """The table a revision was pasted or typed from, or null for files."""
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         with active_store.connect() as connection:
             head = connection.execute(
                 "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
             ).fetchone()
-            if head is None or head["revision_id"] != revision:
+            version = active_store.revision(connection, project_id, revision)
+            plan = json.loads(version["plan_json"])
+            # A counts or survival table is kept beside the current data.
+            current = head is not None and head["revision_id"] == revision
+            if not current and not is_chart_table(plan):
                 raise PreparationError(
                     "research-conflict", "The revision changed. Reload research."
                 )
-            version = active_store.revision(connection, project_id, revision)
-            plan = json.loads(version["plan_json"])
             # Only a pasted table is read whole; a large file is never loaded here.
             names = [
                 item["name"] for item in version_sources(connection, version["dataset_version_id"])
@@ -413,6 +468,7 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         active_store.apply(project_id, body.token, body.expected_revision)
+        repository.mark_changed(project_id)
         return current_view(active_store, project_id)
 
     @app.post("/api/v1/projects/{project_id}/research/history")
@@ -426,6 +482,7 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         active_store.move(project_id, body.expected_revision, body.direction)
+        repository.mark_changed(project_id)
         return current_view(active_store, project_id)
 
     register_chart_routes(
@@ -463,3 +520,16 @@ def register_research_routes(
         slots,
         execution,
     )
+
+    register_workbook_routes(
+        app,
+        available,
+        user_dep,
+        repository_dep,
+        require_access,
+        guest_cookie,
+        slots,
+        execution,
+    )
+
+    return ResearchWork(available, slots, execution)

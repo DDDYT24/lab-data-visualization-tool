@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { APIResponse, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { unlock, openResults, fromMenu } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 
@@ -70,8 +71,13 @@ async function download(control: Locator, file: string) {
 async function expectPreflightAbove(preflight: Locator, control: Locator) {
   await expect(preflight).toBeVisible();
   await expect(control).toBeVisible();
-  const position = await preflight.boundingBox();
-  expect(position!.y + position!.height).toBeLessThanOrEqual((await control.boundingBox())!.y + 1);
+  // The page still settles as a chart loads: two boxes taken apart are not of one layout.
+  await expect(async () => {
+    const position = (await preflight.boundingBox())!;
+    const below = (await control.boundingBox())!;
+    expect(await preflight.boundingBox()).toEqual(position);
+    expect(position.y + position.height).toBeLessThanOrEqual(below.y + 1);
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expectFits(page: Page, control: Locator, width: number) {
@@ -128,9 +134,7 @@ for (const locale of ["en", "zh"] as const) {
       const t = (en: string, zh: string) => locale === "zh" ? zh : en;
       await page.setViewportSize({ width, height: 900 });
       await observeLabels(page);
-      const unlocked = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/local/session"));
-      await page.goto(`/#labviz-access=${encodeURIComponent(process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY!)}`);
-      expect((await unlocked).ok()).toBeTruthy();
+      await unlock(page);
 
       const manifest = JSON.parse(await readFile(join(references, "manifest.json"), "utf8")) as {
         entries: Array<{ id: string; file: string; panels?: Array<keyof typeof r20> }>;
@@ -168,12 +172,12 @@ for (const locale of ["en", "zh"] as const) {
       await page.goto(workspace);
       await page.getByRole("button", { name: "Research workspace", exact: true }).click();
       if (locale === "zh") {
-        await page.getByLabel("Language", { exact: true }).click();
-        await page.getByRole("option", { name: "中文", exact: true }).click();
+        await fromMenu(page, "中文");
       }
 
-      await page.getByRole("tab", { name: t("Analysis", "分析"), exact: true }).click();
+      await page.getByRole("tab", { name: t("Data and chart", "数据与图"), exact: true }).click();
       const charts = page.getByTestId("research-charts");
+      await openResults(charts);
       const png = charts.getByRole("link", { name: t("Download PNG", "下载 PNG"), exact: true });
       const cleanText = t("No problems found", "未发现问题");
       await select(charts, t("Saved charts", "已保存图表"), /^M8 /);
@@ -207,7 +211,7 @@ for (const locale of ["en", "zh"] as const) {
       await download(png, pngFile);
       expect((await readFile(pngFile)).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
 
-      await page.getByRole("tab", { name: t("Figures", "图表"), exact: true }).click();
+      await page.getByRole("tab", { name: t("Figures", "组合图"), exact: true }).click();
       const board = page.getByTestId("figure-workspace");
       const image = board.getByRole("img", { name: t("Saved composed figure", "已保存组合图"), exact: true });
       await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -266,7 +270,7 @@ for (const locale of ["en", "zh"] as const) {
         }
       }
 
-      await page.getByRole("button", { name: t("Back to quick plot", "返回快速出图"), exact: true }).click();
+      await fromMenu(page, t("Back to quick plot", "返回快速出图"));
       await page.goto(`${workspace}?step=export`);
       const main = page.getByRole("main");
       await expect(main.getByRole("heading", { name: t("Prepare publication export", "准备论文图导出"), exact: true })).toBeVisible();

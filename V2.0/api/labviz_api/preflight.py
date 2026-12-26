@@ -10,11 +10,15 @@ from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import lru_cache
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Any, Literal, cast
 
+from .clear_layout import BRACKET_LINE
+from .engine.stats import SUMMARIES, error_label
+from .engine.stats.summaries import SD_MINIMUM
+from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
 from .plan_axes import mark_values
-from .research_chart_render import COUNT_LABEL
+from .plan_ticks import states
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -27,8 +31,10 @@ THRESHOLDS = {
     "raster_dpi": 300,
     # Advisory CIE76 distance: flag only close pairs after simulating red-green deficiency.
     "color_delta_e": 10.0,
+    # Curves in a lower plot cannot be told apart, nor can its axis name three values.
+    "survival_plot_mm": 10.0,
     # At n=2, sample SD describes just one pairwise difference. Flag unstable summaries.
-    "sd_n": 3,
+    "sd_n": SD_MINIMUM,
     # PLOS Genetics recommends the full distribution at n <= 9 independent observations.
     # Use the summary's declared unit and its frozen n.
     # https://journals.plos.org/plosgenetics/s/submission-guidelines
@@ -96,6 +102,35 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "类别名、计数或溯源文字出现重叠。",
         "Category names, counts, or provenance text overlap.",
     ),
+    "text-overlap": (
+        "warning",
+        "图中有文字互相重叠，或压在显著性括线上。请加大图幅或减少内容。",
+        "Text overlaps other text or a bracket. Enlarge the figure or show less in it.",
+    ),
+    "risk-table-overlap": (
+        "warning",
+        "风险人数表放不下：其中的文字互相重叠，或压到图中其他文字。请加大图幅、减少刻度或分组。",
+        "The number-at-risk table does not fit: its text overlaps itself or other text. "
+        "Enlarge the figure, or show fewer time ticks or groups.",
+    ),
+    "risk-table-crowds-plot": (
+        "warning",
+        "风险人数表给生存曲线留下的高度不足。请加高图幅或这一行，或减少分组。",
+        "The number-at-risk table leaves the survival curves too little height. "
+        "Make the figure or its row higher, or show fewer groups.",
+    ),
+    "axis-label-rounded": (
+        "warning",
+        "有刻度的标签被四舍五入，与刻度的实际数值不符。请编辑此图并重新保存，标签会随之改正。",
+        "A tick label is rounded and does not give the value of its tick. "
+        "Edit the figure and save it again to correct it.",
+    ),
+    "tiff-redrawn": (
+        "note",
+        "此图由其他版本保存。TIFF 由当前版本重新绘制，可能与已保存的 PNG、SVG 和 PDF 不同。",
+        "Another version saved this figure. This version draws its TIFF again, "
+        "so it can differ from the saved PNG, SVG and PDF.",
+    ),
 }
 
 ERROR_TYPES = {
@@ -104,10 +139,15 @@ ERROR_TYPES = {
     "CI": re.compile(r"\bCI\b|confidence[ -]interval|置信区间", re.I),
     "IQR": re.compile(r"\bIQR\b|interquartile[ -]range|四分位(?:距|区间)", re.I),
 }
+#: A line of the counts under a category name, as every version of a chart words them.
+COUNT_LINE = re.compile(r"obs=|units=|n = \d|[(（]?\d+(?:–\d+)? (?:readings|个读数)")
+ERROR_LABELS = {error_label(key, locale) for key in SUMMARIES for locale in ("en", "zh")} - {None}
 SUMMARY_TYPES = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "CI", "median_iqr": "IQR"}
 LEGACY_TYPES = {"standard-deviation": "SD", "standard-error": "SEM", "confidence-interval": "CI"}
 # Matplotlib emits uncompressed indirect font dictionaries, even with compressed streams.
 PDF_FONT = re.compile(rb"^\d+ \d+ obj\s*<<\s*/Type\s*/Font\b([^<>]*)", re.M)
+# The axes of the fit tables below a plot.
+FIT_TABLE = "fit-parameter-table-"
 SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -223,6 +263,8 @@ def interval_checks(
             label
             for label in (
                 panel.get("legendCaption") or "",
+                # Only the name LabViz writes there: an X column may well be called "SD".
+                *(line for line in panel["axes"]["x"]["title"].split("\n") if line in ERROR_LABELS),
                 *(entry["label"] for entry in panel["legend"]),
                 *plan["disclosures"],
                 *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),
@@ -284,6 +326,9 @@ def svg_sections(svg: bytes, labels: list[str]) -> list[tuple[str | None, ET.Ele
     root = ET.fromstring(svg)
     figure = root.find(f"{SVG}g[@id='figure_1']")
     axes = {f"axes_{i}": label for i, label in enumerate(labels, 1)}
+    axes |= {f"{RISK_TABLE}-{label}": label for label in labels}
+    if len(labels) == 1:
+        axes[RISK_TABLE] = labels[0]
     return [(axes.get(node.get("id", "")), node) for node in (root if figure is None else figure)]
 
 
@@ -365,79 +410,109 @@ def text_box(node: ET.Element, metrics: Any, available_fonts: set[str]) -> Any:
     ).transformed(transform)
 
 
+def text_role(name: str, texts: list[str], provenance: bool) -> str | None:
+    """What a labelled group of the drawing says, and nothing for a group without words."""
+    if name.startswith(COUNT_LABEL):
+        return "count"
+    if name.startswith("text_") and provenance and texts and texts[0].startswith("Input rows="):
+        return "provenance"
+    return "text" if name.startswith(("text_", CONDITION_NAMES)) else None
+
+
 def text_overlap(
     sections: list[tuple[str | None, ET.Element]],
-    categories: set[str],
+    categories: dict[str | None, str],
     provenance: bool,
     scale: float,
 ) -> list[PreflightFinding]:
+    """Text drawn over other text or over the line of a bracket.
+
+    `categories` gives the panels with a category axis, and what the id of its ticks starts with.
+    The runs and lines of one label are not compared: they are placed as one.
+    """
     from matplotlib import font_manager
+    from matplotlib.path import Path
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK, _cjk_font_info, _contains_cjk
+    from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk
 
-    texts = []
+    texts: list[Any] = []
     with RENDER_LOCK:
         metrics = TextToPath()
         available_fonts = {font.name.lower() for font in font_manager.fontManager.ttflist}
         available_fonts.update({"sans-serif", "serif", "monospace"})
         for panel, section in sections:
-            if panel is None:
+            # Fit tables have a check of their own.
+            if section.get("id", "").startswith(FIT_TABLE):
                 continue
+            at_risk = section.get("id", "").startswith(RISK_TABLE)
+            names = {
+                id(group)
+                for tick in section.iter(SVG + "g")
+                if panel in categories and tick.get("id", "").startswith(categories[panel])
+                for group in tick.iter(SVG + "g")
+            }
             for group in section.iter(SVG + "g"):
                 identifier = group.get("id", "")
-                if identifier.startswith("text_") and provenance:
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "provenance"
-                    if not rows or not (rows[0].text or "").startswith("Input rows="):
-                        continue
-                elif identifier.startswith(COUNT_LABEL):
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "count"
-                elif identifier.startswith("xtick_") and panel in categories:
-                    rows = [
-                        node for node in group.iter(SVG + "text") if node.text and node.text.strip()
-                    ]
-                    kind = "category"
-                else:
+                if identifier.startswith(BRACKET_LINE):
+                    for line in group.iter(SVG + "path"):
+                        points = re.findall(r"[ML] ([-\d.]+) ([-\d.]+)", line.get("d", ""))
+                        path = Path([(float(x), float(y)) for x, y in points])
+                        texts.append((panel, "bracket", "", path, path.get_extents(), identifier))
                     continue
+                rows = [
+                    node for node in group.iter(SVG + "text") if node.text and node.text.strip()
+                ]
+                kind = text_role(identifier, [node.text or "" for node in rows], provenance)
+                if kind is None:
+                    continue
+                if id(group) in names:
+                    kind = "category"
+                elif at_risk:
+                    kind = "risk"
                 for node in rows:
                     if "font-size" not in svg_style(node):
                         continue
                     text = node.text or ""
                     if _contains_cjk(text) and (font := _cjk_font_info()):
                         available_fonts.add(font[0].lower())
-                    counted = kind == "category" and text.startswith(("obs=", "units="))
+                    counted = kind == "category" and bool(COUNT_LINE.match(text))
                     role = "count" if counted else kind
                     box = text_box(node, metrics, available_fonts)
-                    texts.append((panel, role, text, box, box.get_extents()))
-    overlaps: dict[str, PreflightFinding] = {}
+                    texts.append((panel, role, text, box, box.get_extents(), id(group)))
+    overlaps: dict[tuple[str, str | None], PreflightFinding] = {}
     # Sweep by x and test rotated ink rectangles only where the broad bounds intersect.
     active: list[Any] = []
-    for panel, role, label, box, bounds in sorted(texts, key=lambda row: row[-1].x0):
-        active = [row for row in active if row[-1].x1 > bounds.x0]
-        for other, other_role, other_label, other_box, other_bounds in active:
-            if panel in overlaps and other in overlaps:
+    for row in sorted(texts, key=lambda row: row[4].x0):
+        panel, role, label, box, bounds, group_id = row
+        active = [other for other in active if other[4].x1 > bounds.x0]
+        for other, other_role, other_label, other_box, other_bounds, other_id in active:
+            roles = {role, other_role}
+            if "risk" in roles:
+                check = "risk-table-overlap"
+            else:
+                check = "text-overlap" if roles & {"text", "bracket"} else "category-text-overlap"
+            if (
+                other_id == group_id
+                or roles == {"bracket"}
+                or {(check, panel), (check, other)} <= overlaps.keys()
+                or not bounds.overlaps(other_bounds)
+                or not box.intersects_path(other_box, filled="bracket" not in roles)
+            ):
                 continue
-            if bounds.overlaps(other_bounds) and box.intersects_path(other_box, filled=True):
-                for name in (panel, other):
-                    if name not in overlaps:
-                        overlaps[name] = finding(
-                            "category-text-overlap",
-                            name,
-                            panels=[other, panel],
-                            roles=[other_role, role],
-                            text=[other_label, label],
-                            boundsPt=[
-                                [float(v) * scale for v in b.extents]
-                                for b in (other_bounds, bounds)
-                            ],
-                        )
-        active.append((panel, role, label, box, bounds))
+            for name in (panel, other):
+                if (check, name) not in overlaps:
+                    overlaps[check, name] = finding(
+                        check,
+                        name,
+                        panels=[other, panel],
+                        roles=[other_role, role],
+                        text=[other_label, label],
+                        boundsPt=[
+                            [float(v) * scale for v in b.extents] for b in (other_bounds, bounds)
+                        ],
+                    )
+        active.append(row)
     return list(overlaps.values())
 
 
@@ -456,7 +531,7 @@ def text_geometry(
     from matplotlib import font_manager
     from matplotlib.textpath import TextToPath
 
-    from .processing import RENDER_LOCK
+    from .render_fonts import RENDER_LOCK
 
     width, height = (side * 72 for side in native)
     outside: dict[str | None, list[str]] = defaultdict(list)
@@ -469,7 +544,7 @@ def text_geometry(
         fonts.update({"sans-serif", "serif", "monospace"})
         coverage: dict[tuple[str, ...], set[int]] = {}
         for panel, section in sections:
-            table = section.get("id", "").startswith("fit-parameter-table-")
+            table = section.get("id", "").startswith(FIT_TABLE)
             boxes = []
             for text in section.iter(SVG + "text"):
                 if not text.text or not text.text.strip() or "font-size" not in svg_style(text):
@@ -555,6 +630,7 @@ def inspect_figure(
     provenance: bool,
     width_mm: float | None,
     tiff_dpi: int,
+    tiff_redrawn: bool = False,
 ) -> PreflightReport:
     native_width = native[0] * MILLIMETRES_PER_INCH
     width = native_width if width_mm is None else width_mm
@@ -566,6 +642,8 @@ def inspect_figure(
     ):
         findings.append(finding("pdf-type3-font", None, fontCount=type3))
     findings.extend(raster_checks(png, native, scale, tiff_dpi))
+    if tiff_redrawn:
+        findings.append(finding("tiff-redrawn", None))
     drawn: dict[str | None, set[str]] = defaultdict(set)
     for label, section in sections:
         drawn[label].update(text.text or "" for text in section.iter(SVG + "text"))
@@ -578,15 +656,17 @@ def inspect_figure(
     for label, plan in plans.items():
         # A standalone chart places its disclosure block at figure level.
         actual = drawn[label]
-        if len(labels) == 1 and any(line.startswith("Observations=") for line in drawn[None]):
+        if len(labels) == 1 and drawn[None].intersection(plan["disclosures"]):
             actual = actual | drawn[None]
         findings.extend(plan_checks(plan, sources.get(label, {}), actual))
-    categories = {
-        label
+    # The names of a lying panel are the ticks of the axis at its left.
+    categories: dict[str | None, str] = {
+        label: "ytick_" if plan["panels"][0].get("orientation") else "xtick_"
         for label, plan in plans.items()
         if plan["panels"][0]["axes"]["x"]["scale"] == "category"
     }
     findings.extend(text_overlap(sections, categories, provenance, scale))
+    findings.extend(low_survival_plots(sections, plans, scale))
     findings.extend(text_geometry(sections, native))
     warnings = sum(item.severity == "warning" for item in findings)
     return PreflightReport(
@@ -657,6 +737,42 @@ def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return small
 
 
+def rounded_ticks(ticks: list[dict[str, Any]]) -> list[float]:
+    """The values of the ticks of a linear axis whose label is another number than their value."""
+    # The shares of a count chart are written "20%".
+    if len(ticks) < 2 or any(tick["label"].endswith("%") for tick in ticks):
+        return []
+    step = min(b["value"] - a["value"] for a, b in pairwise(ticks))
+    return [tick["value"] for tick in ticks if not states(tick["label"], tick["value"], step)]
+
+
+def low_survival_plots(
+    sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
+) -> list[PreflightFinding]:
+    """Survival plots that their number-at-risk table leaves too low to read."""
+    found = []
+    for label, section in sections:
+        plan = plans.get(label or "")
+        if plan is None or not plan["panels"][0].get("riskTable"):
+            continue
+        # The first path of a plot is its background. The table's own axes have none.
+        frame = section.find(f"{SVG}g/{SVG}path")
+        if frame is None or not section.get("id", "").startswith("axes_"):
+            continue
+        ys = [float(y) for y in re.findall(r"[ML] [-\d.]+ ([-\d.]+)", frame.get("d", ""))]
+        height = (max(ys) - min(ys)) * scale / 72 * MILLIMETRES_PER_INCH
+        if height < THRESHOLDS["survival_plot_mm"]:
+            found.append(
+                finding(
+                    "risk-table-crowds-plot",
+                    label,
+                    plotHeightMm=height,
+                    minimumPlotHeightMm=THRESHOLDS["survival_plot_mm"],
+                )
+            )
+    return found
+
+
 def plan_checks(
     plan: dict[str, Any], sources: dict[int, dict[str, Any]], drawn: set[str]
 ) -> list[PreflightFinding]:
@@ -668,6 +784,9 @@ def plan_checks(
             finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])
         )
     for axis, spec in panel["axes"].items():
+        # Figures saved before 2.7 rounded ticks set by hand at steps such as 2.5.
+        if spec and spec["scale"] == "linear" and (rounded := rounded_ticks(spec["ticks"])):
+            results.append(finding("axis-label-rounded", label, axis=axis, ticks=rounded))
         if spec is None or spec["scale"] != "log10":
             continue
         count, minimum = 0, 0.0

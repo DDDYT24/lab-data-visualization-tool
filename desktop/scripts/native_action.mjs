@@ -16,6 +16,8 @@ const session = await browser.newBrowserCDPSession();
 await session.send('Browser.setDownloadBehavior', { behavior: 'default', eventsEnabled: false });
 await session.detach();
 if (action === 'home') {
+  // A first start speaks the language of Windows; the names below are English.
+  await page.request.post(services.webUrl + '/api/locale', { data: { locale: 'en' } });
   await page.goto(services.webUrl + '/');
   await page.locator('input[type=file]').first().waitFor({ state: 'attached' });
 } else if (action === 'exports') {
@@ -25,10 +27,11 @@ if (action === 'home') {
   const research = page.getByRole('button', { name: 'Research workspace', exact: true });
   await expect(research).toBeVisible();
   await research.click();
-  await page.getByRole('tab', { name: 'Analysis', exact: true }).click();
+  await page.getByRole('tab', { name: 'Data and chart', exact: true }).click();
   const charts = page.getByTestId('research-charts');
   await charts.getByRole('combobox', { name: 'Saved charts', exact: true }).click();
   await page.getByRole('option', { name: /D1 Raw/ }).last().click();
+  await charts.getByRole('button', { name: 'Results and downloads', exact: true }).click();
   await expect(charts.getByRole('link', { name: 'Download PNG', exact: true })).toBeVisible();
 } else if (action === 'download') {
   const format = process.argv[4];
@@ -44,7 +47,7 @@ if (action === 'home') {
     if (!/ERR_ABORTED|Download is starting|Download started/.test(String(error))) throw error;
   }
 } else if (action === 'surface') {
-  await page.goto(services.webUrl + '/');
+  await page.goto(services.webUrl + '/?workspace=quick');
   await page.getByRole('button', { name: 'View examples', exact: true }).click();
   await page.locator('[data-example-slug="surface-3d"]').getByRole('button', { name: 'Open this example', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Confirm your data', exact: true })).toBeVisible();
@@ -55,13 +58,13 @@ if (action === 'home') {
   await expect(page.getByRole('combobox', { name: 'Chart type', exact: true })).toHaveText('3D surface');
   await page.locator('canvas').first().waitFor({ state: 'visible' });
 } else if (action === 'verify-import') {
-  await expect(page.getByRole('heading', { name: 'Confirm your data', exact: true })).toBeVisible();
+  // The home screen opens the picked file in the research workspace.
+  await expect(page.getByTestId('research-workspace').getByText(/· 12 source rows/)).toBeVisible();
   const projectId = new URL(page.url()).pathname.split('/').at(-1);
   const response = await page.request.get(services.webUrl + `/api/v1/projects/${projectId}/workspace`);
   if (!response.ok()) throw new Error('Native import did not produce a readable project');
   const workspace = await response.json();
-  expect(workspace.preview.totalRows).toBe(12);
-  fs.writeFileSync(path.join(trial, 'native-import-verification.json'), JSON.stringify({ passed: true, source: workspace.session.source.filename, rows: workspace.preview.totalRows, page: new URL(page.url()).pathname, nativePickerObserved: true }, null, 2));
+  fs.writeFileSync(path.join(trial, 'native-import-verification.json'), JSON.stringify({ passed: true, source: workspace.session.source.name, rows: 12, page: new URL(page.url()).pathname, nativePickerObserved: true }, null, 2));
 } else {
   throw new Error('Unknown native action');
 }

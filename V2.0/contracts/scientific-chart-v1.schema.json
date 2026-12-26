@@ -192,6 +192,46 @@
       "title": "Normalisation",
       "type": "object"
     },
+    "SignificanceMarks": {
+      "additionalProperties": false,
+      "description": "Which comparisons of the chart's test have a bracket on the figure, and what it says.",
+      "properties": {
+        "show": {
+          "default": "all",
+          "enum": [
+            "all",
+            "control",
+            "none"
+          ],
+          "title": "Show",
+          "type": "string"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "label": {
+          "default": "p",
+          "enum": [
+            "p",
+            "stars"
+          ],
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "title": "SignificanceMarks",
+      "type": "object"
+    },
     "TestSpec": {
       "additionalProperties": false,
       "properties": {
@@ -376,6 +416,19 @@
       "title": "Jitterwidth",
       "type": "number"
     },
+    "jitterMethod": {
+      "anyOf": [
+        {
+          "const": "group_position",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Jittermethod"
+    },
     "showPoints": {
       "default": true,
       "title": "Showpoints",
@@ -507,6 +560,88 @@
       "default": null,
       "title": "Levelorder"
     },
+    "groupOrder": {
+      "anyOf": [
+        {
+          "const": "table",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Grouporder"
+    },
+    "comparisonOrder": {
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Comparisonorder"
+    },
+    "palette": {
+      "anyOf": [
+        {
+          "const": "distinct_12",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Palette"
+    },
+    "valueTitle": {
+      "anyOf": [
+        {
+          "maxLength": 160,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Valuetitle"
+    },
+    "errorLabel": {
+      "anyOf": [
+        {
+          "const": "below_axis",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Errorlabel"
+    },
     "conditions": {
       "anyOf": [
         {
@@ -517,6 +652,59 @@
         }
       ],
       "default": null
+    },
+    "marks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SignificanceMarks"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "countLabels": {
+      "anyOf": [
+        {
+          "enum": [
+            "n",
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Countlabels"
+    },
+    "wording": {
+      "anyOf": [
+        {
+          "const": "plain",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wording"
+    },
+    "orientation": {
+      "anyOf": [
+        {
+          "const": "horizontal",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Orientation"
     }
   },
   "title": "ScientificChartSpec",

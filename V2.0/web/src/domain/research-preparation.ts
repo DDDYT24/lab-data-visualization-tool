@@ -4,6 +4,13 @@ import generatedPlan from "../../../contracts/preparation-plan-v1.schema.json";
 export const preparationPlanSchema = z.fromJSONSchema(
   generatedPlan as Parameters<typeof z.fromJSONSchema>[0],
 );
+/** The version of a linked workbook that data were read from; a text file has no sheet. */
+export const workbookOriginSchema = z.object({
+  file: z.string(), sheet: z.string().nullable(), headerRow: z.number(), sha256: z.string(),
+  // Cells were changed in LabViz since.
+  edited: z.boolean().optional(),
+});
+export type WorkbookOrigin = z.infer<typeof workbookOriginSchema>;
 export type PreparationPlan = {
   schemaVersion?: 1;
   mapping: Record<string, string | null>;
@@ -12,7 +19,12 @@ export type PreparationPlan = {
   analysisUnit: "experimental_unit" | "sample" | "observation";
   validatePairs: boolean;
   pairTimes: string[];
+  workbook?: WorkbookOrigin;
 };
+/** The unit the API stores when nobody named one. */
+export const unspecifiedUnit = "unspecified";
+/** A unit as it is shown: nothing when nobody named one. */
+export const shownUnit = (unit: string | null | undefined) => (unit && unit !== unspecifiedUnit ? unit : "");
 const source = z.object({ id: z.string(), name: z.string(), sha256: z.string(), bytes: z.number() });
 const summary = z.object({
   independentUnits: z.number().nullable(), knownIndependentUnits: z.number(),
@@ -50,6 +62,10 @@ export const researchDataSchema = z.object({
 export const researchViewSchema = z.object({
   schemaVersion: z.literal(1), supported: z.boolean(), revisionId: z.string().nullable(),
   canUndo: z.boolean(), canRedo: z.boolean(), data: researchDataSchema.nullable(),
+  // The counts and the survival table kept beside the measurements. Where one still is the
+  // current revision, as 2.6 saved it, the measurements are an earlier one.
+  tables: z.array(z.object({ tableType: z.enum(["contingency", "survival"]), revisionId: z.string() })).optional(),
+  measurementsId: z.string().nullable().optional(),
 });
 export const researchPreviewSchema = z.object({
   token: z.string(), expectedRevision: z.string().nullable(), data: researchDataSchema,
@@ -60,6 +76,15 @@ export const researchSourcesSchema = z.object({
 export type ResearchView = z.infer<typeof researchViewSchema>;
 export type ResearchPreview = z.infer<typeof researchPreviewSchema>;
 
+
+export const emptyPlan: PreparationPlan = {
+  mapping: { value: "", defaultUnit: "unspecified" }, steps: [], exclusions: [],
+  analysisUnit: "observation", validatePairs: false, pairTimes: [],
+};
+/** Where a table starts: its cells are independent units until the user says otherwise. */
+export const tablePlan: PreparationPlan = { ...emptyPlan, analysisUnit: "experimental_unit" };
+/** Whether a step reads the grid, which is shown as the table and not as a step. */
+export const isGridStep = (step: Record<string, unknown>) => step.kind === "table_to_long" || step.kind === "chart_table";
 
 export const researchPageSchema = z.object({
   kind: z.enum(["observations", "samples"]), offset: z.number(), total: z.number(),
@@ -78,6 +103,14 @@ export const PASTED_TABLE = "pasted-table.tsv";
 /** The Prism file and data table a table came from, while its cells are as they were opened. */
 const originSchema = z.object({ file: z.string(), table: z.string() });
 export type PrismOrigin = z.infer<typeof originSchema>;
+/** A value left out by hand, at the cell of the table it is in; row 0 is the header. */
+const excludedCellSchema = z.object({ row: z.number(), column: z.number(), reason: z.string() });
+export type ExcludedCell = z.infer<typeof excludedCellSchema>;
+/** What the API reads beside the cells of a table. */
+export type TableInput = TableOptions & {
+  rowHeader: string; struck?: number[][]; struckReason?: string; excluded?: ExcludedCell[]; origin?: PrismOrigin;
+  workbook?: WorkbookOrigin;
+};
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
 export const sourceCell = (cell: { row: number; column: string; sheet?: string | null }, source: string) =>
@@ -86,6 +119,8 @@ const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: p
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
   notice: z.literal("numericHeader").optional(),
+  // The excluded cells that hold no measurement.
+  exclusionNotice: z.object({ code: z.literal("exclusions-unplaced"), cells: z.array(z.tuple([z.number(), z.number()])) }).optional(),
   source: tableSourceSchema.optional(),
   table: z.union([
     tableSourceSchema,
@@ -102,17 +137,28 @@ export const prismFileSchema = z.object({
     refusal: researchTableSchema.shape.refusal,
   })),
 });
-/** One sheet of an Excel workbook as TSV text; no sheet when the user has to choose. */
+/**
+ * One sheet of an Excel workbook as TSV text; no sheet, or no row of the column names, when the
+ * user has to choose. `top` holds the first rows with values to choose that row from.
+ */
 export const workbookSchema = z.object({
   file: z.string(), sheets: z.array(z.string()), sheet: z.string().nullable(), text: z.string(),
+  headerRow: z.number().nullable().optional(),
+  top: z.array(z.object({ row: z.number(), cells: z.array(z.string()) })).optional(),
+  // The first few merged ranges and runs of hidden rows inside the table, and how many there are.
+  merged: z.object({ ranges: z.array(z.string()), count: z.number() }).optional(),
+  hidden: z.object({ runs: z.array(z.tuple([z.number(), z.number()])), count: z.number(), more: z.boolean() }).optional(),
 });
+export type Workbook = z.infer<typeof workbookSchema>;
 export type PrismFile = z.infer<typeof prismFileSchema>;
 export type PrismTable = PrismFile["tables"][number];
 export const savedTableSchema = z.object({
   table: z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
     batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
+    workbook: workbookOriginSchema.optional(),
     struck: z.array(z.tuple([z.number(), z.number()])).optional(), struckReason: z.string().optional(),
+    excluded: z.array(excludedCellSchema).optional(),
   }).nullable(),
 });
 export type ResearchTable = z.infer<typeof researchTableSchema>;

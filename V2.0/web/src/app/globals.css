@@ -15,6 +15,13 @@ body {
   min-height: 100%;
 }
 
+/* The bar of a screen stays over the page here (`app-header.tsx`): what the keyboard comes to is scrolled clear of it. */
+@media (min-width: 1200px) {
+  html {
+    scroll-padding-top: 56px;
+  }
+}
+
 body {
   margin: 0;
 }
@@ -28,7 +35,8 @@ a:not(.MuiButton-root) {
   text-decoration: none;
 }
 
-button,
+/* The buttons of the theme bring their own type, which this would override: it is in no layer. */
+button:not(.MuiButton-root, .MuiToggleButton-root, .MuiTab-root),
 input,
 select,
 textarea {

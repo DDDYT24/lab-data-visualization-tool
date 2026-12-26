@@ -11,7 +11,7 @@ const {chromium,expect}=require('@playwright/test');
 const trial=path.resolve(process.argv[2]);
 const read=name=>JSON.parse(fs.readFileSync(path.join(trial,name)));
 const config=read('session.json');
-const bundle=path.join(root,'outputs/desktop-d06/bundle');
+const bundle=path.resolve(process.argv[3]);
 const report={passed:false,scope:'Private headless production UI and background processes only; native desktop not controlled',checks:[]};
 const save=()=>fs.writeFileSync(path.join(trial,'d6-maintenance.json'),JSON.stringify(report,null,2));
 function check(name,values={}){report.checks.push({name,...values});save();console.log(name)}
@@ -34,19 +34,27 @@ let page;
 try{
  let connection=await connect();page=connection.page;
  const project=read('export-links.json')[0].href.match(/\/projects\/([^/]+)/)[1];
- await page.goto(connection.origin+`/workspace/${project}?workspace=research&researchTask=analysis`);
+ await page.goto(connection.origin+`/workspace/${project}?workspace=research&researchTask=data`);
  await expect(page.getByTestId('research-charts').locator('input').first()).toBeAttached({timeout:60000});
- await page.getByRole('tab',{name:'Analysis',exact:true}).click();
- const drawerReturn=page.getByRole('button',{name:'Return to active task',exact:true});if(await drawerReturn.isVisible())await drawerReturn.click();
- await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
- await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
+ const closeDetails=page.getByRole('button',{name:'Close details',exact:true});if(await closeDetails.isVisible())await closeDetails.click();
+ await page.getByRole('tab',{name: 'Data and chart', exact: true}).click();
+ // The files belong to a saved chart. A title that an earlier check left unsaved comes back with the page: undo it.
+ const files=page.getByRole('button',{name:'Results and downloads',exact:true});
+ const unsaved=page.getByRole('button',{name:'Results',exact:true});
+ await files.or(unsaved).first().waitFor({timeout:60000});
+ if(await unsaved.isVisible())await page.getByRole('button',{name:'Undo: title',exact:true}).click();
+ await files.click();
  await page.getByRole('button',{name:'Preview PDF',exact:true}).click();
  const iframe=page.getByTitle('Saved PDF preview',{exact:true});await expect(iframe).toBeVisible();
- const pdfUrl=await iframe.getAttribute('src');const pdf=await page.request.get(new URL(pdfUrl,connection.origin).toString());
- expect(pdf.headers()['content-type']).toContain('application/pdf');expect((await pdf.body()).subarray(0,4).toString()).toBe('%PDF');
+ // The viewer is given the bytes themselves; only the page can read their address.
+ const pdf=await iframe.evaluate(async element=>{const blob=await (await fetch(element.src)).blob();return{type:blob.type,start:await blob.slice(0,4).text()};});
+ expect(pdf.type).toContain('application/pdf');expect(pdf.start).toBe('%PDF');
  await page.getByRole('button',{name:'Return to workspace',exact:true}).click();
  check('bounded-inline-frozen-pdf-url-and-bytes',{nativeRenderingAccepted:false});
- await page.getByRole('button',{name:'Save and computation details',exact:true}).click();
+ await page.getByTestId('research-charts').locator('[data-part="title"]').click({timeout:30000});
+ await expect(page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true})).toBeEnabled({timeout:30000});
+ await page.getByTestId('research-charts').getByRole('textbox',{name:'Chart title',exact:true}).fill('D6 retained after maintenance');
+ await page.getByRole('button',{name:'Project details',exact:true}).click();
  await expect(page.getByTestId('desktop-data-tools')).toBeVisible();
  const before=scientific();const oldCycle=read('services.json').cycle;
  await page.getByRole('button',{name:'Back up data and drafts',exact:true}).click();

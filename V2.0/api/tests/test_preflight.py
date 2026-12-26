@@ -14,7 +14,7 @@ from test_figure_layout import saved as saved
 from test_research_api import PLAN
 from test_research_chart_api import applied
 
-from labviz_api.preflight import inspect_figure
+from labviz_api.preflight import inspect_figure, rounded_ticks
 from labviz_api.research_store import ResearchStore
 
 
@@ -137,8 +137,16 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
                         "marks": marks,
                         "legend": [],
                         "axes": {
-                            "x": {"scale": xscale},
-                            "y": {"scale": "log10" if code == "log-nonpositive" else "linear"},
+                            "x": {"scale": xscale, "title": "", "ticks": []},
+                            "y": {
+                                "scale": "log10" if code == "log-nonpositive" else "linear",
+                                "ticks": [
+                                    {"value": 2.5, "label": "2"},
+                                    {"value": 5.0, "label": "5"},
+                                ]
+                                if code == "axis-label-rounded"
+                                else [],
+                            },
                         },
                     }
                 ],
@@ -147,6 +155,10 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
         },
         **artifacts,
     }
+
+
+def test_shares_of_a_count_chart_are_no_rounded_labels() -> None:
+    assert rounded_ticks([{"value": v, "label": f"{v}%"} for v in range(0, 101, 20)]) == []
 
 
 @pytest.mark.parametrize(
@@ -164,6 +176,7 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
             "log-nonpositive",
             "bar-small-n-no-points",
             "category-text-overlap",
+            "axis-label-rounded",
         )
     ],
     indirect=["seed"],
@@ -239,8 +252,9 @@ def test_resolution_when_enlarged_includes_on_demand_tiff(seed: dict[str, Any]) 
     assert observed == ["png", "tiff"]
 
 
+@pytest.mark.parametrize("named", [True, False])
 @pytest.mark.parametrize("kind", ["xy", "grouped_strip"])
-def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -> None:
+def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str, named: bool) -> None:
     client, base, _ = saved
     project_id = base.split("/")[4]
     rows = b"s,repeat,v,unit,x\na,1,2,mV,1\nb,1,4,mV,1\n"
@@ -259,6 +273,8 @@ def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -
             "spec": {
                 "kind": kind,
                 "summary": "mean_sd",
+                # As in the charts saved before figures named the kind of error bar.
+                **({} if named else {"errorLabel": None}),
                 **({"showPoints": False} if kind == "xy" else {}),
             },
         },
@@ -269,13 +285,44 @@ def test_saved_seed_findings_use_only_drawn_disclosures(saved: Any, kind: str) -
     response = client.get(f"{base}/{board.json()['id']}/preflight")
     assert response.status_code == 200, response.text
     findings = response.json()["findings"]
-    assert [item["code"] for item in findings] == ["errorbar-type-undisclosed", "sd-small-n"]
+    undisclosed = [] if named else ["errorbar-type-undisclosed"]
+    assert [item["code"] for item in findings] == [*undisclosed, "sd-small-n"]
     x = 1 if kind == "xy" else 0
-    assert [(group["x"], group["n"]) for group in findings[1]["measured"]["groups"]] == [(x, 2)]
+    assert [(group["x"], group["n"]) for group in findings[-1]["measured"]["groups"]] == [(x, 2)]
     chart_url = f"{base.replace('figure-boards', 'charts')}/{chart.json()['id']}"
     single = client.get(chart_url + "/preflight")
     assert single.status_code == 200, single.text
-    assert single.json()["findings"] == findings[1:]
+    assert single.json()["findings"] == findings[-1:]
+
+
+def test_the_tiff_of_a_figure_of_another_version_says_that_it_is_drawn_again(
+    saved: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, base, ids = saved
+    board = client.post(base, json=figure([ids[0]], "A")).json()["id"]
+
+    def said(width: int) -> tuple[bool, bool]:
+        # A report is kept for its width while the program runs, and so for one version.
+        report = client.get(f"{base}/{board}/preflight?widthMm={width}").json()
+        codes = [item["code"] for item in report["findings"]]
+        draft = client.post(
+            base.replace("figure-boards", "outputs") + "/preview?dpi=300", json={"boardId": board}
+        )
+        assert draft.status_code == 200, draft.text
+        return "tiff-redrawn" in codes, "draws its TIFF again" in draft.text
+
+    assert said(170) == (False, False)
+    monkeypatch.setattr("labviz_api.research_figure_board.__version__", "2.8.0")
+    assert said(171) == (True, True)
+    # Versions before 2.7 stored neither the TIFF nor which of them drew the figure.
+    monkeypatch.undo()
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:
+        connection.execute(
+            "UPDATE research_figure_artifacts "
+            "SET scene_json=json_remove(scene_json, '$.labvizVersion') WHERE board_id=?",
+            (board,),
+        )
+    assert said(172) == (True, True)
 
 
 def test_saved_single_chart_is_clean_and_read_only(

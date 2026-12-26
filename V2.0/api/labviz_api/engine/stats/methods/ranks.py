@@ -15,11 +15,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from statistics import median
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from scipy.optimize import brentq
-from scipy.stats import norm, rankdata
+
+from ....scientific_imports import scientific_module
+
+if TYPE_CHECKING:
+    from scipy import optimize, stats
+else:
+    optimize = scientific_module("scipy.optimize")
+    stats = scientific_module("scipy.stats")
 
 Alternative = Literal["two-sided", "less", "greater"]
 
@@ -119,10 +125,10 @@ def _correction(z: float, alternative: Alternative) -> float:
 
 def _normal_p(z: float, alternative: Alternative) -> float:
     if alternative == "less":
-        return float(norm.cdf(z))
+        return float(stats.norm.cdf(z))
     if alternative == "greater":
-        return float(norm.sf(z))
-    lower = float(norm.cdf(z))
+        return float(stats.norm.sf(z))
+    lower = float(stats.norm.cdf(z))
     return 2 * min(lower, 1 - lower)
 
 
@@ -139,7 +145,7 @@ def _root(
         return low
     if f_high == 0:
         return high
-    return float(brentq(function, low, high, xtol=ROOT_TOL))
+    return float(optimize.brentq(function, low, high, xtol=ROOT_TOL))
 
 
 def _bounds(lower: float, upper: float) -> tuple[float | None, float | None]:
@@ -152,7 +158,7 @@ def rank_sum(
     """Mann-Whitney U (Wilcoxon rank sum) of x against y; the shift is x minus y."""
     xs, ys = np.asarray(x, float), np.asarray(y, float)
     m, n = xs.size, ys.size
-    ranks = rankdata(np.concatenate([xs, ys]))
+    ranks = stats.rankdata(np.concatenate([xs, ys]))
     statistic = float(ranks[:m].sum() - m * (m + 1) / 2)
     alpha = 1 - confidence
     if m < EXACT_BELOW and n < EXACT_BELOW:
@@ -170,7 +176,7 @@ def rank_sum(
         else:
 
             def tail(mu: float, low: bool = True) -> float:
-                shifted = rankdata(np.concatenate([xs - mu, ys]))
+                shifted = stats.rankdata(np.concatenate([xs - mu, ys]))
                 w = float(shifted[:m].sum() - m * (m + 1) / 2)
                 dist = _rank_sum_exact(shifted, m)
                 return dist.lower(w) if low else dist.upper(w - 0.25)
@@ -185,7 +191,7 @@ def rank_sum(
     p = _normal_p((z - _correction(z, alternative)) / sigma, alternative)
 
     def standardized(d: float, correct: bool) -> float:
-        shifted = rankdata(np.concatenate([xs - d, ys]))
+        shifted = stats.rankdata(np.concatenate([xs - d, ys]))
         dz = float(shifted[:m].sum() - m * (m + 1) / 2 - m * n / 2)
         spread = math.sqrt(
             (m * n / 12) * ((m + n + 1) - _tie_term(shifted) / ((m + n) * (m + n - 1)))
@@ -205,11 +211,14 @@ def rank_sum(
         )
 
     if alternative == "two-sided":
-        lower, upper = root(float(norm.isf(alpha / 2))), root(float(norm.ppf(alpha / 2)))
+        lower, upper = (
+            root(float(stats.norm.isf(alpha / 2))),
+            root(float(stats.norm.ppf(alpha / 2))),
+        )
     elif alternative == "greater":
-        lower, upper = root(float(norm.isf(alpha))), math.inf
+        lower, upper = root(float(stats.norm.isf(alpha))), math.inf
     else:
-        lower, upper = -math.inf, root(float(norm.ppf(alpha)))
+        lower, upper = -math.inf, root(float(stats.norm.ppf(alpha)))
 
     def plain(d: float) -> float:
         return standardized(d, False)
@@ -231,7 +240,7 @@ def signed_rank(
     if n < EXACT_BELOW:
         centred = xs - mu
         zero = centred == 0
-        ranks = rankdata(np.abs(centred))
+        ranks = stats.rankdata(np.abs(centred))
         statistic = float(ranks[centred > 0].sum())
         plain = np.unique(ranks).size == ranks.size and not zero.any()
         exact = _signed_rank_exact(ranks if plain else ranks[~zero])
@@ -254,7 +263,7 @@ def signed_rank(
             def tail(m: float, low: bool = True) -> float:
                 # R ranks every difference here, zeros included (unlike its statistic above).
                 shifted = xs - m
-                scored = rankdata(np.abs(shifted))
+                scored = stats.rankdata(np.abs(shifted))
                 v = float(scored[shifted > 0].sum())
                 dist = _signed_rank_exact(scored)
                 return dist.lower(v) if low else dist.upper(v - 0.25)
@@ -265,7 +274,7 @@ def signed_rank(
 
     kept = xs[xs != mu] - mu
     count = kept.size
-    ranks = rankdata(np.abs(kept))
+    ranks = stats.rankdata(np.abs(kept))
     statistic = float(ranks[kept > 0].sum())
     sigma = math.sqrt(count * (count + 1) * (2 * count + 1) / 24 - _tie_term(ranks) / 48)
     z = statistic - count * (count + 1) / 4
@@ -275,7 +284,7 @@ def signed_rank(
         shifted = xs - d
         shifted = shifted[shifted != 0]
         size = shifted.size
-        scored = rankdata(np.abs(shifted))
+        scored = stats.rankdata(np.abs(shifted))
         zd = float(scored[shifted > 0].sum() - size * (size + 1) / 4)
         spread = math.sqrt(size * (size + 1) * (2 * size + 1) / 24 - _tie_term(scored) / 48)
         return (zd - (_correction(zd, alternative) if correct else 0.0)) / spread
@@ -285,13 +294,13 @@ def signed_rank(
     # R widens the interval until both ends bracket it, and reports the level it reached.
     reached = alpha
     if alternative == "two-sided":
-        while w_low - norm.isf(reached / 2) < 0 or w_high - norm.ppf(reached / 2) > 0:
+        while w_low - stats.norm.isf(reached / 2) < 0 or w_high - stats.norm.ppf(reached / 2) > 0:
             reached *= 2
     elif alternative == "greater":
-        while w_low - norm.isf(reached) < 0:
+        while w_low - stats.norm.isf(reached) < 0:
             reached *= 2
     else:
-        while w_high - norm.ppf(reached / 2) > 0:
+        while w_high - stats.norm.ppf(reached / 2) > 0:
             reached *= 2
     achieved = 1 - min(1.0, reached) if (reached >= 1 or alpha < reached * 0.75) else confidence
 
@@ -303,14 +312,14 @@ def signed_rank(
     middle = float(median(xs.tolist()))
     if alternative == "two-sided":
         lower, upper = (
-            (root(float(norm.isf(reached / 2))), root(float(norm.ppf(reached / 2))))
+            (root(float(stats.norm.isf(reached / 2))), root(float(stats.norm.ppf(reached / 2))))
             if reached < 1
             else (middle, middle)
         )
     elif alternative == "greater":
-        lower, upper = (root(float(norm.isf(reached))) if reached < 1 else middle), math.inf
+        lower, upper = (root(float(stats.norm.isf(reached))) if reached < 1 else middle), math.inf
     else:
-        lower, upper = -math.inf, (root(float(norm.ppf(reached))) if reached < 1 else middle)
+        lower, upper = -math.inf, (root(float(stats.norm.ppf(reached))) if reached < 1 else middle)
 
     def uncorrected(d: float) -> float:
         return standardized(d, False)

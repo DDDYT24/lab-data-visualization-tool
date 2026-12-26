@@ -753,6 +753,18 @@
             }
           ],
           "title": "Conditions"
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "const": "horizontal",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Orientation"
         }
       },
       "required": [
@@ -930,6 +942,17 @@
             }
           ],
           "title": "Decimation"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Layout"
         }
       },
       "required": [
@@ -1196,6 +1219,21 @@
           },
           "title": "Y",
           "type": "array"
+        },
+        "breaks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Breaks"
         },
         "decimation": {
           "anyOf": [

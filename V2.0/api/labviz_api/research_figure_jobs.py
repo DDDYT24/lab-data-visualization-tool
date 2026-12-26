@@ -25,6 +25,7 @@ from .figure_spec import (
     layer_ids,
     parse_figure,
 )
+from .persistence_types import STORAGE_FULL_MESSAGE, storage_full
 from .refusals import PreparationError
 from .research_figure_board import (
     SceneIndex,
@@ -35,8 +36,8 @@ from .research_figure_board import (
     refusal_text,
 )
 from .research_figure_render import check_figure, check_layers, render_board
-from .research_figure_sources import source
-from .research_panel_headers import remember_header, source_header
+from .research_figure_sources import check_header, source
+from .research_panel_headers import HEADER_ONLY, remember_header, source_header
 from .research_store import ResearchStore
 
 LOGGER = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ LOGGER = logging.getLogger(__name__)
 RETRYABLE_CODES = frozenset({"chart-cjk-font", "research-busy"})
 JOB_CANCELLED = "job-cancelled"
 CANCELLED_ERROR = job_error_text(JOB_CANCELLED, "Figure generation cancelled.")
+#: Failures told by a code that do not lie in the figure, so the same one can be drawn again.
+REPEATABLE = frozenset({JOB_CANCELLED, "later-version", "storage-full"})
 
 
 class FigureJobs:
@@ -73,6 +76,8 @@ class FigureJobs:
         self.thread: threading.Thread | None = None
         self.stopping = False
         self.owned: dict[str, CancelToken] = {}
+        # Failures a full disk kept out of the database; tried again until they are in it.
+        self.unrecorded: dict[str, str] = {}
 
     def start(self) -> None:
         with self.lock:
@@ -158,6 +163,7 @@ class FigureJobs:
                         )
                     if cached:
                         headers[chart_id] = json.loads(cached["header_json"])
+                        check_header(headers[chart_id])
                     else:
                         # Older charts are upgraded once, without rewriting their frozen bytes.
                         headers[chart_id] = source_header(source(connection, project_id, chart_id))
@@ -171,7 +177,7 @@ class FigureJobs:
                             **{
                                 key: value
                                 for key, value in header.items()
-                                if key not in {"xSignature", "ySignature", "spec", "firstPage"}
+                                if key not in HEADER_ONLY
                             },
                             "label": placed[index].label,
                             "chartId": chart_id,
@@ -226,7 +232,7 @@ class FigureJobs:
                         "figure-not-found", "This generated revision is unavailable."
                     )
                 refused = refusal(row["error"])
-                if refused is not None and refused["refusal"] != JOB_CANCELLED:
+                if refused is not None and refused["refusal"] not in REPEATABLE:
                     raise PreparationError("figure-build-refused", refused["message"])
                 if row["state"] != "failed":
                     raise PreparationError(
@@ -282,12 +288,14 @@ class FigureJobs:
             with self.lock:
                 if self.stopping:
                     return
+                for unrecorded in tuple(self.unrecorded.items()):
+                    self._record(*unrecorded)
                 pending = tuple(self.owned.items())
             for identifier, token in pending:
                 with self.lock:
                     if self.stopping:
                         return
-                failure = None
+                failure: str | None = None
                 try:
                     with self.execution:
                         self._build(identifier, token)
@@ -296,17 +304,21 @@ class FigureJobs:
                 except PreparationError as error:
                     # The figure cannot be drawn as saved (a note outside its axes, a log
                     # axis over zero): another attempt would fail the same way. A missing
-                    # font or a busy service belongs to this machine and moment instead, so
-                    # that failure stays retryable.
+                    # font or a busy service belongs to this installation and moment
+                    # instead, so that failure stays retryable.
                     failure = str(error) if error.code in RETRYABLE_CODES else refusal_text(error)
-                except Exception:
+                except Exception as failed:
                     try:
                         token.check()
                     except Cancelled:
                         failure = CANCELLED_ERROR
                     else:
                         LOGGER.exception("Figure generation failed for %s", identifier)
-                        failure = "Generation failed; layout retained. Retry generation."
+                        failure = (
+                            job_error_text("storage-full", STORAGE_FULL_MESSAGE)
+                            if storage_full(failed)
+                            else "Generation failed; layout retained. Retry generation."
+                        )
                 finally:
                     self._complete(identifier, token, failure)
 
@@ -314,20 +326,26 @@ class FigureJobs:
         with self.lock:
             if self.owned.get(identifier) is not token:
                 return
-            try:
-                if failure is not None:
-                    with self.store.connect() as connection:
-                        connection.execute(
-                            "UPDATE research_figure_jobs SET state='failed', "
-                            "error=CASE WHEN error=? THEN error ELSE ? END "
-                            "WHERE board_id=? AND state IN ('queued','running')",
-                            (CANCELLED_ERROR, failure, identifier),
-                        )
-            except Exception:
+            if failure is not None:
+                self._record(identifier, failure)
+            del self.owned[identifier]
+            self.slots.release()
+
+    def _record(self, identifier: str, failure: str) -> None:
+        """Write why a figure was not drawn; `running` without a job would never end."""
+        try:
+            with self.store.connect() as connection:
+                connection.execute(
+                    "UPDATE research_figure_jobs SET state='failed', "
+                    "error=CASE WHEN error=? THEN error ELSE ? END "
+                    "WHERE board_id=? AND state IN ('queued','running')",
+                    (CANCELLED_ERROR, failure, identifier),
+                )
+            self.unrecorded.pop(identifier, None)
+        except Exception:
+            if identifier not in self.unrecorded:
                 LOGGER.exception("Could not record figure generation failure for %s", identifier)
-            finally:
-                del self.owned[identifier]
-                self.slots.release()
+            self.unrecorded[identifier] = failure
 
     def _build(self, identifier: str, token: CancelToken) -> None:
         attempt = uuid4().hex

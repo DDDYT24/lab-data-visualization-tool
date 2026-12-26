@@ -20,6 +20,7 @@ from sqlalchemy import func, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from labviz_api.auth import AuthService, MemoryEmailSender
+from labviz_api.classic_chart_render import render_chart
 from labviz_api.config import Settings
 from labviz_api.db.models import (
     DatasetVersion,
@@ -45,11 +46,7 @@ from labviz_api.persistence.exceptions import (
     PersistenceUnavailable,
 )
 from labviz_api.persistence.postgres import PostgresProjectStore
-from labviz_api.processing import (
-    build_preview,
-    build_quality_report,
-    render_chart,
-)
+from labviz_api.processing import build_preview, build_quality_report
 from labviz_api.repository import ProjectRepository as SqliteReferenceRepository
 from labviz_api.share_tokens import ShareTokenCodec
 from labviz_api.storage import LocalObjectStorage, ObjectInfo, StagedObject

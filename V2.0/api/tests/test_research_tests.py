@@ -17,6 +17,7 @@ from labviz_api import research_tests
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
+from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
@@ -250,14 +251,17 @@ def test_several_groups_compare_every_group_and_store_their_comparisons() -> Non
     assert [group["n"] for group in analysis["groups"]] == [6] * 5
 
 
-def test_dunnett_stores_its_seed_and_takes_a_named_control() -> None:
+def test_dunnett_has_no_seed_and_takes_a_named_control() -> None:
     prepared = reference(
         "R05_treatments_vs_control",
         {"value": "value", "group": "treatment", "sample": "well", "experimentalUnit": "well"},
     )
     test = {"method": "one_way_anova", "comparisons": "dunnett", "control": "Untreated"}
     analysis = chart(prepared, test=test)["analysis"]
-    assert analysis["seed"] == 20261129
+    # The version says that these numbers are not those of 2.6; Tukey's are.
+    assert (analysis["seed"], analysis["methodVersion"]) == (0, "2")
+    tukey = chart(prepared, test={"method": "one_way_anova", "comparisons": "tukey"})["analysis"]
+    assert tukey["methodVersion"] == "1"
     rows = analysis["result"]["comparisons"]["rows"]
     assert {row["groups"][1] for row in rows} == {"Untreated"} and len(rows) == 3
     with pytest.raises(PreparationError) as refused:
@@ -788,9 +792,9 @@ def test_saved_xy_results_reopen_and_export_after_pooling_is_refused(
         assert refused.json()["code"] == "stats-xy-pooling"
         assert "Use AUC, filter to one X value" in refused.json()["message"]
         assert client.get(frozen).json()["analysis"] == stored["analysis"]
-        assert (
-            client.get(f"{frozen}/artifact/json").json()["result"]["analysis"] == stored["analysis"]
-        )
+        # The screen is told each p in words as well; the file holds the numbers alone.
+        kept = client.get(f"{frozen}/artifact/json").json()["result"]["analysis"]
+        assert told_analysis(kept) == stored["analysis"]
         assert client.get(f"{frozen}/plan").content == plan.content
         assert client.get(f"{frozen}/artifact/svg").content == svg.content
 

@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
+from .cancellation import checkpoint
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
@@ -18,13 +19,17 @@ from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
 from .engine.stats.fit_comparison import UNIT_METHOD
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
-from .engine.stats.units import counted_repeats, summarize, summary_values
+from .engine.stats.summaries import SD_MINIMUM
+from .engine.stats.units import summarize, summary_values
+from .plan_notes import MarksShown, widest_marks
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
-from .research_preparation import UNSPECIFIED_UNIT
-from .research_strip import JITTER, StripSpec, build_strip
-from .research_styles import COLORS, category_style
+from .research_preparation import UNSPECIFIED_UNIT, table_groups
+from .research_strip import JITTER, JitterMethod, StripSpec, build_strip
+from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
+    BETWEEN_GROUPS,
+    GroupOrder,
     LevelOrder,
     TestSpec,
     _ordered,
@@ -32,9 +37,11 @@ from .research_tests import (
     analysis_inputs,
     check_kind,
     run_test,
+    with_comparison,
 )
 
 MAX_GROUPS = 100
+SummaryUnit = Literal["observation", "sample", "experimental_unit"]
 # The spec fields that only some kinds take.
 KIND_OPTIONS = sorted({option for layer in LAYERS.values() for option in layer.options})
 
@@ -70,6 +77,19 @@ class ConditionTable(ResearchModel):
         return self
 
 
+class SignificanceMarks(ResearchModel):
+    """Which comparisons of the chart's test have a bracket on the figure, and what it says."""
+
+    #: `control`: those with the control group, or with the first level where levels are compared.
+    #: Where the brackets would leave no room for the data, `all` draws those with the control,
+    #: and these none.
+    show: MarksShown = "all"
+    #: The control, for a test that names none; the first of the groups as they are compared
+    #: unless this is one of them.
+    control: str | None = Field(default=None, max_length=160)
+    label: Literal["p", "stars"] = "p"
+
+
 class NonlinearFitSpec(ResearchModel):
     model: Model
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
@@ -95,9 +115,13 @@ class ScientificChartSpec(ResearchModel):
     locale: Literal["en", "zh"] = "en"
     jitter_seed: str = Field(default=JITTER["defaultSeed"], min_length=1, max_length=128)
     jitter_width: float = Field(default=JITTER["defaultWidth"], ge=0, le=JITTER["maxWidth"])
+    #: How a point gets its place beside the others of its group: by its position in the table, so
+    #: an edited value moves one point; charts without it place it by its ID, which every edit of
+    #: the table changes.
+    jitter_method: JitterMethod | None = Field(default=None, exclude_if=lambda value: value is None)
     show_points: bool = True
     summary: SummaryChoice = "none"
-    summary_unit: Literal["observation", "sample", "experimental_unit"] = "experimental_unit"
+    summary_unit: SummaryUnit = "experimental_unit"
     pair_times: list[str] = Field(default_factory=list, max_length=2)
     bandwidth: float | None = Field(default=None, gt=0)
     density_scale: Literal["equal_width", "common_density"] = "equal_width"
@@ -110,22 +134,67 @@ class ScientificChartSpec(ResearchModel):
     auc: AucSpec | None = None
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The order of the groups on the axis and in the legend, and of the lists of results; charts
+    #: without it keep the order of the labels, as text.
+    group_order: GroupOrder | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The groups in the order they are compared: a difference is the earlier minus the later, a
+    #: ratio the earlier over the later. Stored with a comparison of groups when the chart has a
+    #: `group_order`, from the table unless named, so drawing them in another order changes no sign.
+    comparison_order: list[str | None] | None = Field(
+        default=None, max_length=MAX_GROUPS, exclude_if=lambda value: value is None
+    )
+    #: The colours of the labels without a chosen style, by the order they are drawn in; charts
+    #: without it take one of `COLORS` by the name of the label.
+    palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What was measured, the y axis title, with the unit behind it; charts without it show the
+    #: unit, or the name of the column where there is none.
+    value_title: str | None = Field(
+        default=None, max_length=160, exclude_if=lambda value: value is None
+    )
+    #: Where a composed figure, which leaves the footer out, names the kind of error bar; figures
+    #: of charts without it do not name it.
+    error_label: Literal["below_axis"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: What each group was given, drawn under the axis in place of the group names; charts without
     #: it keep their hashes.
     conditions: ConditionTable | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The brackets of the test on the chart's own figure; charts without it have none.
+    marks: SignificanceMarks | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What stands under the name of a group: n of its units, or nothing; charts without it state
+    #: observations and units.
+    count_labels: Literal["n", "none"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: The texts of a figure for a paper: no title unless one was given, and a line under the
+    #: chart that says what it draws; charts without it keep the name of their kind as title.
+    wording: Literal["plain"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Drawn lying, with the groups from the top down and the values to the right; charts without
+    #: it stand upright. It changes no number.
+    orientation: Literal["horizontal"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:
         if len({item.group for item in self.category_styles}) != len(self.category_styles):
             raise ValueError("Category style keys must be unique.")
-        if isinstance(self.level_order, list) and len(set(self.level_order)) != len(
-            self.level_order
-        ):
-            raise ValueError("Level order names each level once.")
+        for name in ("level_order", "group_order", "comparison_order"):
+            order = getattr(self, name)
+            if isinstance(order, list) and len(set(order)) != len(order):
+                raise ValueError("An order names each level or group once.")
         layer = LAYERS[self.kind]
         layer.check(self)
         if self.test is not None:
             check_kind(self.test, self.kind)
+        if self.orientation is not None:
+            if "orientation" not in layer.options:
+                reject("chart-orientation-kind", "This chart kind can only be drawn vertically.")
+            if self.conditions is not None:
+                reject(
+                    "chart-orientation-conditions",
+                    "A + / − table stands under a vertical chart only.",
+                )
         for name in KIND_OPTIONS:
             field = type(self).model_fields[name]
             unused = field.get_default(call_default_factory=True)
@@ -159,7 +228,94 @@ def filled_styles(
     return styles
 
 
-def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+def default_summary(
+    observations: list[dict[str, Any]], kind: LayerKind, unit: SummaryUnit
+) -> SummaryChoice:
+    """The kind's own summary, or as much of it as the smallest group's values allow."""
+    layer = LAYERS[kind]
+    if layer.default_summary == "none":
+        return "none"
+    cells: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for item in observations:
+        level = item.get("factorB") if layer.x_axis == "groupFactorB" else None
+        cells[item["group"], level].append(item)
+    try:
+        fewest = min((len(summary_values(items, unit)) for items in cells.values()), default=0)
+    except PreparationError:
+        # Repeats nobody declared have no mean; a chart that cannot do without one says so.
+        return "mean" if layer.limits.get("minimumSummaries") else "none"
+    return layer.default_summary if fewest >= SD_MINIMUM else "mean"
+
+
+def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> ScientificChartSpec:
+    """The spec of a chart made now: what it leaves open gets today's defaults, written into it.
+
+    Stored specs and templates of earlier versions are never passed here; what they lack means
+    what it meant when they were saved.
+    """
+    # A value that is only a limit is refused later, by name.
+    observations = [
+        item
+        for item in prepared["observations"]
+        if item["exclusionReason"] is None and item["value"] is not None
+    ]
+    unit = spec.summary_unit
+    if "summary_unit" not in spec.model_fields_set:
+        # The units the data declare for every value; readings are independent only by declaration.
+        declared: list[tuple[SummaryUnit, str]] = [
+            ("experimental_unit", "experimentalUnit"),
+            ("sample", "sampleId"),
+        ]
+        unit = next(
+            (name for name, key in declared if all(item[key] is not None for item in observations)),
+            "observation",
+        )
+    defaults: dict[str, Any] = {
+        "group_order": "table",
+        "palette": NEW_PALETTE,
+        "summary_unit": unit,
+        "summary": default_summary(observations, spec.kind, unit),
+        "error_label": "below_axis",
+        "jitter_method": "group_position",
+        "marks": SignificanceMarks(),
+        "count_labels": "n",
+        "wording": "plain",
+    }
+    # The value column of a typed table is made by LabViz, so its name says nothing.
+    steps = prepared.get("plan", {}).get("steps", [])
+    if any(step["kind"] == "table_to_long" for step in steps):
+        defaults["value_title"] = ""
+    left = {name: value for name, value in defaults.items() if name not in spec.model_fields_set}
+    return spec.model_copy(update=left)
+
+
+def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> ScientificChartSpec:
+    """Name what a comparison of the chart's groups (in table order) leaves to the data."""
+    family = METHODS[spec.test.method].family if spec.test is not None else None
+    if family not in BETWEEN_GROUPS and not (spec.fit and spec.fit.compare_ec50):
+        return spec.model_copy(update={"comparison_order": None})
+    chosen = spec.comparison_order or (spec.test.groups if spec.test is not None else [])
+    order = [label for label in dict.fromkeys([*chosen, *table]) if label in table]
+    test = spec.test and with_comparison(spec.test, order)
+    return spec.model_copy(update={"comparison_order": order, "test": test})
+
+
+def comparison_follows(spec: ScientificChartSpec) -> bool:
+    """Whether the chart is drawn without its comparison, which can take far longer than the rest.
+
+    Only a Pearson correlation is part of the drawing: its line and its label.
+    """
+    if spec.test is not None:
+        return spec.test.method != "pearson"
+    return spec.fit is not None and spec.fit.compare_ec50
+
+
+def _compute_chart(
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    compare: bool,
+    analysis: dict[str, Any] | None,
+) -> dict[str, Any]:
     if spec.fit and spec.fit.compare_ec50 and (spec.fit.model != LOGISTIC or spec.test):
         raise PreparationError(
             "fit-comparison-kind", "EC50 comparison needs two 4PL curves and no other test."
@@ -175,15 +331,41 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         raise PreparationError(
             "auc-test-kind", "Compare AUC with a group test on experimental units."
         )
+    order = None
+    if spec.group_order is not None:
+        found = dict.fromkeys(item["group"] for item in prepared["observations"])
+        table = table_groups(prepared.get("plan", {}), list(found))
+        first = spec.group_order if isinstance(spec.group_order, list) else []
+        order = list(dict.fromkeys([*first, *table]))
     normalisation = None
     if spec.normalise is not None:
         observations, normalisation = normalise(
             prepared["observations"], spec.normalise.control, spec.normalise.scale
         )
         prepared = {**prepared, "observations": observations}
+    checkpoint()
     result = build_strip(
-        prepared, StripSpec(jitter_seed=spec.jitter_seed, jitter_width=spec.jitter_width)
+        prepared,
+        StripSpec(
+            jitter_seed=spec.jitter_seed,
+            jitter_width=spec.jitter_width,
+            jitter_method=spec.jitter_method,
+        ),
+        order,
+        by_level=LAYERS[spec.kind].x_axis == "groupFactorB",
     )
+    checkpoint()
+    drawn = {group["label"] for group in result["groups"]}
+    if order is not None:
+        spec = with_direction(spec, [label for label in table if label in drawn])
+    elif spec.comparison_order and set(spec.comparison_order) != drawn:
+        # Without an order to draw them in, a test compares the groups named here and no others.
+        names = ", ".join(sorted(label or "–" for label in drawn))
+        raise PreparationError(
+            "chart-comparison-order",
+            f"The order of comparison has to name every group of the chart and no other: {names}.",
+            groups=names,
+        )
     # A spec without a test or a normalisation dumps as it did before they existed, so its hash
     # stays.
     unset = {name for name in ("test", "normalise", "fit", "auc") if getattr(spec, name) is None}
@@ -200,7 +382,9 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         column := prepared.get("plan", {}).get("mapping", {}).get("value")
     ):
         # Names the y axis. Results with a unit, and those saved before, keep their hashes.
-        result["valueField"] = column
+        result["valueField"] = column if spec.value_title is None else spec.value_title
+    elif spec.value_title:
+        result["valueField"] = f"{spec.value_title} ({result['unit']})"
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]
@@ -240,7 +424,13 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             group.update(summary=None, summaryN=None)
         else:
             group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))
-    layer.compute(result, groups, spec)
+    drawing = spec
+    if spec.fit is not None and spec.fit.compare_ec50 and not compare:
+        drawing = spec.model_copy(
+            update={"fit": spec.fit.model_copy(update={"compare_ec50": False})}
+        )
+    layer.compute(result, groups, drawing)
+    checkpoint()
     areas = None
     if spec.auc is not None:
         areas = unit_areas(groups, spec.auc.baseline, spec.auc.value)
@@ -252,15 +442,21 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
         }
     labels = result.get("factorLevels", [group["label"] for group in result["groups"]])
     styles = {item.group: item.model_dump() for item in spec.category_styles}
-    if styles:
+    # The colours of a palette are not those of the names, so what was chosen is always recorded.
+    if styles or spec.palette:
         result["categoryStyleOverrides"] = list(styles.values())
-    result["spec"]["categoryStyles"] = filled_styles(labels, styles, distinct_colors(result))
-    if spec.test is not None:
-        result["analysis"] = run_test(result, groups, spec.test, summary_values, areas=areas)
+    result["spec"]["categoryStyles"] = (
+        palette_styles(spec.palette, labels, styles)
+        if spec.palette
+        else filled_styles(labels, styles, distinct_colors(result))
+    )
+    test = spec.test if compare or not comparison_follows(spec) else None
+    if test is not None:
+        result["analysis"] = analysis or run_test(result, groups, test, summary_values, areas=areas)
         if layer.x_axis == "numeric" and result["analysis"]["method"] == "pearson":
             inputs = set(result["analysis"]["inputObservationIds"])
             members = [item for item in observations if item["id"] in inputs]
-            x, y = _pairs(spec.test, members, summary_values)
+            x, y = _pairs(test, members, summary_values)
             line_x, line_y = regression_line(x, y)
             result["xyRegression"] = {"x": line_x, "y": line_y}
     elif comparison := result.pop("fitComparison", None):
@@ -273,8 +469,10 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
                 counts[unit["group"]] += 1
             group_counts = [{"group": label, "n": n} for label, n in counts.items()]
         else:
+            fitted = {curve["group"]: curve["n"] for curve in result["fits"]["curves"]}
             group_counts = [
-                {"group": curve["group"], "n": curve["n"]} for curve in result["fits"]["curves"]
+                {"group": row["group"], "n": fitted[row["group"]]}
+                for row in comparison["result"]["curveEc50s"]
             ]
         result["analysis"] = {
             **comparison,
@@ -290,19 +488,20 @@ def _compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[
             "seed": 0,
             "design": {"between": ["group"], "within": None},
             **analysis_inputs(result, observations, group_counts),
-            "repeats": None
-            if per_unit
-            else counted_repeats(observations, sum(row["n"] for row in group_counts)),
+            "repeats": None,
             "assumptions": None,
         }
+    if spec.marks is not None and "analysis" in result:
+        result["marksFit"] = widest_marks(result)
     if areas is not None:
         gaps = (
             result["analysis"].get("aucMissingInternalTimes")
-            if spec.test is not None
+            if test is not None
             else missing_internal_times(areas)
         )
         if gaps:
             result["auc"]["missingInternalTimes"] = gaps
+    checkpoint()
     # A versioned compact encoding still binds the entire result, including all observations.
     # Old frozen chart hashes/artifacts are never rewritten.
     result["resultFingerprintVersion"] = "canonical-utf8-json-v2"
@@ -331,9 +530,9 @@ def result_fingerprint(result: dict[str, Any]) -> str:
     return hashlib.sha256(to_json(payload, ensure_ascii=False, round_trip=True)).hexdigest()
 
 
-def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
-    """The choices a saved result was computed from, without the styles that were filled in."""
-    styles = result.get("categoryStyleOverrides")
+def chosen_styles(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The styles somebody chose, without those that were filled in for the other labels."""
+    styles: list[dict[str, Any]] | None = result.get("categoryStyleOverrides")
     if styles is None:
         filled = result["spec"]["categoryStyles"]
         own = filled_styles([style["group"] for style in filled], {}, distinct_colors(result))
@@ -343,12 +542,28 @@ def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
             if filled == own
             else [style for style in filled if style != category_style(style["group"])]
         )
-    return ScientificChartSpec.model_validate({**result["spec"], "categoryStyles": styles})
+    return styles
 
 
-def compute_chart(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
+    """The choices a saved result was computed from, without the styles that were filled in."""
+    # The rest of a result can be read only where its spec is known.
+    ScientificChartSpec.stored(result["spec"])
+    return ScientificChartSpec.stored({**result["spec"], "categoryStyles": chosen_styles(result)})
+
+
+def compute_chart(
+    prepared: dict[str, Any],
+    spec: ScientificChartSpec,
+    *,
+    compare: bool = True,
+    analysis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The chart's result. Without `compare`, one whose comparison follows (`comparison_follows`)
+    has none yet: that result is only for showing the drawing early, and is never stored.
+    `analysis` is that of the same test on the same values, where it is known already."""
     try:
-        return _compute_chart(prepared, spec)
+        return _compute_chart(prepared, spec, compare, analysis)
     except PreparationError:
         raise
     except (ArithmeticError, ValueError) as exc:
