@@ -11,7 +11,7 @@ import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
-import { PeakNumbers, type DrawnPeak } from "./chart-peaks";
+import { PeakNumbers, type PeakProps } from "./chart-peaks";
 import { ChartTestOptions, ChartXYSettings, type ChartTestProps } from "./research-chart-test";
 
 export type ChartSettingsProps = {
@@ -20,11 +20,7 @@ export type ChartSettingsProps = {
   drawn: ScientificChartSpec | undefined;
   /** The most of the comparisons that the last computed figure had room to mark. */
   marksFit: MarksShown;
-  /** The fitted peaks of the figure on the screen, and what the workspace does with them. */
-  peaks?: DrawnPeak[]; placing?: boolean; onPlacing?: (placing: boolean) => void;
-  /** An option of the fit that is pointed at, to show what it would draw. */
-  onPeek?: (fit: PeakFit | null) => void;
-};
+} & PeakProps;
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
   kind: settings.kind, mapping: data.mapping, groups: data.groups, language, auc: choices.auc, value: choices.chosenTest, mu: settings.mu,

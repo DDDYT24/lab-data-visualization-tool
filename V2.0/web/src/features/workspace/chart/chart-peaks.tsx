@@ -8,14 +8,21 @@ import type { EChartsType } from "echarts";
 import { useTranslations } from "next-intl";
 
 import { focusRing, moves, spring, still } from "@/components/common/styles";
+import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import type { RenderPlan } from "@/domain/render-plan";
 import { peakBaselines, peakShapes, type FittedPeak, type PeakFit, type ScientificChartSpec } from "@/domain/research-charts";
 import { paperAccent } from "@/theme/theme";
-import type { ChartSettingsProps } from "./chart-part-settings";
 import { samePart, type ChartPart } from "./chart-parts";
 
 /** A fitted peak, named by its number from the left, in the colour the figure has it in. */
 export type DrawnPeak = FittedPeak & { name: string; color?: string };
+
+export type PeakProps = {
+  /** The fitted peaks of the figure on the screen, and what the workspace does with them. */
+  peaks?: DrawnPeak[]; placing?: boolean; onPlacing?: (placing: boolean) => void;
+  /** An option of the fit that is pointed at, to show what it would draw. */
+  onPeek?: (fit: PeakFit | null) => void;
+};
 
 export function drawnPeaks(fitted: FittedPeak[] | undefined, plan: RenderPlan | null | undefined): DrawnPeak[] | undefined {
   return fitted?.map((peak, index) => {
@@ -40,7 +47,8 @@ const toggle = { textTransform: "none", px: 0.5, minHeight: 36, flex: "1 1 auto"
 const row = { display: "flex", alignItems: "center", height: 40, borderRadius: 1, transition: "background-color 150ms", ...still };
 
 /** How the peaks are fitted, and which. An option that is pointed at is shown in the figure before it is taken. */
-export function ChartPeaks({ editor: { settings, change }, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: ChartSettingsProps & {
+export function ChartPeaks({ editor: { settings, change }, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
+  editor: ChartEditor;
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
 }) {
   const t = useTranslations("chartSettings");
@@ -97,7 +105,7 @@ export function ChartPeaks({ editor: { settings, change }, peaks, placing = fals
 }
 
 /** What the fit says of one peak. */
-export function PeakNumbers({ editor: { settings, change }, drawn, peaks = [], name }: ChartSettingsProps & { drawn: ScientificChartSpec | undefined; name: string }) {
+export function PeakNumbers({ editor: { settings, change }, drawn, peaks = [], name }: PeakProps & { editor: ChartEditor; drawn: ScientificChartSpec | undefined; name: string }) {
   const t = useTranslations("chartSettings");
   const peak = peaks.find((each) => each.name === name);
   if (!peak) return null;
