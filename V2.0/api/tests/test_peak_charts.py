@@ -213,6 +213,9 @@ def test_the_labels_of_a_figure_stay_over_their_peaks() -> None:
     [cut, lower] = labels_of(result, axes={"y": {"domain": [0, 50]}})
     assert (cut[0], lower[0]) == (first[0], second[0])
     assert 45 < cut[1] <= 50 and 45 < lower[1] <= 50
+    # On a long axis the two stand close together, and there not on one height.
+    [cut, lower] = labels_of(result, axes={"x": {"domain": [0, 400]}, "y": {"domain": [0, 50]}})
+    assert cut[1] - lower[1] == pytest.approx(3)
 
 
 def test_a_caption_says_when_the_errors_are_too_small() -> None:

@@ -521,11 +521,21 @@ def position_result_notes(
         return axis_value(scale, low + fraction * (high - low))
 
     axes, highest = panel["axes"], at("y", 0.95)
-    named = [
-        {**note, "y": min(note["y"], highest)}
-        for note in notes
-        if "at" in note and inside(axes["x"], note["x"]) and note["y"] >= min(axes["y"]["domain"])
-    ]
+    named: list[dict[str, Any]] = []
+    cut: list[float] = []
+    ends = [axis_position(axes["x"]["scale"], edge) for edge in axes["x"]["domain"]]
+    for note in notes:
+        if "at" not in note or not inside(axes["x"], note["x"]):
+            continue
+        if note["y"] < min(axes["y"]["domain"]):
+            continue
+        y = note["y"]
+        if y > highest:
+            # Those cut off by the end of the axis are staggered where they would meet.
+            place = axis_position(axes["x"]["scale"], note["x"]) / abs(ends[1] - ends[0])
+            y = at("y", 0.95 - 0.06 * sum(abs(place - other) < 0.08 for other in cut))
+            cut.append(place)
+        named.append({**note, "y": y})
     results = [note for note in notes if "at" not in note]
     return named + [
         {**note, "x": at("x", 0.5), "y": at("y", 0.93 - 0.06 * i)} for i, note in enumerate(results)

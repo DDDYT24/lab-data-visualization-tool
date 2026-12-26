@@ -319,7 +319,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const unseen = draft.error as { code?: string; params?: { x?: string } } | null;
   const refusedPeak = settings.peakFit.positions && ["peaks-indistinct", "peaks-outside"].includes(unseen?.code ?? "") ? Number(unseen?.params?.x) : null;
   // Where they cannot be found, the figure comes without peaks, and they are placed in it.
-  const unfound = choices.takes("peakFit") && !settings.peakFit.positions && ["peaks-many", "fit-nonconvergent"].includes(unseen?.code ?? "");
+  const unfound = choices.takes("peakFit") && !settings.peakFit.positions && ["peaks-many", "fit-nonconvergent", "fit-too-few"].includes(unseen?.code ?? "");
   function placeThem() {
     const fit = { ...settings.peakFit, positions: [] };
     setPeakFit(fit); setPlacing(true, fit);
@@ -372,7 +372,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
             selected={tracing.knows ? [] : selected} showParameterTables={!shownSpec.fit || fitInPlan}
             over={(canvas) => <>
               <ChartPartLayer chart={canvas} plan={plan} {...partNames} part={part} hovered={hovered} onHover={setHovered} onPart={openPart} tracing={tracing} />
-              {placing && peaks && upToDate && <PeakPlacer chart={canvas} plan={plan} onCancel={() => setPlacing(false)}
+              {placing && peaks && <PeakPlacer chart={canvas} plan={plan} ready={upToDate} onCancel={() => setPlacing(false)}
                 onPlace={(x) => { setPlacingIn(null); setPeakFit(withPeak(settings.peakFit, peaks, x)); }} />}
             </>} />
             : chart && savedSpec && !planOf ? <Stack spacing={1}>

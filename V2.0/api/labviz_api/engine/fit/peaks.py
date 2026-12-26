@@ -50,6 +50,8 @@ AIC_MARGIN = 10.0
 STRAY = 0.05
 #: An area is told from none when it is this many times its standard error.
 AREA_ERRORS = 2
+#: Residuals below this part of the range of the data cannot be seen, whatever their pattern.
+INVISIBLE = 1e-5
 #: In data without noise the fits differ by rounding alone, which is below this part of the range.
 ROUNDING = 1e-9
 #: A maximum is a peak when it stands out by more than noise alone reaches from its lowest to its
@@ -57,6 +59,10 @@ ROUNDING = 1e-9
 PROMINENCE_SPARE = 1.5
 #: and by this part of the range of the data.
 PROMINENCE_FLOOR = 0.02
+#: Readings were smoothed before when their differences of this order grow by this factor from
+#: neighbours to every second one. White noise does not grow, a moving average does by 1.4.
+SMOOTHED_ORDER = 4
+SMOOTHED_FACTOR = 1.25
 #: The noise a smoothing left is seen where the curve is quietest, over these many times its width,
 #: where the data have parts enough that one of them holds no peak.
 QUIET_LAGS = (3, 6, 12)
@@ -337,6 +343,16 @@ def _spread(bends: Vector) -> float:
     return 1.4826 * float(np.median(np.abs(bends - np.median(bends)))) / math.sqrt(6)
 
 
+def _smoothed(y: Vector) -> bool:
+    """Whether the noise of neighbours is related. Peaks hardly show in differences this high."""
+    near = far = y
+    for _ in range(SMOOTHED_ORDER):
+        near, far = np.diff(near), far[2:] - far[:-2]
+    if not len(far):
+        return False
+    return bool(np.median(np.abs(far)) > SMOOTHED_FACTOR * np.median(np.abs(near)))
+
+
 def _quiet_noise(smooth: Vector, sigma: float) -> float:
     """What noise a smoothing left, where the curve is quietest.
 
@@ -364,6 +380,7 @@ def find_peaks(y: Vector) -> list[int]:
         return []
     # Rounded readings are often the same, and then their differences do not show the rounding.
     noise = max(_spread(np.diff(y, 2)), float(np.diff(np.unique(y)).min()) / 2)
+    smoothed = _smoothed(y)
     # One or two readings that stand alone, as a cosmic ray leaves them, are no peak: the median
     # of five takes them out. The fit still has them.
     y = ndimage.median_filter(y, 5, mode="nearest")
@@ -375,7 +392,8 @@ def find_peaks(y: Vector) -> list[int]:
         white = noise / math.sqrt(2 * sigma * math.sqrt(math.pi))
         reach = 2 * math.sqrt(2 * math.log(len(y) / sigma)) + PROMINENCE_SPARE
         across = float(np.ptp(y))
-        quiet = min(reach * _quiet_noise(smooth, sigma), QUIET_MOST * across)
+        # Among peaks that stand side by side no part is quiet, so this is not asked without need.
+        quiet = min(reach * _quiet_noise(smooth, sigma), QUIET_MOST * across) if smoothed else 0.0
         least = max(reach * white, quiet, PROMINENCE_FLOOR * across)
         found, _ = signal.find_peaks(smooth, prominence=least)
         _, _, left, right = signal.peak_widths(smooth, found, rel_height=0.5)
@@ -462,9 +480,9 @@ def _start(shape: Shape, x: Vector, y: Vector, design: Vector, centres: Vector) 
 def _patterned(residuals: Vector) -> bool:
     """Whether neighbours are related, by Durbin and Watson's ratio.
 
-    It is about 2, give or take 2 / sqrt(n), when they are not. Rounding errors do not count."""
+    It is about 2, give or take 2 / sqrt(n), when they are not. Residuals nobody sees are none."""
     n, rss = len(residuals), float(residuals @ residuals)
-    if rss <= n * ROUNDING**2:
+    if rss <= n * INVISIBLE**2:
         return False
     return float(np.sum(np.diff(residuals) ** 2)) / rss < 2 - PATTERN_ERRORS * 2 / math.sqrt(n)
 
@@ -496,6 +514,12 @@ def _unshown(
             return index, "peaks-indistinct"
         if peak["height"].value <= ROUNDING:
             return index, "peaks-indistinct"
+        for other, start in zip(found, centres, strict=True):
+            # It left its place for a peak that was there already, to share the shape of that one.
+            beside, stayed = abs(at - other["centre"].value), abs(other["centre"].value - start)
+            moved = abs(at - centre)
+            if stayed < moved and moved > max(2 * beside, other["width"].value / 2):
+                return index, "peaks-indistinct"
     if not found:
         return None
 

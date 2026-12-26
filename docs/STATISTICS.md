@@ -218,20 +218,24 @@ together by least squares, every point with the same weight.
   subtracted beforehand: that takes the tails of the peaks with it and makes the areas too small.
 - **Finding:** a maximum is a peak when it stands out by more than noise alone would, and by at least 2 %
   of the range of the data, at some width of Gaussian smoothing. The noise is measured where the curve is
-  quietest. The smoothing only finds peaks; the fit uses the data as they are.
+  quietest when neighbouring readings are related, and from reading to reading otherwise. The smoothing only
+  finds peaks; the fit uses the data as they are.
   - Only peaks that point up and have their maximum inside the data are found. A shoulder without a maximum
     of its own is not: add it by hand.
   - One or two readings that stand alone, as a cosmic ray leaves them, are not taken for a peak, though they
-    stay in the fit. A weak peak only two points wide can be missed for the same reason.
+    stay in the fit. A peak only two points wide can be missed for the same reason.
   - Noise that was smoothed before it came here looks like small peaks. Beside real peaks it is mostly told
-    apart; a curve that holds nothing else can still be given some.
+    apart; a curve that holds nothing else can still be given some. Where peaks stand close together in
+    such data, or are narrower than about 12 points, those below a quarter of the range can be missed: add
+    them by hand.
 - **A peak has to show in the data.** It does not when its height is less than about 4 standard errors or
-  its area less than 2, when the fit moves it by more than its own width and 5 % of the range of x, or when
+  its area less than 2, when the fit moves it by more than its own width and 5 % of the range of x or onto a peak that is there already, or when
   one peak explains it and a neighbour closer than one width as well (the AIC rises by no more than 10). A
   found peak that does not show is left out; for one placed by hand the fit is refused with its place. A
   peak whose centre ends at the edge of the data is refused too: its area would be a guess.
   - A peak placed by hand while others are left out is judged by the residuals around it. Its standard
-    errors still count all residuals, those of the peaks left out as well.
+    errors still count all residuals, those of the peaks left out as well, and its baseline runs through
+    them: its area is not right before its neighbours are fitted too.
 - Standard errors come from the Jacobian at the solution and RSS/(*n* − *p*); that of the area takes the
   correlation of height, width and mixture into account. A mixture that ends at 0 or 1 is held there.
 - **The errors hold for a baseline that the polynomial can follow.** Three overlapping pseudo-Voigt peaks,

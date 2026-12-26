@@ -119,7 +119,7 @@ export function PeakNumbers({ editor: { settings, change }, drawn, peaks = [], n
 type Plot = { left: number; top: number; width: number; height: number; low: number; high: number };
 
 /** The plot while the place of a new peak is chosen in it, by the pointer or the arrow keys; Enter or a click takes it. */
-export function PeakPlacer({ chart, plan, onPlace, onCancel }: { chart: EChartsType; plan: RenderPlan; onPlace: (x: number) => void; onCancel: () => void }) {
+export function PeakPlacer({ chart, plan, ready = true, onPlace, onCancel }: { chart: EChartsType; plan: RenderPlan; ready?: boolean; onPlace: (x: number) => void; onCancel: () => void }) {
   const t = useTranslations("chartSettings");
   const [plot, setPlot] = useState<Plot | null>(null);
   const [place, setPlace] = useState<number | null>(null);
@@ -151,7 +151,7 @@ export function PeakPlacer({ chart, plan, onPlace, onCancel }: { chart: EChartsT
   // As exact as a pixel.
   const digits = Math.min(10, Math.max(0, -Number(step.toExponential().split("e")[1])));
   const under = (event: { clientX: number }) => kept(plot.low + (event.clientX - own.current!.getBoundingClientRect().left) * step);
-  const take = (x: number) => onPlace(kept(Number(x.toFixed(digits))));
+  const take = (x: number) => ready && onPlace(kept(Number(x.toFixed(digits))));
   function keyDown(event: KeyboardEvent) {
     const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
     if (by) setPlace(kept(at + by * step * (event.shiftKey ? 25 : 4)));
@@ -163,7 +163,7 @@ export function PeakPlacer({ chart, plan, onPlace, onCancel }: { chart: EChartsT
   return <Box ref={own} role="slider" tabIndex={0} aria-label={t("peak.newPeak")} aria-valuemin={first} aria-valuemax={last} aria-valuenow={at} aria-valuetext={at.toFixed(digits)} data-testid="peak-placer"
     onKeyDown={keyDown} onPointerDown={(event) => setPlace(under(event))} onPointerMove={(event) => setPlace(under(event))} onClick={(event) => take(under(event))}
     style={{ left: plot.left, top: plot.top, width: plot.width, height: plot.height }}
-    sx={{ position: "absolute", zIndex: 1, cursor: "crosshair", outline: "none", borderRadius: 1, boxShadow: `inset 0 0 0 1.5px ${paperAccent}`, touchAction: "none",
+    sx={{ position: "absolute", zIndex: 1, cursor: ready ? "crosshair" : "progress", outline: "none", borderRadius: 1, boxShadow: `inset 0 0 0 1.5px ${paperAccent}`, touchAction: "none",
       "@keyframes labviz-place": { from: { opacity: 0 } }, animation: `labviz-place 180ms ${spring}`, ...still }}>
     <Box aria-hidden style={{ transform: `translateX(${(at - plot.low) / step}px)` }} sx={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 0, borderLeft: `1.5px solid ${paperAccent}` }}>
       <Box sx={{ position: "absolute", top: 6, left: 0, transform: "translateX(-50%)", px: 0.75, py: 0.25, borderRadius: 1, bgcolor: paperAccent, color: "white", fontSize: 12, lineHeight: 1.4, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{at.toFixed(digits)}</Box>

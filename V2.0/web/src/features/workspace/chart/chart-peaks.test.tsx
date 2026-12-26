@@ -122,6 +122,20 @@ describe("placing a peak", () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
+  it("stays, takes nothing and leaves the focus alone while another setting is drawn", async () => {
+    await start();
+    const title = document.createElement("input"); document.body.append(title); title.focus();
+    const drawn = (ready: boolean) => show(<PeakPlacer chart={chart} plan={plan} ready={ready} onPlace={onPlace} onCancel={onCancel} />);
+    await drawn(false);
+    await key("Enter");
+    expect(onPlace).not.toHaveBeenCalled();
+    await drawn(true);
+    expect(document.activeElement).toBe(title);
+    await key("Enter");
+    expect(onPlace).toHaveBeenCalledOnce();
+    title.remove();
+  });
+
   it("takes the place of a click, as exact as a pixel and never beyond the data", async () => {
     await start();
     const click = (clientX: number) => act(async () => { slider().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX })); });

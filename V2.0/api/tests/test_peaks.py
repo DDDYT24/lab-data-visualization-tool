@@ -203,6 +203,33 @@ def test_peaks_that_stand_side_by_side_are_no_noise(points: int) -> None:
     assert peaks.find_peaks(y) == pytest.approx(centres, abs=1)
 
 
+@pytest.mark.parametrize("part", [0.12, 0.18, 0.25])
+def test_a_small_peak_among_large_ones_is_found(part: float) -> None:
+    x = np.linspace(0, 1000, 500)
+    rows = [(100 * (part if i == 4 else 1), 62.5 + 125 * i, 40.0, 0.0) for i in range(8)]
+    fit = peaks.fit_peaks(x.tolist(), spectrum(x, rows, 1).tolist(), "gaussian", "line")
+    assert [peak.centre.value for peak in fit.peaks] == pytest.approx(
+        [centre for _, centre, _, _ in rows], abs=3
+    )
+
+
+@pytest.mark.parametrize("place", [20, 60])
+def test_a_place_is_not_filled_by_a_second_copy_of_another_peak(place: float) -> None:
+    x = np.linspace(0, 100, 500)
+    for seed in range(5):
+        # Two Gaussians on one centre fit this shape better than one does.
+        y = spectrum(x, [(100, 40, 8, 0.3)], 1, seed) + 20
+        with pytest.raises(PreparationError) as refused:
+            peaks.fit_peaks(x.tolist(), y.tolist(), "gaussian", "constant", [40, place])
+        assert refused.value.params["x"] == f"{place:g}"
+
+
+def test_perfect_data_have_no_pattern() -> None:
+    x = np.linspace(0, 10, 200)
+    y = spectrum(x, [(10, 5, 1, 0)], 0)
+    assert not peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "constant").patterned
+
+
 def test_narrow_peaks_among_many_points_are_all_fitted() -> None:
     x = np.linspace(0, 1000, 20_000)
     rows = [(100.0, 25.0 + 50 * i, 0.15, 0.5) for i in range(20)]
