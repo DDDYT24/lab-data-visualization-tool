@@ -93,9 +93,11 @@ def fit_counts(
         )
 
 
-def wrap_results(ax: Any, notes: list[dict[str, Any]], renderer: Any) -> None:
-    """Break a result written across the plot where the plot is narrower than its text."""
-    places = {(note["x"], note["y"]) for note in notes if note["kind"] == "text"}
+def wrap_results(ax: Any, panel: dict[str, Any], renderer: Any) -> None:
+    """Break a text written across the plot where the plot is narrower than it."""
+    places = {(note["x"], note["y"]) for note in panel.get("notes", []) if note["kind"] == "text"}
+    if "orientation" in panel:
+        places = {(y, x) for x, y in places}
     available = ax.bbox.width - renderer.points_to_pixels(8)
     for text in ax.texts:
         if text.get_position() not in places:

@@ -106,12 +106,19 @@ def write_names(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
         above += row["label"].count("\n") + 1
 
 
+def width_share(ax: Any) -> float:
+    """What the plot's cell has of the page's width."""
+    cell = ax.get_subplotspec()
+    ratios = cell.get_gridspec().get_width_ratios()
+    return float(sum(ratios[cell.colspan.start : cell.colspan.stop]) / sum(ratios))
+
+
 def write_sides(
     ax: Any, panel: dict[str, Any], size: float, renderer: Any, share: float = 1.0
 ) -> None:
     """Write the names left of a lying plot, and as many of its values below as have room.
 
-    `share` is what the plot's cell has of the page's width.
+    `share` is the `width_share` of a panel on a figure.
 
     The name of the values takes the lines it needs, so that it never makes the plot narrower.
     """
@@ -255,7 +262,7 @@ def lay_out_chart(
         under -= table_height + 2 * GAP_POINTS * point
     footer.set(x=left, y=under / page.height, verticalalignment="top")
     name_bracket_lines(ax)
-    wrap_results(ax, panel.get("notes", []), renderer)
+    wrap_results(ax, panel, renderer)
     if table is not None and not panel.get("riskTable"):
         fit_parameter_table(table, renderer)
 
@@ -454,8 +461,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     ax.yaxis.label.set_fontsize(size)
     if drawn and drawn["axes"]["x"]["scale"] == "category":
         if lying:
-            (first, last), grid = panel.columns, ax.get_subplotspec().get_gridspec()
-            write_sides(ax, drawn, size, renderer, (last - first + 1) / grid.ncols)
+            write_sides(ax, drawn, size, renderer, width_share(ax))
         else:
             write_names(ax, drawn, size, renderer)
     beside = max(0.0, ax.bbox.x0 - ax.yaxis.get_tightbbox(renderer).x0)
@@ -604,4 +610,4 @@ def lay_out_board(
         if panel.plan is None or "orientation" not in panel.plan["panels"][0]:
             thin_y_ticks(panel.ax, renderer)
         if panel.plan is not None:
-            wrap_results(panel.ax, panel.plan["panels"][0].get("notes", []), renderer)
+            wrap_results(panel.ax, panel.plan["panels"][0], renderer)

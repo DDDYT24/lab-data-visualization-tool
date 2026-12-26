@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
+from test_bound_brackets import bracket
 from test_clear_layout import (
     CHARTS,
     CONDITIONS,
@@ -45,7 +46,7 @@ from labviz_api.render_plan_draw import NOTE, NOTE_LABEL
 from labviz_api.research_chart_draft import LOOKS
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec
-from labviz_api.research_figure_render import render_board
+from labviz_api.research_figure_render import figure_inches, render_board
 from labviz_api.research_figure_sources import scientific_source
 
 FIXTURE: dict[str, Any] = json.loads(
@@ -561,6 +562,85 @@ def test_a_note_of_a_lying_panel_lands_where_it_was_dropped(index: int) -> None:
     # Thrown off the page it stops inside the plot, which the figure still takes.
     for far in ((1.0, 1.0), (-1.0, -1.0)):
         assert view.draw(apply(spec, part, view.move(spec, part, far)["change"]))["elements"]
+
+
+@pytest.mark.parametrize("scale", ["linear", "log10"])
+def test_the_other_parts_of_lying_panels_land_where_they_were_dropped(scale: str) -> None:
+    sources = {
+        "a": bars("grouped_strip", **LYING),
+        "b": scientific_source(NAMED["factor"](**LYING), "r"),
+        "c": bars(),
+    }
+    spec = board("ABC", canvas={"sizePreset": "journal_183"})
+    test = sources["a"]["scientific"]["analysis"]
+    bound = bracket(
+        chartId="a",
+        labelStyle="p",
+        pair=["Dose 0", "Dose 1"],
+        method=test["method"],
+        comparisonMethod=test["result"]["comparisons"]["method"],
+    ).model_dump(by_alias=True, mode="json")
+    for panel, body in enumerate(
+        ({"annotations": [bound], "axes": {"y": {"scale": scale}}}, {"axes": {"y": {}}})
+    ):
+        given = spec.panels[panel].model_dump(by_alias=True) | body
+        spec.panels[panel] = type(spec.panels[panel]).model_validate(given)
+    view = Editor(sources)
+    parts = [e for e in view.draw(spec)["elements"] if e["reach"] is not None]
+    kinds = {(e["kind"], e["panel"]) for e in parts}
+    assert {("note", "A"), ("legend", "B")} < kinds and any(k == "columnEdge" for k, _ in kinds)
+    wide, tall = (side * 25.4 for side in figure_inches(spec))
+    for before in parts:
+        part = (before["kind"], before["panel"], before["index"])
+        left, right, up, down = before["reach"]
+        by = (min(max(-0.02, left), right), min(max(0.03, up), down))
+        after = element(view.draw(apply(spec, part, view.move(spec, part, by)["change"])), *part)
+        assert (after[0] - before["box"][0] - by[0]) * wide == pytest.approx(0, abs=0.5), part
+        assert (after[1] - before["box"][1] - by[1]) * tall == pytest.approx(0, abs=0.5), part
+
+
+def test_brackets_of_a_lying_panel_have_room_along_its_width() -> None:
+    def drawn(rows: int, cols: int) -> tuple[float, float]:
+        """The size of the p-values, and where the values end."""
+        spec = board(
+            "ABC", canvas={"sizePreset": "custom", "width": 183, "height": 180, "unit": "mm"}
+        )
+        spec.layout.rows, spec.layout.cols = rows, cols
+        files = render_board([bars(**LYING)] * 3, spec)[0]
+        sizes = re.findall(r"font-size: ([\d.]+)px[^>]*>p [&=]", files["svg"].decode())
+        assert len(sizes) == 9
+        return min(map(float, sizes)), panels_of(files)[0]["axes"]["y"]["domain"][1]
+
+    # Narrow panels keep readable p-values; flat ones are not drawn half empty. Values end at 915.
+    (narrow, _), (flat, end) = drawn(1, 3), drawn(3, 1)
+    assert narrow >= 8 and flat >= 8
+    assert end < 1.4 * 915
+
+
+def test_a_long_note_on_a_lying_panel_is_broken_into_lines() -> None:
+    words = "A long note somebody wrote about these groups and what it means for the next one"
+    spec = board("AB", canvas={"sizePreset": "journal_183"})
+    note = {"kind": "text", "x": 1, "y": 500, "text": words}
+    body = spec.panels[1].model_dump(by_alias=True) | {"annotations": [note]}
+    spec.panels[1] = type(spec.panels[1]).model_validate(body)
+    plain = scientific_source(new_chart(table(doses(3)), kind="bar_points", **LYING), "r")
+    view = Editor({"a": bars(), "b": plain})
+    elements = view.draw(spec)
+    (x, _, wide, tall), plot = element(elements, "note", "B", 0), element(elements, "panel", "B")
+    assert plot[0] <= x and x + wide <= plot[0] + plot[2] and tall > 0.05
+    assert words not in view.files(spec)["svg"].decode()
+
+
+def test_a_wider_column_shows_more_of_the_names_beside_a_lying_plot() -> None:
+    sources = [bars(), scientific_source(NAMED["many"](**LYING), "r")]
+
+    def name(*ratios: int) -> str:
+        spec = board("AB", canvas={"sizePreset": "journal_183"})
+        spec.layout.column_ratios = list(ratios)
+        svg = render_board(sources, spec)[0]["svg"].decode()
+        return re.findall(r">(Com[^<]*)<", svg)[0]
+
+    assert len(name(1, 3)) > len(name(1, 1)) > len(name(3, 1))
 
 
 def test_the_api_draws_and_saves_lying_charts_and_figures_of_them(tmp_path: Path) -> None:

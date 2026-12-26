@@ -153,15 +153,17 @@ it("rebinds only the replaced chart's bracket references", () => {
 });
 
 it.each([
-  [undefined, ["X axis", "Y axis"], ["Horizontal line", "Y"]],
-  ["horizontal" as const, ["Y axis", "X axis"], ["Vertical line", "X"]],
-])("names the axes and lines of a panel as they are seen (%s)", async (orientation, axes, [line, place]) => {
+  [undefined, ["X axis", "Y axis"], ["Horizontal line", "Y"], "Height"],
+  ["horizontal" as const, ["Y axis", "X axis"], ["Vertical line", "X"], "X"],
+])("names the axes and lines of a panel as they are seen (%s)", async (orientation, axes, [line, place], reach) => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   try {
     // A line at a value: level in an upright chart, standing in a lying one.
-    const panel = { ...emptyDraft().panels[0]!, chartId: "chart", notes: [{ kind: "hline" as const, value: 3, label: "" }] };
+    const panel = { ...emptyDraft().panels[0]!, chartId: "chart", notes: [
+      { kind: "hline" as const, value: 3, label: "" }, { kind: "bracket" as const, x: [0, 1] as [number, number], y: 4, label: "" },
+    ] };
     await act(async () => root.render(<NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <ResearchFigurePanelEditor projectId="project" language="en" orientation={orientation}
         panel={panel} label="A" axes={null} sharedX={false} sharedY={false} legend={false} candidates={[]}
@@ -170,8 +172,10 @@ it.each([
     const nameOf = (field: string) => container.querySelector(`[data-figure-field="${field}"]`)!.textContent;
     expect(nameOf("xAxis")).toContain(axes[0]);
     expect(nameOf("yAxis")).toContain(axes[1]);
-    const section = container.querySelector(`section[aria-label="${line} 1"]`)!;
-    expect([...section.querySelectorAll("label")].map((label) => label.textContent?.replace(/[^A-Za-z]/g, ""))).toContain(place);
+    const fields = (note: string) => [...container.querySelectorAll(`section[aria-label="${note}"] label`)]
+      .map((label) => label.textContent?.replace(/[^A-Za-z]/g, ""));
+    expect(fields(`${line} 1`)).toContain(place);
+    expect(fields("Significance bracket 2")).toContain(reach);
   } finally {
     await act(async () => root.unmount());
     container.remove();

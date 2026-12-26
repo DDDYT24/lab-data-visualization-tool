@@ -410,7 +410,7 @@ def lay_out_as_before(
     fit_text_margins(figure, [ax])
     if counted:
         fit_counts(ax, panel, renderer)
-    wrap_results(ax, panel.get("notes", []), renderer)
+    wrap_results(ax, panel, renderer)
     if table_axis is not None and not panel.get("riskTable"):
         fit_parameter_table(table_axis, renderer)
         fit_legend(ax, renderer)

@@ -126,7 +126,7 @@ function NoteFields({ field, note, axes, orientation, disabled, onChange, t }: {
       </>;
       case "bracket": return <>
         {pair(x, note.x, axes?.x, (values) => onChange({ ...note, x: values }))}
-        <PositionField t={t} label={t("Height", "高度")} value={note.y} axis={axes?.y} disabled={disabled} onChange={(value) => onChange({ ...note, y: value })} />
+        <PositionField t={t} label={orientation === "horizontal" ? y : t("Height", "高度")} value={note.y} axis={axes?.y} disabled={disabled} onChange={(value) => onChange({ ...note, y: value })} />
       </>;
     }
   })();
@@ -229,7 +229,7 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
             onClick={() => setNote(index, null)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
         </Stack>
         {note.kind === "bound_bracket" && note.offset !== undefined && <Button size="small" disabled={disabled}
-          onClick={() => { const automatic = { ...note }; delete automatic.offset; setNote(index, automatic); }}>{t("Automatic height", "自动高度")}</Button>}
+          onClick={() => { const automatic = { ...note }; delete automatic.offset; setNote(index, automatic); }}>{orientation === "horizontal" ? t("Automatic position", "自动位置") : t("Automatic height", "自动高度")}</Button>}
         {note.kind === "bound_bracket"
           ? <Button disabled={disabled} data-figure-field={`note:${index}`} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
           : <NoteFields field={`note:${index}`} note={note} axes={axes} orientation={orientation} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}

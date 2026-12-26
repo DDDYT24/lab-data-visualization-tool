@@ -23,7 +23,7 @@ from typing import Any, cast
 from . import __version__
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
-from .clear_layout import BoardPanel, lay_out_board
+from .clear_layout import BoardPanel, lay_out_board, width_share
 from .engine.layers import LAYERS
 from .engine.stats import error_label, summary_label
 from .figure_spec import (
@@ -295,19 +295,24 @@ def folded_tables(
     return folded
 
 
-def bracket_step(spec: FigureSpec, tall: int, count: int, step: float) -> float:
+def bracket_step(
+    spec: FigureSpec, tall: int, count: int, step: float, share: float | None = None
+) -> float:
     """How far apart the brackets of a new figure stand, so that a label fits between two.
 
     In drops of a bracket's feet. The height of the plot is not known yet: half its cell is taken.
-    The stack is kept to two thirds of the plot, whatever its labels need.
+    The stack is kept to two thirds of the plot, whatever its labels need. The brackets of a lying
+    panel stand beside each other, along the `share` its cell has of the page's width.
     """
-    cell = figure_inches(spec)[1] * 72 * tall / spec.layout.rows
+    width, height = (side * 72 for side in figure_inches(spec))
+    cell = height * tall / spec.layout.rows
+    along = cell if share is None else width * share
     label: float = (
         1.2 * min(NOTE["fontSize"], spec.font_size, max(6.0, 0.06 * cell)) + 2 * NOTE["labelGap"]
     )
     most = (0.65 / BRACKET_DROP - BRACKET_STEP) / max(1, count - 1)
     # The feet of the upper bracket reach down by one drop.
-    return max(step, min(most, 1 + label / (0.5 * cell * BRACKET_DROP)))
+    return max(step, min(most, 1 + label / (0.5 * along * BRACKET_DROP)))
 
 
 def added_heights(spec: FigureSpec, plans: list[dict[str, Any] | None]) -> list[float]:
@@ -954,7 +959,11 @@ def draw_research_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> Non
         stacked = len(marks) + len(placed.annotations)
         base = MARK_STEP if marks else BRACKET_STEP
         drawing.steps[i] = bracket_step(
-            drawing.spec, panel_cells(drawing.spec)[i][2], stacked, base
+            drawing.spec,
+            panel_cells(drawing.spec)[i][2],
+            stacked,
+            base,
+            width_share(ax) if is_lying(planned) else None,
         )
     drawn = adjusted(
         planned, placed, charts, drawing.automatic[i], drawing.own, marks, drawing.steps[i]
@@ -1430,7 +1439,7 @@ def lay_out_saved(drawing: Drawing, renderer: Any) -> None:
                 clear_bracket_title(ax, plan["panels"][0]["notes"], renderer)
                 drop_legend(ax, renderer)
                 fit_text_margins(drawing.figure, drawing.axes)
-            wrap_results(ax, plan["panels"][0].get("notes", []), renderer)
+            wrap_results(ax, plan["panels"][0], renderer)
     for ax in drawing.without_table:
         fit_legend(ax, renderer)
     for extra in drawing.figure.axes:
