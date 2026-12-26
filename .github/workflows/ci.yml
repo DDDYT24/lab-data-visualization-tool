@@ -54,7 +54,8 @@ jobs:
       - name: Verify browser flows
         run: npm run test:e2e
       - name: Preserve browser failure evidence
-        if: failure()
+        # Also of a flow that passed only when it was tried again: without it the reason is lost.
+        if: ${{ failure() || hashFiles('V2.0/web/test-results/**/trace.zip') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: browser-failure-evidence
@@ -237,7 +238,8 @@ jobs:
         # holds the few that skip themselves here, each with its reason.
         run: npx playwright test e2e/live- --project=chromium --workers=1 --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - name: Preserve live failure evidence
-        if: failure()
+        # Also of a spec that passed only when it was tried again: without it the reason is lost.
+        if: ${{ failure() || hashFiles('V2.0/web/test-results/**/trace.zip') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: live-chart-evidence-${{ matrix.part }}
