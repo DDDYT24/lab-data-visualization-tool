@@ -123,6 +123,8 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
           onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
           sx={{ flex: "none", width: WIDTH, flexDirection: "column", justifyContent: "flex-start", gap: 0.5, borderRadius: 1, cursor: closed ? "default" : "pointer",
+            // A press is on the button: one on a sign that its picture replaces meanwhile would be no click.
+            "& > *": { pointerEvents: "none" },
             "& > span:first-of-type": { transition: moves, ...still }, "&:hover > span:first-of-type": closed ? {} : { transform: "translateY(-2px)" }, "&.Mui-focusVisible": focusRing }}>
           <Box component="span" sx={{ display: "block", width: 1, height: HEIGHT, overflow: "hidden", borderRadius: 1, border: 1, borderStyle: lacks ? "dashed" : "solid", borderColor: "divider",
             bgcolor: plan ? "white" : "background.paper", ...(pressed && { outline: "2px solid", outlineColor: "primary.main", outlineOffset: "1px" }) }}>

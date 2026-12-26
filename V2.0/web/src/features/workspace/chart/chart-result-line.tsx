@@ -18,6 +18,8 @@ import { useRefusalText } from "@/lib/use-refusal-text";
 const LISTED = 12;
 /** What takes less time than this to compute is not announced to the eye. */
 const PATIENCE = "150ms";
+/** Its place is kept while there is nothing to tell. */
+export const RESULT_LINE_HEIGHT = 40;
 
 type Left = { row: number; column: string; source?: string; text: string; reason: string };
 
@@ -86,7 +88,7 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
   // An old p must not stand beside a new table. What holds no p only steps back, as the figure does.
   const hidden = !current && compares;
   const back = { opacity: current ? 1 : 0.4, transition: "opacity 180ms ease, color 150ms", transitionDelay: current ? "0ms" : "200ms, 0ms", ...still };
-  return <Stack direction="row" data-testid="chart-result" sx={{ alignItems: "baseline", gap: 1, minHeight: 40 }}>
+  return <Stack direction="row" data-testid="chart-result" sx={{ alignItems: "baseline", gap: 1, minHeight: RESULT_LINE_HEIGHT }}>
     <Stack direction="row" useFlexGap role="status" aria-busy={computing} sx={{ flex: 1, minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25, py: 1, fontVariantNumeric: "tabular-nums" }}>
       <Stack direction="row" useFlexGap data-testid="chart-result-text" sx={{ minWidth: 0, flexWrap: "wrap", alignItems: "baseline", columnGap: 1.25, rowGap: 0.25 }}>
         <Typography component="span" variant="body2" sx={{ fontWeight: 600, ...back }}>{name}</Typography>

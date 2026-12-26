@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { RenderPlan } from "@/domain/render-plan";
 
-import { buildPlanOption, PLAN_HEIGHT as HEIGHT, PLAN_ZOOM_IDS, planSelection, planText } from "./render-plan-option";
+import { buildPlanOption, PLAN_FOOT, PLAN_HEIGHT as HEIGHT, PLAN_ZOOM_IDS, planSelection, planText } from "./render-plan-option";
 
 const ZOOM_STEP = 25;
 const RENDERER = { renderer: "canvas" } as const;
@@ -96,7 +96,7 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
       {ready && over?.(ready)}
     </Box>
     {/* One line with what the drawing discloses, so that the result below stays in view. */}
-    <Stack direction="row" sx={{ gap: 0.5, alignItems: "flex-start" }}>
+    <Stack direction="row" sx={{ gap: 0.5, alignItems: "flex-start", minHeight: PLAN_FOOT }}>
       <Stack sx={{ flex: 1, minWidth: 0, pt: 0.75 }}>
         {plan.disclosures.map((text) => <Typography key={text} variant="caption"><LabelMarkup label={text} /></Typography>)}
       </Stack>

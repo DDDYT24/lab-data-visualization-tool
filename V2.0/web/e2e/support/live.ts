@@ -39,7 +39,9 @@ export async function openPart(charts: Locator, part: string | null) {
 
 /** Takes a type of chart in the strip below the figure, by the name it is shown with. */
 export async function takeType(charts: Locator, name: string) {
-  await charts.getByTestId("chart-types").getByRole("button", { name, exact: true }).click();
+  const type = charts.getByTestId("chart-types").getByRole("button", { name, exact: true });
+  await type.click();
+  await expect(type).toHaveAttribute("aria-pressed", "true");
 }
 
 /** Titles the chart and goes back to the settings of the whole figure. */

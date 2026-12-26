@@ -11,6 +11,10 @@ import { canvasLabels, labelText, parseLabel } from "./label-markup";
 const TEXT_COLOR = "#20252d";
 /** The height a plan is drawn in, in pixels. */
 export const PLAN_HEIGHT = 440;
+/** The line under a drawing: its zoom buttons, and what it discloses. */
+export const PLAN_FOOT = 30;
+/** A drawing with that line, for what stands in its place until it is there: what lies below then stays under the pointer. */
+export const CHART_HEIGHT = PLAN_HEIGHT + 8 + PLAN_FOOT;
 const POINT_PIXELS_PER_SIZE = 2;
 const LABEL_PIXELS = 8;
 const LONG_AXIS_TICKS = 4;

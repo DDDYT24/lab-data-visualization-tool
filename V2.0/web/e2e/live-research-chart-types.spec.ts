@@ -1,6 +1,7 @@
+import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { chooseTest, openEmptyTable, openSetup, unlock } from "./support/live";
+import { applyPreparation, chooseTest, openEmptyTable, openFiles, openSetup, previewPreparation, unlock } from "./support/live";
 
 test.skip(process.env.LABVIZ_E2E_LIVE !== "1", "Requires the local API and built web app.");
 test.use({ permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1440, height: 900 } });
@@ -130,6 +131,34 @@ test("a chart of older data is looked at and changed with those data until the c
   await expect(figure(charts)).not.toHaveAttribute("data-plan-hash", old);
   await expect(tile(charts, "Violin")).toHaveAttribute("aria-pressed", "true");
   await save();
+});
+
+test("a type is taken by a press during which the first figure comes", async ({ page }) => {
+  let draw = () => {};
+  const asked = new Promise<void>((done) => { draw = done; });
+  await page.route("**/research/chart-drafts?**", async (route) => { await asked; await route.continue(); });
+  await unlock(page);
+  const research = await openFiles(page, resolve("../contracts/fixtures/v25", "R14_enzyme_kinetics.csv"));
+  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  for (const [name, column] of [["Measurement value", "rate"], ["Sample ID", "replicate"], ["Numeric X", "substrate_uM"]]) {
+    const field = research.getByRole("combobox", { name, exact: true });
+    await field.fill(column!);
+    await field.press("Tab");
+  }
+  await previewPreparation(page);
+  await applyPreparation(page);
+
+  const charts = page.getByTestId("research-charts");
+  const xy = tile(charts, "XY");
+  await xy.hover();
+  const place = await xy.boundingBox();
+  await page.mouse.down();
+  draw();
+  await expect(figure(charts).locator("canvas").first()).toBeVisible();
+  await expect(charts.getByTestId("chart-result")).toBeVisible();
+  expect(await xy.boundingBox()).toEqual(place);
+  await page.mouse.up();
+  await expect(xy).toHaveAttribute("aria-pressed", "true");
 });
 
 test("files say in the place of the figure which column a type needs, and lead to its field", async ({ page }) => {

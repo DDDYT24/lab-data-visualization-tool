@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Tooltip, Typography } from "@mui/material";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
+import { CHART_HEIGHT } from "@/components/common/render-plan-option";
 import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
 import { layers } from "@/domain/capabilities";
 import { changedKind, chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
@@ -26,7 +27,7 @@ import { useRefusalText } from "@/lib/use-refusal-text";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart, Drawn } from "./chart-parts";
-import { ChartResultLine } from "./chart-result-line";
+import { ChartResultLine, RESULT_LINE_HEIGHT } from "./chart-result-line";
 import { ChartTypePreview, ChartTypeStrip, useLackText } from "./chart-type-strip";
 import { missingRoles } from "./chart-types";
 import { CopyFigure } from "./copy-figure";
@@ -329,7 +330,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       <Paper variant="outlined" aria-busy={computing} sx={{ p: { xs: 1, sm: 1.5 }, position: "relative", minWidth: 0 }}>
         {/* A drawing that is not of the table and settings any more steps back when the next takes long. */}
         <Box sx={{ opacity: outdated && !blank ? 0.4 : 1, transition: "opacity 180ms ease", transitionDelay: outdated ? "200ms" : "0ms", ...reducible }}>
-          {!active ? null : blank ? <Stack data-testid="chart-missing" spacing={1.5} sx={{ minHeight: 440, alignItems: "center", justifyContent: "center", textAlign: "center", px: 2 }}>
+          {!active ? null : blank ? <Stack data-testid="chart-missing" spacing={1.5} sx={{ minHeight: CHART_HEIGHT, alignItems: "center", justifyContent: "center", textAlign: "center", px: 2 }}>
             {unnamed.length === 0 ? refusal : <>
               <Typography role="status">{dataPlace === "files" ? settingsText("rolesMissing", { roles: unnamed.map((role) => settingsText(`role.${role}`)).join(zh ? "、" : ", ") })
                 : sayLack({ roles: unnamed }, dataPlace)}</Typography>
@@ -344,8 +345,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
                 alt={nameOf(savedSpec)} sx={{ width: "100%", height: "auto", bgcolor: "white" }} />
             </Stack>
-            : planOf || draft.drawing || busy ? <Skeleton height={440} variant="rounded" />
-            : <Stack sx={{ height: 440, alignItems: "center", justifyContent: "center" }}>
+            : planOf || draft.drawing || busy ? <Skeleton height={CHART_HEIGHT} variant="rounded" />
+            : <Stack sx={{ height: CHART_HEIGHT, alignItems: "center", justifyContent: "center" }}>
               <Typography color="text.secondary">{text("figureHere")}</Typography></Stack>}
         </Box>
         {active && <ChartTypePreview of={types.preview} />}
@@ -356,12 +357,13 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       </Typography>}
       {selectedCell && <Typography role="status" variant="body2" data-testid="chart-selection">
         {text("pointCell", { column: drawn!.columns[selectedCell[2]] ?? "", row: selectedCell[1] + 1 })}</Typography>}
-      {/* The numbers are of the figure, not of a type that is only looked at. */}
-      {shownChart && shownSpec && !blank && <Box sx={{ minWidth: 0, opacity: types.preview ? 0 : 1, transition: "opacity 140ms ease", ...reducible }}>
-        <ChartResultLine projectId={projectId} chart={chart} drawn={drawn} spec={shownSpec} analysis={analysis ?? null} failed={!!draft.error && !unchanged}
+      {/* The numbers are of the figure, not of a type that is only looked at. Their line is kept free before
+          the first figure too: a press on a type during which it comes would otherwise end beside the type. */}
+      <Box sx={{ minWidth: 0, minHeight: RESULT_LINE_HEIGHT, opacity: types.preview ? 0 : 1, transition: "opacity 140ms ease", ...reducible }}>
+        {shownChart && shownSpec && !blank && <ChartResultLine projectId={projectId} chart={chart} drawn={drawn} spec={shownSpec} analysis={analysis ?? null} failed={!!draft.error && !unchanged}
           names={comparisonNames} language={language} current={!outdated} computing={computing} open={resultsOpen} onOpen={setResultsOpen} panel={resultsId}
-          label={text(unchanged ? "resultsAndDownloads" : "results")} />
-      </Box>}
+          label={text(unchanged ? "resultsAndDownloads" : "results")} />}
+      </Box>
       {/* One child of the column: what stands under the strip takes no room while there is nothing,
           and the room of its scroll bar is part of the page's margin. */}
       <Box sx={{ minWidth: 0 }}>
