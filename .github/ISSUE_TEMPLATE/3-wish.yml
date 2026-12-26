@@ -32,7 +32,7 @@ body:
     id: version
     attributes:
       label: LabViz version / LabViz 版本
-      placeholder: "2.6.0"
+      placeholder: "2.7.0"
   - type: checkboxes
     id: data
     attributes:

@@ -1,6 +1,6 @@
 # LabViz V2.6.0
 
-The Windows desktop release of V2.6. It follows V2.5.0.
+**V2.6.0 was never released on its own.** What is described here came out with V2.7.0. To install it, to go back to V2.5.0 and for the current known issues, read the [V2.7 notes](RELEASE_NOTES_V2.7.md); this page is kept for its details.
 
 V2.6 is about three costs that V2.5 left: bringing past work in, doing a figure again on new data, and changing a figure through forms. Prism tables and Excel sheets open directly, a template redoes a figure and shows what changed, and the parts of a figure are moved on the figure. Every number is still computed on the server, stored with the chart that shows it, and traces back to source rows.
 
