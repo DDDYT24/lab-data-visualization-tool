@@ -37,6 +37,9 @@ def cell_text(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        # As Excel counts, and as a paste gives it: 1.2 for 5.1 - 3.9, not its binary form.
+        return f"{value:.15g}"
     if isinstance(value, datetime) and value.time() == time():
         value = value.date()
     if isinstance(value, timedelta):

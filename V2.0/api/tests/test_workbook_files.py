@@ -55,6 +55,25 @@ def test_values_keep_their_digits_and_rows_their_numbers() -> None:
     assert [row["origins"]["value"][0]["row"] for row in raw["rows"]] == [2, 4, 5]
 
 
+def test_a_computed_number_has_the_digits_excel_counts_with() -> None:
+    rows: list[list[Any]] = [
+        ["group", "ratio"],
+        ["a", 5.1 - 3.9],
+        ["b", 1 / 3],
+        ["c", 7.0],
+        ["d", 1.2e-7],
+    ]
+    raw = parse_sources(
+        "p", [("a.tsv", read_workbook("a.xlsx", book(("Data", rows)))["text"].encode())]
+    )
+    assert [row["cells"]["ratio"] for row in raw["rows"]] == [
+        "1.2",
+        "0.333333333333333",
+        "7",
+        "1.2e-07",
+    ]
+
+
 def test_a_sheet_is_chosen_where_several_hold_values() -> None:
     payload = book(("One", ROWS), ("Empty", []), ("Two", [["x"], [1]]))
     read = read_workbook("run.xlsx", payload)
