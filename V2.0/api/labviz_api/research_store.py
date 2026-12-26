@@ -15,9 +15,10 @@ from .artifacts import local_artifact_store
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
-from .research_preparation import PreparationPlan, prepare, table_groups
+from .research_preparation import prepare, table_groups
 from .research_rows import write_rows
 from .research_tables import is_chart_table
+from .saved_work import table_plan
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact
@@ -127,9 +128,7 @@ class ResearchStore:
         ).fetchone()
         if row is not None:
             return str(row["prepared_json"])
-        plan = PreparationPlan.model_validate_json(
-            self.revision(connection, project_id, revision_id)["plan_json"]
-        )
+        plan = table_plan(self.revision(connection, project_id, revision_id)["plan_json"])
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
         if keep:
             try:

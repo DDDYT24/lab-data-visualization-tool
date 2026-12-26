@@ -175,6 +175,45 @@ def test_no_part_of_the_program_takes_its_chart(
     assert store.saved() == before
 
 
+def unknown_field(plan: dict[str, Any]) -> None:
+    plan["insets"] = []
+
+
+def unknown_step(plan: dict[str, Any]) -> None:
+    plan["steps"].append({"kind": "peaks"})
+
+
+@pytest.mark.parametrize("change", [unknown_field, unknown_step])
+def test_a_table_prepared_in_an_unknown_way_is_refused_by_name(
+    work: tuple[Store, str, dict[str, str]],
+    tmp_path: Path,
+    change: Callable[[dict[str, Any]], None],
+) -> None:
+    store, url, ids = work
+    (row,) = store.ask("SELECT id,plan_json FROM research_revisions")
+    plan = json.loads(row["plan_json"])
+    change(plan)
+    store.ask("UPDATE research_revisions SET plan_json=?", json.dumps(plan))
+    store.ask("DELETE FROM research_prepared")
+    before = store.saved()
+    chart = {"revisionId": row["id"], "spec": {"kind": "grouped_strip", "summary": "mean_sd"}}
+    drawn = figure([ids["chart"]], "A")
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        for path, body in (
+            ("charts", chart),
+            ("templates", {"boardId": ids["board"], "name": "New"}),
+            ("figure-redraws", {"figure": drawn, "revisionId": row["id"]}),
+            ("outputs/bundle", {"boardId": ids["board"], "reviewedIncludedData": True}),
+        ):
+            answer = client.post(f"{url}/{path}", json=body)
+            assert (answer.status_code, answer.json()["code"]) == (422, "later-version"), path
+        # What was saved from it is still shown.
+        for path in (f"charts/{ids['chart']}", f"figure-boards/{ids['board']}"):
+            assert client.get(f"{url}/{path}").status_code == 200
+    assert store.saved() == before
+
+
 def test_a_captured_chart_of_another_kind_is_not_offered(
     work: tuple[Store, str, dict[str, str]], tmp_path: Path
 ) -> None:

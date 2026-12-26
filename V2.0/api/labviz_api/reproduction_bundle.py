@@ -35,6 +35,7 @@ from .research_figure_sources import source
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
+from .saved_work import table_plan
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
@@ -290,7 +291,7 @@ def build_bundle(
                     revisions[identifier] = BundleRevision(
                         id=drawn[key] or identifier,
                         table=tables[table],
-                        plan=PreparationPlan.model_validate_json(row["plan_json"]),
+                        plan=table_plan(row["plan_json"]),
                     )
                 chart = BundleChart(
                     id=key,

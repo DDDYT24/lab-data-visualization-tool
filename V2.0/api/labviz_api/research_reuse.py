@@ -46,6 +46,7 @@ from .research_figure_sources import digest, legacy_snapshot, scientific_source,
 from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
 from .result_difference import difference, result_facts
+from .saved_work import table_plan
 from .workflow_template import (
     StoredTemplate,
     TemplateChart,
@@ -269,9 +270,7 @@ def template_from_board(
 
 
 def table_recipe(store: ResearchStore, c: Any, project_id: str, revision_id: str) -> TemplateSource:
-    plan = PreparationPlan.model_validate_json(
-        store.revision(c, project_id, revision_id)["plan_json"]
-    )
+    plan = table_plan(store.revision(c, project_id, revision_id)["plan_json"])
     plan.exclusions = []
     # Other data have not come from this workbook or Prism file.
     plan.workbook = None
