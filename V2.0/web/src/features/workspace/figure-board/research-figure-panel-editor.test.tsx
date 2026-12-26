@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
 
 import { emptyDraft, withChart } from "@/domain/figure-draft";
@@ -9,6 +10,7 @@ import type { Analysis } from "@/domain/research-analysis";
 import type { ScientificChart } from "@/domain/research-charts";
 import { ChartTestResults } from "@/features/workspace/shared/research-chart-results";
 import { researchChartApi } from "@/lib/api/research-chart-api";
+import en from "@/messages/en.json";
 import { ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { get: vi.fn() } }));
@@ -148,4 +150,31 @@ it("rebinds only the replaced chart's bracket references", () => {
   expect(withChart(panel, "replacement", () => true).notes).toEqual([
     { ...note, chartId: "replacement" }, layerNote,
   ]);
+});
+
+it.each([
+  [undefined, ["X axis", "Y axis"], ["Horizontal line", "Y"]],
+  ["horizontal" as const, ["Y axis", "X axis"], ["Vertical line", "X"]],
+])("names the axes and lines of a panel as they are seen (%s)", async (orientation, axes, [line, place]) => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    // A line at a value: level in an upright chart, standing in a lying one.
+    const panel = { ...emptyDraft().panels[0]!, chartId: "chart", notes: [{ kind: "hline" as const, value: 3, label: "" }] };
+    await act(async () => root.render(<NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchFigurePanelEditor projectId="project" language="en" orientation={orientation}
+        panel={panel} label="A" axes={null} sharedX={false} sharedY={false} legend={false} candidates={[]}
+        chartName={(id) => id} chartTitle={(id) => id} disabled={false} onChange={vi.fn()} t={(en) => en} />
+    </NextIntlClientProvider>));
+    const nameOf = (field: string) => container.querySelector(`[data-figure-field="${field}"]`)!.textContent;
+    expect(nameOf("xAxis")).toContain(axes[0]);
+    expect(nameOf("yAxis")).toContain(axes[1]);
+    const section = container.querySelector(`section[aria-label="${line} 1"]`)!;
+    expect([...section.querySelectorAll("label")].map((label) => label.textContent?.replace(/[^A-Za-z]/g, ""))).toContain(place);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
 });

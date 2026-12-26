@@ -106,8 +106,12 @@ def write_names(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
         above += row["label"].count("\n") + 1
 
 
-def write_sides(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> None:
+def write_sides(
+    ax: Any, panel: dict[str, Any], size: float, renderer: Any, share: float = 1.0
+) -> None:
     """Write the names left of a lying plot, and as many of its values below as have room.
+
+    `share` is what the plot's cell has of the page's width.
 
     The name of the values takes the lines it needs, so that it never makes the plot narrower.
     """
@@ -115,7 +119,7 @@ def write_sides(ax: Any, panel: dict[str, Any], size: float, renderer: Any) -> N
     low, high = ax.get_ylim()
     labels, _, size = beside_names(
         category_labels(panel),
-        NAMES["beside"] * ax.figure.bbox.width / point,
+        NAMES["beside"] * share * ax.figure.bbox.width / point,
         ax.bbox.height / abs(high - low) / point,
         size,
     )
@@ -315,12 +319,19 @@ def name_bracket_lines(ax: Any) -> None:
             line.set_gid(f"{BRACKET_LINE}{ax.figure.axes.index(ax)}-{number}")
 
 
-def fit_notes(ax: Any, notes: list[dict[str, Any]], size: float, point: float) -> None:
+def fit_notes(
+    ax: Any, notes: list[dict[str, Any]], size: float, point: float, lying: bool = False
+) -> None:
     """Draw the annotations in the figure's size; the labels of brackets fit under the next one."""
     size = min(size, NOTE["fontSize"])
     # Where each starts and ends, how high its line is and how far down its feet reach.
+    along = 0 if lying else 1
+
+    def height(value: float) -> float:
+        return float(ax.transData.transform((value, 0) if lying else (0, value))[along] / point)
+
     levels = [
-        (*note["x"], *(ax.transData.transform([(0, note["y"]), (0, note["foot"])])[:, 1] / point))
+        (*note["x"], height(note["y"]), height(note["foot"]))
         for note in notes
         if note["kind"] == "bracket"
     ]
@@ -418,6 +429,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     ax, point = panel.ax, renderer.points_to_pixels(1)
     drawn = panel.plan["panels"][0] if panel.plan else {}
     counted = panel.plan is not None and panel.plan["source"]["kind"] == "contingency"
+    lying = "orientation" in drawn
     slot = ax.get_subplotspec().get_position(ax.figure)
     table_height, untaken = 0.0, 0.0
     risk = drawn.get("riskTable")
@@ -441,7 +453,11 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     ax.xaxis.label.set_fontsize(size)
     ax.yaxis.label.set_fontsize(size)
     if drawn and drawn["axes"]["x"]["scale"] == "category":
-        write_names(ax, drawn, size, renderer)
+        if lying:
+            (first, last), grid = panel.columns, ax.get_subplotspec().get_gridspec()
+            write_sides(ax, drawn, size, renderer, (last - first + 1) / grid.ncols)
+        else:
+            write_names(ax, drawn, size, renderer)
     beside = max(0.0, ax.bbox.x0 - ax.yaxis.get_tightbbox(renderer).x0)
     legend = ax.get_legend()
     if legend is not None:
@@ -454,7 +470,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     if counted:
         fit_counts(ax, drawn, renderer, size)
     else:
-        fit_notes(ax, drawn.get("notes", []), size, point)
+        fit_notes(ax, drawn.get("notes", []), size, point, lying)
         if risk and panel.results:
             lift_result(ax, drawn["notes"][0], renderer)
     ax.title.set_fontsize(size + 1)
@@ -585,6 +601,7 @@ def lay_out_board(
             break
     for panel in panels:
         name_bracket_lines(panel.ax)
-        thin_y_ticks(panel.ax, renderer)
+        if panel.plan is None or "orientation" not in panel.plan["panels"][0]:
+            thin_y_ticks(panel.ax, renderer)
         if panel.plan is not None:
             wrap_results(panel.ax, panel.plan["panels"][0].get("notes", []), renderer)

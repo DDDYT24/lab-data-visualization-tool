@@ -4,9 +4,10 @@ import { figureSpecSchema, type FigureSpec } from "./figure-spec";
 
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
-  // `pairTimes` tells which research charts can share a panel's axes; `fit`, which have fit parameters.
+  // `pairTimes` and `orientation` tell which research charts can share a panel's axes; `fit`, which have fit parameters.
   spec: z.object({
     kind: z.string(), title: z.string(), pairTimes: z.array(z.string()).optional(), fit: z.object({ model: z.string() }).nullish(),
+    orientation: z.literal("horizontal").nullish(),
   }),
 })), later: z.number() });
 export type FigureSources = z.infer<typeof figureSourceSchema>;

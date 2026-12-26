@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type K
 import { Alert, Box, Button, ButtonBase, LinearProgress } from "@mui/material";
 import { useTranslations } from "next-intl";
 
+import { onScreen } from "@/domain/render-plan";
 import type { Distance, DrawnFigure, FigurePart } from "@/domain/research-figure-board";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -31,8 +32,10 @@ type Held = { part: FigurePart; by: Distance; state: "held" | "dropped" | "back"
  * shown, or with false when the part stays where it was; it is absent while the image is not the
  * draft.
  */
-export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove, onRetry, onUndo }: {
+export function FigureCanvas({ drawn, drawing, error, lying = [], selected, onSelect, onMove, onRetry, onUndo }: {
   drawn: DrawnFigure | null; drawing: boolean; error: unknown;
+  /** The labels of the panels whose groups stand at the side: their axes are named as they are seen. */
+  lying?: readonly string[];
   selected: FigurePart | null; onSelect: (part: FigurePart) => void; onMove?: (part: FigurePart, by: Distance) => Promise<boolean>;
   onRetry: () => void; onUndo?: () => void;
 }) {
@@ -60,6 +63,10 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
     const elements = drawn?.elements ?? [];
     return elements.map((part) => ({ part, level: elements.filter((other) => below(other, part)).length + 1 }));
   }, [drawn]);
+  const nameOf = ({ kind, panel }: FigurePart) => {
+    const [across, up] = onScreen({ orientation: lying.includes(panel ?? "") ? "horizontal" : null }, "xAxis", "yAxis");
+    return kind === across ? "xAxis" : kind === up ? "yAxis" : kind;
+  };
   const busy = held?.state === "dropped";
   const movable = (part: FigurePart) => !!onMove && !busy && part.reach !== null;
 
@@ -157,7 +164,7 @@ export function FigureCanvas({ drawn, drawing, error, selected, onSelect, onMove
           const [left, right, top, bottom] = part.reach ?? [0, 0, 0, 0];
           const sideways = left !== right, upright = top !== bottom;
           return <ButtonBase key={keyOf(part)} disableRipple {...(!edge && { "aria-pressed": samePart(selected, part) })}
-            aria-label={t(part.kind, { panel: part.panel ?? "", number: (part.index ?? 0) + 1, next: (part.index ?? 0) + 2 })}
+            aria-label={t(nameOf(part), { panel: part.panel ?? "", number: (part.index ?? 0) + 1, next: (part.index ?? 0) + 2 })}
             aria-describedby={part.reach ? hint : undefined} style={at(part, own?.by)}
             onPointerDown={(event) => pointerDown(event, part)}
             onPointerMove={pointerMove}

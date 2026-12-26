@@ -100,7 +100,6 @@ RefusalCode = Literal[
     "figure-layer-revision",
     "figure-layer-unplanned",
     "figure-layer-unsupported",
-    "figure-panel-horizontal",
     "figure-mark",
     "figure-not-found",
     "figure-not-ready",

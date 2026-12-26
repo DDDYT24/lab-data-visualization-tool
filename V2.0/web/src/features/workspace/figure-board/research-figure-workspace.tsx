@@ -19,7 +19,7 @@ import {
 import { layerKinds, layers } from "@/domain/capabilities";
 import type { EditLabel } from "@/domain/edit-history";
 import { FIGURE_FONTS, isJournalPreset, type FigureFont } from "@/domain/figure-spec";
-import type { RenderPlan } from "@/domain/render-plan";
+import { onScreen, type RenderPlan } from "@/domain/render-plan";
 import type { Distance, FigureBoard, FigureBoardHistory, FigurePart, FigureSources } from "@/domain/research-figure-board";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { researchFigureApi, type FigureRedraw } from "@/lib/api/research-figure-api";
@@ -260,6 +260,10 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const blocked = loading || busy;
   const selectedIds = panels.slice(0, count).map((panel) => panel.chartId);
   const chartOf = (id: string) => catalog.charts.find((chart) => chart.id === id);
+  const lies = (chart: FigureSources["charts"][number] | undefined) => chart?.spec.orientation === "horizontal";
+  const lying = [...PANEL_LABELS].filter((_, index) => index < count && lies(chartOf(panels[index]!.chartId)));
+  // A figure of lying charts only shares its axes as they are seen; in a mixed one the service shares none.
+  const [acrossMode, upMode] = onScreen({ orientation: count > 0 && lying.length === count ? "horizontal" : null }, "shared_x", "shared_y");
   const hasFit = panels.slice(0, count).flatMap(panelLayers).some((id) => chartOf(id)?.spec.fit);
   const complete = panels.slice(0, count).every((panel) => panel.chartId && panelLayers(panel).every((id) => chartOf(id)));
   const problems = draftProblems(draft);
@@ -334,11 +338,11 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   };
   const chartName = (id: string) => `${chartTitle(id)} · ${id.slice(0, 8)}`;
   // A panel's layers are research charts of its own chart's research revision on the same x axis:
-  // Paired charts also require the same ordered time labels.
+  // Paired charts also require the same ordered time labels, and a lying chart takes lying ones.
   const xAxisOf = (chart: FigureSources["charts"][number]) => layers[chart.spec.kind]?.xAxis === "pairTimes" ? `times:${chart.spec.pairTimes?.join("\n")}` : layers[chart.spec.kind]?.xAxis;
   const fitsWith = (own: string) => (id: string) => {
     const chart = chartOf(id), base = chartOf(own);
-    return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base);
+    return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base) && lies(chart) === lies(base);
   };
   // A count chart is drawn from its own table and belongs to no research revision.
   const sameRevision = selectedIds.every((id) => {
@@ -391,7 +395,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     {inspectorTab === "appearance" && !inspected?.legacy && (inspectingPreview || !inspected
       ? <Typography>{t("Palette, font, grid and axis sharing apply to the whole figure. Preview and exports use the saved revision until you save.", "配色、字号、网格与坐标共享作用于整个组合图。保存前，预览及导出仍使用已保存版本。")}</Typography>
       : <ResearchFigurePanelEditor key={`${inspectedIndex}:${inspected.id}`} panel={panels[inspectedIndex]!} label={PANEL_LABELS[inspectedIndex]!}
-        axes={sourceAxes[inspected.id] ?? null} legend={hasLegend(inspectedIndex)} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
+        axes={sourceAxes[inspected.id] ?? null} orientation={inspected.spec.orientation} legend={hasLegend(inspectedIndex)} sharedX={shares(axisMode, "x")} sharedY={shares(axisMode, "y")}
         candidates={catalog.charts.filter((chart) => fitsWith(inspected.id)(chart.id) && !panelLayers(panels[inspectedIndex]!).includes(chart.id)).map((chart) => chart.id)}
         chartName={chartName} chartTitle={chartTitle} projectId={projectId} language={language}
         disabled={blocked} t={t} onChange={(panel) => updatePanel(inspectedIndex, panel)} />)}
@@ -503,7 +507,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         {dirty && saved && <Button disabled={blocked} onClick={() => accept(saved, { key: "discardDraft" })}>
           {t("Discard draft and restore saved layout", "放弃草稿并恢复已保存布局")}</Button>}
       </Stack>
-      {showCanvas ? <FigureCanvas drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
+      {showCanvas ? <FigureCanvas lying={lying} drawn={canvasRender.drawn} drawing={canvasRender.drawing} error={canvasRender.error} selected={selectedPart} onSelect={selectPart}
         onMove={draftSpec !== null && !blocked && !canvasRender.drawing && canvasRender.error === null ? movePart : undefined}
         onRetry={canvasRender.retry} onUndo={edits.can.undo && !blocked ? edits.undo : undefined} />
         : !dirty && complete && saved && <Button variant="outlined" disabled={blocked} sx={{ alignSelf: "flex-start" }}
@@ -565,7 +569,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       </Stack>}
       <TextField select label={t("Axis sharing", "坐标轴共享")} value={axisMode} disabled={blocked}
         onChange={(e) => update({ ...draft, axisMode: e.target.value as FigureDraft["axisMode"] })}>
-        {[["independent", t("Independent", "独立")], ["shared_x", t("Shared X", "共享 X")], ["shared_y", t("Shared Y", "共享 Y")], ["shared_xy", t("Shared X and Y", "共享 X 和 Y")]].map(([v, label]) => <MenuItem key={v} value={v}>{label}</MenuItem>)}
+        {[["independent", t("Independent", "独立")], [acrossMode, t("Shared X", "共享 X")], [upMode, t("Shared Y", "共享 Y")], ["shared_xy", t("Shared X and Y", "共享 X 和 Y")]].map(([v, label]) => <MenuItem key={v} value={v}>{label}</MenuItem>)}
       </TextField>
       <TextField select label={t("Figure palette", "组合图配色")} value={palette} disabled={blocked} onChange={(e) => update({ ...draft, palette: e.target.value as FigureDraft["palette"] })}>
         <MenuItem value="blue_teal">{t("Blue / teal", "蓝／青")}</MenuItem><MenuItem value="grayscale">{t("Grayscale", "灰度")}</MenuItem>

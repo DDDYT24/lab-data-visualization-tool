@@ -12,13 +12,14 @@ import type { BoundBracket, FigureAnnotation } from "@/domain/figure-spec";
 import { layers, methods } from "@/domain/capabilities";
 import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import type { RenderPlan } from "@/domain/render-plan";
+import { onScreen, type RenderPlan } from "@/domain/render-plan";
 import { ChartSourceTable, ChartTestResults, singleComparison, type Comparison } from "@/features/workspace/shared/research-chart-results";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 
 type T = (en: string, cn: string) => string;
 type PlanAxes = RenderPlan["panels"][number]["axes"];
 type PlanAxis = PlanAxes["x"];
+type Orientation = RenderPlan["panels"][number]["orientation"];
 
 const shown = (value: number) => String(Number(value.toPrecision(6)));
 
@@ -99,8 +100,8 @@ export function LegendField({ panel, disabled, onChange, t }: { panel: PanelDraf
 type ManualNote = Exclude<FigureAnnotation, BoundBracket>;
 const KINDS: ManualNote["kind"][] = ["text", "hline", "vline", "rect", "bracket"];
 
-function NoteFields({ field, note, axes, disabled, onChange, t }: {
-  field: string; note: ManualNote; axes: PlanAxes | null; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
+function NoteFields({ field, note, axes, orientation, disabled, onChange, t }: {
+  field: string; note: ManualNote; axes: PlanAxes | null; orientation: Orientation; disabled: boolean; onChange: (note: FigureAnnotation) => void; t: T;
 }) {
   const label = <ResearchLabelField data-figure-field={field} size="small" label={note.kind === "text" ? t("Text", "文字") : t("Label", "标签")} disabled={disabled}
     value={note.kind === "text" ? note.text : note.label} error={note.kind === "text" && !note.text.trim()}
@@ -109,21 +110,23 @@ function NoteFields({ field, note, axes, disabled, onChange, t }: {
     <PositionField t={t} label={t(`${name} from`, `${name} 起`)} value={values[0]} axis={axis} disabled={disabled} onChange={(value) => set([value, values[1]])} />
     <PositionField t={t} label={t(`${name} to`, `${name} 止`)} value={values[1]} axis={axis} disabled={disabled} onChange={(value) => set([values[0], value])} />
   </>;
+  // The note states places in x and y of the upright chart; the fields say where they are seen.
+  const [x, y] = onScreen({ orientation }, "X", "Y");
   const fields = (() => {
     switch (note.kind) {
       case "text": return <>
-        <PositionField t={t} label="X" value={note.x} axis={axes?.x} disabled={disabled} onChange={(x) => onChange({ ...note, x })} />
-        <PositionField t={t} label="Y" value={note.y} axis={axes?.y} disabled={disabled} onChange={(y) => onChange({ ...note, y })} />
+        <PositionField t={t} label={x} value={note.x} axis={axes?.x} disabled={disabled} onChange={(value) => onChange({ ...note, x: value })} />
+        <PositionField t={t} label={y} value={note.y} axis={axes?.y} disabled={disabled} onChange={(value) => onChange({ ...note, y: value })} />
       </>;
-      case "hline": case "vline": return <PositionField t={t} label={note.kind === "hline" ? "Y" : "X"} value={note.value}
+      case "hline": case "vline": return <PositionField t={t} label={note.kind === "hline" ? y : x} value={note.value}
         axis={note.kind === "hline" ? axes?.y : axes?.x} disabled={disabled} onChange={(value) => onChange({ ...note, value })} />;
       case "rect": return <>
-        {pair("X", note.x, axes?.x, (x) => onChange({ ...note, x }))}
-        {pair("Y", note.y, axes?.y, (y) => onChange({ ...note, y }))}
+        {pair(x, note.x, axes?.x, (values) => onChange({ ...note, x: values }))}
+        {pair(y, note.y, axes?.y, (values) => onChange({ ...note, y: values }))}
       </>;
       case "bracket": return <>
-        {pair("X", note.x, axes?.x, (x) => onChange({ ...note, x }))}
-        <PositionField t={t} label={t("Height", "高度")} value={note.y} axis={axes?.y} disabled={disabled} onChange={(y) => onChange({ ...note, y })} />
+        {pair(x, note.x, axes?.x, (values) => onChange({ ...note, x: values }))}
+        <PositionField t={t} label={t("Height", "高度")} value={note.y} axis={axes?.y} disabled={disabled} onChange={(value) => onChange({ ...note, y: value })} />
       </>;
     }
   })();
@@ -176,17 +179,20 @@ function LayerList({ panel, label, candidates, chartName, chartTitle, disabled, 
 }
 
 /** The selected panel's layers, own axes and annotations. */
-export function ResearchFigurePanelEditor({ projectId, language, panel, label, axes, sharedX, sharedY, legend, candidates, chartName, chartTitle, disabled, onChange, t }: {
+export function ResearchFigurePanelEditor({ projectId, language, panel, label, axes, orientation, sharedX, sharedY, legend, candidates, chartName, chartTitle, disabled, onChange, t }: {
   projectId: string; language: "zh" | "en"; legend: boolean;
-  panel: PanelDraft; label: string; axes: PlanAxes | null; sharedX: boolean; sharedY: boolean;
+  panel: PanelDraft; label: string; axes: PlanAxes | null; orientation?: Orientation; sharedX: boolean; sharedY: boolean;
   candidates: string[]; chartName: (id: string) => string; chartTitle: (id: string) => string; disabled: boolean;
   onChange: (panel: PanelDraft) => void; t: T;
 }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const edited = editing === null ? null : panel.notes[editing];
+  // Named as they are seen: the axis of the groups of a lying chart stands upright, and so does a line at a value.
+  const [xName, yName] = onScreen({ orientation }, t("X axis", "X 轴"), t("Y axis", "Y 轴"));
+  const [vline, hline] = onScreen({ orientation }, t("Vertical line", "竖直线"), t("Horizontal line", "水平线"));
   const kinds: Record<FigureAnnotation["kind"], string> = {
-    text: t("Text", "文字"), hline: t("Horizontal line", "水平线"), vline: t("Vertical line", "竖直线"),
+    text: t("Text", "文字"), hline, vline,
     rect: t("Shaded range", "阴影区间"), bracket: t("Significance bracket", "显著性括线"),
     bound_bracket: t("Result-bound bracket", "绑定检验结果的括线"),
   };
@@ -195,9 +201,9 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
   });
   return <Stack spacing={2} data-testid="figure-panel-editor">
     <LayerList panel={panel} label={label} candidates={candidates} chartName={chartName} chartTitle={chartTitle} disabled={disabled} onChange={onChange} t={t} />
-    <AxisControls field="xAxis" name={t("X axis", "X 轴")} axis={axes?.x} control={panel.axes.x} shared={sharedX} disabled={disabled} t={t}
+    <AxisControls field="xAxis" name={xName} axis={axes?.x} control={panel.axes.x} shared={sharedX} disabled={disabled} t={t}
       onChange={(x) => onChange({ ...panel, axes: { ...panel.axes, x } })} />
-    <AxisControls field="yAxis" name={t("Y axis", "Y 轴")} axis={axes?.y} control={panel.axes.y} shared={sharedY} disabled={disabled} t={t}
+    <AxisControls field="yAxis" name={yName} axis={axes?.y} control={panel.axes.y} shared={sharedY} disabled={disabled} t={t}
       onChange={(y) => onChange({ ...panel, axes: { ...panel.axes, y } })} />
     {legend && <LegendField panel={panel} disabled={disabled} onChange={onChange} t={t} />}
     <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
@@ -226,7 +232,7 @@ export function ResearchFigurePanelEditor({ projectId, language, panel, label, a
           onClick={() => { const automatic = { ...note }; delete automatic.offset; setNote(index, automatic); }}>{t("Automatic height", "自动高度")}</Button>}
         {note.kind === "bound_bracket"
           ? <Button disabled={disabled} data-figure-field={`note:${index}`} onClick={() => setEditing(index)}>{note.pair.map(String).join(" − ")}{note.at !== null && ` (${note.at})`}</Button>
-          : <NoteFields field={`note:${index}`} note={note} axes={axes} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
+          : <NoteFields field={`note:${index}`} note={note} axes={axes} orientation={orientation} disabled={disabled} t={t} onChange={(next) => setNote(index, next)} />}
       </Stack>
     </Paper>)}
     {editing !== null && <BracketDialog projectId={projectId} language={language} ids={panelLayers(panel)}

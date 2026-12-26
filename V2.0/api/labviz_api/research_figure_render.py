@@ -73,6 +73,7 @@ from .refusals import PreparationError
 from .render_contract import GRAYSCALE_PALETTE
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, cjk_font_properties
 from .render_plan import (
+    axis_below,
     build_research_plan,
     grayscale,
     merge_axis,
@@ -101,6 +102,7 @@ from .research_figure_moves import edge_elements, movable_parts
 from .research_styles import figure_category_styles
 from .research_survival_chart import follow_axes
 from .research_tiff import check_raster_size, encode_tiff
+from .turned_axes import TurnedAxes
 
 
 def frame_rows(panel: dict[str, Any], chart: ChartSpec, frame: Any) -> Any:
@@ -431,20 +433,49 @@ def check_figure(spec: FigureSpec) -> None:
             )
 
 
+def orientation(chart: dict[str, Any]) -> str | None:
+    """Which way a chart is drawn. A header holds the spec itself, a source the whole result."""
+    spec = chart.get("spec") or chart.get("scientific", {}).get("spec", {})
+    return cast(str | None, spec.get("orientation"))
+
+
+def seen_as(dimension: str, lying: bool) -> str:
+    """What stands in x or y of a plan, as the axis of the page it is drawn on."""
+    return {"x": "y", "y": "x"}[dimension] if lying else dimension
+
+
+def check_shared(spec: FigureBoardSpec | FigureSpec, charts: list[dict[str, Any]]) -> None:
+    """Panels share an axis only where it means the same in all of them and runs the same way.
+
+    Each item is the first chart of a panel: its source or its cached header."""
+    for dimension in ("x", "y"):
+        if spec.axis_mode not in {"shared_" + dimension, "shared_xy"}:
+            continue
+        meanings = {
+            json.dumps([chart[dimension + "Signature"], orientation(chart)], sort_keys=True)
+            for chart in charts
+        }
+        if len(meanings) != 1:
+            axis = seen_as(dimension, all(orientation(chart) for chart in charts))
+            raise PreparationError(
+                "figure-incompatible-axis",
+                f"Shared {axis} axes require identical meanings, units and categories, "
+                "and charts drawn the same way round.",
+                axis=axis,
+            )
+
+
+def is_lying(plan: dict[str, Any] | None) -> bool:
+    return plan is not None and "orientation" in plan["panels"][0]
+
+
 def check_layers(panels: list[list[dict[str, Any]]]) -> None:
-    """Panels are upright; layers of one are research charts of one revision with the same axes.
+    """Layers of one panel are research charts of one revision with the same axes, drawn the same
+    way round.
 
     Each item is a chart's source or its cached header; both carry these keys.
     """
     for layers in panels:
-        for layer in layers:
-            # A header holds the spec itself, a source the whole result.
-            spec = layer.get("spec") or layer.get("scientific", {}).get("spec", {})
-            if spec.get("orientation"):
-                raise PreparationError(
-                    "figure-panel-horizontal",
-                    "A figure takes vertical charts only. Set this chart to vertical first.",
-                )
         if len(layers) == 1:
             continue
         first = layers[0]
@@ -459,9 +490,10 @@ def check_layers(panels: list[list[dict[str, Any]]]) -> None:
                     "figure-layer-revision",
                     "Layers in one panel must show the same research revision.",
                 )
-            if (layer["xSignature"], layer["ySignature"]) != (
+            if (layer["xSignature"], layer["ySignature"], orientation(layer)) != (
                 first["xSignature"],
                 first["ySignature"],
+                orientation(first),
             ):
                 raise PreparationError(
                     "figure-layer-axis",
@@ -484,12 +516,13 @@ def position_result_notes(
 
 
 def drawn_today(source: dict[str, Any]) -> bool:
-    """Whether a chart was made with the layout rule of new drawings."""
+    """Whether a chart is drawn with the layout rule of new drawings, as a lying one always is."""
     if "survivalChart" in source:
         return True
     if "countChart" in source:
         return "layout" in source["countChart"]["plan"]["geometry"]
-    return bool(source.get("scientific", {}).get("spec", {}).get("wording") == "plain")
+    spec = source.get("scientific", {}).get("spec", {})
+    return spec.get("wording") == "plain" or orientation(source) is not None
 
 
 def survival_plan(
@@ -603,7 +636,7 @@ def adjusted(
 
 
 def name_errors(plan: dict[str, Any], specs: list[dict[str, Any]]) -> bool:
-    """Name the error bars of the charts that ask for it, in the last line under the x axis.
+    """Name the error bars of the charts that ask for it, in the last line under the plot.
 
     The rows and the page make room for what stands there; beside the axis they do not."""
     names = [
@@ -612,7 +645,7 @@ def name_errors(plan: dict[str, Any], specs: list[dict[str, Any]]) -> bool:
         if spec.get("errorLabel") == "below_axis"
     ]
     lines = list(dict.fromkeys(name for name in names if name))
-    axis = plan["panels"][0]["axes"]["x"]
+    axis = axis_below(plan["panels"][0])
     axis["title"] = "\n".join([line for line in (axis["title"], *lines) if line])
     return bool(lines)
 
@@ -668,8 +701,9 @@ def figure_elements(
         if (table := tables.get(i)) and (table.get_gid() or "").startswith(RISK_TABLE):
             # The numbers at risk follow the ticks of the time axis.
             names += table.texts
-        add("xAxis", [ax.xaxis, *names], placed.label)
-        add("yAxis", [ax.yaxis], placed.label)
+        groups, values = (ax.yaxis, ax.xaxis) if is_lying(plan) else (ax.xaxis, ax.yaxis)
+        add("xAxis", [groups, *names], placed.label)
+        add("yAxis", [values], placed.label)
         if legend is not None:
             add("legend", [legend], placed.label)
         # Results and counts that a chart draws itself come before the panel's own annotations.
@@ -957,7 +991,7 @@ def draw_research_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> Non
         styled_legend=drawing.colours.resolved_styles is not None,
     )
     if named:
-        ax.set_xlabel(drawn["panels"][0]["axes"]["x"]["title"], labelpad=1)
+        ax.set_xlabel(axis_below(drawn["panels"][0])["title"], labelpad=1)
 
 
 def draw_count_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> None:
@@ -1193,20 +1227,14 @@ def draw_panels(drawing: Drawing) -> None:
 
 def share_axes(drawing: Drawing) -> None:
     """Give the panels the common scale the figure asks for."""
+    check_shared(drawing.spec, drawing.sources)
     for dimension in ["x", "y"]:
         if drawing.spec.axis_mode not in {"shared_" + dimension, "shared_xy"}:
             continue
-        signatures = [
-            json.dumps(s[dimension + "Signature"], sort_keys=True) for s in drawing.sources
-        ]
-        if len(set(signatures)) != 1:
-            raise PreparationError(
-                "figure-incompatible-axis",
-                f"Shared {dimension} axes require identical meanings, units and categories.",
-                axis=dimension,
-            )
-        getter = "get_" + dimension + "lim"
-        setter = "set_" + dimension + "lim"
+        # The same for all panels that share an axis.
+        side = seen_as(dimension, is_lying(drawing.plans[0]))
+        getter = "get_" + side + "lim"
+        setter = "set_" + side + "lim"
         limits = [getattr(ax, getter)() for ax in drawing.axes]
         # Heatmaps use reversed y limits; preserve orientation as well as the domain.
         low, high = min(min(v) for v in limits), max(max(v) for v in limits)
@@ -1230,7 +1258,7 @@ def share_axes(drawing: Drawing) -> None:
                 if reverse:
                     axis["domain"] = [high, low]
                 if axis["scale"] in {"linear", "log10"}:
-                    getattr(ax, f"set_{dimension}ticks")(
+                    getattr(ax, f"set_{side}ticks")(
                         [tick["value"] for tick in axis["ticks"]],
                         [tick["label"] for tick in axis["ticks"]],
                     )
@@ -1257,7 +1285,8 @@ def place_notes(drawing: Drawing) -> None:
         plan = apply_notes(plan, [generated + notes])
         drawing.plans[index] = plan
         panel = plan["panels"][0]
-        draw_notes(drawing.axes[index], panel["notes"], layer_lift(panel["marks"]))
+        on: Any = TurnedAxes(drawing.axes[index]) if is_lying(plan) else drawing.axes[index]
+        draw_notes(on, panel["notes"], layer_lift(panel["marks"]))
     for i, table in drawing.tables.items():
         if (survival := drawing.sources[i].get("survivalChart")) is None:
             continue
@@ -1453,7 +1482,21 @@ def draft_image(
         tuple(drawing.figure.get_size_inches()) if drawing.clear else figure_inches(drawing.spec),
         renderer,
     )
-    boxes = {(e["kind"], e["panel"], e["index"]): e["box"] for e in elements}
+    # An edge is found between what stands beside and below the plots, whatever it is of.
+    turned = {
+        panel.label
+        for panel, plan in zip(drawing.spec.panels, drawing.plans, strict=True)
+        if is_lying(plan)
+    }
+    sides = {"xAxis": "yAxis", "yAxis": "xAxis"}
+    boxes = {
+        (
+            sides.get(e["kind"], e["kind"]) if e["panel"] in turned else e["kind"],
+            e["panel"],
+            e["index"],
+        ): e["box"]
+        for e in elements
+    }
     elements += [
         {"kind": kind, "panel": panel, "index": index, "box": box}
         for (kind, panel, index), box in edge_elements(drawing.spec, boxes)
@@ -1507,11 +1550,14 @@ def record_scene(drawing: Drawing) -> dict[str, Any]:
         ax.apply_aspect()
     for i, (panel, ax) in enumerate(zip(drawing.sources, drawing.axes, strict=True)):
         label = panel_labels[i]
+        limits = ax.get_xlim(), ax.get_ylim()
+        if is_lying(drawing.plans[i]):
+            limits = limits[::-1]
         scene["panels"].append(
             {
                 "label": label,
-                "xLimits": list(ax.get_xlim()),
-                "yLimits": list(ax.get_ylim()),
+                "xLimits": list(limits[0]),
+                "yLimits": list(limits[1]),
                 "xSignature": panel["xSignature"],
                 "ySignature": panel["ySignature"],
                 "planHash": (drawing.plans[i] or {}).get("planHash"),
@@ -1534,9 +1580,10 @@ def record_scene(drawing: Drawing) -> dict[str, Any]:
         for j, mark in enumerate(raw):
             if mark["kind"] == "point" and j not in shown:
                 continue
-            x = drawing.x_positions[i].get(str(mark["x"]), mark["x"])
-            x = cast(Any, ax).convert_xunits(x)
-            y = cast(Any, ax).convert_yunits(mark["y"])
+            x, y = drawing.x_positions[i].get(str(mark["x"]), mark["x"]), mark["y"]
+            if is_lying(drawing.plans[i]):
+                x, y = y, x
+            x, y = cast(Any, ax).convert_xunits(x), cast(Any, ax).convert_yunits(y)
             pixel = ax.transData.transform(
                 (float(np.asarray(x).item()), float(np.asarray(y).item()))
             )

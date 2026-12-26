@@ -35,7 +35,7 @@ from .research_figure_board import (
     refusal,
     refusal_text,
 )
-from .research_figure_render import check_figure, check_layers, render_board
+from .research_figure_render import check_figure, check_layers, check_shared, render_board
 from .research_figure_sources import check_header, source
 from .research_panel_headers import HEADER_ONLY, remember_header, source_header
 from .research_store import ResearchStore
@@ -184,18 +184,7 @@ class FigureJobs:
                             "title": placed[index].title or header["title"],
                         }
                     )
-                for dimension in ("x", "y"):
-                    if spec.axis_mode in {"shared_" + dimension, "shared_xy"}:
-                        signatures = {
-                            json.dumps(headers[key][dimension + "Signature"]) for key in charts
-                        }
-                        if len(signatures) != 1:
-                            raise PreparationError(
-                                "figure-incompatible-axis",
-                                f"Shared {dimension} axes need matching meanings, "
-                                "units and categories.",
-                                axis=dimension,
-                            )
+                check_shared(spec, [headers[key] for key in charts])
                 if (
                     connection.execute(
                         "SELECT count(*) FROM research_figure_jobs "

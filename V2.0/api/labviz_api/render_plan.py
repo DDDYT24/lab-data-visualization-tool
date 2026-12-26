@@ -450,6 +450,12 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     return axis
 
 
+def axis_below(panel: dict[str, Any]) -> dict[str, Any]:
+    """The axis under the plot: of the groups or x, or of the values where the panel lies."""
+    axis: dict[str, Any] = panel["axes"]["y" if panel.get("orientation") else "x"]
+    return axis
+
+
 def categories(axis: dict[str, Any]) -> list[tuple[float, str]]:
     """The names on a category axis, without the counts, which charts word in different ways."""
     return [(tick["value"], tick["label"].partition("\n")[0]) for tick in axis["ticks"]]

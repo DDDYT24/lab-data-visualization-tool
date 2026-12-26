@@ -129,11 +129,10 @@ def movable_note(
     elif isinstance(note, RectNote):
         lefts, tops = sorted(x.place(v) for v in note.x), sorted(y.place(v) for v in note.y)
         at = lefts[0], tops[0]
-        # A vertical scale ends at the top.
         reach = reach_within(
             at,
-            (x.start, x.end - (lefts[1] - lefts[0])),
-            (y.end, y.start - (tops[1] - tops[0])),
+            (min(x.start, x.end), max(x.start, x.end) - (lefts[1] - lefts[0])),
+            (min(y.start, y.end), max(y.start, y.end) - (tops[1] - tops[0])),
         )
     elif isinstance(note, LineNote) and note.kind == "vline":
         at = x.place(note.value), y.end
@@ -172,6 +171,16 @@ def movable_note(
         }
 
     return Movable(at, reach, change)
+
+
+def turned(part: Movable) -> Movable:
+    """A part of a lying panel: what it does along x and y, seen on the page."""
+    left, right, top, bottom = part.reach
+    return Movable(
+        part.at[::-1],
+        (top, bottom, left, right),
+        lambda figure, dx, dy: part.change(figure, dy, dx),
+    )
 
 
 def movable_legend(
@@ -292,11 +301,16 @@ def movable_parts(
             continue
         scales = plan["panels"][0]["axes"]
         (low, high), (bottom, top) = ax.get_xlim(), ax.get_ylim()
-        x = Scale(scales["x"]["scale"], float(low), float(high), left, right, width)
-        y = Scale(scales["y"]["scale"], float(bottom), float(top), 1 - below, 1 - above, height)
+        lying = "orientation" in plan["panels"][0]
+        across, up = (scales["y"], scales["x"]) if lying else (scales["x"], scales["y"])
+        x = Scale(across["scale"], float(low), float(high), left, right, width)
+        y = Scale(up["scale"], float(bottom), float(top), 1 - below, 1 - above, height)
         for index, note in enumerate(panel.annotations):
-            parts["note", panel.label, index] = movable_note(
-                note, i, index, x, y, automatic[i].get(index)
+            place = automatic[i].get(index)
+            parts["note", panel.label, index] = (
+                turned(movable_note(note, i, index, y, x, place))
+                if lying
+                else movable_note(note, i, index, x, y, place)
             )
     bottoms, tops, lefts, rights = grid.get_grid_positions(figure)
     for kind, ratios, edges, sizes in (
