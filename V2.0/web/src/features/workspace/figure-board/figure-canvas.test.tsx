@@ -159,7 +159,7 @@ it.each([
     const label = focused.role === "combobox" ? document.getElementById(focused.getAttribute("aria-labelledby")!.split(" ")[0]!)?.textContent
       : focused.closest(".MuiFormControl-root")?.querySelector("label")?.textContent ?? focused.textContent;
     expect(label).toBe(field);
-  }, { timeout: 10_000 });
+  });
   expect(target.getAttribute("aria-pressed")).toBe("true");
 });
 

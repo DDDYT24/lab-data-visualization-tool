@@ -9,8 +9,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    // Tests that type into the table take up to 5 s alone and longer beside the others.
-    testTimeout: 20_000,
+    // See vitest.setup.ts. Tests that type into the table take the longest.
+    setupFiles: ["./vitest.setup.ts"],
+    testTimeout: 120_000,
     exclude: [...configDefaults.exclude, "e2e/**"],
   },
 });

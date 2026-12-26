@@ -48,7 +48,7 @@ it("asks which of several sheets to read, and reads none when cancelled", async 
   const read = vi.spyOn(researchApi, "workbook").mockImplementation(async (_id, _file, sheet) => (
     { file: "runs.xlsx", sheets: ["One", "Two"], sheet: sheet ?? null, text: sheet ? "x\r\n" : "" }));
   let answer = asTables([book]);
-  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull(), { timeout: 10_000 });
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
   await click("Two");
   expect((await answer)!.map((file) => file.name)).toEqual(["runs.xlsx [Two].tsv"]);
   expect(read).toHaveBeenLastCalledWith("p", book, "Two");
@@ -68,7 +68,7 @@ it("asks for the row of the column names and reads the sheet from there", async 
   const read = vi.spyOn(researchApi, "workbook").mockImplementation(async (_id, _file, _sheet, row) => (
     { ...sheet, headerRow: row ?? null, text: row ? "\r\n\r\n\r\ngroup\tvalue\r\n" : "" }));
   let answer = asTables([csv, book]);
-  await vi.waitFor(() => expect(options()).toHaveLength(3), { timeout: 10_000 });
+  await vi.waitFor(() => expect(options()).toHaveLength(3));
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Which row holds the column names?runs.xlsx [Data]");
   expect(options()[1].getAttribute("aria-label")).toBe("Row 4: group, value");
   await act(async () => (options()[1] as HTMLElement).click());
@@ -82,12 +82,12 @@ it("asks for the row of the column names and reads the sheet from there", async 
   expect(hook.readFrom(tables)).toEqual([tables[1]]);
   read.mockClear();
   answer = hook.asTables(tables, true);
-  await vi.waitFor(() => expect(options()).toHaveLength(3), { timeout: 10_000 });
+  await vi.waitFor(() => expect(options()).toHaveLength(3));
   await act(async () => (options()[2] as HTMLElement).click());
   expect((await answer)![0]).toBe(csv);
   expect(read.mock.calls).toEqual([["p", book, "Data", 5]]);
   answer = hook.asTables(tables, true);
-  await vi.waitFor(() => expect(options()).toHaveLength(3), { timeout: 10_000 });
+  await vi.waitFor(() => expect(options()).toHaveLength(3));
   await click("Cancel");
   expect(await answer).toBeNull();
 });

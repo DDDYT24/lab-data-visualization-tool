@@ -154,7 +154,7 @@ it("omits a one-sample comparison after the reference value is cleared", async (
   await replaceValue("3");
   await generate();
   expect(create.mock.lastCall?.[2]?.test).toMatchObject({ method: "one_sample_t", mu: 3 });
-}, 15_000);
+});
 
 it.each([
   ["en", "Label formatting for Chart title", "subscript"],
@@ -172,7 +172,7 @@ it.each([
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(description);
-  }, { timeout: 10_000 });
+  });
   const examples = document.querySelector('[role="tooltip"]')?.textContent;
   for (const example of ["H_{2}O", "mm^{2}", "*E. coli*"]) expect(examples).toContain(example);
 });
@@ -278,7 +278,7 @@ it("draws a new chart from a desktop draft of 2.6 with this version's defaults, 
   const undo = [{ label: { key: "title" }, patch: { ...older, title: "" }, size: 1 }];
   const value = { ...older, title: "Mine", history: { undo, redo: [] }, selectedChartId: null, selectedChartOffset: 0 };
   await withDesktopDraft(value, async () => {
-    await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false), { timeout: 10_000 });
+    await vi.waitFor(() => expect(buttonNamed("Save chart")?.disabled).toBe(false));
     const sent = async () => { await generate(); return create.mock.lastCall?.[2]; };
     expect(await sent()).toMatchObject({ kind: "bar_points", title: "Mine", groupOrder: "table" });
     expect(create.mock.lastCall?.[2]).not.toHaveProperty("summary");
@@ -613,7 +613,7 @@ it.each([
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
-  }, { timeout: 10_000 });
+  });
   expect(container.textContent).toContain(ci);
   await act(async () => checkbox(showFit)!.click());
   expect(container.querySelector(`table[aria-label="${fit}"]`)).toBeNull();
@@ -679,7 +679,7 @@ it("changes the group of the normalisation and the control of the test each alon
   await act(async () => buttonNamed("Use as control")!.click());
   expect(await sent()).toEqual(["Drug", "Drug"]);
   expect(buttonNamed("Use as control")).toBeUndefined();
-}, 15_000);
+});
 
 describe("the figure on the screen and what is saved", () => {
   const table: DraftTable = { tableType: "column", replicates: "experimental_units", unit: "mV", xUnit: "unspecified", rowHeader: "X",
@@ -1082,7 +1082,7 @@ describe("the strip of chart types", () => {
   const shownKind = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.kind;
   const small = () => vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => drawnChart(input, { hash: `small:${JSON.parse(input).spec.kind}` }));
   /** All small drawings are there. */
-  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); }, { timeout: 5000 });
+  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); });
 
   it("draws the types that fit from the table, dims the others and says what they lack", async () => {
     emptyHistory(); const idle = small();
@@ -1156,7 +1156,7 @@ describe("the strip of chart types", () => {
     vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => JSON.parse(input).spec.kind === "violin"
       ? { superseded: false, sequence: 1, data: null, refusal: { code: "chart-density-small", message: "", params: {} } } as never : drawnChart(input));
     await render();
-    await vi.waitFor(async () => { await pause(20); expect(tile("violin").dataset.fits).toBe("false"); }, { timeout: 5000 });
+    await vi.waitFor(async () => { await pause(20); expect(tile("violin").dataset.fits).toBe("false"); });
     expect(tile("violin").title).toBe(en.refusals["chart-density-small"]);
     await act(async () => tile("violin").click());
     await vi.waitFor(() => expect(shownKind()).toBe("violin"));
@@ -1178,7 +1178,7 @@ describe("the strip of chart types", () => {
     emptyHistory(); small();
     const onNameColumn = vi.fn();
     await render("en", 2, { place: "files", mapping: { value: "Value" }, onNameColumn });
-    await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(4); }, { timeout: 5000 });
+    await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(4); });
     expect(tile("factor_bar").title).toBe("Needs factor B");
     expect(line()).not.toBeNull();
     await act(async () => tile("factor_bar").click()); await pause(200);
@@ -1210,7 +1210,7 @@ describe("the strip of chart types", () => {
     await render(); await settled();
     await act(async () => tile("violin").click());
     // The drawing of the type taken goes in a fade once the refusal is there.
-    await vi.waitFor(async () => { await pause(20); expect(container.querySelector('[data-testid="chart-refusal"]')).not.toBeNull(); expect(preview()).toBeNull(); }, { timeout: 5000 });
+    await vi.waitFor(async () => { await pause(20); expect(container.querySelector('[data-testid="chart-refusal"]')).not.toBeNull(); expect(preview()).toBeNull(); });
     expect(container.querySelector('[data-testid="drawing"]')).toBeNull();
     expect(line()).toBeNull();
     expect(container.querySelector('[data-testid="chart-missing"] [data-testid="chart-refusal"]')?.textContent).toContain(en.refusals["chart-density-small"]);

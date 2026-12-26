@@ -125,7 +125,7 @@ it.each([
   expect(container.querySelector('[data-testid="research-table-grid"]')?.textContent).not.toContain(edited);
   await openDetails();
   expect(button(discard)).toBeUndefined();
-}, 15_000);
+});
 
 it.each([
   ["en", "Preparation steps and explicit pairing", "No preparation steps yet."],
@@ -159,7 +159,7 @@ async function chartCanBeSaved() {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).toBeNull();
     expect(button("Save chart")?.disabled).toBe(false);
-  }, { timeout: 10_000 });
+  });
 }
 
 it("shows neither files nor a table until the project has answered", async () => {
@@ -189,7 +189,7 @@ it("keeps an applied table and its charts while a count draft is open", async ()
   await vi.waitFor(async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector('[data-testid="research-charts"]')).not.toBeNull();
-  }, { timeout: 10_000 });
+  });
   expect(container.querySelector('[data-testid="research-charts"]')!.closest("[hidden]")).not.toBeNull();
   await openDetails();
   await act(async () => button("Discard preparation draft").click());
@@ -267,7 +267,7 @@ it("folds what is chosen once into one line when a table is pasted, and opens it
   await render(value);
   expect(fold().textContent).toContain("Column");
   expect(fold().textContent).toContain("mm3");
-}, 15_000);
+});
 
 it("makes the measurements current again where 2.6 saved a table over them", async () => {
   const survival = draft([["time", "event", "group"], ["2", "1", "Drug"]], { tableType: "survival" });
@@ -604,7 +604,7 @@ describe("a Prism file", () => {
     expect(struck()).toEqual([]);
     await act(async () => button("Undo: clear table")!.click());
     expect(struck()).toEqual(["90"]);
-  }, 15_000);
+  });
 
   it("keeps the files that were handed over when a step back leads to them", async () => {
     vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
@@ -628,7 +628,7 @@ describe("a Prism file", () => {
       await vi.waitFor(() => expect(container.textContent).toContain("study.csv"));
       expect(container.querySelector('[data-testid="research-table-grid"]')).toBeNull();
     } finally { forgetHandoff("empty-project"); }
-  }, 15_000);
+  });
 
   /** The applied table with its two values listed, as the details show them. */
   const listed = (cells = savedCells): ResearchView => ({ ...savedView, data: { ...savedView.data!, observations: cells[0]!.map((column, at) => ({
@@ -698,7 +698,7 @@ describe("a Prism file", () => {
     await act(async () => button("Undo: exclude B2")!.click());
     expect(struck()).toEqual([]);
     expect(unsaved()).toBe(false);
-  }, 30_000);
+  });
 
   it("keeps a value struck out in Prism with its cell when it is corrected, and lets a deleted one go", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 1]], struckReason: "Excluded in Prism" } } as never);
@@ -720,7 +720,7 @@ describe("a Prism file", () => {
     await paste("1\t2\n3\t4", { row: 1, field: "c0" });
     expect(struck()).toEqual([]);
     expect(container.querySelector('[data-testid="research-table-status"]')?.textContent).toContain("1 exclusion was removed");
-  }, 30_000);
+  });
 
   it("takes an exclusion back, one from Prism too, and refuses for values that are not in the grid", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft(savedCells), struck: [[1, 0]], struckReason: "Excluded in Prism", excluded: spilled } } as never);
@@ -750,7 +750,7 @@ describe("a Prism file", () => {
     await closeDetails();
     expect(struck()).toEqual(before);
     expect(refused()).toBeNull();
-  }, 30_000);
+  });
 
   it("says when the saved exclusions name values that are no cell of the table", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
@@ -797,12 +797,12 @@ describe("a Prism file", () => {
       await act(async () => root!.unmount()); container.remove();
       desktop("quality-second", { ...captured!, profileId: "quality-second" });
       await renderWorkspace("en", savedView);
-      await vi.waitFor(() => expect(details()).not.toBeNull(), { timeout: 15_000 });
+      await vi.waitFor(() => expect(details()).not.toBeNull());
       expect(container.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe("Data and chart");
     } finally {
       Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
     }
-  }, 30_000);
+  });
 
   it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
     const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
@@ -844,7 +844,7 @@ describe("a Prism file", () => {
       desktop("second", { ...(captured as unknown as Record<string, unknown>), profileId: "second" });
       await renderWorkspace("en");
       // Restoring the grid can take longer than the second waitFor gives.
-      await vi.waitFor(() => expect(grid()).toContain("11"), { timeout: 15_000 });
+      await vi.waitFor(() => expect(grid()).toContain("11"));
       expect(errors()).toBeUndefined();
       await act(async () => button("Undo: paste at B2")!.click());
       expect(grid()).not.toContain("11");
@@ -857,7 +857,7 @@ describe("a Prism file", () => {
     } finally {
       Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
     }
-  }, 15_000);
+  });
 
   it.each((["2.5", "2.6"] as const).flatMap((version) => [
     [version, "places the exclusions the saved table has too", savedCells, ["8.25"], null],
@@ -883,13 +883,13 @@ describe("a Prism file", () => {
       await act(async () => root!.unmount()); container.remove();
       desktop("earlier-second", { ...captured!, profileId: "earlier-second" });
       await renderWorkspace("en", savedView);
-      await vi.waitFor(() => expect(unsaved()).toBe(true), { timeout: 15_000 });
+      await vi.waitFor(() => expect(unsaved()).toBe(true));
       expect(struck()).toEqual(out);
       if (told) expect(dropped()?.textContent).toContain(told); else expect(dropped()).toBeNull();
     } finally {
       Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
     }
-  }, 30_000);
+  });
 
   it.each([
     ["ends the draft that a save had in it when the program was killed right after", savedCells, false],
@@ -917,13 +917,13 @@ describe("a Prism file", () => {
       await act(async () => root!.unmount()); container.remove();
       desktop(profile + "-second", { ...captured!, profileId: profile + "-second" });
       await renderWorkspace("en", savedView);
-      await vi.waitFor(() => expect(container.querySelector('[data-testid="research-table-grid"]')).not.toBeNull(), { timeout: 15_000 });
+      await vi.waitFor(() => expect(container.querySelector('[data-testid="research-table-grid"]')).not.toBeNull());
       expect(!!container.querySelector('[data-testid="desktop-recovery-warning"]')).toBe(warned);
       expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain(savedCells[1]![1]);
     } finally {
       Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
     }
-  }, 30_000);
+  });
 
   it("takes grid edits back one by one, and starts again when the applied data change", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
@@ -960,7 +960,7 @@ describe("a Prism file", () => {
     await closeDetails();
     expect(button("Undo edit")!.disabled).toBe(true);
     expect(container.textContent).toContain(en.editHistory.restarted);
-  }, 15_000);
+  });
 
   describe("one history for the table and the settings of its chart", () => {
     const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
@@ -996,7 +996,7 @@ describe("a Prism file", () => {
       // A field that is typed in keeps the browser's own undo.
       await press("z", measurement());
       expect(measurement().value).toBe("Dose");
-    }, 15_000);
+    });
 
     it("shows under each column what the server says of it, and only while it is of this table", async () => {
       vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
@@ -1011,14 +1011,14 @@ describe("a Prism file", () => {
       await vi.waitFor(async () => {
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect(foot()).toEqual([["Mean", "−7.5", "8.123"], ["n", "4", "3"]]);
-      }, { timeout: 10_000 });
+      });
       // The heads carry the colours the server gave the groups of the figure.
       const colors = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="head-color"]'), (item) => getComputedStyle(item).backgroundColor);
       expect(colors()).toEqual(["rgb(68, 119, 170)", "rgb(170, 51, 119)"]);
       // The rows of other tables are not those the chart counts by column.
       await act(async () => button("Grouped").click());
       expect(foot()).toEqual([]);
-    }, 15_000);
+    });
 
     it("takes back the analysis unit as one step, not the edit before it, and leaves the rest of the plan", async () => {
       vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
@@ -1039,7 +1039,7 @@ describe("a Prism file", () => {
       expect(unsaved()).toBe(false);
       for (let step = 0; step < 2; step++) await press("y");
       expect([unit().textContent!.startsWith("Sample"), grid()!.includes("9.5")]).toEqual([true, true]);
-    }, 15_000);
+    });
 
     it("takes the colour of a group along when its header is renamed, in the same step", async () => {
       const styles = (group: string) => [{ group, color: "#FF0000", marker: "o" }];
@@ -1062,7 +1062,7 @@ describe("a Prism file", () => {
       await paste(" ", { row: 0, field: "c1" });
       await paste("Mutant", { row: 0, field: "c1" });
       await vi.waitFor(() => expect(asked().categoryStyles).toEqual(styles("Mutant")));
-    }, 15_000);
+    });
 
     it("goes back to the state before a save, also when saving tidied the table", async () => {
       const tidied = [["Control", "Treated"], ["9.5", "8.25"]];
@@ -1093,7 +1093,7 @@ describe("a Prism file", () => {
       for (let step = 0; step < 3; step++) await press("y");
       expect([grid()!.includes("9.5"), measurement().value]).toEqual([true, "Dose"]);
       expect(unsaved()).toBe(false);
-    }, 20_000);
+    });
 
     it("reads the two histories of an earlier desktop draft as one", async () => {
       let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
@@ -1108,7 +1108,7 @@ describe("a Prism file", () => {
         await act(async () => root!.unmount()); container.remove();
         desktop(profileId, initial);
         await renderWorkspace("en", savedView);
-        await vi.waitFor(() => expect(button("Undo: name of the measurement")).toBeDefined(), { timeout: 15_000 });
+        await vi.waitFor(() => expect(button("Undo: name of the measurement")).toBeDefined());
       };
       try {
         vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) });
@@ -1138,7 +1138,7 @@ describe("a Prism file", () => {
       } finally {
         Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
       }
-    }, 30_000);
+    });
   });
 
   it("shows the struck values of a saved table and sends them again after an edit", async () => {
@@ -1182,7 +1182,7 @@ describe("a Prism file", () => {
     await open(prismTable("Plain", { tableType: "column", cells: [["WT", "KO"], ["1", "3"]], struck: [] }));
     await openDetails();
     expect(button("Preview preparation")!.disabled).toBe(false);
-  }, 15_000);
+  });
 
   it("counts a subject once, and offers Fisher's test for what is left of a struck count table", async () => {
     await renderWorkspace("en");
@@ -1199,7 +1199,7 @@ describe("a Prism file", () => {
     expect(countsLeft(counts, [[2, 1], [2, 2], [2, 3]])).toEqual(counts.slice(0, 2));
     // One count alone takes nothing with it: the API refuses that table.
     expect(countsLeft(counts, [[1, 2]])).toEqual(counts);
-  }, 15_000);
+  });
 
   it("moves marks with their rows", () => {
     const marks = [{ row: 1, column: 0 }, { row: 3, column: 1 }];
