@@ -23,13 +23,12 @@ from .models import ExampleProject
 from .refusals import PreparationError
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
-from .research_count_chart import CountChartRequest, count_source
 from .research_figure_sources import save_source
 from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_store import ResearchStore
-from .research_survival_chart import SurvivalChartRequest, survival_source
 from .research_tables import TableRequest, read_pasted
+from .table_charts import TABLE_CHARTS
 
 EXAMPLES_PATH = Path(__file__).with_name("example_projects.json")
 Locale = Literal["en", "zh"]
@@ -136,14 +135,10 @@ def build_example(
                 current = store.current(project_id, prepared_only=True)
                 head = current["id"] if current else None
             assert revision is not None
-            if "counts" in chart:
-                counts = CountChartRequest(cells=cells, locale=locale, **chart["counts"])
-                saved[name] = save_source(store, project_id, count_source(counts.new()))
-            elif "survival" in chart:
-                times = SurvivalChartRequest(
-                    table_type="survival", cells=cells, locale=locale, **chart["survival"]
-                )
-                saved[name] = save_source(store, project_id, survival_source(times.new()))
+            table = next((table for table in TABLE_CHARTS if table.recipe in chart), None)
+            if table:
+                asked = table.request(cells=cells, locale=locale, **chart[table.recipe])
+                saved[name] = save_source(store, project_id, table.capture(asked.new()))
             else:
                 spec = ScientificChartSpec.model_validate({"locale": locale, **chart["spec"]})
                 view, *_ = save_new_chart(store, project_id, revision, spec, evict_scene)

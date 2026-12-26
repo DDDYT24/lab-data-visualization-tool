@@ -35,6 +35,7 @@ from .render_plan import rasterize_points as rasterize_points
 from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
 from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
+from .table_charts import shows_counts
 from .turned_axes import TurnedAxes
 
 if TYPE_CHECKING:
@@ -396,7 +397,7 @@ def lay_out_as_before(
         wrap_categories(ax, renderer)
         for text in ax.get_xticklabels():
             prepare_label(text)
-    counted = plan["source"]["kind"] == "contingency"
+    counted = shows_counts(plan)
     if counted:
         fit_counts(ax, panel, renderer)
     clear_bracket_title(ax, panel.get("notes", []), renderer)
@@ -466,7 +467,7 @@ def draw_plan(
         on.set_xlim(*x_axis["domain"])
         if panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
-            if plan["source"]["kind"] == "contingency":
+            if shows_counts(plan):
                 # Stacks and counts fill the plot, so the legend sits below the group labels.
                 legend_position = {
                     "loc": "upper center",

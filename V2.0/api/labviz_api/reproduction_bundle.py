@@ -35,7 +35,8 @@ from .research_figure_sources import source
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
-from .saved_work import chart_spec, count_request, survival_request, table_plan
+from .saved_work import chart_spec, table_plan, table_request
+from .table_charts import table_chart
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
@@ -279,7 +280,7 @@ def build_bundle(
     with store.connect() as c:
         for key in dict.fromkeys(key for stack in stacks for key in stack):
             panel = source(c, project_id, key)
-            if science := panel.get("scientific"):
+            if computed := panel.get("scientific"):
                 identifier = panel["revisionId"]
                 if identifier not in revisions:
                     row = store.revision(c, project_id, identifier)
@@ -298,22 +299,21 @@ def build_bundle(
                     kind="research",
                     title=panel["title"],
                     revision=list(revisions).index(identifier),
-                    spec=chart_spec(science),
+                    spec=chart_spec(computed),
                 )
-            elif counts := panel.get("countChart"):
-                request = count_request(counts)
-                chart = BundleChart(id=key, kind="counts", title=panel["title"], counts=request)
-            elif survival := panel.get("survivalChart"):
+            elif made := table_chart(panel):
+                computed = panel[made.key]
+                asked: dict[str, Any] = {made.recipe: table_request(panel)}
                 chart = BundleChart(
                     id=key,
-                    kind="survival",
+                    kind=made.recipe,
                     title=panel["title"],
-                    survival=survival_request(survival),
+                    **asked,
                 )
             else:
                 chart = BundleChart(id=key, kind="classic", title=panel["title"])
             if chart.kind != "classic":
-                entries[result_name(len(charts))] = to_json(science or counts or survival)
+                entries[result_name(len(charts))] = to_json(computed)
             charts.append(chart)
     if all(chart.kind == "classic" for chart in charts):
         raise PreparationError(

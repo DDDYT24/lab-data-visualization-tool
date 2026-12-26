@@ -102,6 +102,7 @@ from .research_figure_moves import edge_elements, movable_parts
 from .research_styles import figure_category_styles
 from .research_survival_chart import follow_axes
 from .research_tiff import check_raster_size, encode_tiff
+from .table_charts import COUNTS, SURVIVAL, shows_counts, table_chart
 from .turned_axes import TurnedAxes
 
 
@@ -522,10 +523,10 @@ def position_result_notes(
 
 def drawn_today(source: dict[str, Any]) -> bool:
     """Whether a chart is drawn with the layout rule of new drawings, as a lying one always is."""
-    if "survivalChart" in source:
+    if SURVIVAL.key in source:
         return True
-    if "countChart" in source:
-        return "layout" in source["countChart"]["plan"]["geometry"]
+    if COUNTS.key in source:
+        return "layout" in source[COUNTS.key]["plan"]["geometry"]
     spec = source.get("scientific", {}).get("spec", {})
     return spec.get("wording") == "plain" or orientation(source) is not None
 
@@ -635,7 +636,7 @@ def adjusted(
     plotted = plan["panels"][0]
     generated = plotted.get("notes", [])
     # Result text is placed in the panel; the counts stay above their bars.
-    if plan["source"]["kind"] != "contingency":
+    if not shows_counts(plan):
         generated = position_result_notes(plotted, generated)
     return apply_notes(plan, [generated + notes], own=own)
 
@@ -1006,10 +1007,10 @@ def draw_research_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> Non
 def draw_count_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> None:
     """A chart of counts."""
     panel, ax, placed = drawing.sources[i], drawing.axes[i], drawing.spec.panels[i]
-    counted = panel["countChart"]["plan"]
+    counted = panel[COUNTS.key]["plan"]
     body = dict(counted["panels"][0])
     # A chart with its own palette keeps it until the figure names another one.
-    if drawing.colours.palette is not COLORS or "palette" not in panel["countChart"]["request"]:
+    if drawing.colours.palette is not COLORS or "palette" not in panel[COUNTS.key]["request"]:
         for part in ("marks", "legend"):
             body[part] = [
                 {**item, "color": drawing.colours.palette[j % len(drawing.colours.palette)]}
@@ -1028,7 +1029,7 @@ def draw_count_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> None:
 def draw_survival_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> None:
     """A survival chart; its table comes when the time axis is final."""
     panel, ax, placed = drawing.sources[i], drawing.axes[i], drawing.spec.panels[i]
-    survival = panel["survivalChart"]
+    survival = panel[SURVIVAL.key]
     styles = drawing.colours.resolved_styles or {}
     if drawing.colours.resolved_styles is None and drawing.colours.palette is not COLORS:
         styles = {
@@ -1142,13 +1143,8 @@ def panel_footer(drawing: Drawing, i: int) -> str:
                     f"of {chart['summaryUnit']}; declared repeat means."
                 )
         footer += "".join("\n" + line for line in dict.fromkeys(methods))
-    elif "countChart" in panel:
-        footer += f"\nCounted observations={panel['observations']}"
-        footer += "".join("\n" + line for line in panel["countChart"]["plan"]["disclosures"])
-    elif "survivalChart" in panel:
-        events = sum(row["values"]["event"] for row in panel["rows"])
-        footer += f"\nEvents={events}; censored={len(panel['rows']) - events}"
-        footer += "".join("\n" + line for line in panel["survivalChart"]["plan"]["disclosures"])
+    elif table := table_chart(panel):
+        footer += "\n" + "\n".join([table.footer(panel), *panel[table.key]["plan"]["disclosures"]])
     else:
         legacy_spec = panel["legacySpec"]
         if legacy_spec["fitting"]["model"] != "none":
@@ -1172,9 +1168,9 @@ def draw_panels(drawing: Drawing) -> None:
         }
         if "scientific" in panel:
             draw_research_panel(drawing, i, charts)
-        elif "countChart" in panel:
+        elif COUNTS.key in panel:
             draw_count_panel(drawing, i, charts)
-        elif "survivalChart" in panel:
+        elif SURVIVAL.key in panel:
             draw_survival_panel(drawing, i, charts)
         else:
             draw_classic_panel(drawing, i, charts)
@@ -1297,7 +1293,7 @@ def place_notes(drawing: Drawing) -> None:
         on: Any = TurnedAxes(drawing.axes[index]) if is_lying(plan) else drawing.axes[index]
         draw_notes(on, panel["notes"], layer_lift(panel["marks"]))
     for i, table in drawing.tables.items():
-        if (survival := drawing.sources[i].get("survivalChart")) is None:
+        if (survival := drawing.sources[i].get(SURVIVAL.key)) is None:
             continue
         plan = drawing.plans[i]
         assert plan is not None
@@ -1418,10 +1414,10 @@ def lay_out_saved(drawing: Drawing, renderer: Any) -> None:
             wrap_categories(ax, renderer)
             for text in ax.get_xticklabels():
                 prepare_label(text)
-        if plan["source"]["kind"] == "contingency":
+        if shows_counts(plan):
             fit_counts(ax, panel, renderer)
         clear_bracket_title(ax, panel.get("notes", []), renderer)
-        if plan["source"]["kind"] == "contingency":
+        if shows_counts(plan):
             drop_legend(ax, renderer)
             below_legend = True
     if (drawing.footers and place_footers(drawing.figure, drawing.footers, renderer)) or (
@@ -1433,7 +1429,7 @@ def lay_out_saved(drawing: Drawing, renderer: Any) -> None:
     fit_text_margins(drawing.figure, drawing.axes)
     for ax, plan in zip(drawing.axes, drawing.plans, strict=True):
         if plan is not None:
-            if plan["source"]["kind"] == "contingency":
+            if shows_counts(plan):
                 # The plot may be shorter by now, which lifts the counts towards the title.
                 fit_counts(ax, plan["panels"][0], renderer)
                 clear_bracket_title(ax, plan["panels"][0]["notes"], renderer)

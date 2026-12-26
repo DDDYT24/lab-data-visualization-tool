@@ -64,6 +64,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "result_difference",
         "saved_work",
         "table_changes",
+        "table_charts",
         "workbook_archive",
         "workbook_files",
         "workflow_template",

@@ -8,7 +8,6 @@ version left out is filled in here and nowhere else.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import Any, cast, get_args
 
 from pydantic import BaseModel, ValidationError
@@ -19,13 +18,15 @@ from .figure_spec import FigureBoardSpec, FigureSpec, figure_version
 from .models import ChartSpec
 from .refusals import later_version
 from .research_charts import ScientificChartSpec, chosen_styles
-from .research_count_chart import CountChartRequest
 from .research_preparation import PreparationPlan
-from .research_survival_chart import SurvivalChartRequest
+from .table_charts import TABLE_CHARTS, TableChartRequest, table_chart
 from .workflow_template import StoredTemplate, WorkflowTemplate, upgrade_template
 
 #: What a captured panel can be: a chart of an imported file, or that of a count or survival table.
-CAPTURED_KINDS = {*get_args(ChartSpec.model_fields["type"].annotation), "contingency", "survival"}
+CAPTURED_KINDS = {
+    *get_args(ChartSpec.model_fields["type"].annotation),
+    *(table.kind for table in TABLE_CHARTS),
+}
 
 
 def known[Model: BaseModel](model: type[Model], saved: str | dict[str, Any]) -> Model:
@@ -78,20 +79,10 @@ def chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
     return known(ScientificChartSpec, {**result["spec"], "categoryStyles": chosen_styles(result)})
 
 
-def count_request(captured: dict[str, Any]) -> CountChartRequest:
-    """What the panel of a count table is drawn from again."""
-    return known(CountChartRequest, captured["request"])
-
-
-def survival_request(captured: dict[str, Any]) -> SurvivalChartRequest:
-    """What the panel of a survival table is drawn from again."""
-    return known(SurvivalChartRequest, captured["request"])
-
-
-REQUESTS: dict[str, Callable[[dict[str, Any]], BaseModel]] = {
-    "countChart": count_request,
-    "survivalChart": survival_request,
-}
+def table_request(panel: dict[str, Any]) -> TableChartRequest | None:
+    """What the captured chart of a count or survival table is computed from again."""
+    table = table_chart(panel)
+    return known(table.request, panel[table.key]["request"]) if table else None
 
 
 def panel_kind(saved: str) -> str:
@@ -114,9 +105,7 @@ def panel_header(saved: str) -> dict[str, Any]:
 def captured_panel(saved: str) -> dict[str, Any]:
     """A panel that was captured whole, with its data."""
     panel = panel_header(saved)
-    for chart, request in REQUESTS.items():
-        if chart in panel:
-            request(panel[chart])
+    table_request(panel)
     return panel
 
 

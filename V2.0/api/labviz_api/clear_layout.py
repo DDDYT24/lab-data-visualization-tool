@@ -34,6 +34,7 @@ from .plan_names import (
 )
 from .render_contract import GEOMETRY
 from .render_plan_draw import NOTE, NOTE_LABEL
+from .table_charts import shows_counts
 
 # Between two things stacked on each other, and between the outermost text and the page.
 GAP_POINTS = 6.0
@@ -217,7 +218,7 @@ def lay_out_chart(
     panel = plan["panels"][0]
     point = renderer.points_to_pixels(1)
     page = figure.bbox
-    counted = plan["source"]["kind"] == "contingency"
+    counted = shows_counts(plan)
     names = panel["axes"]["x"]["scale"] == "category"
     lying = panel.get("orientation") == "horizontal"
     size = ax.get_xticklabels()[0].get_fontsize() if names else 0.0
@@ -435,7 +436,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
 
     ax, point = panel.ax, renderer.points_to_pixels(1)
     drawn = panel.plan["panels"][0] if panel.plan else {}
-    counted = panel.plan is not None and panel.plan["source"]["kind"] == "contingency"
+    counted = panel.plan is not None and shows_counts(panel.plan)
     lying = "orientation" in drawn
     slot = ax.get_subplotspec().get_position(ax.figure)
     table_height, untaken = 0.0, 0.0
