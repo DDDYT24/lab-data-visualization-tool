@@ -70,6 +70,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 ../../.github/scripts/npm_audit_gate.py
 
+  # Known vulnerabilities in what the setup ships besides the web packages (those: npm_audit_gate.py).
+  # A job of its own: a new advisory upstream must not hide the results of the tests.
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python packages
+        run: >-
+          pipx run --spec pip-audit==2.10.1 pip-audit --disable-pip --require-hashes
+          -r V2.0/api/requirements.lock.txt -r V2.0/api/requirements-dev.lock.txt
+      - name: Rust packages of the desktop window
+        if: ${{ !cancelled() }}
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --file desktop/host/Cargo.lock
+
   # Every test file runs in exactly one part: scripts/test_part.py.
   v2-api:
     runs-on: ubuntu-latest
