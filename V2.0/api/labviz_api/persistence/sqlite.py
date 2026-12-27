@@ -26,6 +26,7 @@ from labviz_api.cleaning_recipe import (
     recipe_from_sets,
     recipe_sha256,
 )
+from labviz_api.local_schema import connect
 from labviz_api.persistence.exceptions import (
     IdempotencyConflict,
     PersistenceConflict,
@@ -308,7 +309,7 @@ class SqliteProjectStore:
         expected_revision_id: str,
     ) -> dict[str, Any]:
         expected_id = UUID(expected_revision_id).hex
-        with self.repository._connect() as connection:
+        with connect(self.repository.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             project = connection.execute(
                 """
@@ -605,7 +606,7 @@ class SqliteProjectStore:
 
     def get_export_metadata(self, export_id: str) -> dict[str, Any] | None:
         self.repository.cleanup_expired()
-        with self.repository._connect() as connection:
+        with connect(self.repository.database_path) as connection:
             row = connection.execute(
                 "SELECT id, project_id, format, experiment_json FROM exports WHERE id = ?",
                 (export_id,),

@@ -263,23 +263,6 @@ def test_chart_owner_boundary_covers_data_and_artifacts(tmp_path: Path) -> None:
             assert client.get(f"{url}/{chart['id']}/artifact/{format}").status_code == 403
 
 
-def test_chart_installation_rolls_back_on_failure(tmp_path: Path) -> None:
-    from labviz_api.repository import ProjectRepository
-    from labviz_api.research_chart_store import install_charts
-    from labviz_api.research_store import ResearchStore
-
-    database = tmp_path / "migration.db"
-    ProjectRepository(database, 7200)
-    store = ResearchStore(database)
-    with sqlite3.connect(database) as connection:
-        connection.execute("CREATE TABLE research_charts_project (blocker TEXT)")
-        before = "\n".join(connection.iterdump())
-    with pytest.raises(sqlite3.OperationalError):
-        install_charts(store)
-    with sqlite3.connect(database) as connection:
-        assert "\n".join(connection.iterdump()) == before
-
-
 def test_reopening_single_value_source_provides_valid_quick_plot(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)

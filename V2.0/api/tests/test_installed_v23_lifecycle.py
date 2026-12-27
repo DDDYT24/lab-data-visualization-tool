@@ -385,7 +385,7 @@ def test_a_first_start_that_was_cut_off_is_no_unknown_profile(
         monkeypatch.context() as cut,
         pytest.raises(RuntimeError, match="killed"),
     ):
-        cut.setattr("labviz_api.main.prepare_local_database", killed)
+        cut.setattr("labviz_api.local_schema._migrate", killed)
         installed_app(profile, monkeypatch)
     assert (profile.data / "labviz.db").exists()
     assert profile.epoch() == DATA_EPOCH
@@ -393,7 +393,8 @@ def test_a_first_start_that_was_cut_off_is_no_unknown_profile(
         assert client.get("/api/v1/health").status_code == 200
 
 
-def killed(*_args: object, **_kwargs: object) -> None:
+def killed(database_path: Path) -> None:
+    database_path.touch()
     raise RuntimeError("killed")
 
 

@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from local_profiles import upgrade_to
 
 from labviz_api.artifacts import (
     REFERENCES,
@@ -17,7 +18,6 @@ from labviz_api.artifacts import (
 )
 from labviz_api.local_schema import (
     CURRENT_REVISION,
-    install_local_baseline,
     prepare_local_database,
 )
 from labviz_api.repository import ProjectRepository
@@ -40,7 +40,7 @@ def columns(connection: sqlite3.Connection, table: str) -> set[str]:
 
 def legacy_profile(database: Path) -> None:
     """A profile written before 0101: every rendered artifact is a BLOB in its row."""
-    install_local_baseline(database, project_ttl_seconds=TTL)
+    upgrade_to(database)
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO exports (id, project_id, format, status, payload, message, created_at) "
@@ -79,7 +79,7 @@ def test_upgrading_moves_every_blob_into_the_store_and_drops_the_columns(tmp_pat
     database = tmp_path / "labviz.db"
     legacy_profile(database)
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
 
     store = local_artifact_store(database)
     with sqlite3.connect(database) as connection:
@@ -119,7 +119,7 @@ def test_identical_renders_share_one_file_and_one_registry_row(tmp_path: Path) -
     database = tmp_path / "labviz.db"
     legacy_profile(database)
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     with sqlite3.connect(database) as connection:
         registered = dict(connection.execute(f"SELECT sha256, byte_size FROM {REGISTRY_TABLE}"))
@@ -141,7 +141,7 @@ def test_upgrading_reclaims_the_space_the_blobs_used(tmp_path: Path) -> None:
     # The profile runs in WAL mode, so the bytes may sit in the -wal file until checkpoint.
     before = sum(path.stat().st_size for path in tmp_path.glob("labviz.db*"))
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     after = sum(path.stat().st_size for path in tmp_path.glob("labviz.db*"))
     assert after < before // 4
@@ -150,11 +150,11 @@ def test_upgrading_reclaims_the_space_the_blobs_used(tmp_path: Path) -> None:
 def test_a_current_profile_upgrades_once(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     with sqlite3.connect(database) as connection:
         first = connection.execute(f"SELECT COUNT(*) FROM {REGISTRY_TABLE}").fetchone()
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
     with sqlite3.connect(database) as connection:
         assert connection.execute(f"SELECT COUNT(*) FROM {REGISTRY_TABLE}").fetchone() == first
 
@@ -163,7 +163,7 @@ def test_every_reference_column_exists_after_upgrade(tmp_path: Path) -> None:
     """The sweep trusts REFERENCES; a missing column would hide live artifacts from it."""
     database = tmp_path / "labviz.db"
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     with sqlite3.connect(database) as connection:
         for table, column in REFERENCES:
@@ -173,7 +173,7 @@ def test_every_reference_column_exists_after_upgrade(tmp_path: Path) -> None:
 def test_sweep_deletes_only_unreferenced_artifacts(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     store = local_artifact_store(database)
     with sqlite3.connect(database) as connection:
         orphan = remember(connection, store, b"orphan", media_type="image/png")
@@ -190,18 +190,25 @@ def test_sweep_deletes_only_unreferenced_artifacts(tmp_path: Path) -> None:
     assert sweep(database, store) == 0
 
 
-def test_sweep_leaves_an_unmigrated_profile_alone(tmp_path: Path) -> None:
+def test_sweep_deletes_nothing_where_a_reference_cannot_be_read(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
+    prepare_local_database(database)
+    store = local_artifact_store(database)
+    with sqlite3.connect(database) as connection:
+        orphan = remember(connection, store, b"orphan", media_type="image/png")
+        connection.execute("DROP TABLE research_figure_panel_images")
 
-    assert sweep(database, local_artifact_store(database)) == 0
+    with pytest.raises(sqlite3.OperationalError, match="research_figure_panel_images"):
+        sweep(database, store)
+    assert store.exists(orphan) and store.exists(sha(PNG))
 
 
 def test_delete_succeeds_while_export_is_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     repository = ProjectRepository(database, TTL)
     repository.create_project(
         project_id="p", job_id="job", title="Test", source={}, guest_token_digest="guest"
@@ -234,7 +241,7 @@ def test_delete_succeeds_while_export_is_open(
 
 def test_workspace_reads_only_sweep_when_expiry_removes_references(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     repository = ProjectRepository(database, TTL)
     repository.create_project(
         project_id="p",
@@ -279,7 +286,7 @@ def test_an_export_reads_back_from_the_store_and_is_swept_with_its_project(
     tmp_path: Path,
 ) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     repository = ProjectRepository(database, TTL)
     with sqlite3.connect(database) as connection:
         connection.execute(

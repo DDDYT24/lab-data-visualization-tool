@@ -15,9 +15,7 @@ from test_research_chart_api import applied
 
 from labviz_api.figure_spec import FigureBoardSpec
 from labviz_api.main import create_app
-from labviz_api.repository import ProjectRepository
-from labviz_api.research_figure_board import board_preflight, install_boards
-from labviz_api.research_store import ResearchStore
+from labviz_api.research_figure_board import board_preflight
 
 
 def charts(client: TestClient, identifier: str) -> list[dict[str, Any]]:
@@ -189,19 +187,9 @@ def test_wrong_project_invalid_binding_and_owner_boundary(tmp_path: Path) -> Non
         assert client.get(base + "/" + valid["id"] + "/interaction").status_code == 404
 
 
-def test_schema_and_installation_rollback(tmp_path: Path) -> None:
+def test_the_contract_is_the_schema_of_the_board() -> None:
     schema = Path(__file__).resolve().parents[2] / "contracts/figure-board-v1.schema.json"
     assert json.loads(schema.read_text()) == FigureBoardSpec.model_json_schema(by_alias=True)
-    database = tmp_path / "rollback.db"
-    ProjectRepository(database, 7200)
-    store = ResearchStore(database)
-    with sqlite3.connect(database) as connection:
-        connection.execute("CREATE TABLE research_figure_boards_project (blocker TEXT)")
-        before = "\n".join(connection.iterdump())
-    with pytest.raises(sqlite3.OperationalError):
-        install_boards(store)
-    with sqlite3.connect(database) as connection:
-        assert "\n".join(connection.iterdump()) == before
 
 
 @pytest.mark.parametrize(

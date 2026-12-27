@@ -25,7 +25,6 @@ from .research_preparation import LIMITS, parse_sources
 from .research_reuse import (
     NewTable,
     apply_template,
-    install_reuse,
     preview_template,
     save_template,
     template_from_board,
@@ -90,9 +89,6 @@ def register_reuse_routes(
     slots: Any,
     execution: Any,
 ) -> None:
-    if store is not None:
-        install_reuse(store)
-
     def access(
         project_id: str,
         user: Any = user_dep,

@@ -1,20 +1,20 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from local_profiles import form, upgrade_to
 
 from labviz_api.local_schema import (
     BASELINE_REVISION,
     CURRENT_REVISION,
     MIGRATIONS_PATH,
     VERSION_TABLE,
-    install_local_baseline,
     local_schema_revision,
     prepare_local_database,
     require_sqlite_url,
@@ -68,27 +68,34 @@ def test_a_current_profile_starts_without_importing_alembic(
 ) -> None:
     """Desktop cold start must not pay for Alembic once the schema is already current."""
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     for module in ("alembic", "alembic.command", "alembic.config"):
         monkeypatch.setitem(sys.modules, module, None)
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
 
 
 def test_a_new_profile_installs_every_baseline_table_and_reaches_head(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
 
-    revision = prepare_local_database(database, project_ttl_seconds=TTL)
+    revision = prepare_local_database(database)
 
     assert revision == head_revision()
     assert tables(database) >= BASELINE_TABLES
     assert VERSION_TABLE in tables(database)
 
 
-def test_a_profile_that_predates_alembic_is_stamped_without_losing_data(tmp_path: Path) -> None:
+def without_revision(database: Path) -> None:
+    """A profile as V2.2 left it: tables, and nothing that says which revision they have."""
+    upgrade_to(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute(f"DROP TABLE {VERSION_TABLE}")
+
+
+def test_a_profile_that_predates_alembic_is_upgraded_without_losing_data(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    install_local_baseline(database, project_ttl_seconds=TTL)
+    without_revision(database)
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO projects (id, title, source_json, storage_mode, updated_at) "
@@ -97,7 +104,7 @@ def test_a_profile_that_predates_alembic_is_stamped_without_losing_data(tmp_path
     assert local_schema_revision(database) is None
     assert VERSION_TABLE not in tables(database)
 
-    revision = prepare_local_database(database, project_ttl_seconds=TTL)
+    revision = prepare_local_database(database)
 
     assert revision == head_revision()
     with sqlite3.connect(database) as connection:
@@ -105,12 +112,53 @@ def test_a_profile_that_predates_alembic_is_stamped_without_losing_data(tmp_path
     assert kept is not None and kept[0] == "Existing"
 
 
+def test_a_new_profile_and_an_upgraded_one_are_made_of_the_same_statements(tmp_path: Path) -> None:
+    new, upgraded = tmp_path / "new.db", tmp_path / "upgraded.db"
+    prepare_local_database(new)
+    without_revision(upgraded)
+    prepare_local_database(upgraded)
+
+    assert form(new) == form(upgraded)
+
+
+#: What gives a table its form, or asks which form it has.
+FORM_STATEMENT = re.compile(
+    r"\b(?:CREATE\s+(?:TEMP\w*\s+)?(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)|ALTER\s+TABLE|"
+    r"table_x?info)\b",
+    re.IGNORECASE,
+)
+
+
+def form_statements(package: Path) -> list[str]:
+    return [
+        f"{path.relative_to(package).as_posix()}:{number}"
+        for path in sorted(package.rglob("*.py"))
+        if "local_migrations" not in path.relative_to(package).parts
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if FORM_STATEMENT.search(line)
+    ]
+
+
+def test_only_the_migrations_create_alter_or_ask_for_the_form_of_a_table(tmp_path: Path) -> None:
+    assert form_statements(MIGRATIONS_PATH.parent) == []
+
+    planted = tmp_path / "store.py"
+    for statement in (
+        "CREATE TABLE IF NOT EXISTS a (id TEXT)",
+        "create unique index a_id on a(id)",
+        "ALTER TABLE a ADD COLUMN b TEXT",
+        "PRAGMA table_info(a)",
+    ):
+        planted.write_text(f'connection.execute("{statement}")\n', encoding="utf-8")
+        assert form_statements(tmp_path) == ["store.py:1"], statement
+
+
 def test_preparing_twice_is_idempotent(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
 
-    first = prepare_local_database(database, project_ttl_seconds=TTL)
+    first = prepare_local_database(database)
     before = tables(database)
-    second = prepare_local_database(database, project_ttl_seconds=TTL)
+    second = prepare_local_database(database)
 
     assert first == second == head_revision()
     assert tables(database) == before
@@ -118,36 +166,31 @@ def test_preparing_twice_is_idempotent(tmp_path: Path) -> None:
 
 def test_an_upgrade_stopped_after_0109_altered_the_table_starts_again(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     # The column exists, but the run stopped before Alembic recorded 0109 or 0110.
     with sqlite3.connect(database) as connection:
         connection.execute("DROP TABLE research_figure_panel_plans")
         connection.execute(f"UPDATE {VERSION_TABLE} SET version_num = '0108_pack_decision_rows'")
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
+    assert prepare_local_database(database) == head_revision()
     assert "research_figure_panel_plans" in tables(database)
 
 
 def test_an_upgrade_stopped_inside_0111_starts_again(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     # The columns exist, but the run stopped before the table and Alembic's version row.
     with sqlite3.connect(database) as connection:
         connection.execute("DROP TABLE research_figure_panel_images")
         connection.execute(f"UPDATE {VERSION_TABLE} SET version_num = '0110_figure_panel_plans'")
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
+    assert prepare_local_database(database) == head_revision()
     assert "research_figure_panel_images" in tables(database)
 
 
 def test_0111_keeps_the_rows_written_before_it(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    install_local_baseline(database, project_ttl_seconds=TTL)
-    config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS_PATH))
-    config.attributes["database_url"] = sqlite_url(database)
-    command.stamp(config, BASELINE_REVISION)
-    command.upgrade(config, "0110_figure_panel_plans")
+    upgrade_to(database, "0110_figure_panel_plans")
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO research_observations (revision_id, ordinal, observation_id, state, "
@@ -159,7 +202,7 @@ def test_0111_keeps_the_rows_written_before_it(tmp_path: Path) -> None:
             "VALUES ('r1', 0, 's1', 'a1', 'WT')"
         )
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == head_revision()
+    assert prepare_local_database(database) == head_revision()
     with sqlite3.connect(database) as connection:
         observation = connection.execute(
             "SELECT group_label, value, factor_b_label, x_value FROM research_observations"
@@ -174,7 +217,7 @@ def test_0111_keeps_the_rows_written_before_it(tmp_path: Path) -> None:
 def test_the_local_chain_is_separate_from_the_postgresql_chain(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     # The PostgreSQL chain owns "alembic_version"; a local profile must never claim it.
     assert "alembic_version" not in tables(database)
@@ -184,7 +227,7 @@ def test_the_local_chain_is_separate_from_the_postgresql_chain(tmp_path: Path) -
 def test_no_connection_survives_preparation(tmp_path: Path) -> None:
     """Windows keeps a moved or deleted database locked while any connection is open."""
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     moved = tmp_path / "moved.db"
     database.rename(moved)
@@ -199,7 +242,7 @@ def test_a_sqlite_url_survives_spaces_and_non_ascii_paths(tmp_path: Path) -> Non
     database = directory / "labviz.db"
 
     assert sqlite_url(database).startswith("sqlite+pysqlite:///")
-    revision = prepare_local_database(database, project_ttl_seconds=TTL)
+    revision = prepare_local_database(database)
 
     assert revision == head_revision()
 

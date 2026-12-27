@@ -27,6 +27,7 @@ from typing import cast
 from alembic import op
 
 from labviz_api.artifacts import local_artifact_store
+from labviz_api.local_migrations import columns_of
 from labviz_api.repository import iso_now
 
 revision: str = "0106_freeze_legacy_decisions"
@@ -40,7 +41,9 @@ EXCLUDING = ("exclude", "remove")
 def upgrade() -> None:
     bind = op.get_bind()
     connection = cast(sqlite3.Connection, bind.connection.driver_connection)
-    connection.execute("ALTER TABLE decision_row_sets ADD COLUMN migrated_from TEXT")
+    # An upgrade cut off after this column and before the revision was recorded comes here again.
+    if "migrated_from" not in columns_of(connection, "decision_row_sets"):
+        connection.execute("ALTER TABLE decision_row_sets ADD COLUMN migrated_from TEXT")
     pending: dict[str, list[str]] = {}
     for project_id, finding_id in connection.execute(
         """

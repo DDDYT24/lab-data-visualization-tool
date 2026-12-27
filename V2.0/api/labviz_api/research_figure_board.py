@@ -23,47 +23,9 @@ from .refusals import PreparationError, readable
 from .research_chart_store import read_stored_plan
 from .research_figure_render import drawn_inches, render_board
 from .research_figure_sources import source
-from .research_panel_headers import install_headers
 from .research_store import ResearchStore
 
 ARTIFACT_KINDS = ("svg", "png", "pdf")
-
-
-def install_boards(store: ResearchStore) -> None:
-    with store.connect() as connection:
-        connection.executescript("""
-            BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS research_figure_boards (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                spec_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS research_figure_boards_project
-                ON research_figure_boards(project_id);
-            CREATE TABLE IF NOT EXISTS research_figure_sources (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                result_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS research_figure_sources_catalog
-                ON research_figure_sources(project_id, created_at DESC, id DESC);
-            CREATE TABLE IF NOT EXISTS research_figure_artifacts (
-                board_id TEXT PRIMARY KEY REFERENCES research_figure_boards(id) ON DELETE CASCADE,
-                svg BLOB NOT NULL, png BLOB NOT NULL, pdf BLOB NOT NULL, scene_json TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS research_figure_jobs (
-                board_id TEXT PRIMARY KEY REFERENCES research_figure_boards(id) ON DELETE CASCADE,
-                state TEXT NOT NULL CHECK(state IN ('queued','running','ready','failed')),
-                panels_json TEXT NOT NULL,
-                error TEXT,
-                attempt TEXT,
-                timings_json TEXT NOT NULL DEFAULT '{}'
-            );
-            COMMIT;
-        """)
-        install_headers(connection)
 
 
 def resolve_panels(

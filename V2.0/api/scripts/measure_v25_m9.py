@@ -320,7 +320,7 @@ def trace_requests(
 
     with TemporaryDirectory(prefix="labviz-m9-") as temporary:
         database = Path(temporary) / "labviz.db"
-        prepare_local_database(database, project_ttl_seconds=3600)
+        prepare_local_database(database)
         repository = ProjectRepository(database, 3600)
         project_id = "measurement"
         repository.create_project(

@@ -16,11 +16,11 @@ import hashlib
 import io
 import re
 import sqlite3
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .local_schema import connect
 from .storage.base import ObjectAlreadyExists as StorageObjectAlreadyExists
 from .storage.base import ObjectIntegrityError, ObjectStorage
 from .storage.local import LocalObjectStorage
@@ -152,36 +152,17 @@ def sweep(database_path: Path, store: ArtifactStore) -> int:
 
     The transaction only removes registry rows, so if it fails to commit after files were
     deleted, no reference comes back with it; the next sweep drops the leftover rows.
-    A profile without the registry (one that has not been migrated) is left untouched.
+    A profile that lacks one of the tables is refused before anything is deleted.
     """
-    with closing(sqlite3.connect(database_path, timeout=30, isolation_level=None)) as connection:
+    referenced = " UNION ALL ".join(
+        f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL" for table, column in REFERENCES
+    )
+    with connect(database_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
-        try:
-            tables = {
-                str(row[0])
-                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
-            }
-            if REGISTRY_TABLE not in tables:
-                connection.execute("ROLLBACK")
-                return 0
-            # A profile on an older local revision may lack a table or a column.
-            columns = {
-                table: {str(row[1]) for row in connection.execute(f"PRAGMA table_info({table})")}
-                for table in tables
-            }
-            referenced = " UNION ALL ".join(
-                f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL"
-                for table, column in REFERENCES
-                if column in columns.get(table, ())
-            )
-            rows = connection.execute(
-                f"SELECT sha256 FROM {REGISTRY_TABLE} WHERE sha256 NOT IN ({referenced})"
-            ).fetchall()
-            for (digest,) in rows:
-                store.delete(digest)
-                connection.execute(f"DELETE FROM {REGISTRY_TABLE} WHERE sha256 = ?", (digest,))
-            connection.execute("COMMIT")
-        except BaseException:
-            connection.execute("ROLLBACK")
-            raise
+        rows = connection.execute(
+            f"SELECT sha256 FROM {REGISTRY_TABLE} WHERE sha256 NOT IN ({referenced})"
+        ).fetchall()
+        for (digest,) in rows:
+            store.delete(digest)
+            connection.execute(f"DELETE FROM {REGISTRY_TABLE} WHERE sha256 = ?", (digest,))
     return len(rows)

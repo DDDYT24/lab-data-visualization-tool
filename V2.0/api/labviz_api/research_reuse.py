@@ -66,31 +66,6 @@ def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def install_reuse(store: ResearchStore) -> None:
-    with store.connect() as c:
-        c.executescript("""
-        BEGIN IMMEDIATE;
-        CREATE TABLE IF NOT EXISTS research_templates (
-          id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-          spec_json TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS research_workflow_drafts (
-          project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-          token TEXT NOT NULL UNIQUE, expected_revision TEXT, payload_json TEXT NOT NULL,
-          created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS research_output_drafts (
-          project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-          token TEXT NOT NULL UNIQUE,
-          board_id TEXT NOT NULL REFERENCES research_figure_boards(id) ON DELETE CASCADE,
-          created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS research_outputs (
-          id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-          board_id TEXT NOT NULL REFERENCES research_figure_boards(id) ON DELETE CASCADE,
-          manifest_json TEXT NOT NULL, notes_json TEXT NOT NULL, zip_blob BLOB NOT NULL,
-          sha256 TEXT NOT NULL, created_at TEXT NOT NULL);
-        COMMIT;
-        """)
-
-
 def save_template(
     store: ResearchStore, project_id: str, spec: WorkflowTemplate | WorkflowTemplateV2
 ) -> dict[str, Any]:

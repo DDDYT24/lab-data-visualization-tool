@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from local_profiles import form, states_of_a_killed_upgrade, upgrade_to
 
 from labviz_api.artifacts import local_artifact_store
 from labviz_api.local_schema import (
     CURRENT_REVISION,
-    install_local_baseline,
+    MIGRATIONS_PATH,
+    VERSION_TABLE,
+    local_schema_revision,
     prepare_local_database,
 )
 from labviz_api.models import ChartSpec
@@ -40,7 +47,7 @@ def measurements() -> pd.DataFrame:
 
 def legacy_profile(database: Path, frame: pd.DataFrame) -> dict[str, object]:
     """A profile written before 0102: the parsed table is a zlib JSON BLOB on the project."""
-    install_local_baseline(database, project_ttl_seconds=TTL)
+    upgrade_to(database)
     preview = build_preview("p", frame)
     preview["columns"][1]["unit"] = "mV"
     chart = default_chart_spec(frame)
@@ -63,6 +70,45 @@ def legacy_profile(database: Path, frame: pd.DataFrame) -> dict[str, object]:
     return chart
 
 
+@pytest.mark.parametrize("used", [True, False], ids=["used", "empty"])
+def test_a_profile_opens_again_wherever_its_upgrade_was_killed(tmp_path: Path, used: bool) -> None:
+    """SQLite commits an ``ALTER`` on its own where no row was written before it, so a profile
+    without rows stops at other places than one with work in it."""
+    source = tmp_path / "source/labviz.db"
+    chart = ChartSpec.model_validate(legacy_profile(source, measurements()))
+    before = analyze_chart(measurements(), chart)
+    with sqlite3.connect(source) as connection:
+        if not used:
+            connection.execute("DELETE FROM projects")
+        else:
+            connection.execute(
+                "INSERT INTO decisions (project_id, finding_id, action, updated_at) "
+                "VALUES ('p', 'missing:Group', 'ignore', '2026-01-01T00:00:00Z')"
+            )
+        # V2.2 and before carry no revision.
+        connection.execute(f"DROP TABLE {VERSION_TABLE}")
+
+    states = states_of_a_killed_upgrade(source)
+
+    reached = set()
+    for index, (statement, files) in enumerate(states):
+        folder = tmp_path / str(index)
+        shutil.copytree(source.parent / "objects", folder / "objects")
+        for name, payload in files.items():
+            (folder / name).write_bytes(payload)
+        database = folder / "labviz.db"
+        reached.add(local_schema_revision(database))
+        assert prepare_local_database(database) == CURRENT_REVISION, statement
+        assert form(database) == form(source), statement
+        if used:
+            frame = store(database).load_quality_dataframe("p")
+            assert analyze_chart(frame, chart) == before, statement
+    script = Config()
+    script.set_main_option("script_location", str(MIGRATIONS_PATH))
+    revisions = {item.revision for item in ScriptDirectory.from_config(script).walk_revisions()}
+    assert reached >= revisions | {None}
+
+
 def store(database: Path) -> SqliteProjectStore:
     return SqliteProjectStore(ProjectRepository(database, TTL))
 
@@ -71,7 +117,7 @@ def test_upgrading_turns_each_data_blob_into_a_parquet_dataset_version(tmp_path:
     database = tmp_path / "labviz.db"
     legacy_profile(database, measurements())
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
 
     with sqlite3.connect(database) as connection:
         connection.row_factory = sqlite3.Row
@@ -103,7 +149,7 @@ def test_a_migrated_project_opens_and_draws_the_same_chart(tmp_path: Path) -> No
     chart = ChartSpec.model_validate(legacy_profile(database, measurements()))
     before = analyze_chart(measurements(), chart)
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     projects = store(database)
 
     project = projects.get_project("p")
@@ -113,7 +159,7 @@ def test_a_migrated_project_opens_and_draws_the_same_chart(tmp_path: Path) -> No
 
 def test_new_uploads_are_versioned_and_reprocessing_adds_a_version(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     projects = store(database)
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -144,7 +190,7 @@ def test_new_uploads_are_versioned_and_reprocessing_adds_a_version(tmp_path: Pat
 def test_a_copy_shares_the_bytes_and_survives_deleting_the_original(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database, measurements())
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     repository = ProjectRepository(database, TTL)
     digest = repository.dataset_digest("p")
     assert digest is not None

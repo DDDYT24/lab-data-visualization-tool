@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, get_args
 from uuid import uuid4
 
 from .artifacts import local_artifact_store
+from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw
@@ -28,51 +29,9 @@ class ResearchStore:
     def __init__(self, database_path: Path) -> None:
         self.path = database_path
         self.artifacts = local_artifact_store(database_path)
-        with self.connect() as connection:
-            connection.executescript("""
-                BEGIN IMMEDIATE;
-                CREATE TABLE IF NOT EXISTS research_revisions (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    parent_id TEXT,
-                    raw_json TEXT NOT NULL,
-                    prepared_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS research_revision_project
-                    ON research_revisions(project_id);
-                CREATE TABLE IF NOT EXISTS research_heads (
-                    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-                    revision_id TEXT NOT NULL REFERENCES research_revisions(id),
-                    future_json TEXT NOT NULL DEFAULT '[]'
-                );
-                CREATE TABLE IF NOT EXISTS research_drafts (
-                    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-                    token TEXT NOT NULL UNIQUE,
-                    expected_revision TEXT,
-                    raw_json TEXT NOT NULL,
-                    prepared_json TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS research_public_views (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    data_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS research_public_views_project
-                    ON research_public_views(project_id);
-                COMMIT;
-            """)
 
-    @contextmanager
-    def connect(self) -> Any:
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def connect(self) -> AbstractContextManager[sqlite3.Connection]:
+        return connect(self.path)
 
     def current(self, project_id: str, *, prepared_only: bool = False) -> dict[str, Any] | None:
         columns = "r.id" if prepared_only else "r.*,h.future_json"

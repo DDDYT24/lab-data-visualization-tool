@@ -11,16 +11,6 @@ from .engine.layers import LAYERS
 HEADER_ONLY = {"xSignature", "ySignature", "spec", "firstPage", "firstPageVersion"}
 
 
-def install_headers(connection: Any) -> None:
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS research_panel_headers (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-            header_json TEXT NOT NULL
-        )
-    """)
-
-
 def scientific_header(result: dict[str, Any], revision: str) -> dict[str, Any]:
     observations = [point["observation"] for point in result["points"]]
     units = {row.get("experimentalUnit") for row in observations}

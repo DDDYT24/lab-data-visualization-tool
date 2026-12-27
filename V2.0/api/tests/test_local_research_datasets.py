@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from local_profiles import upgrade_to
 
-from labviz_api.local_schema import CURRENT_REVISION, install_local_baseline, prepare_local_database
+from labviz_api.local_schema import CURRENT_REVISION, prepare_local_database
 from labviz_api.repository import ProjectRepository
 from labviz_api.research_dataset import decode_raw, encode_raw
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
@@ -42,7 +43,7 @@ def sample_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def legacy_profile(database: Path) -> list[tuple[str, dict[str, Any], str]]:
     """Revisions written before 0103: sources and snapshot inline, a two-step undo chain."""
-    install_local_baseline(database, project_ttl_seconds=TTL)
+    upgrade_to(database)
     stacked = sources(("one.csv", FIRST), ("two.csv", SECOND))
     single = sources(("one.csv", FIRST))
     chain = [
@@ -91,7 +92,7 @@ def test_upgrading_moves_revisions_onto_shared_dataset_versions(tmp_path: Path) 
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
 
     store = ResearchStore(database)
     with store.connect() as connection:
@@ -114,7 +115,7 @@ def test_upgrading_moves_revisions_onto_shared_dataset_versions(tmp_path: Path) 
 def test_a_missing_snapshot_is_rebuilt_from_the_sources_and_plan(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     store = ResearchStore(database)
     with store.connect() as connection:
         connection.execute("DELETE FROM research_prepared")
@@ -130,7 +131,7 @@ def test_a_missing_snapshot_is_rebuilt_from_the_sources_and_plan(tmp_path: Path)
 def test_applying_a_preview_of_the_same_sources_reuses_their_version(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     store = ResearchStore(database)
     with store.connect() as connection:
         raw = store.raw(connection, "p", "r2")
@@ -152,7 +153,7 @@ def test_applying_a_preview_of_the_same_sources_reuses_their_version(tmp_path: P
 def test_a_copied_project_keeps_its_research_history(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     repository = ProjectRepository(database, TTL)
 
     repository.duplicate_project(
@@ -179,7 +180,7 @@ def test_upgrading_writes_every_revision_as_rows(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
 
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
 
     store = ResearchStore(database)
     with store.connect() as connection:
@@ -212,7 +213,7 @@ def test_upgrading_writes_every_revision_as_rows(tmp_path: Path) -> None:
 def test_rows_answer_provenance_and_state_queries_in_sql(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     raw = chain[0][1]
     second = raw["sources"][1]["id"]
 
@@ -236,7 +237,7 @@ def test_rows_answer_provenance_and_state_queries_in_sql(tmp_path: Path) -> None
 def test_applied_and_copied_revisions_keep_their_rows(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     store = ResearchStore(database)
     with store.connect() as connection:
         raw = store.raw(connection, "p", "r2")
@@ -269,7 +270,7 @@ def test_applied_and_copied_revisions_keep_their_rows(tmp_path: Path) -> None:
 
 def test_factor_b_and_x_are_written_and_paged_as_rows(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO projects (id, title, source_json, storage_mode, updated_at) "

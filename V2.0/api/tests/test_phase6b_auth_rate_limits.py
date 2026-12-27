@@ -12,12 +12,13 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from local_profiles import new_repository
 from sqlalchemy import func, inspect, select, text
 
 from labviz_api.db.models import AuthRateLimitBucket, AuthRequest
 from labviz_api.db.session import Database
+from labviz_api.local_schema import connect
 from labviz_api.persistence.postgres import PostgresProjectStore
-from labviz_api.repository import ProjectRepository as SqliteReferenceRepository
 from labviz_api.storage import LocalObjectStorage
 from labviz_api.workers.leases import METADATA_CLEANUP, LeaseStore
 from labviz_api.workers.metadata_cleanup import MetadataCleanupHandler
@@ -293,7 +294,7 @@ def test_postgres_window_boundary_and_restart_use_durable_database_state(
 
 
 def test_sqlite_reference_path_is_atomic_across_connections(tmp_path: Path) -> None:
-    repository = SqliteReferenceRepository(tmp_path / "sqlite-limiter.db", 7_200)
+    repository = new_repository(tmp_path / "sqlite-limiter.db")
     client_key = digest(f"sqlite-{uuid4()}")
     email = f"sqlite-{uuid4().hex}@example.test"
     attempts = 12
@@ -314,7 +315,7 @@ def test_sqlite_reference_path_is_atomic_across_connections(tmp_path: Path) -> N
 
     assert admitted.count(True) == 3
     assert admitted.count(False) == 9
-    with repository._connect() as connection:
+    with connect(repository.database_path) as connection:
         counts = connection.execute(
             """
             SELECT scope, request_count FROM auth_rate_limit_buckets

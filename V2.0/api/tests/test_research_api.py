@@ -282,29 +282,6 @@ def test_paging_covers_full_input_and_rejects_stale_preview(tmp_path: Path) -> N
         )
 
 
-def test_additive_research_schema_failure_rolls_back(tmp_path: Path) -> None:
-    import pytest
-
-    from labviz_api.repository import ProjectRepository
-    from labviz_api.research_store import ResearchStore
-
-    database = tmp_path / "legacy.db"
-    ProjectRepository(database, 7200)
-    with sqlite3.connect(database) as connection:
-        connection.execute("CREATE TABLE research_revision_project (intentional_blocker TEXT)")
-        before = "\n".join(connection.iterdump())
-    with pytest.raises(sqlite3.OperationalError):
-        ResearchStore(database)
-    with sqlite3.connect(database) as connection:
-        assert "\n".join(connection.iterdump()) == before
-        assert (
-            connection.execute(
-                "SELECT name FROM sqlite_master WHERE name='research_revisions'"
-            ).fetchone()
-            is None
-        )
-
-
 def test_research_uses_project_owner_boundary(tmp_path: Path) -> None:
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:

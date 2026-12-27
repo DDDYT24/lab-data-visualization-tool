@@ -59,16 +59,33 @@ LINEAGE_FIELDS = (
     ("row", "source_row"),
     ("column", "source_column"),
 )
-TABLES = (
-    "research_observations",
-    "research_samples",
-    "research_lineage",
-    "research_steps",
-    "research_analyses",
-)
-
-
 Fields = tuple[tuple[str, str], ...]
+
+
+def _columns(*before: str, fields: Fields = ()) -> tuple[str, ...]:
+    return (*before, *(column for _, column in fields))
+
+
+#: Every table a revision has rows in, with its columns beside ``revision_id``.
+TABLES = {
+    "research_observations": _columns("ordinal", fields=OBSERVATION_FIELDS),
+    "research_samples": _columns("ordinal", fields=SAMPLE_FIELDS),
+    "research_lineage": _columns("observation_ordinal", "ordinal", fields=LINEAGE_FIELDS),
+    "research_steps": _columns(
+        "ordinal", "kind", "step_json", "input_rows", "output_rows", "algorithm_version"
+    ),
+    "research_analyses": _columns(
+        "analysis_unit",
+        "observation_count",
+        "sample_count",
+        "independent_unit_count",
+        "included_observed",
+        "excluded",
+        "analysis_n",
+        "mean",
+        "summary_json",
+    ),
+}
 
 
 def value(item: dict[str, Any], key: str) -> Any:
@@ -154,13 +171,8 @@ def write_rows(
 
 def copy_rows(connection: sqlite3.Connection, source_revision: str, revision_id: str) -> None:
     """Give a copied revision its own rows, for a project duplicated with its history."""
-    for table in TABLES:
-        names = [
-            str(row[1])
-            for row in connection.execute(f"PRAGMA table_info({table})")
-            if row[1] != "revision_id"
-        ]
-        listed = ",".join(names)
+    for table, columns in TABLES.items():
+        listed = ",".join(columns)
         connection.execute(
             f"INSERT INTO {table} (revision_id,{listed}) "
             f"SELECT ?,{listed} FROM {table} WHERE revision_id=?",

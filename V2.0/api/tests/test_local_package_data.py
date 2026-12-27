@@ -11,8 +11,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from labviz_api.config import Settings
+from labviz_api.local_schema import prepare_local_database
 from labviz_api.main import create_app
-from labviz_api.repository import ProjectRepository
 
 
 @pytest.fixture
@@ -28,12 +28,12 @@ def data_tool() -> ModuleType:
 @pytest.fixture
 def old_data(tmp_path: Path) -> Path:
     root = tmp_path / "旧版 路径" / ".labviz"
-    ProjectRepository(root / "labviz-v2.db", project_ttl_seconds=7200)
+    prepare_local_database(root / "labviz-v2.db")
     with closing(sqlite3.connect(root / "labviz-v2.db")) as db, db:
         db.execute("CREATE TABLE migration_answer (value TEXT)")
         db.execute("INSERT INTO migration_answer VALUES ('合成实验')")
     objects = root / "objects"
-    objects.mkdir()
+    objects.mkdir(exist_ok=True)
     (objects / "synthetic.bin").write_bytes(b"synthetic-only")
     return root
 

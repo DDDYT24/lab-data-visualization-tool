@@ -279,9 +279,7 @@ def ready_saved_store(
         with database.session() as session:
             session.add(User(id=UUID(owner_id), email=f"{owner_id}@example.test"))
     else:
-        prepare_local_database(
-            configured.database_path, project_ttl_seconds=configured.project_ttl_seconds
-        )
+        prepare_local_database(configured.database_path)
         store = SqliteProjectStore(
             SqliteReferenceRepository(configured.database_path, configured.project_ttl_seconds)
         )

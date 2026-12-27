@@ -17,6 +17,7 @@ from labviz_api.auth import AuthService, MemoryEmailSender
 from labviz_api.config import Settings
 from labviz_api.db.models import Experiment, ExperimentRun, ProcessingRun, Project, User
 from labviz_api.db.session import Database
+from labviz_api.local_schema import connect
 from labviz_api.main import create_app
 from labviz_api.persistence.postgres import PostgresProjectStore
 from labviz_api.repository import ProjectRepository
@@ -118,7 +119,7 @@ def test_multi_file_replicates_share_experiment_and_export_provenance(
 
     assert len(experiment_ids) == 1
     assert len(run_ids) == 2
-    with repository._connect() as connection:
+    with connect(repository.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM experiments").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM experiment_runs").fetchone()[0] == 2
         assert connection.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
@@ -139,7 +140,7 @@ def test_multi_file_replicates_share_experiment_and_export_provenance(
     assert download.headers["x-labviz-experiment-run-id"] in run_ids
     assert b"Dose response study" in download.content
     assert b"Acquisition 1" in download.content
-    with repository._connect() as connection:
+    with connect(repository.database_path) as connection:
         snapshot = connection.execute(
             "SELECT experiment_json FROM exports WHERE id = ?", (exported.json()["id"],)
         ).fetchone()[0]
@@ -147,7 +148,7 @@ def test_multi_file_replicates_share_experiment_and_export_provenance(
 
     deleted = client.delete(f"/api/v1/projects/{project_ids[0]}")
     assert deleted.status_code == 204
-    with repository._connect() as connection:
+    with connect(repository.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM experiments").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM experiment_runs").fetchone()[0] == 1
 
@@ -189,7 +190,7 @@ def test_reimport_reuses_the_same_physical_run(
     )
     assert corrected.status_code == 202
     assert corrected.json()["experiment"]["experimentRunId"] == physical_run_id
-    with repository._connect() as connection:
+    with connect(repository.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM experiment_runs").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM jobs").fetchone()[0] == 2
 

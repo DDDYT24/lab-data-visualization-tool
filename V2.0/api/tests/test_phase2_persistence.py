@@ -100,7 +100,7 @@ def project_store(
     postgres_database: Database,
 ) -> ProjectStore:
     if request.param == "sqlite":
-        prepare_local_database(tmp_path / "reference.db", project_ttl_seconds=7_200)
+        prepare_local_database(tmp_path / "reference.db")
         reference = SqliteReferenceRepository(tmp_path / "reference.db", 7_200)
         return SqliteProjectStore(reference)
     return PostgresProjectStore(

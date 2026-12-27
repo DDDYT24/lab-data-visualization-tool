@@ -1,14 +1,7 @@
-"""Ordered schema setup for the local SQLite profile.
+"""The local SQLite profile: how it is opened, and how it gets the form this build expects.
 
-Baseline tables were previously created by whichever constructor happened to run first,
-and later columns were patched in by hand with ``PRAGMA table_info`` checks. This module
-makes the order explicit and hands every change after the baseline to Alembic:
-
-1. run the idempotent baseline installers (classic repository + research sidecars);
-2. stamp a profile that predates the local revision table at ``0100_local_baseline``;
-3. upgrade to head.
-
-A brand-new profile and an existing one therefore take the same path.
+``local_migrations`` alone creates and alters tables. A new profile and one written before
+Alembic start at ``0100_local_baseline``, every other one at the revision it carries.
 
 A profile that is already current reads one row with ``sqlite3`` and returns, so ordinary
 desktop startup never imports Alembic or builds a SQLAlchemy engine.
@@ -17,7 +10,8 @@ desktop startup never imports Alembic or builds a SQLAlchemy engine.
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 BASELINE_REVISION = "0100_local_baseline"
@@ -42,6 +36,20 @@ def require_sqlite_url(url: str) -> str:
     return url
 
 
+@contextmanager
+def connect(database_path: Path) -> Iterator[sqlite3.Connection]:
+    """One transaction on the profile, with the settings every reader and writer shares."""
+    connection = sqlite3.connect(database_path, timeout=30)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA journal_mode = WAL")
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 def local_schema_revision(database_path: Path) -> str | None:
     """Return the stamped local revision, or None when the profile predates Alembic."""
     if not database_path.exists():
@@ -57,35 +65,14 @@ def local_schema_revision(database_path: Path) -> str | None:
     return str(row[0]) if row else None
 
 
-def install_local_baseline(database_path: Path, *, project_ttl_seconds: int) -> None:
-    """Create every baseline table, in one place instead of per constructor.
-
-    Imported inside the function so that reading the stamped revision never drags in
-    the research stack.
-    """
-    from labviz_api.repository import ProjectRepository
-    from labviz_api.research_chart_store import install_charts
-    from labviz_api.research_figure_board import install_boards
-    from labviz_api.research_reuse import install_reuse
-    from labviz_api.research_store import ResearchStore
-
-    ProjectRepository(database_path, project_ttl_seconds)
-    store = ResearchStore(database_path)
-    install_boards(store)
-    install_charts(store)
-    install_reuse(store)
-
-
 def _migrate(database_path: Path) -> None:
-    """Stamp a pre-Alembic profile, then upgrade. Alembic is imported only when used."""
+    """Upgrade to this build's revision. Alembic is imported only when used."""
     from alembic import command
     from alembic.config import Config
 
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_PATH))
     config.attributes["database_url"] = sqlite_url(database_path)
-    if local_schema_revision(database_path) is None:
-        command.stamp(config, BASELINE_REVISION)
     command.upgrade(config, "head")
     # Migrations can drop large columns; SQLite keeps those pages until VACUUM, which
     # cannot run inside the migration's own transaction. In WAL mode the file itself only
@@ -95,9 +82,9 @@ def _migrate(database_path: Path) -> None:
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
-def prepare_local_database(database_path: Path, *, project_ttl_seconds: int) -> str | None:
-    """Install the baseline and bring the local schema to this build's revision."""
-    install_local_baseline(database_path, project_ttl_seconds=project_ttl_seconds)
+def prepare_local_database(database_path: Path) -> str | None:
+    """Give a new or older profile the form of this build; a current one is only read."""
     if local_schema_revision(database_path) != CURRENT_REVISION:
+        database_path.parent.mkdir(parents=True, exist_ok=True)
         _migrate(database_path)
     return local_schema_revision(database_path)

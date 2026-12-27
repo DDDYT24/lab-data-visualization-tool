@@ -32,6 +32,7 @@ from labviz_api.cleaning_recipe import (
     decided_rows,
     recipe_sha256,
 )
+from labviz_api.local_migrations import columns_of
 from labviz_api.repository import iso_now
 
 revision: str = "0107_cleaned_dataset_versions"
@@ -43,10 +44,14 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     bind = op.get_bind()
     connection = cast(sqlite3.Connection, bind.connection.driver_connection)
-    connection.execute("ALTER TABLE dataset_versions ADD COLUMN recipe_sha256 TEXT")
-    connection.execute(
-        "ALTER TABLE projects ADD COLUMN cleaned_version_id TEXT REFERENCES dataset_versions(id)"
-    )
+    # An upgrade cut off after a column and before the revision was recorded comes here again.
+    if "recipe_sha256" not in columns_of(connection, "dataset_versions"):
+        connection.execute("ALTER TABLE dataset_versions ADD COLUMN recipe_sha256 TEXT")
+    if "cleaned_version_id" not in columns_of(connection, "projects"):
+        connection.execute(
+            "ALTER TABLE projects ADD COLUMN cleaned_version_id TEXT "
+            "REFERENCES dataset_versions(id)"
+        )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS dataset_versions_recipe "
         "ON dataset_versions(project_id, recipe_sha256)"

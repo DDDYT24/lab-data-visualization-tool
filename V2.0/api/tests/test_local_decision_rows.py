@@ -8,18 +8,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from alembic import command
-from alembic.config import Config
+from local_profiles import upgrade_to
 
 from labviz_api import processing
 from labviz_api.artifacts import MEDIA_TYPES, local_artifact_store, remember
 from labviz_api.cleaning_recipe import FrozenRows, rows_sha256
 from labviz_api.local_schema import (
     CURRENT_REVISION,
-    MIGRATIONS_PATH,
-    install_local_baseline,
     prepare_local_database,
-    sqlite_url,
 )
 from labviz_api.parquet import write_parquet
 from labviz_api.persistence.sqlite import SqliteProjectStore
@@ -45,7 +41,7 @@ def measurements() -> pd.DataFrame:
 
 
 def uploaded(database: Path, frame: pd.DataFrame | None = None) -> SqliteProjectStore:
-    prepare_local_database(database, project_ttl_seconds=TTL)
+    prepare_local_database(database)
     projects = SqliteProjectStore(ProjectRepository(database, TTL))
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -147,13 +143,6 @@ def test_a_decision_without_a_cleaned_version_is_refused_rather_than_detected(
         projects.load_chart_dataframe("p")
 
 
-def migrate(database: Path, target: str) -> None:
-    config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS_PATH))
-    config.attributes["database_url"] = sqlite_url(database)
-    command.upgrade(config, target)
-
-
 def legacy_dataset(database: Path, frame: pd.DataFrame) -> None:
     """Give project ``p`` a parsed version the way a 0105 build wrote one."""
     dataset = write_parquet(frame)
@@ -213,8 +202,7 @@ def test_upgrading_freezes_legacy_decisions_without_changing_any_chart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "labviz.db"
-    install_local_baseline(database, project_ttl_seconds=TTL)
-    migrate(database, "0105_decision_row_sets")
+    upgrade_to(database, "0105_decision_row_sets")
     projects = SqliteProjectStore(ProjectRepository(database, TTL))
     frame = legacy_measurements()
     quality = build_quality_report("p", frame)
@@ -239,7 +227,7 @@ def test_upgrading_freezes_legacy_decisions_without_changing_any_chart(
     before_chart = apply_chart_decisions(stored, quality, decisions)
     before_cleaned = apply_chart_decisions(stored, quality, decisions, actions={"remove"})
 
-    assert prepare_local_database(database, project_ttl_seconds=TTL) == CURRENT_REVISION
+    assert prepare_local_database(database) == CURRENT_REVISION
     detector_finds_nothing(monkeypatch)
 
     pd.testing.assert_frame_equal(projects.load_chart_dataframe("p"), before_chart)

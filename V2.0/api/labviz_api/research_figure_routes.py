@@ -24,7 +24,6 @@ from .research_figure_board import (
     artifact_row,
     board_preflight,
     board_tiff,
-    install_boards,
     interaction,
     list_boards,
     read_board,
@@ -57,7 +56,6 @@ def register_figure_routes(
     jobs = None
     drafts = None
     if store is not None:
-        install_boards(store)
         drafts = app.state.figure_drafts = FigureDrafts(store, execution)
 
     # One immutable board per application, at most 200,000 distinct observations.

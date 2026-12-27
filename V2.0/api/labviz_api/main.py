@@ -557,13 +557,7 @@ def create_app(
         resolved_settings.database_path, resolved_settings.project_ttl_seconds
     )
     if resolved_settings.persistence_backend == "sqlite":
-        # Install every baseline table in a defined order and let Alembic own the
-        # changes after it, instead of patching columns from whichever constructor
-        # happened to run first.
-        prepare_local_database(
-            resolved_repository.database_path,
-            project_ttl_seconds=resolved_settings.project_ttl_seconds,
-        )
+        prepare_local_database(resolved_repository.database_path)
         if installed and installed.epoch() != DATA_EPOCH:
             # Claim this runtime's epoch only once every migration has run: a profile left
             # half-migrated must stay readable by the release that wrote it.
@@ -783,9 +777,6 @@ def create_app(
             status_code=422,
             content={"code": "validation-error", "message": message},
         )
-
-    def get_repository() -> ProjectRepository:
-        return resolved_repository
 
     def get_project_store() -> ProjectStore:
         return resolved_project_store

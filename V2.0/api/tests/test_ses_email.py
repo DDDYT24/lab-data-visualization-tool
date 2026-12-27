@@ -8,6 +8,7 @@ import pytest
 from botocore.session import get_session
 from botocore.validate import validate_parameters
 from fastapi.testclient import TestClient
+from local_profiles import new_repository
 
 from labviz_api.auth import AuthService, SesV2EmailSender, build_auth_service
 from labviz_api.config import Settings
@@ -51,7 +52,7 @@ def test_ses_v2_sends_one_recipient_with_non_pii_tags_and_records_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = ses_settings(tmp_path)
-    repository = ProjectRepository(settings.database_path, settings.project_ttl_seconds)
+    repository = new_repository(settings.database_path, settings.project_ttl_seconds)
     client = RecordingSesClient()
     auth = AuthService(
         SesV2EmailSender(settings, client),

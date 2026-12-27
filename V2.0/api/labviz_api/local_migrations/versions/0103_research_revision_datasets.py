@@ -87,6 +87,9 @@ def upgrade() -> None:
     if "plan_json" not in existing:
         connection.execute("ALTER TABLE research_revisions ADD COLUMN plan_json TEXT")
     if "raw_json" not in existing:
+        # Cut off between the two columns: the one left refuses every new revision.
+        if "prepared_json" in existing:
+            connection.execute("ALTER TABLE research_revisions DROP COLUMN prepared_json")
         return
     revision_ids = [
         str(row[0])

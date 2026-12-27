@@ -19,7 +19,6 @@ from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
     chart_row,
-    install_charts,
     read_chart_page,
     read_chart_plan,
 )
@@ -60,7 +59,6 @@ def register_chart_routes(
 ) -> None:
     drafts = None
     if store is not None:
-        install_charts(store)
         drafts = app.state.chart_drafts = ChartDrafts(store, execution)
 
     @app.get("/api/v1/projects/{project_id}/research/charts")

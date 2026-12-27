@@ -24,6 +24,7 @@ from typing import cast
 from alembic import op
 
 from labviz_api.cleaning_recipe import FrozenRows
+from labviz_api.local_migrations import columns_of
 
 revision: str = "0108_pack_decision_rows"
 down_revision: str | Sequence[str] | None = "0107_cleaned_dataset_versions"
@@ -33,8 +34,12 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     connection = cast(sqlite3.Connection, op.get_bind().connection.driver_connection)
-    connection.execute("ALTER TABLE decision_row_sets ADD COLUMN rows_sha256 TEXT")
-    connection.execute("ALTER TABLE decision_row_sets ADD COLUMN rows_packed BLOB")
+    # An upgrade cut off after a column and before the revision was recorded comes here again.
+    present = columns_of(connection, "decision_row_sets")
+    if "rows_sha256" not in present:
+        connection.execute("ALTER TABLE decision_row_sets ADD COLUMN rows_sha256 TEXT")
+    if "rows_packed" not in present:
+        connection.execute("ALTER TABLE decision_row_sets ADD COLUMN rows_packed BLOB")
     sets = connection.execute(
         "SELECT project_id, finding_id, row_count FROM decision_row_sets "
         "ORDER BY project_id, finding_id"
@@ -54,7 +59,7 @@ def upgrade() -> None:
             "WHERE project_id = ? AND finding_id = ?",
             (rows.sha256, rows.packed, project_id, finding_id),
         )
-    connection.execute("DROP TABLE decision_rows")
+    connection.execute("DROP TABLE IF EXISTS decision_rows")
 
 
 def downgrade() -> None:

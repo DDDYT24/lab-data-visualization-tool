@@ -153,12 +153,9 @@ FRAMEWORKS = {
 # Functions that import the module their first argument names.
 LOADERS = {"desktop_module", "import_module", "scientific_module"}
 
-INSTALLS_TABLES = "local_schema creates every table; this installer stands beside its service"
 RUNS_MAINTENANCE = "cleanup_expired and object recovery run the worker handlers in the store"
 # Imports that still break the rule, each with its reason. Remove a line with its import; add none.
 REMAINING: dict[tuple[str, str], str] = {
-    ("local_schema", "research_figure_board"): INSTALLS_TABLES,
-    ("local_schema", "research_reuse"): INSTALLS_TABLES,
     ("persistence.postgres", "workers.garbage_collection"): RUNS_MAINTENANCE,
     ("persistence.postgres", "workers.leases"): RUNS_MAINTENANCE,
     ("persistence.postgres", "workers.lifecycle"): RUNS_MAINTENANCE,

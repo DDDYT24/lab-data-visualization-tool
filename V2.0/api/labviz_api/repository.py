@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
@@ -14,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from labviz_api.artifacts import MEDIA_TYPES, ArtifactStore, local_artifact_store, remember, sweep
+from labviz_api.local_schema import connect
 from labviz_api.persistence_types import ProjectCreation, storage_full
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
 from labviz_api.refusals import later_version
@@ -77,292 +77,14 @@ class ProjectRepository:
         self.project_ttl_seconds = project_ttl_seconds
         # Jobs whose failure a full disk kept out of the database, by the identifier of the job.
         self.unrecorded: dict[str, dict[str, Any]] = {}
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
 
     @cached_property
     def artifacts(self) -> ArtifactStore:
         return local_artifact_store(self.database_path)
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database_path, timeout=30)
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA foreign_keys = ON")
-            connection.execute("PRAGMA journal_mode = WAL")
-            with connection:
-                yield connection
-        finally:
-            connection.close()
-
-    def _initialize(self) -> None:
-        with self._connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS experiments (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    owner_user_id TEXT,
-                    guest_token_digest TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    CHECK ((owner_user_id IS NULL) <> (guest_token_digest IS NULL))
-                );
-
-                CREATE TABLE IF NOT EXISTS experiment_runs (
-                    id TEXT PRIMARY KEY,
-                    experiment_id TEXT NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
-                    run_label TEXT NOT NULL,
-                    replicate_id TEXT,
-                    batch_id TEXT,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    current_revision_id TEXT,
-                    source_json TEXT NOT NULL,
-                    storage_mode TEXT NOT NULL,
-                    owner_user_id TEXT,
-                    guest_token_digest TEXT,
-                    expires_at TEXT,
-                    updated_at TEXT NOT NULL,
-                    chart_json TEXT,
-                    preview_json TEXT,
-                    quality_json TEXT,
-                    data_blob BLOB,
-                    experiment_run_id TEXT REFERENCES experiment_runs(id) ON DELETE RESTRICT
-                );
-
-                CREATE TABLE IF NOT EXISTS jobs (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    stage TEXT NOT NULL,
-                    progress REAL NOT NULL,
-                    message TEXT NOT NULL,
-                    error_code TEXT,
-                    updated_at TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS decisions (
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    finding_id TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY (project_id, finding_id)
-                );
-
-                CREATE TABLE IF NOT EXISTS shares (
-                    token TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    downloads_enabled INTEGER NOT NULL,
-                    disabled INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    description_snapshot TEXT NOT NULL DEFAULT ''
-                );
-
-                CREATE TABLE IF NOT EXISTS project_description_revisions (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
-                    description TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE (project_id, revision_number)
-                );
-
-                CREATE TABLE IF NOT EXISTS exports (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    format TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    payload BLOB,
-                    expires_at TEXT,
-                    message TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    experiment_json TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS figure_snapshots (
-                    id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    title TEXT NOT NULL,
-                    format TEXT NOT NULL CHECK (format IN ('png', 'svg', 'pdf')),
-                    chart_json TEXT NOT NULL,
-                    payload BLOB NOT NULL,
-                    thumbnail_png BLOB,
-                    sha256 TEXT NOT NULL,
-                    byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_challenges (
-                    id TEXT PRIMARY KEY,
-                    email TEXT NOT NULL,
-                    salt TEXT NOT NULL,
-                    code_digest TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    resend_at TEXT NOT NULL,
-                    failed_attempts INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_sessions (
-                    token_digest TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_requests (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    client_key TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    requested_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS auth_rate_limit_buckets (
-                    id TEXT PRIMARY KEY,
-                    scope TEXT NOT NULL CHECK (scope IN ('client', 'email')),
-                    identity_key TEXT NOT NULL,
-                    window_started_at TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
-                    updated_at TEXT NOT NULL,
-                    CHECK (expires_at > window_started_at),
-                    CHECK (
-                        scope <> 'client' OR (
-                            length(identity_key) = 64
-                            AND identity_key NOT GLOB '*[^0-9a-f]*'
-                        )
-                    ),
-                    CHECK (scope <> 'email' OR identity_key = lower(identity_key)),
-                    UNIQUE (scope, identity_key, window_started_at)
-                );
-
-                CREATE TABLE IF NOT EXISTS upload_idempotency (
-                    guest_token_digest TEXT NOT NULL,
-                    idempotency_key TEXT NOT NULL,
-                    request_sha256 TEXT NOT NULL,
-                    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                    job_id TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    PRIMARY KEY (guest_token_digest, idempotency_key)
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_projects_owner
-                ON projects(owner_user_id, updated_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_experiments_owner
-                ON experiments(owner_user_id, updated_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_experiments_guest
-                ON experiments(guest_token_digest, updated_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_experiment_runs_experiment
-                ON experiment_runs(experiment_id, created_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_project_description_revisions_project
-                ON project_description_revisions(project_id, revision_number);
-
-                CREATE INDEX IF NOT EXISTS idx_exports_project
-                ON exports(project_id, created_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_figure_snapshots_project
-                ON figure_snapshots(project_id, created_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_auth_challenges_email
-                ON auth_challenges(email, created_at DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_auth_requests_client
-                ON auth_requests(client_key, requested_at);
-
-                CREATE INDEX IF NOT EXISTS idx_auth_requests_email
-                ON auth_requests(email, requested_at);
-
-                CREATE INDEX IF NOT EXISTS idx_auth_rate_limit_buckets_expires
-                ON auth_rate_limit_buckets(expires_at);
-
-                CREATE INDEX IF NOT EXISTS idx_upload_idempotency_expires
-                ON upload_idempotency(expires_at);
-                """
-            )
-            project_columns = {
-                str(row["name"])
-                for row in connection.execute("PRAGMA table_info(projects)").fetchall()
-            }
-            if "description" not in project_columns:
-                connection.execute(
-                    "ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''"
-                )
-            if "current_revision_id" not in project_columns:
-                connection.execute("ALTER TABLE projects ADD COLUMN current_revision_id TEXT")
-            if "experiment_run_id" not in project_columns:
-                connection.execute("ALTER TABLE projects ADD COLUMN experiment_run_id TEXT")
-            share_columns = {
-                str(row["name"])
-                for row in connection.execute("PRAGMA table_info(shares)").fetchall()
-            }
-            description_snapshot_added = "description_snapshot" not in share_columns
-            if description_snapshot_added:
-                connection.execute(
-                    "ALTER TABLE shares ADD COLUMN description_snapshot TEXT NOT NULL DEFAULT ''"
-                )
-            for project in connection.execute(
-                """
-                SELECT id, description, updated_at FROM projects
-                WHERE current_revision_id IS NULL AND storage_mode = 'saved-cloud'
-                """
-            ).fetchall():
-                revision_id = uuid4().hex
-                connection.execute(
-                    """
-                    INSERT INTO project_description_revisions (
-                        id, project_id, revision_number, description, created_at
-                    ) VALUES (?, ?, 1, ?, ?)
-                    """,
-                    (revision_id, project["id"], project["description"], project["updated_at"]),
-                )
-                connection.execute(
-                    "UPDATE projects SET current_revision_id = ? WHERE id = ?",
-                    (revision_id, project["id"]),
-                )
-            if description_snapshot_added:
-                connection.execute(
-                    """
-                    UPDATE shares
-                    SET description_snapshot = COALESCE(
-                        (SELECT description FROM projects WHERE projects.id = shares.project_id),
-                        ''
-                    )
-                    """
-                )
-            job_columns = {
-                row["name"] for row in connection.execute("PRAGMA table_info(jobs)").fetchall()
-            }
-            if "updated_at" not in job_columns:
-                connection.execute("ALTER TABLE jobs ADD COLUMN updated_at TEXT")
-            project_columns = {
-                row["name"] for row in connection.execute("PRAGMA table_info(projects)").fetchall()
-            }
-            if "guest_token_digest" not in project_columns:
-                connection.execute("ALTER TABLE projects ADD COLUMN guest_token_digest TEXT")
-            export_columns = {
-                row["name"] for row in connection.execute("PRAGMA table_info(exports)").fetchall()
-            }
-            if "experiment_json" not in export_columns:
-                connection.execute("ALTER TABLE exports ADD COLUMN experiment_json TEXT")
-            connection.execute(
-                "UPDATE jobs SET updated_at = ? WHERE updated_at IS NULL", (iso_now(),)
-            )
-
     def cleanup_expired(self, *, collect_orphans: bool = True) -> None:
         now = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             expired_exports = connection.execute(
                 "DELETE FROM exports WHERE expires_at IS NOT NULL AND expires_at < ?", (now,)
             ).rowcount
@@ -420,7 +142,7 @@ class ProjectRepository:
     ) -> ProjectCreation:
         now = iso_now()
         project_expires_at = expires_in(self.project_ttl_seconds)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             if idempotency_key is not None:
                 if not 1 <= len(idempotency_key) <= 255:
                     raise ValueError("Idempotency-Key must contain 1 to 255 characters.")
@@ -617,7 +339,7 @@ class ProjectRepository:
         error_params: dict[str, str | int] | None,
     ) -> None:
         updated_at = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             if stage == "ready":
                 project = connection.execute(
                     """
@@ -659,7 +381,7 @@ class ProjectRepository:
 
     def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int:
         cutoff = iso_at(utc_now() - timedelta(seconds=stale_after_seconds))
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             # A project without a file has none to upload again.
             without_file = connection.execute(
                 """
@@ -691,7 +413,7 @@ class ProjectRepository:
 
     def ping(self) -> bool:
         try:
-            with self._connect() as connection:
+            with connect(self.database_path) as connection:
                 return bool(connection.execute("SELECT 1").fetchone()[0] == 1)
         except sqlite3.Error:
             return False
@@ -718,7 +440,7 @@ class ProjectRepository:
         window_start = iso_at(window_started_at)
         window_end = iso_at(expires_at)
         try:
-            with self._connect() as connection:
+            with connect(self.database_path) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 for scope, identity_key, _limit in specs:
                     connection.execute(
@@ -768,13 +490,13 @@ class ProjectRepository:
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         self.cleanup_expired()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return self._with_failure(row)
 
     def get_job_for_project(self, project_id: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM jobs WHERE project_id = ?", (project_id,)
             ).fetchone()
@@ -791,7 +513,7 @@ class ProjectRepository:
         chart: dict[str, Any],
     ) -> None:
         version_id = uuid4().hex
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             remember(connection, self.artifacts, dataset.payload, media_type=MEDIA_TYPES["parquet"])
             connection.execute(
                 """
@@ -847,7 +569,7 @@ class ProjectRepository:
 
     def mark_changed(self, project_id: str) -> None:
         """Move the project to the front of the list: something was saved in it."""
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
 
     def _touch(self, connection: sqlite3.Connection, project_id: str) -> None:
@@ -867,7 +589,7 @@ class ProjectRepository:
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None:
         """The project's row. With ``touch`` a temporary project lives on for its full time."""
         self.cleanup_expired(collect_orphans=False)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
@@ -879,7 +601,7 @@ class ProjectRepository:
         return dict(row) if row else None
 
     def get_experiment_context(self, project_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 """
                 SELECT e.id AS experiment_id, e.title, r.id AS experiment_run_id,
@@ -915,7 +637,7 @@ class ProjectRepository:
         project = self.get_project(project_id, touch=touch)
         if not project or project["dataset_version_id"] is None:
             return None
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT content_sha256 FROM dataset_versions WHERE id = ?",
                 (project["dataset_version_id"],),
@@ -924,7 +646,7 @@ class ProjectRepository:
 
     def replace_quality(self, project_id: str, quality: dict[str, Any]) -> str:
         updated_at = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
             connection.execute(
                 "UPDATE projects SET quality_json = ?, cleaned_version_id = NULL, updated_at = ? "
@@ -953,7 +675,7 @@ class ProjectRepository:
         """
         now = iso_now()
         decision_rows = [(project_id, item["findingId"], item["action"], now) for item in decisions]
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
             previous_rows = connection.execute(
                 """
@@ -1082,7 +804,7 @@ class ProjectRepository:
         return version_id
 
     def has_recipe(self, project_id: str, recipe_sha256: str) -> bool:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT 1 FROM dataset_versions WHERE project_id = ? AND recipe_sha256 = ?",
                 (project_id, recipe_sha256),
@@ -1090,7 +812,7 @@ class ProjectRepository:
         return row is not None
 
     def dataset_version(self, version_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM dataset_versions WHERE id = ?", (version_id,)
             ).fetchone()
@@ -1100,7 +822,7 @@ class ProjectRepository:
         """Return the rows each finding froze in ``dataset_version_id``, still packed."""
         from labviz_api.cleaning_recipe import FrozenRows
 
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT finding_id, row_count, rows_sha256, rows_packed FROM decision_row_sets
@@ -1111,7 +833,7 @@ class ProjectRepository:
         return {str(row[0]): FrozenRows(int(row[1]), str(row[2]), bytes(row[3])) for row in rows}
 
     def get_decisions(self, project_id: str) -> list[dict[str, str]]:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT finding_id, action FROM decisions
@@ -1124,7 +846,7 @@ class ProjectRepository:
     def save_chart(self, project_id: str, chart: dict[str, Any]) -> str:
         now = iso_now()
         serialized = json.dumps(chart, ensure_ascii=False, sort_keys=True)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
             row = connection.execute(
                 "SELECT chart_json FROM projects WHERE id = ?", (project_id,)
@@ -1147,7 +869,7 @@ class ProjectRepository:
         return now
 
     def rename_project(self, project_id: str, title: str) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
             connection.execute("UPDATE projects SET title = ? WHERE id = ?", (title, project_id))
 
@@ -1155,7 +877,7 @@ class ProjectRepository:
         self.cleanup_expired(collect_orphans=False)
         if owner_user_id is None:
             return []
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT projects.*,
@@ -1188,7 +910,7 @@ class ProjectRepository:
         transaction, so a project is never listed before it can be opened.
         """
         updated_at = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT description, current_revision_id, source_json FROM projects WHERE id = ?",
@@ -1246,7 +968,7 @@ class ProjectRepository:
 
     def save_project(self, project_id: str, owner_user_id: str) -> str:
         updated_at = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             project = connection.execute(
                 """
                 SELECT description, current_revision_id, source_json FROM projects
@@ -1311,7 +1033,7 @@ class ProjectRepository:
     ) -> None:
         now = iso_now()
         copy_revision_id = uuid4().hex
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             source = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (source_project_id,)
             ).fetchone()
@@ -1681,7 +1403,7 @@ class ProjectRepository:
                                 )
 
     def delete_project(self, project_id: str) -> bool:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             run = connection.execute(
                 "SELECT experiment_run_id FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
@@ -1724,7 +1446,7 @@ class ProjectRepository:
         downloads_enabled: bool,
     ) -> str:
         created_at = iso_now()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute(
                 """
                 UPDATE projects
@@ -1747,14 +1469,14 @@ class ProjectRepository:
 
     def get_share(self, token: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM shares WHERE token = ? AND disabled = 0", (token,)
             ).fetchone()
         return dict(row) if row else None
 
     def list_shares(self, project_id: str) -> list[dict[str, Any]]:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM shares
@@ -1766,7 +1488,7 @@ class ProjectRepository:
         return [dict(row) for row in rows]
 
     def update_share(self, token: str, project_id: str, downloads_enabled: bool) -> bool:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             cursor = connection.execute(
                 """
                 UPDATE shares SET downloads_enabled = ?
@@ -1777,7 +1499,7 @@ class ProjectRepository:
         return cursor.rowcount == 1
 
     def revoke_share(self, token: str, project_id: str) -> bool:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             cursor = connection.execute(
                 """
                 UPDATE shares SET disabled = 1
@@ -1799,7 +1521,7 @@ class ProjectRepository:
         experiment: dict[str, Any] | None = None,
         figure_snapshot: dict[str, Any] | None = None,
     ) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             self._touch(connection, project_id)
             digest = remember(
                 connection, self.artifacts, payload, media_type=MEDIA_TYPES[format_name]
@@ -1850,7 +1572,7 @@ class ProjectRepository:
                 )
 
     def list_figure_snapshots(self, project_id: str) -> list[dict[str, Any]]:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT id, project_id, title, format, sha256, byte_size, created_at,
@@ -1864,7 +1586,7 @@ class ProjectRepository:
         return [dict(row) for row in rows]
 
     def get_figure_snapshot(self, project_id: str, snapshot_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM figure_snapshots WHERE project_id = ? AND id = ?",
                 (project_id, snapshot_id),
@@ -1878,7 +1600,7 @@ class ProjectRepository:
         return snapshot
 
     def delete_figure_snapshot(self, project_id: str, snapshot_id: str) -> bool:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             cursor = connection.execute(
                 "DELETE FROM figure_snapshots WHERE project_id = ? AND id = ?",
                 (project_id, snapshot_id),
@@ -1889,7 +1611,7 @@ class ProjectRepository:
 
     def get_export(self, export_id: str) -> dict[str, Any] | None:
         self.cleanup_expired()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
         if row is None:
             return None
@@ -1900,7 +1622,7 @@ class ProjectRepository:
 
     def latest_exports(self, project_id: str) -> dict[str, str]:
         self.cleanup_expired()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT id, format FROM exports
@@ -1916,7 +1638,7 @@ class ProjectRepository:
 
     def latest_auth_challenge(self, email: str) -> dict[str, Any] | None:
         self.cleanup_expired()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 """
                 SELECT * FROM auth_challenges
@@ -1936,7 +1658,7 @@ class ProjectRepository:
         expires_at: str,
         resend_at: str,
     ) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute(
                 """
                 INSERT INTO auth_challenges (
@@ -1956,14 +1678,14 @@ class ProjectRepository:
 
     def get_auth_challenge(self, challenge_id: str) -> dict[str, Any] | None:
         self.cleanup_expired()
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM auth_challenges WHERE id = ?", (challenge_id,)
             ).fetchone()
         return dict(row) if row else None
 
     def increment_auth_challenge_attempts(self, challenge_id: str) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute(
                 """
                 UPDATE auth_challenges
@@ -1974,7 +1696,7 @@ class ProjectRepository:
             )
 
     def delete_auth_challenge(self, challenge_id: str) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute("DELETE FROM auth_challenges WHERE id = ?", (challenge_id,))
 
     def create_auth_session(
@@ -1985,7 +1707,7 @@ class ProjectRepository:
         email: str,
         expires_at: str,
     ) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute(
                 """
                 INSERT INTO auth_sessions (
@@ -1997,12 +1719,12 @@ class ProjectRepository:
 
     def get_auth_session(self, token_digest: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM auth_sessions WHERE token_digest = ?", (token_digest,)
             ).fetchone()
         return dict(row) if row else None
 
     def delete_auth_session(self, token_digest: str) -> None:
-        with self._connect() as connection:
+        with connect(self.database_path) as connection:
             connection.execute("DELETE FROM auth_sessions WHERE token_digest = ?", (token_digest,))

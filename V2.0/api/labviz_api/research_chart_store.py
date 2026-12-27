@@ -15,33 +15,10 @@ from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
 from .research_charts import chosen_styles
-from .research_panel_headers import install_headers, remember_header, scientific_header
+from .research_panel_headers import remember_header, scientific_header
 from .research_store import ResearchStore
 from .saved_work import chart_result
 from .storage.base import ObjectIntegrityError
-
-
-def install_charts(store: ResearchStore) -> None:
-    with store.connect() as connection:
-        connection.executescript("""
-            BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS research_charts (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-                revision_id TEXT NOT NULL REFERENCES research_revisions(id) ON DELETE CASCADE,
-                result_json TEXT NOT NULL,
-                svg BLOB NOT NULL,
-                png BLOB NOT NULL,
-                pdf BLOB NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS research_charts_project ON research_charts(project_id);
-            CREATE INDEX IF NOT EXISTS research_charts_catalog
-                ON research_charts(project_id, created_at DESC, id DESC, revision_id);
-            COMMIT;
-        """)
-        install_headers(connection)
-
 
 CHART_PAGE_ROWS = 100
 #: What `chart_view` says of a chart. Raise it whenever a view gains, loses or changes a field: the
