@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
+from . import saved_work
 from .cancellation import Cancelled, CancelStatus, CancelToken
 from .figure_spec import (
     FigureBoardSpec,
@@ -23,7 +24,6 @@ from .figure_spec import (
     as_figure,
     chart_ids,
     layer_ids,
-    parse_figure,
 )
 from .persistence_types import STORAGE_FULL_MESSAGE, storage_full
 from .refusals import PreparationError
@@ -35,10 +35,11 @@ from .research_figure_board import (
     refusal,
     refusal_text,
 )
-from .research_figure_render import check_figure, check_layers, render_board
-from .research_figure_sources import check_header, source
+from .research_figure_render import check_figure, check_layers, check_shared, render_board
+from .research_figure_sources import source
 from .research_panel_headers import HEADER_ONLY, remember_header, source_header
 from .research_store import ResearchStore
+from .saved_work import panel_header
 
 LOGGER = logging.getLogger(__name__)
 
@@ -162,8 +163,7 @@ class FigureJobs:
                             "Choose saved panels belonging to this project.",
                         )
                     if cached:
-                        headers[chart_id] = json.loads(cached["header_json"])
-                        check_header(headers[chart_id])
+                        headers[chart_id] = panel_header(cached["header_json"])
                     else:
                         # Older charts are upgraded once, without rewriting their frozen bytes.
                         headers[chart_id] = source_header(source(connection, project_id, chart_id))
@@ -184,18 +184,7 @@ class FigureJobs:
                             "title": placed[index].title or header["title"],
                         }
                     )
-                for dimension in ("x", "y"):
-                    if spec.axis_mode in {"shared_" + dimension, "shared_xy"}:
-                        signatures = {
-                            json.dumps(headers[key][dimension + "Signature"]) for key in charts
-                        }
-                        if len(signatures) != 1:
-                            raise PreparationError(
-                                "figure-incompatible-axis",
-                                f"Shared {dimension} axes need matching meanings, "
-                                "units and categories.",
-                                axis=dimension,
-                            )
+                check_shared(spec, [headers[key] for key in charts])
                 if (
                     connection.execute(
                         "SELECT count(*) FROM research_figure_jobs "
@@ -369,7 +358,7 @@ class FigureJobs:
         if self.on_start:
             self.on_start()
         token.check()
-        spec = parse_figure(row["spec_json"])
+        spec = saved_work.figure(row["spec_json"])
         charts, stacks = chart_ids(spec), layer_ids(spec)
         # One bounded build holds the shared research execution lock. Avoid
         # automatic scans of the large live snapshots while Matplotlib allocates

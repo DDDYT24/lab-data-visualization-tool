@@ -20,7 +20,6 @@ from labviz_api.research_charts import (
     MAX_GROUPS,
     ScientificChartSpec,
     compute_chart,
-    saved_chart_spec,
 )
 from labviz_api.research_count_chart import CountChartRequest, count_chart, count_source
 from labviz_api.research_figure_render import render_board
@@ -33,6 +32,7 @@ from labviz_api.research_styles import (
     palette_color,
     palette_styles,
 )
+from labviz_api.saved_work import chart_spec
 
 NAMES = [f"Group {i}" for i in range(12)]
 MODES = {
@@ -94,7 +94,7 @@ def test_a_new_chart_and_its_figure_have_a_colour_for_each_group(count: int) -> 
     expected = dict(zip(NAMES[:count], PALETTE_COLORS["distinct_12"], strict=False))
     assert colours(plan) == expected
     assert not preflight.close_colors(plan["panels"][0])
-    assert saved_chart_spec(result).category_styles == []
+    assert chart_spec(result).category_styles == []
     source = scientific_source(result, "r" * 32)
     figure = {
         "schemaVersion": 2,

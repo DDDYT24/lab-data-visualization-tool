@@ -19,6 +19,7 @@ from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
 from .plan_axes import mark_values
 from .plan_ticks import states
+from .render_plan import axis_below
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
 
@@ -264,7 +265,7 @@ def interval_checks(
             for label in (
                 panel.get("legendCaption") or "",
                 # Only the name LabViz writes there: an X column may well be called "SD".
-                *(line for line in panel["axes"]["x"]["title"].split("\n") if line in ERROR_LABELS),
+                *(line for line in axis_below(panel)["title"].split("\n") if line in ERROR_LABELS),
                 *(entry["label"] for entry in panel["legend"]),
                 *plan["disclosures"],
                 *(note["text"] for note in panel.get("notes", []) if note["kind"] == "text"),

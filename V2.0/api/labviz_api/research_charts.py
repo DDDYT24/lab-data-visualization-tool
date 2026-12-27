@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 from pydantic_core import to_json
 
 from .cancellation import checkpoint
+from .engine.fit import peaks as fitting
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
@@ -107,6 +108,15 @@ class AucSpec(ResearchModel):
         return self
 
 
+class PeakFitSpec(ResearchModel):
+    shape: fitting.Shape = "pseudo_voigt"
+    baseline: fitting.Baseline = "curve"
+    #: Where a peak is fitted, on the x axis; absent, the peaks are found in the data.
+    positions: list[Annotated[float, Field(allow_inf_nan=False)]] | None = Field(
+        default=None, max_length=1000, exclude_if=lambda value: value is None
+    )
+
+
 class ScientificChartSpec(ResearchModel):
     schema_version: Literal[1] = 1
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
@@ -132,6 +142,8 @@ class ScientificChartSpec(ResearchModel):
     normalise: Normalisation | None = None
     fit: NonlinearFitSpec | None = None
     auc: AucSpec | None = None
+    #: The peaks of a spectrum; only a chart of peaks has them.
+    peak_fit: PeakFitSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of the groups on the axis and in the legend, and of the lists of results; charts
@@ -184,6 +196,9 @@ class ScientificChartSpec(ResearchModel):
             if isinstance(order, list) and len(set(order)) != len(order):
                 raise ValueError("An order names each level or group once.")
         layer = LAYERS[self.kind]
+        if "peak_fit" in layer.options and self.peak_fit is None:
+            # Written into the spec, so that a saved chart names what it was fitted with.
+            self.peak_fit = PeakFitSpec()
         layer.check(self)
         if self.test is not None:
             check_kind(self.test, self.kind)
@@ -543,13 +558,6 @@ def chosen_styles(result: dict[str, Any]) -> list[dict[str, Any]]:
             else [style for style in filled if style != category_style(style["group"])]
         )
     return styles
-
-
-def saved_chart_spec(result: dict[str, Any]) -> ScientificChartSpec:
-    """The choices a saved result was computed from, without the styles that were filled in."""
-    # The rest of a result can be read only where its spec is known.
-    ScientificChartSpec.stored(result["spec"])
-    return ScientificChartSpec.stored({**result["spec"], "categoryStyles": chosen_styles(result)})
 
 
 def compute_chart(

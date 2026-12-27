@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from labviz_api.scientific_imports import scientific_module
 
+from . import saved_work
+
 if TYPE_CHECKING:
     import pandas as pd
 else:
@@ -30,7 +32,6 @@ from .figure_spec import (
     as_figure,
     chart_ids,
     layer_ids,
-    parse_figure,
 )
 from .models import ChartSpec
 from .plan_notes import marked_plan
@@ -38,7 +39,7 @@ from .processing import ProcessingError
 from .refusals import PreparationError
 from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
-from .research_charts import ScientificChartSpec, compute_chart, saved_chart_spec
+from .research_charts import ScientificChartSpec, compute_chart
 from .research_dataset import encode_raw
 from .research_figure_board import artifact_row, insert_artifacts
 from .research_figure_render import render_board
@@ -46,6 +47,8 @@ from .research_figure_sources import digest, legacy_snapshot, scientific_source,
 from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
 from .result_difference import difference, result_facts
+from .saved_work import chart_spec, table_plan
+from .table_charts import table_chart
 from .workflow_template import (
     StoredTemplate,
     TemplateChart,
@@ -54,7 +57,6 @@ from .workflow_template import (
     WorkflowTemplate,
     WorkflowTemplateV2,
     chart_key,
-    parse_template,
     small_image,
     with_charts,
 )
@@ -111,7 +113,7 @@ def save_template(
 
 def template_view(identifier: str, text: str, created: str) -> dict[str, Any]:
     """A template as the list shows it: its tables and the panels each one fills."""
-    spec = parse_template(text)
+    spec = saved_work.template(text)
     return {
         "id": identifier,
         "createdAt": created,
@@ -155,7 +157,7 @@ def raise_count_table() -> NoReturn:
 
 def scientific_recipe(panel: dict[str, Any], table: int) -> TemplateChart:
     science = panel["scientific"]
-    chart = saved_chart_spec(science)
+    chart = chart_spec(science)
     analysis, compared = science.get("analysis"), []
     family = METHODS[chart.test.method].family if chart.test else None
     if chart.test and chart.comparison_order and family == "two_groups":
@@ -219,11 +221,11 @@ def template_from_board(
         ).fetchone()
         if board is None:
             raise PreparationError("figure-not-found", "Choose a saved figure.")
-        stored = parse_figure(board["spec_json"])
+        stored = saved_work.figure(board["spec_json"])
         figure = as_figure(stored)
         keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
         panels = [source(c, project_id, key) for key in keys]
-        if any("countChart" in panel or "survivalChart" in panel for panel in panels):
+        if any(table_chart(panel) for panel in panels):
             raise_count_table()
         for placed, stack in zip(figure.panels, layer_ids(figure), strict=True):
             if any(
@@ -269,9 +271,7 @@ def template_from_board(
 
 
 def table_recipe(store: ResearchStore, c: Any, project_id: str, revision_id: str) -> TemplateSource:
-    plan = PreparationPlan.model_validate_json(
-        store.revision(c, project_id, revision_id)["plan_json"]
-    )
+    plan = table_plan(store.revision(c, project_id, revision_id)["plan_json"])
     plan.exclusions = []
     # Other data have not come from this workbook or Prism file.
     plan.workbook = None

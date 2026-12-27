@@ -3,7 +3,7 @@ import { geometryContract } from "./chart-render-contract";
 import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
 import {
-  fitModels, type CategoryStyle, type ConditionTable, type FitModel, type NewChartSpec, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
+  defaultPeakFit, fitModels, peakBaselines, peakShapes, type CategoryStyle, type ConditionTable, type FitModel, type NewChartSpec, type PeakFit, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
 } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
@@ -31,6 +31,7 @@ export type ChartSettings = {
   marks: Omit<SignificanceMarks, "control"> | null; countLabels: "n" | "none" | null;
   /** Null stands upright. A kind that cannot lie keeps the choice for the next one. */
   orientation: "horizontal" | null;
+  peakFit: PeakFit;
   /** The control as named in the list of groups or beside the test, kept while no test asks for one. */
   control: string | null;
   base: ChartBase | null;
@@ -41,7 +42,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, peakFit: defaultPeakFit, control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -54,6 +55,7 @@ export function storedChartSettings(stored: Partial<ChartSettings>): ChartSettin
     ...known, ...(begun && { summary: null, summaryUnit: null }), kind: layers[known.kind as string] ? known.kind : fresh.kind,
     test: known.test && methods[known.test.method] ? known.test : null,
     fitModel: known.fitModel && fitModels.includes(known.fitModel) ? known.fitModel : null,
+    peakFit: peakShapes.includes(known.peakFit.shape) && peakBaselines.includes(known.peakFit.baseline) ? known.peakFit : defaultPeakFit,
   };
 }
 
@@ -64,6 +66,10 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
   if (before.control !== after.control) return { key: "control" };
   if (before.test?.method !== after.test?.method) return { key: "test" };
   if (before.test !== after.test || before.mu !== after.mu) return { key: "testOptions" };
+  if (!sameValue(before.peakFit, after.peakFit)) {
+    if (before.peakFit.shape !== after.peakFit.shape) return { key: "peakShape" };
+    return { key: before.peakFit.baseline !== after.peakFit.baseline ? "peakBaseline" : "peakPositions" };
+  }
   const key = (Object.keys(after) as (keyof ChartSettings)[]).find((name) => JSON.stringify(before[name]) !== JSON.stringify(after[name]));
   return { key: key === "first" || key === "second" ? "pairTimes" : key ?? "kind" };
 }
@@ -81,7 +87,7 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
     valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
-    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation, control: spec.marks?.control,
+    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null }, control: spec.marks?.control,
     base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
 }
@@ -160,13 +166,13 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const listsConditions = takes("conditions") && groups.length > 0 && conditions.rows.length > 0;
   const badConditions = listsConditions && conditions.rows.some((row) => !row.label.trim());
   const badNormalise = normalise !== null && !normalise.control.trim();
-  const fit = numericX && fitModel ? {
+  const fit = takes("fit") && fitModel ? {
     model: fitModel,
     compareEc50: fitModel === "four_parameter_logistic" && fitGroupCount === 2 && !chosenTest && settings.compareEc50,
   } : undefined;
   const canEnableAuc = !chosenTest || (chosenTest.unit === "experimental_unit" && methodsFor(kind, mapping, true).includes(chosenTest.method));
-  const auc = numericX && aucEnabled && canEnableAuc;
-  const emptyXY = numericX && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
+  const auc = takes("auc") && aucEnabled && canEnableAuc;
+  const emptyXY = numericX && takes("showPoints") && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
   const from = settings.base?.spec;
   /** An order nobody set: the table's, or none in a chart that goes on from one without the field. */
@@ -208,6 +214,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
       label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
     })) } }),
     ...(takes("orientation") && settings.orientation && { orientation: settings.orientation }),
+    ...(takes("peakFit") && { peakFit: { shape: settings.peakFit.shape, baseline: settings.peakFit.baseline, ...(settings.peakFit.positions && { positions: settings.peakFit.positions }) } }),
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),

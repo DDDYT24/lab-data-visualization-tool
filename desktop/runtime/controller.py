@@ -168,6 +168,10 @@ class ApiControl:
     def call(self, action, value=None):
         self.verify_api()
         body = None if value is None else json.dumps(value).encode()
+        if value == {}:
+            # A body leaves after its headers, in a send of its own. A route that reads none may have
+            # answered and closed by then, and the connection breaks off.
+            body = b""
         request = urllib.request.Request(
             f"http://127.0.0.1:{self.ready['apiPort']}/api/v1/local/{action}",
             data=body,

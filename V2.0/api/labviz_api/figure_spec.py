@@ -6,12 +6,11 @@
 
 from __future__ import annotations
 
-import json
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import Discriminator, Field, Tag, ValidationError, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
-from .refusals import PreparationError, later_version
+from .refusals import PreparationError
 from .render_contract import GEOMETRY
 from .research_contract import Identifier, ResearchModel
 
@@ -418,15 +417,6 @@ AnyFigure = Annotated[
     Annotated[FigureBoardSpec, Tag("v1")] | Annotated[FigureSpec, Tag("v2")],
     Discriminator(figure_version),
 ]
-
-
-def parse_figure(text: str | bytes) -> FigureBoardSpec | FigureSpec:
-    """A stored figure, read by the model its `schemaVersion` names."""
-    model = FigureSpec if figure_version(json.loads(text)) == "v2" else FigureBoardSpec
-    try:
-        return model.model_validate_json(text)
-    except ValidationError as error:
-        raise later_version() from error
 
 
 def as_figure(spec: FigureBoardSpec | FigureSpec) -> FigureSpec:

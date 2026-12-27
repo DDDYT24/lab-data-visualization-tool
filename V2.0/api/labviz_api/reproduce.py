@@ -34,11 +34,10 @@ from .reproduction_bundle import (
     result_name,
 )
 from .research_charts import compute_chart
-from .research_count_chart import count_source
 from .research_figure_render import render_board
 from .research_figure_sources import scientific_source
 from .research_preparation import prepare
-from .research_survival_chart import survival_source
+from .table_charts import requested
 
 #: Processors round the last digits differently. A larger relative difference is a difference.
 ROUNDING = 1e-9
@@ -228,12 +227,10 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
         comparison = Comparison(f"result of {named(bundle, chart)}")
         comparisons.append(comparison)
         try:
-            if chart.counts is not None:
-                loaded[chart.id] = count_source(chart.counts)
-                computed = as_stored(loaded[chart.id]["countChart"])
-            elif chart.survival is not None:
-                loaded[chart.id] = survival_source(chart.survival)
-                computed = as_stored(loaded[chart.id]["survivalChart"])
+            if asked := chart.counts or chart.survival:
+                table = requested(asked)
+                loaded[chart.id] = table.capture(asked)
+                computed = as_stored(loaded[chart.id][table.key])
             else:
                 assert chart.spec is not None and chart.revision is not None
                 revision = manifest.revisions[chart.revision]

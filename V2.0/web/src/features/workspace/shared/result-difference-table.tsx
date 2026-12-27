@@ -42,6 +42,7 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
       : row.kind === "summary" ? summaries[row.name as SummaryKey]?.label[language] ?? row.name
       : row.kind === "estimate" ? estimateName(row.name, language)
       : row.kind === "p" ? "P"
+      : row.kind === "fit" && (row.name === "centre" || row.name === "width" || row.name === "area") ? t(`peak.${row.name}`)
       : row.name;
     // An effect's F and P carry the effect's name; a single test's carry their own.
     const effect = row.kind !== "statistic" && row.kind !== "p" ? null
@@ -49,7 +50,8 @@ export function ResultDifferenceTable({ name: heading, difference, compared, bri
     const statistic = row.kind === "statistic" && effect ? "F" : name;
     const pair = row.other !== null ? `${formatLevel(row.group, language)} − ${formatLevel(row.other, language)}`
       : row.group === null && row.name === "comparison" ? formatLevel(null, language) : row.group;
-    const of = [effect, pair, row.level === null ? null : formatLevel(row.level, language)].filter((part) => part !== null);
+    const level = row.level === null ? null : row.kind === "fit" ? t("peak.at", { place: formatLevel(row.level, language) }) : formatLevel(row.level, language);
+    const of = [effect, pair, level].filter((part) => part !== null);
     const head = row.name === "comparison" ? (row.kind === "p" ? t("adjustedP") : t("difference")) : statistic;
     // A test's own P says which test it is; a changed test has its alert instead.
     const test = row.kind === "p" && row.name === "p" && !difference.methodChanged && after.method ? [method(after)] : [];

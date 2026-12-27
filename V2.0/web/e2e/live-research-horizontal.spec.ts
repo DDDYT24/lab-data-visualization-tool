@@ -102,21 +102,83 @@ test("a chart is laid on its side with one setting; its parts, points and bracke
   await expect(direction(charts, "Horizontal")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("a kind that does not fit is not taken, the direction stays, and a figure says that it takes no lying chart yet", async ({ page, expectConsoleError }) => {
+test("a kind that does not fit is not taken and the direction stays", async ({ page }) => {
   const charts = await paste(page);
   await redrawn(charts, () => direction(charts, "Horizontal").click());
   // Paired change needs samples, pairs and times, which a column table has not (since the review of M3c).
   await expect(charts.getByTestId("chart-types").getByRole("button", { name: "Paired change", exact: true })).toHaveAttribute("aria-disabled", "true");
   await expect(direction(charts, "Horizontal")).toHaveAttribute("aria-pressed", "true");
   await expect(charts.getByTestId("chart-computing")).toHaveCount(0);
-  await titleChart(charts, "Lying bars");
-  await page.getByRole("button", { name: "Save chart", exact: true }).click();
-  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+});
+
+test("a figure takes a lying chart beside an upright one; its axes, lines and drags are as they are seen", async ({ page, expectConsoleError }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const charts = await paste(page);
+  const save = async (title: string) => {
+    await titleChart(charts, title);
+    await page.getByRole("button", { name: "Save chart", exact: true }).click();
+    await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+  };
+  await save("Standing bars");
+  await redrawn(charts, () => direction(charts, "Horizontal").click());
+  await save("Lying bars");
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
+  const board = page.getByTestId("figure-workspace"), canvas = board.getByTestId("figure-canvas");
+  const pick = async (label: string, option: RegExp | string) => {
+    await page.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
+  };
+  await pick("Panel count", "2");
+  await pick("Chart for panel A", /Lying bars/);
+  await pick("Chart for panel B", /Standing bars/);
+  const part = (name: string) => canvas.getByRole("button", { name, exact: true });
+  const box = async (name: string) => (await part(name).boundingBox())!;
+  await expect(part("Y axis of panel B")).toBeVisible();
+  // The groups of the lying panel stand at its left, as its Y axis, and the values below.
+  const plot = await box("Panel A"), side = await box("Y axis of panel A"), below = await box("X axis of panel A");
+  expect(side.x + side.width).toBeLessThan(plot.x + 12);
+  expect(below.y).toBeGreaterThan(plot.y + plot.height - 12);
+  await part("Y axis of panel A").click();
+  const editor = page.getByTestId("figure-panel-editor");
+  await expect(editor.locator('[data-figure-field="xAxis"]')).toHaveText(/Y axis.*Categories/);
+
+  // A vertical line is at a value here: it is drawn upright and moves sideways only.
+  await editor.getByRole("button", { name: "Add annotation to panel A", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Vertical line", exact: true }).click();
+  await expect(part("Annotation 1 of panel A")).toBeVisible();
+  await expect(canvas.getByRole("progressbar")).toHaveCount(0);
+  const line = await box("Annotation 1 of panel A");
+  expect(line.height).toBeGreaterThan(4 * line.width);
+  const place = editor.getByRole("textbox", { name: "X", exact: true });
+  const value = Number(await place.inputValue());
+  await page.mouse.move(line.x + line.width / 2, line.y + line.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(line.x + line.width / 2 + 60, line.y + line.height / 2 + 40, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await place.inputValue())).toBeGreaterThan(value);
+  await expect(canvas.getByRole("progressbar")).toHaveCount(0);
+  const moved = await box("Annotation 1 of panel A");
+  expect(moved.x - line.x).toBeGreaterThan(55);
+  expect(moved.x - line.x).toBeLessThan(65);
+  expect(Math.abs(moved.y - line.y)).toBeLessThan(2);
+  await page.screenshot({ path: testInfo.outputPath("figure-lying-and-standing.png"), fullPage: true });
+
+  const committed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/research/figure-boards?deferArtifacts=true"));
+  await page.getByRole("button", { name: "Save new layout revision" }).click();
+  const saved = `${research(page)}/figure-boards/${(await (await committed).json()).id}`;
+  await expect.poll(async () => (await (await page.request.get(saved)).json()).artifactState, { timeout: 60_000 }).toBe("ready");
+  const plan = await (await page.request.get(`${saved}/plans/A`)).json();
+  expect(plan.panels[0]).toMatchObject({ orientation: "horizontal", notes: [{ kind: "hline" }] });
+  await board.getByRole("button", { name: "Interactive panels", exact: true }).click();
+  await expect(board.getByTestId("render-plan-chart")).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath("figure-lying-interactive.png"), fullPage: true });
+
+  // Panels that lie differently have no axis in common, and the figure says why.
   expectConsoleError(/422/);
-  await page.getByRole("combobox", { name: "Chart for panel A", exact: true }).click();
-  await page.getByRole("option", { name: /Lying bars/ }).click();
-  await expect(page.getByText("A figure takes vertical charts only for now. Set this chart to vertical to use it here.").first()).toBeVisible();
+  await board.getByRole("button", { name: "Figure appearance and shared axes", exact: true }).click();
+  await pick("Axis sharing", "Shared Y");
+  await expect(page.getByText("Panels that share the y axis need the same meaning, unit and categories, and charts that lie or stand the same way.").first()).toBeVisible();
 });
 
 test("on a phone long names stand beside their rows and nothing is wider than the page", async ({ page }) => {

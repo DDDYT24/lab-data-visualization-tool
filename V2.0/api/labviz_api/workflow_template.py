@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Field, Tag, ValidationError, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from .figure_spec import (
     MAX_LAYERS,
@@ -26,7 +25,6 @@ from .figure_spec import (
     upgrade_board,
 )
 from .models import ChartSpec
-from .refusals import later_version
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
 from .research_preparation import PreparationPlan
@@ -256,23 +254,6 @@ def upgrade_template(template: WorkflowTemplate) -> StoredTemplate:
         from_board=True,
         styles_every_group=True,
     )
-
-
-def template_file(text: str) -> dict[str, Any]:
-    """A stored template as a file: its recipe alone."""
-    stored: dict[str, Any] = json.loads(text)
-    stored.pop("snapshot", None)
-    return stored
-
-
-def parse_template(text: str) -> StoredTemplate:
-    """A stored template of either version."""
-    try:
-        if figure_version(json.loads(text)) == "v1":
-            return upgrade_template(WorkflowTemplate.model_validate_json(text))
-        return StoredTemplate.model_validate_json(text)
-    except ValidationError as error:
-        raise later_version() from error
 
 
 def small_image(png: bytes) -> str:

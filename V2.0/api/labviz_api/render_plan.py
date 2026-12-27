@@ -30,7 +30,7 @@ from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain, controlled_axis,
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
-from .research_styles import COLORS
+from .research_styles import COLORS, series_color
 
 CONTRACT = "render-plan-v1"
 DENSE_POINT_THRESHOLD = GEOMETRY["points"]["denseThreshold"]
@@ -308,6 +308,10 @@ class TextNote(ResearchModel):
     x: float
     y: float
     text: str
+    # It names what is drawn at its place and stays there; a result moves with the panel.
+    at: Literal["data"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
 
 
 class RuleNote(ResearchModel):
@@ -447,6 +451,12 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
         axis["ticks"] = axis_ticks(low, high)
     elif axis["scale"] == "log10":
         axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
+    return axis
+
+
+def axis_below(panel: dict[str, Any]) -> dict[str, Any]:
+    """The axis under the plot: of the groups or x, or of the values where the panel lies."""
+    axis: dict[str, Any] = panel["axes"]["y" if panel.get("orientation") else "x"]
     return axis
 
 
@@ -603,7 +613,11 @@ def build_research_plan(
             colors[label] = shades[i % len(shades)].lower()
     mode = point_rendering or spec.get("pointRendering", "auto")
 
-    context = PlanContext(result, colors, use_grayscale, category_counts)
+    def series(index: int) -> str:
+        color = series_color(spec.get("palette"), index)
+        return (grayscale(color) if use_grayscale else color).lower()
+
+    context = PlanContext(result, colors, use_grayscale, category_counts, series)
     # Draw order is list order: areas and lines, then points, then summaries on top.
     drawn = layer.plan(context)
     if legacy_category_labels and layer.x_axis in {"group", "groupFactorB"}:
@@ -650,6 +664,7 @@ def build_research_plan(
                     "y": [float(p["y"]) for p in points],
                     "sourceRefs": [p["observation"]["id"] for p in points],
                     "decimation": None,
+                    **drawn.points,
                 }
             )
             y_values += [float(p["y"]) for p in points]
@@ -678,6 +693,7 @@ def build_research_plan(
                 f"{summary_label(spec['summary'], spec['locale'])} of {spec['summaryUnit']}; "
                 "declared repeat means when grouping."
             )
+    disclosures += drawn.disclosures
     zh = spec["locale"] == "zh"
     if fits := result.get("fits"):
         averaged = fits["method"] == "nonlinear-least-squares-v2"
@@ -791,6 +807,8 @@ def build_research_plan(
         ]
     if drawn.parameter_tables:
         plan["panels"][0]["parameterTables"] = drawn.parameter_tables
+    if drawn.notes:
+        plan["panels"][0]["notes"] = drawn.notes
     if drawn.result_text is not None:
         x_low, x_high = drawn.x_axis["domain"]
         y_low, y_high = domain

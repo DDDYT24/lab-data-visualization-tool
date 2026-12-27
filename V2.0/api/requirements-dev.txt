@@ -1,5 +1,5 @@
 -r requirements.txt
-httpx2>=2.9,<3
-pytest>=8.3,<9
+httpx2>=2.12,<3
+pytest>=9.0.3,<10
 ruff>=0.12,<1
 mypy>=1.15,<2

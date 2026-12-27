@@ -249,7 +249,7 @@
       }
     },
     "response": {"table": "response", "counts": {"style": "percent_stacked"}},
-    "survival": {"table": "survival", "survival": {}},
+    "survival": {"table": "survival", "survival": {"tableType": "survival"}},
     "expression": {
       "table": "expression",
       "spec": {

@@ -16,6 +16,7 @@ from uuid import uuid4
 from labviz_api.artifacts import MEDIA_TYPES, ArtifactStore, local_artifact_store, remember, sweep
 from labviz_api.persistence_types import ProjectCreation, storage_full
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
+from labviz_api.refusals import later_version
 from labviz_api.research_rows import copy_rows
 
 if TYPE_CHECKING:
@@ -1571,6 +1572,8 @@ class ProjectRepository:
                                         if note["kind"] == "bound_bracket":
                                             old_id = note["chartId"]
                                             note["chartId"] = chart_ids.get(old_id, old_id)
+                            elif "panelChartIds" not in board_spec:
+                                raise later_version()
                             else:
                                 board_spec["panelChartIds"] = [
                                     chart_ids[key] for key in board_spec["panelChartIds"]

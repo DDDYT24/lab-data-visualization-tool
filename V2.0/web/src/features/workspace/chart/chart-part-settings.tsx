@@ -11,6 +11,7 @@ import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { ResearchLabelField } from "@/features/workspace/shared/research-label-field";
 import { ChartConditions } from "./chart-conditions";
 import type { ChartPart } from "./chart-parts";
+import { PeakNumbers, type PeakProps } from "./chart-peaks";
 import { ChartTestOptions, ChartXYSettings, type ChartTestProps } from "./research-chart-test";
 
 export type ChartSettingsProps = {
@@ -19,7 +20,7 @@ export type ChartSettingsProps = {
   drawn: ScientificChartSpec | undefined;
   /** The most of the comparisons that the last computed figure had room to mark. */
   marksFit: MarksShown;
-};
+} & PeakProps;
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
   kind: settings.kind, mapping: data.mapping, groups: data.groups, language, auc: choices.auc, value: choices.chosenTest, mu: settings.mu,
@@ -36,6 +37,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
   const { takes, numericX, fit, auc } = choices;
   const { normalise } = settings;
   switch (part.kind) {
+    case "peak": return <PeakNumbers {...props} name={part.name} />;
     case "title": return <ResearchLabelField size="small" label={t("chartTitle")} value={settings.title}
       onChange={(event) => change({ title: event.target.value })} />;
     case "yAxis": return <Stack spacing={2}>

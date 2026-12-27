@@ -15,9 +15,9 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
-from . import __version__
+from . import __version__, saved_work
 from .artifacts import MEDIA_TYPES, remember
-from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids, parse_figure
+from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids
 from .preflight import PreflightReport, inspect_figure
 from .refusals import PreparationError, readable
 from .research_chart_store import read_stored_plan
@@ -119,7 +119,7 @@ def refusal(error: str | None) -> dict[str, Any] | None:
 
 
 def board_view(connection: sqlite3.Connection, row: Any) -> dict[str, Any]:
-    spec = parse_figure(row["spec_json"])
+    spec = saved_work.figure(row["spec_json"])
     job = connection.execute(
         "SELECT state,panels_json,error,timings_json FROM research_figure_jobs WHERE board_id=?",
         (row["id"],),
@@ -279,7 +279,7 @@ def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi
     """Replay the immutable layout and full source layers without creating an artifact row."""
     if not board["composed"]:
         raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
-    spec = parse_figure(json.dumps(board["spec"]))
+    spec = saved_work.figure(json.dumps(board["spec"]))
     stacks = layer_ids(spec)
     with store.connect() as connection:
         loaded = {
@@ -306,10 +306,10 @@ def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
         ).fetchall()
 
     def header(row: Any) -> dict[str, Any]:
-        parse_figure(row["spec_json"])
+        saved_work.figure(row["spec_json"])
         return {
             "id": row["id"],
-            "spec": json.loads(row["spec_json"]),
+            "spec": saved_work.content(row["spec_json"]),
             "createdAt": row["created_at"],
         }
 
@@ -426,7 +426,7 @@ def board_preflight(
     board = read_board(store, project_id, board_id)
     if not board["composed"]:
         raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
-    saved = parse_figure(json.dumps(board["spec"]))
+    saved = saved_work.figure(json.dumps(board["spec"]))
     spec = as_figure(saved)
     labels = [panel.label for panel in spec.panels]
     plans, sources = {}, {}

@@ -15,8 +15,9 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from . import saved_work
 from .artifacts import MEDIA_TYPES, remember
-from .engine.layers import LAYERS
+from .engine.layers import LAYERS, peaks
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -29,12 +30,11 @@ from .engine.stats.fit_comparison import (
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import level_name
 from .engine.text import Text
-from .figure_spec import as_figure, layer_ids, parse_figure, styled_label
+from .figure_spec import as_figure, layer_ids, styled_label
 from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
-from .research_count_chart import COUNTS_ORDER
 from .research_dataset import version_sources
 from .research_figure_board import (
     artifact_row,
@@ -47,9 +47,8 @@ from .research_figure_sources import source
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
-from .research_survival_chart import drawing_notes
-from .research_tables import TableRequest, grid
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+from .table_charts import TableChart, group_sizes, number, table_chart
 
 #: `manifest_json` names the kind of an output; those saved before bundles existed have none.
 RESEARCH_OUTPUT, REPRODUCTION = "research", "reproduction"
@@ -139,20 +138,6 @@ FOLLOW_UPS = {
     "levels_all": Text("every pair of levels", "各水平两两比较"),
 }
 ADJUSTMENTS = {"holm": "Holm", "sidak": "Šidák", "bh": "Benjamini–Hochberg", "none": None}
-
-
-def number(value: int | float) -> str:
-    return format(value, ".8g")
-
-
-def group_sizes(groups: list[dict[str, Any]], locale: str) -> str:
-    labels = []
-    for group in groups:
-        name = group["group"] or ("Unlabelled group" if locale == "en" else "未命名组")
-        if group.get("level") is not None:
-            name += f" / {group['level']}"
-        labels.append(f"{name} (n = {number(group['n'])})")
-    return (", " if locale == "en" else "、").join(labels)
 
 
 def analysis_method(analysis: dict[str, Any], locale: str) -> str:
@@ -314,9 +299,12 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             for group in plotted
             for cell in group.get("cells", [group])
         ]
-        # Per-time summaries have no single summaryN for the whole group.
+        fitted = science.get("peakFit")
+        # Per-time summaries have no single summaryN for the whole group. The readings along one
+        # curve are not units.
         if (
             layer
+            and not fitted
             and layer.x_axis == "numeric"
             and spec["summaryUnit"] == "experimental_unit"
             and all(group["independentUnits"] is not None for group in plotted)
@@ -341,6 +329,9 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             if locale == "en"
             else (f"。{point_counts}，按{unit_name}计")
         )
+        if fitted:
+            method = peaks.caption(fitted, locale == "zh")
+            description += f". {method}" if locale == "en" else f"。{method}"
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
         if named_unit(chart["unit"]):
@@ -349,29 +340,8 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
                 if locale == "en"
                 else f"。单位为 {chart['unit']}"
             )
-    elif survival := chart.get("survivalChart"):
-        curves = survival["analysis"]["curves"]
-        followed = [(c["group"], c["atRisk"][0], sum(c["events"])) for c in curves]
-        if locale == "en":
-            sizes = ", ".join(
-                f"{group} (n = {n}, {events} {'event' if events == 1 else 'events'})"
-                for group, n, events in followed
-            )
-        else:
-            sizes = "、".join(
-                f"{group} (n = {n}，{events} 个事件)" for group, n, events in followed
-            )
-        band = survival["request"]["confidenceBand"]
-        notes = [
-            getattr(note, locale).rstrip(".。")
-            for note in drawing_notes(survival["analysis"], band=band)
-        ]
-        stop = ". " if locale == "en" else "。"
-        description = stop.join([description, sizes, *notes])
-    elif "countChart" in chart:
-        sizes = group_sizes(count_sizes(chart), locale)
-        order = getattr(COUNTS_ORDER, locale).rstrip(".。")
-        description += f". {sizes}. {order}" if locale == "en" else f"。{sizes}。{order}"
+    elif table := table_chart(chart):
+        description = table.caption(chart, description, locale)
     else:
         if chart["kind"] in {"line", "scatter"}:
             groups = [
@@ -390,116 +360,19 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
     return description + ("." if locale == "en" else "。")
 
 
-def test_result(analysis: dict[str, Any]) -> str:
-    result = f"p = {analysis['p']:.3g}"
-    if statistic := analysis["statistic"]:
-        result = f"{statistic['name']}({analysis['df']}) = {statistic['value']:.4g}, {result}"
-    return result
-
-
-def survival_method(survival: dict[str, Any], locale: str) -> str:
-    """How the curves were estimated, their medians, and the test between them."""
-    analysis, tested = survival["analysis"], survival["logRank"]
-    level = f"{analysis['confidence']:.1%}".replace(".0%", "%")
-    zh = locale == "zh"
-
-    def shown(value: float | None) -> str:
-        if value is None:
-            return "未达到" if zh else "not reached"
-        return format(value, ".4g")
-
-    medians = []
-    for curve in analysis["curves"]:
-        median = curve["median"]
-        text = f"{curve['group']} {shown(median['value'])}"
-        if median["value"] is not None:
-            low, high = shown(median["lower"]), shown(median["upper"])
-            text += f"（{level} CI {low} 至 {high}）" if zh else f" ({level} CI {low} to {high})"
-        medians.append(text)
-    if zh:
-        sentences = [
-            f"生存概率采用 Kaplan–Meier 法估计，{level} 置信区间为逐点 log-log 区间。",
-            f"中位生存时间：{'；'.join(medians)}。",
-        ]
-    else:
-        sentences = [
-            f"We estimated survival with the Kaplan–Meier method and pointwise log-log {level} "
-            "confidence intervals.",
-            f"Median survival: {'; '.join(medians)}.",
-        ]
-    if tested:
-        result = test_result(tested)
-        sentences.append(
-            f"组间比较采用对数秩检验，{result.replace(', p', '，p')}。"
-            if zh
-            else f"We compared the groups using the log-rank test: {result}."
-        )
-    elif "logRankRefusal" in survival:
-        sentences.append(
-            "没有可供比较的事件时间，因此未做对数秩检验。"
-            if zh
-            else "No event time allows a comparison, so there is no log-rank test."
-        )
-    return ("" if zh else " ").join(sentences)
-
-
-def count_method(analysis: dict[str, Any], locale: str) -> str:
-    method = METHODS[analysis["method"]]
-    name = getattr(method.label, locale)
-    if analysis.get("yatesApplied"):
-        name += " with Yates's correction" if locale == "en" else "（Yates 校正）"
-    result = test_result(analysis)
-    # The screen gives the same warning beside the chart.
-    low = analysis.get("lowExpectedCounts")
-    if locale == "zh":
-        space = " " if name[0].isascii() else ""
-        warning = "期望计数偏小，p 值可能不可靠。" if low else ""
-        return f"对计数采用{space}{name}，{result.replace(', p', '，p')}。{warning}"
-    warning = " Small expected counts can make the p-value unreliable." if low else ""
-    return f"We compared the counts using {name}: {result}.{warning}"
-
-
-def table_analyses(panel: dict[str, Any]) -> list[dict[str, Any]]:
-    """The analyses kept with the chart of a count or survival table, the test last."""
-    if counts := panel.get("countChart"):
-        return [counts["analysis"]]
-    if survival := panel.get("survivalChart"):
-        tested = survival["logRank"]
-        return [survival["analysis"], *([tested] if tested else [])]
-    return []
-
-
-def table_method(panel: dict[str, Any], locale: str) -> str:
-    if survival := panel.get("survivalChart"):
-        return survival_method(survival, locale)
-    return count_method(panel["countChart"]["analysis"], locale)
-
-
-def table_annotation(panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
-    """The test of such a chart as `statistical_annotation` gives those of research charts."""
-    if survival := panel.get("survivalChart"):
-        curves = survival["analysis"]["curves"]
-        groups = [{"group": curve["group"], "n": curve["atRisk"][0]} for curve in curves]
-    else:
-        groups = count_sizes(panel)
+def table_annotation(table: TableChart, panel: dict[str, Any], chart_id: str) -> dict[str, Any]:
+    """The test of a count or survival chart as `statistical_annotation` gives those of others."""
+    groups = table.sizes(panel)
     annotation = {
         "generated": True,
         "chartId": chart_id,
-        "method": table_analyses(panel)[-1]["method"],
+        "method": table.analyses(panel)[-1]["method"],
         "groups": groups,
         "effects": [],
     }
     for locale, key in (("en", "textEn"), ("zh", "textZh")):
-        annotation[key] = f"{table_method(panel, locale)}\n{group_sizes(groups, locale)}"
+        annotation[key] = f"{table.method(panel, locale)}\n{group_sizes(groups, locale)}"
     return annotation
-
-
-def count_sizes(panel: dict[str, Any]) -> list[dict[str, Any]]:
-    totals: dict[str, int] = {}
-    for row in panel["rows"]:
-        cell = row["values"]
-        totals[cell["group"]] = totals.get(cell["group"], 0) + cell["count"]
-    return [{"group": name, "n": n} for name, n in totals.items()]
 
 
 SOURCE_WORKBOOK = "Source Data.xlsx"
@@ -644,7 +517,7 @@ def materialize(
             "坐标轴、文字和密度轮廓保留矢量。嵌入点无法逐个编辑，保留完整源数据 CSV。"
         )
     # Legends and methods name a panel as the figure draws it; files and CSV use its label.
-    figure = as_figure(parse_figure(json.dumps(board["spec"])))
+    figure = as_figure(saved_work.figure(json.dumps(board["spec"])))
     names = [styled_label(figure, i) for i in range(len(figure.panels))]
     names_en = [name or f"Panel {i + 1}" for i, name in enumerate(names)]
     names_zh = [name or f"面板 {i + 1}" for i, name in enumerate(names)]
@@ -653,6 +526,7 @@ def materialize(
         for i, placed in enumerate(board["panels"]):
             chart_id, label = placed["chartId"], placed["label"]
             panel = source(c, project_id, chart_id)
+            table = table_chart(panel)
             panel["title"] = board["panels"][i]["title"]
             science = panel.get("scientific")
             observations = panel["rows"] + (science["excluded"] if science else [])
@@ -717,40 +591,19 @@ def materialize(
                     "upload bytes are not included."
                 )
                 count = len(science["points"])
-                excluded = len(science["excluded"])
+                excluded: int | None = len(science["excluded"])
                 units = {r.get("experimentalUnit") for r in panel["rows"]}
                 independent = None if None in units else len(units)
-            elif counts := panel.get("countChart"):
-                headers = ["panel", "rowId", "group", "outcome", "count"]
+            elif table:
+                data = table.data(panel)
+                headers = ["panel", "rowId", *data.columns]
                 csv_rows = [
                     {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
                 ]
-                method = {"chart": counts["request"], "sourcePolicy": "Counts as entered."}
-                analysis = {**counts["analysis"], "resultSha256": panel["resultSha256"]}
-                reported_role = "Counts entered in a table; it holds no observation-level rows."
-                count, excluded, independent = panel["observations"], None, None
-                dataset = None
-            elif survival := panel.get("survivalChart"):
-                headers = ["panel", "rowId", "group", "time", "event"]
-                csv_rows = [
-                    {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
-                ]
-                method = {
-                    "chart": survival["request"],
-                    "sourcePolicy": "Each row is one subject; event 0 is right-censored.",
-                }
-                analysis = {
-                    **survival["analysis"],
-                    "logRank": survival["logRank"],
-                    "resultSha256": panel["resultSha256"],
-                }
-                reported_role = (
-                    "Follow-up times and events entered in a table; subjects struck out are "
-                    "listed in the chart request only."
-                )
-                request = TableRequest(table_type="survival", cells=survival["request"]["cells"])
-                count = len(observations)
-                excluded, independent = len(grid(request)) - 1 - count, None
+                method = {"chart": panel[table.key]["request"], "sourcePolicy": data.policy}
+                analysis = {**data.analysis, "resultSha256": panel["resultSha256"]}
+                reported_role = data.role
+                count, excluded, independent = data.count, data.excluded, None
                 dataset = None
             else:
                 csv_rows = [
@@ -813,12 +666,13 @@ def materialize(
             annotations = []
             test_methods_en, test_methods_zh = [], []
             tab_name = sheet_name(label, used_sheet_names)
-            if table_results := table_analyses(panel):
-                test_methods_en.append(table_method(panel, "en"))
-                test_methods_zh.append(table_method(panel, "zh"))
+            table_results = table.analyses(panel) if table else []
+            if table:
+                test_methods_en.append(table.method(panel, "en"))
+                test_methods_zh.append(table.method(panel, "zh"))
                 filename = f"panels/{label}-analysis.json"
                 annotations.append(
-                    table_annotation(panel, chart_id)
+                    table_annotation(table, panel, chart_id)
                     | {"source": filename, "resultSha256": panel["resultSha256"]}
                 )
             for result in table_results:
@@ -860,6 +714,9 @@ def materialize(
                             filename,
                         ]
                     )
+                if fitted := layer_science.get("peakFit"):
+                    test_methods_en.append(peaks.caption(fitted, False) + ".")
+                    test_methods_zh.append(peaks.caption(fitted, True) + "。")
             sheet = workbook.create_sheet(tab_name)
             xlsx_row(sheet, ["Source observations"])
             xlsx_row(sheet, headers)

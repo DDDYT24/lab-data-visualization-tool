@@ -848,6 +848,7 @@
     "axis-control-invalid": "Axis limits and ticks must increase, with at least two ticks.",
     "axis-log-bars": "Bars start at zero, so they keep a linear axis.",
     "axis-log-nonpositive": "A log axis needs values and limits above zero.",
+    "axis-residuals-linear": "The residuals under the peaks need a linear vertical axis.",
     "axis-ticks-outside": "Every tick must lie inside the axis.",
     "bundle-classic": "Every panel of this figure is a classic one, saved without the steps that made it, so there is nothing to compute again.",
     "bundle-size": "The figure's data are too large for a reproduction bundle.",
@@ -922,14 +923,13 @@
     "figure-capture-failed": "This chart cannot be captured: {detail}",
     "figure-chart-unavailable": "Choose saved charts of this project.",
     "figure-files-missing": "This figure has no files. Save a new layout revision to create them.",
-    "figure-incompatible-axis": "Panels that share the {axis} axis need the same meaning, unit and categories.",
-    "figure-layer-axis": "Layers of one panel need the same axes: meaning, unit and categories.",
+    "figure-incompatible-axis": "Panels that share the {axis} axis need the same meaning, unit and categories, and charts that lie or stand the same way.",
+    "figure-layer-axis": "Layers of one panel need the same axes (meaning, unit and categories) and must lie or stand the same way.",
     "figure-layer-conditions": "The layers of one panel have different + / − tables. Give them the same table, or only one of them.",
     "figure-layer-repeated": "Each chart is drawn once in a panel.",
     "figure-layer-revision": "Layers of one panel must show the same research revision.",
     "figure-layer-unplanned": "A captured chart is drawn on its own and takes no layers.",
     "figure-layer-unsupported": "Each layer must be a saved chart.",
-    "figure-panel-horizontal": "A figure takes vertical charts only for now. Set this chart to vertical to use it here.",
     "figure-mark": "This mark is not part of the saved figure.",
     "figure-not-found": "This figure is not available in this project.",
     "figure-not-ready": "The files of this figure are not ready yet.",
@@ -969,6 +969,11 @@
     "output-review": "Review the included data and identifiers first.",
     "pair-key-required": "Pairing needs sample, pair and time fields.",
     "pair-times": "Choose two time labels; the data must hold exactly those two.",
+    "peaks-indistinct": "The data do not show a peak of its own at {x}.",
+    "peaks-many": "There are {n} peaks here; at most {limit} are fitted together.",
+    "peaks-many-points": "This curve has {n} points; peaks are fitted to at most {limit}. Use a part of the table.",
+    "peaks-one-curve": "Peaks are fitted to one curve. Keep one group of this table.",
+    "peaks-outside": "The top of the peak at {x} is outside the data, which run from {low} to {high}.",
     "plan-invalid": "The saved drawing data cannot be read. The saved image and files are not affected.",
     "preview-expired": "This preview is no longer current. Preview again.",
     "research-busy": "Research processing is busy. Retry shortly.",
@@ -1147,7 +1152,8 @@
   "laterWork": {
     "charts": "Not shown: {count, plural, one {# chart} other {# charts}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
     "figures": "Not shown: {count, plural, one {# figure} other {# figures}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
-    "templates": "Not shown: {count, plural, one {# template} other {# templates}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version."
+    "templates": "Not shown: {count, plural, one {# template} other {# templates}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version.",
+    "tables": "Not shown: {count, plural, one {# table} other {# tables}} saved by a later version of LabViz. Open {count, plural, one {it} other {them}} with that version."
   },
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",
@@ -1214,7 +1220,9 @@
     "retry": "Retry",
     "previous": "Previous units",
     "next": "Next units",
-    "emptyXY": "Show observed points, add a mean summary, or choose a fit."
+    "emptyXY": "Show observed points, add a mean summary, or choose a fit.",
+    "removePeak": "Remove this peak",
+    "placePeaks": "Place them yourself"
   },
   "chartTypes": {
     "label": "Chart types",
@@ -1258,7 +1266,8 @@
     },
     "partNamed": {
       "group": "Group {name}",
-      "level": "Level {name}"
+      "level": "Level {name}",
+      "peak": "Peak {name}"
     },
     "parts": "Parts of the figure",
     "back": "All settings",
@@ -1351,7 +1360,34 @@
     "aboutPointLayer": "About the point layer",
     "pointLayerTip": "Auto embeds all points at 300 dpi above 20,000 observations per panel. Text, axes and density stay vector; embedded points are not individually editable. Source data is complete.",
     "examples": "Examples and mapping guide",
-    "examplesText": "Download a synthetic example, choose it under Files, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2."
+    "examplesText": "Download a synthetic example, choose it under Files, map value → value, sample and independent unit → sample, group → group, repeat → repeat, unit → unit, time → time, pair → pair, and factor B → factorB for two-factor charts, then preview and apply. Raw/violin: 6 units, 18 readings, unit mean 3.5. Paired: 6 pairs, every after − before = 2.",
+    "peak": {
+      "shape": "Peak shape",
+      "shapes": {
+        "gaussian": "Gaussian",
+        "lorentzian": "Lorentzian",
+        "pseudo_voigt": "Pseudo-Voigt"
+      },
+      "baseline": "Baseline",
+      "baselines": {
+        "constant": "Level",
+        "line": "Line",
+        "curve": "Curve"
+      },
+      "list": "Peaks",
+      "add": "Add a peak on the figure",
+      "place": "Click where the peak is",
+      "newPeak": "Place of the new peak",
+      "remove": "Remove peak {name}",
+      "find": "Find automatically",
+      "centre": "Centre",
+      "width": "FWHM",
+      "height": "Height",
+      "area": "Area",
+      "share": "Share of the area",
+      "mixture": "Lorentzian part",
+      "none": "No peaks"
+    }
   },
   "researchLabels": {
     "formattingHelp": "Label formatting for {field}",
@@ -1621,7 +1657,10 @@
       "redraw": "redraw on current data",
       "workbook": "take over workbook",
       "analysisUnit": "analysis unit",
-      "tidy": "tidy table"
+      "tidy": "tidy table",
+      "peakShape": "peak shape",
+      "peakBaseline": "baseline",
+      "peakPositions": "peaks"
     }
   },
   "reproductionBundle": {
@@ -1682,6 +1721,12 @@
     "noResults": "This template holds no earlier results, so only the new ones are shown.",
     "showAll": "Show all {count} results",
     "truncated": "Too long to list in full: {shown} of {total} results.",
-    "stale": "The project data changed. Compare again before you save."
+    "stale": "The project data changed. Compare again before you save.",
+    "peak": {
+      "centre": "Centre",
+      "width": "FWHM",
+      "area": "Area",
+      "at": "Peak at {place}"
+    }
   }
 }

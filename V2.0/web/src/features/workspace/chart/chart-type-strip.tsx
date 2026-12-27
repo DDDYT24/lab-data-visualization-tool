@@ -31,7 +31,7 @@ type StripProps = {
 /** A plain sign of a type, from what the registry says of it. */
 function Sign({ type }: { type: ChartTypeKey }) {
   const layer = isOwnChart(type) ? null : layers[type];
-  const lines = type === "survival" ? "M14 12H34V22H54V34H82" : layer?.xAxis === "numeric" ? "M14 46C40 44 44 14 82 13" : layer?.xAxis === "pairTimes" ? "M30 40L66 16M30 32L66 24M30 46L66 34" : null;
+  const lines = type === "survival" ? "M14 12H34V22H54V34H82" : layer?.options.includes("peakFit") ? "M12 48C26 48 28 24 34 24S42 46 50 46S58 11 65 11S74 48 88 48" : layer?.xAxis === "numeric" ? "M14 46C40 44 44 14 82 13" : layer?.xAxis === "pairTimes" ? "M30 40L66 16M30 32L66 24M30 46L66 34" : null;
   const bars = !layer || !!layer.limits.minimumSummaries;
   const places = layer?.xAxis === "groupFactorB" ? [20, 33, 58, 71] : [24, 48, 72];
   const top = (at: number) => [30, 16, 24, 34][at]!;

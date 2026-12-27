@@ -22,6 +22,19 @@ if TYPE_CHECKING:
 X_POOLING_FAMILIES = {"two_groups", "groups", "two_factor", "one_sample"}
 
 
+def observed_x(result: Result) -> list[float]:
+    x_values = [point["observation"].get("xValue") for point in result["points"]]
+    if any(x is None or not math.isfinite(x) for x in x_values):
+        raise PreparationError("chart-xy-x-missing", "Map finite numeric X for every observation.")
+    return x_values
+
+
+def place_points(result: Result, x_values: list[float]) -> None:
+    result["jitterMethod"] = "none"
+    for point, x in zip(result["points"], x_values, strict=True):
+        point.update(x=x, jitterOffset=0.0)
+
+
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     if spec.summary not in {"none", "mean", "mean_sd", "mean_sem", "mean_ci95"}:
         raise PreparationError("chart-xy-summary", "Choose a mean summary or raw points for XY.")
@@ -32,9 +45,7 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         and (spec.test is None or spec.test.method != "pearson")
     ):
         raise PreparationError("chart-xy-empty", "Show raw points, means, or a Pearson fit.")
-    x_values = [point["observation"].get("xValue") for point in result["points"]]
-    if any(x is None or not math.isfinite(x) for x in x_values):
-        raise PreparationError("chart-xy-x-missing", "Map finite numeric X for every observation.")
+    x_values = observed_x(result)
     single_x_test = (
         spec.test is not None
         and spec.auc is None
@@ -42,9 +53,7 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     )
     if spec.fit is None and len(set(x_values)) < 2 and not single_x_test:
         raise PreparationError("chart-xy-x-distinct", "XY needs at least two distinct X values.")
-    result["jitterMethod"] = "none"
-    for point, x in zip(result["points"], x_values, strict=True):
-        point.update(x=x, jitterOffset=0.0)
+    place_points(result, x_values)
     if spec.fit is not None:
         fit_curves(result, groups, spec)
     for group in result["groups"]:

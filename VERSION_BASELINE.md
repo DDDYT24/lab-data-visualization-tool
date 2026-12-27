@@ -1,8 +1,8 @@
 # LabViz Version Baseline
 
-- **Last reviewed:** 2026-12-25
-- **Current release:** V2.7.0 Windows desktop release (dated on its GitHub release; single Windows profile; unsigned)
-- **Previous release:** V2.5.0 Windows desktop release (2026-12-14)
+- **Last reviewed:** 2026-12-26
+- **Current release:** V2.8.0 Windows desktop release (dated on its GitHub release; single Windows profile; unsigned)
+- **Previous release:** V2.7.0 Windows desktop release (2026-12-26)
 - **Never released on its own:** V2.6.0; its content is part of V2.7.0
 - **Future backlog and completion status:** kept by the maintainer outside this repository
 
@@ -33,6 +33,11 @@ its cells. A linked Excel workbook is followed and never written to. Single char
 side, survival charts go on figures, Dunnett intervals are exact, and numbers pasted from Excel keep
 all their digits. The data epoch stays 4. No researcher outside the project has tried it. See the
 [V2.7 notes](V2.0/RELEASE_NOTES_V2.7.md), and the GitHub release for its verification record.
+
+V2.8.0 fits peaks: those of one curve and the baseline under them together, found in the data or placed
+on the figure, checked against NIST reference data and R. Horizontal charts go on figures. The data epoch
+stays 4. No researcher outside the project has tried it. See the [V2.8 notes](V2.0/RELEASE_NOTES_V2.8.md),
+and the GitHub release for its verification record.
 
 V2.6.0 was not released on its own; it came out with V2.7.0. It is about coming in, doing it again and editing in place. Prism `.pzfx` tables and Excel sheets
 open in the research workspace; repeated measures with missing readings use a mixed model checked
@@ -66,6 +71,7 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
 | **V2.5.0** | Windows desktop release | Paste-and-type tables (column, grouped with a second factor, XY with replicates, survival, counts); statistics per experimental unit, computed on the server, stored with the chart and checked against R answer keys: one-sample, two-group, paired, one-way and Welch ANOVA with Tukey-Kramer, Dunnett and Games-Howell, Kruskal-Wallis with Dunn, two-way ANOVA, repeated measures with Greenhouse-Geisser, Pearson, Spearman, normalisation to control; bar, box and strip with points, summary intervals, significance brackets bound to stored results; research XY with nonlinear fits (four-parameter logistic, Michaelis-Menten, decay, growth), EC50 comparison and area under the curve; Kaplan-Meier with log-rank, Fisher and chi-square on counts; 89 and 183 mm presets, Okabe-Ito palette, rich-text labels, LZW TIFF, a final-size preflight check, generated zh/en legend and methods text, Source Data workbook; faster reopen at 100,000 rows and cancellable exports; data epoch 4 | V2.4.0 refuses profiles V2.5 has opened; the way back is the pre-upgrade backup. Unsigned. No researcher outside the project has tried V2.5; the first outside trial follows the release. Mixed models, image panels, horizontal charts and compact letters are not included. Checked by the maintainer: native and offline use, a Narrator pass of the V2.5 flows and a clean-machine install. Keyboard-only pass of older screens, disconnected workflow and a full screen-reader pass unchecked. Known issues are listed in the V2.5 notes |
 | **V2.6.0** | Part of V2.7.0, no release of its own | Prism `.pzfx` tables (column, grouped and XY with struck values as exclusions, survival, contingency) and Excel sheets in the research workspace; mixed model for repeated measures with missing readings, comparisons between levels, natural or chosen level order; templates of up to six panels with one file per source table and a view of what changed; reproduction bundle and its command; figure drawn as it is edited, with parts dragged or nudged on it; undo and redo of edits in the table grid, chart settings and figure editor; "+ / −" condition table; Regular weight for Chinese labels; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.6, and no file saved by a recent Prism was available. `.prism` files, horizontal charts, insets, broken axes and image panels are not included. Known issues are listed in the V2.6 notes |
 | **V2.7.0** | Windows desktop release | One home screen and one workspace for pasted tables, text files, Excel and Prism tables, with six examples; the figure redrawn as a cell is edited, chart types drawn from the user's own table, one undo history over table and chart; points, means, brackets and curves traced to their cells and back; a linked Excel workbook compared with the data after each save; bar, box, strip and violin charts lying on their side; survival charts on figures; exact Dunnett integration; the stored digits of numbers pasted from Excel; no p-value for EC50 without a full curve per experiment; drafts kept through forced exits; a guide and an account of the statistics in English and Chinese; a problem report without data; an update check on request; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.7. Clean Windows installation, two accounts, screen reader and OneDrive folders unchecked. Horizontal charts on figures, peaks, insets, broken axes and image panels are not included. Known issues are listed in the V2.7 notes |
+| **V2.8.0** | Windows desktop release | Peaks of one curve: Gaussian, Lorentzian or pseudo-Voigt, fitted together with a level, straight or curved baseline, found automatically or placed on the figure, with centre, width, height, area, standard errors and share, on single charts, figures and in templates; bar, strip, box and violin charts lying on their side on figures; every reader of saved work refuses what a later version wrote by name; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.8. Clean Windows installation, two accounts, screen reader and OneDrive folders unchecked. Several curves in one peak chart, offset spectra, insets, broken axes and image panels are not included. Known issues are listed in the V2.8 notes |
 
 ## Release references
 
@@ -82,7 +88,8 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
   [`V2.0/RELEASE_NOTES_V2.2.md`](V2.0/RELEASE_NOTES_V2.2.md), [`V2.0/RELEASE_NOTES_V2.3.md`](V2.0/RELEASE_NOTES_V2.3.md)
   (the V2.3 release candidates), [`V2.0/RELEASE_NOTES_V2.4.md`](V2.0/RELEASE_NOTES_V2.4.md),
   [`V2.0/RELEASE_NOTES_V2.5.md`](V2.0/RELEASE_NOTES_V2.5.md), [`V2.0/RELEASE_NOTES_V2.6.md`](V2.0/RELEASE_NOTES_V2.6.md)
-  (part of V2.7.0) and [`V2.0/RELEASE_NOTES_V2.7.md`](V2.0/RELEASE_NOTES_V2.7.md).
+  (part of V2.7.0), [`V2.0/RELEASE_NOTES_V2.7.md`](V2.0/RELEASE_NOTES_V2.7.md) and
+  [`V2.0/RELEASE_NOTES_V2.8.md`](V2.0/RELEASE_NOTES_V2.8.md).
 
 ## Maintenance rule
 

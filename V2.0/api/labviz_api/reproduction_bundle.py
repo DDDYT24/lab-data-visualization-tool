@@ -23,10 +23,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from pydantic_core import from_json, to_json
 
-from . import __version__
-from .figure_spec import AnyFigure, as_figure, layer_ids, parse_figure
+from . import __version__, saved_work
+from .figure_spec import AnyFigure, as_figure, layer_ids
 from .refusals import PreparationError
-from .research_charts import ScientificChartSpec, saved_chart_spec
+from .research_charts import ScientificChartSpec
 from .research_contract import Digest, ResearchModel
 from .research_count_chart import CountChartRequest
 from .research_dataset import LABELS, origins
@@ -35,6 +35,8 @@ from .research_figure_sources import source
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
+from .saved_work import chart_spec, table_plan, table_request
+from .table_charts import table_chart
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024
@@ -261,7 +263,7 @@ def build_bundle(
 ) -> tuple[BundleManifest, bytes]:
     board = read_board(store, project_id, board_id)
     scene = json.loads(artifact_row(store, project_id, board_id, "scene_json")["scene_json"])
-    figure = parse_figure(json.dumps(board["spec"]))
+    figure = saved_work.figure(json.dumps(board["spec"]))
     stacks = layer_ids(figure)
     charts: list[BundleChart] = []
     revisions: dict[str, BundleRevision] = {}
@@ -278,7 +280,7 @@ def build_bundle(
     with store.connect() as c:
         for key in dict.fromkeys(key for stack in stacks for key in stack):
             panel = source(c, project_id, key)
-            if science := panel.get("scientific"):
+            if computed := panel.get("scientific"):
                 identifier = panel["revisionId"]
                 if identifier not in revisions:
                     row = store.revision(c, project_id, identifier)
@@ -290,29 +292,28 @@ def build_bundle(
                     revisions[identifier] = BundleRevision(
                         id=drawn[key] or identifier,
                         table=tables[table],
-                        plan=PreparationPlan.model_validate_json(row["plan_json"]),
+                        plan=table_plan(row["plan_json"]),
                     )
                 chart = BundleChart(
                     id=key,
                     kind="research",
                     title=panel["title"],
                     revision=list(revisions).index(identifier),
-                    spec=saved_chart_spec(science),
+                    spec=chart_spec(computed),
                 )
-            elif counts := panel.get("countChart"):
-                request = CountChartRequest.model_validate(counts["request"])
-                chart = BundleChart(id=key, kind="counts", title=panel["title"], counts=request)
-            elif survival := panel.get("survivalChart"):
+            elif made := table_chart(panel):
+                computed = panel[made.key]
+                asked: dict[str, Any] = {made.recipe: table_request(panel)}
                 chart = BundleChart(
                     id=key,
-                    kind="survival",
+                    kind=made.recipe,
                     title=panel["title"],
-                    survival=SurvivalChartRequest.model_validate(survival["request"]),
+                    **asked,
                 )
             else:
                 chart = BundleChart(id=key, kind="classic", title=panel["title"])
             if chart.kind != "classic":
-                entries[result_name(len(charts))] = to_json(science or counts or survival)
+                entries[result_name(len(charts))] = to_json(computed)
             charts.append(chart)
     if all(chart.kind == "classic" for chart in charts):
         raise PreparationError(

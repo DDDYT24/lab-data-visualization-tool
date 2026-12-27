@@ -40,6 +40,7 @@ def capabilities() -> dict[str, Any]:
                 "xAxis": layer.x_axis,
                 "limits": dict(layer.limits),
                 "defaultSummary": layer.default_summary,
+                "tests": layer.tests,
             }
             for kind, layer in LAYERS.items()
         },

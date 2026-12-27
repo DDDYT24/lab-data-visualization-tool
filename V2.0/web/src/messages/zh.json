@@ -848,6 +848,7 @@
     "axis-control-invalid": "坐标轴界限和刻度必须递增，且至少有两个刻度。",
     "axis-log-bars": "柱形从零开始，只能使用线性坐标轴。",
     "axis-log-nonpositive": "对数轴的数值和界限都必须大于零。",
+    "axis-residuals-linear": "峰下方的残差需要线性的纵轴。",
     "axis-ticks-outside": "所有刻度都必须位于坐标轴范围内。",
     "bundle-classic": "这张图的面板都是经典图表，保存时没有记录制作步骤，因此无法重新计算。",
     "bundle-size": "这张图的数据太大，无法生成复现包。",
@@ -922,14 +923,13 @@
     "figure-capture-failed": "无法捕获该图表：{detail}",
     "figure-chart-unavailable": "请选择本项目中已保存的图表。",
     "figure-files-missing": "该组合图没有文件，请保存新的布局修订以生成。",
-    "figure-incompatible-axis": "共用 {axis} 轴的面板必须含义、单位和类别一致。",
-    "figure-layer-axis": "同一面板的图层必须使用相同的坐标轴（含义、单位和类别）。",
+    "figure-incompatible-axis": "共用 {axis} 轴的面板必须含义、单位和类别一致，并且同为横向或同为纵向。",
+    "figure-layer-axis": "同一面板的图层必须使用相同的坐标轴（含义、单位和类别），并且同为横向或同为纵向。",
     "figure-layer-conditions": "同一面板的图层有不同的 + / − 条件表。请使用相同的表，或只在一个图层上保留。",
     "figure-layer-repeated": "同一面板中每个图表只能出现一次。",
     "figure-layer-revision": "同一面板的图层必须来自同一研究版本。",
     "figure-layer-unplanned": "捕获的图表只能单独绘制，不能与其他图层叠加。",
     "figure-layer-unsupported": "每个图层都必须是已保存的图表。",
-    "figure-panel-horizontal": "组合图目前只接受纵向的图。请先将此图改为纵向，再放入组合图。",
     "figure-mark": "该标记不属于已保存的组合图。",
     "figure-not-found": "这个项目中没有这张图。",
     "figure-not-ready": "该组合图的文件尚未生成完成。",
@@ -969,6 +969,11 @@
     "output-review": "请先检查包含的数据和标识符。",
     "pair-key-required": "配对需要样本、配对键和时间字段。",
     "pair-times": "请选择两个时间点，且数据中只能有这两个时间点。",
+    "peaks-indistinct": "数据里看不出 {x} 处另有一个峰。",
+    "peaks-many": "这里有 {n} 个峰，最多可以一起拟合 {limit} 个。",
+    "peaks-many-points": "这条曲线有 {n} 个点，寻峰最多支持 {limit} 个。请只用表格的一部分。",
+    "peaks-one-curve": "寻峰一次只拟合一条曲线，请只保留表格中的一组。",
+    "peaks-outside": "{x} 处的峰，峰顶在数据范围（{low} 至 {high}）之外。",
     "plan-invalid": "无法读取已保存的绘图数据，已保存的图片和文件不受影响。",
     "preview-expired": "预览已过期，请重新预览。",
     "research-busy": "研究数据正在处理中，请稍后重试。",
@@ -1147,7 +1152,8 @@
   "laterWork": {
     "charts": "未显示 {count} 张图表：由较新版本的 LabViz 保存，请用该版本打开。",
     "figures": "未显示 {count} 张组合图：由较新版本的 LabViz 保存，请用该版本打开。",
-    "templates": "未显示 {count} 个模板：由较新版本的 LabViz 保存，请用该版本打开。"
+    "templates": "未显示 {count} 个模板：由较新版本的 LabViz 保存，请用该版本打开。",
+    "tables": "未显示 {count} 个表格：由较新版本的 LabViz 保存，请用该版本打开。"
   },
   "researchChart": {
     "savedHere": "此图已保存在本机。",
@@ -1214,7 +1220,9 @@
     "retry": "重试",
     "previous": "上一页实验单位",
     "next": "下一页实验单位",
-    "emptyXY": "请显示原始观测点、添加均值汇总或选择拟合模型。"
+    "emptyXY": "请显示原始观测点、添加均值汇总或选择拟合模型。",
+    "removePeak": "去掉这个峰",
+    "placePeaks": "自己标出峰"
   },
   "chartTypes": {
     "label": "图表类型",
@@ -1258,7 +1266,8 @@
     },
     "partNamed": {
       "group": "分组 {name}",
-      "level": "水平 {name}"
+      "level": "水平 {name}",
+      "peak": "峰 {name}"
     },
     "parts": "图的各部分",
     "back": "全部设置",
@@ -1351,7 +1360,34 @@
     "aboutPointLayer": "关于点层导出",
     "pointLayerTip": "自动模式在每面板超过 20,000 个观测时以 300 dpi 嵌入全部点。文字、坐标轴、密度保留矢量；嵌入点无法逐个编辑，源数据完整保留。",
     "examples": "示例与字段映射说明",
-    "examplesText": "下载合成示例，在“文件”中选择它；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。"
+    "examplesText": "下载合成示例，在“文件”中选择它；测量值映射 value，样本和独立单位均映射 sample，分组 group，技术重复 repeat，单位 unit，时间 time，配对键 pair，双因素图的因素 B 映射 factorB，随后预览并应用。原始点／小提琴：6 个独立单位、18 次读数，单位均值 3.5。配对：6 对，after − before 均为 2。",
+    "peak": {
+      "shape": "峰形",
+      "shapes": {
+        "gaussian": "高斯",
+        "lorentzian": "洛伦兹",
+        "pseudo_voigt": "伪 Voigt"
+      },
+      "baseline": "基线",
+      "baselines": {
+        "constant": "水平",
+        "line": "直线",
+        "curve": "曲线"
+      },
+      "list": "峰",
+      "add": "在图上加峰",
+      "place": "点图上的位置",
+      "newPeak": "新峰的位置",
+      "remove": "删除峰 {name}",
+      "find": "自动寻峰",
+      "centre": "中心",
+      "width": "半高全宽",
+      "height": "峰高",
+      "area": "面积",
+      "share": "占总面积",
+      "mixture": "洛伦兹成分",
+      "none": "没有峰"
+    }
   },
   "researchLabels": {
     "formattingHelp": "{field}的标签格式",
@@ -1621,7 +1657,10 @@
       "redraw": "用当前数据重画",
       "workbook": "采用工作簿数据",
       "analysisUnit": "分析单位",
-      "tidy": "整理表格"
+      "tidy": "整理表格",
+      "peakShape": "峰形",
+      "peakBaseline": "基线",
+      "peakPositions": "峰"
     }
   },
   "reproductionBundle": {
@@ -1682,6 +1721,12 @@
     "noResults": "此模板不含此前的结果，因此只显示新结果。",
     "showAll": "显示全部 {count} 项",
     "truncated": "内容过长，列出 {total} 项中的 {shown} 项。",
-    "stale": "项目数据已变化，请重新比较后再保存。"
+    "stale": "项目数据已变化，请重新比较后再保存。",
+    "peak": {
+      "centre": "中心",
+      "width": "半高全宽",
+      "area": "面积",
+      "at": "{place} 处的峰"
+    }
   }
 }

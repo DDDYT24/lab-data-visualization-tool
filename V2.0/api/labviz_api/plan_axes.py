@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from .engine.layers.base import RESIDUALS
 from .plan_ticks import PLAIN_CONTROL, controlled_axis
 from .refusals import PreparationError
 from .render_plan import plan_hash
@@ -97,6 +98,15 @@ def apply_axis_controls(
             ):
                 raise PreparationError(
                     "axis-log-bars", "Bars start at zero, so they keep a linear axis."
+                )
+            if (
+                dimension == "y"
+                and wanted.get("scale", "linear") != "linear"
+                and any(mark["id"].endswith(RESIDUALS) for mark in panel["marks"])
+            ):
+                # They are drawn below the data at the same scale, not at values of the axis.
+                raise PreparationError(
+                    "axis-residuals-linear", "The residuals under the peaks need a linear axis."
                 )
             values = [
                 value

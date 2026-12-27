@@ -26,6 +26,9 @@ class TurnedAxes:
     def __init__(self, ax: Any) -> None:
         self.ax = ax
 
+    def get_children(self) -> Any:
+        return self.ax.get_children()
+
     def plot(self, x: Any, y: Any, **style: Any) -> Any:
         return self.ax.plot(y, x, **style)
 

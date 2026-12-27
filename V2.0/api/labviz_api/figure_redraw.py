@@ -18,6 +18,7 @@ from .research_figure_sources import source
 from .research_preparation import PreparationPlan
 from .research_reuse import Renames, brackets_of, chart_on, scientific_recipe
 from .research_store import ResearchStore
+from .saved_work import table_plan
 from .table_changes import KEPT, compare_tables
 from .workbook_changes import new_names, source_table
 
@@ -59,7 +60,7 @@ def redraw_figure(
             store.prepared(connection, project_id, revision_id, keep=False), allow_inf_nan=False
         )
         raw = store.raw(connection, project_id, revision_id)
-        plan = PreparationPlan.model_validate(prepared["plan"])
+        plan = table_plan(prepared["plan"])
     figure = as_figure(spec).model_copy(deep=True)
     keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
     followed: dict[str, Renames | None] = {revision_id: None}
@@ -72,9 +73,7 @@ def redraw_figure(
             if revision == revision_id:
                 continue
             if "scientific" in panel and revision not in followed:
-                old_plan = PreparationPlan.model_validate_json(
-                    store.revision(connection, project_id, revision)["plan_json"]
-                )
+                old_plan = table_plan(store.revision(connection, project_id, revision)["plan_json"])
                 old_raw = store.raw(connection, project_id, revision)
                 followed[revision] = successor(old_raw, old_plan, raw, plan)
         renames = followed.get(revision)

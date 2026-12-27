@@ -2,7 +2,7 @@
 
 [English](GUIDE.md) · [简体中文](GUIDE.zh-CN.md)
 
-Five recipes, each with a small made-up table to copy. Every recipe ends with the numbers LabViz
+Six recipes, each with a small made-up table to copy. Every recipe ends with the numbers LabViz
 shows, so you can check that you got the same.
 
 - [Install and first start](#install-and-first-start)
@@ -11,6 +11,7 @@ shows, so you can check that you got the same.
 - [3. Dose response and EC50](#3-dose-response-and-ec50)
 - [4. Keep typing in Excel](#4-keep-typing-in-excel)
 - [5. A figure of two panels, then again on new data](#5-a-figure-of-two-panels-then-again-on-new-data)
+- [6. Peaks of a spectrum](#6-peaks-of-a-spectrum)
 - [Your data and backups](#your-data-and-backups)
 - [When LabViz refuses](#when-labviz-refuses)
 - [Report a problem](#report-a-problem)
@@ -209,6 +210,60 @@ Dose	Drug A	Drug A	Drug A
 | Mean difference | −3.3 | −2.933 |
 | P, Welch's t-test | 0.00041 | < 0.0001 |
 | EC50 | 4.91 (4.332 to 5.488) | 6.815 (6.024 to 7.605) |
+
+## 6. Peaks of a spectrum
+
+One curve: the wavelength in the first column, the reading in the second.
+
+```text
+Wavelength	Absorbance
+400	8.0
+410	8.4
+420	8.4
+430	9.5
+440	14.7
+450	25.2
+460	43.3
+470	62.1
+480	68.4
+490	60.8
+500	44.3
+510	27.5
+520	17.9
+530	15.8
+540	22.2
+550	34.9
+560	51.0
+570	71.8
+580	87.0
+590	93.9
+600	87.2
+610	72.4
+620	51.7
+630	35.3
+640	22.9
+650	15.7
+660	10.5
+670	10.9
+680	10.9
+690	11.0
+700	9.8
+```
+
+1. Press Ctrl+V on the start screen, click the line above the table and choose **XY**, as in recipe 3.
+2. In the row of chart types, click **Peaks**. LabViz finds the peaks and fits them together with the
+   baseline under them.
+3. Choose the **Peak shape** and the **Baseline** below. To add a peak that was not found, click **Add a
+   peak on the figure** and then its place.
+
+![Two filled peaks on their baseline, with the residuals under them](guide/peaks.en.png)
+
+| Peak | Centre ± SE | FWHM ± SE | Area ± SE |
+| --- | --- | --- | --- |
+| 1 | 480.04 ± 0.16 | 45.06 ± 0.45 | 2901 ± 33 |
+| 2 | 590.04 ± 0.14 | 60.62 ± 0.37 | 5432 ± 38 |
+
+State the peak shape with every area. [How peaks are fitted, and when their errors hold](STATISTICS.md#peaks).
 
 ## Your data and backups
 

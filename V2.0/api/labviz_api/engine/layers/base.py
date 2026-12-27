@@ -11,6 +11,8 @@ from ..text import Text
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
 
+#: The line of residuals that a layer draws below its data, on their scale.
+RESIDUALS = "fit:residuals"
 Mark = dict[str, Any]
 Result = dict[str, Any]
 # Included observations by group label.
@@ -25,6 +27,8 @@ class PlanContext:
     colors: Mapping[Any, str]
     use_grayscale: bool
     category_counts: bool
+    #: The colours of parts that are no group, in the order they are given out.
+    series: Callable[[int], str]
 
     def name(self, group: str | None) -> str:
         if group is not None:
@@ -44,6 +48,11 @@ class LayerPlan:
     # Text computed from the saved result, placed inside the numeric axes.
     result_text: str | None = None
     parameter_tables: list[Result] = field(default_factory=list)
+    # Texts at places of the axes, and lines under the chart.
+    notes: list[Mark] = field(default_factory=list)
+    disclosures: list[str] = field(default_factory=list)
+    # How the points look where they are only the ground of what the kind draws.
+    points: Mark = field(default_factory=dict)
 
 
 def nothing(*_: Any) -> None:
@@ -69,6 +78,8 @@ class Layer:
     limits: Mapping[str, int] = field(default_factory=dict)
     # The summary of a new chart that names none, where the data hold enough values for it.
     default_summary: str = "none"
+    # Whether its values can be compared by a test.
+    tests: bool = True
     # Further rules of the spec; raises PreparationError.
     check: Callable[[ScientificChartSpec], None] = nothing
     # Adds the kind's own numbers to the shared result.

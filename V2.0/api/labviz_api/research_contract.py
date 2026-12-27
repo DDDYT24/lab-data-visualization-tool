@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from .engine.stats.methods import METHODS
-from .refusals import later_version
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -23,15 +22,6 @@ class ResearchModel(BaseModel):
         strict=True,
         allow_inf_nan=False,
     )
-
-    @classmethod
-    def stored(cls, saved: Any) -> Self:
-        """Saved work as this model reads it. It was checked when it was saved, so what this
-        version does not take was saved by a later one."""
-        try:
-            return cls.model_validate(saved)
-        except ValidationError as error:
-            raise later_version() from error
 
 
 class Source(ResearchModel):

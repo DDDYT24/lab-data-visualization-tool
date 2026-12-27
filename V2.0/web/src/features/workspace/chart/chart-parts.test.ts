@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
+import spectrum from "../../../../../contracts/fixtures/v28-peaks-plan.json";
 import { axisPosition, onScreen, type RenderPlan } from "@/domain/render-plan";
 import { chartParts, partKey, type Placed } from "./chart-parts";
 
@@ -18,6 +19,20 @@ const ofKind = (kind: string) => Object.values(all).find((plan) => plan.source.k
 const groupsOf = (plan: RenderPlan) => plan.panels[0]!.axes.x.ticks.map(({ label }) => label.split("\n")[0]!);
 
 describe("the parts of a drawn chart", () => {
+  it("finds a peak by its area and never as a group or a test", () => {
+    const plan = spectrum as unknown as RenderPlan, at = placed(plan);
+    const { parts, at: under } = chartParts(plan, { groups: [], levels: [] }, at);
+    const keys = parts.map(({ part }) => partKey(part));
+    const drawn = plan.panels[0]!.marks.filter(({ id }) => id?.startsWith("peak:"));
+    expect(keys.filter((key) => key.startsWith("peak:"))).toEqual(drawn.map((_, index) => `peak:${index + 1}`));
+    expect(keys.some((key) => /^(group|test)/.test(key))).toBe(false);
+    drawn.forEach((mark, index) => {
+      if (mark.kind !== "band") throw new Error();
+      const top = mark.upper.reduce((best, value, i) => value - mark.lower[i]! > mark.upper[best]! - mark.lower[best]! ? i : best, 0);
+      expect(under(...at.pixel(mark.x[top]!, (mark.lower[top]! + mark.upper[top]!) / 2))).toEqual({ kind: "peak", name: String(index + 1) });
+    });
+  });
+
   it("finds a group by its points, its column and its name, and the summary mark before the column", () => {
     const plan = ofKind("bar_points"), groups = groupsOf(plan), at = placed(plan);
     const { parts, at: under } = chartParts(plan, { groups, levels: [] }, at);

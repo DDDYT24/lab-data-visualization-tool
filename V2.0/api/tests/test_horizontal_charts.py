@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from matplotlib.figure import Figure
+from test_bound_brackets import bracket
 from test_clear_layout import (
     CHARTS,
     CONDITIONS,
@@ -26,10 +28,12 @@ from test_clear_layout import (
     table,
 )
 from test_figure_layout import figure
+from test_figure_moves import Editor, apply
 from test_group_order import TUMOUR, new_chart, prepared, tumour
+from test_reproduction_bundle import same, saved_bundle
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
-from test_template_difference import Lab, source
+from test_template_difference import Lab, plan_of, source
 
 from labviz_api.engine.layers import LAYERS
 from labviz_api.figure_spec import FigureSpec
@@ -43,7 +47,7 @@ from labviz_api.render_plan_draw import NOTE, NOTE_LABEL
 from labviz_api.research_chart_draft import LOOKS
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec
-from labviz_api.research_figure_render import render_board
+from labviz_api.research_figure_render import figure_inches, render_board
 from labviz_api.research_figure_sources import scientific_source
 
 FIXTURE: dict[str, Any] = json.loads(
@@ -423,17 +427,225 @@ def test_a_chart_saved_before_the_rule_lies_with_the_new_layout() -> None:
     assert plan["geometry"]["layout"] == "clear-text-v1"
 
 
-def test_a_figure_refuses_a_lying_chart_as_a_panel_and_as_a_layer() -> None:
-    stand, lie = (scientific_source(CHARTS["three"](**o), "r") for o in ({}, LYING))
-    one = FigureSpec.model_validate(figure(["one"], "A"))
-    assert render_board([stand], one, draft=True)[0]["png"]
-    for sources, layers in (([lie], None), ([stand], [[stand, lie]])):
+def bars(kind: str = "bar_points", **spec: Any) -> dict[str, Any]:
+    return scientific_source(new_chart(table(doses(3)), kind=kind, test=TUKEY, **spec), "r")
+
+
+def board(ids: str = "AB", **fields: Any) -> FigureSpec:
+    side_by_side = {"rows": 1, "cols": len(ids)}
+    return FigureSpec.model_validate(figure(list(ids.lower()), ids, layout=side_by_side, **fields))
+
+
+def panels_of(files: dict[str, bytes]) -> list[dict[str, Any]]:
+    """What the saved plan of each panel says, in the order of the figure."""
+    named = sorted(name for name in files if name.startswith("plan:"))
+    return [json.loads(files[name])["panels"][0] for name in named]
+
+
+def element(scene: dict[str, Any], kind: str, panel: str, index: int | None = None) -> Any:
+    return next(
+        e["box"]
+        for e in scene["elements"]
+        if (e["kind"], e["panel"], e["index"]) == (kind, panel, index)
+    )
+
+
+def test_a_lying_and_an_upright_panel_stand_in_one_figure() -> None:
+    sources = [bars(), bars(**LYING)]
+    files, scene = render_board(sources, board())
+    stand, lie = panels_of(files)
+    assert "orientation" not in stand and lie["orientation"] == "horizontal"
+    # The same marks and comparisons; only the room for the brackets is that of each panel.
+    assert lie["marks"] == stand["marks"]
+    said = [[(note["label"], note["x"]) for note in panel["notes"]] for panel in (lie, stand)]
+    assert said[0] == said[1] and len(said[0]) == 3
+    # What the error bars are stands below either plot: with the groups, or with the values.
+    assert (stand["axes"]["x"].pop("title"), stand["axes"]["y"].pop("title")) == (
+        "Mean ± SD",
+        "volume",
+    )
+    assert (lie["axes"]["x"].pop("title"), lie["axes"]["y"].pop("title")) == (
+        "",
+        "volume\nMean ± SD",
+    )
+    assert lie["axes"]["y"]["scale"] == stand["axes"]["y"]["scale"]
+    assert lie["axes"]["y"]["domain"][0] == stand["axes"]["y"]["domain"][0] == 0
+    drawn = render_board(sources, board(), draft=True)[1]
+    for label, lying in (("A", False), ("B", True)):
+        plot, groups, values = (element(drawn, k, label) for k in ("panel", "xAxis", "yAxis"))
+        beside, below = (groups, values) if lying else (values, groups)
+        assert beside[0] + beside[2] <= plot[0] + 0.01
+        assert below[1] >= plot[1] + plot[3] - 0.01
+        # What a click finds: the groups stand in columns, or in rows from the top down.
+        across, along = ("cy", "cx") if lying else ("cx", "cy")
+        marks = [mark for mark in scene["marks"] if mark["panel"] == label]
+        places = [
+            [
+                mark[across]
+                for mark in marks
+                if round(mark["x"]) == group and mark["kind"] == "point"
+            ]
+            for group in range(3)
+        ]
+        assert all(places)
+        assert max(places[0]) < min(places[1]) and max(places[1]) < min(places[2])
+        # The larger of two values is higher up, or further right.
+        low, high = (
+            f([m for m in marks if m["kind"] == "point"], key=lambda m: m["y"]) for f in (min, max)
+        )
+        assert (high[along] > low[along]) is lying
+
+
+def test_a_figure_of_charts_from_before_the_layout_rule_takes_it_with_a_lying_one() -> None:
+    stand, lie = (bars(wording=None, **o) for o in ({}, LYING))
+    files, _ = render_board([stand, stand], board())
+    assert "layout" not in json.loads(files["plan:A"])["geometry"]
+    files, _ = render_board([stand, lie], board())
+    assert json.loads(files["plan:B"])["geometry"]["layout"] == "clear-text-v1"
+    # Its values are written as the plan states them.
+    drawn = set(re.findall(r">([^<>]+)</text>", files["svg"].decode()))
+    ticks = panels_of(files)[1]["axes"]["y"]["ticks"]
+    assert len(ticks) > 3 and {tick["label"] for tick in ticks} <= drawn
+
+
+def test_panels_share_an_axis_only_with_panels_that_lie_the_same_way() -> None:
+    lying = [bars(**LYING), bars("box_points", **LYING)]
+    for mode in ("shared_y", "shared_x", "shared_xy"):
+        files, _ = render_board(lying, board(axisMode=mode))
+        one, two = (panel["axes"] for panel in panels_of(files))
+        for name in {"shared_xy": "xy"}.get(mode, mode[-1]):
+            assert one[name]["domain"] == two[name]["domain"]
+        assert one["x"]["domain"][0] > one["x"]["domain"][1]
         with pytest.raises(PreparationError) as caught:
-            render_board(sources, one, layers=layers, draft=True)
-        assert caught.value.code == "figure-panel-horizontal"
+            render_board([lying[0], bars()], board(axisMode=mode), draft=True)
+        assert caught.value.code == "figure-incompatible-axis"
 
 
-def test_the_api_draws_saves_and_refuses_lying_charts(tmp_path: Path) -> None:
+def test_layers_of_one_panel_lie_the_same_way() -> None:
+    violin, box, upright = bars("violin", **LYING), bars("box_points", **LYING), bars("box_points")
+    body = board("A").model_dump(by_alias=True, mode="json")
+    body["panels"][0]["layers"].append({"kind": "chart", "chartId": "b"})
+    spec = FigureSpec.model_validate(body)
+    files, _ = render_board([violin], spec, layers=[[violin, box]])
+    (panel,) = panels_of(files)
+    assert panel["orientation"] == "horizontal"
+    assert panel["axes"]["x"]["domain"][0] > panel["axes"]["x"]["domain"][1]
+    assert {mark.get("layer", 0) for mark in panel["marks"]} == {0, 1}
+    with pytest.raises(PreparationError) as caught:
+        render_board([violin], spec, layers=[[violin, upright]], draft=True)
+    assert caught.value.code == "figure-layer-axis"
+
+
+OWN_NOTES: list[dict[str, Any]] = [
+    {"kind": "text", "x": 1.6, "y": 850, "text": "Note"},
+    {"kind": "hline", "value": 700, "label": ""},
+    {"kind": "vline", "value": 1.5, "label": ""},
+    {"kind": "rect", "x": [0.2, 0.7], "y": [300, 500], "label": ""},
+    {"kind": "bracket", "x": [0, 1], "y": 800, "label": "n.s."},
+]
+
+
+@pytest.mark.parametrize("index", range(len(OWN_NOTES)))
+def test_a_note_of_a_lying_panel_lands_where_it_was_dropped(index: int) -> None:
+    source = scientific_source(new_chart(table(doses(3)), kind="bar_points", **LYING), "r")
+    spec = board("A")
+    body = spec.panels[0].model_dump(by_alias=True) | {"annotations": OWN_NOTES}
+    spec.panels[0] = type(spec.panels[0]).model_validate(body)
+    view = Editor({"a": source})
+    before = element(view.draw(spec), "note", "A", index)
+    # Up and to the left: across its line only, for a line and a bracket.
+    moved = {"hline": (1, 0), "bracket": (1, 0), "vline": (0, 1)}.get(
+        OWN_NOTES[index]["kind"], (1, 1)
+    )
+    part = ("note", "A", index)
+    change = view.move(spec, part, (-0.05, -0.04))["change"]
+    after = element(view.draw(apply(spec, part, change)), "note", "A", index)
+    wide, tall = 7.2 * 25.4, 4.0 * 25.4
+    assert (after[0] - before[0]) * wide == pytest.approx(-0.05 * moved[0] * wide, abs=0.5)
+    assert (after[1] - before[1]) * tall == pytest.approx(-0.04 * moved[1] * tall, abs=0.5)
+    # Thrown off the page it stops inside the plot, which the figure still takes.
+    for far in ((1.0, 1.0), (-1.0, -1.0)):
+        assert view.draw(apply(spec, part, view.move(spec, part, far)["change"]))["elements"]
+
+
+@pytest.mark.parametrize("scale", ["linear", "log10"])
+def test_the_other_parts_of_lying_panels_land_where_they_were_dropped(scale: str) -> None:
+    sources = {
+        "a": bars("grouped_strip", **LYING),
+        "b": scientific_source(NAMED["factor"](**LYING), "r"),
+        "c": bars(),
+    }
+    spec = board("ABC", canvas={"sizePreset": "journal_183"})
+    test = sources["a"]["scientific"]["analysis"]
+    bound = bracket(
+        chartId="a",
+        labelStyle="p",
+        pair=["Dose 0", "Dose 1"],
+        method=test["method"],
+        comparisonMethod=test["result"]["comparisons"]["method"],
+    ).model_dump(by_alias=True, mode="json")
+    body = spec.panels[0].model_dump(by_alias=True)
+    body |= {"annotations": [bound], "axes": {"y": {"scale": scale}}}
+    spec.panels[0] = type(spec.panels[0]).model_validate(body)
+    view = Editor(sources)
+    parts = [e for e in view.draw(spec)["elements"] if e["reach"] is not None]
+    kinds = {(e["kind"], e["panel"]) for e in parts}
+    assert {("note", "A"), ("legend", "B")} < kinds and any(k == "columnEdge" for k, _ in kinds)
+    wide, tall = (side * 25.4 for side in figure_inches(spec))
+    for before in parts:
+        part = (before["kind"], before["panel"], before["index"])
+        left, right, up, down = before["reach"]
+        by = (min(max(-0.02, left), right), min(max(0.03, up), down))
+        after = element(view.draw(apply(spec, part, view.move(spec, part, by)["change"])), *part)
+        assert (after[0] - before["box"][0] - by[0]) * wide == pytest.approx(0, abs=0.5), part
+        assert (after[1] - before["box"][1] - by[1]) * tall == pytest.approx(0, abs=0.5), part
+
+
+def test_brackets_of_a_lying_panel_have_room_along_its_width() -> None:
+    def drawn(rows: int, cols: int) -> tuple[float, float]:
+        """The size of the p-values, and where the values end."""
+        spec = board(
+            "ABC", canvas={"sizePreset": "custom", "width": 183, "height": 180, "unit": "mm"}
+        )
+        spec.layout.rows, spec.layout.cols = rows, cols
+        files = render_board([bars(**LYING)] * 3, spec)[0]
+        sizes = re.findall(r"font-size: ([\d.]+)px[^>]*>p [&=]", files["svg"].decode())
+        assert len(sizes) == 9
+        return min(map(float, sizes)), panels_of(files)[0]["axes"]["y"]["domain"][1]
+
+    # Narrow panels keep readable p-values; flat ones are not drawn half empty. Values end at 915.
+    (narrow, _), (flat, end) = drawn(1, 3), drawn(3, 1)
+    assert narrow >= 8 and flat >= 8
+    assert end < 1.4 * 915
+
+
+def test_a_long_note_on_a_lying_panel_is_broken_into_lines() -> None:
+    words = "A long note somebody wrote about these groups and what it means for the next one"
+    spec = board("AB", canvas={"sizePreset": "journal_183"})
+    note = {"kind": "text", "x": 1, "y": 500, "text": words}
+    body = spec.panels[1].model_dump(by_alias=True) | {"annotations": [note]}
+    spec.panels[1] = type(spec.panels[1]).model_validate(body)
+    plain = scientific_source(new_chart(table(doses(3)), kind="bar_points", **LYING), "r")
+    view = Editor({"a": bars(), "b": plain})
+    elements = view.draw(spec)
+    (x, _, wide, tall), plot = element(elements, "note", "B", 0), element(elements, "panel", "B")
+    assert plot[0] <= x and x + wide <= plot[0] + plot[2] and tall > 0.05
+    assert words not in view.files(spec)["svg"].decode()
+
+
+def test_a_wider_column_shows_more_of_the_names_beside_a_lying_plot() -> None:
+    sources = [bars(), scientific_source(NAMED["many"](**LYING), "r")]
+
+    def name(*ratios: int) -> str:
+        spec = board("AB", canvas={"sizePreset": "journal_183"})
+        spec.layout.column_ratios = list(ratios)
+        svg = render_board(sources, spec)[0]["svg"].decode()
+        return str(re.findall(r">(Com[^<]*)<", svg)[0])
+
+    assert len(name(1, 3)) > len(name(1, 1)) > len(name(3, 1))
+
+
+def test_the_api_draws_and_saves_lying_charts_and_figures_of_them(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         base = f"/api/v1/projects/{project(client)}/research"
@@ -456,18 +668,37 @@ def test_the_api_draws_saves_and_refuses_lying_charts(tmp_path: Path) -> None:
         refused = made(kind="bar_points", conditions=conditions, **LYING)
         assert refused.json()["code"] == "chart-orientation-conditions"
         assert made(kind="bar_points", conditions=conditions).status_code == 200
-        # Saved at once or drawn later: a figure never takes it.
+        upright = made(kind="bar_points", test=TUKEY).json()
+        kept = []
+        # Saved at once or drawn later.
         for deferred in (False, True):
-            refused = client.post(
-                f"{base}/figure-boards",
-                params={"deferArtifacts": deferred},
-                json=figure([chart["id"]], "A"),
-            )
+
+            def saved(**fields: Any) -> Any:
+                return client.post(
+                    f"{base}/figure-boards",
+                    params={"deferArtifacts": deferred},  # noqa: B023
+                    json=figure(
+                        [chart["id"], upright["id"]],
+                        "AB",
+                        layout={"rows": 1, "cols": 2},
+                        **fields,
+                    ),
+                )
+
+            answer = saved()
+            assert answer.status_code in (200, 201, 202), answer.text
+            kept.append(answer.json()["id"])
+            refused = saved(axisMode="shared_y")
             assert (refused.status_code, refused.json()["code"]) == (
                 422,
-                "figure-panel-horizontal",
+                "figure-incompatible-axis",
             )
-        assert client.get(f"{base}/figure-boards").json()["boards"] == []
+        boards = client.get(f"{base}/figure-boards").json()["boards"]
+        assert len(boards) == 2
+        # The checks before submission read the finished files: every name and number is in them.
+        report = client.get(f"{base}/figure-boards/{kept[0]}/preflight")
+        assert report.status_code == 200, report.text
+        assert report.json()["findings"] == []
 
 
 def test_a_saved_lying_chart_is_the_same_when_it_is_opened_again(tmp_path: Path) -> None:
@@ -496,8 +727,34 @@ def test_a_saved_lying_chart_is_the_same_when_it_is_opened_again(tmp_path: Path)
         assert new["panels"] == old["panels"] and new["panels"][0]["orientation"] == "horizontal"
 
 
-def test_a_template_edited_to_lie_gives_its_chart_and_says_why_no_figure(tmp_path: Path) -> None:
-    """Templates and bundles are made from figures, which take no lying chart."""
+def test_a_mixed_figure_is_computed_again_and_drawn_on_newer_data(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        lab = Lab(client)
+        first = lab.chart("R05", source("R05"), kind="bar_points")
+        lying = lab.post(
+            "/charts",
+            {"revisionId": first["revisionId"], "spec": first["spec"] | LYING},
+        )
+        board = lab.board([first, lying])
+        assert len(same(saved_bundle(lab, board, tmp_path))) == 4
+
+        shorter = b"\n".join(source("R05").splitlines()[:-1])
+        revision = applied(client, lab.project, shorter, plan_of("R05"))
+        spec = client.get(f"{lab.base}/figure-boards/{board}").json()["spec"]
+        redrawn = lab.post("/figure-redraws", {"figure": spec, "revisionId": revision})
+        assert (redrawn["redrawn"], redrawn["kept"]) == (["A", "B"], [])
+        again = lab.post("/figure-boards", redrawn["figure"])["id"]
+        ways = [
+            client.get(f"{lab.base}/figure-boards/{again}/plans/{panel}")
+            .json()["panels"][0]
+            .get("orientation")
+            for panel in "AB"
+        ]
+        assert ways == [None, "horizontal"]
+
+
+def test_a_template_edited_to_lie_gives_its_chart_and_its_figure(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         lab = Lab(client)
@@ -516,10 +773,9 @@ def test_a_template_edited_to_lie_gives_its_chart_and_says_why_no_figure(tmp_pat
         sent = json.dumps(turned(file)).encode()
         kept = client.post(f"{lab.base}/templates/import", content=sent).json()["id"]
         check = lab.preview(kept, [source("R05")]).json()
-        assert not check["figureReady"]
-        assert check["figureRefusal"]["code"] == "figure-panel-horizontal"
+        assert check["figureReady"]
         made = lab.apply(check)
-        assert made["boardId"] is None
+        assert made["boardId"]
         [chart] = made["chartIds"]
         plan = client.get(f"{lab.base}/charts/{chart}/plan").json()
         assert plan["panels"][0]["orientation"] == "horizontal"

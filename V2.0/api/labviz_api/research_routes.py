@@ -22,14 +22,12 @@ from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
-from .research_count_chart import CountChartRequest, count_chart
 from .research_dataset import version_sources
 from .research_figure_routes import register_figure_routes
 from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
 from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
-from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import (
     PASTED_NAME,
     TableRequest,
@@ -39,6 +37,8 @@ from .research_tables import (
     saved_table,
 )
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+from .saved_work import recipe
+from .table_charts import TableChartRequest, requested
 from .workbook_files import read_workbook
 from .workbook_routes import register_workbook_routes
 
@@ -357,7 +357,7 @@ def register_research_routes(
     @app.post("/api/v1/projects/{project_id}/research/table/chart", response_model=None)
     def count_table_chart(
         project_id: str,
-        body: CountChartRequest | SurvivalChartRequest,
+        body: TableChartRequest,
         format: Literal["png", "svg", "pdf", "tiff"] | None = None,
         dpi: str = "600",
         user: Any = user_dep,
@@ -371,10 +371,8 @@ def register_research_routes(
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
             with execution:
-                if isinstance(body, SurvivalChartRequest):
-                    chart, filename = survival_chart(body.new()), "survival-chart"
-                else:
-                    chart, filename = count_chart(body.new()), "count-chart"
+                table = requested(body)
+                chart = table.compute(body.new())
                 if format is None:
                     return chart
                 plan = chart["plan"]
@@ -388,7 +386,7 @@ def register_research_routes(
                     draw_plan(plan, formats=(format,), tiff_dpi=resolution)[format],
                     media_type=media[format],
                     headers={
-                        "Content-Disposition": f'attachment; filename="{filename}.{format}"',
+                        "Content-Disposition": f'attachment; filename="{table.filename}.{format}"',
                         "X-LabViz-Plan-Hash": plan["planHash"],
                     },
                 )
@@ -398,7 +396,7 @@ def register_research_routes(
     @app.post("/api/v1/projects/{project_id}/research/table/chart/preflight")
     def table_chart_preflight(
         project_id: str,
-        body: CountChartRequest | SurvivalChartRequest,
+        body: TableChartRequest,
         user: Any = user_dep,
         guest_token: str | None = Cookie(default=None, alias=guest_cookie),
         repository: Any = repository_dep,
@@ -410,11 +408,7 @@ def register_research_routes(
             raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
         try:
             with execution:
-                chart = (
-                    survival_chart(body.new())
-                    if isinstance(body, SurvivalChartRequest)
-                    else count_chart(body.new())
-                )
+                chart = requested(body).compute(body.new())
                 return inspect_chart(
                     plan=chart["plan"],
                     sources={},
@@ -441,7 +435,7 @@ def register_research_routes(
                 "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
             ).fetchone()
             version = active_store.revision(connection, project_id, revision)
-            plan = json.loads(version["plan_json"])
+            plan = recipe(version["plan_json"])
             # A counts or survival table is kept beside the current data.
             current = head is not None and head["revision_id"] == revision
             if not current and not is_chart_table(plan):

@@ -1,8 +1,8 @@
 import { layers, type LayerKind } from "@/domain/capabilities";
 import { axisPosition, type RenderPlan, type RenderPlanMark } from "@/domain/render-plan";
 
-/** A part of a chart that has settings of its own. A level is one of factor B, where those carry the colours. */
-export type ChartPart = { kind: "title" | "yAxis" | "xAxis" | "summary" | "curve" | "test" } | { kind: "group" | "level"; name: string };
+/** A part of a chart that has settings of its own. A level is one of factor B, where those carry the colours; a peak is named by its number. */
+export type ChartPart = { kind: "title" | "yAxis" | "xAxis" | "summary" | "curve" | "test" } | { kind: "group" | "level" | "peak"; name: string };
 export const partKey = (part: ChartPart) => ("name" in part ? `${part.kind}:${part.name}` : part.kind);
 export const samePart = (a: ChartPart | null, b: ChartPart | null) => a === b || (!!a && !!b && partKey(a) === partKey(b));
 
@@ -34,6 +34,7 @@ const NEAR = 8;
 
 const isSummary = (mark: RenderPlanMark) => mark.kind === "summary" || mark.kind === "errorbar" || /^(interval|xy-mean):/.test(mark.id);
 const isCurve = (mark: RenderPlanMark): mark is Extract<RenderPlanMark, { kind: "polyline" }> => mark.kind === "polyline" && /^xy-(fit|regression)/.test(mark.id);
+const isPeak = (mark: RenderPlanMark): mark is Extract<RenderPlanMark, { kind: "band" }> => mark.kind === "band" && mark.id.startsWith("peak:");
 const around = (points: [number, number][], by = NEAR): Box => {
   const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
   const left = xs.reduce((a, b) => Math.min(a, b)) - by, top = ys.reduce((a, b) => Math.min(a, b)) - by;
@@ -47,7 +48,7 @@ const holds = (box: Box, x: number, y: number) => x >= box.left && x <= box.left
 export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width, height, plot, pixel, textWidth }: Placed) {
   const panel = plan.panels[0]!;
   const { x: xAxis, y: yAxis } = panel.axes;
-  const { xAxis: xKind } = layers[plan.source.kind as LayerKind];
+  const { xAxis: xKind, tests } = layers[plan.source.kind as LayerKind];
   const at = (x: number, y: number) => pixel(axisPosition(xAxis.scale, x), axisPosition(yAxis.scale, y));
   const plotBox: Box = { left: plot.left, top: plot.top, width: plot.right - plot.left, height: plot.bottom - plot.top };
   /** What a zoom leaves of a box in the plot. */
@@ -59,7 +60,7 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const drawnAs = (mark: string, index: number | null, box: Box): Box => ({ ...box, of: { mark, index } });
   const byLevel = xKind === "groupFactorB", columns = xKind === "group" || byLevel;
   /** The group or level whose name and colour a mark has. */
-  const named = (mark: RenderPlanMark): ChartPart | null => byLevel
+  const named = (mark: RenderPlanMark): ChartPart | null => !tests ? null : byLevel
     ? levels.includes(mark.group) ? { kind: "level", name: mark.group } : null
     : groups.includes(mark.group) ? { kind: "group", name: mark.group } : null;
   /** The names stand left of a lying plot, one beside each row, and the values below. */
@@ -118,12 +119,28 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
       return seen(drawnAs(`bracket:${brackets.indexOf(note)}`, null, lying ? { ...line, width: line.width + BRACKET_LABEL }
         : { ...line, top: line.top - BRACKET_LABEL, height: line.height + BRACKET_LABEL }));
     }
-    if (note.kind !== "text") return [];
+    if (note.kind !== "text" || !tests) return [];
     const [x, y] = at(note.x, note.y), half = Math.min(plotBox.width, textWidth(note.text, 12) + 16) / 2;
     // The only text a chart writes on itself is that of its correlation.
     return seen(drawnAs("xy-regression", null, { left: x - half, top: y - 14, width: 2 * half, height: 28 }));
   });
+  // A peak is outlined where it is at least half as high as it gets: its tails can reach over the whole axis.
+  const peaks = panel.marks.filter(isPeak).map((mark) => {
+    const heights = mark.upper.map((upper, i) => upper - mark.lower[i]!), half = Math.max(...heights) / 2;
+    const middle = heights.flatMap((height, i) => height >= half ? [at(mark.x[i]!, mark.upper[i]!), at(mark.x[i]!, mark.lower[i]!)] : []);
+    return { part: { kind: "peak" as const, name: String(Number(mark.id.slice(5)) + 1) }, box: around(middle, 2), edge: mark.x.map((x, i) => [at(x, mark.upper[i]!), at(x, mark.lower[i]!)] as const) };
+  });
+  /** Of the peaks that lie over each other at a pixel, the one that is highest there. */
+  function peakAt(x: number, y: number): ChartPart | null {
+    let best: ChartPart | null = null, most = 0;
+    for (const { part, edge } of peaks) {
+      const i = edge.findIndex(([[right]]) => right >= x), [upper, lower] = edge[i] ?? [];
+      if (upper && i > 0 && y >= upper[1] && y <= lower![1] && lower![1] - upper[1] > most) { most = lower![1] - upper[1]; best = part; }
+    }
+    return best;
+  }
   const inside: DrawnPart[] = [
+    ...peaks.map(({ part, box }) => ({ part, boxes: seen(box) })),
     ...(summaries.length ? [{ part: { kind: "summary" as const }, boxes: summaries }] : []),
     ...(notes.length ? [{ part: { kind: "test" as const }, boxes: notes }] : []),
     ...(curves.length ? [{ part: { kind: "curve" as const }, boxes: curves.flatMap(({ mark, line }) => seen(drawnAs(mark, null, around(line)))) }] : []),
@@ -149,7 +166,7 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
     /** Null in the plot beside every part; undefined where nothing of the chart is, as at the legend. */
     at(x: number, y: number): ChartPart | null | undefined {
       if (!holds(plotBox, x, y)) return within([...outside, ...column], x, y) ?? undefined;
-      return nearest(x, y)?.part ?? within(inside.filter(({ part }) => part.kind !== "curve"), x, y) ?? (onCurve(x, y) ? { kind: "curve" } : within(column, x, y));
+      return nearest(x, y)?.part ?? peakAt(x, y) ?? within(inside.filter(({ part }) => part.kind !== "curve" && part.kind !== "peak"), x, y) ?? (onCurve(x, y) ? { kind: "curve" } : within(column, x, y));
     },
     /** The observation whose point is at a pixel. */
     pointAt: (x: number, y: number) => holds(plotBox, x, y) ? nearest(x, y)?.id ?? null : null,

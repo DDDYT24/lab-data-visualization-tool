@@ -26,8 +26,8 @@ from labviz_api.preflight import inspect_chart, inspect_figure
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_count_chart import CountChartRequest, count_chart, count_source
 from labviz_api.research_figure_render import figure_inches, render_board
-from labviz_api.research_outputs import count_method
 from labviz_api.research_survival_chart import SurvivalChartRequest, survival_chart
+from labviz_api.table_charts import count_method
 
 CELLS = [["Outcome", "Control", "Drug"], ["Alive", "12", "20"], ["Dead", "18", "10"]]
 
