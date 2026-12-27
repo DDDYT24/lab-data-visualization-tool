@@ -266,14 +266,6 @@ git checkout v2.8.0
 
 Source mode uses ports 3001 and 8001 and keeps data in `V2.0/api/.labviz/v23-development`.
 
-## What I can't promise yet
-
-- Code signing. Windows will warn you; keep its protection on rather than working around it.
-- A fully disconnected workflow and a full screen-reader pass of every screen.
-- One open advisory in `picomatch` has no fixed release yet. It reaches only an unused part of one production package and development tools that I don't ship; see the [dependency review](V2.0/docs/DEPENDENCY_SECURITY_REVIEW.md).
-
-Whether a figure of mine is ready for a journal depends on you checking its size, fonts, statistical assumptions and caption. I don't judge whether the experiment itself is sound.
-
 ## Feedback and license
 
 Report problems in [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues), with synthetic data and no personal details in attachments; security problems go the way [SECURITY](SECURITY.md) describes. To change the code, start with [CONTRIBUTING](CONTRIBUTING.md). My source is MIT-licensed; bundled third-party components keep their own licenses, listed in [third-party notices](THIRD_PARTY_NOTICES.md).
