@@ -3,7 +3,7 @@
     python -m labviz_api.reproduce <bundle.zip>
 
 Exit code 0: the same results. 1: something differs or could not be computed. 2: not a bundle.
-3: nothing differs, but something is only stored or only computed here, so not compared.
+3: nothing differs, but something could not be compared: the report names it.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Any
 from pydantic_core import from_json, to_json
 
 from . import __version__
+from .engine.fit.nonlinear import METHOD as NONLINEAR_METHOD
 from .engine.stats.fit_comparison import INTERVALS_METHOD, POOLED_METHOD
 from .figure_spec import as_figure, chart_ids, layer_ids
 from .refusals import PreparationError
@@ -43,6 +44,11 @@ from .table_charts import requested
 
 #: Processors round the last digits differently. A larger relative difference is a difference.
 ROUNDING = 1e-9
+#: A curve found by iteration stops a little beside the best one, and where depends on the last
+#: digits (measured on 410 curves whose parameters the data determine: up to 8e-7).
+FITTED = 1e-5
+#: The numbers of a result that come from such a curve.
+FROM_FITS = ("fits.curves", "analysis.result")
 #: These digests cover numbers compared one by one here; one last digit changes them.
 DIGESTS = frozenset({"resultSha256", "planHash"})
 #: What a result says of its own numbers since 2.9.
@@ -70,8 +76,10 @@ class Comparison:
     #: Computed here but not stored: by an older version, or because it was taken out.
     added: list[str] = field(default_factory=list)
     digests: list[str] = field(default_factory=list)
-    #: Stored, and no longer computed by this version on purpose.
+    #: Set aside on purpose, with the reason.
     retired: list[str] = field(default_factory=list)
+    #: Where the numbers come from curves found by iteration.
+    fitted: tuple[str, ...] = ()
 
     @property
     def complete(self) -> bool:
@@ -104,7 +112,7 @@ class Comparison:
                 relative = abs(stored - computed) / max(abs(stored), abs(computed))
             except OverflowError:  # An integer beyond any number computed here.
                 relative = math.inf
-            if relative <= ROUNDING:
+            if relative <= (FITTED if at.startswith(self.fitted) else ROUNDING):
                 place = at.split("[")[0]
                 self.rounded[place] = self.rounded.get(place, 0) + 1
                 self.largest = max(self.largest, relative)
@@ -130,7 +138,7 @@ class Comparison:
             more = f" and {len(self.added) - SHOWN} more" if len(self.added) > SHOWN else ""
             yield f"           not stored, so not compared: {', '.join(self.added[:SHOWN])}{more}"
         for text in self.retired:
-            yield f"           not computed, so not compared: {text}"
+            yield f"           not compared: {text}"
         if self.digests:
             yield f"           not the stored digest: {', '.join(self.digests)}"
 
@@ -219,6 +227,31 @@ def random_dunnett(stored: Any, computed: dict[str, Any]) -> str | None:
     )
 
 
+def undetermined_fit(stored: Any, computed: dict[str, Any]) -> str | None:
+    """Set aside the parameters the data do not determine: any of many values fits as well, and
+    which one comes out differs between computers. The drawn curve and its residuals do not."""
+    try:
+        curves = zip(stored["fits"]["curves"], computed["fits"]["curves"], strict=True)
+        was, now = stored["analysis"], computed["analysis"]
+        found = [(a, b) for a, b in curves if a.get("undetermined") or b.get("undetermined")]
+        for before, after in found:
+            after["parameters"] = before["parameters"]
+        if now and any(row.get("undetermined") for row in now["result"].get("unitEc50s", [])):
+            # Every number of the comparison is made from the EC50s of the units.
+            now["result"] = was["result"]
+        elif now and found:
+            names = {after["group"] for _, after in found}
+            old, new = (a["result"].get("curveEc50s", []) for a in (was, now))
+            now["result"]["curveEc50s"] = [
+                a if b["group"] in names else b for a, b in zip(old, new, strict=True)
+            ]
+        elif not found:
+            return None
+    except (KeyError, TypeError, ValueError, AttributeError):  # Not a fit: compared as it is.
+        return None
+    return "numbers of fitted curves that the data do not determine"
+
+
 def not_yet_said(stored: Any, computed: Any, at: str = "") -> list[str]:
     """Take out what 2.8 did not say about its own numbers, so that the drawing is the same too."""
     if isinstance(stored, list) and isinstance(computed, list):
@@ -283,7 +316,9 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             comparison.differences.append(f"could not be computed: {error}")
         else:
             saved = bundle.stored(result_name(index))
-            for set_aside in (pooled_test, random_dunnett):
+            if (computed.get("fits") or {}).get("method") == NONLINEAR_METHOD:
+                comparison.fitted = FROM_FITS
+            for set_aside in (pooled_test, random_dunnett, undetermined_fit):
                 if retired := set_aside(saved, computed):
                     comparison.retired.append(retired)
             # What is drawn from a table is a copy of its own.
@@ -314,8 +349,11 @@ def drawings(bundle: Bundle, loaded: dict[str, dict[str, Any]]) -> Iterator[Comp
     except PreparationError as error:
         yield Comparison("drawing", differences=[f"could not be drawn: {error}"])
         return
+    # Every place of a drawing starts with "": its curves are not named apart from the rest.
+    fits = (source.get("scientific", {}).get("fits") or {} for source in loaded.values())
+    fitted = ("",) if any(fit.get("method") == NONLINEAR_METHOD for fit in fits) else ()
     for index, label in enumerate(bundle.manifest.drawings):
-        comparison = Comparison(f"drawing of panel {label}")
+        comparison = Comparison(f"drawing of panel {label}", fitted=fitted)
         comparison.check(bundle.stored(drawing_name(index)), from_json(artifacts["plan:" + label]))
         yield comparison
 

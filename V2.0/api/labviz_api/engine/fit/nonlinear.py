@@ -28,6 +28,7 @@ Model = Literal[
 ]
 Vector = NDArray[np.float64]
 CURVE_POINTS = 129
+METHOD = "nonlinear-least-squares-v2"
 LOGISTIC: Literal["four_parameter_logistic"] = "four_parameter_logistic"
 POSITIVE_BOUND = 1e-10
 #: The data do not determine a parameter whose error at 95 % is larger than what it is measured

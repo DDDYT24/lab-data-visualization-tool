@@ -9,7 +9,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from ...refusals import PreparationError
-from ..fit.nonlinear import LOGISTIC, fit_model
+from ..fit.nonlinear import LOGISTIC, METHOD, fit_model
 from ..stats.fit_comparison import (
     INTERVALS_METHOD,
     UNIT_METHOD,
@@ -104,7 +104,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
             }
         )
     result["fits"] = {
-        "method": "nonlinear-least-squares-v2",
+        "method": METHOD,
         **request.model_dump(),
         "curves": frozen,
     }

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from scipy import optimize
 from test_count_figures import CELLS
 from test_figure_layout import figure
 from test_research_api import settings, unlock
@@ -21,7 +22,7 @@ from test_template_difference import DESIGNS, Lab, lab, plan_of, source
 from labviz_api import reproduction_bundle, research_figure_board
 from labviz_api.main import create_app
 from labviz_api.reproduce import Comparison, main, reproduce
-from labviz_api.reproduction_bundle import BundleError, read_bundle
+from labviz_api.reproduction_bundle import BundleError, read_bundle, result_name
 
 __all__ = ["lab"]
 
@@ -452,6 +453,39 @@ def test_what_2_8_did_not_say_of_its_numbers_is_no_difference(
     assert ends.added == ["analysis.curves[0].medianStretch"]
     assert main([str(path)]) == 3
     assert "The results differ" not in capsys.readouterr().out
+
+
+def test_a_fit_found_a_little_beside_the_stored_one_is_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As on another computer. The EC50 the data do not determine moves the most."""
+    bundle = read_bundle(Path(__file__).parent / "fixtures/reproduction_v28_notes.zip")
+    solve = optimize.least_squares
+
+    def beside(residuals: Any, start: Any, **options: Any) -> Any:
+        solved = solve(residuals, start, **options)
+        solved.x = solved.x * (1 + 1e-7)
+        return solved
+
+    with monkeypatch.context() as patch:
+        patch.setattr(optimize, "least_squares", beside)
+        fit, _, *drawn = reproduce(bundle)
+    assert not any(item.differences for item in (fit, *drawn))
+    assert fit.largest > 1e-9
+    assert fit.retired == ["numbers of fitted curves that the data do not determine"]
+
+    name = result_name(0)
+    stored = json.loads(bundle.entries[name])
+    first, second = stored["fits"]["curves"]
+    second["parameters"][2]["estimate"] *= 2
+    first["parameters"][2]["estimate"] *= 1.001
+    second["y"][5] *= 1.001
+    bundle.entries[name] = json.dumps(stored).encode()
+    fit, *_ = reproduce(bundle)
+    assert [text.split(":")[0] for text in fit.differences] == [
+        "fits.curves[0].parameters[2].estimate",
+        "fits.curves[1].y[5]",
+    ]
 
 
 POOLED = Path(__file__).parent / "fixtures/reproduction_pooled_ec50.zip"
