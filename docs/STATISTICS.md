@@ -203,8 +203,11 @@ Least squares on the measured scale, every point with the same weight.
   at 95 % (*t* × SE), whatever interval is shown. It is too large when it is more than
   - Bottom, Top and Plateau: the distance between the two levels of the fitted curve;
   - EC50: a factor of ten, judged on the logarithmic scale on which it is fitted;
-  - Hill: ten times the estimate;
-  - Span, Vmax, Km, k and t½: the estimate itself, so that the interval reaches zero.
+  - Hill, Span, Vmax, Km, k and t½: the estimate itself, so that the interval reaches zero.
+
+  A rate has a second rule. Where the curve has all but reached its plateau at the second *x*, any faster
+  rate may fit as well: k and t½ are not determined when an endless rate passes the F-test at 5 % against
+  the fitted one, and neither is Span when no reading was taken at zero.
 
   The numbers are still reported. A fit without this note can be wrong too: where the readings cover
   only a part of the curve, noise can look like a plateau of its own.

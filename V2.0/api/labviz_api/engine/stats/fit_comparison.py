@@ -64,13 +64,19 @@ def reason_text(reason: dict[str, Any], locale: str) -> str:
     return f"{text} ({reason['group']})" if reason.get("group") is not None else text
 
 
+def undetermined_mark(zh: bool) -> str:
+    """Beside a fitted number that the data do not determine."""
+    return "（未确定）" if zh else " (not determined)"
+
+
 def not_compared(analysis: dict[str, Any], locale: str) -> list[str]:
     """Why there is no comparison, each curve's EC50, how to read it, and what is needed."""
     reason = reason_text(analysis["ec50NotCompared"], locale)
     zh = locale == "zh"
     unnamed = "未命名组" if zh else "Unlabelled group"
     curves = [
-        f"{unnamed if row['group'] is None else row['group']}: EC50 = {row['ec50']:.4g} "
+        f"{unnamed if row['group'] is None else row['group']}: EC50"
+        f"{undetermined_mark(zh) if row.get('undetermined') else ''} = {row['ec50']:.4g} "
         f"({row['level'] * 100:g}% "
         + ("置信区间" if zh else "CI")
         + f" [{row['lower']:.4g}, {row['upper']:.4g}])"

@@ -419,7 +419,7 @@ EVEN = np.tile([1, -1], 6)
     ("model", "means", "undetermined"),
     [
         # Doses that stop where the curve has only begun to fall, and doses on both sides.
-        (nonlinear.LOGISTIC, 100 / (1 + DOSES / 60), ["Bottom", "EC50"]),
+        (nonlinear.LOGISTIC, 100 / (1 + DOSES / 60), ["Bottom", "EC50", "Hill"]),
         (nonlinear.LOGISTIC, 100 / (1 + (DOSES / 5) ** 2), []),
         # Even readings, 101 and 99 or 1 and -1 at every dose: a step between two doses, where any
         # steep curve fits as well as any other.
@@ -431,6 +431,10 @@ EVEN = np.tile([1, -1], 6)
         ("one_phase_growth", 100 - 100 * np.exp(-DOSES / 100), ["k", "t½"]),
         ("one_phase_growth", 100 - 100 * np.exp(-DOSES / 5), []),
         ("one_phase_decay", 100 * np.exp(-DOSES / 5), []),
+        # All of the fall before the second time: any faster rate fits as well. The first time is
+        # not zero, so the height at zero is open too.
+        ("one_phase_decay", 100 * np.exp(-4 * (DOSES - 1)), ["Span", "k", "t½"]),
+        ("one_phase_growth", 100 - 100 * np.exp(-4 * (DOSES - 1)), ["Span", "k", "t½"]),
     ],
 )
 def test_a_fit_names_the_parameters_its_data_do_not_determine(
@@ -449,6 +453,15 @@ def test_a_fit_names_the_parameters_its_data_do_not_determine(
         assert nonlinear.fit_model(model, DOSES.tolist(), moved, 0.95).undetermined == undetermined
 
 
+def test_a_rate_faster_than_the_first_interval_is_not_determined() -> None:
+    # The interval of k is [2.5, 5.1], yet a fall that is over at once fits within the 5 % limit.
+    x = np.repeat([0.0, 1, 2, 4, 8, 16], 2).tolist()
+    y = [100.0, 98, 3, 2, -2, 1, 1, -2, 2, 1, -1, 2]
+    fit = nonlinear.fit_model("one_phase_decay", x, y, 0.95)
+    assert next(row["lower"] for row in fit.parameters if row["name"] == "k") > 2
+    assert fit.undetermined == ["k", "t½"]
+
+
 def test_a_chart_says_which_numbers_the_data_do_not_determine() -> None:
     rows = ["g,x,v"]
     for group, middle in (("Short", 60), ("Whole", 5)):
@@ -456,9 +469,9 @@ def test_a_chart_says_which_numbers_the_data_do_not_determine() -> None:
         rows += [f"{group},{x},{y}" for x, y in zip(DOSES, values, strict=True)]
     prepared = prepared_csv("\n".join(rows), group="g", x="x")
     texts = {
-        "en": "The data do not determine these numbers: Bottom, EC50 (Short). Their errors are too "
-        "large for them to be quoted.",
-        "zh": "数据定不出这些数值：Bottom、EC50（Short）。它们的误差太大，不宜引用。",
+        "en": "The data do not determine these numbers of the fitted curve: Bottom, EC50, Hill "
+        "(Short). Their errors are too large for them to be quoted.",
+        "zh": "数据定不出拟合曲线的这些数值：Bottom、EC50、Hill（Short）。误差太大，不宜引用。",
     }
     for locale, text in texts.items():
         result = compute_chart(
@@ -468,7 +481,7 @@ def test_a_chart_says_which_numbers_the_data_do_not_determine() -> None:
             ),
         )
         short, whole = result["fits"]["curves"]
-        assert short["undetermined"] == ["Bottom", "EC50"]
+        assert short["undetermined"] == ["Bottom", "EC50", "Hill"]
         # A determined fit is stored as earlier versions stored it.
         assert "undetermined" not in whole
         plan = build_research_plan(result)
@@ -476,6 +489,11 @@ def test_a_chart_says_which_numbers_the_data_do_not_determine() -> None:
         labels = [entry["label"] for entry in plan["panels"][0]["legend"]]
         assert labels[0] == f"Short · EC50 {'not determined' if locale == 'en' else '未确定'}"
         assert labels[1].startswith("Whole · EC50 = ")
+        rows = [row[1] for table in plan["panels"][0]["parameterTables"] for row in table["rows"]]
+        mark = " (not determined)" if locale == "en" else "（未确定）"
+        assert rows == [
+            f"Bottom{mark}", "Top", f"EC50{mark}", f"Hill{mark}", "Bottom", "Top", "EC50", "Hill"
+        ]  # fmt: skip
         source = {"kind": "xy", "title": "", "unit": "", "scientific": result}
         assert text[:-1] in chart_caption(source, locale)
         # The chart of an earlier version has no such field, and says nothing new.
@@ -495,7 +513,7 @@ def test_a_comparison_says_how_many_units_have_no_ec50_of_their_own() -> None:
     result = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
     units = {row["experimentalUnit"]: row for row in result["analysis"]["result"]["unitEc50s"]}
     assert [unit for unit, row in units.items() if row.get("undetermined")] == ["B2"]
-    assert "the data of 1 experimental unit does not determine it." in " ".join(
+    assert "the data of 1 experimental unit do not determine it." in " ".join(
         xy.notices(result, False)
     )
     assert "有 1 个实验单位的数据定不出自己的 EC50" in " ".join(xy.notices(result, True))

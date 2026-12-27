@@ -439,6 +439,21 @@ def test_a_bundle_made_on_another_computer_gives_the_same(name: str) -> None:
         assert comparison.largest < 1e-12
 
 
+def test_what_2_8_did_not_say_of_its_numbers_is_no_difference(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Made by LabViz 2.8.0; never made again. One EC50 the doses do not determine, and a median
+    in a stretch at 50 %."""
+    path = Path(__file__).parent / "fixtures/reproduction_v28_notes.zip"
+    fit, ends, *drawn = reproduce(read_bundle(path))
+    assert not any(item.differences for item in (fit, ends, *drawn))
+    assert not any(item.added for item in drawn)
+    assert {name.rsplit(".", 1)[-1] for name in fit.added} == {"undetermined"}
+    assert ends.added == ["analysis.curves[0].medianStretch"]
+    assert main([str(path)]) == 3
+    assert "The results differ" not in capsys.readouterr().out
+
+
 POOLED = Path(__file__).parent / "fixtures/reproduction_pooled_ec50.zip"
 
 

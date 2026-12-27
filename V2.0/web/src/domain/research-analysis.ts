@@ -78,6 +78,7 @@ export const analysisSchema = z.object({
     })).optional(),
     curveEc50s: z.array(z.object({
       group: z.string().nullable(), ec50: z.number().positive(), lower: z.number(), upper: z.number(), level: z.number(),
+      undetermined: z.boolean().optional(),
     })).optional(),
     statistic: statistic.nullable(),
     df: z.union([z.number(), z.array(z.number()), z.null()]),

@@ -20,7 +20,7 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, plan_hash
 from labviz_api.research_contract import ResearchContractV1
-from labviz_api.research_survival_chart import SurvivalChartRequest, survival_chart
+from labviz_api.research_survival_chart import SurvivalChartRequest, median_notes, survival_chart
 from labviz_api.research_tables import TableRequest, read_pasted
 from labviz_api.research_tests import TestSpec as ChartTestSpec
 from labviz_api.research_tests import check_kind
@@ -282,6 +282,11 @@ def test_a_median_in_a_stretch_at_half_names_its_rule() -> None:
         for curve in curves:
             curve.pop("medianStretch", None)
         assert "50%" not in survival_method({**chart, "request": request.model_dump()}, locale)
+
+
+def test_the_ends_of_a_stretch_at_half_can_be_told_apart() -> None:
+    curve = {"group": "A", "medianStretch": [10001.0, 10003.5]}
+    assert "from 10001 to 10003.5;" in median_notes({"curves": [curve]})[0].en
 
 
 def test_survival_refuses_when_every_group_has_no_events() -> None:

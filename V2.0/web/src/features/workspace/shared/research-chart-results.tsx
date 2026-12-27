@@ -12,7 +12,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { copyText } from "@/lib/copy-text";
 import { methods } from "@/domain/capabilities";
 import {
-  adjustmentName, analysisMethodLabel, comparisonName, estimateName, formatDf, formatInterval, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,
+  adjustmentName, analysisMethodLabel, comparisonName, curveEc50, estimateName, formatDf, formatInterval, formatLevel, formatNumber, formatP, formatPValue, methodsSentence, notComparedText,
   termName,
   type FactorNames, type Language,
 } from "@/domain/methods-sentence";
@@ -183,7 +183,7 @@ export function ChartTestResults({ analysis, normalisation, spec, names, languag
         </TableRow></TableHead>
         <TableBody>{result.curveEc50s.map((curve, index) => <TableRow key={index}>
           <TableCell>{formatLevel(curve.group, language)}</TableCell>
-          <TableCell>{formatNumber(curve.ec50)}</TableCell>
+          <TableCell>{curveEc50(curve, language)}</TableCell>
           <TableCell>[{formatNumber(curve.lower)}, {formatNumber(curve.upper)}]</TableCell>
           <TableCell>{analysis.groups[index]!.n}</TableCell>
         </TableRow>)}</TableBody>

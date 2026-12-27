@@ -242,6 +242,11 @@ export function notComparedText(reason: NonNullable<Analysis["ec50NotCompared"]>
     : `The EC50s were not compared: ${ec50Reason(reason, language)}. A comparison needs an experimental unit on every value and at least two units per group. Each unit needs five doses and a curve that fits.`;
 }
 
+/** An EC50, and whether the data of its curve determine it. */
+export function curveEc50(curve: { ec50: number; undetermined?: boolean }, language: Language) {
+  return formatNumber(curve.ec50) + (!curve.undetermined ? "" : language === "zh" ? "（未确定）" : " (not determined)");
+}
+
 export function methodsSentence(
   analysis: Analysis, spec: Spec, names: FactorNames, language: Language, byBatch = false,
 ) {
@@ -260,7 +265,7 @@ export function methodsSentence(
       : `A 4PL curve was fitted to each experimental unit in ${groupNames.join(" and ")} (n = ${count} units). A two-sided Welch t-test compared log10 EC50, and the difference and its confidence interval were back-transformed to a geometric mean EC50 ratio and interval.`;
   } else if (analysis.method === "ec50_intervals") {
     const curves = (analysis.result.curveEc50s ?? []).map((curve) =>
-      `${formatLevel(curve.group, language)} ${formatNumber(curve.ec50)} (${formatNumber(curve.level * 100)}% ${zh ? "置信区间" : "CI"} [${formatNumber(curve.lower)}, ${formatNumber(curve.upper)}])`);
+      `${formatLevel(curve.group, language)} ${curveEc50(curve, language)} (${formatNumber(curve.level * 100)}% ${zh ? "置信区间" : "CI"} [${formatNumber(curve.lower)}, ${formatNumber(curve.upper)}])`);
     core = zh ? `对每组拟合一条 4PL 曲线，EC50 为：${curves.join("；")}。区间只描述一次拟合，不代表实验之间的一致程度；未比较两者。`
       : `One 4PL curve was fitted to each group, with EC50: ${curves.join("; ")}. The intervals describe one fit, not the agreement between experiments, and the EC50s were not compared.`;
   } else if (analysis.method === "ec50_extra_sum_of_squares") {

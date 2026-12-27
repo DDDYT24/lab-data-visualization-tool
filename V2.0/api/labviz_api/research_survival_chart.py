@@ -69,7 +69,7 @@ def median_notes(analysis: dict[str, Any]) -> list[Text]:
     notes = []
     for curve in analysis["curves"]:
         if stretch := curve.get("medianStretch"):
-            start, end = (format(time, ".4g") for time in stretch)
+            start, end = (format(time, ".10g") for time in stretch)
             notes.append(
                 Text(
                     f"Survival in {curve['group']} is exactly 50% from {start} to {end}; its "

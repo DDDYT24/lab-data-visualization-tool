@@ -532,7 +532,7 @@ it.each([
     groups: [{ group: "Control", n: 24 }, { group: "Drug", n: 20 }],
     result: { statistic: null, df: null, p: null, exact: null, estimate: null, curveEc50s: [
       { group: "Control", ec50: 0.08, lower: 0.06, upper: 0.1, level: 0.95 },
-      { group: "Drug", ec50: 0.6, lower: 0.4, upper: 0.8, level: 0.95 },
+      { group: "Drug", ec50: 0.6, lower: -4, upper: 5.2, level: 0.95, undetermined: true },
     ] },
   });
   vi.spyOn(researchChartApi, "list").mockResolvedValue({ charts: [header], later: 0 });
@@ -547,7 +547,7 @@ it.each([
   expect(notice).toContain(reason);
   expect(notice).toContain(needed);
   expect(Array.from(results.querySelectorAll("tbody tr"), (row) => Array.from(row.children, (cell) => cell.textContent)))
-    .toEqual([["Control", "0.08", "[0.06, 0.1]", "24"], ["Drug", "0.6", "[0.4, 0.8]", "20"]]);
+    .toEqual([["Control", "0.08", "[0.06, 0.1]", "24"], ["Drug", locale === "zh" ? "0.6（未确定）" : "0.6 (not determined)", "[−4, 5.2]", "20"]]);
   expect(Array.from(results.querySelectorAll("th"), (cell) => cell.textContent)).not.toContain("P");
   expect(results.querySelector('[data-testid="methods-sentence"]')?.textContent).toContain(locale === "zh" ? "未比较" : "were not compared");
 });

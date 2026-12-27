@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 
 from ...refusals import PreparationError
 from ..fit.nonlinear import LOGISTIC, fit_model
-from ..stats.fit_comparison import INTERVALS_METHOD, UNIT_METHOD, compare_ec50_by_unit
+from ..stats.fit_comparison import (
+    INTERVALS_METHOD,
+    UNIT_METHOD,
+    compare_ec50_by_unit,
+    undetermined_mark,
+)
 from ..stats.methods import METHODS
 from ..stats.units import fit_values, summarize
 from ..text import Text
@@ -133,6 +138,7 @@ def curve_ec50s(curves: list[Result], order: list[str | None], confidence: float
         curve["group"]: next(row for row in curve["parameters"] if row["name"] == "EC50")
         for curve in curves
     }
+    doubtful = {curve["group"] for curve in curves if "EC50" in curve.get("undetermined", ())}
     return [
         {
             "group": group,
@@ -140,6 +146,7 @@ def curve_ec50s(curves: list[Result], order: list[str | None], confidence: float
             "lower": by_group[group]["lower"],
             "upper": by_group[group]["upper"],
             "level": confidence,
+            **({"undetermined": True} if group in doubtful else {}),
         }
         for group in order
     ]
@@ -150,28 +157,34 @@ def notices(
 ) -> list[str]:
     """What a reader of the fitted numbers has to know: which of them the data do not determine."""
     comma, stop = ("、", "；") if zh else (", ", "; ")
-    found = []
+    found, numbers = [], 0
     for curve in (result.get("fits") or {}).get("curves", []):
         if names := curve.get("undetermined"):
             group = name(curve["group"]) if curve["group"] is not None else None
             around = "" if group is None else f"（{group}）" if zh else f" ({group})"
             found.append(comma.join(names) + around)
+            numbers += len(names)
     lines = []
     if found:
+        these, errors = (
+            ("this number", "Its error is too large for it")
+            if numbers == 1
+            else ("these numbers", "Their errors are too large for them")
+        )
         lines.append(
-            f"数据定不出这些数值：{stop.join(found)}。它们的误差太大，不宜引用。"
+            f"数据定不出拟合曲线的这些数值：{stop.join(found)}。误差太大，不宜引用。"
             if zh
-            else f"The data do not determine these numbers: {stop.join(found)}. Their errors are "
-            "too large for them to be quoted."
+            else f"The data do not determine {these} of the fitted curve"
+            f"{'s' if len(found) > 1 else ''}: {stop.join(found)}. {errors} to be quoted."
         )
     compared = (result.get("analysis") or {}).get("result") or {}
     if count := sum(unit.get("undetermined", False) for unit in compared.get("unitEc50s", [])):
-        units = "experimental unit does" if count == 1 else "experimental units do"
+        units = "experimental unit" if count == 1 else "experimental units"
         lines.append(
             f"组间比较用到的 EC50 中，有 {count} 个实验单位的数据定不出自己的 EC50。"
             if zh
-            else f"The comparison uses the EC50 of every unit, and the data of {count} {units} not "
-            "determine it."
+            else f"The comparison uses the EC50 of every unit, and the data of {count} {units} "
+            "do not determine it."
         )
     return lines
 
@@ -182,12 +195,13 @@ def fit_table(fits: Result, context: PlanContext) -> Result:
     rows = []
     for curve in fits["curves"]:
         for parameter in curve["parameters"]:
+            doubtful = parameter["name"] in curve.get("undetermined", ())
             rows.append(
                 [
                     context.name(curve["group"])
                     if curve["group"] is not None
                     else ("全部" if zh else "All"),
-                    parameter["name"],
+                    parameter["name"] + (undetermined_mark(zh) if doubtful else ""),
                     f"{parameter['estimate']:.5g} ± {parameter['se']:.5g}",
                     f"[{parameter['lower']:.5g}, {parameter['upper']:.5g}]",
                 ]

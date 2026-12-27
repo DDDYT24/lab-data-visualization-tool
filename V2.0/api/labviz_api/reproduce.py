@@ -24,6 +24,7 @@ from . import __version__
 from .engine.stats.fit_comparison import INTERVALS_METHOD, POOLED_METHOD
 from .figure_spec import as_figure, chart_ids, layer_ids
 from .refusals import PreparationError
+from .render_plan import plan_hash
 from .reproduction_bundle import (
     Bundle,
     BundleChart,
@@ -37,12 +38,15 @@ from .research_charts import compute_chart
 from .research_figure_render import render_board
 from .research_figure_sources import scientific_source
 from .research_preparation import prepare
+from .research_survival_chart import median_notes
 from .table_charts import requested
 
 #: Processors round the last digits differently. A larger relative difference is a difference.
 ROUNDING = 1e-9
 #: These digests cover numbers compared one by one here; one last digit changes them.
 DIGESTS = frozenset({"resultSha256", "planHash"})
+#: What a result says of its own numbers since 2.9.
+SAID_SINCE_2_9 = frozenset({"undetermined", "medianStretch"})
 #: How far a p-value of the random integration may be from the exact one (measured: 6e-4).
 RANDOM_P = 1e-3
 SHOWN = 10
@@ -215,6 +219,38 @@ def random_dunnett(stored: Any, computed: dict[str, Any]) -> str | None:
     )
 
 
+def not_yet_said(stored: Any, computed: Any, at: str = "") -> list[str]:
+    """Take out what 2.8 did not say about its own numbers, so that the drawing is the same too."""
+    if isinstance(stored, list) and isinstance(computed, list):
+        items = zip(stored, computed, strict=False)
+        return [
+            name
+            for index, pair in enumerate(items)
+            for name in not_yet_said(*pair, f"{at}[{index}]")
+        ]
+    if not (isinstance(stored, dict) and isinstance(computed, dict)):
+        return []
+    found = []
+    for key in list(computed):
+        here = f"{at}.{key}" if at else key
+        if key in stored:
+            found += not_yet_said(stored[key], computed[key], here)
+        elif key in SAID_SINCE_2_9:
+            del computed[key]
+            found.append(here)
+    return found
+
+
+def without_median_notes(stored: Any, computed: dict[str, Any]) -> None:
+    """The plan of a survival chart is a part of its result, and names the rule of a median too."""
+    said = {text for note in median_notes(computed["analysis"]) for text in (note.en, note.zh)}
+    before = stored.get("plan") if isinstance(stored, dict) else None
+    notes = before.get("disclosures") if isinstance(before, dict) else None
+    if isinstance(notes, list) and not any(note in said for note in notes):
+        plan = computed["plan"]
+        plan["disclosures"] = [note for note in plan["disclosures"] if note not in said]
+
+
 def reproduce(bundle: Bundle) -> list[Comparison]:
     """Compute each chart's result from its rows, then draw each panel from those results."""
     manifest = bundle.manifest
@@ -250,6 +286,17 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             for set_aside in (pooled_test, random_dunnett):
                 if retired := set_aside(saved, computed):
                     comparison.retired.append(retired)
+            # What is drawn from a table is a copy of its own.
+            for result in [loaded[chart.id][table.key], computed] if asked else [computed]:
+                if chart.survival:
+                    without_median_notes(saved, result)
+                added = not_yet_said(saved, result)
+            comparison.added += added
+            if asked and isinstance(saved, dict):
+                # A figure names a table's chart by the digest of its result, compared above.
+                kind = "survival" if chart.survival else "counts"
+                stored = plan_hash({key: item for key, item in saved.items() if key != "request"})
+                loaded[chart.id]["revisionId"] = f"{kind}:{stored[:12]}"
             comparison.check(saved, computed)
     if manifest.drawings and len(loaded) == len(manifest.charts):
         comparisons += drawings(bundle, loaded)

@@ -32,11 +32,10 @@ LOGISTIC: Literal["four_parameter_logistic"] = "four_parameter_logistic"
 POSITIVE_BOUND = 1e-10
 #: The data do not determine a parameter whose error at 95 % is larger than what it is measured
 #: against: a level against the distance between the two levels, an EC50 against a factor of ten,
-#: a slope against ten times itself, and every other parameter against itself, so that its interval
-#: reaches zero. The level is fixed: asking for another interval does not change what the data say.
+#: and every other parameter against itself, so that its interval reaches zero. The level is fixed:
+#: asking for another interval does not change what the data say.
 JUDGED_AT = 0.95
 EC50_FACTOR = 10.0
-SLOPE_FACTOR = 10.0
 
 
 class Parameter(TypedDict):
@@ -206,7 +205,6 @@ def _undetermined(rows: list[Parameter], df: int) -> list[str]:
         "Plateau": span,
         # The EC50 is fitted as a logarithm, so its error is a part of it on that scale.
         "EC50": math.log(EC50_FACTOR) * estimates.get("EC50", 0),
-        "Hill": SLOPE_FACTOR * abs(estimates.get("Hill", 0)),
     }
     critical = float(stats.t.ppf((1 + JUDGED_AT) / 2, df))
     return [
@@ -214,6 +212,20 @@ def _undetermined(rows: list[Parameter], df: int) -> list[str]:
         for row in rows
         if critical * row["se"] > room.get(row["name"], abs(row["estimate"]))
     ]
+
+
+def _no_upper_rate(problem: Problem, scaled_rss: float, df: int) -> list[str]:
+    """What an exponential does not determine where any faster rate fits the data as well.
+
+    The error of the rate is judged at the fitted curve and does not see this. In the limit of
+    a very fast rate the first x has a level of its own and all others share the plateau.
+    """
+    first = problem.x == problem.x.min()
+    limit = sum(float(np.sum((y - y.mean()) ** 2)) for y in (problem.y[first], problem.y[~first]))
+    if limit - scaled_rss > float(stats.f.ppf(JUDGED_AT, 1, df)) * scaled_rss / df:
+        return []
+    # The span is the height at x = 0, which no reading holds when all come later.
+    return ["k", "t½"] if problem.x.min() == 0 else ["Span", "k", "t½"]
 
 
 def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -> Fit:
@@ -241,6 +253,9 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
                 upper=float(estimate + critical * se),
             )
         )
+    undetermined = set(_undetermined(rows, df))
+    if model in ("one_phase_decay", "one_phase_growth"):
+        undetermined.update(_no_upper_rate(problem, scaled_rss, df))
     grid = np.linspace(min(problem.x), max(problem.x), CURVE_POINTS)
     curve_x = np.exp(grid) if model == LOGISTIC else grid * problem.x_scale
     curve_x[[0, -1]] = [min(problem.raw_x), max(problem.raw_x)]
@@ -253,5 +268,5 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
         gaussian_aic(rss, n, len(p)),
         curve_x.tolist(),
         curve_y.tolist(),
-        _undetermined(rows, df),
+        [row["name"] for row in rows if row["name"] in undetermined],
     )
