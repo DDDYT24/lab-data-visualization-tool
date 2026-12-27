@@ -41,6 +41,168 @@ Hi, I'm LabViz. Paste a table from Excel and the figure is there, every value as
 
 The [guide](docs/GUIDE.md) has six recipes with tables you can copy: two groups, repeat readings, dose response, a linked workbook, a figure done again on new data, and the peaks of a spectrum.
 
+## Three things to try on me
+
+<p align="center">
+  <img src="docs/readme/fix-a-typo.en.webp" alt="Recording: pointing at a lone high point marks its cell, 74; it is typed again as 7.4, the figure redraws and p changes from 0.2588 to below 0.0001" width="900">
+</p>
+
+**1. Find the typo.** One point sits far above the others. Point at it and I mark its cell: 74, where somebody meant 7.4. Type it again, and p falls from 0.2588 to below 0.0001 while you watch.
+
+<details>
+<summary>Copy this table and try it</summary>
+
+Paste it on the start screen, then choose **Welch's t-test**.
+
+```text
+Control	Treated
+5.1	6.8
+4.8	7.1
+5.4	6.5
+5.0	74
+4.6	6.9
+5.3	7.6
+4.9	6.6
+5.2	7.2
+```
+
+</details>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/hidden-shape.en.webp" alt="Recording: a shapeless cloud of 111 points turns into the outline of a laboratory flask when the XY chart is chosen"></td>
+    <td width="50%"><img src="docs/readme/find-peaks.en.webp" alt="Recording: a curve with five peaks, two pairs of them overlapping; choosing Peaks fits and colours each one and lists centre, width and area"></td>
+  </tr>
+  <tr>
+    <td><b>2. Look before you test.</b> 111 rows, and a correlation of 0.0001. Nothing to see? Draw them as XY.</td>
+    <td><b>3. Count the peaks.</b> This curve was made with peaks at 2.1, 3, 4.7, 5.5 and 7.4 minutes. One click, and I tell you where I think they are.</td>
+  </tr>
+</table>
+
+<details>
+<summary>Copy the 111 rows</summary>
+
+Paste them on the start screen, click the line above the table and choose **XY**, then click **XY** in the row of charts. For the correlation, choose **Pearson correlation**.
+
+```text
+X	Y
+32	8
+61	67
+62.6	55.3
+34.3	49.9
+21.7	28.1
+23	8
+37.2	92
+68	34
+70.4	41.7
+61	58
+81.4	22.7
+52	34
+75.1	33.6
+63.5	90
+36	34
+39	70
+66	92
+16	16.5
+47	8
+44	34
+56	34
+77	8
+61	76
+72	34
+36.5	90
+72	39
+61	73
+56.4	92
+34	92
+59.6	92
+56	8
+37.4	55.3
+53.2	92
+20.1	25.4
+39	61
+39	58
+32	34
+84	16.5
+24.9	33.6
+29	8
+44	8
+50	26
+38	8
+20	8
+32.7	47.1
+68	8
+61	82
+40.4	92
+46.5	54
+40	34
+61	70
+83	20
+41	8
+39	85
+79.9	25.4
+50	92
+28	34
+26	8
+61	79
+64.1	52.6
+78.3	28.1
+54	54
+46.8	92
+80	8
+50	8
+23.3	30.9
+61	85
+61	61
+28	39
+65.7	49.9
+17.5	10.5
+62.8	92
+50	45
+59	8
+61	64
+56	20
+62	8
+71	8
+74	8
+29.6	41.7
+53	8
+39	76
+73.6	36.3
+60	34
+39	88
+48	34
+35	8
+39	67
+65	8
+39	82
+43.6	92
+31.1	44.4
+82.5	10.5
+76.7	30.9
+61	88
+62	14.5
+85	13
+44	20
+39	73
+39	79
+18.6	22.7
+38	14.5
+68.9	44.4
+67.3	47.1
+39	64
+26.4	36.3
+50	66
+17	20
+64	34
+35.9	52.6
+15	13
+```
+
+</details>
+
+For peaks, the guide has [a spectrum you can copy](docs/GUIDE.md#6-peaks-of-a-spectrum).
+
 ## Things I drew
 
 Every figure below is a real export, made by LabViz from synthetic data.
