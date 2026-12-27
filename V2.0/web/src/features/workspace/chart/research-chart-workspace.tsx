@@ -430,21 +430,19 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     <Stack sx={{ gap: 2, minWidth: 0, "@media (min-width:1200px)": { position: ownScroll.position, top: ownScroll.top, maxHeight: ownScroll.maxHeight } }}>
       {/* Positioned, so that what stands absolutely in it scrolls with it and does not make the page higher. */}
       <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("settings")} sx={{ position: "relative", p: 1.5, minWidth: 0, "@media (min-width:1200px)": { minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" } }}>
-        <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-          {history.charts.length > 0 && <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} fullWidth sx={{ mb: 1.5 }}
-            disabled={busy} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
-            // The chart that is open can be chosen again, to leave the changes made since.
-            slotProps={{ select: { onClose: (event) => {
-              const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
-              if (id && id === chart?.id && !unchanged) void openChart(id);
-            } } }}>
-            <MenuItem value="new">{text("newChart")}</MenuItem>
-            {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
-          </TextField>}
-          <ResearchChartSettings editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-            drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
-            numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
-        </Box>
+        {history.charts.length > 0 && <TextField select size="small" label={t("Saved charts", "已保存图表")} value={chart?.id ?? ""} fullWidth sx={{ mb: 1.5 }}
+          disabled={busy} onChange={(e) => e.target.value === "new" ? newChart() : void openChart(e.target.value)}
+          // The chart that is open can be chosen again, to leave the changes made since.
+          slotProps={{ select: { onClose: (event) => {
+            const id = (event.currentTarget as HTMLElement | null)?.dataset?.value;
+            if (id && id === chart?.id && !unchanged) void openChart(id);
+          } } }}>
+          <MenuItem value="new">{text("newChart")}</MenuItem>
+          {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
+        </TextField>}
+        <ResearchChartSettings disabled={busy} editor={editor} choices={choices} data={data} showFit={showFit} language={language}
+          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+          numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}
       {compared?.analysis && !blank && !(draft.error && !unchanged) && hasComparisons(compared.analysis) && <Paper component="section" variant="outlined" tabIndex={0} aria-label={text("comparisons")} data-testid="chart-comparisons"

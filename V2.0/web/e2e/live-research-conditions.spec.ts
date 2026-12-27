@@ -43,12 +43,22 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
       for (const group of had) await table.getByRole("button", { name: `${name} · ${group}`, exact: true }).click();
     }
     if (shots) { await table.scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/conditions-${width}-1.png` }); }
+    let saved = () => {};
+    const held = new Promise<void>((resolve) => { saved = resolve; });
+    await page.route((url) => url.pathname.endsWith("/research/charts"), async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/research/charts"));
     await generate.click();
+    await asked;
     const drawn = charts.getByTestId("render-plan-chart");
     await expect(drawn.locator("canvas").first()).toBeVisible();
     if (shots) { await page.waitForTimeout(500); await drawn.screenshot({ path: `${shots}/conditions-${width}-2.png` }); }
-    // Below 1200 px the open part is a sheet over the line.
+    // Below 1200 px the open part is a sheet over the line; it can be left while the chart is being saved.
     await openPart(charts, null);
+    await expect(charts.getByTestId("chart-part")).toHaveCount(0);
+    saved();
     await openResults(charts);
     const downloaded = page.waitForEvent("download");
     await charts.getByRole("link", { name: /SVG/ }).first().click();

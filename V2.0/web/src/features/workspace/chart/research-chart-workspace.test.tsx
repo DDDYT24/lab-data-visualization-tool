@@ -728,6 +728,22 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Save chart")!.disabled).toBe(true);
   });
 
+  it("lets an open part be left while the chart is being saved, and changes nothing meanwhile", async () => {
+    let finish!: (chart: ScientificChart) => void;
+    const create = emptyHistory();
+    create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await render(); await open("title"); await settle();
+    const field = () => container.querySelector<HTMLInputElement>('input[maxlength="160"]');
+    await act(async () => buttonNamed("Save chart")!.click());
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(field()!.matches(":disabled")).toBe(true);
+    await open(null);
+    expect(field()).toBeNull();
+    await act(async () => finish(saved("new", create.mock.lastCall![2])));
+    expect(field()).toBeNull();
+    expect(state()).toBe("Saved");
+  });
+
   it("keeps the fitted numbers it has drawn when the chart is saved", async () => {
     const fit = { kind: "scatter_fit", title: "Fit", locale: "en", jitterSeed: "s", fit: { model: "linear" } };
     const fits = { confidence: 0.95, curves: [{ group: "Drug", parameters: [{ name: "slope", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] }] };
