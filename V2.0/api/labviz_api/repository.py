@@ -1164,243 +1164,202 @@ class ProjectRepository:
             # Copy applied research history atomically with the project. Observation/source
             # identities describe the same acquired data; only revision ownership changes.
             # Every row keeps its time: the lists and the project's last drawing go by it.
-            research_exists = connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_revisions'"
+            research = connection.execute(
+                "SELECT * FROM research_revisions WHERE project_id=?", (source_project_id,)
+            ).fetchall()
+            revision_ids = {row["id"]: uuid4().hex for row in research}
+            for row in research:
+                connection.execute(
+                    "INSERT INTO research_revisions "
+                    "(id,project_id,parent_id,dataset_version_id,plan_json,created_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (
+                        revision_ids[row["id"]],
+                        project_id,
+                        revision_ids[row["parent_id"]] if row["parent_id"] else None,
+                        version_ids[row["dataset_version_id"]],
+                        row["plan_json"],
+                        row["created_at"],
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO research_prepared (revision_id,prepared_json) "
+                    "SELECT ?,prepared_json FROM research_prepared WHERE revision_id=?",
+                    (revision_ids[row["id"]], row["id"]),
+                )
+                copy_rows(connection, row["id"], revision_ids[row["id"]])
+            head = connection.execute(
+                "SELECT * FROM research_heads WHERE project_id=?", (source_project_id,)
             ).fetchone()
-            if research_exists:
-                research = connection.execute(
-                    "SELECT * FROM research_revisions WHERE project_id=?", (source_project_id,)
-                ).fetchall()
-                revision_ids = {row["id"]: uuid4().hex for row in research}
-                for row in research:
-                    connection.execute(
-                        "INSERT INTO research_revisions "
-                        "(id,project_id,parent_id,dataset_version_id,plan_json,created_at) "
-                        "VALUES (?,?,?,?,?,?)",
-                        (
-                            revision_ids[row["id"]],
-                            project_id,
-                            revision_ids[row["parent_id"]] if row["parent_id"] else None,
-                            version_ids[row["dataset_version_id"]],
-                            row["plan_json"],
-                            row["created_at"],
-                        ),
-                    )
-                    connection.execute(
-                        "INSERT INTO research_prepared (revision_id,prepared_json) "
-                        "SELECT ?,prepared_json FROM research_prepared WHERE revision_id=?",
-                        (revision_ids[row["id"]], row["id"]),
-                    )
-                    copy_rows(connection, row["id"], revision_ids[row["id"]])
-                head = connection.execute(
-                    "SELECT * FROM research_heads WHERE project_id=?", (source_project_id,)
-                ).fetchone()
-                if head:
-                    connection.execute(
-                        "INSERT INTO research_heads (project_id,revision_id,future_json) "
-                        "VALUES (?,?,?)",
-                        (
-                            project_id,
-                            revision_ids[head["revision_id"]],
-                            json.dumps(
-                                [revision_ids[key] for key in json.loads(head["future_json"])]
-                            ),
-                        ),
-                    )
+            if head:
+                connection.execute(
+                    "INSERT INTO research_heads (project_id,revision_id,future_json) "
+                    "VALUES (?,?,?)",
+                    (
+                        project_id,
+                        revision_ids[head["revision_id"]],
+                        json.dumps([revision_ids[key] for key in json.loads(head["future_json"])]),
+                    ),
+                )
 
-                charts_exist = connection.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_charts'"
+            chart_ids: dict[str, str] = {}
+            for chart in connection.execute(
+                "SELECT * FROM research_charts WHERE project_id=?", (source_project_id,)
+            ).fetchall():
+                chart_ids[chart["id"]] = uuid4().hex
+                connection.execute(
+                    "INSERT INTO research_charts "
+                    "(id,project_id,revision_id,result_json,"
+                    "svg_sha256,png_sha256,pdf_sha256,plan_sha256,created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        chart_ids[chart["id"]],
+                        project_id,
+                        revision_ids[chart["revision_id"]],
+                        chart["result_json"],
+                        chart["svg_sha256"],
+                        chart["png_sha256"],
+                        chart["pdf_sha256"],
+                        chart["plan_sha256"],
+                        chart["created_at"],
+                    ),
+                )
+
+            for source_panel in connection.execute(
+                "SELECT * FROM research_figure_sources WHERE project_id=?",
+                (source_project_id,),
+            ).fetchall():
+                chart_ids[source_panel["id"]] = uuid4().hex
+                connection.execute(
+                    "INSERT INTO research_figure_sources "
+                    "(id,project_id,result_json,created_at) "
+                    "VALUES (?,?,?,?)",
+                    (
+                        chart_ids[source_panel["id"]],
+                        project_id,
+                        source_panel["result_json"],
+                        source_panel["created_at"],
+                    ),
+                )
+            for old_id, new_id in chart_ids.items():
+                header = connection.execute(
+                    "SELECT header_json FROM research_panel_headers WHERE id=?",
+                    (old_id,),
                 ).fetchone()
-                if charts_exist:
-                    chart_ids: dict[str, str] = {}
-                    for chart in connection.execute(
-                        "SELECT * FROM research_charts WHERE project_id=?", (source_project_id,)
-                    ).fetchall():
-                        chart_ids[chart["id"]] = uuid4().hex
-                        connection.execute(
-                            "INSERT INTO research_charts "
-                            "(id,project_id,revision_id,result_json,"
-                            "svg_sha256,png_sha256,pdf_sha256,plan_sha256,created_at) "
-                            "VALUES (?,?,?,?,?,?,?,?,?)",
-                            (
-                                chart_ids[chart["id"]],
-                                project_id,
-                                revision_ids[chart["revision_id"]],
-                                chart["result_json"],
-                                chart["svg_sha256"],
-                                chart["png_sha256"],
-                                chart["pdf_sha256"],
-                                chart["plan_sha256"],
-                                chart["created_at"],
-                            ),
+                if header:
+                    data = json.loads(header["header_json"])
+                    data["revisionId"] = revision_ids.get(data["revisionId"], data["revisionId"])
+                    connection.execute(
+                        "INSERT INTO research_panel_headers "
+                        "(id,project_id,header_json) VALUES (?,?,?)",
+                        (new_id, project_id, json.dumps(data)),
+                    )
+            board_ids: dict[str, str] = {}
+            for board in connection.execute(
+                "SELECT * FROM research_figure_boards WHERE project_id=?",
+                (source_project_id,),
+            ).fetchall():
+                board_spec = json.loads(board["spec_json"])
+                if board_spec.get("schemaVersion") == 2:
+                    for panel in board_spec["panels"]:
+                        for layer in panel["layers"]:
+                            if layer.get("chartId"):
+                                layer["chartId"] = chart_ids[layer["chartId"]]
+                        for note in panel.get("annotations", []):
+                            if note["kind"] == "bound_bracket":
+                                old_id = note["chartId"]
+                                note["chartId"] = chart_ids.get(old_id, old_id)
+                elif "panelChartIds" not in board_spec:
+                    raise later_version()
+                else:
+                    board_spec["panelChartIds"] = [
+                        chart_ids[key] for key in board_spec["panelChartIds"]
+                    ]
+                new_board_id = uuid4().hex
+                board_ids[board["id"]] = new_board_id
+                connection.execute(
+                    "INSERT INTO research_figure_boards "
+                    "(id,project_id,spec_json,created_at) VALUES (?,?,?,?)",
+                    (
+                        new_board_id,
+                        project_id,
+                        json.dumps(board_spec),
+                        board["created_at"],
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO research_figure_artifacts "
+                    "(board_id,svg_sha256,png_sha256,pdf_sha256,scene_json) "
+                    "SELECT ?,svg_sha256,png_sha256,pdf_sha256,scene_json "
+                    "FROM research_figure_artifacts WHERE board_id=?",
+                    (new_board_id, board["id"]),
+                )
+                connection.execute(
+                    "INSERT INTO research_figure_panel_plans "
+                    "(board_id,panel,plan_sha256) "
+                    "SELECT ?,panel,plan_sha256 "
+                    "FROM research_figure_panel_plans WHERE board_id=?",
+                    (new_board_id, board["id"]),
+                )
+
+                job = connection.execute(
+                    "SELECT * FROM research_figure_jobs WHERE board_id=?", (board["id"],)
+                ).fetchone()
+                if job:
+                    panels = json.loads(job["panels_json"])
+                    for panel in panels:
+                        panel["chartId"] = chart_ids[panel["chartId"]]
+                        panel["revisionId"] = revision_ids.get(
+                            panel["revisionId"], panel["revisionId"]
                         )
+                    completed = job["state"] == "ready"
+                    connection.execute(
+                        "INSERT INTO research_figure_jobs "
+                        "(board_id,state,panels_json,error) "
+                        "VALUES (?,?,?,?)",
+                        (
+                            new_board_id,
+                            "ready" if completed else "failed",
+                            json.dumps(panels),
+                            None if completed else "Copied layout saved; retry generation.",
+                        ),
+                    )
 
-                    boards_exist = connection.execute(
-                        "SELECT 1 FROM sqlite_master WHERE type='table' "
-                        "AND name='research_figure_boards'"
-                    ).fetchone()
-                    if boards_exist:
-                        sources_exist = connection.execute(
-                            "SELECT 1 FROM sqlite_master WHERE name='research_figure_sources'"
-                        ).fetchone()
-                        if sources_exist:
-                            for source_panel in connection.execute(
-                                "SELECT * FROM research_figure_sources WHERE project_id=?",
-                                (source_project_id,),
-                            ).fetchall():
-                                chart_ids[source_panel["id"]] = uuid4().hex
-                                connection.execute(
-                                    "INSERT INTO research_figure_sources "
-                                    "(id,project_id,result_json,created_at) "
-                                    "VALUES (?,?,?,?)",
-                                    (
-                                        chart_ids[source_panel["id"]],
-                                        project_id,
-                                        source_panel["result_json"],
-                                        source_panel["created_at"],
-                                    ),
-                                )
-                        headers_exist = connection.execute(
-                            "SELECT 1 FROM sqlite_master WHERE name='research_panel_headers'"
-                        ).fetchone()
-                        if headers_exist:
-                            for old_id, new_id in chart_ids.items():
-                                header = connection.execute(
-                                    "SELECT header_json FROM research_panel_headers WHERE id=?",
-                                    (old_id,),
-                                ).fetchone()
-                                if header:
-                                    data = json.loads(header["header_json"])
-                                    data["revisionId"] = revision_ids.get(
-                                        data["revisionId"], data["revisionId"]
-                                    )
-                                    connection.execute(
-                                        "INSERT INTO research_panel_headers "
-                                        "(id,project_id,header_json) VALUES (?,?,?)",
-                                        (new_id, project_id, json.dumps(data)),
-                                    )
-                        board_ids: dict[str, str] = {}
-                        for board in connection.execute(
-                            "SELECT * FROM research_figure_boards WHERE project_id=?",
-                            (source_project_id,),
-                        ).fetchall():
-                            board_spec = json.loads(board["spec_json"])
-                            if board_spec.get("schemaVersion") == 2:
-                                for panel in board_spec["panels"]:
-                                    for layer in panel["layers"]:
-                                        if layer.get("chartId"):
-                                            layer["chartId"] = chart_ids[layer["chartId"]]
-                                    for note in panel.get("annotations", []):
-                                        if note["kind"] == "bound_bracket":
-                                            old_id = note["chartId"]
-                                            note["chartId"] = chart_ids.get(old_id, old_id)
-                            elif "panelChartIds" not in board_spec:
-                                raise later_version()
-                            else:
-                                board_spec["panelChartIds"] = [
-                                    chart_ids[key] for key in board_spec["panelChartIds"]
-                                ]
-                            new_board_id = uuid4().hex
-                            board_ids[board["id"]] = new_board_id
-                            connection.execute(
-                                "INSERT INTO research_figure_boards "
-                                "(id,project_id,spec_json,created_at) VALUES (?,?,?,?)",
-                                (
-                                    new_board_id,
-                                    project_id,
-                                    json.dumps(board_spec),
-                                    board["created_at"],
-                                ),
-                            )
-                            if sources_exist:
-                                connection.execute(
-                                    "INSERT INTO research_figure_artifacts "
-                                    "(board_id,svg_sha256,png_sha256,pdf_sha256,scene_json) "
-                                    "SELECT ?,svg_sha256,png_sha256,pdf_sha256,scene_json "
-                                    "FROM research_figure_artifacts WHERE board_id=?",
-                                    (new_board_id, board["id"]),
-                                )
-                                connection.execute(
-                                    "INSERT INTO research_figure_panel_plans "
-                                    "(board_id,panel,plan_sha256) "
-                                    "SELECT ?,panel,plan_sha256 "
-                                    "FROM research_figure_panel_plans WHERE board_id=?",
-                                    (new_board_id, board["id"]),
-                                )
-
-                            jobs_exist = connection.execute(
-                                "SELECT 1 FROM sqlite_master WHERE name='research_figure_jobs'"
-                            ).fetchone()
-                            job = (
-                                connection.execute(
-                                    "SELECT * FROM research_figure_jobs WHERE board_id=?",
-                                    (board["id"],),
-                                ).fetchone()
-                                if jobs_exist
-                                else None
-                            )
-                            if job:
-                                panels = json.loads(job["panels_json"])
-                                for panel in panels:
-                                    panel["chartId"] = chart_ids[panel["chartId"]]
-                                    panel["revisionId"] = revision_ids.get(
-                                        panel["revisionId"], panel["revisionId"]
-                                    )
-                                completed = job["state"] == "ready"
-                                connection.execute(
-                                    "INSERT INTO research_figure_jobs "
-                                    "(board_id,state,panels_json,error) "
-                                    "VALUES (?,?,?,?)",
-                                    (
-                                        new_board_id,
-                                        "ready" if completed else "failed",
-                                        json.dumps(panels),
-                                        None
-                                        if completed
-                                        else "Copied layout saved; retry generation.",
-                                    ),
-                                )
-
-                        reuse_exists = connection.execute(
-                            "SELECT 1 FROM sqlite_master WHERE type='table' "
-                            "AND name='research_templates'"
-                        ).fetchone()
-                        if reuse_exists:
-                            for template in connection.execute(
-                                "SELECT * FROM research_templates WHERE project_id=?",
-                                (source_project_id,),
-                            ).fetchall():
-                                connection.execute(
-                                    "INSERT INTO research_templates "
-                                    "(id,project_id,spec_json,created_at) "
-                                    "VALUES (?,?,?,?)",
-                                    (
-                                        uuid4().hex,
-                                        project_id,
-                                        template["spec_json"],
-                                        template["created_at"],
-                                    ),
-                                )
-                            for output in connection.execute(
-                                "SELECT * FROM research_outputs WHERE project_id=?",
-                                (source_project_id,),
-                            ).fetchall():
-                                # Keep the frozen archive and its original provenance byte-for-byte.
-                                connection.execute(
-                                    "INSERT INTO research_outputs "
-                                    "(id,project_id,board_id,manifest_json,notes_json,"
-                                    "sha256,created_at) "
-                                    "VALUES (?,?,?,?,?,?,?)",
-                                    (
-                                        uuid4().hex,
-                                        project_id,
-                                        board_ids[output["board_id"]],
-                                        output["manifest_json"],
-                                        output["notes_json"],
-                                        output["sha256"],
-                                        output["created_at"],
-                                    ),
-                                )
+            for template in connection.execute(
+                "SELECT * FROM research_templates WHERE project_id=?",
+                (source_project_id,),
+            ).fetchall():
+                connection.execute(
+                    "INSERT INTO research_templates "
+                    "(id,project_id,spec_json,created_at) "
+                    "VALUES (?,?,?,?)",
+                    (
+                        uuid4().hex,
+                        project_id,
+                        template["spec_json"],
+                        template["created_at"],
+                    ),
+                )
+            for output in connection.execute(
+                "SELECT * FROM research_outputs WHERE project_id=?",
+                (source_project_id,),
+            ).fetchall():
+                # Keep the frozen archive and its original provenance byte-for-byte.
+                connection.execute(
+                    "INSERT INTO research_outputs "
+                    "(id,project_id,board_id,manifest_json,notes_json,"
+                    "sha256,created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (
+                        uuid4().hex,
+                        project_id,
+                        board_ids[output["board_id"]],
+                        output["manifest_json"],
+                        output["notes_json"],
+                        output["sha256"],
+                        output["created_at"],
+                    ),
+                )
 
     def delete_project(self, project_id: str) -> bool:
         with connect(self.database_path) as connection:
