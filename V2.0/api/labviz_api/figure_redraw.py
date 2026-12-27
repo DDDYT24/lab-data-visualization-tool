@@ -13,7 +13,7 @@ from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, layer_ids, proj
 from .plan_notes import marked_plan
 from .refusals import PreparationError
 from .research_chart_render import draw_plan
-from .research_chart_store import save_chart
+from .research_chart_store import chart_with_result, save_chart
 from .research_figure_sources import source
 from .research_preparation import PreparationPlan
 from .research_reuse import Renames, brackets_of, chart_on, scientific_recipe
@@ -54,28 +54,26 @@ def redraw_figure(
 
     A chart of other data, or one that the new data cannot give, stays as it is and is named.
     """
-    with store.connect() as connection:
-        store.check_head(connection, project_id, revision_id)
-        prepared = from_json(
-            store.prepared(connection, project_id, revision_id, keep=False), allow_inf_nan=False
-        )
-        raw = store.raw(connection, project_id, revision_id)
-        plan = table_plan(prepared["plan"])
+    store.require_head(project_id, revision_id)
+    prepared = from_json(
+        store.read_prepared(project_id, revision_id, keep=False), allow_inf_nan=False
+    )
+    raw = store.read_raw(project_id, revision_id)
+    plan = table_plan(prepared["plan"])
     figure = as_figure(spec).model_copy(deep=True)
     keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
     followed: dict[str, Renames | None] = {revision_id: None}
     names: dict[str, str] = {}
     kept: list[dict[str, Any]] = []
     for key in keys:
-        with store.connect() as connection:
-            panel = source(connection, project_id, key)
-            revision = panel["revisionId"]
-            if revision == revision_id:
-                continue
-            if "scientific" in panel and revision not in followed:
-                old_plan = table_plan(store.revision(connection, project_id, revision)["plan_json"])
-                old_raw = store.raw(connection, project_id, revision)
-                followed[revision] = successor(old_raw, old_plan, raw, plan)
+        panel = source(store, project_id, key)
+        revision = panel["revisionId"]
+        if revision == revision_id:
+            continue
+        if "scientific" in panel and revision not in followed:
+            old_plan = table_plan(store.read_revision(project_id, revision)["plan_json"])
+            old_raw = store.read_raw(project_id, revision)
+            followed[revision] = successor(old_raw, old_plan, raw, plan)
         renames = followed.get(revision)
         refusal = None
         if renames is not None:
@@ -133,14 +131,8 @@ def labels(figure: FigureSpec, key: str) -> list[str]:
 
 def saved(store: ResearchStore, project_id: str, revision_id: str, result: dict[str, Any]) -> str:
     """The chart with this result, saved now unless it was drawn before."""
-    with store.connect() as connection:
-        row = connection.execute(
-            "SELECT c.id FROM research_charts c JOIN research_panel_headers h ON h.id=c.id "
-            "WHERE c.project_id=? AND c.revision_id=? "
-            "AND json_extract(h.header_json,'$.resultSha256')=?",
-            (project_id, revision_id, result["resultSha256"]),
-        ).fetchone()
-    if row is not None:
-        return str(row["id"])
+    drawn = chart_with_result(store, project_id, revision_id, result["resultSha256"])
+    if drawn is not None:
+        return drawn
     plan = marked_plan(result)
     return save_chart(store, project_id, revision_id, result, draw_plan(plan), plan)

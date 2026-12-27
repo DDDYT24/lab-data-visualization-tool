@@ -16,7 +16,7 @@ from labviz_api.processing import MAX_CLASSIC_GROUPS, MAX_TABLE_CELLS, MAX_TABLE
 from labviz_api.refusals import PARAMS, STATUS, PreparationError, RefusalCode
 from labviz_api.render_plan import RenderPlan
 from labviz_api.research_charts import MAX_GROUPS, ScientificChartSpec
-from labviz_api.research_figure_board import refusal, refusal_text
+from labviz_api.research_figure_store import refusal, refusal_text
 from labviz_api.research_preparation import LIMITS
 from scripts.export_capabilities import CONTRACTS, build
 

@@ -8,6 +8,7 @@ its package is left out.
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterator
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -98,9 +99,12 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "repository",
         "research_chart_store",
         "research_dataset",
+        "research_figure_store",
+        "research_output_store",
         "research_panel_headers",
         "research_rows",
         "research_store",
+        "research_template_store",
         "source_data",
         "storage",
     ),
@@ -166,6 +170,29 @@ REMAINING: dict[tuple[str, str], str] = {
     ("research_preparation", "research_tables"): (
         "prepare checks a chart table with the table rules, which build on preparation"
     ),
+}
+
+# A statement as it is written here: keywords in capitals, names in small letters.
+STATEMENT = re.compile(
+    r"\bSELECT\s.*\bFROM\b|\bINSERT\s(OR\s[A-Z]+\s)?INTO\b|\bUPDATE\s+\w+\s+SET\b"
+    r"|\bDELETE\s+FROM\b|\b(CREATE|ALTER|DROP)\s(TABLE|INDEX)\b"
+    r"|\bBEGIN IMMEDIATE\b|\bPRAGMA\s",
+    re.DOTALL,
+)
+OWNS_THE_FILE = "works on the database file itself, before or beside the service"
+MAINTENANCE = "PostgreSQL maintenance, which moves down together with REMAINING"
+# What a module above storage still does with the database, each with its reason.
+DATABASE_ABOVE_STORAGE: dict[str, tuple[set[str], str]] = {
+    "desktop_lifecycle": ({"import", "connect", "execute", "statement"}, OWNS_THE_FILE),
+    "installed_lifecycle": ({"import", "connect", "execute", "statement"}, OWNS_THE_FILE),
+    "main": ({"import"}, "names sqlite3.Error to answer when the disk or the file fails"),
+    "persistence_types": ({"import"}, "tells a full disk by the class and code of the error"),
+    "workers.garbage_collection": ({"import"}, MAINTENANCE),
+    "workers.leases": ({"import", "execute"}, MAINTENANCE),
+    "workers.metadata_cleanup": ({"import", "execute"}, MAINTENANCE),
+    "workers.lifecycle": ({"import"}, MAINTENANCE),
+    "workers.orphan_staging": ({"import"}, MAINTENANCE),
+    "workers.reconciliation": ({"import"}, MAINTENANCE),
 }
 
 
@@ -245,6 +272,27 @@ def upward_imports(graph: dict[str, set[str]]) -> set[tuple[str, str]]:
     }
 
 
+def database_use(path: Path, package: Path) -> set[str]:
+    """How a module touches a database: by import, connection, call or the text of a statement."""
+    used, texts = set(), []
+    if {n.partition(".")[0] for n in imported_names(path, package)} & {"sqlite3", "sqlalchemy"}:
+        used.add("import")
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call):
+            called = ast.unparse(node.func).rpartition(".")[2]
+            if called == "connect":
+                used.add("connect")
+            elif called in {"execute", "executemany", "executescript"}:
+                used.add("execute")
+        elif isinstance(node, ast.JoinedStr):
+            texts.append("".join(str(getattr(part, "value", "")) for part in node.values))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            texts.append(node.value)
+    if any(STATEMENT.search(text) for text in texts):
+        used.add("statement")
+    return used
+
+
 def import_cycle(graph: dict[str, set[str]]) -> list[str]:
     try:
         TopologicalSorter(graph).prepare()
@@ -304,6 +352,34 @@ def test_the_inner_layers_know_no_framework() -> None:
         and (used := {n.partition(".")[0] for n in imported_names(path, PACKAGE)} & FRAMEWORKS)
     }
     assert not found, f"Web, database and drawing libraries belong in outer layers: {found}"
+
+
+def test_only_storage_speaks_to_the_database() -> None:
+    found = {
+        name: used
+        for name, path in package_modules(PACKAGE).items()
+        if layer_of(name) != "storage" and (used := database_use(path, PACKAGE))
+    }
+    excused = {name: allowed for name, (allowed, _) in DATABASE_ABOVE_STORAGE.items()}
+    assert found == excused, (
+        "Give the module a function of the storage layer to call instead. "
+        "A line of DATABASE_ABOVE_STORAGE that is no longer true goes."
+    )
+
+
+def test_the_reader_finds_a_statement_and_a_connection(tmp_path: Path) -> None:
+    planted = {
+        "import": "def later():\n    from sqlalchemy import text\n",
+        "connect": "with store.connect() as c:\n    pass\n",
+        "execute": "rows = c.executemany(text, rows)\n",
+        "statement": "text = (f'SELECT {columns} '\n    'FROM projects WHERE id=?')\n",
+    }
+    for kind, code in planted.items():
+        path = tmp_path / "sample.py"
+        path.write_text(code, encoding="utf-8")
+        assert database_use(path, tmp_path) == {kind}
+    path.write_text('"""Select a sheet from the file, then update it."""\n', encoding="utf-8")
+    assert not database_use(path, tmp_path)
 
 
 def test_the_reader_finds_every_import_that_runs(tmp_path: Path) -> None:

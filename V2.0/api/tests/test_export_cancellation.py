@@ -13,12 +13,13 @@ from test_research_api import project, settings, unlock
 from test_research_figure_board import charts
 
 import labviz_api.classic_chart_render as classic_render
-import labviz_api.research_figure_jobs as figure_jobs
+import labviz_api.research_figure_store as figure_store
 import labviz_api.research_tiff as research_tiff
 from labviz_api import cancellation
 from labviz_api.main import create_app
 from labviz_api.persistence.sqlite import SqliteProjectStore
-from labviz_api.research_figure_board import SceneIndex, insert_artifacts
+from labviz_api.research_figure_board import SceneIndex
+from labviz_api.research_figure_store import insert_artifacts
 from labviz_api.research_store import ResearchStore
 
 
@@ -99,7 +100,7 @@ def test_cancel_running_and_queued_figures_then_retry_after_restart(
                 row = connection.execute(
                     "SELECT state,error FROM research_figure_jobs WHERE board_id=?", (running,)
                 ).fetchone()
-                assert tuple(row) == ("running", figure_jobs.CANCELLED_ERROR)
+                assert tuple(row) == ("running", figure_store.CANCELLED_ERROR)
                 assert (
                     connection.execute("SELECT count(*) FROM research_figure_artifacts").fetchone()[
                         0
@@ -185,7 +186,7 @@ def test_figure_cancel_and_publication_choose_one_result(
         if cancel_first:
             monkeypatch.setattr(SceneIndex, "build", staticmethod(pause_after_index))
         else:
-            monkeypatch.setattr(figure_jobs, "insert_artifacts", pause_before_insert)
+            monkeypatch.setattr(figure_store, "insert_artifacts", pause_before_insert)
         board_id = _queue(client, base, spec)
         url = f"{base}/{board_id}"
         try:

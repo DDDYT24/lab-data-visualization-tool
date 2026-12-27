@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from sqlite3 import Connection
 from time import perf_counter
 from typing import Annotated, Any, Literal
 
@@ -235,20 +234,16 @@ class ChartDrafts(LatestDrafts):
 
     def _applied(self, project_id: str, revision_id: str | None) -> dict[str, Any]:
         """The applied revision, the only one a chart can be saved of."""
-        with self.store.connect() as connection:
-            self.store.check_head(connection, project_id, revision_id)
-            assert revision_id is not None
-            return self._snapshot(connection, project_id, revision_id)
+        self.store.require_head(project_id, revision_id)
+        assert revision_id is not None
+        return self._snapshot(project_id, revision_id)
 
     def _charted(self, project_id: str, chart_id: str) -> dict[str, Any]:
         """The data a saved chart was made of, to look at them in another way."""
         revision_id = chart_row(self.store, project_id, chart_id, header_only=True)["revision_id"]
-        with self.store.connect() as connection:
-            return self._snapshot(connection, project_id, revision_id)
+        return self._snapshot(project_id, revision_id)
 
-    def _snapshot(
-        self, connection: Connection, project_id: str, revision_id: str
-    ) -> dict[str, Any]:
-        text = self.store.prepared(connection, project_id, revision_id, keep=False)
+    def _snapshot(self, project_id: str, revision_id: str) -> dict[str, Any]:
+        text = self.store.read_prepared(project_id, revision_id, keep=False)
         prepared: dict[str, Any] = from_json(text, cache_strings="all", allow_inf_nan=False)
         return prepared

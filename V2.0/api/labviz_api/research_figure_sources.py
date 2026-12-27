@@ -15,19 +15,16 @@ else:
 
 import hashlib
 import json
-from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
-
-from pydantic_core import to_json
 
 from .engine.layers import LAYERS
 from .models import ChartSpec
 from .plan_classic import envelope_positions
 from .processing import _json_value, analyze_chart, serialize_dataframe
 from .refusals import PreparationError
-from .research_panel_headers import remember_header, source_header
+from .research_figure_store import panel_record
 from .research_preparation import stable_id
+from .research_store import ResearchStore
 from .saved_work import captured_panel, chart_result, chart_spec
 
 
@@ -286,40 +283,11 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
     }
 
 
-def source(connection: Any, project_id: str, identifier: str) -> dict[str, Any]:
-    row = connection.execute(
-        "SELECT revision_id,result_json FROM research_charts WHERE project_id=? AND id=?",
-        (project_id, identifier),
-    ).fetchone()
-    if row:
-        result = chart_result(row["result_json"])
-        # A figure is drawn with the styles that were chosen: they have to be known too.
-        chart_spec(result)
-        return scientific_source(result, row["revision_id"])
-    row = connection.execute(
-        "SELECT result_json FROM research_figure_sources WHERE project_id=? AND id=?",
-        (project_id, identifier),
-    ).fetchone()
-    if row:
-        return captured_panel(row["result_json"])
-    raise PreparationError(
-        "figure-chart-unavailable", "Choose saved panels belonging to this project."
-    )
-
-
-def save_source(store: Any, project_id: str, result: dict[str, Any]) -> str:
-    identifier = uuid4().hex
-    with store.connect() as connection:
-        connection.execute(
-            "INSERT INTO research_figure_sources (id,project_id,result_json,created_at) "
-            "VALUES (?,?,?,?)",
-            (
-                identifier,
-                project_id,
-                # Each builder already checks finite JSON through its full digest.
-                to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
-                datetime.now(UTC).isoformat(),
-            ),
-        )
-        remember_header(connection, project_id, identifier, source_header(result))
-    return identifier
+def source(store: ResearchStore, project_id: str, identifier: str) -> dict[str, Any]:
+    revision, text = panel_record(store, project_id, identifier)
+    if revision is None:
+        return captured_panel(text)
+    result = chart_result(text)
+    # A figure is drawn with the styles that were chosen: they have to be known too.
+    chart_spec(result)
+    return scientific_source(result, revision)

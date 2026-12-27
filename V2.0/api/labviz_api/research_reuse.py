@@ -21,7 +21,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, NoReturn
 from uuid import uuid4
 
-from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
@@ -41,11 +40,20 @@ from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
 from .research_charts import ScientificChartSpec, compute_chart
 from .research_dataset import encode_raw
-from .research_figure_board import artifact_row, insert_artifacts
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
+from .research_figure_store import artifact_row, board_row
 from .research_preparation import PreparationPlan, TableStep, prepare
 from .research_store import ResearchStore
+from .research_template_store import (
+    NewBoard,
+    NewChart,
+    NewRevision,
+    apply_workflow,
+    insert_template,
+    stage_workflow,
+    workflow_draft,
+)
 from .result_difference import difference, result_facts
 from .saved_work import chart_spec, table_plan
 from .table_charts import table_chart
@@ -78,11 +86,7 @@ def save_template(
     ):
         raise_count_table()
     identifier, text, created = uuid4().hex, spec.model_dump_json(), now()
-    with store.connect() as c:
-        c.execute(
-            "INSERT INTO research_templates (id,project_id,spec_json,created_at) VALUES (?,?,?,?)",
-            (identifier, project_id, text, created),
-        )
+    insert_template(store, project_id, identifier, text, created)
     return template_view(identifier, text, created)
 
 
@@ -189,49 +193,43 @@ def legacy_recipe(panel: dict[str, Any], table: int, palette: str) -> TemplateCh
 def template_from_board(
     store: ResearchStore, project_id: str, board_id: str, name: str
 ) -> StoredTemplate:
-    with store.connect() as c:
-        board = c.execute(
-            "SELECT spec_json FROM research_figure_boards WHERE project_id=? AND id=?",
-            (project_id, board_id),
-        ).fetchone()
-        if board is None:
-            raise PreparationError("figure-not-found", "Choose a saved figure.")
-        stored = saved_work.figure(board["spec_json"])
-        figure = as_figure(stored)
-        keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
-        panels = [source(c, project_id, key) for key in keys]
-        if any(table_chart(panel) for panel in panels):
-            raise_count_table()
-        for placed, stack in zip(figure.panels, layer_ids(figure), strict=True):
-            if any(
-                isinstance(note, BoundBracket) and note.chart_id not in stack
-                for note in placed.annotations
-            ):
-                raise PreparationError(
-                    "bracket-chart", "The bracket must reference the panel chart."
-                )
-        # Panels of one revision share its table.
-        tables: dict[str, int] = {}
-        sources: list[TemplateSource] = []
-        charts: list[TemplateChart] = []
-        for panel in panels:
-            revision_id = panel["revisionId"]
-            if revision_id not in tables:
-                tables[revision_id] = len(sources)
-                sources.append(
-                    table_recipe(store, c, project_id, revision_id)
-                    if "scientific" in panel
-                    else TemplateSource(columns=panel["frame"]["columns"])
-                )
-            table = tables[revision_id]
-            charts.append(
-                scientific_recipe(panel, table)
+    board = board_row(store, project_id, board_id)
+    if board is None:
+        raise PreparationError("figure-not-found", "Choose a saved figure.")
+    stored = saved_work.figure(board["spec_json"])
+    figure = as_figure(stored)
+    keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
+    panels = [source(store, project_id, key) for key in keys]
+    if any(table_chart(panel) for panel in panels):
+        raise_count_table()
+    for placed, stack in zip(figure.panels, layer_ids(figure), strict=True):
+        if any(
+            isinstance(note, BoundBracket) and note.chart_id not in stack
+            for note in placed.annotations
+        ):
+            raise PreparationError("bracket-chart", "The bracket must reference the panel chart.")
+    # Panels of one revision share its table.
+    tables: dict[str, int] = {}
+    sources: list[TemplateSource] = []
+    charts: list[TemplateChart] = []
+    for panel in panels:
+        revision_id = panel["revisionId"]
+        if revision_id not in tables:
+            tables[revision_id] = len(sources)
+            sources.append(
+                table_recipe(store, project_id, revision_id)
                 if "scientific" in panel
-                else legacy_recipe(panel, table, figure.palette.categorical)
+                else TemplateSource(columns=panel["frame"]["columns"])
             )
-        facts = [
-            result_facts(panel["scientific"]) if "scientific" in panel else None for panel in panels
-        ]
+        table = tables[revision_id]
+        charts.append(
+            scientific_recipe(panel, table)
+            if "scientific" in panel
+            else legacy_recipe(panel, table, figure.palette.categorical)
+        )
+    facts = [
+        result_facts(panel["scientific"]) if "scientific" in panel else None for panel in panels
+    ]
     return StoredTemplate(
         name=name,
         figure=with_charts(figure, {key: chart_key(i) for i, key in enumerate(keys)}),
@@ -245,31 +243,18 @@ def template_from_board(
     )
 
 
-def table_recipe(store: ResearchStore, c: Any, project_id: str, revision_id: str) -> TemplateSource:
-    plan = table_plan(store.revision(c, project_id, revision_id)["plan_json"])
+def table_recipe(store: ResearchStore, project_id: str, revision_id: str) -> TemplateSource:
+    plan = table_plan(store.read_revision(project_id, revision_id)["plan_json"])
     plan.exclusions = []
     # Other data have not come from this workbook or Prism file.
     plan.workbook = None
     for step in plan.steps:
         if isinstance(step, TableStep):
             step.origin = step.struck_reason = None
-    columns = store.raw(c, project_id, revision_id)["columns"]
+    columns = store.read_raw(project_id, revision_id)["columns"]
     return TemplateSource(
         columns=[column for column in columns if not column.startswith("__labviz_")], plan=plan
     )
-
-
-def template_text(store: ResearchStore, project_id: str, template_id: str) -> str:
-    with store.connect() as c:
-        row = c.execute(
-            "SELECT spec_json FROM research_templates WHERE project_id=? AND id=?",
-            (project_id, template_id),
-        ).fetchone()
-    if row is None:
-        raise PreparationError(
-            "template-not-found", "This template is not available in the project."
-        )
-    return str(row["spec_json"])
 
 
 def group_mapping(plan: PreparationPlan, mapping: dict[str, str]) -> dict[str, str]:
@@ -640,20 +625,7 @@ def preview_template(
         "reports": reports,
         "figureError": figure_error,
     }
-    with store.connect() as c:
-        c.execute("BEGIN IMMEDIATE")
-        store.check_head(c, project_id, expected)
-        c.execute(
-            (
-                "INSERT INTO research_workflow_drafts "
-                "(project_id,token,expected_revision,payload_json,created_at) "
-                "VALUES (?,?,?,?,?) ON "
-                "CONFLICT(project_id) DO UPDATE SET token=excluded.token,expected_revision=ex"
-                "cluded.expected_revision,payload_json=excluded.payload_json,created_at=exclu"
-                "ded.created_at"
-            ),
-            (project_id, token, expected, json.dumps(payload, allow_nan=False), now()),
-        )
+    stage_workflow(store, project_id, token, expected, payload)
     return {
         "token": token,
         "expectedRevision": expected,
@@ -678,11 +650,7 @@ def draw_figure(
 def apply_template(
     store: ResearchStore, project_id: str, token: str, expected: str | None
 ) -> dict[str, Any]:
-    with store.connect() as c:
-        draft = c.execute(
-            "SELECT * FROM research_workflow_drafts WHERE project_id=? AND token=?",
-            (project_id, token),
-        ).fetchone()
+    draft = workflow_draft(store, project_id, token)
     if (
         draft is None
         or draft["expected_revision"] != expected
@@ -694,11 +662,12 @@ def apply_template(
         raise PreparationError("template-blocked", "Resolve at least one panel before applying.")
     spec = StoredTemplate.model_validate(payload["template"])
     timestamp = now()
-    charts, legacy_panels, ids = [], [], []
+    charts: list[NewChart] = []
+    legacy_panels: list[tuple[str, str]] = []
+    ids = []
     loaded: dict[str, dict[str, Any]] = {}
     # One revision for each table, however many charts it has.
     revisions: dict[int, tuple[str, str | None]] = {}
-    artifacts: dict[str, bytes] | None = None
     parent = expected
     for entry in payload["ready"]:
         key = uuid4().hex
@@ -710,104 +679,56 @@ def apply_template(
                 parent = revisions[entry["source"]][0]
             revision = revisions[entry["source"]][0]
             plan = marked_plan(result)
-            artifacts = draw_plan(plan)
             charts.append(
-                (
+                NewChart(
                     key,
-                    project_id,
                     revision,
                     json.dumps(result, allow_nan=False),
-                    artifacts["svg"],
-                    artifacts["png"],
-                    artifacts["pdf"],
+                    draw_plan(plan),
                     plan_bytes(plan),
-                    timestamp,
                 )
             )
             loaded[key] = scientific_source(result, revision)
         else:
-            legacy_panels.append((key, project_id, json.dumps(result, allow_nan=False), timestamp))
+            legacy_panels.append((key, json.dumps(result, allow_nan=False)))
             loaded[key] = result
     datasets = {
         index: encode_raw(payload["files"][index])
         for index in sorted({payload["fileOf"][table] for table in revisions})
     }
-    board_id = None
-    artifacts = None
-    scene = None
+    board = None
     if len(ids) == len(spec.charts) and payload["figureError"] is None:
         figure = spec.bind_figure(ids)
         artifacts, scene = draw_figure(loaded, figure)
-        board_id = uuid4().hex
-    with store.connect() as c:
-        c.execute("BEGIN IMMEDIATE")
-        store.check_head(c, project_id, expected)
-        if (
-            c.execute(
-                "SELECT token FROM research_workflow_drafts WHERE project_id=? AND token=?",
-                (project_id, token),
-            ).fetchone()
-            is None
-        ):
-            raise PreparationError(
-                "preview-expired", "Preview has already been consumed or replaced."
-            )
-        for table, (revision_id, parent_id) in revisions.items():
-            file = payload["fileOf"][table]
-            store.insert_revision(
-                c,
-                revision_id=revision_id,
-                project_id=project_id,
-                parent_id=parent_id,
-                raw=payload["files"][file],
-                dataset=datasets[file],
-                prepared_json=json.dumps(payload["prepared"][str(table)], allow_nan=False),
-                created_at=timestamp,
-            )
-        c.executemany(
-            "INSERT INTO research_charts "
-            "(id,project_id,revision_id,result_json,svg_sha256,png_sha256,pdf_sha256,"
-            "plan_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            [
-                (
-                    *chart[:4],
-                    *(
-                        remember(c, store.artifacts, payload, media_type=MEDIA_TYPES[kind])
-                        for kind, payload in zip(
-                            ("svg", "png", "pdf", "json"), chart[4:8], strict=True
-                        )
-                    ),
-                    chart[8],
-                )
-                for chart in charts
-            ],
+        board = NewBoard(
+            uuid4().hex,
+            figure.model_dump_json(),
+            artifacts,
+            json.dumps(scene, allow_nan=False),
         )
-        c.executemany(
-            "INSERT INTO research_figure_sources (id,project_id,result_json,created_at) "
-            "VALUES (?,?,?,?)",
-            legacy_panels,
-        )
-        if revisions:
-            c.execute(
-                (
-                    "INSERT INTO research_heads (project_id,revision_id,future_json) "
-                    "VALUES (?,?,'[]') ON CONFLICT(project_id) DO "
-                    "UPDATE SET revision_id=excluded.revision_id,future_json='[]'"
-                ),
-                (project_id, parent),
+    apply_workflow(
+        store,
+        project_id,
+        token,
+        expected,
+        timestamp,
+        revisions=[
+            NewRevision(
+                revision_id,
+                parent_id,
+                payload["files"][payload["fileOf"][table]],
+                datasets[payload["fileOf"][table]],
+                json.dumps(payload["prepared"][str(table)], allow_nan=False),
             )
-            c.execute("DELETE FROM research_drafts WHERE project_id=?", (project_id,))
-        if board_id and artifacts is not None:
-            c.execute(
-                "INSERT INTO research_figure_boards (id,project_id,spec_json,created_at) "
-                "VALUES (?,?,?,?)",
-                (board_id, project_id, figure.model_dump_json(), timestamp),
-            )
-            insert_artifacts(c, store, board_id, artifacts, json.dumps(scene, allow_nan=False))
-        c.execute("DELETE FROM research_workflow_drafts WHERE project_id=?", (project_id,))
+            for table, (revision_id, parent_id) in revisions.items()
+        ],
+        charts=charts,
+        panels=legacy_panels,
+        board=board,
+    )
     return {
         "chartIds": ids,
-        "boardId": board_id,
+        "boardId": board.id if board else None,
         "revisionId": parent,
         "panels": payload["reports"],
     }

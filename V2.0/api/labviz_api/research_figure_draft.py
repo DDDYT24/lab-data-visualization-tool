@@ -123,11 +123,10 @@ class FigureDrafts(LatestDrafts):
             last, forgotten = self.kept, self.forgotten
             self.kept = None
         kept, plans = (last[1], last[2]) if last is not None and last[0] == project_id else ({}, {})
-        with self.store.connect() as connection:
-            loaded = {
-                item: kept[item] if item in kept else source(connection, project_id, item)
-                for item in dict.fromkeys(identifiers)
-            }
+        loaded = {
+            item: kept[item] if item in kept else source(self.store, project_id, item)
+            for item in dict.fromkeys(identifiers)
+        }
         results = {
             item["scientific"]["resultSha256"] for item in loaded.values() if "scientific" in item
         }

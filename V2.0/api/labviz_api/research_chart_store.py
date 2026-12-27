@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -28,6 +29,38 @@ CHART_PAGE_ROWS = 100
 CHART_VIEW_VERSION = 1
 
 
+def insert_chart(
+    connection: sqlite3.Connection,
+    store: ResearchStore,
+    project_id: str,
+    revision: str,
+    identifier: str,
+    *,
+    result_json: str,
+    artifacts: dict[str, bytes],
+    plan: bytes,
+    created_at: str,
+) -> None:
+    digests = [
+        remember(connection, store.artifacts, artifacts[kind], media_type=MEDIA_TYPES[kind])
+        for kind in ("svg", "png", "pdf")
+    ]
+    connection.execute(
+        "INSERT INTO research_charts "
+        "(id,project_id,revision_id,result_json,svg_sha256,png_sha256,pdf_sha256,"
+        "plan_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            identifier,
+            project_id,
+            revision,
+            result_json,
+            *digests,
+            remember(connection, store.artifacts, plan, media_type=MEDIA_TYPES["json"]),
+            created_at,
+        ),
+    )
+
+
 def save_chart(
     store: ResearchStore,
     project_id: str,
@@ -41,26 +74,16 @@ def save_chart(
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         store.check_head(connection, project_id, revision)
-        digests = [
-            remember(connection, store.artifacts, artifacts[kind], media_type=MEDIA_TYPES[kind])
-            for kind in ("svg", "png", "pdf")
-        ]
-        plan_digest = remember(
-            connection, store.artifacts, plan_bytes(plan), media_type=MEDIA_TYPES["json"]
-        )
-        connection.execute(
-            "INSERT INTO research_charts "
-            "(id,project_id,revision_id,result_json,svg_sha256,png_sha256,pdf_sha256,"
-            "plan_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (
-                identifier,
-                project_id,
-                revision,
-                to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
-                *digests,
-                plan_digest,
-                created_at,
-            ),
+        insert_chart(
+            connection,
+            store,
+            project_id,
+            revision,
+            identifier,
+            result_json=to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
+            artifacts=artifacts,
+            plan=plan_bytes(plan),
+            created_at=created_at,
         )
         header = scientific_header(result, revision)
         header["firstPage"] = {
@@ -107,6 +130,34 @@ def chart_row(
     if field in {"svg", "png", "pdf"} and not header_only:
         chart[field] = store.artifacts.read(chart[field])
     return chart
+
+
+def chart_rows(store: ResearchStore, project_id: str) -> list[sqlite3.Row]:
+    """What a list says of every chart, newest first."""
+    with store.connect() as connection:
+        return connection.execute(
+            "SELECT c.id, c.revision_id, "
+            "coalesce(json_extract(h.header_json, '$.spec'), "
+            "json_extract(c.result_json, '$.spec')) AS spec_json, "
+            "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
+            "ON h.id=c.id AND h.project_id=c.project_id "
+            "WHERE c.project_id=? ORDER BY c.created_at DESC, c.id DESC",
+            (project_id,),
+        ).fetchall()
+
+
+def chart_with_result(
+    store: ResearchStore, project_id: str, revision_id: str, result_sha256: str
+) -> str | None:
+    """The chart of a revision that already holds this result."""
+    with store.connect() as connection:
+        row = connection.execute(
+            "SELECT c.id FROM research_charts c JOIN research_panel_headers h ON h.id=c.id "
+            "WHERE c.project_id=? AND c.revision_id=? "
+            "AND json_extract(h.header_json,'$.resultSha256')=?",
+            (project_id, revision_id, result_sha256),
+        ).fetchone()
+    return None if row is None else str(row["id"])
 
 
 def read_stored_plan(store: ResearchStore, digest: str) -> bytes:

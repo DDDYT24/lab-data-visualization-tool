@@ -19,7 +19,7 @@ from test_research_api import settings, unlock
 from test_research_chart_api import applied
 from test_template_difference import DESIGNS, Lab, lab, plan_of, source
 
-from labviz_api import reproduction_bundle, research_figure_board
+from labviz_api import reproduction_bundle, research_figure_store
 from labviz_api.main import create_app
 from labviz_api.reproduce import Comparison, main, reproduce
 from labviz_api.reproduction_bundle import BundleError, read_bundle, result_name
@@ -389,7 +389,7 @@ def test_the_first_scenes_keep_the_projects_ids(
     lab: Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     board = lab.board([lab.chart("R01", source("R01"))])
-    stored = research_figure_board.artifact_row
+    stored = research_figure_store.artifact_row
 
     def flat(*args: Any) -> dict[str, str]:
         scene = json.loads(stored(*args)["scene_json"])

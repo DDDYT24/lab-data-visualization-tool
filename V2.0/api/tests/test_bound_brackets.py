@@ -287,8 +287,8 @@ def test_template_preview_rebinds_renamed_groups_and_reports_a_gone_result() -> 
     Figure(figsize=(2, 1)).savefig(picture, format="png")
     store.artifacts = MagicMock()
     store.artifacts.read.return_value = picture.getvalue()
-    store.revision.return_value = {"plan_json": plan.model_dump_json()}
-    store.raw.return_value = source
+    store.read_revision.return_value = {"plan_json": plan.model_dump_json()}
+    store.read_raw.return_value = source
     template = template_from_board(store, "project", "figure", "Comparison")
     (note,) = template.figure.panels[0].annotations
     assert isinstance(note, BoundBracket) and note.chart_id == "chart-0"

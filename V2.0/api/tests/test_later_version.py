@@ -19,8 +19,7 @@ from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 
 from labviz_api.main import create_app
-from labviz_api.research_figure_board import refusal
-from labviz_api.research_figure_jobs import REPEATABLE
+from labviz_api.research_figure_store import REPEATABLE, refusal
 
 SAVED = {
     "research_charts": "result_json",

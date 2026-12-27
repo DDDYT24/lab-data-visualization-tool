@@ -16,7 +16,6 @@ from uuid import uuid4
 from pydantic import Field
 
 from . import saved_work
-from .artifacts import MEDIA_TYPES, remember
 from .engine.layers import LAYERS, peaks, xy
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
@@ -35,15 +34,10 @@ from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
-from .research_dataset import version_sources
-from .research_figure_board import (
-    artifact_row,
-    board_tiff,
-    read_board,
-    read_panel_plan,
-    tiff_is_redrawn,
-)
+from .research_figure_board import board_tiff, read_board
 from .research_figure_sources import source
+from .research_figure_store import artifact_row, read_panel_plan, tiff_is_redrawn
+from .research_output_store import insert_output, output_draft, stage_output
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
@@ -500,11 +494,10 @@ def materialize(
     workbook = Workbook(write_only=True)
     used_sheet_names = {ANALYSIS_SHEET.casefold()}
     analysis_rows: list[list[Any]] = []
-    with store.connect() as connection:
-        if tiff_dpi is not None and tiff_is_redrawn(connection, board_id):
-            _, zh, en = MESSAGES["tiff-redrawn"]
-            methods_en.append(en)
-            methods_zh.append(zh)
+    if tiff_dpi is not None and tiff_is_redrawn(store, board_id):
+        _, zh, en = MESSAGES["tiff-redrawn"]
+        methods_en.append(en)
+        methods_zh.append(zh)
     rendering = json.loads(artifacts["scene_json"]).get("exportRendering")
     if rendering and rendering["rasterPanels"]:
         labels = ", ".join(rendering["rasterPanels"])
@@ -524,290 +517,279 @@ def materialize(
     names_en = [name or f"Panel {i + 1}" for i, name in enumerate(names)]
     names_zh = [name or f"面板 {i + 1}" for i, name in enumerate(names)]
     drawn = layer_ids(figure)
-    with store.connect() as c:
-        for i, placed in enumerate(board["panels"]):
-            chart_id, label = placed["chartId"], placed["label"]
-            panel = source(c, project_id, chart_id)
-            table = table_chart(panel)
-            panel["title"] = board["panels"][i]["title"]
-            science = panel.get("scientific")
-            observations = panel["rows"] + (science["excluded"] if science else [])
-            if science:
-                csv_rows = [
-                    {
-                        "panel": label,
-                        **row,
-                        "unit": named_unit(row["unit"]),
-                        "reportedUnit": named_unit(row["reportedUnit"]),
-                        "derivedValue": row["value"],
-                        "sourceReferences": row["lineage"],
-                    }
-                    for row in observations
-                ]
-                headers = [
-                    "panel",
-                    "id",
-                    "sampleId",
-                    "sampleLabel",
-                    "experimentalUnit",
-                    "group",
-                    *(["factorB"] if "factorLevels" in science else []),
-                    "time",
-                    "batch",
-                    "technicalRepeat",
-                    "pairKey",
-                    "reportedText",
-                    "reportedUnit",
-                    "derivedValue",
-                    "unit",
-                    "state",
-                    "limit",
-                    "exclusionReason",
-                    "sourceReferences",
-                ]
-                prepared = json.loads(store.prepared(c, project_id, panel["revisionId"]))
-                version_id = store.revision(c, project_id, panel["revisionId"])[
-                    "dataset_version_id"
-                ]
-                # Hashing the original files against these digests proves where rows came from.
-                dataset = {
-                    "datasetVersionId": version_id,
-                    "contentSha256": c.execute(
-                        "SELECT content_sha256 FROM dataset_versions WHERE id=?", (version_id,)
-                    ).fetchone()[0],
-                    "sources": version_sources(c, version_id),
+    for i, placed in enumerate(board["panels"]):
+        chart_id, label = placed["chartId"], placed["label"]
+        panel = source(store, project_id, chart_id)
+        table = table_chart(panel)
+        panel["title"] = board["panels"][i]["title"]
+        science = panel.get("scientific")
+        observations = panel["rows"] + (science["excluded"] if science else [])
+        if science:
+            csv_rows = [
+                {
+                    "panel": label,
+                    **row,
+                    "unit": named_unit(row["unit"]),
+                    "reportedUnit": named_unit(row["reportedUnit"]),
+                    "derivedValue": row["value"],
+                    "sourceReferences": row["lineage"],
                 }
-                plan, history = prepared["plan"], prepared["history"]
-                computed = chart_method(science)
-                method = {
-                    "chart": computed["chart"],
-                    "algorithmVersion": computed["algorithmVersion"],
-                    "preparation": plan,
-                    "processingHistory": history,
-                    "densityMethods": computed["densityMethods"],
+                for row in observations
+            ]
+            headers = [
+                "panel",
+                "id",
+                "sampleId",
+                "sampleLabel",
+                "experimentalUnit",
+                "group",
+                *(["factorB"] if "factorLevels" in science else []),
+                "time",
+                "batch",
+                "technicalRepeat",
+                "pairKey",
+                "reportedText",
+                "reportedUnit",
+                "derivedValue",
+                "unit",
+                "state",
+                "limit",
+                "exclusionReason",
+                "sourceReferences",
+            ]
+            prepared = json.loads(store.read_prepared(project_id, panel["revisionId"]))
+            # Hashing the original files against these digests proves where rows came from.
+            dataset = store.dataset(project_id, panel["revisionId"])
+            plan, history = prepared["plan"], prepared["history"]
+            computed = chart_method(science)
+            method = {
+                "chart": computed["chart"],
+                "algorithmVersion": computed["algorithmVersion"],
+                "preparation": plan,
+                "processingHistory": history,
+                "densityMethods": computed["densityMethods"],
+            }
+            analysis = science
+            reported_role = (
+                "Reported measurement text/unit plus derived value; "
+                "exclusions and source references retained. Original "
+                "upload bytes are not included."
+            )
+            count = len(science["points"])
+            excluded: int | None = len(science["excluded"])
+            units = {r.get("experimentalUnit") for r in panel["rows"]}
+            independent = None if None in units else len(units)
+        elif table:
+            data = table.data(panel)
+            headers = ["panel", "rowId", *data.columns]
+            csv_rows = [
+                {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
+            ]
+            method = {"chart": panel[table.key]["request"], "sourcePolicy": data.policy}
+            analysis = {**data.analysis, "resultSha256": panel["resultSha256"]}
+            reported_role = data.role
+            count, excluded, independent = data.count, data.excluded, None
+            dataset = None
+        else:
+            csv_rows = [
+                {
+                    "panel": label,
+                    "rowId": row["id"],
+                    "sampleId": row.get("sampleId"),
+                    "sampleLabel": row.get("sampleLabel"),
+                    "capturedValues": row["values"],
+                    "sourceReferences": row["lineage"],
                 }
-                analysis = science
-                reported_role = (
-                    "Reported measurement text/unit plus derived value; "
-                    "exclusions and source references retained. Original "
-                    "upload bytes are not included."
-                )
-                count = len(science["points"])
-                excluded: int | None = len(science["excluded"])
-                units = {r.get("experimentalUnit") for r in panel["rows"]}
-                independent = None if None in units else len(units)
-            elif table:
-                data = table.data(panel)
-                headers = ["panel", "rowId", *data.columns]
-                csv_rows = [
-                    {"panel": label, "rowId": row["id"], **row["values"]} for row in observations
-                ]
-                method = {"chart": panel[table.key]["request"], "sourcePolicy": data.policy}
-                analysis = {**data.analysis, "resultSha256": panel["resultSha256"]}
-                reported_role = data.role
-                count, excluded, independent = data.count, data.excluded, None
-                dataset = None
-            else:
-                csv_rows = [
-                    {
-                        "panel": label,
-                        "rowId": row["id"],
-                        "sampleId": row.get("sampleId"),
-                        "sampleLabel": row.get("sampleLabel"),
-                        "capturedValues": row["values"],
-                        "sourceReferences": row["lineage"],
-                    }
-                    for row in observations
-                ]
-                headers = [
-                    "panel",
-                    "rowId",
-                    "sampleId",
-                    "sampleLabel",
-                    "capturedValues",
-                    "sourceReferences",
-                ]
-                method = {
-                    "chart": panel["legacySpec"],
-                    "sampleField": panel.get("sampleField"),
-                    "sourcePolicy": (
-                        "Frozen legacy chart input; original upload bytes and"
-                        " prior cleaning records are not reconstructed."
-                    ),
+                for row in observations
+            ]
+            headers = [
+                "panel",
+                "rowId",
+                "sampleId",
+                "sampleLabel",
+                "capturedValues",
+                "sourceReferences",
+            ]
+            method = {
+                "chart": panel["legacySpec"],
+                "sampleField": panel.get("sampleField"),
+                "sourcePolicy": (
+                    "Frozen legacy chart input; original upload bytes and"
+                    " prior cleaning records are not reconstructed."
+                ),
+            }
+            analysis = {
+                "analysis": panel["analysis"],
+                "seriesColors": panel.get("seriesColors"),
+                "resultSha256": panel["resultSha256"],
+            }
+            reported_role = (
+                "Captured legacy input values, after the original "
+                "workspace's exclusions; not a claim of original upload "
+                "contents."
+            )
+            count, excluded, independent = len(observations), None, None
+            dataset = None
+        # Charts drawn with the panel's own one (S4e): same rows, their own result and method.
+        added = []
+        layers = [(chart_id, panel)]
+        for identifier in drawn[i]:
+            if identifier == chart_id:
+                continue
+            layer = source(store, project_id, identifier)
+            layers.append((identifier, layer))
+            added.append(
+                {
+                    "chartId": identifier,
+                    "kind": layer["kind"],
+                    "resultSha256": layer["resultSha256"],
+                    "method": chart_method(layer["scientific"]),
                 }
-                analysis = {
-                    "analysis": panel["analysis"],
-                    "seriesColors": panel.get("seriesColors"),
-                    "resultSha256": panel["resultSha256"],
-                }
-                reported_role = (
-                    "Captured legacy input values, after the original "
-                    "workspace's exclusions; not a claim of original upload "
-                    "contents."
-                )
-                count, excluded, independent = len(observations), None, None
-                dataset = None
-            # Charts drawn with the panel's own one (S4e): same rows, their own result and method.
-            added = []
-            layers = [(chart_id, panel)]
-            for identifier in drawn[i]:
-                if identifier == chart_id:
-                    continue
-                layer = source(c, project_id, identifier)
-                layers.append((identifier, layer))
-                added.append(
-                    {
-                        "chartId": identifier,
-                        "kind": layer["kind"],
-                        "resultSha256": layer["resultSha256"],
-                        "method": chart_method(layer["scientific"]),
-                    }
-                )
-            files[f"panels/{label}-source.csv"] = csv_bytes(csv_rows, headers)
-            files[f"panels/{label}-analysis.json"] = encoded(analysis)
-            annotations = []
-            test_methods_en, test_methods_zh = [], []
-            tab_name = sheet_name(label, used_sheet_names)
-            table_results = table.analyses(panel) if table else []
-            if table:
-                test_methods_en.append(table.method(panel, "en"))
-                test_methods_zh.append(table.method(panel, "zh"))
-                filename = f"panels/{label}-analysis.json"
-                annotations.append(
-                    table_annotation(table, panel, chart_id)
-                    | {"source": filename, "resultSha256": panel["resultSha256"]}
-                )
-            for result in table_results:
+            )
+        files[f"panels/{label}-source.csv"] = csv_bytes(csv_rows, headers)
+        files[f"panels/{label}-analysis.json"] = encoded(analysis)
+        annotations = []
+        test_methods_en, test_methods_zh = [], []
+        tab_name = sheet_name(label, used_sheet_names)
+        table_results = table.analyses(panel) if table else []
+        if table:
+            test_methods_en.append(table.method(panel, "en"))
+            test_methods_zh.append(table.method(panel, "zh"))
+            filename = f"panels/{label}-analysis.json"
+            annotations.append(
+                table_annotation(table, panel, chart_id)
+                | {"source": filename, "resultSha256": panel["resultSha256"]}
+            )
+        for result in table_results:
+            analysis_rows.append(
+                [
+                    label,
+                    tab_name,
+                    chart_id,
+                    panel["revisionId"],
+                    panel["resultSha256"],
+                    result["method"],
+                    result["methodVersion"],
+                    filename,
+                ]
+            )
+        for index, (identifier, layer) in enumerate(layers):
+            if not (layer_science := layer.get("scientific")):
+                continue
+            filename = f"panels/{label}-analysis.json"
+            if index:
+                filename = f"panels/{label}-layer-{index + 1}-analysis.json"
+                files[filename] = encoded(layer_science)
+            if stored := layer_science.get("analysis"):
+                annotation = statistical_annotation(stored, identifier)
+                annotation["source"] = filename
+                annotation["resultSha256"] = layer["resultSha256"]
+                annotations.append(annotation)
+                test_methods_en.append(analysis_method(stored, "en") + ".")
+                test_methods_zh.append(analysis_method(stored, "zh") + "。")
                 analysis_rows.append(
                     [
                         label,
                         tab_name,
-                        chart_id,
-                        panel["revisionId"],
-                        panel["resultSha256"],
-                        result["method"],
-                        result["methodVersion"],
+                        identifier,
+                        layer["revisionId"],
+                        layer["resultSha256"],
+                        stored["method"],
+                        stored["methodVersion"],
                         filename,
                     ]
                 )
-            for index, (identifier, layer) in enumerate(layers):
-                if not (layer_science := layer.get("scientific")):
-                    continue
-                filename = f"panels/{label}-analysis.json"
-                if index:
-                    filename = f"panels/{label}-layer-{index + 1}-analysis.json"
-                    files[filename] = encoded(layer_science)
-                if stored := layer_science.get("analysis"):
-                    annotation = statistical_annotation(stored, identifier)
-                    annotation["source"] = filename
-                    annotation["resultSha256"] = layer["resultSha256"]
-                    annotations.append(annotation)
-                    test_methods_en.append(analysis_method(stored, "en") + ".")
-                    test_methods_zh.append(analysis_method(stored, "zh") + "。")
-                    analysis_rows.append(
-                        [
-                            label,
-                            tab_name,
-                            identifier,
-                            layer["revisionId"],
-                            layer["resultSha256"],
-                            stored["method"],
-                            stored["methodVersion"],
-                            filename,
-                        ]
-                    )
-                if fitted := layer_science.get("peakFit"):
-                    test_methods_en.append(peaks.caption(fitted, False) + ".")
-                    test_methods_zh.append(peaks.caption(fitted, True) + "。")
-                test_methods_en += xy.notices(layer_science, False)
-                test_methods_zh += xy.notices(layer_science, True)
-            sheet = workbook.create_sheet(tab_name)
-            xlsx_row(sheet, ["Source observations"])
-            xlsx_row(sheet, headers)
-            for row in csv_rows:
-                xlsx_row(sheet, (row.get(key) for key in headers))
-            xlsx_row(sheet, [])
-            xlsx_row(sheet, ["Plot values"])
-            xlsx_row(sheet, ["layer", "markId", "kind", "group", *PLOT_COLUMNS])
-            try:
-                plan = json.loads(read_panel_plan(store, project_id, board_id, label))
-                marks = plan["panels"][0]["marks"]
-            except PreparationError as error:
-                if error.code != "figure-plan-missing":
-                    raise
-                plan = None
-                marks = [
-                    {
-                        "id": "stored-points",
-                        "kind": "points",
-                        "layer": index or None,
-                        "x": [p["x"] for p in rows],
-                        "y": [p["y"] for p in rows],
-                        "sourceRefs": [
-                            p["observation"]["id"] if "observation" in p else p["rowIds"]
-                            for p in rows
-                        ],
-                    }
-                    for index, (_, layer) in enumerate(layers)
-                    for rows in [
-                        layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
-                    ]
-                ]
-            for values in plot_rows(marks):
-                xlsx_row(sheet, values)
-            if at_risk := plan and plan["panels"][0].get("riskTable"):
-                ticks = plan["panels"][0]["axes"]["x"]["ticks"]
-                xlsx_row(sheet, [])
-                xlsx_row(sheet, ["Number at risk"])
-                xlsx_row(sheet, ["group", *(tick["value"] for tick in ticks)])
-                for row in at_risk["rows"]:
-                    xlsx_row(sheet, [row["group"], *row["counts"]])
-            panels.append(
+            if fitted := layer_science.get("peakFit"):
+                test_methods_en.append(peaks.caption(fitted, False) + ".")
+                test_methods_zh.append(peaks.caption(fitted, True) + "。")
+            test_methods_en += xy.notices(layer_science, False)
+            test_methods_zh += xy.notices(layer_science, True)
+        sheet = workbook.create_sheet(tab_name)
+        xlsx_row(sheet, ["Source observations"])
+        xlsx_row(sheet, headers)
+        for row in csv_rows:
+            xlsx_row(sheet, (row.get(key) for key in headers))
+        xlsx_row(sheet, [])
+        xlsx_row(sheet, ["Plot values"])
+        xlsx_row(sheet, ["layer", "markId", "kind", "group", *PLOT_COLUMNS])
+        try:
+            plan = json.loads(read_panel_plan(store, project_id, board_id, label))
+            marks = plan["panels"][0]["marks"]
+        except PreparationError as error:
+            if error.code != "figure-plan-missing":
+                raise
+            plan = None
+            marks = [
                 {
-                    "label": label,
-                    "chartId": chart_id,
-                    "revisionId": panel["revisionId"],
-                    "resultSha256": panel["resultSha256"],
-                    "kind": panel["kind"],
-                    "observations": count,
-                    "excluded": excluded,
-                    "independentUnits": independent,
-                    "unit": named_unit(panel["unit"]),
-                    "dataRole": reported_role,
-                    "method": method,
-                    "dataset": dataset,
-                    "csvColumns": headers,
-                    "sourceCsvRows": len(csv_rows),
-                    "sourceDataSheet": tab_name,
-                    "statisticalAnnotations": annotations,
-                    **({"layers": added} if added else {}),
+                    "id": "stored-points",
+                    "kind": "points",
+                    "layer": index or None,
+                    "x": [p["x"] for p in rows],
+                    "y": [p["y"] for p in rows],
+                    "sourceRefs": [
+                        p["observation"]["id"] if "observation" in p else p["rowIds"] for p in rows
+                    ],
                 }
+                for index, (_, layer) in enumerate(layers)
+                for rows in [
+                    layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
+                ]
+            ]
+        for values in plot_rows(marks):
+            xlsx_row(sheet, values)
+        if at_risk := plan and plan["panels"][0].get("riskTable"):
+            ticks = plan["panels"][0]["axes"]["x"]["ticks"]
+            xlsx_row(sheet, [])
+            xlsx_row(sheet, ["Number at risk"])
+            xlsx_row(sheet, ["group", *(tick["value"] for tick in ticks)])
+            for row in at_risk["rows"]:
+                xlsx_row(sheet, [row["group"], *row["counts"]])
+        panels.append(
+            {
+                "label": label,
+                "chartId": chart_id,
+                "revisionId": panel["revisionId"],
+                "resultSha256": panel["resultSha256"],
+                "kind": panel["kind"],
+                "observations": count,
+                "excluded": excluded,
+                "independentUnits": independent,
+                "unit": named_unit(panel["unit"]),
+                "dataRole": reported_role,
+                "method": method,
+                "dataset": dataset,
+                "csvColumns": headers,
+                "sourceCsvRows": len(csv_rows),
+                "sourceDataSheet": tab_name,
+                "statisticalAnnotations": annotations,
+                **({"layers": added} if added else {}),
+            }
+        )
+        captions_en = " ".join(chart_caption(layer, "en") for _, layer in layers)
+        captions_zh = "".join(chart_caption(layer, "zh") for _, layer in layers)
+        legends_en.append(f"{names_en[i]}: {captions_en}")
+        legends_zh.append(f"{names_zh[i]}：{captions_zh}")
+        if excluded is not None:
+            omitted = number(excluded)
+            processing_en = (
+                f"Excluded observations: {omitted}. Preparation details are in manifest.json."
             )
-            captions_en = " ".join(chart_caption(layer, "en") for _, layer in layers)
-            captions_zh = "".join(chart_caption(layer, "zh") for _, layer in layers)
-            legends_en.append(f"{names_en[i]}: {captions_en}")
-            legends_zh.append(f"{names_zh[i]}：{captions_zh}")
-            if excluded is not None:
-                omitted = number(excluded)
-                processing_en = (
-                    f"Excluded observations: {omitted}. Preparation details are in manifest.json."
-                )
-                processing_zh = f"排除观测 {omitted} 条。数据准备细节见 manifest.json。"
-            else:
-                processing_en = "Used the captured chart inputs and mappings."
-                processing_zh = "使用保存的图表输入与映射。"
-            for layer_method in added:
-                kind = layer_method["kind"]
-                spec = layer_method["method"]["chart"]
-                test_methods_en.append(f"{names_en[i]}, layer {kind}: {method_detail(spec, 'en')}.")
-                test_methods_zh.append(f"{names_zh[i]}，图层 {kind}：{method_detail(spec, 'zh')}。")
-            kinds = dict.fromkeys(layer["kind"] for _, layer in layers)
-            for entry in (LAYERS[kind] for kind in kinds if kind in LAYERS):
-                if entry.output_note:
-                    test_methods_en.append(entry.output_note.en)
-                    test_methods_zh.append(entry.output_note.zh)
-            methods_en.append(" ".join([f"{names_en[i]}:", *test_methods_en, processing_en]))
-            methods_zh.append("".join([f"{names_zh[i]}：", *test_methods_zh, processing_zh]))
+            processing_zh = f"排除观测 {omitted} 条。数据准备细节见 manifest.json。"
+        else:
+            processing_en = "Used the captured chart inputs and mappings."
+            processing_zh = "使用保存的图表输入与映射。"
+        for layer_method in added:
+            kind = layer_method["kind"]
+            spec = layer_method["method"]["chart"]
+            test_methods_en.append(f"{names_en[i]}, layer {kind}: {method_detail(spec, 'en')}.")
+            test_methods_zh.append(f"{names_zh[i]}，图层 {kind}：{method_detail(spec, 'zh')}。")
+        kinds = dict.fromkeys(layer["kind"] for _, layer in layers)
+        for entry in (LAYERS[kind] for kind in kinds if kind in LAYERS):
+            if entry.output_note:
+                test_methods_en.append(entry.output_note.en)
+                test_methods_zh.append(entry.output_note.zh)
+        methods_en.append(" ".join([f"{names_en[i]}:", *test_methods_en, processing_en]))
+        methods_zh.append("".join([f"{names_zh[i]}：", *test_methods_zh, processing_zh]))
     sheet = workbook.create_sheet(ANALYSIS_SHEET)
     xlsx_row(
         sheet,
@@ -873,21 +855,15 @@ def save_bundle(store: ResearchStore, project_id: str, board_id: str) -> dict[st
     """Save a figure's reproduction bundle beside the project's other outputs."""
     bundle, payload = build_bundle(store, project_id, board_id)
     identifier, timestamp = uuid4().hex, now()
-    with store.connect() as c:
-        c.execute("BEGIN IMMEDIATE")
-        c.execute(
-            "INSERT INTO research_outputs "
-            "(id,project_id,board_id,manifest_json,notes_json,sha256,created_at) "
-            "VALUES (?,?,?,?,'{}',?,?)",
-            (
-                identifier,
-                project_id,
-                board_id,
-                json.dumps({"kind": REPRODUCTION, "boardId": board_id}),
-                remember(c, store.artifacts, payload, media_type=MEDIA_TYPES["zip"]),
-                timestamp,
-            ),
-        )
+    insert_output(
+        store,
+        project_id,
+        board_id,
+        identifier,
+        payload,
+        timestamp,
+        manifest=json.dumps({"kind": REPRODUCTION, "boardId": board_id}),
+    )
     return {
         "id": identifier,
         "kind": REPRODUCTION,
@@ -904,17 +880,7 @@ def preview_output(
     manifest, notes, files = materialize(store, project_id, board_id, dpi)
     # Bind the resolution and file set the user saw in the opaque draft token.
     token = f"{uuid4().hex}.{dpi}.{OUTPUT_DRAFT_VERSION}"
-    with store.connect() as c:
-        c.execute(
-            (
-                "INSERT INTO research_output_drafts "
-                "(project_id,token,board_id,created_at) "
-                "VALUES (?,?,?,?) ON CONFLICT(project_id) "
-                "DO UPDATE SET token=excluded.token,board_id=excluded.board_id,created_at=exc"
-                "luded.created_at"
-            ),
-            (project_id, token, board_id, now()),
-        )
+    stage_output(store, project_id, token, board_id, now())
     return {
         "token": token,
         "manifest": manifest,
@@ -933,11 +899,7 @@ def preview_output(
 def freeze_output(
     store: ResearchStore, project_id: str, token: str, notes: OutputNotes
 ) -> dict[str, Any]:
-    with store.connect() as c:
-        draft = c.execute(
-            "SELECT * FROM research_output_drafts WHERE project_id=? AND token=?",
-            (project_id, token),
-        ).fetchone()
+    draft = output_draft(store, project_id, token)
     parts = token.split(".")
     if (
         draft is None
@@ -968,33 +930,17 @@ def freeze_output(
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, payload)
     payload = stream.getvalue()
-    with store.connect() as c:
-        c.execute("BEGIN IMMEDIATE")
-        if (
-            c.execute(
-                "SELECT 1 FROM research_output_drafts WHERE project_id=? AND token=?",
-                (project_id, token),
-            ).fetchone()
-            is None
-        ):
-            raise PreparationError(
-                "preview-expired", "This output preview was already consumed or replaced."
-            )
-        c.execute(
-            "INSERT INTO research_outputs "
-            "(id,project_id,board_id,manifest_json,notes_json,sha256,created_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (
-                identifier,
-                project_id,
-                draft["board_id"],
-                json.dumps(manifest, ensure_ascii=False),
-                notes.model_dump_json(),
-                remember(c, store.artifacts, payload, media_type=MEDIA_TYPES["zip"]),
-                timestamp,
-            ),
-        )
-        c.execute("DELETE FROM research_output_drafts WHERE project_id=?", (project_id,))
+    insert_output(
+        store,
+        project_id,
+        draft["board_id"],
+        identifier,
+        payload,
+        timestamp,
+        manifest=json.dumps(manifest, ensure_ascii=False),
+        notes=notes.model_dump_json(),
+        token=token,
+    )
     return {
         "id": identifier,
         "kind": RESEARCH_OUTPUT,

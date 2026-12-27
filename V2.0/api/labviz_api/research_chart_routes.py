@@ -19,6 +19,7 @@ from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
 from .research_chart_store import (
     chart_row,
+    chart_rows,
     read_chart_page,
     read_chart_plan,
 )
@@ -70,17 +71,7 @@ def register_chart_routes(
     ) -> dict[str, Any]:
         require_access(repository, project_id, user, guest_token, ready=True)
         active = available()
-        with active.connect() as connection:
-            rows = connection.execute(
-                "SELECT c.id, c.revision_id, "
-                "coalesce(json_extract(h.header_json, '$.spec'), "
-                "json_extract(c.result_json, '$.spec')) AS spec_json, "
-                "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
-                "ON h.id=c.id AND h.project_id=c.project_id "
-                "WHERE c.project_id=? ORDER BY c.created_at DESC, c.id DESC",
-                (project_id,),
-            ).fetchall()
-        charts, later = readable(rows, chart_header)
+        charts, later = readable(chart_rows(active, project_id), chart_header)
         return {"charts": charts, "later": later}
 
     @app.post("/api/v1/projects/{project_id}/research/charts")
@@ -228,9 +219,7 @@ def register_chart_routes(
         active = available()
         row = chart_row(active, project_id, chart_id)
         result = chart_result(row["result_json"])
-        with active.connect() as connection:
-            revision = active.revision(connection, project_id, row["revision_id"])
-        plan = recipe(revision["plan_json"])
+        plan = recipe(active.read_revision(project_id, row["revision_id"])["plan_json"])
         return Response(
             to_json(trace({"plan": plan, "sources": result["sources"]}, result)),
             media_type="application/json",

@@ -122,7 +122,7 @@ from .processing import (
 from .rate_limits import AuthRateLimitUnavailable
 from .refusals import PreparationError
 from .repository import TABLE_MODE, ProjectRepository
-from .research_figure_board import newest_drawings
+from .research_figure_store import newest_drawings
 from .research_routes import register_research_routes
 from .research_tables import read_pasted
 from .research_tiff import tiff_resolution, tiff_work

@@ -647,9 +647,8 @@ def compare_files(
         plan = plan.model_copy(update={"exclusions": [], "workbook": version.origin})
         return nothing_before(files_answer(version, plan, {}))
     else:
-        with store.connect() as connection:
-            store.check_head(connection, project_id, request.revision_id)
-            raw = store.raw(connection, project_id, request.revision_id)
+        store.require_head(project_id, request.revision_id)
+        raw = store.read_raw(project_id, request.revision_id)
     before = source_table(raw, plan)
     # The roles of the new columns are not known yet, and only the old ones are asked for.
     after = source_table(new_raw, PreparationPlan(mapping=plan.mapping))

@@ -3,11 +3,13 @@ from __future__ import annotations
 import gc
 import json
 import sqlite3
+from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from test_research_api import SOURCE, project, settings, unlock
@@ -16,6 +18,7 @@ from test_research_chart_api import applied
 from labviz_api.figure_spec import FigureBoardSpec
 from labviz_api.main import create_app
 from labviz_api.research_figure_board import board_preflight
+from labviz_api.research_store import ResearchStore
 
 
 def charts(client: TestClient, identifier: str) -> list[dict[str, Any]]:
@@ -208,6 +211,44 @@ def test_invalid_layout_contract(body: dict[str, Any]) -> None:
         FigureBoardSpec.model_validate(body)
 
 
+@pytest.mark.parametrize(
+    ("module", "checked", "query"),
+    [
+        ("research_figure_board", "render_board", ""),
+        ("research_figure_jobs", "check_shared", "?deferArtifacts=true"),
+    ],
+)
+def test_a_project_deleted_while_its_figure_is_made_gets_no_figure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: str, checked: str, query: str
+) -> None:
+    made = import_module(f"labviz_api.{module}")
+    original = getattr(made, checked)
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        chart_id = charts(client, identifier)[0]["id"]
+
+        def deleted_meanwhile(*args: Any, **kwargs: Any) -> Any:
+            answer = original(*args, **kwargs)
+            with ResearchStore(settings(tmp_path).database_path).connect() as connection:
+                connection.execute("DELETE FROM projects WHERE id=?", (identifier,))
+            return answer
+
+        monkeypatch.setattr(made, checked, deleted_meanwhile)
+        response = client.post(
+            f"/api/v1/projects/{identifier}/research/figure-boards{query}",
+            json={"panelChartIds": [chart_id] * 4},
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "figure-chart-unavailable"
+        # The place in the queue is free again.
+        assert not cast(FastAPI, client.app).state.figure_jobs.owned
+    with ResearchStore(settings(tmp_path).database_path).connect() as connection:
+        for table in ("research_figure_boards", "research_figure_jobs"):
+            assert connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("fail", [False, True])
 def test_source_batch_restores_gc_and_rolls_back_failure(
@@ -220,11 +261,11 @@ def test_source_batch_restores_gc_and_rolls_back_failure(
     original_source = source
     observed = []
 
-    def checked(connection: Any, project_id: str, chart_id: str) -> dict[str, Any]:
+    def checked(store: Any, project_id: str, chart_id: str) -> dict[str, Any]:
         observed.append(gc.isenabled())
         if fail:
             raise PreparationError("figure-source-changed", "Injected source-load failure")
-        return original_source(connection, project_id, chart_id)
+        return original_source(store, project_id, chart_id)
 
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)

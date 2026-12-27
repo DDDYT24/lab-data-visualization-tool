@@ -22,11 +22,9 @@ from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
-from .research_dataset import version_sources
 from .research_figure_routes import register_figure_routes
 from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
-from .research_rows import count, observation_page, sample_page
 from .research_store import ResearchStore, current_view, present
 from .research_tables import (
     PASTED_NAME,
@@ -149,36 +147,17 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
         if token:
-            with active_store.connect() as connection:
-                row = connection.execute(
-                    "SELECT prepared_json FROM research_drafts WHERE project_id=? AND token=?",
-                    (project_id, token),
-                ).fetchone()
-            if row is None:
-                raise PreparationError(
-                    "preview-expired", "This preview has expired. Preview again."
-                )
+            prepared = json.loads(active_store.staged(project_id, token))
         else:
             # An applied revision pages its rows instead of parsing the whole snapshot.
-            with active_store.connect() as connection:
-                head = connection.execute(
-                    "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
-                ).fetchone()
-                if head is None or head["revision_id"] != revision:
-                    raise PreparationError(
-                        "research-conflict", "The revision changed. Reload research."
-                    )
-                page = (observation_page if kind == "observations" else sample_page)(
-                    connection, head["revision_id"], offset, limit
-                )
-                return {
-                    "kind": kind,
-                    "offset": offset,
-                    "total": count(connection, head["revision_id"], kind),
-                    "observations": page if kind == "observations" else [],
-                    "samples": page if kind == "samples" else [],
-                }
-        prepared = json.loads(row["prepared_json"])
+            page, total = active_store.page(project_id, revision, kind, offset, limit)
+            return {
+                "kind": kind,
+                "offset": offset,
+                "total": total,
+                "observations": page if kind == "observations" else [],
+                "samples": page if kind == "samples" else [],
+            }
         return {
             "kind": kind,
             "offset": offset,
@@ -268,17 +247,13 @@ def register_research_routes(
                         project_id, inputs, batch=(batch_label or "").strip() or None
                     )
                 else:
-                    with active_store.connect() as connection:
-                        head = connection.execute(
-                            "SELECT revision_id FROM research_heads WHERE project_id=?",
-                            (project_id,),
-                        ).fetchone()
-                        if head is None:
-                            raise PreparationError(
-                                "research-input-required",
-                                "Choose source files for the first research revision.",
-                            )
-                        raw = active_store.raw(connection, project_id, head["revision_id"])
+                    head = active_store.head(project_id)
+                    if head is None:
+                        raise PreparationError(
+                            "research-input-required",
+                            "Choose source files for the first research revision.",
+                        )
+                    raw = active_store.read_raw(project_id, head)
                 prepared = prepare(raw, plan)
                 token = active_store.stage(project_id, expected_revision, raw, prepared)
                 return {
@@ -430,25 +405,15 @@ def register_research_routes(
         """The table a revision was pasted or typed from, or null for files."""
         require_access(repository, project_id, user, guest_token, ready=True)
         active_store = available()
-        with active_store.connect() as connection:
-            head = connection.execute(
-                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
-            ).fetchone()
-            version = active_store.revision(connection, project_id, revision)
-            plan = recipe(version["plan_json"])
-            # A counts or survival table is kept beside the current data.
-            current = head is not None and head["revision_id"] == revision
-            if not current and not is_chart_table(plan):
-                raise PreparationError(
-                    "research-conflict", "The revision changed. Reload research."
-                )
-            # Only a pasted table is read whole; a large file is never loaded here.
-            names = [
-                item["name"] for item in version_sources(connection, version["dataset_version_id"])
-            ]
-            if names != [PASTED_NAME] or not from_table(plan):
-                return {"table": None}
-            raw = active_store.raw(connection, project_id, revision)
+        plan = recipe(active_store.read_revision(project_id, revision)["plan_json"])
+        # A counts or survival table is kept beside the current data.
+        if active_store.head(project_id) != revision and not is_chart_table(plan):
+            raise PreparationError("research-conflict", "The revision changed. Reload research.")
+        # Only a pasted table is read whole; a large file is never loaded here.
+        names = [item["name"] for item in active_store.dataset(project_id, revision)["sources"]]
+        if names != [PASTED_NAME] or not from_table(plan):
+            return {"table": None}
+        raw = active_store.read_raw(project_id, revision)
         return {"table": saved_table(raw, plan)}
 
     @app.post("/api/v1/projects/{project_id}/research/apply")

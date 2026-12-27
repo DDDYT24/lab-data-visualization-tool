@@ -14,6 +14,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from . import saved_work
 from .refusals import PreparationError, readable
 from .research_contract import ResearchModel
+from .research_output_store import output_row, output_rows
 from .research_outputs import (
     RESEARCH_OUTPUT,
     OutputNotes,
@@ -28,10 +29,10 @@ from .research_reuse import (
     preview_template,
     save_template,
     template_from_board,
-    template_text,
     template_view,
 )
 from .research_store import ResearchStore
+from .research_template_store import template_rows, template_text
 from .research_tiff import tiff_resolution
 from .workflow_template import AnyTemplate
 
@@ -115,13 +116,9 @@ def register_reuse_routes(
     @router.get("/templates")
     def templates(project_id: str) -> dict[str, Any]:
         """The project's templates, newest first, and how many only a later version can read."""
-        with available().connect() as c:
-            rows = c.execute(
-                "SELECT * FROM research_templates WHERE project_id=? ORDER BY created_at DESC",
-                (project_id,),
-            ).fetchall()
         listed, later = readable(
-            rows, lambda row: template_view(row["id"], row["spec_json"], row["created_at"])
+            template_rows(available(), project_id),
+            lambda row: template_view(row["id"], row["spec_json"], row["created_at"]),
         )
         return {"templates": listed, "later": later}
 
@@ -272,38 +269,23 @@ def register_reuse_routes(
 
     @router.get("/outputs")
     def outputs(project_id: str) -> dict[str, Any]:
-        with available().connect() as c:
-            return {
-                "outputs": [
-                    {
-                        "id": r["id"],
-                        "kind": r["kind"] or RESEARCH_OUTPUT,
-                        "boardId": r["board_id"],
-                        "sha256": r["sha256"],
-                        "createdAt": r["created_at"],
-                    }
-                    for r in c.execute(
-                        "SELECT id,board_id,sha256,created_at,"
-                        "json_extract(manifest_json,'$.kind') AS kind FROM research_outputs "
-                        "WHERE project_id=? ORDER BY created_at DESC",
-                        (project_id,),
-                    )
-                ]
-            }
+        return {
+            "outputs": [
+                {
+                    "id": r["id"],
+                    "kind": r["kind"] or RESEARCH_OUTPUT,
+                    "boardId": r["board_id"],
+                    "sha256": r["sha256"],
+                    "createdAt": r["created_at"],
+                }
+                for r in output_rows(available(), project_id)
+            ]
+        }
 
     @router.get("/outputs/{output_id}/download")
     def download(project_id: str, output_id: str) -> Response:
         active = available()
-        with active.connect() as c:
-            row = c.execute(
-                "SELECT id,sha256,json_extract(manifest_json,'$.kind') AS kind "
-                "FROM research_outputs WHERE project_id=? AND id=?",
-                (project_id, output_id),
-            ).fetchone()
-        if row is None:
-            raise PreparationError(
-                "output-not-found", "This output is not available in the project."
-            )
+        row = output_row(active, project_id, output_id)
         return Response(
             active.artifacts.read(row["sha256"]),
             media_type="application/zip",

@@ -18,23 +18,30 @@ from .figure_spec import AnyFigure, FigureBoardSpec
 from .preflight import PreflightReport
 from .processing import ProcessingError
 from .refusals import PreparationError, readable
+from .research_chart_store import chart_rows
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     SceneIndex,
-    artifact_row,
     board_preflight,
     board_tiff,
     interaction,
     list_boards,
     read_board,
-    read_panel_plan,
     save_board,
 )
 from .research_figure_draft import FigureDrafts
 from .research_figure_jobs import FigureJobs
 from .research_figure_moves import FigureMove
 from .research_figure_render import render_board
-from .research_figure_sources import legacy_snapshot, save_source
+from .research_figure_sources import legacy_snapshot
+from .research_figure_store import (
+    artifact_row,
+    is_drawn,
+    read_panel_plan,
+    save_source,
+    source_rows,
+    source_with_result,
+)
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest, survival_source
@@ -96,13 +103,7 @@ def register_figure_routes(
         preview_png(project_id, board_id, payload, 1400)
         # Deletion can precede the start of this optional work as well as occur
         # during resizing. Never leave a late warm-up cached for a deleted board.
-        with available().connect() as connection:
-            exists = connection.execute(
-                "SELECT 1 FROM research_figure_artifacts a JOIN research_figure_boards b "
-                "ON b.id=a.board_id WHERE b.project_id=? AND b.id=?",
-                (project_id, board_id),
-            ).fetchone()
-        if exists is None:
+        if not is_drawn(available(), project_id, board_id):
             clear_previews(project_id)
 
     if store is not None:
@@ -270,29 +271,7 @@ def register_figure_routes(
         repository: Any = repository_dep,
     ) -> dict[str, Any]:
         require_access(repository, project_id, user, guest_token, ready=True)
-        with available().connect() as connection:
-            charts = connection.execute(
-                "SELECT c.id,c.revision_id, "
-                "coalesce(json_extract(h.header_json, '$.spec'), "
-                "json_extract(c.result_json, '$.spec')) AS spec_json, "
-                "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
-                "ON h.id=c.id AND h.project_id=c.project_id "
-                "WHERE c.project_id=? ORDER BY c.created_at DESC",
-                (project_id,),
-            ).fetchall()
-            panels = connection.execute(
-                "SELECT c.id,c.created_at, "
-                "coalesce(json_extract(h.header_json, '$.revisionId'), "
-                "json_extract(c.result_json, '$.revisionId')) AS revision_id, "
-                "coalesce(json_extract(h.header_json, '$.kind'), "
-                "json_extract(c.result_json, '$.kind')) AS kind, "
-                "coalesce(json_extract(h.header_json, '$.title'), "
-                "json_extract(c.result_json, '$.title')) AS title "
-                "FROM research_figure_sources c LEFT JOIN research_panel_headers h "
-                "ON h.id=c.id AND h.project_id=c.project_id "
-                "WHERE c.project_id=? ORDER BY c.created_at DESC",
-                (project_id,),
-            ).fetchall()
+        active = available()
 
         def offered(row: Any, spec: dict[str, Any], legacy: bool) -> dict[str, Any]:
             return {
@@ -307,9 +286,10 @@ def register_figure_routes(
             return offered(row, {"kind": panel_kind(row["kind"]), "title": row["title"]}, True)
 
         listed, later = readable(
-            charts, lambda row: offered(row, chart_choices(row["spec_json"]), False)
+            chart_rows(active, project_id),
+            lambda row: offered(row, chart_choices(row["spec_json"]), False),
         )
-        more, also_later = readable(panels, captured)
+        more, also_later = readable(source_rows(active, project_id), captured)
         return {"charts": listed + more, "later": later + also_later}
 
     @app.post("/api/v1/projects/{project_id}/research/figure-sources")
@@ -330,15 +310,7 @@ def register_figure_routes(
                 evict_scene()
                 try:
                     # Sample linkage needs one scalar, not both complete revision snapshots.
-                    with active.connect() as connection:
-                        current = connection.execute(
-                            "SELECT v.namespace FROM research_heads h "
-                            "JOIN research_revisions r ON r.id=h.revision_id "
-                            "JOIN dataset_versions v ON v.id=r.dataset_version_id "
-                            "WHERE h.project_id=?",
-                            (project_id,),
-                        ).fetchone()
-                    namespace = current["namespace"] if current else None
+                    namespace = active.sample_namespace(project_id)
                     result = legacy_snapshot(repository, project_id, panel, sample_field, namespace)
                     # Validate renderability before retaining the immutable source.
                     render_board([result], FigureBoardSpec(panel_chart_ids=["validation"]))
@@ -366,14 +338,9 @@ def register_figure_routes(
         try:
             with execution:
                 frozen = freeze()
-                with active.connect() as connection:
-                    same = connection.execute(
-                        "SELECT id FROM research_figure_sources WHERE project_id=? "
-                        "AND json_extract(result_json, '$.resultSha256')=?",
-                        (project_id, frozen["resultSha256"]),
-                    ).fetchone()
-                if same:
-                    return {"id": same["id"]}
+                same = source_with_result(active, project_id, frozen["resultSha256"])
+                if same is not None:
+                    return {"id": same}
                 identifier = save_source(active, project_id, frozen)
                 repository.mark_changed(project_id)
                 return {"id": identifier}
@@ -509,14 +476,7 @@ def register_figure_routes(
     ) -> Response:
         require_access(repository, project_id, user, guest_token, ready=True)
         active = available()
-        with active.connect() as connection:
-            exists = connection.execute(
-                "SELECT 1 FROM research_figure_boards b "
-                "JOIN research_figure_artifacts a ON a.board_id=b.id "
-                "WHERE b.project_id=? AND b.id=?",
-                (project_id, board_id),
-            ).fetchone()
-        if exists is None:
+        if not is_drawn(active, project_id, board_id):
             raise PreparationError("figure-not-found", "This composed figure is not available.")
         snapshot = cached
         if snapshot is None or snapshot[:2] != (project_id, board_id):

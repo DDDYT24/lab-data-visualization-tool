@@ -15,9 +15,9 @@ from .artifacts import local_artifact_store
 from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
-from .research_dataset import encode_raw, freeze_raw, load_raw
+from .research_dataset import encode_raw, freeze_raw, load_raw, version_sources
 from .research_preparation import ChartTableType, prepare, table_groups
-from .research_rows import write_rows
+from .research_rows import count, observation_page, sample_page, write_rows
 from .research_tables import is_chart_table
 from .saved_work import content, table_plan
 
@@ -107,6 +107,85 @@ class ResearchStore:
                     raise
                 connection.rollback()
         return text
+
+    # For callers above storage, which hold no connection. A revision never changes, so what is
+    # read of one in several steps belongs together.
+
+    def head(self, project_id: str) -> str | None:
+        """The current revision of a project's data."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
+            ).fetchone()
+        return row["revision_id"] if row else None
+
+    def require_head(self, project_id: str, expected: str | None) -> None:
+        with self.connect() as connection:
+            self.check_head(connection, project_id, expected)
+
+    def read_revision(self, project_id: str, revision_id: str) -> sqlite3.Row:
+        with self.connect() as connection:
+            return self.revision(connection, project_id, revision_id)
+
+    def read_raw(self, project_id: str, revision_id: str) -> dict[str, Any]:
+        with self.connect() as connection:
+            return self.raw(connection, project_id, revision_id)
+
+    def read_prepared(self, project_id: str, revision_id: str, *, keep: bool = True) -> str:
+        with self.connect() as connection:
+            return self.prepared(connection, project_id, revision_id, keep=keep)
+
+    def staged(self, project_id: str, token: str) -> str:
+        """The prepared snapshot of a preview that was not applied yet."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT prepared_json FROM research_drafts WHERE project_id=? AND token=?",
+                (project_id, token),
+            ).fetchone()
+        if row is None:
+            raise PreparationError("preview-expired", "This preview has expired. Preview again.")
+        return str(row["prepared_json"])
+
+    def page(
+        self, project_id: str, revision_id: str | None, kind: str, offset: int, limit: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Some observations or samples of the current revision, and how many there are."""
+        with self.connect() as connection:
+            head = connection.execute(
+                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
+            ).fetchone()
+            if head is None or head["revision_id"] != revision_id:
+                raise PreparationError(
+                    "research-conflict", "The revision changed. Reload research."
+                )
+            read = observation_page if kind == "observations" else sample_page
+            rows = read(connection, head["revision_id"], offset, limit)
+            return rows, count(connection, head["revision_id"], kind)
+
+    def dataset(self, project_id: str, revision_id: str) -> dict[str, Any]:
+        """Which stored table a revision was prepared from, and the files that table came from."""
+        with self.connect() as connection:
+            version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
+            (digest,) = connection.execute(
+                "SELECT content_sha256 FROM dataset_versions WHERE id=?", (version,)
+            ).fetchone()
+            return {
+                "datasetVersionId": version,
+                "contentSha256": digest,
+                "sources": version_sources(connection, version),
+            }
+
+    def sample_namespace(self, project_id: str) -> str | None:
+        """What the sample ids of the current data are made from; one value, not the snapshot."""
+        with self.connect() as connection:
+            current = connection.execute(
+                "SELECT v.namespace FROM research_heads h "
+                "JOIN research_revisions r ON r.id=h.revision_id "
+                "JOIN dataset_versions v ON v.id=r.dataset_version_id "
+                "WHERE h.project_id=?",
+                (project_id,),
+            ).fetchone()
+        return current["namespace"] if current else None
 
     def ensure_prepared(self, project_id: str) -> None:
         """Make sure the head revision's snapshot is cached for queries that read it in SQL."""

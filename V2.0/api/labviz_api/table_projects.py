@@ -23,7 +23,7 @@ from .models import ExampleProject
 from .refusals import PreparationError
 from .research_charts import ScientificChartSpec
 from .research_contract import ResearchModel
-from .research_figure_sources import save_source
+from .research_figure_store import save_source
 from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_store import ResearchStore

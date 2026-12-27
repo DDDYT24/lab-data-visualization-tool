@@ -30,8 +30,9 @@ from .research_charts import ScientificChartSpec
 from .research_contract import Digest, ResearchModel
 from .research_count_chart import CountChartRequest
 from .research_dataset import LABELS, origins
-from .research_figure_board import artifact_row, read_board, read_panel_plan
+from .research_figure_board import read_board
 from .research_figure_sources import source
+from .research_figure_store import artifact_row, read_panel_plan
 from .research_preparation import LIMITS, PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
@@ -277,44 +278,43 @@ def build_bundle(
         for stack, rows in zip(stacks, row_sets, strict=True)
         for key in stack
     }
-    with store.connect() as c:
-        for key in dict.fromkeys(key for stack in stacks for key in stack):
-            panel = source(c, project_id, key)
-            if computed := panel.get("scientific"):
-                identifier = panel["revisionId"]
-                if identifier not in revisions:
-                    row = store.revision(c, project_id, identifier)
-                    table = row["dataset_version_id"]
-                    if table not in tables:
-                        tables[table] = len(tables)
-                        raw = store.raw(c, project_id, identifier)
-                        entries[table_name(tables[table])] = to_json(BundleTable.of(raw))
-                    revisions[identifier] = BundleRevision(
-                        id=drawn[key] or identifier,
-                        table=tables[table],
-                        plan=table_plan(row["plan_json"]),
-                    )
-                chart = BundleChart(
-                    id=key,
-                    kind="research",
-                    title=panel["title"],
-                    revision=list(revisions).index(identifier),
-                    spec=chart_spec(computed),
+    for key in dict.fromkeys(key for stack in stacks for key in stack):
+        panel = source(store, project_id, key)
+        if computed := panel.get("scientific"):
+            identifier = panel["revisionId"]
+            if identifier not in revisions:
+                row = store.read_revision(project_id, identifier)
+                table = row["dataset_version_id"]
+                if table not in tables:
+                    tables[table] = len(tables)
+                    raw = store.read_raw(project_id, identifier)
+                    entries[table_name(tables[table])] = to_json(BundleTable.of(raw))
+                revisions[identifier] = BundleRevision(
+                    id=drawn[key] or identifier,
+                    table=tables[table],
+                    plan=table_plan(row["plan_json"]),
                 )
-            elif made := table_chart(panel):
-                computed = panel[made.key]
-                asked: dict[str, Any] = {made.recipe: table_request(panel)}
-                chart = BundleChart(
-                    id=key,
-                    kind=made.recipe,
-                    title=panel["title"],
-                    **asked,
-                )
-            else:
-                chart = BundleChart(id=key, kind="classic", title=panel["title"])
-            if chart.kind != "classic":
-                entries[result_name(len(charts))] = to_json(computed)
-            charts.append(chart)
+            chart = BundleChart(
+                id=key,
+                kind="research",
+                title=panel["title"],
+                revision=list(revisions).index(identifier),
+                spec=chart_spec(computed),
+            )
+        elif made := table_chart(panel):
+            computed = panel[made.key]
+            asked: dict[str, Any] = {made.recipe: table_request(panel)}
+            chart = BundleChart(
+                id=key,
+                kind=made.recipe,
+                title=panel["title"],
+                **asked,
+            )
+        else:
+            chart = BundleChart(id=key, kind="classic", title=panel["title"])
+        if chart.kind != "classic":
+            entries[result_name(len(charts))] = to_json(computed)
+        charts.append(chart)
     if all(chart.kind == "classic" for chart in charts):
         raise PreparationError(
             "bundle-classic", "Classic panels were saved without the steps that made them."

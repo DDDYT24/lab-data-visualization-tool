@@ -4,7 +4,6 @@ import json
 import sqlite3
 import warnings
 from collections.abc import Callable
-from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
@@ -29,6 +28,7 @@ from labviz_api.research_figure_board import interaction, scene_row_references
 from labviz_api.research_figure_render import figure_inches, render_board
 from labviz_api.research_figure_sources import scientific_source
 from labviz_api.research_figure_sources import source as load_source
+from labviz_api.research_store import ResearchStore
 
 
 @pytest.mark.parametrize("grid_visible", [False, True])
@@ -345,9 +345,7 @@ def test_names_and_footers_stay_apart_beside_a_classic_chart(tmp_path: Path) -> 
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         identifier, _, captured = legacy(client, "line")
-    with closing(sqlite3.connect(settings(tmp_path).database_path)) as connection:
-        connection.row_factory = sqlite3.Row
-        classic = load_source(connection, identifier, captured)
+    classic = load_source(ResearchStore(settings(tmp_path).database_path), identifier, captured)
     grouped = grouped_source(groups(["Control", "Low exposure", "High exposure"]))
     canvas = {"sizePreset": "custom", "width": 180, "height": 62}
     spec = FigureSpec.model_validate(
@@ -624,8 +622,6 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
 ) -> None:
     from test_research_chart_api import applied
 
-    from labviz_api.research_store import ResearchStore
-
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:
         unlock(client)
@@ -673,9 +669,7 @@ def test_the_targets_of_a_captured_chart_lie_on_its_marks(
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         identifier, _, chart = legacy(client, kind)
-        with sqlite3.connect(settings(tmp_path).database_path) as connection:
-            connection.row_factory = sqlite3.Row
-            captured = load_source(connection, identifier, chart)
+        captured = load_source(ResearchStore(settings(tmp_path).database_path), identifier, chart)
     original = Figure.savefig
     cells: list[list[tuple[float, float]]] = []
 
@@ -717,9 +711,7 @@ def test_a_colour_bar_moves_with_its_panel_when_a_fit_table_is_below(
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         identifier, _, heat = legacy(client, "heatmap")
-        with sqlite3.connect(settings(tmp_path).database_path) as connection:
-            connection.row_factory = sqlite3.Row
-            heatmap = source(connection, identifier, heat)
+        heatmap = source(ResearchStore(settings(tmp_path).database_path), identifier, heat)
     fit = scientific_source(reference("R14"), "fit")
     body = {
         "schemaVersion": 2,
