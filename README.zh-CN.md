@@ -266,14 +266,6 @@ git checkout v2.8.0
 
 源码模式使用 3001／8001 端口，数据存放在 `V2.0/api/.labviz/v23-development`。
 
-## 我还没做到的
-
-- 代码签名。Windows 会提示风险；请保留安全防护，不要绕过。
-- 完整物理断网的工作流，以及用读屏软件把每个界面完整走一遍。
-- `picomatch` 有一项公开告警，目前还没有修复版本。它只涉及一个生产依赖里没用到的部分，以及不随安装包发布的开发工具，详见[依赖审查](V2.0/docs/DEPENDENCY_SECURITY_REVIEW.md)。
-
-我导出的图能否投稿，取决于你是否核对过尺寸、字体、统计假设和图注。实验设计是否成立，我不替你下结论。
-
 ## 反馈与许可
 
 问题请提到 [Issues](https://github.com/DDDYT24/lab-data-visualization-tool/issues)，附件请使用合成数据并去掉个人信息；安全问题按[安全说明](SECURITY.zh-CN.md)报告。想改代码，请先看[贡献指南](CONTRIBUTING.zh-CN.md)。我的源码采用 MIT 许可，随包的第三方组件保留各自许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
