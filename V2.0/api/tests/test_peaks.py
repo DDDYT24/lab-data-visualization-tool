@@ -262,6 +262,46 @@ def test_a_peak_does_not_wander_off_to_one_that_was_left_out() -> None:
     assert [peak.centre.value for peak in near.peaks] == pytest.approx([1350, 1500, 1585], abs=3)
 
 
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # The second hardly stands out beside the third.
+        [(40, 1.6, 0.6, 0), (22, 2.57, 0.55, 0), (55, 3.43, 0.75, 0), (45, 5.5, 0.6, 0)],
+        # One that is missed bends the baseline until others are given up as well.
+        [
+            (30, 1.6, 0.7, 0),
+            (40, 2.49, 0.6, 0),
+            (30, 3.44, 0.8, 0),
+            (22, 4.25, 0.6, 0),
+            (45, 6.12, 0.7, 0),
+            (40, 7.21, 0.6, 0),
+        ],
+    ],
+    ids=["beside a larger one", "many"],
+)
+def test_a_clear_peak_is_not_left_out(rows: list[tuple[float, float, float, float]]) -> None:
+    x = np.linspace(0, 9, 181)
+    for seed in range(8):
+        y = spectrum(x, rows, 0.5, seed) + 2 + 0.25 * x
+        fit = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve")
+        assert [peak.centre.value for peak in fit.peaks] == pytest.approx(
+            [centre for _, centre, _, _ in rows], abs=0.1
+        )
+        assert not fit.patterned
+
+
+def test_peaks_with_a_tail_are_not_split() -> None:
+    x = np.linspace(0, 9, 300)
+    tops = [(40, 1.2), (25, 3.1), (55, 5.0), (30, 6.8)]
+    for seed in range(8):
+        y = np.random.default_rng(seed).normal(2, 0.4, 300)
+        for height, at in tops:
+            rise, fall = np.exp(-(((x - at) / 0.18) ** 2)), np.maximum(x - at, 0) / 0.3
+            y += height * np.where(x < at, rise, np.exp(-(fall**1.3)))
+        fit = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve")
+        assert len(fit.peaks) == len(tops)
+
+
 @pytest.mark.parametrize("wide", [1, 2])
 def test_a_lone_reading_is_no_peak(wide: int) -> None:
     x = np.linspace(0, 100, 400)

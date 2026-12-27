@@ -228,6 +228,13 @@ together by least squares, every point with the same weight.
     apart; a curve that holds nothing else can still be given some. Where peaks stand close together in
     such data, or are narrower than about 12 points, those below a quarter of the range can be missed: add
     them by hand.
+- **Looking again:** where the fit of the found peaks leaves a pattern, a peak may have been missed beside a
+  larger one, or left out for a baseline that bends in its place. Those left out are tried once more, and up to
+  two are added where the residuals ask for them. This is kept only when the pattern is gone, at most a quarter
+  of the residual sum of squares is left, and every added peak has a maximum of its own in the fitted curve.
+  Otherwise the first fit stands, with its warning.
+  - Of 22,848 maxima in 2,500 simulated chromatograms (4 to 6 Gaussian peaks, two fits each), 7 were missing.
+  - Peaks with a tail are not split to follow it.
 - **A peak has to show in the data.** It does not when its height is less than about 4 standard errors or
   its area less than 2, when the fit moves it by more than its own width and 5 % of the range of x or onto a peak that is there already, or when
   one peak explains it and a neighbour closer than one width as well (the AIC rises by no more than 10). A
