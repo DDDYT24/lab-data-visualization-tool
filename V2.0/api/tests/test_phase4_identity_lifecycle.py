@@ -693,7 +693,7 @@ def test_postgresql_api_identity_history_duplicate_delete_restore_workspace_clos
         assert client.get(f"/api/v1/projects/{duplicate_id}/workspace").status_code == 200
 
     with sqlite3.connect(settings.database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_restore_rejects_wrong_owner_and_expired_window(

@@ -448,7 +448,7 @@ def test_api_factory_postgres_minio_round_trip_export_and_restart(
             assert info.metadata.get("labviz-format-version") == item.format_contract_version
 
     with sqlite3.connect(settings.database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
 
     with TestClient(create_app(settings)) as restarted:
         restarted.cookies.update(cookies)

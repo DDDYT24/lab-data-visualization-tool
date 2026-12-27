@@ -571,7 +571,7 @@ def test_sqlite_and_postgresql_api_responses_remain_compatible(
     for key in ("created", "opened", "preview", "chart", "analysis"):
         assert _without_dynamic_fields(sqlite[key]) == _without_dynamic_fields(postgres[key])
     with sqlite3.connect(postgres_settings.database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_postgresql_chart_analysis_preserves_access_and_missing_project_errors(
@@ -608,7 +608,7 @@ def test_postgresql_chart_analysis_preserves_access_and_missing_project_errors(
         assert missing.json()["code"] == "project-not-found"
 
     with sqlite3.connect(settings.database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_real_xlsx_upload_can_be_reopened_after_application_restart(

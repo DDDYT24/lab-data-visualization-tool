@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -87,6 +88,9 @@ def test_a_profile_opens_again_wherever_its_upgrade_was_killed(tmp_path: Path, u
             )
         # V2.2 and before carry no revision.
         connection.execute(f"DROP TABLE {VERSION_TABLE}")
+    with closing(sqlite3.connect(source)) as connection:
+        # As in a restored backup.
+        connection.execute("PRAGMA journal_mode = DELETE")
 
     states = states_of_a_killed_upgrade(source)
 
@@ -97,6 +101,8 @@ def test_a_profile_opens_again_wherever_its_upgrade_was_killed(tmp_path: Path, u
         for name, payload in files.items():
             (folder / name).write_bytes(payload)
         database = folder / "labviz.db"
+        # A backup copies the database and its write-ahead log, not a rollback journal.
+        assert "labviz.db-journal" not in files, statement
         reached.add(local_schema_revision(database))
         assert prepare_local_database(database) == CURRENT_REVISION, statement
         assert form(database) == form(source), statement

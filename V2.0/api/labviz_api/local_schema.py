@@ -86,5 +86,9 @@ def prepare_local_database(database_path: Path) -> str | None:
     """Give a new or older profile the form of this build; a current one is only read."""
     if local_schema_revision(database_path) != CURRENT_REVISION:
         database_path.parent.mkdir(parents=True, exist_ok=True)
+        with connect(database_path):
+            # A new or restored file has no write-ahead log yet. An upgrade cut off with a
+            # rollback journal beside the file could not be backed up until the next start.
+            pass
         _migrate(database_path)
     return local_schema_revision(database_path)

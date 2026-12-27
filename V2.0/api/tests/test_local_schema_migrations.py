@@ -20,6 +20,7 @@ from labviz_api.local_schema import (
     require_sqlite_url,
     sqlite_url,
 )
+from labviz_api.research_rows import TABLES
 
 TTL = 7_200
 BASELINE_TABLES = {
@@ -131,11 +132,11 @@ FORM_STATEMENT = re.compile(
 
 def form_statements(package: Path) -> list[str]:
     return [
-        f"{path.relative_to(package).as_posix()}:{number}"
+        f"{path.relative_to(package).as_posix()}:{text.count(chr(10), 0, found.start()) + 1}"
         for path in sorted(package.rglob("*.py"))
         if "local_migrations" not in path.relative_to(package).parts
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if FORM_STATEMENT.search(line)
+        for text in [path.read_text(encoding="utf-8")]
+        for found in FORM_STATEMENT.finditer(text)
     ]
 
 
@@ -148,9 +149,32 @@ def test_only_the_migrations_create_alter_or_ask_for_the_form_of_a_table(tmp_pat
         "create unique index a_id on a(id)",
         "ALTER TABLE a ADD COLUMN b TEXT",
         "PRAGMA table_info(a)",
+        "CREATE\n    TABLE a (id TEXT)",
     ):
-        planted.write_text(f'connection.execute("{statement}")\n', encoding="utf-8")
+        planted.write_text(f'connection.execute("""{statement}""")\n', encoding="utf-8")
         assert form_statements(tmp_path) == ["store.py:1"], statement
+
+
+def test_a_baseline_that_fails_midway_leaves_the_profile_as_it_was(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    with sqlite3.connect(database) as connection:
+        # Before V2.2, with a name in the way of one of the last tables.
+        connection.execute("CREATE TABLE decisions (project_id TEXT, action TEXT)")
+        connection.execute("INSERT INTO decisions VALUES ('p', 'keep')")
+        connection.execute("CREATE INDEX research_outputs ON decisions (action)")
+    with pytest.raises(sqlite3.OperationalError, match="research_outputs"):
+        prepare_local_database(database)
+    assert tables(database) <= {"decisions", VERSION_TABLE}
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT * FROM decisions").fetchall() == [("p", "keep")]
+
+
+def test_a_copied_project_takes_every_column_of_its_rows(tmp_path: Path) -> None:
+    prepare_local_database(tmp_path / "labviz.db")
+    with sqlite3.connect(tmp_path / "labviz.db") as connection:
+        for table, columns in TABLES.items():
+            present = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            assert present == {"revision_id", *columns}, table
 
 
 def test_preparing_twice_is_idempotent(tmp_path: Path) -> None:

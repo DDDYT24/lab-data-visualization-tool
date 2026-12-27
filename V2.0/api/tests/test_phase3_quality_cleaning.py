@@ -539,7 +539,7 @@ def test_sqlite_and_postgresql_quality_cleaning_api_responses_match(
     assert sqlite_result["excludedContainsRow"] is True
     assert sqlite_result["removedContainsRow"] is False
     with sqlite3.connect(postgres_settings.database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
 
 
 def test_real_xlsx_quality_cleaning_can_reopen_after_restart(
