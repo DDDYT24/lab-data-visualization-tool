@@ -61,8 +61,8 @@ ROUNDING = 1e-9
 PROMINENCE_SPARE = 1.5
 #: and by this part of the range of the data.
 PROMINENCE_FLOOR = 0.02
-#: A peak that is added to a fit has a top of its own in the fitted curve, of this part of the
-#: range at least: a shoulder may only say that the peak it leans on has another shape.
+#: Where peaks are added to a fit each one has a top of its own in the fitted curve, of this part of
+#: the range at least: two that share one may only say that a single peak has another shape.
 OWN_TOP = 0.01
 #: The data come down beside every top by this many standard errors too: a few peaks and a curved
 #: baseline also follow a step or a flat top, with tops and valleys that are in the fit alone.
@@ -657,15 +657,8 @@ def _fit(
     return unshown(solution, x, y, np.ones(len(x))) or (solution, degree)
 
 
-def _own_tops(
-    shape: Shape, solution: Solution, count: int, places: Vector, data: Vector
-) -> set[int]:
-    """The peaks nearest to a top of the fitted curve; none when the data do not show each top."""
-    rows, baseline = _split(shape, solution.parameters, count)
-    curve = _polynomials(places, len(baseline) - 1) @ baseline
-    for height, centre, width, mixture in rows:
-        _, gaussian, lorentzian = _unit_peak(places, centre, width)
-        curve = curve + height * (mixture * lorentzian + (1 - mixture) * gaussian)
+def _all_have_tops(centres: Vector, places: Vector, curve: Vector, data: Vector) -> bool:
+    """Whether each peak is the nearest to a top of the fitted curve, and the data show each top."""
     noise = float(np.std(data - curve))
     tops, seen = signal.find_peaks(curve, prominence=OWN_TOP * float(np.ptp(curve)))
 
@@ -682,9 +675,9 @@ def _own_tops(
         high, low = (level(at, (curve[top] - curve[valley]) / 4) for at in (top, valley))
         error = noise * math.sqrt(1 / len(high) + 1 / len(low))
         if high.mean() - low.mean() < VALLEY_ERRORS * error:
-            return set()
-        own.add(int(np.argmin(np.abs(rows[:, 1] - places[top]))))
-    return own
+            return False
+        own.add(int(np.argmin(np.abs(centres - places[top]))))
+    return len(own) == len(centres)
 
 
 def _completed(
@@ -712,21 +705,22 @@ def _completed(
     def left(solution: Solution) -> Vector:
         return np.bincount(inverse, weights=y - solution.fitted) / counts
 
-    def attempt(places: Vector) -> tuple[Solution, int] | None:
+    def attempt(at: Vector) -> tuple[Solution, int] | None:
         checkpoint()
         try:
-            solution, degree = _fit(shape, x, y, baseline, places, False, keep=True)
+            solution, degree = _fit(shape, x, y, baseline, at, False, keep=True)
         except PreparationError:
             # The first fit stands, whatever becomes of this one.
             return None
         return (solution, int(degree)) if isinstance(solution, Solution) else None
 
-    def shown(more: Vector, solution: Solution) -> bool:
-        """Whether the peaks that ``first`` lacks take most of what it leaves, and show."""
-        if solution.rss > LEFT_OVER * first[1][0].rss:
-            return False
-        new = {index for index, place in enumerate(more) if place not in first[0]}
-        return new <= _own_tops(shape, solution, len(more), places, data)
+    def distinct(solution: Solution, count: int) -> bool:
+        rows = _split(shape, solution.parameters, count)[0]
+        return _all_have_tops(rows[:, 1], places, data - left(solution), data)
+
+    def better(more: Vector, solution: Solution) -> bool:
+        """Whether this fit takes most of what ``first`` leaves, with peaks that all show."""
+        return solution.rss <= LEFT_OVER * first[1][0].rss and distinct(solution, len(more))
 
     first = centres, fit
     if not _patterned(left(fit[0])):
@@ -735,8 +729,9 @@ def _completed(
         again = attempt(found)
         if again and again[0].aic(scale) < fit[0].aic(scale):
             centres, fit = found, again
-            # These were seen in the data themselves, so a pattern may stay, as that of a shoulder.
-            if shown(centres, fit[0]):
+            # These were seen in the data themselves, so a pattern may stay, as that of a shoulder;
+            # in smoothed noise it only says that more could follow.
+            if better(centres, fit[0]) and not _smoothed(data):
                 first = centres, fit
     for _ in range(min(ADDED, MAX_PEAKS - len(centres))):
         rest = left(fit[0])
@@ -752,12 +747,11 @@ def _completed(
             asks.append(max(0.0, float(unit @ rest)) ** 2 / float(unit @ unit))
         best = None
         for place in over[np.argsort(asks)[::-1][:TRIED]]:
-            index = int(np.searchsorted(centres, place))
-            more = np.insert(centres, index, place)
+            more = np.insert(centres, np.searchsorted(centres, place), place)
             tried = attempt(more)
             if (
                 tried
-                and index in _own_tops(shape, tried[0], len(more), places, data)
+                and distinct(tried[0], len(more))
                 and (best is None or tried[0].aic(scale) < best[1][0].aic(scale))
             ):
                 best = more, tried
@@ -766,7 +760,7 @@ def _completed(
             break
         centres, fit = best
     # Peaks of another shape leave a pattern whatever is added.
-    if len(centres) > len(first[0]) and not _patterned(left(fit[0])) and shown(centres, fit[0]):
+    if len(centres) > len(first[0]) and not _patterned(left(fit[0])) and better(centres, fit[0]):
         return centres, fit
     return first
 

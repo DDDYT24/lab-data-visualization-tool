@@ -290,6 +290,19 @@ def test_a_clear_peak_is_not_left_out(rows: list[tuple[float, float, float, floa
         assert not fit.patterned
 
 
+@pytest.mark.parametrize("shape", ["gaussian", "pseudo_voigt"])
+@pytest.mark.parametrize("ratio", [1.6, 2.0, 2.5])
+def test_a_peak_with_a_wider_side_stays_one(shape: peaks.Shape, ratio: float) -> None:
+    x = np.linspace(0, 10, 201)
+    width = np.where(x < 5, 0.8, 0.8 * ratio)
+    for seed in range(8):
+        y = 2 + 0.3 * x + 40 * np.exp(-4 * np.log(2) * ((x - 5) / width) ** 2)
+        y += np.random.default_rng(seed).normal(0, 0.4, len(x))
+        fit = peaks.fit_peaks(x.tolist(), y.tolist(), shape, "curve")
+        assert len(fit.peaks) == 1
+        assert fit.patterned
+
+
 def test_peaks_with_a_tail_are_not_split() -> None:
     x = np.linspace(0, 9, 300)
     tops = [(40, 1.2), (25, 3.1), (55, 5.0), (30, 6.8)]
