@@ -25,7 +25,7 @@ class NewRevision:
     parent_id: str | None
     raw: dict[str, Any]
     dataset: ParquetArtifact
-    prepared_json: str
+    prepared: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -149,7 +149,7 @@ def apply_workflow(
                 parent_id=revision.parent_id,
                 raw=revision.raw,
                 dataset=revision.dataset,
-                prepared_json=revision.prepared_json,
+                prepared_json=json.dumps(revision.prepared, allow_nan=False),
                 created_at=created_at,
             )
         for chart in charts:

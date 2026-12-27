@@ -242,8 +242,10 @@ def test_a_project_deleted_while_its_figure_is_made_gets_no_figure(
         )
         assert response.status_code == 422, response.text
         assert response.json()["code"] == "figure-chart-unavailable"
-        # The place in the queue is free again.
-        assert not cast(FastAPI, client.app).state.figure_jobs.owned
+        # Both places in the queue are free again.
+        slots = cast(FastAPI, client.app).state.figure_jobs.slots
+        assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+        slots.release(2)
     with ResearchStore(settings(tmp_path).database_path).connect() as connection:
         for table in ("research_figure_boards", "research_figure_jobs"):
             assert connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0

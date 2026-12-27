@@ -461,10 +461,17 @@ def fail_job(store: ResearchStore, identifier: str, failure: str) -> None:
         )
 
 
-def claim_job(store: ResearchStore, identifier: str, attempt: str) -> sqlite3.Row | None:
-    """Mark a waiting figure as being drawn and return it with its `panels_json`."""
+def claim_job(
+    store: ResearchStore, identifier: str, attempt: str, *, check: Callable[[], None]
+) -> sqlite3.Row | None:
+    """Mark a waiting figure as being drawn and return it with its `panels_json`.
+
+    `check` raises when this attempt was cancelled. It is asked under the write lock: while the
+    lock was waited for, the figure can be cancelled and queued again for another attempt.
+    """
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        check()
         row: sqlite3.Row | None = connection.execute(
             "SELECT b.*,j.panels_json FROM research_figure_boards b "
             "JOIN research_figure_jobs j ON j.board_id=b.id "

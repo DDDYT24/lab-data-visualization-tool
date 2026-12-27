@@ -718,7 +718,7 @@ def apply_template(
                 parent_id,
                 payload["files"][payload["fileOf"][table]],
                 datasets[payload["fileOf"][table]],
-                json.dumps(payload["prepared"][str(table)], allow_nan=False),
+                payload["prepared"][str(table)],
             )
             for table, (revision_id, parent_id) in revisions.items()
         ],

@@ -174,16 +174,17 @@ REMAINING: dict[tuple[str, str], str] = {
 
 # A statement as it is written here: keywords in capitals, names in small letters.
 STATEMENT = re.compile(
-    r"\bSELECT\s.*\bFROM\b|\bINSERT\s(OR\s[A-Z]+\s)?INTO\b|\bUPDATE\s+\w+\s+SET\b"
+    r"\bSELECT\s.*\bFROM\b|\b(INSERT|REPLACE)\s(OR\s[A-Z]+\s)?INTO\b|\bUPDATE\s+\w+\s+SET\b"
     r"|\bDELETE\s+FROM\b|\b(CREATE|ALTER|DROP)\s(TABLE|INDEX)\b"
     r"|\bBEGIN IMMEDIATE\b|\bPRAGMA\s",
     re.DOTALL,
 )
-OWNS_THE_FILE = "works on the database file itself, before or beside the service"
+OWNS_THE_FILE = "works on the database file itself, before the service or without it"
+ONE_DOOR = "asks what is open and drawn for the desktop; moves down with the one door of 2.9.2 M4"
 MAINTENANCE = "PostgreSQL maintenance, which moves down together with REMAINING"
 # What a module above storage still does with the database, each with its reason.
 DATABASE_ABOVE_STORAGE: dict[str, tuple[set[str], str]] = {
-    "desktop_lifecycle": ({"import", "connect", "execute", "statement"}, OWNS_THE_FILE),
+    "desktop_lifecycle": ({"import", "connect", "execute", "statement"}, ONE_DOOR),
     "installed_lifecycle": ({"import", "connect", "execute", "statement"}, OWNS_THE_FILE),
     "main": ({"import"}, "names sqlite3.Error to answer when the disk or the file fails"),
     "persistence_types": ({"import"}, "tells a full disk by the class and code of the error"),
@@ -275,9 +276,21 @@ def upward_imports(graph: dict[str, set[str]]) -> set[tuple[str, str]]:
 def database_use(path: Path, package: Path) -> set[str]:
     """How a module touches a database: by import, connection, call or the text of a statement."""
     used, texts = set(), []
-    if {n.partition(".")[0] for n in imported_names(path, package)} & {"sqlite3", "sqlalchemy"}:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    # Also under TYPE_CHECKING: who names the type of a connection is handed one.
+    named = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    named |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    named |= set(imported_names(path, package))
+    if {name.partition(".")[0] for name in named} & {"sqlite3", "sqlalchemy", "psycopg"}:
         used.add("import")
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    if any(name.endswith(".local_schema.connect") for name in named):
+        used.add("connect")
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             called = ast.unparse(node.func).rpartition(".")[2]
             if called == "connect":
@@ -285,7 +298,12 @@ def database_use(path: Path, package: Path) -> set[str]:
             elif called in {"execute", "executemany", "executescript"}:
                 used.add("execute")
         elif isinstance(node, ast.JoinedStr):
-            texts.append("".join(str(getattr(part, "value", "")) for part in node.values))
+            texts.append(
+                "".join(
+                    str(part.value) if isinstance(part, ast.Constant) else "x"
+                    for part in node.values
+                )
+            )
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             texts.append(node.value)
     if any(STATEMENT.search(text) for text in texts):
@@ -367,14 +385,33 @@ def test_only_storage_speaks_to_the_database() -> None:
     )
 
 
-def test_the_reader_finds_a_statement_and_a_connection(tmp_path: Path) -> None:
-    planted = {
-        "import": "def later():\n    from sqlalchemy import text\n",
-        "connect": "with store.connect() as c:\n    pass\n",
-        "execute": "rows = c.executemany(text, rows)\n",
-        "statement": "text = (f'SELECT {columns} '\n    'FROM projects WHERE id=?')\n",
+def test_storage_hands_out_no_connection_under_another_name() -> None:
+    handed = {
+        f"{name}.{node.name}"
+        for name, path in package_modules(PACKAGE).items()
+        if layer_of(name) == "storage"
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef)
+        and node.returns is not None
+        and re.search(r"\b(Connection|Session)\b", ast.unparse(node.returns))
     }
-    for kind, code in planted.items():
+    # The PostgreSQL maintenance in `workers` takes the session until it moves down.
+    assert handed == {"local_schema.connect", "research_store.connect", "db.session.session"}
+
+
+def test_the_reader_finds_a_statement_and_a_connection(tmp_path: Path) -> None:
+    planted = [
+        ("import", "def later():\n    from sqlalchemy import text\n"),
+        ("import", "if TYPE_CHECKING:\n    from sqlite3 import Connection\n"),
+        ("import", "import psycopg\n"),
+        ("connect", "with store.connect() as c:\n    pass\n"),
+        ("connect", "from labviz_api.local_schema import connect as opened\n"),
+        ("execute", "rows = c.executemany(text, rows)\n"),
+        ("statement", "text = (f'SELECT {columns} '\n    'FROM projects WHERE id=?')\n"),
+        ("statement", "text = f'UPDATE {table} SET title=?'\n"),
+        ("statement", "text = 'REPLACE INTO projects (id) VALUES (?)'\n"),
+    ]
+    for kind, code in planted:
         path = tmp_path / "sample.py"
         path.write_text(code, encoding="utf-8")
         assert database_use(path, tmp_path) == {kind}

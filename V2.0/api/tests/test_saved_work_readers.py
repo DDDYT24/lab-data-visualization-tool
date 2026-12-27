@@ -22,12 +22,10 @@ ELSEWHERE = {
 }
 #: What SQL takes out of the stored text. Each answers for what a later version may have put there.
 IN_SQL = {
-    # Hashes, and the revision a chart was made from: said the same way by every version.
-    "figure_redraw.py",
+    # Hashes, and the revision a chart was made from, are said the same way by every version.
     # The spec, the kind and the first page go through `saved_work` before they are used.
-    "research_chart_routes.py",
     "research_chart_store.py",
-    "research_figure_routes.py",
+    "research_figure_store.py",
     # The kind of a table, compared with those known here.
     "research_store.py",
 }

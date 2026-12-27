@@ -250,8 +250,7 @@ class FigureJobs:
     def _build(self, identifier: str, token: CancelToken) -> None:
         attempt = uuid4().hex
         started = perf_counter()
-        token.check()
-        row = claim_job(self.store, identifier, attempt)
+        row = claim_job(self.store, identifier, attempt, check=token.check)
         if row is None:
             return
         if self.on_start:

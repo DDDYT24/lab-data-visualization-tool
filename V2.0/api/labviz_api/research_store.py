@@ -132,6 +132,7 @@ class ResearchStore:
             return self.raw(connection, project_id, revision_id)
 
     def read_prepared(self, project_id: str, revision_id: str, *, keep: bool = True) -> str:
+        """The snapshot to compute from; one not kept yet is written, unless `keep` is false."""
         with self.connect() as connection:
             return self.prepared(connection, project_id, revision_id, keep=keep)
 

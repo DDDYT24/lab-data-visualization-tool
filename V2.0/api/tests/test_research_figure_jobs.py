@@ -21,7 +21,7 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.research_figure_board import read_board
 from labviz_api.research_figure_render import render_board
-from labviz_api.research_figure_store import artifact_row
+from labviz_api.research_figure_store import artifact_row, claim_job
 from labviz_api.research_store import ResearchStore
 
 
@@ -493,3 +493,31 @@ def test_a_missing_font_fails_generation_without_refusing_a_retry(
         monkeypatch.setattr(jobs, "render_board", original_render)
         assert client.post(url + "/retry").status_code == 202
         wait_state(client, url)
+
+
+def test_a_figure_cancelled_and_queued_again_before_it_is_begun_is_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first attempt still waits for the write lock while the user cancels and tries again."""
+    original = claim_job
+    asked = []
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        chart = charts(client, identifier)[0]["id"]
+        worker = cast(FastAPI, client.app).state.figure_jobs
+
+        def waited(store: Any, board: str, *args: Any, **kwargs: Any) -> Any:
+            asked.append(board)
+            if len(asked) == 1:
+                assert worker.cancel(identifier, board) == "cancelled"
+                worker.retry(identifier, board)
+            return original(store, board, *args, **kwargs)
+
+        monkeypatch.setattr(jobs, "claim_job", waited)
+        base = f"/api/v1/projects/{identifier}/research/figure-boards"
+        saved = client.post(base + "?deferArtifacts=true", json={"panelChartIds": [chart]})
+        assert saved.status_code == 202, saved.text
+        assert wait_state(client, f"{base}/{saved.json()['id']}")["composed"]
+        assert len(asked) == 2
