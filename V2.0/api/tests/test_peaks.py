@@ -302,6 +302,59 @@ def test_peaks_with_a_tail_are_not_split() -> None:
         assert len(fit.peaks) == len(tops)
 
 
+@pytest.mark.parametrize("shape", ["gaussian", "pseudo_voigt"])
+@pytest.mark.parametrize("width", [0.1, 0.3, 0.6])
+def test_a_step_is_not_followed_by_peaks(shape: peaks.Shape, width: float) -> None:
+    x = np.linspace(0, 10, 100)
+    for seed in range(8):
+        noise = np.random.default_rng(seed).normal(0, 0.5, 100)
+        y = 40 / (1 + np.exp(-(x - 5) / width)) + noise
+        fit = peaks.fit_peaks(x.tolist(), y.tolist(), shape, "curve")
+        assert not fit.peaks
+        assert fit.patterned
+
+
+def test_a_flat_top_is_one_peak() -> None:
+    x = np.linspace(0, 9, 100)
+    for seed in range(8):
+        y = np.minimum(30, spectrum(x, [(60, 2, 1.1, 0), (50, 6, 1.3, 0)], 0))
+        y += np.random.default_rng(seed).normal(0, 0.5, 100)
+        fit = peaks.fit_peaks(x.tolist(), y.tolist(), "pseudo_voigt", "curve")
+        assert [peak.centre.value for peak in fit.peaks] == pytest.approx([2, 6], abs=0.1)
+
+
+def test_a_second_look_that_fails_leaves_the_first_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    x = np.linspace(0, 9, 181)
+    rows = [(40.0, 1.6, 0.6, 0.0), (22.0, 2.57, 0.55, 0.0), (55.0, 3.43, 0.75, 0.0)]
+    y = spectrum(x, rows, 0.5) + 20
+    fit_once = peaks._fit
+
+    def failing(*args: Any, keep: bool = False) -> Any:
+        if keep:
+            raise PreparationError("fit-nonconvergent", "The nonlinear fit did not converge.")
+        return fit_once(*args)
+
+    monkeypatch.setattr(peaks, "_fit", failing)
+    fit = peaks.fit_peaks(x.tolist(), y.tolist(), "gaussian", "constant")
+    assert len(fit.peaks) == 2
+    assert fit.patterned
+
+
+def test_the_order_of_readings_at_one_place_changes_no_peak() -> None:
+    x = np.repeat(np.linspace(0, 10, 50), 3)
+    for seed, rows in (
+        (35, [(52, 2.15, 1.3, 0), (24, 5.01, 1.15, 0), (52, 6.1, 0.86, 0), (17, 7.28, 0.85, 0)]),
+        (84, [(8, 1.33, 1.24, 0), (24, 4.89, 1.0, 0), (50, 5.83, 1.5, 0), (53, 8.38, 1.3, 0)]),
+    ):
+        y = spectrum(x, rows, 0.5, seed)
+        counts = set()
+        for turn in range(6):
+            order = np.random.default_rng(turn).permutation(len(x))
+            fit = peaks.fit_peaks(x[order].tolist(), y[order].tolist(), "gaussian", "line")
+            counts.add(len(fit.peaks))
+        assert len(counts) == 1
+
+
 @pytest.mark.parametrize("wide", [1, 2])
 def test_a_lone_reading_is_no_peak(wide: int) -> None:
     x = np.linspace(0, 100, 400)
