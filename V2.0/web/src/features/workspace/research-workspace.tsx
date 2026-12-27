@@ -6,7 +6,7 @@ import {
 } from "@mui/material";
 import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { segments, unseen } from "@/components/common/styles";
 import type { ChartOrigin } from "@/domain/research-charts";
@@ -43,6 +43,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
   const [task, setTask] = useState<ResearchTask>(initialTask);
+  const chosen = useRef<ResearchTask | null>(null);
   const [openedTasks, setOpenedTasks] = useState<Set<string>>(() => new Set([initialTask]));
   const [discardOpen, setDiscardOpen] = useState(false);
   // Where to go once the draft is discarded; null stays with what is open.
@@ -59,7 +60,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
     onRestore(draft, view, run) {
       // Recreate the active editor first. Other drafts remain in DesktopSession
       // and hydrate when their tab is opened, without replaying hidden queries.
-      const restored = researchTaskFromQuery(draft.task);
+      // A tab the user chose while the project was still loading stays.
+      const restored = chosen.current ?? researchTaskFromQuery(draft.task);
       setTask(restored); setOpenedTasks(new Set([restored]));
       setDetailsOpen(draft.detailsOpen || asksForDetails(draft.task));
       details.restore(draft, view, run);
@@ -126,7 +128,9 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       {active && <InBar place="tabs">
         <Tabs value={task} onChange={(_, value: ResearchTask) => selectTask(value)} aria-label={text("Research tasks", "研究任务")} sx={segments}>
           {([["data", "Data and chart", "数据与图"], ["figures", "Figures", "组合图"], ["outputs", "Outputs", "输出"]] as const).map(([id, en, cn]) =>
-            <Tab key={id} disableRipple value={id} id={`research-tab-${id}`} aria-controls={`research-region-${id}`} label={text(en, cn)} />)}
+            <Tab key={id} disableRipple value={id} id={`research-tab-${id}`} aria-controls={`research-region-${id}`} label={text(en, cn)}
+              // Also of the tab that is shown already, which is no change.
+              onClick={() => { chosen.current = id; }} />)}
         </Tabs>
         {source && <Typography variant="body2" color="text.secondary" noWrap title={names.join("\n")} data-testid="project-source" sx={{ minWidth: 0, maxWidth: 200, display: { xs: "none", sm: "block" } }}>{source}</Typography>}
       </InBar>}

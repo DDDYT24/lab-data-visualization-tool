@@ -845,6 +845,34 @@ describe("a Prism file", () => {
     }
   });
 
+  it.each([["Outputs", false], ["Data and chart", true]])("opens %s where the last visit ended in Outputs, a tab chosen while loading: %s", async (shown, chosen) => {
+    let captured: { entries: Record<string, { value: Record<string, unknown> }> } | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/session/checkpoint")) return Response.json(String(url).endsWith("/maintenance/status") ? { operation: null, backups: [] } : {});
+      captured = JSON.parse(String(options!.body));
+      return Response.json({ checkpointId: "one", saved: true });
+    });
+    const desktop = (profileId: string, initial: unknown) => Object.assign(window, {
+      labvizDesktop: { profileId }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial, warning: null } } });
+    const tab = (name: string) => [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent === name)!;
+    try {
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+      desktop(`tab-first-${chosen}`, null);
+      await renderWorkspace("en", savedView);
+      await act(async () => tab("Outputs").click());
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      await act(async () => root!.unmount()); container.remove();
+      desktop(`tab-second-${chosen}`, { ...captured!, profileId: `tab-second-${chosen}` });
+      let answer = (view: ResearchView) => { void view; };
+      await renderWorkspace("en", new Promise<ResearchView>((resolve) => { answer = resolve; }) as never);
+      if (chosen) await act(async () => tab(shown).click());
+      await act(async () => answer(savedView));
+      await vi.waitFor(() => expect(container.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe(shown));
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  });
+
   it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
     const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => [key, sorted(item)])) : value;
