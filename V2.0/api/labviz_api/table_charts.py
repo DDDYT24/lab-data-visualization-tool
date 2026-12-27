@@ -17,6 +17,7 @@ from .research_preparation import ChartTableType
 from .research_survival_chart import (
     SurvivalChartRequest,
     drawing_notes,
+    median_notes,
     survival_chart,
     survival_source,
 )
@@ -147,16 +148,19 @@ def survival_method(survival: dict[str, Any], locale: str) -> str:
             low, high = shown(median["lower"]), shown(median["upper"])
             text += f"（{level} CI {low} 至 {high}）" if zh else f" ({level} CI {low} to {high})"
         medians.append(text)
+    stretches = [getattr(note, locale) for note in median_notes(analysis)]
     if zh:
         sentences = [
             f"生存概率采用 Kaplan–Meier 法估计，{level} 置信区间为逐点 log-log 区间。",
             f"中位生存时间：{'；'.join(medians)}。",
+            *stretches,
         ]
     else:
         sentences = [
             f"We estimated survival with the Kaplan–Meier method and pointwise log-log {level} "
             "confidence intervals.",
             f"Median survival: {'; '.join(medians)}.",
+            *stretches,
         ]
     if tested:
         result = test_result(tested)

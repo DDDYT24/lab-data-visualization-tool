@@ -64,6 +64,23 @@ def subjects(request: SurvivalChartRequest) -> tuple[SurvivalRow, ...]:
     return cast(tuple[SurvivalRow, ...], survival_table(cells, request.struck)["table"]["rows"])
 
 
+def median_notes(analysis: dict[str, Any]) -> list[Text]:
+    """Which rule gave a median, where survival stays at 50 % and more than one time would do."""
+    notes = []
+    for curve in analysis["curves"]:
+        if stretch := curve.get("medianStretch"):
+            start, end = (format(time, ".4g") for time in stretch)
+            notes.append(
+                Text(
+                    f"Survival in {curve['group']} is exactly 50% from {start} to {end}; its "
+                    "median is the middle of that stretch.",
+                    f"{curve['group']} 的生存率在 {start} 至 {end} 之间恰为 50%，"
+                    "中位生存时间取这一段的中点。",
+                )
+            )
+    return notes
+
+
 def drawing_notes(analysis: dict[str, Any], *, band: bool) -> list[Text]:
     """What the censor marks and the shading of a chart mean."""
     notes = [CENSOR_MARKS] if any(any(c["censored"]) for c in analysis["curves"]) else []
@@ -75,7 +92,7 @@ def drawing_notes(analysis: dict[str, Any], *, band: bool) -> list[Text]:
                 f"阴影表示 {level} 逐点 log-log 置信区间。",
             )
         )
-    return notes
+    return notes + median_notes(analysis)
 
 
 def follow_axes(panel: dict[str, Any], curves: list[dict[str, Any]]) -> None:

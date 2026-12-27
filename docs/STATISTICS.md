@@ -173,7 +173,7 @@ out is left out from the start.
   counted as at risk. The confidence band is log-log and asymmetrical; it ends where survival
   reaches 0, where that interval is undefined.
 - **Median survival** is the first time at which survival falls to 50 % or below. If the curve is flat at
-  50 %, it is the middle of that stretch. Its interval is read from the band in the same way.
+  50 %, it is the middle of that stretch, and the note under the chart names the stretch. Its interval is read from the band in the same way.
 - **Log-rank** compares all groups (2 to 100) at once: chi-square on groups − 1 degrees of freedom, with
   the hypergeometric variance for tied events. LabViz computes no hazard ratio.
 
@@ -197,6 +197,17 @@ Least squares on the measured scale, every point with the same weight.
   4PL needs every dose above zero, the others no negative x.
 - LabViz refuses a fit that does not converge, whose parameters the data cannot tell apart, or that
   ends at the edge of what a parameter may be.
+- **Not determined by the data.** A fit can converge and still say little about one of its numbers, for
+  example about an EC50 above the highest dose. LabViz names such a parameter in the legend, under the
+  chart, in the table of parameters and in the exported caption and methods. The rule looks at the error
+  at 95 % (*t* × SE), whatever interval is shown. It is too large when it is more than
+  - Bottom, Top and Plateau: the distance between the two levels of the fitted curve;
+  - EC50: a factor of ten, judged on the logarithmic scale on which it is fitted;
+  - Hill: ten times the estimate;
+  - Span, Vmax, Km, k and t½: the estimate itself, so that the interval reaches zero.
+
+  The numbers are still reported. A fit without this note can be wrong too: where the readings cover
+  only a part of the curve, noise can look like a plateau of its own.
 
 The line drawn with a Pearson correlation is the ordinary least-squares line.
 
@@ -274,6 +285,8 @@ the units, two-sided. The estimate is the ratio of the geometric means, first gr
 This needs two groups, a unit named on every value, two units per group and five different doses per
 unit. If any of these is missing, or one unit's curve cannot be fitted, there is no p-value: LabViz
 shows the EC50 of each group's own curve with its interval, and says why they were not compared.
+Where the data of a unit [do not determine](#curve-fits) its EC50, the comparison is made and the note
+says for how many units that holds.
 Results saved by V2.6 and earlier may hold an extra sum-of-squares F test on pooled readings. They are
 shown as they were saved; no new one is made.
 

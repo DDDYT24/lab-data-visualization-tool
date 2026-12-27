@@ -18,13 +18,14 @@ from test_research_charts import prepared_csv
 
 from labviz_api import research_chart_render
 from labviz_api.engine.fit import nonlinear
+from labviz_api.engine.layers import xy
 from labviz_api.engine.stats import fit_comparison
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan, check_stored_plan, plan_bytes
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, result_fingerprint
-from labviz_api.research_outputs import statistical_annotation
+from labviz_api.research_outputs import chart_caption, statistical_annotation
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
 ANSWER_KEY = Path(__file__).parent / "fixtures/answer_keys/fits.json"
@@ -407,6 +408,97 @@ def test_4pl_supports_rising_responses() -> None:
     fit2 = nonlinear.fit_model(nonlinear.LOGISTIC, x, second, 0.95)
     assert fit1.parameter("Hill") == pytest.approx(-1.3)
     assert fit2.parameter("EC50") == pytest.approx(1.5)
+
+
+DOSES = np.repeat([1.0, 2.0, 4.0, 8.0, 16.0, 32.0], 2)
+SCATTER = np.array([2, -1, -2, 1, 1, -2, 2, 1, -1, 2, -2, 1])
+EVEN = np.tile([1, -1], 6)
+
+
+@pytest.mark.parametrize(
+    ("model", "means", "undetermined"),
+    [
+        # Doses that stop where the curve has only begun to fall, and doses on both sides.
+        (nonlinear.LOGISTIC, 100 / (1 + DOSES / 60), ["Bottom", "EC50"]),
+        (nonlinear.LOGISTIC, 100 / (1 + (DOSES / 5) ** 2), []),
+        # Even readings, 101 and 99 or 1 and -1 at every dose: a step between two doses, where any
+        # steep curve fits as well as any other.
+        (nonlinear.LOGISTIC, np.where(DOSES < 5, 100, 0) + EVEN - SCATTER, ["EC50", "Hill"]),
+        # Concentrations far below Km, and around it.
+        ("michaelis_menten", 100 * DOSES / (300 + DOSES), ["Vmax", "Km"]),
+        ("michaelis_menten", 100 * DOSES / (5 + DOSES), []),
+        # Times that end long before the plateau, and well on it.
+        ("one_phase_growth", 100 - 100 * np.exp(-DOSES / 100), ["k", "t½"]),
+        ("one_phase_growth", 100 - 100 * np.exp(-DOSES / 5), []),
+        ("one_phase_decay", 100 * np.exp(-DOSES / 5), []),
+    ],
+)
+def test_a_fit_names_the_parameters_its_data_do_not_determine(
+    model: nonlinear.Model, means: Any, undetermined: list[str]
+) -> None:
+    y = (means + SCATTER).tolist()
+    fit = nonlinear.fit_model(model, DOSES.tolist(), y, 0.95)
+    assert fit.undetermined == undetermined
+    # Neither the interval that is shown, nor the units, nor a shifted scale change the data.
+    assert nonlinear.fit_model(model, DOSES.tolist(), y, 0.5).undetermined == undetermined
+    small = [value * 1e-6 for value in y]
+    metres = (DOSES * 1e-9).tolist()
+    assert nonlinear.fit_model(model, metres, small, 0.95).undetermined == undetermined
+    if model != "michaelis_menten":
+        moved = [value + 1e4 for value in y]
+        assert nonlinear.fit_model(model, DOSES.tolist(), moved, 0.95).undetermined == undetermined
+
+
+def test_a_chart_says_which_numbers_the_data_do_not_determine() -> None:
+    rows = ["g,x,v"]
+    for group, middle in (("Short", 60), ("Whole", 5)):
+        values = 100 / (1 + (DOSES / middle) ** (1 if group == "Short" else 2)) + SCATTER
+        rows += [f"{group},{x},{y}" for x, y in zip(DOSES, values, strict=True)]
+    prepared = prepared_csv("\n".join(rows), group="g", x="x")
+    texts = {
+        "en": "The data do not determine these numbers: Bottom, EC50 (Short). Their errors are too "
+        "large for them to be quoted.",
+        "zh": "数据定不出这些数值：Bottom、EC50（Short）。它们的误差太大，不宜引用。",
+    }
+    for locale, text in texts.items():
+        result = compute_chart(
+            prepared,
+            ScientificChartSpec.model_validate(
+                {"kind": "xy", "fit": {"model": nonlinear.LOGISTIC}, "locale": locale}
+            ),
+        )
+        short, whole = result["fits"]["curves"]
+        assert short["undetermined"] == ["Bottom", "EC50"]
+        # A determined fit is stored as earlier versions stored it.
+        assert "undetermined" not in whole
+        plan = build_research_plan(result)
+        assert text in plan["disclosures"]
+        labels = [entry["label"] for entry in plan["panels"][0]["legend"]]
+        assert labels[0] == f"Short · EC50 {'not determined' if locale == 'en' else '未确定'}"
+        assert labels[1].startswith("Whole · EC50 = ")
+        source = {"kind": "xy", "title": "", "unit": "", "scientific": result}
+        assert text[:-1] in chart_caption(source, locale)
+        # The chart of an earlier version has no such field, and says nothing new.
+        del short["undetermined"]
+        assert xy.notices(result, locale == "zh") == []
+        assert text not in build_research_plan(result)["disclosures"]
+
+
+def test_a_comparison_says_how_many_units_have_no_ec50_of_their_own() -> None:
+    prepared = unit_curves()
+    middles = {"A0": 0.09, "A1": 0.10, "A2": 0.11, "B0": 0.36, "B1": 0.4, "B2": 100.0}
+    set_unit_responses(
+        prepared,
+        {unit: math.log(ec50) for unit, ec50 in middles.items()},
+        np.random.default_rng(3),
+    )
+    result = run(prepared, nonlinear.LOGISTIC, compareEc50=True)
+    units = {row["experimentalUnit"]: row for row in result["analysis"]["result"]["unitEc50s"]}
+    assert [unit for unit, row in units.items() if row.get("undetermined")] == ["B2"]
+    assert "the data of 1 experimental unit does not determine it." in " ".join(
+        xy.notices(result, False)
+    )
+    assert "有 1 个实验单位的数据定不出自己的 EC50" in " ".join(xy.notices(result, True))
 
 
 def test_jacobian_standard_errors_and_wald_interval_match_an_analytic_jacobian() -> None:

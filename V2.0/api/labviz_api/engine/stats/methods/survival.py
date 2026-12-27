@@ -78,7 +78,8 @@ def _censored(sample: Sample) -> stats.CensoredData:
     return stats.CensoredData(times[events], right=times[~events])
 
 
-def _median(times: np.ndarray, probabilities: np.ndarray) -> float | None:
+def _half(times: np.ndarray, probabilities: np.ndarray) -> tuple[float, float] | None:
+    """Where the curve reaches 50 %: from and to the same time unless it stays there."""
     known = np.isfinite(probabilities)
     times, probabilities = times[known], probabilities[known]
     # survfit reports the midpoint of a plateau at 50%, through the last follow-up if needed.
@@ -90,10 +91,15 @@ def _median(times: np.ndarray, probabilities: np.ndarray) -> float | None:
     first = reached[0]
     start = float(times[first])
     if not half[first]:
-        return start
+        return start, start
     after = np.flatnonzero((probabilities < 0.5) & ~half)
     end = float(times[after[0] if after.size else -1])
-    return start + (end - start) / 2
+    return start, end
+
+
+def _median(times: np.ndarray, probabilities: np.ndarray) -> float | None:
+    at = _half(times, probabilities)
+    return None if at is None else at[0] + (at[1] - at[0]) / 2
 
 
 def kaplan_meier(inputs: Inputs) -> Outcome:
@@ -111,6 +117,7 @@ def kaplan_meier(inputs: Inputs) -> Outcome:
         # leaves the log-log interval undefined at survival 0.
         quantiles = sf.quantiles
         survival = sf.probabilities
+        at = _half(quantiles, survival)
         lower = np.where(survival == 1.0, 1.0, interval.low.probabilities)
         upper = np.where(survival == 1.0, 1.0, interval.high.probabilities)
         curves.append(
@@ -132,6 +139,8 @@ def kaplan_meier(inputs: Inputs) -> Outcome:
                     "lower": _median(quantiles, lower),
                     "upper": _median(quantiles, upper),
                 },
+                # Only where the median is the middle of a stretch, which the caption then says.
+                **({"medianStretch": list(at)} if at and at[0] < at[1] else {}),
                 "censorTimes": censor_times.tolist(),
             }
         )

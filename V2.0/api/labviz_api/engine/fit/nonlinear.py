@@ -30,6 +30,13 @@ Vector = NDArray[np.float64]
 CURVE_POINTS = 129
 LOGISTIC: Literal["four_parameter_logistic"] = "four_parameter_logistic"
 POSITIVE_BOUND = 1e-10
+#: The data do not determine a parameter whose error at 95 % is larger than what it is measured
+#: against: a level against the distance between the two levels, an EC50 against a factor of ten,
+#: a slope against ten times itself, and every other parameter against itself, so that its interval
+#: reaches zero. The level is fixed: asking for another interval does not change what the data say.
+JUDGED_AT = 0.95
+EC50_FACTOR = 10.0
+SLOPE_FACTOR = 10.0
 
 
 class Parameter(TypedDict):
@@ -49,6 +56,8 @@ class Fit:
     aic: float | None
     x: list[float]
     y: list[float]
+    #: The names of the parameters the data do not determine.
+    undetermined: list[str]
 
     def parameter(self, name: str) -> float:
         return next(row["estimate"] for row in self.parameters if row["name"] == name)
@@ -187,6 +196,26 @@ def _parameters(problem: Problem, p: Vector) -> list[tuple[str, float, list[floa
     ]
 
 
+def _undetermined(rows: list[Parameter], df: int) -> list[str]:
+    """The parameters that mean little, of all models: see ``JUDGED_AT``."""
+    estimates = {row["name"]: row["estimate"] for row in rows}
+    span = estimates.get("Span", estimates.get("Top", 0) - estimates.get("Bottom", 0))
+    room = {
+        "Bottom": span,
+        "Top": span,
+        "Plateau": span,
+        # The EC50 is fitted as a logarithm, so its error is a part of it on that scale.
+        "EC50": math.log(EC50_FACTOR) * estimates.get("EC50", 0),
+        "Hill": SLOPE_FACTOR * abs(estimates.get("Hill", 0)),
+    }
+    critical = float(stats.t.ppf((1 + JUDGED_AT) / 2, df))
+    return [
+        row["name"]
+        for row in rows
+        if critical * row["se"] > room.get(row["name"], abs(row["estimate"]))
+    ]
+
+
 def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -> Fit:
     checkpoint()
     problem = _problem(model, x, y)
@@ -216,4 +245,13 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
     curve_x = np.exp(grid) if model == LOGISTIC else grid * problem.x_scale
     curve_x[[0, -1]] = [min(problem.raw_x), max(problem.raw_x)]
     curve_y = _predict(model, grid, p) * problem.y_scale
-    return Fit(rows, rss, n, df, gaussian_aic(rss, n, len(p)), curve_x.tolist(), curve_y.tolist())
+    return Fit(
+        rows,
+        rss,
+        n,
+        df,
+        gaussian_aic(rss, n, len(p)),
+        curve_x.tolist(),
+        curve_y.tolist(),
+        _undetermined(rows, df),
+    )

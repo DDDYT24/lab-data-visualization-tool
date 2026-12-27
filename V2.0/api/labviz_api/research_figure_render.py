@@ -24,7 +24,7 @@ from . import __version__
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
 from .clear_layout import BoardPanel, lay_out_board, width_share
-from .engine.layers import LAYERS
+from .engine.layers import LAYERS, xy
 from .engine.stats import error_label, summary_label
 from .figure_spec import (
     DEFAULT_FONT,
@@ -1163,6 +1163,7 @@ def panel_footer(drawing: Drawing, i: int) -> str:
                     f"{summary_label(chart['summary'], chart['locale'])} "
                     f"of {chart['summaryUnit']}; declared repeat means."
                 )
+            methods += xy.notices(layer["scientific"], chart["locale"] == "zh")
         footer += "".join("\n" + line for line in dict.fromkeys(methods))
     elif table := table_chart(panel):
         footer += "\n" + "\n".join([table.footer(panel), *panel[table.key]["plan"]["disclosures"]])

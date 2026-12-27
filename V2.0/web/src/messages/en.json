@@ -1211,6 +1211,8 @@
     "group": "Group",
     "parameter": "Parameter",
     "estimateSe": "Estimate ± SE",
+    "undetermined": "{name} is not determined by the data",
+    "undeterminedTip": "The data do not determine this number: its error is too large for it to be quoted. Readings where the curve levels off, or more of them, would help.",
     "interval": "{level, number, percent} CI",
     "experimentalUnit": "Experimental unit",
     "xRange": "Observed X range",

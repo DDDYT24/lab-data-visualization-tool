@@ -10,6 +10,7 @@ import {
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
 } from "@mui/material";
 
+import { InfoTip } from "@/components/common/info-tip";
 import { summaries } from "@/domain/capabilities";
 import { formatLevel, formatNumber, type Language } from "@/domain/methods-sentence";
 import type { chartDetailsSchema, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
@@ -50,10 +51,14 @@ export function ChartXYResults({ projectId, chartId, given, showFit, showAuc, la
           <TableCell scope="col" align="right">{t("estimateSe")}</TableCell>
           <TableCell scope="col" align="right">{t("interval", { level: fits.confidence })}</TableCell>
         </TableRow></TableHead>
-        <TableBody>{fits.curves.flatMap(({ group, parameters }) => parameters.map((parameter) => (
+        <TableBody>{fits.curves.flatMap(({ group, parameters, undetermined }) => parameters.map((parameter) => (
           <TableRow key={JSON.stringify([group, parameter.name])}>
             <TableCell>{formatLevel(group, language)}</TableCell>
-            <TableCell component="th" scope="row">{parameter.name}</TableCell>
+            <TableCell component="th" scope="row">
+              {parameter.name}
+              {undetermined?.includes(parameter.name)
+                && <InfoTip label={t("undetermined", { name: parameter.name })}>{t("undeterminedTip")}</InfoTip>}
+            </TableCell>
             <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{formatNumber(parameter.estimate)} ± {formatNumber(parameter.se)}</TableCell>
             <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>[{formatNumber(parameter.lower)}, {formatNumber(parameter.upper)}]</TableCell>
           </TableRow>

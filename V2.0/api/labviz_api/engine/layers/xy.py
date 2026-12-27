@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -86,10 +87,13 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         label = group["label"]
         members = groups[label]
         x, y = fit_values(members)
-        fit = fit_model(request.model, x, y, request.confidence)
+        fit = asdict(fit_model(request.model, x, y, request.confidence))
+        if not fit["undetermined"]:
+            # Absent as in the charts of earlier versions, whose results stay byte for byte.
+            del fit["undetermined"]
         frozen.append(
             {
-                **asdict(fit),
+                **fit,
                 "group": label,
                 "inputObservationIds": sorted(item["id"] for item in members),
             }
@@ -139,6 +143,37 @@ def curve_ec50s(curves: list[Result], order: list[str | None], confidence: float
         }
         for group in order
     ]
+
+
+def notices(
+    result: Result, zh: bool, name: Callable[[str | None], str | None] = lambda group: group
+) -> list[str]:
+    """What a reader of the fitted numbers has to know: which of them the data do not determine."""
+    comma, stop = ("、", "；") if zh else (", ", "; ")
+    found = []
+    for curve in (result.get("fits") or {}).get("curves", []):
+        if names := curve.get("undetermined"):
+            group = name(curve["group"]) if curve["group"] is not None else None
+            around = "" if group is None else f"（{group}）" if zh else f" ({group})"
+            found.append(comma.join(names) + around)
+    lines = []
+    if found:
+        lines.append(
+            f"数据定不出这些数值：{stop.join(found)}。它们的误差太大，不宜引用。"
+            if zh
+            else f"The data do not determine these numbers: {stop.join(found)}. Their errors are "
+            "too large for them to be quoted."
+        )
+    compared = (result.get("analysis") or {}).get("result") or {}
+    if count := sum(unit.get("undetermined", False) for unit in compared.get("unitEc50s", [])):
+        units = "experimental unit does" if count == 1 else "experimental units do"
+        lines.append(
+            f"组间比较用到的 EC50 中，有 {count} 个实验单位的数据定不出自己的 EC50。"
+            if zh
+            else f"The comparison uses the EC50 of every unit, and the data of {count} {units} not "
+            "determine it."
+        )
+    return lines
 
 
 def fit_table(fits: Result, context: PlanContext) -> Result:
@@ -200,12 +235,16 @@ def plan(context: PlanContext) -> LayerPlan:
     )
     fits = result.get("fits")
     if fits:
+        zh = result["spec"]["locale"] == "zh"
         built.parameter_tables.append(fit_table(fits, context))
+        built.disclosures += notices(result, zh, context.name)
         for position, curve in enumerate(fits["curves"]):
             group = curve["group"]
             color = context.colors[group]
             legend_parameters = ", ".join(
-                f"{row['name']} = {row['estimate']:.4g}"
+                f"{row['name']} {'未确定' if zh else 'not determined'}"
+                if row["name"] in curve.get("undetermined", ())
+                else f"{row['name']} = {row['estimate']:.4g}"
                 for row in curve["parameters"]
                 if row["name"] in {"k", "t½", "EC50"}
             )

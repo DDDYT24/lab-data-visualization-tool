@@ -141,11 +141,13 @@ def compare_ec50_by_unit(
     logs: dict[str | None, list[float]] = defaultdict(list)
     for identity, x, y in curves:
         try:
-            ec50 = fit_model(LOGISTIC, x, y, confidence).parameter("EC50")
+            fit = fit_model(LOGISTIC, x, y, confidence)
+            ec50 = fit.parameter("EC50")
             log_ec50 = math.log10(ec50)
         except (ValueError, ArithmeticError):
             return None, {"reason": "unit-fit-failed", **identity}
-        unit_ec50s.append({**identity, "ec50": ec50})
+        doubt = {"undetermined": True} if "EC50" in fit.undetermined else {}
+        unit_ec50s.append({**identity, "ec50": ec50, **doubt})
         logs[identity["group"]].append(log_ec50)
     first, second = logs.values()
     result = welch_t(Inputs(first, second, confidence=confidence))

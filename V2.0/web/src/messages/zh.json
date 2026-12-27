@@ -1211,6 +1211,8 @@
     "group": "分组",
     "parameter": "参数",
     "estimateSe": "估计值 ± 标准误",
+    "undetermined": "数据定不出 {name}",
+    "undeterminedTip": "数据定不出这个数值：误差太大，不宜引用。在曲线走平的地方多测几个点，或增加重复，会有帮助。",
     "interval": "{level, number, percent} 置信区间",
     "experimentalUnit": "实验单位",
     "xRange": "X 观测范围",

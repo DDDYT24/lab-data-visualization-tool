@@ -17,7 +17,7 @@ from pydantic import Field
 
 from . import saved_work
 from .artifacts import MEDIA_TYPES, remember
-from .engine.layers import LAYERS, peaks
+from .engine.layers import LAYERS, peaks, xy
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -332,6 +332,8 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         if fitted:
             method = peaks.caption(fitted, locale == "zh")
             description += f". {method}" if locale == "en" else f"。{method}"
+        for notice in xy.notices(science, locale == "zh"):
+            description += f". {notice[:-1]}" if locale == "en" else f"。{notice[:-1]}"
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
         if named_unit(chart["unit"]):
@@ -717,6 +719,8 @@ def materialize(
                 if fitted := layer_science.get("peakFit"):
                     test_methods_en.append(peaks.caption(fitted, False) + ".")
                     test_methods_zh.append(peaks.caption(fitted, True) + "。")
+                test_methods_en += xy.notices(layer_science, False)
+                test_methods_zh += xy.notices(layer_science, True)
             sheet = workbook.create_sheet(tab_name)
             xlsx_row(sheet, ["Source observations"])
             xlsx_row(sheet, headers)

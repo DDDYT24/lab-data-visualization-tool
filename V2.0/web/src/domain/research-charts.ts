@@ -76,6 +76,8 @@ export const chartDetailsSchema = z.object({
         parameters: z.array(z.object({
           name: z.string(), estimate: z.number(), se: z.number(), lower: z.number(), upper: z.number(),
         })),
+        /** The parameters the data do not determine; absent where they determine all. */
+        undetermined: z.array(z.string()).optional(),
       })),
     }).optional(),
     auc: z.object({

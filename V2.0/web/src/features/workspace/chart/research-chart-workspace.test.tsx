@@ -595,7 +595,7 @@ it.each([
     ? Response.json({ chartId: "saved", revisionId: "revision", result: {
       fits: { confidence: 0.95, curves: [
         { group: "Drug", parameters: [{ name: "EC50", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] },
-        { group: "Control", parameters: [{ name: "EC50", estimate: 1, se: 0.1, lower: 0.7, upper: 1.3 }] },
+        { group: "Control", parameters: [{ name: "EC50", estimate: 1, se: 0.1, lower: 0.7, upper: 1.3 }], undetermined: ["EC50"] },
       ] },
       auc: { units: [{ group: "Drug", experimentalUnit: "Mouse-1", area: -12.5, baseline: 0, x: [1, 2] }] },
     } })
@@ -617,6 +617,9 @@ it.each([
     expect(container.querySelector(`table[aria-label="${fit}"]`)?.textContent).toContain("[1.7, 2.3]");
   });
   expect(container.textContent).toContain(ci);
+  // Only the row of the curve whose data do not determine it is marked.
+  const marks = Array.from(container.querySelectorAll(`table[aria-label="${fit}"] tbody tr`), (row) => row.querySelector("button")?.getAttribute("aria-label"));
+  expect(marks).toEqual([undefined, pooled ? "数据定不出 EC50" : "EC50 is not determined by the data"]);
   await act(async () => checkbox(showFit)!.click());
   expect(container.querySelector(`table[aria-label="${fit}"]`)).toBeNull();
   const button = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === auc);

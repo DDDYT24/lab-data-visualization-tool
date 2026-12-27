@@ -24,6 +24,7 @@ from labviz_api.research_survival_chart import SurvivalChartRequest, survival_ch
 from labviz_api.research_tables import TableRequest, read_pasted
 from labviz_api.research_tests import TestSpec as ChartTestSpec
 from labviz_api.research_tests import check_kind
+from labviz_api.table_charts import survival_method
 from scripts.export_capabilities import capabilities
 
 KEY = Path(__file__).parent / "fixtures/answer_keys/survival.json"
@@ -251,6 +252,36 @@ def test_survival_group_without_events_stays_at_one_and_contributes_to_log_rank(
     expected = logrank(CensoredData(right=[2, 4, 6]), CensoredData([1, 3], right=[5]))
     assert chart_result["logRank"]["p"] == pytest.approx(expected.pvalue, rel=1e-9)
     assert chart_result["logRank"]["statistic"]["value"] == pytest.approx(expected.statistic**2)
+
+
+def test_a_median_in_a_stretch_at_half_names_its_rule() -> None:
+    # Four subjects each: A is at 50 % from day 2 to day 6, B passes 50 % at day 3, and C stays at
+    # 50 % until the last follow-up.
+    ends = {
+        "A": ((1, 1), (2, 1), (6, 1), (7, 1)),
+        "B": ((1, 1), (3, 1), (3, 1), (8, 1)),
+        "C": ((1, 1), (2, 1), (5, 0), (9, 0)),
+    }
+    cells = [HEADER, *([str(t), str(e), g] for g, rows in ends.items() for t, e in rows)]
+    texts = {
+        "en": "Survival in A is exactly 50% from 2 to 6; its median is the middle of that stretch.",
+        "zh": "A 的生存率在 2 至 6 之间恰为 50%，中位生存时间取这一段的中点。",
+    }
+    for locale, text in texts.items():
+        request = SurvivalChartRequest.model_validate(
+            {"tableType": "survival", "cells": cells, "locale": locale}
+        )
+        chart = survival_chart(request.new())
+        curves = chart["analysis"]["curves"]
+        assert [curve["median"]["value"] for curve in curves] == [4.0, 3.0, 5.5]
+        assert [curve.get("medianStretch") for curve in curves] == [[2.0, 6.0], None, [2.0, 9.0]]
+        notes = chart["plan"]["disclosures"]
+        assert text in notes and sum("50%" in note for note in notes) == 2
+        assert text in survival_method({**chart, "request": request.model_dump()}, locale)
+        # A chart of an earlier version has no such field, and reads as before.
+        for curve in curves:
+            curve.pop("medianStretch", None)
+        assert "50%" not in survival_method({**chart, "request": request.model_dump()}, locale)
 
 
 def test_survival_refuses_when_every_group_has_no_events() -> None:
