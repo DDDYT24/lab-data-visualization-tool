@@ -89,11 +89,15 @@ jobs:
           pipx run --spec pip-audit==2.10.1 pip-audit --disable-pip --require-hashes
           -r V2.0/api/requirements.lock.txt -r V2.0/api/requirements-dev.lock.txt
           --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-25087
+      # Reviewed 2026-12-28, owner approved; any other advisory still fails.
+      # RUSTSEC-2026-0724 (zbus, fixed in 6.9.0): D-Bus, which only Linux has. It comes with
+      # tauri-plugin-single-instance, which still asks for zbus 5; the Windows program does not
+      # hold it (`cargo tree --target x86_64-pc-windows-msvc -i zbus` prints nothing).
       - name: Rust packages of the desktop window
         if: ${{ !cancelled() }}
         run: |
           cargo install cargo-audit --version 0.23.0 --locked
-          cargo audit --file desktop/host/Cargo.lock
+          cargo audit --file desktop/host/Cargo.lock --ignore RUSTSEC-2026-0724
 
   # Every test file runs in exactly one part: scripts/test_part.py.
   v2-api:
