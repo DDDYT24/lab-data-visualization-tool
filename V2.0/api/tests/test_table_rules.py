@@ -123,6 +123,10 @@ def cleaned(table_type: Any, cells: list[list[str]], sign: Any) -> dict[str, Any
     return read_pasted(TableRequest(table_type=table_type, cells=cells, decimal_sign=sign))
 
 
+def asked(cells: list[list[str]], **request: Any) -> TableRequest:
+    return TableRequest.model_validate({"table_type": "column", "cells": cells, **request})
+
+
 def test_the_signs_go_from_the_whole_table_and_the_unit_is_told() -> None:
     read = cleaned("column", [["WT", "5%"], ["12%", "1.5%"], ["", "n/a"], ["3%", "2%"]], ".")
     assert read["cells"] == [["WT", "5%"], ["12", "1.5"], ["", "n/a"], ["3", "2"]]
@@ -270,7 +274,7 @@ def test_a_long_table_becomes_one_column_per_group() -> None:
 
     def read(group: str, value: str) -> list[list[str]]:
         long = {"group": group, "value": value}
-        return read_pasted(TableRequest(table_type="column", cells=cells, long=long))["cells"]
+        return cast(list[list[str]], read_pasted(asked(cells, long=long))["cells"])
 
     # Blanks and signs move with their rows and are asked about next; nothing is left out unsaid.
     assert read("supp", "len") == [["VC", "OJ"], ["4.2", ""], ["n/a", "1,204"], ["7", ""]]
@@ -284,15 +288,13 @@ def test_a_long_table_gives_the_numbers_of_the_wide_one() -> None:
     long = [["value", "group"]] + [
         [row[at], wide[0][at]] for row in wide[1:] for at in range(3) if row[at]
     ]
-    table = TableRequest(table_type="column", cells=long, long={"group": "group", "value": "value"})
-    read = read_pasted(table)
+    read = read_pasted(asked(long, long={"group": "group", "value": "value"}))
     assert read["cells"] == wide
     assert read["table"] == read_pasted(TableRequest(table_type="column", cells=wide))["table"]
 
 
 def paired(cells: list[list[str]], **request: str) -> dict[str, Any]:
-    asked = TableRequest(table_type="column", replicates="paired_rows", cells=cells, **request)
-    table = read_pasted(asked)["table"]
+    table = read_pasted(asked(cells, replicates="paired_rows", **request))["table"]
     raw = parse_sources("project", [(table["name"], table["text"].encode())])
     return prepare(raw, PreparationPlan.model_validate(table["plan"]))
 
@@ -387,9 +389,8 @@ def test_the_rows_of_a_long_table_keep_the_values_of_a_subject_together(subject:
     # The subjects are no values to draw.
     assert (refused.value.code, refused.value.params["column"]) == ("table-long", "g")
     assert [refused.value.params[f"value{n}"] for n in range(1, 5)] == ["v", "", "", ""]
-    request = TableRequest(
-        table_type="column",
-        cells=cells,
+    request = asked(
+        cells,
         long={"group": "g", "value": "v"},
         struck=[[5, 0]],
         excluded=[
@@ -412,7 +413,7 @@ def test_a_group_called_na_is_a_group() -> None:
         prepare(raw, PreparationPlan.model_validate(table["plan"]))
     assert (refused.value.code, refused.value.params["column"]) == ("table-long", "ion")
     long = {"group": "ion", "value": "v"}
-    read = read_pasted(TableRequest(table_type="column", cells=cells, long=long))
+    read = read_pasted(asked(cells, long=long))
     assert read["cells"] == [["K", "Na"], ["1", "2"], ["3", "4"]]
 
 
@@ -453,9 +454,15 @@ def test_a_long_table_is_not_lined_up_by_a_column_that_only_may_be_the_subjects(
         ["3.5", "b", "8", "1"],
         ["4.5", "b", "7", "2"],
     ]
+
+    def lined_up(body: list[list[str]]) -> list[list[str]]:
+        read = by_group(header, body, 1, 0)
+        assert read is not None
+        return read.rows[1:]
+
     assert by_group(header, rows, 1, 0) is None
     # A second measurement has decimals; a name is no measurement.
     decimals = [[*row[:2], row[2] + ".5", row[3]] for row in rows]
-    assert by_group(header, decimals, 1, 0).rows[1:] == [["1.5", "3.5"], ["2.5", "4.5"]]
+    assert lined_up(decimals) == [["1.5", "3.5"], ["2.5", "4.5"]]
     named = [[*row[:3], "m" + row[3]] for row in rows]
-    assert by_group(header, named, 1, 0).rows[1:] == [["1.5", "3.5"], ["2.5", "4.5"]]
+    assert lined_up(named) == [["1.5", "3.5"], ["2.5", "4.5"]]

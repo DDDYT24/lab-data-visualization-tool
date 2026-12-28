@@ -373,7 +373,8 @@ def test_missing_values_are_told_before_the_control_and_by_file() -> None:
     )
     normal = {"control": "C", "scale": "fold"}
     with pytest.raises(PreparationError) as refused:
-        compute_chart(data, ScientificChartSpec(kind="grouped_strip", normalise=normal))
+        spec = {"kind": "grouped_strip", "normalise": normal}
+        compute_chart(data, ScientificChartSpec.model_validate(spec))
     params = {"count": 1, "x": 0, "half": 0, "file": "b.csv", "files": 2, "row": 2}
     assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
