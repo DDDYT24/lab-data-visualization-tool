@@ -104,6 +104,63 @@ def version_sources(connection: sqlite3.Connection, version_id: str) -> list[dic
     ]
 
 
+def version_of(
+    connection: sqlite3.Connection,
+    project_id: str,
+    content_sha256: str,
+    namespace: str,
+    sources: list[dict[str, Any]],
+) -> str | None:
+    """The project's version that holds these sources."""
+    for (version_id,) in connection.execute(
+        "SELECT id FROM dataset_versions WHERE project_id = ? AND content_sha256 = ? "
+        "AND namespace = ?",
+        (project_id, content_sha256, namespace),
+    ).fetchall():
+        if version_sources(connection, version_id) == sources:
+            return str(version_id)
+    return None
+
+
+def copy_version(connection: sqlite3.Connection, project_id: str, version_id: str) -> str:
+    """The project's own version of data that another project holds; both share the bytes."""
+    row = connection.execute(
+        "SELECT * FROM dataset_versions WHERE id = ?", (version_id,)
+    ).fetchone()
+    same = version_of(
+        connection,
+        project_id,
+        row["content_sha256"],
+        row["namespace"],
+        version_sources(connection, version_id),
+    )
+    if same is not None:
+        return same
+    copied = uuid4().hex
+    connection.execute(
+        """
+        INSERT INTO dataset_versions (
+            id, project_id, parent_version_id, version_number, kind, content_sha256,
+            schema_json, provenance_json, row_count, column_count, created_at, namespace
+        )
+        SELECT ?, ?, NULL,
+            (SELECT COALESCE(MAX(version_number), 0) + 1 FROM dataset_versions
+             WHERE project_id = ?),
+            kind, content_sha256, schema_json, provenance_json, row_count, column_count,
+            created_at, namespace
+        FROM dataset_versions WHERE id = ?
+        """,
+        (copied, project_id, project_id, version_id),
+    )
+    connection.execute(
+        "INSERT INTO dataset_sources (dataset_version_id, ordinal, source_id, name, sha256, "
+        "byte_size) SELECT ?, ordinal, source_id, name, sha256, byte_size "
+        "FROM dataset_sources WHERE dataset_version_id = ?",
+        (copied, version_id),
+    )
+    return copied
+
+
 def freeze_raw(
     connection: sqlite3.Connection,
     store: ArtifactStore,
@@ -112,13 +169,9 @@ def freeze_raw(
     dataset: ParquetArtifact,
 ) -> str:
     """Return the project's version holding these sources, creating it if it is new."""
-    for (version_id,) in connection.execute(
-        "SELECT id FROM dataset_versions WHERE project_id = ? AND content_sha256 = ? "
-        "AND namespace = ?",
-        (project_id, dataset.sha256, raw["namespace"]),
-    ).fetchall():
-        if version_sources(connection, version_id) == raw["sources"]:
-            return str(version_id)
+    same = version_of(connection, project_id, dataset.sha256, raw["namespace"], raw["sources"])
+    if same is not None:
+        return same
     remember(connection, store, dataset.payload, media_type=MEDIA_TYPES["parquet"])
     version_id = uuid4().hex
     connection.execute(

@@ -101,6 +101,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "parquet",
         "persistence",
         "repository",
+        "research_brought_charts",
         "research_chart_store",
         "research_dataset",
         "research_figure_store",

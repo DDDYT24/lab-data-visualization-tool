@@ -274,12 +274,19 @@ def tiff_is_redrawn(store: ResearchStore, board_id: str) -> bool:
 
 
 def newest_drawings(store: ResearchStore) -> dict[str, dict[str, str]]:
-    """The last chart or drawn figure of every project: its `view`, `id` and `created_at`."""
+    """The last chart or drawn figure of every project: its `view`, `id` and `created_at`.
+
+    A chart brought from another project is shown by the figure that holds it.
+    """
     with store.connect() as connection:
         # With one max(), SQLite takes the other columns from the row that holds it.
         rows = connection.execute(
             "SELECT project_id, view, id, max(created_at) AS created_at FROM ("
-            "SELECT project_id, 'analysis' AS view, id, created_at FROM research_charts "
+            "SELECT c.project_id, 'analysis' AS view, c.id, c.created_at "
+            "FROM projects p JOIN research_charts c ON c.id=("
+            "SELECT o.id FROM research_charts o LEFT JOIN research_panel_headers h ON h.id=o.id "
+            "WHERE o.project_id=p.id AND json_type(h.header_json,'$.origin') IS NULL "
+            "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) "
             "UNION ALL "
             "SELECT b.project_id, 'figures', b.id, b.created_at FROM research_figure_boards b "
             "JOIN research_figure_artifacts a ON a.board_id=b.id"

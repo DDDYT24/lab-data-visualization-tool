@@ -175,6 +175,16 @@ def walk(
     ask("POST", "/research/figure-sources")
     ask("POST", "/research/figure-sources/counts", json=counts)
     ask("POST", "/research/figure-sources/survival", json=TABLES["survival"])
+    other = table_project(client)
+    drawn_there = client.post(
+        f"{API}/projects/{other}/research/charts",
+        json={
+            "revisionId": client.get(f"{API}/projects/{other}/research").json()["revisionId"],
+            "spec": {},
+        },
+    ).json()["id"]
+    brought = {"projectId": other, "chartId": drawn_there}
+    ask("POST", "/research/figure-sources/project", json=brought)
     ask("GET", "/research/figure-sources")
     board = {"panelChartIds": [chart["id"]]}
     ask("POST", "/research/figure-drafts", params={**editor, "sequence": 1}, json=board)
@@ -277,6 +287,7 @@ CHANGES = {
     ("POST", "/research/charts"),
     ("POST", "/research/figure-sources/counts"),
     ("POST", "/research/figure-sources/survival"),
+    ("POST", "/research/figure-sources/project"),
     ("POST", "/research/figure-boards"),
     ("POST", "/research/templates"),
     ("POST", "/research/templates/import"),

@@ -4,6 +4,8 @@ import { figureSpecSchema, type FigureSpec } from "./figure-spec";
 
 export const figureSourceSchema = z.object({ charts: z.array(z.object({
   id: z.string(), revisionId: z.string(), createdAt: z.string(), legacy: z.boolean(),
+  /** The project it was brought from, by its name at that time. */
+  origin: z.object({ projectId: z.string(), title: z.string() }).optional(),
   // `pairTimes` and `orientation` tell which research charts can share a panel's axes; `fit` and `peakFit`, which have fit parameters.
   spec: z.object({
     kind: z.string(), title: z.string(), pairTimes: z.array(z.string()).optional(), fit: z.object({ model: z.string() }).nullish(), peakFit: z.object({ shape: z.string() }).nullish(),

@@ -25,6 +25,12 @@ export const researchFigureApi = {
   },
   sources(id: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources`, figureSourceSchema); },
   capture(id: string, panel: number, sampleField: string) { return request(`/projects/${encodeURIComponent(id)}/research/figure-sources?panel=${panel}${sampleField ? `&sampleField=${encodeURIComponent(sampleField)}` : ""}`, z.object({ id: z.string() }), { method: "POST" }); },
+  /** Copies a chart of another project into this one, for its figures. */
+  bring(id: string, from: string, chartId: string) {
+    return request(`/projects/${encodeURIComponent(id)}/research/figure-sources/project`, z.object({ id: z.string() }), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: from, chartId }),
+    });
+  },
   captureCounts(id: string, input: CountChartInput) {
     return request(`/projects/${encodeURIComponent(id)}/research/figure-sources/counts`, z.object({ id: z.string() }), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),

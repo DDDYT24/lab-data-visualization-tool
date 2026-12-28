@@ -15,6 +15,7 @@ from .http_access import GuestCookie, OptionalUser, require_project_access
 from .plan_notes import marked_plan
 from .preflight import PreflightReport, inspect_chart, small_bars
 from .refusals import PreparationError, readable
+from .research_brought_charts import brought_charts
 from .research_chart_draft import ChartDraftRequest
 from .research_chart_render import draw_plan
 from .research_chart_store import (
@@ -59,7 +60,9 @@ def list_charts(
 ) -> dict[str, Any]:
     require_project_access(repository, project_id, user, guest_token, ready=True)
     active = work.available()
-    charts, later = readable(chart_rows(active, project_id), chart_header)
+    brought = brought_charts(active, project_id)
+    own = [row for row in chart_rows(active, project_id) if row["id"] not in brought]
+    charts, later = readable(own, chart_header)
     return {"charts": charts, "later": later}
 
 

@@ -8,7 +8,7 @@ from typing import Any
 from .engine.layers import LAYERS
 
 #: What a header keeps for the chart itself; a panel of a figure is told the rest.
-HEADER_ONLY = {"xSignature", "ySignature", "spec", "firstPage", "firstPageVersion"}
+HEADER_ONLY = {"xSignature", "ySignature", "spec", "firstPage", "firstPageVersion", "origin"}
 
 
 def scientific_header(result: dict[str, Any], revision: str) -> dict[str, Any]:

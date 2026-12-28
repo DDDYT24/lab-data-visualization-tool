@@ -12,6 +12,7 @@ from pydantic_core import from_json
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, layer_ids, project_board
 from .plan_notes import marked_plan
 from .refusals import PreparationError
+from .research_brought_charts import brought_charts
 from .research_chart_render import draw_plan
 from .research_chart_store import chart_with_result, save_chart
 from .research_figure_sources import source
@@ -63,6 +64,7 @@ def redraw_figure(
     figure = as_figure(spec).model_copy(deep=True)
     keys = list(dict.fromkeys(key for stack in layer_ids(figure) for key in stack))
     followed: dict[str, Renames | None] = {revision_id: None}
+    brought = brought_charts(store, project_id)
     names: dict[str, str] = {}
     kept: list[dict[str, Any]] = []
     for key in keys:
@@ -70,7 +72,10 @@ def redraw_figure(
         revision = panel["revisionId"]
         if revision == revision_id:
             continue
-        if "scientific" in panel and revision not in followed:
+        # Two projects can use one file name and sheet, so a chart of another is never followed.
+        if key in brought:
+            followed[revision] = None
+        elif "scientific" in panel and revision not in followed:
             old_plan = table_plan(store.read_revision(project_id, revision)["plan_json"])
             old_raw = store.read_raw(project_id, revision)
             followed[revision] = successor(old_raw, old_plan, raw, plan)
@@ -94,7 +99,7 @@ def redraw_figure(
                 "title": panel["title"],
                 "refusal": refusal,
                 # Count and survival panels are not followed to new data yet.
-                "redrawable": "scientific" in panel,
+                "redrawable": "scientific" in panel or key in brought,
             }
         )
     redrawn = [

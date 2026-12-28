@@ -33,6 +33,7 @@ import { EditHistoryButtons, useEditHistory } from "@/features/workspace/shared/
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { HoldPlace } from "./hold-place";
+import { OtherProjectChart } from "./other-project-chart";
 import { useDraftRender } from "./use-draft-render";
 
 /** The field that sets a part of the figure, by its `data-figure-field`. */
@@ -47,6 +48,8 @@ function focusField(name: string): boolean {
   return !!target && document.activeElement === target;
 }
 
+/** The choice in the list of a panel's charts that leads to those of other projects. */
+const OTHER_PROJECT = "other-project";
 /** A chart of a counts or survival table, which belongs to no research revision. */
 const fromTable = (kind?: string) => kind === "contingency" || kind === "survival";
 const unsaved = (draft: FigureDraft, saved: FigureBoard | null) => !saved || !sameDraft(draft, draftFromSpec(saved.spec));
@@ -80,6 +83,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const [captureSample, setCaptureSample] = useState("");
   const [capturePanel, setCapturePanel] = useState(1);
   const [selectedPanel, setSelectedPanel] = useState(0);
+  /** The panel that a chart of another project is being chosen for. */
+  const [choosingFor, setChoosingFor] = useState<number | null>(null);
   const [inspectorSource, setInspectorSource] = useState<"layout" | "preview">("layout");
   const [previewPanel, setPreviewPanel] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -339,11 +344,12 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     line: t("Line", "折线"), scatter: t("Scatter", "散点"), box: t("Box", "箱线"), heatmap: t("Correlation", "相关图"), contingency: t("Counts", "计数图"), survival: t("Survival", "生存曲线"),
     ...Object.fromEntries(layerKinds.map((kind) => [kind, layers[kind].short[language]])),
   };
+  const titleOf = ({ spec }: FigureSources["charts"][number]) => spec.title || names[spec.kind] || spec.kind;
   const chartTitle = (id: string) => {
     const chart = chartOf(id);
-    return chart ? chart.spec.title || names[chart.spec.kind] || chart.spec.kind : id.slice(0, 8);
+    return chart ? titleOf(chart) : id.slice(0, 8);
   };
-  const chartName = (id: string) => `${chartTitle(id)} · ${id.slice(0, 8)}`;
+  const chartName = (id: string) => [chartTitle(id), chartOf(id)?.origin?.title, id.slice(0, 8)].filter(Boolean).join(" · ");
   // A panel's layers are research charts of its own chart's research revision on the same x axis:
   // Paired charts also require the same ordered time labels, and a lying chart takes lying ones.
   const xAxisOf = (chart: FigureSources["charts"][number]) => layers[chart.spec.kind]?.xAxis === "pairTimes" ? `times:${chart.spec.pairTimes?.join("\n")}` : layers[chart.spec.kind]?.xAxis;
@@ -351,11 +357,9 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     const chart = chartOf(id), base = chartOf(own);
     return !!chart && !!base && !chart.legacy && !base.legacy && chart.revisionId === base.revisionId && xAxisOf(chart) === xAxisOf(base) && lies(chart) === lies(base);
   };
-  // A count chart is drawn from its own table and belongs to no research revision.
-  const sameRevision = selectedIds.every((id) => {
-    const chart = chartOf(id);
-    return fromTable(chart?.spec.kind) || chart?.revisionId === currentRevision;
-  });
+  // A count chart is drawn from its own table, and one of another project from the data there.
+  const ofThisTable = (id: string) => { const chart = chartOf(id); return !chart?.origin && !fromTable(chart?.spec.kind); };
+  const sameRevision = selectedIds.every((id) => !ofThisTable(id) || chartOf(id)?.revisionId === currentRevision);
   const inspectingPreview = inspectorSource === "preview" && !!readyPreview;
   const inspectedIds = inspectingPreview ? chartIdsOf(readyPreview.spec) : selectedIds;
   const inspectedIndex = Math.min(inspectingPreview ? previewPanel : selectedPanel, inspectedIds.length - 1);
@@ -377,7 +381,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     saving: busy && operation === "save", retrying: busy && operation === "retry", saveFailed: !!error && operation === "save", dirty }),
     [saved, readyPreview, loading, busy, operation, error, dirty]);
   const previewBoard = readyPreview;
-  const drawnFromData = selectedIds.some((id) => !!chartOf(id)?.revisionId && !chartOf(id)?.legacy && !fromTable(chartOf(id)?.spec.kind));
+  const drawnFromData = selectedIds.some((id) => !!chartOf(id)?.revisionId && !chartOf(id)?.legacy && ofThisTable(id));
   const inspectorBody = <Stack spacing={2}>
     <Typography component="h3" variant="h6" data-figure-field="panel" tabIndex={-1}>{t("Selected panel", "选中面板")} {PANEL_LABELS[inspectedIndex]}</Typography>
     <Tabs value={inspectorTab} onChange={(_, value: string) => setInspectorTab(value)} variant="fullWidth" aria-label={t("Panel inspector sections", "面板设置分区")}>
@@ -631,12 +635,11 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
               <Typography component="h3" variant="h6">{label}</Typography>
               <Button aria-pressed={selectedPanel === index} onClick={() => { setSelectedPanel(index); setInspectorSource("layout"); setInspectorOpen(!wide); }}>{t(`Inspect panel ${label}`, `检查面板 ${label}`)}</Button>
               <TextField select label={t(`Chart for panel ${label}`, `面板 ${label} 的图表`)} value={id} disabled={blocked}
-                onChange={(e) => updatePanel(index, withChart(panels[index]!, e.target.value, fitsWith(e.target.value)))}>
+                onChange={(e) => e.target.value === OTHER_PROJECT ? setChoosingFor(index)
+                  : updatePanel(index, withChart(panels[index]!, e.target.value, fitsWith(e.target.value)))}>
                 <MenuItem value="">{t("Choose saved chart", "选择已保存图表")}</MenuItem>
-                {catalog.charts.map((item) => {
-                  const itemSpec = item.spec;
-                  return <MenuItem key={item.id} value={item.id}>{itemSpec.title || names[itemSpec.kind]} · {item.id.slice(0, 8)}</MenuItem>;
-                })}
+                {catalog.charts.map((item) => <MenuItem key={item.id} value={item.id}>{chartName(item.id)}</MenuItem>)}
+                <MenuItem value={OTHER_PROJECT} sx={{ borderTop: 1, borderColor: "divider" }}>{t("From another project…", "使用其他项目的图…")}</MenuItem>
               </TextField>
               <ResearchLabelField data-figure-field={`panelTitle:${label}`} label={t(`Panel ${label} title (figure only)`, `面板 ${label} 标题（仅作用于组合图）`)}
                 value={panels[index]!.title} disabled={blocked}
@@ -681,6 +684,12 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         {!wide && inspectorBody}
       </Stack>
     </Drawer>
+    {choosingFor !== null && <OtherProjectChart projectId={projectId} nameOf={titleOf} onClose={() => setChoosingFor(null)}
+      onBrought={async (chartId) => {
+        setCatalog(await researchFigureApi.sources(projectId));
+        updatePanel(choosingFor, withChart(panels[choosingFor]!, chartId, () => false));
+        setChoosingFor(null);
+      }} />}
     </Box>
   </Paper>;
 }

@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query
 from fastapi import Path as PathParameter
 from fastapi.responses import Response
+from pydantic import Field
 from pydantic_core import to_json
 
 from .cancellation import OPERATION_ID_PATTERN, CancelResponse
@@ -18,7 +19,9 @@ from .http_access import GuestCookie, OptionalUser, require_project_access
 from .preflight import PreflightReport
 from .processing import ProcessingError
 from .refusals import PreparationError, readable
+from .research_brought_charts import bring_chart, brought_charts, origin_view
 from .research_chart_store import chart_rows
+from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     board_preflight,
@@ -204,6 +207,7 @@ def catalog(
 ) -> dict[str, Any]:
     require_project_access(repository, project_id, user, guest_token, ready=True)
     active = work.available()
+    brought = brought_charts(active, project_id)
 
     def offered(row: Any, spec: dict[str, Any], legacy: bool) -> dict[str, Any]:
         return {
@@ -212,6 +216,7 @@ def catalog(
             "createdAt": row["created_at"],
             "spec": spec,
             "legacy": legacy,
+            **origin_view(brought.get(row["id"])),
         }
 
     def captured(row: Any) -> dict[str, Any]:
@@ -256,6 +261,28 @@ def capture(
         if large:
             gc.collect()
         return {"id": identifier}
+
+
+class ChartOfProject(ResearchModel):
+    project_id: str = Field(max_length=64)
+    chart_id: str = Field(max_length=64)
+
+
+@router.post("/api/v1/projects/{project_id}/research/figure-sources/project")
+def bring(
+    project_id: str,
+    body: ChartOfProject,
+    user: OptionalUser,
+    repository: ProjectRows,
+    work: Work,
+    guest_token: GuestCookie = None,
+) -> dict[str, str]:
+    """Copy a chart of another project of the same person, so that a figure can hold it."""
+    require_project_access(repository, project_id, user, guest_token, ready=True)
+    require_project_access(repository, body.project_id, user, guest_token, ready=True)
+    identifier = bring_chart(work.available(), project_id, body.project_id, body.chart_id)
+    repository.mark_changed(project_id)
+    return {"id": identifier}
 
 
 def capture_table_chart(
