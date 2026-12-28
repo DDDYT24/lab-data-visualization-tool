@@ -868,6 +868,16 @@ describe("a Prism file", () => {
     expect(setup()).toContain("Separate experimental units");
   });
 
+  it("shows rows that are declared as pairs as pairs", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["Before", "After"], ["1", "2"], ["3", "5"]]) } as never);
+    const drawn = vi.spyOn(researchChartApi, "draft");
+    await renderWorkspace("en", savedView);
+    await openSetup();
+    await act(async () => container.querySelector<HTMLElement>('[role="combobox"][aria-labelledby]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "Each row is one pair")!.click());
+    await vi.waitFor(() => expect(JSON.parse(drawn.mock.lastCall![4])).toMatchObject({ spec: { kind: "paired" }, table: { replicates: "paired_rows" } }));
+  });
+
   it("takes names of rows out of a table that was read as pairs", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["Subject", "Value"], ["a", "1"], ["b", "2"]]), replicates: "paired_rows" } } as never);
     vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
@@ -1609,22 +1619,39 @@ describe("a table nobody has said anything of yet", () => {
     expect(read.mock.calls.find(([, input]) => input.long)![1]).toMatchObject({ long });
     // Undo gives the table as it was pasted and the chart before it, and it is not parted again.
     await vi.waitFor(async () => { await act(async () => {}); expect(drawn.mock.lastCall![4]).toContain('"violin"'); }, 5_000);
+    // The header of the values is no longer in the table, so it names the axis.
+    expect(JSON.parse(drawn.mock.lastCall![4]).spec.valueTitle).toBe("len");
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!.click());
     await act(async () => {});
     expect(grid()).toContain("supp");
     expect(ask).toHaveBeenCalledOnce();
   });
 
-  it("is read as a file where its rows are records of numbers, and stays as a table", async () => {
+  it("is read with one name over the repeats of a series, as one step that undo takes back", async () => {
+    vi.spyOn(researchApi, "proposal").mockResolvedValue({ ...curve, header: ["dose", "rep", "rep"] });
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("dose\trep1\trep2\n1\t2\t3\n10\t5\t6");
+    await vi.waitFor(() => expect(type()).toContain("XY"));
+    expect(grid()).not.toContain("rep1");
+    await act(async () => button("Undo: table type")!.click());
+    expect(type()).toContain("Column");
+    expect(grid()).toContain("rep1");
+  });
+
+  it("is read as a file and drawn where its rows are records, and stays as a table", async () => {
     vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin", records: true });
     const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["weight", "Time", "Chick"], sources: [], rows: 2, proposal: { value: "weight", x: "Time", kind: "xy" } });
-    const apply = vi.spyOn(researchApi, "apply");
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: null, data: measured().data! });
+    const apply = vi.spyOn(researchApi, "apply").mockResolvedValue({ ...measured(), data: { ...measured().data!, plan: { ...(measured().data!.plan as object), mapping: { value: "weight", x: "Time" } } } } as never);
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
     await renderWorkspace("en");
     await act(async () => button("Table").click());
     await paste("weight\tTime\tChick\n42\t0\t1\n51\t2\t1");
     await vi.waitFor(async () => { await act(async () => {}); expect(container.querySelector<HTMLInputElement>('[data-role="value"] input')?.value).toBe("weight"); }, 5_000);
     expect(inspect).toHaveBeenCalledOnce();
-    expect(apply).not.toHaveBeenCalled();
+    await vi.waitFor(async () => { await act(async () => {}); expect(apply).toHaveBeenCalledOnce(); });
     await act(async () => button("Table").click());
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("Chick");
   });

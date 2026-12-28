@@ -1711,7 +1711,10 @@
         "levelOrder": {
           "anyOf": [
             {
-              "const": "natural",
+              "enum": [
+                "natural",
+                "table"
+              ],
               "type": "string"
             },
             {

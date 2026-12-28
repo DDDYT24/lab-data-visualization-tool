@@ -36,7 +36,7 @@ it("asks for the bins of a histogram as typed, and leaves an empty width to the 
   expect(storedChartSettings({ ...newChartSettings(), barHeight: "density" as never }).barHeight).toBe("count");
 });
 
-it("leaves the rows of a heat map to the table, and the levels of the next kind to their natural order", () => {
+it("leaves the rows of a heat map to the table, and the levels of the next kind too", () => {
   const data = { mapping: { group: "sample", factorB: "gene" }, groups: ["S1"], levels: ["G1", "G2"] };
   const heat: ChartSettings = { ...newChartSettings(), kind: "heat_grid", cells: "pearson" };
   const { spec, coloursLevels } = chartChoices(heat, data, "en");
@@ -46,7 +46,20 @@ it("leaves the rows of a heat map to the table, and the levels of the next kind 
   expect(chartChoices({ ...heat, levelOrder: ["G2"] }, data, "en").spec?.levelOrder).toEqual(["G2"]);
   const again = settingsOfChart(saved(spec!));
   expect(again.cells).toBe("pearson");
-  expect(chartChoices({ ...again, kind: "factor_strip" }, data, "en").spec?.levelOrder).toBe("natural");
+  expect(chartChoices({ ...again, kind: "factor_strip" }, data, "en").spec?.levelOrder).toBe("table");
+  // A chart of 2.6 to 2.8 keeps the order it was saved in, also in the list of its levels.
+  const before = settingsOfChart(saved({ ...spec!, kind: "factor_strip", heat: undefined, levelOrder: "natural" }));
+  const kept = chartChoices(before, { ...data, levels: ["G10", "G2"] }, "en");
+  expect([kept.spec?.levelOrder, kept.listedLevels]).toEqual(["natural", ["G2", "G10"]]);
+});
+
+it("shows how the groups correlate where there are too many rows for a map of means", () => {
+  const rows = (count: number, groups = ["S1", "S2"]) => ({ mapping: { group: "sample", factorB: "gene" }, groups, levels: Array.from({ length: count }, (_, at) => `G${at}`) });
+  const heat: ChartSettings = { ...newChartSettings(), kind: "heat_grid" };
+  expect(chartChoices(heat, rows(100), "en").spec?.heat).toEqual({ show: "mean" });
+  expect(chartChoices(heat, rows(101), "en").spec?.heat).toEqual({ show: "pearson" });
+  expect(chartChoices(heat, rows(101, ["S1"]), "en").spec?.heat).toEqual({ show: "mean" });
+  expect(chartChoices({ ...heat, cells: "mean" }, rows(101), "en").spec?.heat).toEqual({ show: "mean" });
 });
 
 it("goes on from a saved chart: its settings ask for the same chart again", () => {

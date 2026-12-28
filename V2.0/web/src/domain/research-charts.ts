@@ -49,7 +49,7 @@ export type ScientificChartSpec = {
   joinMeans?: boolean;
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
-  levelOrder?: "natural" | string[];
+  levelOrder?: "natural" | "table" | string[];
   /** The groups on the axis and in the legend; charts saved before 2.7 have none and follow the labels. */
   groupOrder?: "table" | string[];
   /** The colours by the order drawn; charts saved before 2.7 have none and colour by name. */

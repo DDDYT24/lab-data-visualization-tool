@@ -143,7 +143,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     {choices.takes("heat") && <Box>
       {heading(t("cells.title"))}
       <Stack spacing={1.5} sx={{ pt: 0.5 }}>
-        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("cells.title")} value={settings.cells}
+        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("cells.title")} value={choices.cells}
           onChange={(_, cells: CellShow | null) => { if (cells) change({ cells }, true); }}>
           {cellShows.map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`cells.${key}`)}</ToggleButton>)}
         </ToggleButtonGroup>
@@ -197,7 +197,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels && !choices.takes("heat"), (groupOrder) => change({ groupOrder }, true))}
     </Box>}
     {/* A correlation runs over the rows and draws none. */}
-    {(choices.ordersLevels || choices.coloursLevels) && !(choices.takes("heat") && settings.cells !== "mean") && data.levels.length > 0 && <Box>
+    {(choices.ordersLevels || choices.coloursLevels) && !(choices.takes("heat") && choices.cells !== "mean") && data.levels.length > 0 && <Box>
       {heading(data.mapping!.factorB!)}
       {list("level", choices.takes("heat") ? rows ?? choices.listedLevels : choices.listedLevels, t("levels", { factor: data.mapping!.factorB! }), choices.coloursLevels, (levelOrder) => change({ levelOrder }, true))}
     </Box>}

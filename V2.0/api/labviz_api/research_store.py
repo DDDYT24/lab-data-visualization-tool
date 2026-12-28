@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, get_args
 from uuid import uuid4
 
 from .artifacts import MEDIA_TYPES, REFERENCES, local_artifact_store, pack, remember
+from .engine.levels import ordered_levels, table_levels
 from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
@@ -559,7 +560,7 @@ def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
             prepared["plan"],
             list(_labels(observations, "time" if paired_table(prepared) else "group")),
         ),
-        "levels": sorted(_labels(observations, "factorB")),
+        "levels": ordered_levels(table_levels(observations), "table"),
     }
 
 

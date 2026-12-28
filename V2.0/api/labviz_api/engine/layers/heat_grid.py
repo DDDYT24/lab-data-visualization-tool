@@ -13,7 +13,7 @@ from ...cancellation import checkpoint
 from ...refusals import PreparationError
 from ...render_contract import CORRELATION_PALETTE, SURFACE_GRAYSCALE_PALETTE, SURFACE_PALETTE
 from ...scientific_imports import scientific_module
-from ..levels import ordered_levels
+from ..levels import ordered_levels, table_levels
 from ..precision import canonical
 from ..stats.units import summarize
 from ..text import Text
@@ -39,10 +39,6 @@ Grid = list[list[float | None]]
 Column = npt.NDArray[np.float64]
 
 
-def file_of(item: Result) -> str:
-    return str(item["lineage"][0]["sourceId"])
-
-
 def rows_of(groups: Groups, order: Any) -> list[str]:
     """The levels of factor B from the top: as chosen, else as the table has them."""
     items = [item for members in groups.values() for item in members]
@@ -50,13 +46,9 @@ def rows_of(groups: Groups, order: Any) -> list[str]:
         raise PreparationError(
             "chart-missing-factor", "Map factor B for every included observation."
         )
-    # One group after the other would put a level that the first group lacks last; the rows of
-    # several files follow each other.
-    files = {name: at for at, name in enumerate(dict.fromkeys(map(file_of, items)))}
-    items.sort(key=lambda item: (files[file_of(item)], item["lineage"][0]["row"]))
-    table = list(dict.fromkeys(item["factorB"] for item in items))
-    if order == "natural":
-        return [str(level) for level in ordered_levels(set(table), order)]
+    table = table_levels(items)
+    if isinstance(order, str):
+        return [str(level) for level in ordered_levels(table, order)]
     return list(dict.fromkeys([*(level for level in order or [] if level in table), *table]))
 
 

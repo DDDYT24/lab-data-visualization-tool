@@ -38,7 +38,8 @@ export type ChartSettings = {
   peakFit: PeakFit;
   /** As typed; empty leaves the width to the server. */
   barWidth: string; barHeight: BarHeight;
-  cells: CellShow;
+  /** Null shows means, or how the groups correlate where there are more rows than a map of means has. */
+  cells: CellShow | null;
   /** The control as named in the list of groups or beside the test, kept while no test asks for one. */
   control: string | null;
   base: ChartBase | null;
@@ -49,7 +50,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false, fitWeights: false, joinMeans: null,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: "mean", control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: null, control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -64,7 +65,7 @@ export function storedChartSettings(stored: Partial<ChartSettings>): ChartSettin
     fitModel: known.fitModel && fitModels.includes(known.fitModel) ? known.fitModel : null,
     peakFit: peakShapes.includes(known.peakFit.shape) && peakBaselines.includes(known.peakFit.baseline) ? known.peakFit : defaultPeakFit,
     barHeight: barHeights.includes(known.barHeight) ? known.barHeight : fresh.barHeight,
-    cells: cellShows.includes(known.cells) ? known.cells : fresh.cells,
+    cells: known.cells && cellShows.includes(known.cells) ? known.cells : fresh.cells,
   };
 }
 
@@ -204,12 +205,14 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const canEnableAuc = !chosenTest || (chosenTest.unit === "experimental_unit" && methodsFor(kind, mapping, true).includes(chosenTest.method));
   const auc = takes("auc") && aucEnabled && canEnableAuc;
   const emptyXY = numericX && takes("showPoints") && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
+  const cells = settings.cells ?? (groups.length > 1 && levels.length > layer.limits.maximumRows! ? "pearson" : "mean");
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
   const from = settings.base?.spec;
   /** An order nobody set: the table's, or none in a chart that goes on from one without the field. */
   const groupOrder = orderedGroups.length ? orderedGroups : from && !from.groupOrder ? null : "table";
   // The rows of a heat map follow the table, for which no order is asked; the other kinds keep that of a chart from before 2.6.
-  const levelOrder = orderedLevels.length ? orderedLevels : takes("heat") ? undefined : from && !from.levelOrder && !from.heat ? null : mapping?.factorB || from ? "natural" : undefined;
+  const levelOrder = orderedLevels.length ? orderedLevels : takes("heat") ? undefined : from && !from.levelOrder && !from.heat ? null
+    : from?.levelOrder === "natural" ? "natural" : mapping?.factorB || from ? "table" : undefined;
   // Ordering the groups of a chart turns no difference around. Another choice of groups decides anew.
   const compared = groupOrder && (!chosenTest?.groups.length || sameValue(chosenTest.groups, from?.test?.groups))
     ? from?.comparisonOrder ?? (from && !from.groupOrder ? settings.base!.groups : undefined) : undefined;
@@ -217,7 +220,8 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const inOrder = (first: (string | null)[], all: string[]) => [...first.filter((name): name is string => name !== null && all.includes(name)), ...all.filter((name) => !first.includes(name))];
   const listedGroups = inOrder(groupOrder ? orderedGroups : settings.base!.groups, groups);
   const coloursLevels = layer.xAxis === "groupFactorB";
-  const listedLevels = inOrder(levelOrder !== null || !coloursLevels ? orderedLevels : from!.categoryStyles?.map(({ group }) => group) ?? [], levels);
+  const listedLevels = inOrder(levelOrder !== null || !coloursLevels ? orderedLevels : from!.categoryStyles?.map(({ group }) => group) ?? [],
+    levelOrder === "natural" ? [...levels].sort(new Intl.Collator(undefined, { numeric: true }).compare) : levels);
   // One control for the list, the marks and the test chosen next; what the values are normalised to is a choice of its own.
   // One that left the data is none, as on the server.
   const named = settings.control && (!groups.length || groups.includes(settings.control)) ? settings.control : null;
@@ -254,7 +258,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(settings.markerScale && { markerScale: settings.markerScale }),
     ...(takes("peakFit") && { peakFit: { shape: settings.peakFit.shape, baseline: settings.peakFit.baseline, ...(settings.peakFit.positions && { positions: settings.peakFit.positions }) } }),
     ...(takes("bins") && { bins: { height: settings.barHeight, ...(settings.barWidth && { width: Number(settings.barWidth) }) } }),
-    ...(takes("heat") && { heat: { show: settings.cells } }),
+    ...(takes("heat") && { heat: { show: cells } }),
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
@@ -263,7 +267,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...((from || settings.countLabels) && { countLabels: settings.countLabels ?? from?.countLabels ?? null }),
   };
   return {
-    spec, layer, takes, joinsMeans, numericX, noPoints, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups,
+    spec, layer, takes, joinsMeans, numericX, noPoints, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups, cells,
     coloursLevels, pairTimes, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badBarWidth, badSeed,
   };
 }

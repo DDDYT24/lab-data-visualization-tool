@@ -22,6 +22,8 @@ import { startOf } from "@/lib/workspace-store";
 
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 
+/** What the server takes as the name of an axis. */
+const VALUE_TITLE_LENGTH = 160;
 const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 // The type matters too: in a grouped or XY table the first column holds no observations.
 const sameTable = (a: TableDraft, b: TableDraft) => a.tableType === b.tableType && tablePatch({ cells: a.cells }, { cells: b.cells }) === null;
@@ -179,7 +181,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
-  function inspectSources(chosen: File[], otherRow = false) {
+  /** `pasted`: the files are the records of this table, which stays beside them to be edited. */
+  function inspectSources(chosen: File[], otherRow = false, pasted?: TableDraft) {
     if (!chosen.length) return;
     lastFiles.current = chosen;
     updateHandoff(projectId, { files: chosen });
@@ -201,13 +204,14 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       // The first files of a project are saved and drawn at once as what they seem to hold, as a
       // pasted table is. What cannot be prepared so waits with its columns named, to be put right,
       // and so do files beside a table that was worked on: saving would take its place.
-      if (latest.current.view?.revisionId || latest.current.worked) return;
+      if (latest.current.view?.revisionId || (latest.current.worked && !pasted)) return;
       if (sameValue(charted, newChartSettings())) setSettings({ ...charted, ...changedKind(charted, kind) });
       setOperation("computing");
       const result = await prepare(proposed, tables);
       if (!result) return;
       await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
       setSourceRows(inspected.rows); setOpenedFiles(tables);
+      if (pasted) setTable(pasted);
     });
   }
 
@@ -362,9 +366,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       const width = Math.max(...table.cells.map((row) => row.findLastIndex((cell) => cell.trim()) + 1));
       const cells = table.cells.map((row, at) => row.slice(0, width).map((cell, column) => left.has(`${at},${column}`) ? "" : cell))
         .filter((_, at) => table.cells[at].some((cell) => cell.trim()));
-      // The table stays as it is until the preparation of the file is applied.
+      // The table stays as it is; what was saved is not replaced before the preparation of the file is applied.
       chooseEntry("files");
-      return inspectSources([new File([clipboardText(cells)], `${tt("pastedTable")}.tsv`, { type: "text/tab-separated-values" })]);
+      return inspectSources([new File([clipboardText(cells)], `${tt("pastedTable")}.tsv`, { type: "text/tab-separated-values" })], false, table);
     }
     if (reading === "grouped" || reading === "datesAsX") {
       const tableType = reading === "grouped" ? reading : "xy";
@@ -393,7 +397,10 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       const next = { ...table, ...unlinked, ...percent, cells: read.cells, ...marked };
       // Parting that moved nothing is no step, and a chart that was chosen meanwhile stays.
       if (long && sameValue(read.cells, table.cells)) return;
-      if (kind && kind !== now.settings.kind && sameValue(now.settings, settings)) now.takeWithChart(next, kind, "tidy"); else now.editTable(next, { key: "tidy" });
+      // Parted into groups, the header of the values is no longer in the table, so it names the axis.
+      const titled = long && now.settings.valueTitle === null && long.value.length <= VALUE_TITLE_LENGTH ? { valueTitle: long.value.trim() } : undefined;
+      const drawn = kind && sameValue(now.settings, settings) ? kind : now.settings.kind;
+      if (titled || drawn !== now.settings.kind) now.takeWithChart(next, drawn, "tidy", titled); else now.editTable(next, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
@@ -572,6 +579,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const cancelPreview = () => { previewAbort.current?.abort(); setCancelled(true); };
   /** Take the table as edited; the step is one of the history, with what the chart has chosen for a group that is renamed. */
   function editTable(next: TableDraft, label: Parameters<typeof edits.record>[1]) {
+    // Pairs are shown as pairs: in another chart they would stand, and be compared, as independent values.
+    if (next.replicates === "paired_rows" && table.replicates !== "paired_rows" && settings.kind !== pairedKind) return takeWithChart(next, pairedKind, "replicates");
     const renamed = renamedSince(work, edits.stack.undo, next);
     const state = { ...work, table: renamed?.table ?? next, settings: renamed ? withRenamedGroup(settings, renamed.from, renamed.to) : settings };
     edits.record(state, label);
@@ -582,13 +591,16 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     takeWithChart({ ...table, replicates: "paired_rows" }, pairedKind, "replicates");
   }
   /** The table read in another way and the chart that shows it, as one step. */
-  function takeWithChart(next: TableDraft, kind: ChartSettings["kind"], key: "replicates" | "tableType" | "tidy") {
-    const nextSettings = { ...settings, ...changedKind(settings, kind) };
+  function takeWithChart(next: TableDraft, kind: ChartSettings["kind"], key: "replicates" | "tableType" | "tidy", titled?: Pick<ChartSettings, "valueTitle">) {
+    const nextSettings = { ...settings, ...changedKind(settings, kind), ...titled };
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  function takeProposal({ tableType, kind, replicates, long, records }: TableProposal) {
+  function takeProposal({ tableType, kind, replicates, header, long, records }: TableProposal) {
     if (records) return readTableAs("records");
+    // The repeats of a series under the one name they share, as the grid knows them.
+    if (header) return takeWithChart({ ...table, tableType, cells: [[...header, ...table.cells[0]!.slice(header.length)], ...table.cells.slice(1)],
+      origin: undefined, workbook: table.workbook && { ...table.workbook, edited: true } }, kind ?? settings.kind, "tableType");
     if (long) return readTableAs(long, kind ?? undefined);
     if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
     if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });

@@ -22,7 +22,7 @@ from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
-from labviz_api.research_store import present
+from labviz_api.research_store import listed_labels, present
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
@@ -458,12 +458,26 @@ def test_text_levels_are_ordered_as_the_chart_says_and_as_text_without_an_order(
 
     assert drawn() == (["Day -3", "Day 14", "Day 7"], [["Day 14", "Day -3"], ["Day 7", "Day -3"]])
     assert drawn(level_order="natural")[0] == ["Day -3", "Day 7", "Day 14"]
+    # That of the table, unless the levels differ by their number alone.
+    assert drawn(level_order="table")[0] == ["Day -3", "Day 7", "Day 14"]
     # The levels named come first, the others after them in natural order.
     assert drawn(level_order=["Day 14", "Gone"])[0] == ["Day 14", "Day -3", "Day 7"]
     # A chart without an order holds no field for it, so its hash is V2.5's.
     assert "levelOrder" not in chart(prepared, kind="factor_strip")["spec"]
     with pytest.raises(ValidationError):
         ScientificChartSpec.model_validate({"level_order": ["a", "a"]})
+
+
+def test_the_levels_of_a_new_chart_follow_the_table() -> None:
+    prepared = days(("Vehicle", "10 µM", "Combination"))
+    test = {"method": "repeated_anova", "comparisons": "levels_first"}
+    result = chart(prepared, kind="factor_strip", test=test, level_order="table")
+    assert result["factorLevels"] == ["Vehicle", "10 µM", "Combination"]
+    analysis = result["analysis"]["result"]
+    assert analysis["levels"] == result["factorLevels"]
+    # Each is compared with the first of them.
+    assert {row["groups"][1] for row in analysis["comparisons"]["rows"]} == {"Vehicle"}
+    assert listed_labels(prepared)["levels"] == result["factorLevels"]
 
 
 @pytest.mark.parametrize(

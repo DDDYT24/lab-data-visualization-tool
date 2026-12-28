@@ -319,6 +319,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     }, (cause: unknown) => setError({ cause }));
   }
 
+  // Values of a file without a group are drawn as undeclared; nobody may have meant them to be.
+  const ungrouped = dataPlace === "files" && onReadTable && !older && !blank && !draft.error && shownChart && shownChart.groups.length > 1
+    ? shownChart.groups.find(({ label }) => label === null)?.observations ?? 0 : 0;
   // A peak that the data do not show is told by its place, and can be given up there.
   const unseen = draft.error as { code?: string; params?: { x?: string } } | null;
   const refusedPeak = settings.peakFit.positions && ["peaks-indistinct", "peaks-outside"].includes(unseen?.code ?? "") ? Number(unseen?.params?.x) : null;
@@ -357,6 +360,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
       {!!drawn?.exclusionNotice && <Alert severity="warning" data-testid="chart-exclusions-unplaced">
         {text("exclusionsUnplaced", { cells: drawn.exclusionNotice.cells.map(([row, column]) => `${letter(column)}${row + 1}`).join(", ") })}</Alert>}
+      {ungrouped > 0 && <Alert severity="info" data-testid="chart-ungrouped" action={<Button color="inherit" size="small" disabled={busy} onClick={() => onReadTable!("leftOut")}>{text("leaveOutUngrouped")}</Button>}>
+        {text("ungrouped", { count: ungrouped })}</Alert>}
       {older && <Alert severity="info" data-testid="chart-older-data"
         // In a narrow window the button goes below the text.
         sx={{ flexWrap: "wrap", "& .MuiAlert-message": { flex: "1 1 200px" }, "& .MuiButton-root": { whiteSpace: "nowrap" } }} action={revisionId && !pending

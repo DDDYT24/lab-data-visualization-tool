@@ -16,7 +16,7 @@ from .engine.fit.lines import LINE_MODELS, Band, LineModel
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
-from .engine.levels import ordered_levels
+from .engine.levels import ordered_levels, table_levels
 from .engine.stats import SummaryChoice
 from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
 from .engine.stats.fit_comparison import UNIT_METHOD
@@ -612,7 +612,7 @@ def _compute_chart(
                 f"Filter to at most {MAX_GROUPS} factor B levels.",
                 limit=MAX_GROUPS,
             )
-        result["factorLevels"] = ordered_levels(levels, spec.level_order)
+        result["factorLevels"] = ordered_levels(table_levels(observations), spec.level_order)
     if layer.x_axis == "numeric":
         result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
         if prepared.get("xKind"):

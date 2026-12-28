@@ -1262,6 +1262,8 @@
     "olderData": "Drawn from the data of a historical chart. Only a chart of the current data can be saved.",
     "useCurrentData": "Draw with the current data",
     "tableSavedOnly": "The table is saved, the chart is not: {reason}",
+    "ungrouped": "{count, plural, one {# value has} other {# values have}} no group",
+    "leaveOutUngrouped": "Leave them out",
     "exclusionsUnplaced": "No value is left out in {cells}: these cells hold none now. Check that a value to exclude did not move elsewhere.",
     "notDrawn": "Not drawn: {reason}",
     "resultsNotComputed": "No result: {reason}",

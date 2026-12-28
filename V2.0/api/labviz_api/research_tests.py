@@ -26,7 +26,7 @@ from pydantic import Field
 from .dates import date_text
 from .engine.layers import LAYERS
 from .engine.layers.xy import X_POOLING_FAMILIES
-from .engine.levels import ordered_levels
+from .engine.levels import ordered_levels, table_levels
 from .engine.stats.auc import InternalTimeGap, UnitArea, comparable_areas
 from .engine.stats.methods import METHODS, Inputs, MethodKey
 from .engine.stats.methods.adjust import level_pairs
@@ -60,9 +60,9 @@ class TestSpec(ResearchModel):
 
 #: Every pair of 45 levels in one group; more are no longer a table that is read.
 MAX_LEVEL_COMPARISONS = 1000
-#: The order of text levels of factor B: natural, or the levels named in their order (the others
-#: follow in natural order).
-LevelOrder = Literal["natural"] | Annotated[list[str], Field(max_length=100)]
+#: The order of text levels of factor B: as the table has them, natural (new charts of V2.6 to
+#: V2.8), or the levels named in their order (the others follow in natural order).
+LevelOrder = Literal["natural", "table"] | Annotated[list[str], Field(max_length=100)]
 #: The order of the groups: as the table has them, or the groups named in their order (the others
 #: follow as in the table).
 GroupOrder = Literal["table"] | Annotated[list[str], Field(max_length=100)]
@@ -373,6 +373,9 @@ def run_test(
     """The analysis of a computed chart result; `summary_values` gives one value per unit."""
     method = METHODS[test.method]
     order = result["spec"].get("levelOrder")
+    if order == "table":
+        # Of the whole chart: the groups that are compared may lack its first rows.
+        order = ordered_levels(table_levels([p["observation"] for p in result["points"]]), order)
 
     def inputs_of(x: list[float], y: list[float] | None, **groups: Any) -> Inputs:
         return Inputs(

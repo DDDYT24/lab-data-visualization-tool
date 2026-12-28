@@ -113,6 +113,8 @@ export type TableReplicates = (typeof tableReplicates)[number];
 export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kind: layerKindSchema.nullable(), replicates: z.enum(tableReplicates).optional(),
   /** A name and a value in each row and nothing else: parted into its groups, the table loses nothing. */
   long: z.object({ group: z.string(), value: z.string() }).optional(),
+  /** The names above the columns where they only number the repeats of a series: one name for each series. */
+  header: z.array(z.string()).optional(),
   /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
   records: z.literal(true).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;

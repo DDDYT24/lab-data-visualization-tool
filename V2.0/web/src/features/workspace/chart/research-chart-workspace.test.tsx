@@ -254,15 +254,15 @@ it("orders the levels the data hold, for charts and tests that set factor B out"
   expect(listed("Order of day")).toEqual([]);
   await takeType("Grouped strip");
   await generate();
-  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
+  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("table");
   await moveRow("Day 21", "ArrowUp");
   await generate();
   expect(create.mock.lastCall?.[2]?.levelOrder).toEqual(["Day 21", "Day 0"]);
-  // Other data: the levels ordered before are gone, so the order is natural again.
+  // Other data: the levels ordered before are gone, so the order is that of the table again.
   await shown(["Low", "High"]);
   expect(listed("Order of day")).toEqual(["Low", "High"]);
   await generate();
-  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("natural");
+  expect(create.mock.lastCall?.[2]?.levelOrder).toBe("table");
 });
 
 it("leaves the summary to the server until one is chosen, and can go back", async () => {
@@ -918,6 +918,20 @@ describe("the figure on the screen and what is saved", () => {
       { ...drawnChart(input), exclusionNotice: { code: "exclusions-unplaced", cells: [[9, 0], [2, 1]] } }));
     await render("en", 2, { table, values: 2 }); await settle();
     expect(container.querySelector('[data-testid="chart-exclusions-unplaced"]')?.textContent).toContain("A10, B3");
+  });
+
+  it("offers to leave out the values of a file that have no group", async () => {
+    emptyHistory();
+    const groups = [{ label: "bc", observations: 3 }, { label: null, observations: 4 }];
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+      const drawn = drawnChart(input);
+      return { ...drawn, chart: { ...drawn.chart, groups: groups.map((group) => ({ ...group, knownSamples: 0, unknownSamples: 0, independentUnits: null, summary: null, summaryN: null })) } } as never;
+    });
+    const onReadTable = vi.fn(), notice = () => container.querySelector('[data-testid="chart-ungrouped"]');
+    await render("en", 2, { place: "files", onReadTable }); await settle();
+    expect(notice()?.textContent).toContain("4 values have no group");
+    await act(async () => notice()!.querySelector("button")!.click());
+    expect(onReadTable).toHaveBeenCalledExactlyOnceWith("leftOut");
   });
 
   it("offers to ask again after a failure, not after a refusal", async () => {
