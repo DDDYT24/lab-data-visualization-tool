@@ -45,6 +45,8 @@ export type ScientificChartSpec = {
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
   fit?: { model: FitModel; confidence?: number; compareEc50?: boolean; band?: FitBand; equation?: boolean } | null;
+  /** Absent: the means along x are joined by a line. */
+  joinMeans?: boolean;
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
   levelOrder?: "natural" | string[];

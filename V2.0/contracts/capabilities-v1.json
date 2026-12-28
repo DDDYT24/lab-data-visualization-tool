@@ -175,7 +175,8 @@
         "summary",
         "showPoints",
         "fit",
-        "auc"
+        "auc",
+        "joinMeans"
       ],
       "roles": [
         "x"

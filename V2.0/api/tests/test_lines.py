@@ -14,7 +14,7 @@ from labviz_api.engine.fit import lines
 from labviz_api.engine.fit.lines import LINE_MODELS, equation, fit_line
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
-from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_outputs import chart_caption
 
 KEY = Path(__file__).parent / "fixtures" / "answer_keys" / "lines.json"
@@ -36,8 +36,9 @@ def test_a_curve_and_its_band_equal_r(case: dict[str, Any], band: lines.Band) ->
     assert fit.rss == pytest.approx(case["rss"], rel=close)
     assert fit.r2 == pytest.approx(case["r2"], rel=close)
     # The lowest x, the middle between the two and the highest.
+    middle = int(np.argmin(np.abs(np.asarray(fit.x) - (fit.x[0] + fit.x[-1]) / 2)))
     for name, drawn in (("y", fit.y), ("lower", fit.lower), ("upper", fit.upper)):
-        there = [drawn[0], drawn[64], drawn[128]]
+        there = [drawn[0], drawn[middle], drawn[-1]]
         assert there == pytest.approx(case["bands"][band][name], rel=close)
 
 
@@ -200,3 +201,35 @@ def test_the_other_curves_have_no_band_and_no_equation(asked: dict[str, Any]) ->
         ScientificChartSpec.model_validate(
             {"kind": "xy", "fit": {"model": "michaelis_menten", **asked}}
         )
+
+
+def test_the_means_of_a_new_chart_stand_without_a_line_beside_a_fitted_curve() -> None:
+    prepared = prepared_csv(CARS, value="y", x="x")
+
+    def means(new: bool = True, **options: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        spec = ScientificChartSpec.model_validate(
+            {"kind": "xy", "summary": "mean", "summaryUnit": "observation", **options}
+        )
+        result = compute_chart(prepared, new_chart_spec(prepared, spec) if new else spec)
+        marks = build_research_plan(result)["panels"][0]["marks"]
+        return result["spec"], next(mark for mark in marks if mark["id"] == "xy-mean:0")
+
+    curve: dict[str, Any] = {"fit": {"model": "linear"}}
+    spec, drawn_means = means(**curve)
+    assert spec["joinMeans"] is False
+    # Every mean begins a run of its own.
+    assert drawn_means["breaks"] == list(range(1, len(drawn_means["x"])))
+    # Asked for, or stored before there was a choice, the line stays, and nothing is written.
+    for joined in (means(), means(**curve, joinMeans=True), means(new=False, **curve)):
+        assert "joinMeans" not in joined[0]
+        assert "breaks" not in joined[1]
+    with pytest.raises(ValidationError, match="joinMeans does not apply"):
+        ScientificChartSpec.model_validate({"kind": "violin", "joinMeans": False})
+
+
+@pytest.mark.parametrize("model", ["logarithmic", "power"])
+def test_a_curve_over_decades_bends_between_the_low_doses_too(model: lines.LineModel) -> None:
+    fit = fit_line(model, [0.01, 0.1, 1, 10, 100], [98.1, 91, 62.4, 21.7, 6.3], 0.95, None)
+    steps = np.abs(np.diff(fit.y))
+    assert np.all(np.diff(fit.x) > 0)
+    assert steps.max() < (max(fit.y) - min(fit.y)) / 50

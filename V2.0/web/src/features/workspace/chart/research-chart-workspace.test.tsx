@@ -191,6 +191,19 @@ it("offers the API fit models and saves the selected nonlinear model", async () 
   expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
 });
 
+it("joins the points of an XY chart by one box, and lets its means stand alone", async () => {
+  const create = emptyHistory();
+  await render();
+  await takeType("XY");
+  const toggled = async () => { await act(async () => checkbox("Connecting line")!.click()); await generate(); return create.mock.lastCall?.[2]; };
+  expect(checkbox("Connecting line")?.checked).toBe(false);
+  expect(await toggled()).toMatchObject({ summary: "mean", joinMeans: true });
+  expect(await toggled()).toMatchObject({ summary: "none" });
+  await act(async () => buttonNamed("SD")!.click());
+  expect(checkbox("Connecting line")?.checked).toBe(true);
+  expect(await toggled()).toMatchObject({ summary: "mean_sd", joinMeans: false });
+});
+
 it("offers a band and the equation for a line, not for the other curves", async () => {
   const create = emptyHistory();
   await render();

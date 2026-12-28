@@ -87,6 +87,20 @@ it("keeps what the version of a saved chart left open, and what no control holds
     .toMatchObject({ fit: xy.fit, auc: xy.auc });
 });
 
+it("joins the means as the saved chart does, and leaves it to the server in a new one", () => {
+  const data = { mapping: { x: "dose" }, groups: ["Drug"], levels: [] };
+  const asked = (change: Partial<ChartSettings>) => chartChoices({ ...newChartSettings(), kind: "xy", ...change }, data, "en");
+  expect(asked({}).spec).not.toHaveProperty("joinMeans");
+  expect([asked({}).joinsMeans, asked({ fitModel: "linear" }).joinsMeans]).toEqual([true, false]);
+  expect(asked({ fitModel: "linear", joinMeans: true }).spec).toMatchObject({ joinMeans: true });
+  // A curve added to a saved chart takes the place of the line; one saved with both keeps both.
+  const plain = settingsOfChart(saved({ ...v25, kind: "xy" }));
+  expect(asked({ ...plain, fitModel: "linear" }).spec).toMatchObject({ joinMeans: false });
+  const both = settingsOfChart(saved({ ...v25, kind: "xy", fit: { model: "linear" } }));
+  expect(asked({ ...both, title: "New" }).spec).toMatchObject({ joinMeans: true });
+  expect(asked({ ...both, kind: "violin" }).spec).not.toHaveProperty("joinMeans");
+});
+
 it("keeps the band and the equation of a line, and leaves them out for a curve that has none", () => {
   const data = { mapping: { x: "dose" }, groups: ["Drug"], levels: [] };
   const fit = { model: "linear", confidence: 0.9, compareEc50: false, band: "prediction", equation: true };

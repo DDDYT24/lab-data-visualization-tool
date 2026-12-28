@@ -647,6 +647,11 @@
       ],
       "default": null
     },
+    "joinMeans": {
+      "default": true,
+      "title": "Joinmeans",
+      "type": "boolean"
+    },
     "auc": {
       "anyOf": [
         {

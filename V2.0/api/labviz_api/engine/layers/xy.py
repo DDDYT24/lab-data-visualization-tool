@@ -319,11 +319,14 @@ def plan(context: PlanContext) -> LayerPlan:
         label = group["label"]
         name, color = context.name(label), context.colors[label]
         cells = group.get("xySummaries", [])
+        joined = result["spec"].get("joinMeans", True)
         if cells:
             x = [cell["x"] for cell in cells]
             y = [cell["summary"] for cell in cells]
             means = line(f"xy-mean:{group['position']}", name, color, x, y)
-            if result.get("xScale") == "log10" and x[0] == 0 and len(x) > 1:
+            if not joined and len(x) > 1:
+                means["breaks"] = list(range(1, len(x)))
+            elif result.get("xScale") == "log10" and x[0] == 0 and len(x) > 1:
                 # A dose of 0 stands apart on a log axis.
                 means["breaks"] = [1]
             built.above.append(means)
@@ -351,7 +354,11 @@ def plan(context: PlanContext) -> LayerPlan:
             and (label is not None or len(result["groups"]) > 1)
         ):
             built.legend.append(
-                {"label": name, "color": color, "symbol": "line" if cells else "marker"}
+                {
+                    "label": name,
+                    "color": color,
+                    "symbol": "line" if cells and joined else "marker",
+                }
             )
     regression = result.get("xyRegression")
     # On a log axis a line that begins at a dose of 0 has no place to begin.
@@ -412,7 +419,7 @@ LAYER = Layer(
     first_for="curve",
     title=Text("XY", "XY 图"),
     short=Text("XY", "XY 图"),
-    options=("summary", "show_points", "fit", "auc"),
+    options=("summary", "show_points", "fit", "auc", "join_means"),
     roles=("x",),
     x_axis="numeric",
     geometry=(),

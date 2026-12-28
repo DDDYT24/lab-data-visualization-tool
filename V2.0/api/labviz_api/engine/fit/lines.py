@@ -204,6 +204,9 @@ def fit_line(
         )
     ]
     grid = np.linspace(given.min(), given.max(), CURVE_POINTS)
+    if model in ("logarithmic", "power"):
+        # Doses span decades, and these curves bend most where x is small.
+        grid = np.union1d(grid, np.geomspace(given.min(), given.max(), CURVE_POINTS)[1:-1])
     at = np.log(grid) if model == "logarithmic" else grid
     curve = solved.values(at)
     lower = upper = np.empty(0)

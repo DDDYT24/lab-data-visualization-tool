@@ -169,6 +169,8 @@ class ScientificChartSpec(ResearchModel):
     #: Values drawn and tested over a control's mean; charts without it keep their hashes.
     normalise: Normalisation | None = None
     fit: NonlinearFitSpec | None = None
+    #: A line leads from mean to mean along a numeric x, as in charts from before 2.9.
+    join_means: bool = Field(default=True, exclude_if=lambda value: value)
     auc: AucSpec | None = None
     #: The peaks of a spectrum; only a chart of peaks has them.
     peak_fit: PeakFitSpec | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -335,6 +337,8 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         "marks": SignificanceMarks(),
         "count_labels": "n",
         "wording": "plain",
+        # A fitted curve is the line; a second one would run beside it.
+        "join_means": spec.fit is None,
     }
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])
