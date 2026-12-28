@@ -34,16 +34,28 @@ class ProjectReader(Protocol):
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None: ...
 
 
-class ProjectStore(ProjectReader, Protocol):
-    """Application-facing persistence contract shared by SQLite and PostgreSQL."""
+class ProjectKeeper(ProjectReader, Protocol):
+    """Keeps a project for its owner, or takes it away."""
 
-    def ping(self) -> bool: ...
+    def save_project(
+        self,
+        project_id: str,
+        owner_user_id: str,
+        *,
+        guest_token_digest: str | None,
+    ) -> str: ...
 
-    def readiness_error(self) -> str | None: ...
+    def delete_project(
+        self,
+        project_id: str,
+        *,
+        owner_user_id: str,
+        guest_token_digest: str | None,
+    ) -> bool: ...
 
-    def cleanup_expired(self) -> None: ...
 
-    def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int: ...
+class NewProjects(ProjectKeeper, Protocol):
+    """Makes a project and tells how far it is."""
 
     def create_project(
         self,
@@ -71,8 +83,6 @@ class ProjectStore(ProjectReader, Protocol):
         error_params: dict[str, str | int] | None = None,
     ) -> None: ...
 
-    def get_job(self, job_id: str) -> dict[str, Any] | None: ...
-
     def complete_project(
         self,
         *,
@@ -84,33 +94,11 @@ class ProjectStore(ProjectReader, Protocol):
         chart: dict[str, Any],
     ) -> None: ...
 
-    def save_chart(self, project_id: str, chart: dict[str, Any]) -> str: ...
 
-    def load_quality_dataframe(self, project_id: str) -> pd.DataFrame: ...
+class KeptProjects(ProjectKeeper, Protocol):
+    """The projects that are there: opened, named, copied, restored and listed."""
 
-    def save_quality_report(
-        self,
-        project_id: str,
-        quality: dict[str, Any],
-        *,
-        parameters: dict[str, Any],
-    ) -> str: ...
-
-    def save_decisions(self, project_id: str, decisions: list[dict[str, str]]) -> str: ...
-
-    def get_decisions(self, project_id: str) -> list[dict[str, str]]: ...
-
-    def load_cleaned_dataframe(self, project_id: str) -> pd.DataFrame: ...
-
-    def load_chart_dataframe(self, project_id: str) -> pd.DataFrame: ...
-
-    def save_project(
-        self,
-        project_id: str,
-        owner_user_id: str,
-        *,
-        guest_token_digest: str | None,
-    ) -> str: ...
+    def get_job(self, job_id: str) -> dict[str, Any] | None: ...
 
     def update_project_description(
         self,
@@ -132,14 +120,6 @@ class ProjectStore(ProjectReader, Protocol):
         idempotency_key: str | None = None,
     ) -> str: ...
 
-    def delete_project(
-        self,
-        project_id: str,
-        *,
-        owner_user_id: str,
-        guest_token_digest: str | None,
-    ) -> bool: ...
-
     def restore_deleted_project(self, project_id: str, owner_user_id: str | None = None) -> str: ...
 
     def restore_project_revision(
@@ -154,6 +134,58 @@ class ProjectStore(ProjectReader, Protocol):
     def list_deleted_projects(self, owner_user_id: str) -> list[dict[str, Any]]: ...
 
     def get_workspace(self, project_id: str) -> dict[str, Any]: ...
+
+
+class PlotReader(ProjectReader, Protocol):
+    """The data that a quick plot draws and gives away."""
+
+    def load_chart_dataframe(self, project_id: str) -> pd.DataFrame: ...
+
+    def load_cleaned_dataframe(self, project_id: str) -> pd.DataFrame: ...
+
+
+class QuickPlots(PlotReader, Protocol):
+    """The quality, the cleaning and the chart of an imported file."""
+
+    def load_quality_dataframe(self, project_id: str) -> pd.DataFrame: ...
+
+    def save_quality_report(
+        self,
+        project_id: str,
+        quality: dict[str, Any],
+        *,
+        parameters: dict[str, Any],
+    ) -> str: ...
+
+    def save_decisions(self, project_id: str, decisions: list[dict[str, str]]) -> str: ...
+
+    def get_decisions(self, project_id: str) -> list[dict[str, str]]: ...
+
+    def save_chart(self, project_id: str, chart: dict[str, Any]) -> str: ...
+
+
+class Exports(PlotReader, Protocol):
+    """The files made of a quick plot."""
+
+    def create_publication_export(
+        self,
+        *,
+        project_id: str,
+        expected_revision_id: str | None,
+        chart: dict[str, Any],
+        payload: bytes,
+        owner_user_id: str | None,
+        guest_token_digest: str | None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def get_export_metadata(self, export_id: str) -> dict[str, Any] | None: ...
+
+    def get_export(self, export_id: str) -> dict[str, Any] | None: ...
+
+
+class Shares(ProjectKeeper, Protocol):
+    """The links that show a chart to others."""
 
     def create_share(
         self,
@@ -182,23 +214,23 @@ class ProjectStore(ProjectReader, Protocol):
 
     def get_shared_project(self, token: str) -> tuple[dict[str, Any], pd.DataFrame] | None: ...
 
-    def create_publication_export(
-        self,
-        *,
-        project_id: str,
-        expected_revision_id: str | None,
-        chart: dict[str, Any],
-        payload: bytes,
-        owner_user_id: str | None,
-        guest_token_digest: str | None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]: ...
-
-    def get_export_metadata(self, export_id: str) -> dict[str, Any] | None: ...
-
-    def get_export(self, export_id: str) -> dict[str, Any] | None: ...
-
     def get_shared_export(self, token: str, format_name: str) -> dict[str, Any] | None: ...
+
+
+class StoreUpkeep(Protocol):
+    """Whether the store answers, and what it clears away by itself."""
+
+    def ping(self) -> bool: ...
+
+    def readiness_error(self) -> str | None: ...
+
+    def cleanup_expired(self) -> None: ...
+
+    def recover_stale_jobs(self, stale_after_seconds: int = 900) -> int: ...
+
+
+class ProjectStore(NewProjects, KeptProjects, QuickPlots, Exports, Shares, StoreUpkeep, Protocol):
+    """All of it, as SQLite and PostgreSQL provide it; a route names the part that it needs."""
 
 
 class ProjectRepository(Protocol):

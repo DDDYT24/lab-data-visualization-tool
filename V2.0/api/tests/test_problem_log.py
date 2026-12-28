@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_research_api import settings, unlock
 
-from labviz_api import main
+from labviz_api import classic_import, project_routes, system_routes, table_project_routes
 from labviz_api.main import create_app
 from labviz_api.problem_log import LIMIT, ProblemLog
 
@@ -105,8 +105,8 @@ def test_no_name_or_value_of_a_marked_project_gets_into_the_list(
     def broken(*_args: Any, **_kwargs: Any) -> None:
         raise KeyError(f"{MARK} C:\\Users\\{MARK}\\{MARK}.xlsx {MARK}@example.com")
 
-    monkeypatch.setattr(main, "build_preview", broken)
-    monkeypatch.setattr(main, "build_example", broken)
+    monkeypatch.setattr(classic_import, "build_preview", broken)
+    monkeypatch.setattr(table_project_routes, "build_example", broken)
     failed = client.post(
         f"{API}/projects", files={"file": (f"{MARK}.csv", f"{MARK}\n1\n".encode(), "text/csv")}
     )
@@ -118,7 +118,7 @@ def test_no_name_or_value_of_a_marked_project_gets_into_the_list(
     assert {"project-not-found", "unexpected-error"} <= {entry["code"] for entry in listed}
     # The defect is found by its place, without its text.
     places = [entry["place"] for entry in listed if entry["code"] == "unexpected-error"]
-    assert any(place.startswith("KeyError in main.py:") for place in places), places
+    assert any(place.startswith("KeyError in classic_import.py:") for place in places), places
     routes = [entry["place"] for entry in listed if entry["code"] == "project-not-found"]
     assert f"GET {API}/projects/{{project_id}}/workspace" in routes
 
@@ -129,12 +129,12 @@ def test_an_unhandled_error_of_a_request_is_listed_by_kind_and_line(
     def broken(*_args: Any, **_kwargs: Any) -> None:
         raise ZeroDivisionError(MARK)
 
-    monkeypatch.setattr(main, "ProjectList", broken)
-    monkeypatch.setattr(main, "system", lambda: "Windows 11 (26300)")
+    monkeypatch.setattr(project_routes, "ProjectList", broken)
+    monkeypatch.setattr(system_routes, "system", lambda: "Windows 11 (26300)")
     assert client.get(f"{API}/projects").status_code == 500
     entry = problems(client)[-1]
     assert (entry["code"], entry["status"]) == ("unexpected-error", 500)
-    assert entry["place"].startswith(f"GET {API}/projects ZeroDivisionError in main.py:")
+    assert entry["place"].startswith(f"GET {API}/projects ZeroDivisionError in project_routes.py:")
 
 
 def test_only_what_has_the_form_of_a_code_or_a_place_is_kept(tmp_path: Path) -> None:

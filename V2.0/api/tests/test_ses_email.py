@@ -101,7 +101,7 @@ def test_ses_delivery_failure_deletes_challenge_and_keeps_stable_api_error(
         repository,
     )
 
-    monkeypatch.setattr(logging.getLogger("labviz_api.main"), "disabled", False)
+    monkeypatch.setattr(logging.getLogger("labviz_api.auth_routes"), "disabled", False)
     with (
         caplog.at_level(logging.INFO),
         TestClient(create_app(settings, repository=repository, auth_service=auth)) as api,

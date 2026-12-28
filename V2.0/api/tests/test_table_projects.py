@@ -19,7 +19,7 @@ from test_research_api import project, settings, unlock
 from test_v23_recovery_rehearsal import app_at
 from test_v23_recovery_rehearsal import unlock as unlock_profile
 
-from labviz_api import main, research_new_chart, table_projects
+from labviz_api import research_new_chart, table_project_routes, table_projects
 from labviz_api.main import create_app
 from labviz_api.persistence.sqlite import SqliteProjectStore
 from labviz_api.source_data import backup_data, restore_copy
@@ -425,11 +425,11 @@ def test_what_cannot_start_a_project_creates_nothing(
     def fail(*args: Any) -> None:
         raise RuntimeError("disk")
 
-    monkeypatch.setattr(main, "save_table", fail)
+    monkeypatch.setattr(table_project_routes, "save_table", fail)
     with pytest.raises(RuntimeError, match="disk"):
         client.post(f"{API}/projects/table", json={"table": COLUMN})
     # An example is filled after the answer, so its job tells what happened.
-    monkeypatch.setattr(main, "build_example", fail)
+    monkeypatch.setattr(table_project_routes, "build_example", fail)
     begun = client.post(f"{API}/examples/groups/projects", json={}).json()
     job = client.get(f"{API}/jobs/{begun['job']['id']}").json()
     assert (job["stage"], job["errorCode"]) == ("failed", "project-failed")
@@ -801,7 +801,7 @@ def test_what_stopped_an_example_does_not_speak_of_a_file(
     def fail(*args: Any) -> None:
         raise RuntimeError("disk")
 
-    monkeypatch.setattr(main, "build_example", fail)
+    monkeypatch.setattr(table_project_routes, "build_example", fail)
     failed = client.post(f"{API}/examples/groups/projects", json={}).json()["job"]["id"]
     assert client.get(f"{API}/jobs/{failed}").json()["errorCode"] == "project-failed"
 

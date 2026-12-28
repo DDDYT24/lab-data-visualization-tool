@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_research_api import project, settings, unlock
 
-from labviz_api import main, scientific_imports
+from labviz_api import main, project_routes, scientific_imports
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_the_start_screen_or_an_opened_project_loads_them(
     with TestClient(main.create_app(settings(tmp_path))) as client:
         unlock(client)
         opened = project(client)
-        monkeypatch.setattr(main, "prefetch", lambda: calls.append("prefetch"))
+        monkeypatch.setattr(project_routes, "prefetch", lambda: calls.append("prefetch"))
         for path in ("/api/v1/projects", f"/api/v1/projects/{opened}"):
             assert client.get(path).status_code == 200
             assert calls.pop() == "prefetch"

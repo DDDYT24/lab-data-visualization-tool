@@ -523,8 +523,8 @@ def test_phase6c3_runbooks_cover_required_incidents_and_measured_objectives() ->
 
 
 def test_phase6c3_application_emits_non_sensitive_rate_limit_signal() -> None:
-    main = (V2_ROOT / "api" / "labviz_api" / "main.py").read_text(encoding="utf-8")
-    assert 'LOGGER.warning("authentication-request-rate-limited")' in main
+    routes = (V2_ROOT / "api" / "labviz_api" / "auth_routes.py").read_text(encoding="utf-8")
+    assert 'LOGGER.warning("authentication-request-rate-limited")' in routes
 
 
 def test_phase6c4_oidc_state_and_permissions_boundaries_fail_closed() -> None:

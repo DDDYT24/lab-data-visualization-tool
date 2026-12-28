@@ -82,7 +82,9 @@ def main():
             "installed_server.py",
             "source_data.py",
             "source_data_routes.py",
+            "http_access.py",
             "main.py",
+            "upkeep.py",
         )
     ]
     receipt = {
