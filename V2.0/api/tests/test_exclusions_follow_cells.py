@@ -9,7 +9,8 @@ from test_chart_tables_beside_data import TABLES, Research, research, step
 
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
-from labviz_api.research_tables import PASTED_NAME, TableRequest, read_pasted
+from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.table_rules import PASTED_NAME
 
 __all__ = ["research"]
 

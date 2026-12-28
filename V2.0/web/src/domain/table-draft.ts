@@ -140,8 +140,8 @@ function heading([header]: string[][], column: number): string {
 /** A header as the API reads it: a line break pasted into a cell is a space. */
 const label = (header: string) => header.replace(/\r\n|\r|\n/g, " ").trim();
 
-/** The groups of a header row and their columns, read as the API does (`canonical` in research_tables.py); null where it refuses them. */
-function groupColumns({ tableType, cells: [header] }: TableDraft) {
+/** The groups of a header row and their columns, read as the API does (`canonical` in table_rules.py); null where it refuses them. */
+export function groupColumns({ tableType, cells: [header] }: Pick<TableDraft, "tableType" | "cells">) {
   const groups: { name: string; columns: number[] }[] = [];
   for (let column = tableType === "column" ? 0 : 1; column < header.length; column += 1) {
     const name = label(header[column]), last = groups.at(-1);

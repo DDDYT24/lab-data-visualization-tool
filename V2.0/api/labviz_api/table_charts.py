@@ -13,7 +13,6 @@ from typing import Any, Literal
 
 from .engine.stats.methods import METHODS
 from .research_count_chart import COUNTS_ORDER, CountChartRequest, count_chart, count_source
-from .research_preparation import ChartTableType
 from .research_survival_chart import (
     SurvivalChartRequest,
     drawing_notes,
@@ -22,6 +21,7 @@ from .research_survival_chart import (
     survival_source,
 )
 from .research_tables import TableRequest, grid
+from .table_rules import ChartTableType
 
 TableChartRequest = CountChartRequest | SurvivalChartRequest
 

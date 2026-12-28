@@ -17,8 +17,7 @@ from zipfile import BadZipFile
 
 from .engine.fit.errors import ProcessingError
 from .refusals import PreparationError
-from .research_preparation import LIMITS, fail
-from .research_tables import LINE_BREAK
+from .table_rules import LIMITS, LINE_BREAK, fail
 from .workbook_archive import MAX_MARKS, ROOT_TAG, markup, validate_xlsx_archive
 
 WIDTH = LIMITS["columnsPerFile"]

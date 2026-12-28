@@ -15,9 +15,9 @@ from .render_contract import GEOMETRY
 from .render_plan import CONTRACT, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
-from .research_preparation import StruckCells
 from .research_styles import NEW_PALETTE, PaletteName, series_color
-from .research_tables import GridCells, TableRequest, count_table, grid, short_list
+from .research_tables import GridCells, TableRequest, grid, short_list
+from .table_rules import StruckCells, count_table
 
 COUNTS_ORDER = Text("Counts above each bar follow the legend order.", "柱上计数按图例顺序排列。")
 

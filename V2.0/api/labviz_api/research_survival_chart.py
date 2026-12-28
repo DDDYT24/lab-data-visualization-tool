@@ -18,9 +18,9 @@ from .render_contract import GEOMETRY
 from .render_plan import CONTRACT, RESULT_ROOM, plan_hash
 from .research_charts import MAX_GROUPS
 from .research_contract import ResearchModel
-from .research_preparation import StruckCells
 from .research_styles import NEW_PALETTE, PaletteName, series_color
-from .research_tables import GridCells, TableRequest, grid, short_list, survival_table
+from .research_tables import GridCells, TableRequest, grid, short_list
+from .table_rules import StruckCells, survival_table
 
 CENSOR_MARKS = Text("Tick marks indicate right censoring.", "短竖线表示右删失。")
 

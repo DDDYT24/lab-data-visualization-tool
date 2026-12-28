@@ -17,10 +17,11 @@ from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw, version_sources
-from .research_preparation import ChartTableType, prepare, table_groups
+from .research_preparation import prepare, table_groups
 from .research_tables import is_chart_table
 from .saved_work import content, table_plan
 from .storage.base import ObjectIntegrityError
+from .table_rules import ChartTableType
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact

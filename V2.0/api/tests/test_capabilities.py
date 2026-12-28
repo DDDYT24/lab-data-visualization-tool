@@ -17,7 +17,7 @@ from labviz_api.refusals import PARAMS, STATUS, PreparationError, RefusalCode
 from labviz_api.render_plan import RenderPlan
 from labviz_api.research_charts import MAX_GROUPS, ScientificChartSpec
 from labviz_api.research_figure_store import refusal, refusal_text
-from labviz_api.research_preparation import LIMITS
+from labviz_api.table_rules import LIMITS
 from scripts.export_capabilities import CONTRACTS, build
 
 API = Path(__file__).resolve().parents[1] / "labviz_api"
@@ -44,7 +44,7 @@ def raised() -> list[tuple[str, str, dict[str, ast.expr]]]:
                 # ProcessingError(message, code, ...); the others take the code first.
                 code = node.args[int(getattr(node.func, "id", "") == "ProcessingError")]
                 if isinstance(code, ast.Name) and path.name in {
-                    "research_preparation.py",
+                    "table_rules.py",
                     "research_charts.py",
                 }:
                     continue  # the bodies of fail() and reject()
@@ -226,7 +226,8 @@ OTHER_MEANINGS = {
     "api/labviz_api/figure_spec.py": 3,  # the layer kinds of FigureSpec v2, a contract of its own
     "web/src/domain/figure-spec.ts": 3,
     "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
-    "api/labviz_api/research_tables.py": 4,
+    "api/labviz_api/research_tables.py": 3,
+    "api/labviz_api/table_rules.py": 1,
     "api/labviz_api/research_chart_draft.py": 1,
     "web/src/domain/research-charts.ts": 1,
     "api/labviz_api/prism_files.py": 2,  # the XY table of Prism

@@ -66,6 +66,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "saved_work",
         "table_changes",
         "table_charts",
+        "table_rules",
         "workbook_archive",
         "workbook_files",
         "workflow_template",
@@ -169,9 +170,6 @@ REMAINING: dict[tuple[str, str], str] = {
     ("persistence.postgres", "workers.reconciliation"): RUNS_MAINTENANCE,
     ("persistence.postgres", "workers.runner"): RUNS_MAINTENANCE,
     ("persistence.postgres", "workers.safety"): RUNS_MAINTENANCE,
-    ("research_preparation", "research_tables"): (
-        "prepare checks a chart table with the table rules, which build on preparation"
-    ),
 }
 
 # A statement as it is written here: keywords in capitals, names in small letters.

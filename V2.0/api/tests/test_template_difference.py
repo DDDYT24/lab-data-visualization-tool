@@ -20,8 +20,8 @@ from test_research_chart_api import applied
 from test_research_tests import R12, r12_by_reading
 
 from labviz_api.main import create_app
-from labviz_api.research_preparation import LIMITS, numbered
 from labviz_api.research_styles import category_style
+from labviz_api.table_rules import LIMITS, numbered
 from labviz_api.workflow_template import MAX_IMAGE, small_image
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"

@@ -17,7 +17,8 @@ from labviz_api.prism_files import read_prism
 from labviz_api.refusals import PreparationError
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
-from labviz_api.research_tables import PASTED_NAME, TableRequest, read_pasted
+from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.table_rules import PASTED_NAME
 
 FIXTURES = Path(__file__).parent / "fixtures"
 KEY = json.loads((FIXTURES / "answer_keys" / "prism.json").read_text(encoding="utf-8"))

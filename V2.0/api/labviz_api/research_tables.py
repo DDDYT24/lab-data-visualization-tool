@@ -10,45 +10,38 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import re
-from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
-from .engine.stats.methods.contingency import count_matrix
-from .engine.stats.methods.survival import survival_rows
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_preparation import (
-    LIMITS,
-    TABLE_FIELDS,
-    ChartTableStep,
-    ChartTableType,
     ExclusionDecision,
     PreparationPlan,
     PrismOrigin,
     RoleMapping,
-    StruckCells,
-    TableBlock,
     TableStep,
     WorkbookOrigin,
+)
+from .table_rules import (
+    LIMITS,
+    LINE_BREAK,
+    NUMERIC_HEADER,
+    PASTED_NAME,
+    ChartTableStep,
+    StruckCells,
+    canonical,
+    chart_columns,
     fail,
+    read_chart_grid,
+    source_cells,
     stable_id,
+    struck_values,
 )
 
-#: The source name of a pasted table; the browser shows it as "Pasted table".
-PASTED_NAME = "pasted-table.tsv"
-#: The header of the row column when the table leaves it blank and the request names none.
-ROW_HEADERS = {"grouped": "Factor B", "xy": "X"}
-#: A group's label is its first column's header (``TableBlock.label``).
-HEADER_LENGTH = 255
 Label = Annotated[str, Field(min_length=1, max_length=64)]
 GridCells = Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] + 1)]
-#: A line break inside a cell would move every later row to another line of the TSV, so
-#: lineage and refusals would no longer name the grid's rows.
-LINE_BREAK = re.compile(r"\r\n|\r|\n")
-NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def short_list(labels: list[str], between: str) -> str:
@@ -116,164 +109,12 @@ def grid(request: TableRequest) -> list[list[str]]:
     ]
 
 
-def canonical(
-    table_type: str, header: list[str], row_header: str | None = None
-) -> tuple[list[str], str | None, list[TableBlock]]:
-    """Name every column. A blank header, or the one to its left repeated, continues a block.
-
-    So does the name this gives that column (``WT (2)`` after ``WT``), so a canonical table,
-    shown in the grid and read again, keeps its blocks. A real group named ``WT (2)`` right
-    after ``WT`` is therefore read as a replicate of WT.
-    """
-    labels = [cell.strip() for cell in header]
-    if any(len(label) > HEADER_LENGTH for label in labels):
-        fail("table-header-length", "Shorten each header to 255 characters or fewer.")
-    row_field = None
-    if table_type != "column":
-        row_field = labels.pop(0) or row_header or ROW_HEADERS[table_type]
-        if row_field in TABLE_FIELDS:
-            fail("reshape-collision", "A column is named like a field the table writes.")
-    blocks: list[tuple[str, list[str]]] = []
-    for label in labels:
-        following = f"{blocks[-1][0]} ({len(blocks[-1][1]) + 1})" if blocks else None
-        if blocks and label in ("", blocks[-1][0], following):
-            blocks[-1][1].append(str(following))
-        elif not label:
-            fail("table-block-label", "Name the first column of each group in the header row.")
-        elif any(name == label for name, _ in blocks):
-            fail(
-                "table-duplicate-block",
-                f"{label} appears twice; keep its columns next to each other.",
-                block=label,
-            )
-        else:
-            blocks.append((label, [label]))
-    if not blocks:
-        fail("table-block-label", "Name the first column of each group in the header row.")
-    headers = ([row_field] if row_field else []) + [
-        column for _, columns in blocks for column in columns
-    ]
-    if len(set(headers)) != len(headers) or any(name.startswith("__labviz_") for name in headers):
-        fail("invalid-columns", "Headers must be non-empty, unique and not reserved.")
-    return headers, row_field, [TableBlock(label=name, columns=columns) for name, columns in blocks]
-
-
 def tsv(headers: list[str], body: list[list[str]]) -> str:
     output = io.StringIO()
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
     writer.writerow(headers)
     writer.writerows(body)
     return output.getvalue()
-
-
-def struck_values(
-    rows: list[list[str]], struck: Sequence[Sequence[int]], first: int
-) -> list[tuple[int, int]]:
-    """The named cells below the header, from column ``first`` on, that hold a value."""
-    return sorted(
-        {
-            (row, column)
-            for row, column in struck
-            if 1 <= row < len(rows)
-            and first <= column < len(rows[row])
-            and rows[row][column].strip()
-        }
-    )
-
-
-def without_struck_counts(
-    rows: list[list[str]], struck: Sequence[Sequence[int]]
-) -> list[list[str]]:
-    """The count table as if its struck counts were not there.
-
-    A group or an outcome whose every count is struck out is gone as a whole, and the table of
-    the others is a table of its own. A single struck count is unknown: a zero would claim that
-    nothing was observed, and leaving out its group or its outcome would drop counts nobody
-    struck and test another question. Such a table is refused.
-    """
-    out = struck_values(rows, struck, 1)
-    if not out:
-        return rows
-    kept = {
-        (row, column)
-        for row, cells in enumerate(rows)
-        for column, cell in enumerate(cells)
-        if row and column and cell.strip()
-    }.difference(out)
-    gone_rows = {row for row, _ in out} - {row for row, _ in kept}
-    gone_columns = {column for _, column in out} - {column for _, column in kept}
-    for row, column in out:
-        if row not in gone_rows and column not in gone_columns:
-            group, outcome = rows[0][column].strip() or "?", rows[row][0].strip() or "?"
-            fail(
-                "contingency-struck",
-                f"The count of {outcome} in {group} is struck out; the test needs every count.",
-                group=group,
-                outcome=outcome,
-            )
-    return [
-        [cell for column, cell in enumerate(cells) if column not in gone_columns]
-        for row, cells in enumerate(rows)
-        if row not in gone_rows
-    ]
-
-
-def count_table(
-    rows: list[list[str]], row_header: str | None, struck: Sequence[Sequence[int]] = ()
-) -> dict[str, Any]:
-    """M3 grid columns are groups (A), and rows are outcomes (B)."""
-    entered = rows
-    rows = without_struck_counts(rows, struck)
-    if len(rows) < 2 or not any(cell.strip() for row in rows[1:] for cell in row[1:]):
-        fail("contingency-empty", "Enter counts before running a test.")
-    headers = [cell.strip() for cell in rows[0]]
-    if any(len(header.strip()) > HEADER_LENGTH for header in entered[0]):
-        fail("table-header-length", "Shorten each header to 255 characters or fewer.")
-    groups = headers[1:]
-    if not all(groups) or len(set(groups)) != len(groups):
-        fail("invalid-columns", "Group headers must be non-empty and unique.")
-    body = rows[1:]
-    outcomes = [row[0].strip() for row in body]
-    for row_number, row in enumerate(entered[1:], start=2):
-        if not row[0].strip():
-            fail("table-row-label", "Enter an outcome in the first column.", row=row_number)
-    if len(set(outcomes)) != len(outcomes):
-        fail("contingency-outcomes", "Each outcome must have a unique label.")
-    counts = count_matrix(tuple(zip(*(row[1:] for row in body), strict=True)))
-    corner, *names = (cell.strip() for cell in entered[0])
-    return {
-        "cells": [
-            [corner or row_header or ROW_HEADERS["grouped"], *names],
-            *([row[0].strip(), *row[1:]] for row in entered[1:]),
-        ],
-        "table": {"groups": groups, "outcomes": outcomes, "counts": counts},
-        "refusal": None,
-    }
-
-
-def survival_table(rows: list[list[str]], struck: Sequence[Sequence[int]] = ()) -> dict[str, Any]:
-    """Each row describes one subject followed to an event or a censoring time.
-
-    A subject with a struck value is left out whole, from the number at risk on: without its
-    time or its event it says nothing, and kept as censored it would claim a follow-up.
-    """
-    if not rows:
-        fail("empty-input", "No measurement rows were found.")
-    header = [cell.strip().lower() for cell in rows[0]]
-    if len(header) != 3 or set(header) != {"time", "event", "group"}:
-        fail("survival-columns", "Use three columns named time, event and group.")
-    time, event, group = (header.index(name) for name in ("time", "event", "group"))
-    out = {row for row, _ in struck_values(rows, struck, 0)}
-    kept = [number for number in range(1, len(rows)) if number not in out]
-    subjects = [(rows[number][time], rows[number][event], rows[number][group]) for number in kept]
-    try:
-        values = survival_rows(subjects)
-    except PreparationError as error:
-        # The method counts the rows it was given; the grid shows the struck ones as well.
-        if "row" in error.params:
-            error.params["row"] = kept[int(error.params["row"]) - 2] + 1
-        raise
-    return {"cells": [header, *rows[1:]], "table": {"rows": values}, "refusal": None}
 
 
 def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
@@ -397,37 +238,6 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         },
         "refusal": None,
     } | unplaced(request, reasons)
-
-
-def read_chart_grid(
-    cells: list[list[str]],
-    kind: ChartTableType,
-    row_header: str | None = None,
-    struck: Sequence[Sequence[int]] = (),
-) -> dict[str, Any]:
-    if kind == "contingency":
-        return count_table(cells, row_header, struck)
-    return survival_table(cells, struck)
-
-
-def chart_columns(width: int) -> list[str]:
-    # The first count-table heading may coincide with a group label.
-    return [f"column_{index + 1}" for index in range(width)]
-
-
-def source_cells(raw: dict[str, Any], columns: list[str]) -> list[list[str]]:
-    return [[row["cells"][column] for column in columns] for row in raw["rows"]]
-
-
-def validate_chart_source(raw: dict[str, Any], step: ChartTableStep) -> None:
-    columns = chart_columns(len(step.headers))
-    if raw["columns"][:-2] != columns or [source["name"] for source in raw["sources"]] != [
-        PASTED_NAME
-    ]:
-        detail = "Save the chart table from its grid."
-        fail("invalid-research-plan", detail, detail=detail)
-    cells = [step.headers, *source_cells(raw, columns)]
-    read_chart_grid(cells, step.table_type, struck=step.struck)
 
 
 def from_table(plan: dict[str, Any]) -> bool:

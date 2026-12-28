@@ -290,7 +290,7 @@ def test_preparation_plans_reject_executable_payloads() -> None:
 
 
 def test_limits_are_rejected_before_parsing_or_reshape(monkeypatch: pytest.MonkeyPatch) -> None:
-    from labviz_api.research_preparation import LIMITS
+    from labviz_api.table_rules import LIMITS
 
     monkeypatch.setitem(LIMITS, "singleFileBytes", 3)
     with pytest.raises(PreparationError) as error:

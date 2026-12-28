@@ -33,11 +33,12 @@ from .research_dataset import LABELS, origins
 from .research_figure_board import read_board
 from .research_figure_sources import source
 from .research_figure_store import artifact_row, read_panel_plan
-from .research_preparation import LIMITS, PreparationPlan
+from .research_preparation import PreparationPlan
 from .research_store import ResearchStore
 from .research_survival_chart import SurvivalChartRequest
 from .saved_work import chart_spec, table_plan, table_request
 from .table_charts import table_chart
+from .table_rules import LIMITS
 
 MANIFEST, README = "bundle.json", "README.txt"
 MAX_FILE = 256 * 1024 * 1024

@@ -23,9 +23,9 @@ from .plan_classic import envelope_positions
 from .processing import _json_value, analyze_chart, serialize_dataframe
 from .refusals import PreparationError
 from .research_figure_store import panel_record
-from .research_preparation import stable_id
 from .research_store import ResearchStore
 from .saved_work import captured_panel, chart_result, chart_spec
+from .table_rules import stable_id
 
 
 def digest(value: Any) -> str:

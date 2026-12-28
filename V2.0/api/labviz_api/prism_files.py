@@ -13,8 +13,7 @@ from typing import Any
 from xml.parsers import expat
 
 from .refusals import PreparationError
-from .research_preparation import LIMITS, fail
-from .research_tables import HEADER_LENGTH, LINE_BREAK
+from .table_rules import HEADER_LENGTH, LIMITS, LINE_BREAK, fail
 
 MAX_DEPTH = 64
 MAX_ELEMENTS = 2_000_000

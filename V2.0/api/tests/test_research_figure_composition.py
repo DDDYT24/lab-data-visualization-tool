@@ -646,7 +646,7 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
         frozen = json.loads(
             packed_text(config.database_path, "research_figure_sources", response.json()["id"])
         )
-        from labviz_api.research_preparation import stable_id
+        from labviz_api.table_rules import stable_id
 
         assert frozen["rows"][0]["sampleId"] == stable_id(namespace, "sample", "1")
         assert len(frozen["rows"]) == 4

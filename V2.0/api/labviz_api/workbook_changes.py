@@ -17,7 +17,6 @@ from .research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_chart, counted
 from .research_preparation import (
-    LIMITS,
     ExclusionDecision,
     FilterStep,
     PreparationPlan,
@@ -33,15 +32,10 @@ from .research_preparation import (
 from .research_reuse import Renames, map_plan, renamed_chart
 from .research_store import ResearchStore, listed_labels
 from .research_survival_chart import SurvivalChartRequest, survival_chart
-from .research_tables import (
-    TableRequest,
-    canonical,
-    excluded_cells,
-    grid,
-    struck_values,
-)
+from .research_tables import TableRequest, excluded_cells, grid
 from .result_difference import count_facts, difference, result_facts, survival_facts
 from .table_changes import LISTED, Changes, Table, compare_tables, place_cells, plain
+from .table_rules import LIMITS, canonical, struck_values
 from .workbook_files import read_workbook
 from .workflow_template import TemplateChart
 

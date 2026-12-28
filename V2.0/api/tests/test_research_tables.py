@@ -18,7 +18,8 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_reuse import map_plan
-from labviz_api.research_tables import PASTED_NAME, TableRequest, read_pasted
+from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.table_rules import LINE_BREAK, PASTED_NAME
 
 # As a spreadsheet copies them: tabs, CRLF, merged block headers copied as blanks. The grid
 # splits a paste into cells, as these tests do.
@@ -88,7 +89,7 @@ def test_wide_pastes_refuse_before_normalizing_and_ignore_blank_padding(
 ) -> None:
     from labviz_api import research_tables
 
-    normalize = Mock(wraps=research_tables.LINE_BREAK)
+    normalize = Mock(wraps=LINE_BREAK)
     monkeypatch.setattr(research_tables, "LINE_BREAK", normalize)
     dense = read_pasted(TableRequest(table_type="column", cells=[["A"], ["1"] * 500]))
     assert dense["refusal"]["code"] == "column-limit"

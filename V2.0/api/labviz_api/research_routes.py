@@ -23,20 +23,14 @@ from .research_chart_render import draw_plan
 from .research_chart_routes import register_chart_routes
 from .research_contract import ResearchModel
 from .research_figure_routes import register_figure_routes
-from .research_preparation import LIMITS, PreparationPlan, parse_sources, prepare
+from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
 from .research_store import ResearchStore, current_view, present
-from .research_tables import (
-    PASTED_NAME,
-    TableRequest,
-    from_table,
-    is_chart_table,
-    read_pasted,
-    saved_table,
-)
+from .research_tables import TableRequest, from_table, is_chart_table, read_pasted, saved_table
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
+from .table_rules import LIMITS, PASTED_NAME
 from .workbook_files import read_workbook
 from .workbook_routes import register_workbook_routes
 

@@ -5,23 +5,29 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import json
 import math
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from statistics import mean
 from typing import Annotated, Any, Literal
-from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field, model_validator
 
-from .refusals import PreparationError, RefusalCode
+from .refusals import PreparationError
 from .research_contract import ResearchModel
+from .table_rules import (
+    LIMITS,
+    TABLE_FIELDS,
+    ChartTableStep,
+    TableBlock,
+    fail,
+    numbered,
+    plain_number,
+    stable_id,
+    validate_chart_source,
+)
 
-LIMITS = json.loads(
-    (Path(__file__).resolve().parents[2] / "contracts/v23-workflow-v1.json").read_text()
-)["limits"]
 STATES = {
     "observed",
     "missing",
@@ -108,17 +114,6 @@ class LongStep(ResearchModel):
     value_field: str
 
 
-class TableBlock(ResearchModel):
-    """One group of a table: its label and its columns, replicates in order."""
-
-    label: Annotated[str, Field(min_length=1, max_length=255)]
-    columns: Annotated[list[str], Field(min_length=1, max_length=128)]
-
-
-#: What ``table_to_long`` writes for each value, in this order.
-TABLE_FIELDS = ("group", "sample", "unit", "repeat", "value")
-
-
 class PrismOrigin(ResearchModel):
     """The Prism file and data table a table was opened from, while its cells are unchanged."""
 
@@ -176,29 +171,6 @@ class TableStep(ResearchModel):
         return self
 
 
-ChartTableType = Literal["contingency", "survival"]
-#: Cells struck out in Prism, as [row, column] of a table whose row 0 is its header.
-StruckCells = Annotated[
-    list[Annotated[list[int], Field(min_length=2, max_length=2)]],
-    Field(max_length=LIMITS["aggregateRows"]),
-]
-
-
-class ChartTableStep(ResearchModel):
-    """A grid kept for its own chart, without deriving measurement observations."""
-
-    kind: Literal["chart_table"]
-    table_type: ChartTableType
-    headers: Annotated[
-        list[Annotated[str, Field(max_length=255)]], Field(min_length=3, max_length=128)
-    ]
-    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
-        "experimental_units"
-    )
-    #: The table is kept with these values and given back with them struck out.
-    struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
-
-
 Step = Annotated[
     FilterStep | ConvertStep | WideStep | LongStep | TableStep | ChartTableStep,
     Field(discriminator="kind"),
@@ -232,14 +204,6 @@ class PreparationPlan(ResearchModel):
         return self
 
 
-def stable_id(namespace: str, *parts: str) -> str:
-    return uuid5(NAMESPACE_URL, json.dumps([namespace, *parts], ensure_ascii=False)).hex
-
-
-def fail(code: RefusalCode, message: str, **params: str | int) -> None:
-    raise PreparationError(code, message, **params)
-
-
 def source_reader(name: str, payload: bytes) -> Any:
     """The lines of a CSV, TSV or TXT file, read as strictly wherever such a file is taken."""
     if len(payload) > LIMITS["singleFileBytes"]:
@@ -259,17 +223,6 @@ def source_reader(name: str, payload: bytes) -> Any:
     first_line = text.lstrip("\r\n").split("\n", 1)[0]
     tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
     return csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",", strict=True)
-
-
-def numbered(columns: list[str]) -> list[str]:
-    """``WT, WT`` as ``WT, WT (2)``: the names the table entry gives the replicates of a group."""
-    named: list[str] = []
-    for index, column in enumerate(columns):
-        run = 1
-        while run <= index and columns[index - run] == column:
-            run += 1
-        named.append(column if run == 1 else f"{column} ({run})")
-    return named
 
 
 def parse_sources(
@@ -369,17 +322,11 @@ def parse_sources(
     }
 
 
-def _float(value: str) -> float:
-    if "_" in value:
-        raise ValueError
-    return float(value)
-
-
 def number(value: str, field: str) -> float | None:
     if value.strip() == "":
         return None
     try:
-        parsed = _float(value)
+        parsed = plain_number(value)
     except ValueError as exc:
         raise PreparationError(
             "invalid-number", f"{field}: expected a finite number.", field=field
@@ -575,7 +522,7 @@ def read_table(
         if filled and step.table_type == "xy":
             x_text = cells[step.row_field or ""]
             try:
-                x = _float(x_text)
+                x = plain_number(x_text)
             except ValueError:
                 x = math.nan
             if not math.isfinite(x):
@@ -613,7 +560,7 @@ def read_table(
                 if not value:
                     continue
                 try:
-                    reading = _float(value)
+                    reading = plain_number(value)
                 except ValueError:
                     reading = math.nan
                 if not math.isfinite(reading):
@@ -657,8 +604,6 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     history: list[dict[str, Any]]
     filtered: set[str] = set()
     if plan.steps and isinstance(plan.steps[0], ChartTableStep):
-        from .research_tables import validate_chart_source
-
         validate_chart_source(raw, plan.steps[0])
         columns, rows, history = raw["columns"], [], []
     else:

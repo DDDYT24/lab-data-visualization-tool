@@ -22,7 +22,7 @@ from .research_outputs import (
     preview_output,
     save_bundle,
 )
-from .research_preparation import LIMITS, parse_sources
+from .research_preparation import parse_sources
 from .research_reuse import (
     NewTable,
     apply_template,
@@ -34,6 +34,7 @@ from .research_reuse import (
 from .research_store import ResearchStore
 from .research_template_store import template_rows, template_text
 from .research_tiff import tiff_resolution
+from .table_rules import LIMITS
 from .workflow_template import AnyTemplate
 
 #: The largest template file read; a recipe without data is far smaller.

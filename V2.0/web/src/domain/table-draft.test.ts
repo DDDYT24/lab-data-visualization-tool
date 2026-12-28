@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
-import { clipboardCells, clipboardText, renamedGroup, withHeldNumbers, type TableDraft } from "./table-draft";
+import cases from "../../../contracts/fixtures/table-reading-cases.json";
+import { clipboardCells, clipboardText, groupColumns, numericFirstRow, renamedGroup, withHeldNumbers, type TableDraft } from "./table-draft";
 
 const table = (header: string[], rows = [["1", "2", "3", "4"]], tableType: TableDraft["tableType"] = "column") => (
   { tableType, cells: [header, ...rows] } as TableDraft);
@@ -8,6 +9,15 @@ const renamed = (before: string[], after: string[], type?: TableDraft["tableType
   const found = renamedGroup(table(before, undefined, type), table(after, undefined, type));
   return found && [found.from, found.to, found.table.cells[0]];
 };
+
+// The same cases as api/tests/test_table_rules.py.
+it("reads a table as the API does", () => {
+  for (const { text, cells } of cases.cells) expect(clipboardCells(text)).toEqual(cells);
+  for (const { row, numeric } of cases.numericFirstRow) expect(numericFirstRow([row]), row.join()).toBe(numeric);
+  for (const { tableType, header, groups } of cases.headers) {
+    expect(groupColumns({ tableType: tableType as TableDraft["tableType"], cells: [header] })?.map(({ name, columns }) => [name, columns]) ?? null, header.join()).toEqual(groups);
+  }
+});
 
 it("copies cells as a spreadsheet does, and reads them back", () => {
   const cells = [["Dose", "1.50"], ["", 'a "b"'], ["two\nlines", "a\tb"]];

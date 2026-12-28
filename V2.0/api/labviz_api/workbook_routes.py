@@ -13,8 +13,8 @@ from .figure_redraw import redraw_figure
 from .figure_spec import AnyFigure
 from .refusals import PreparationError
 from .research_contract import ResearchModel
-from .research_preparation import LIMITS
 from .research_store import ResearchStore
+from .table_rules import LIMITS
 from .workbook_changes import WorkbookRequest, compare_workbook
 
 

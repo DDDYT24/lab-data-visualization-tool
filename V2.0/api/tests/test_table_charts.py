@@ -9,8 +9,8 @@ from typing import get_args
 import pytest
 
 from labviz_api.reproduction_bundle import BundleChart
-from labviz_api.research_preparation import ChartTableType
 from labviz_api.table_charts import TABLE_CHARTS, TableChart, TableChartRequest, table_chart
+from labviz_api.table_rules import ChartTableType
 
 PACKAGE = Path(__file__).resolve().parents[1] / "labviz_api"
 KEYS: set[str] = {table.key for table in TABLE_CHARTS}

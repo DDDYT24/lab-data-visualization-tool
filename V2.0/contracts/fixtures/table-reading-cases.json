@@ -1,0 +1,34 @@
+{
+  "about": "Read by api/tests/test_table_rules.py and web/src/domain/table-draft.test.ts: both sides answer the same.",
+  "cells": [
+    {"text": "A\tB\n1\t2\n", "cells": [["A", "B"], ["1", "2"]]},
+    {"text": "A\tB\r\n1\t2\r\n", "cells": [["A", "B"], ["1", "2"]]},
+    {"text": "A\tB\n1\t\n\t2", "cells": [["A", "B"], ["1", ""], ["", "2"]]},
+    {"text": "\"two\nlines\"\t\"a\tb\"\n\"say \"\"hi\"\"\"\t3", "cells": [["two\nlines", "a\tb"], ["say \"hi\"", "3"]]},
+    {"text": "5\" pipe\t1,5\n12%\t$3", "cells": [["5\" pipe", "1,5"], ["12%", "$3"]]},
+    {"text": "one cell", "cells": [["one cell"]]}
+  ],
+  "numericFirstRow": [
+    {"row": ["1", "2.5", " 3 "], "numeric": true},
+    {"row": ["1.", "-.5", "+1e-3"], "numeric": true},
+    {"row": ["1", "WT"], "numeric": false},
+    {"row": ["1", ""], "numeric": false},
+    {"row": ["1,5"], "numeric": false},
+    {"row": ["1_000"], "numeric": false},
+    {"row": ["nan"], "numeric": false},
+    {"row": ["１"], "numeric": false}
+  ],
+  "headers": [
+    {"tableType": "column", "header": ["WT", "KO"], "groups": [["WT", [0]], ["KO", [1]]]},
+    {"tableType": "column", "header": ["WT", "", "KO"], "groups": [["WT", [0, 1]], ["KO", [2]]]},
+    {"tableType": "column", "header": ["WT", "WT", "WT"], "groups": [["WT", [0, 1, 2]]]},
+    {"tableType": "column", "header": ["WT", "WT (2)", "KO"], "groups": [["WT", [0, 1]], ["KO", [2]]]},
+    {"tableType": "column", "header": [" WT ", "WT", "W\nT"], "groups": [["WT", [0, 1]], ["W T", [2]]]},
+    {"tableType": "column", "header": ["WT", "KO", "WT"], "groups": null},
+    {"tableType": "column", "header": ["", "KO"], "groups": null},
+    {"tableType": "grouped", "header": ["Sex", "WT", "", "KO"], "groups": [["WT", [1, 2]], ["KO", [3]]]},
+    {"tableType": "grouped", "header": ["", "WT", "KO"], "groups": [["WT", [1]], ["KO", [2]]]},
+    {"tableType": "xy", "header": ["Dose", "Drug", "Drug"], "groups": [["Drug", [1, 2]]]},
+    {"tableType": "xy", "header": ["Dose", ""], "groups": null}
+  ]
+}
