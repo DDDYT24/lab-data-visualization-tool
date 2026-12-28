@@ -34,6 +34,8 @@ ONLY_MAPPED: dict[str, dict[str, Any]] = {
     "observations": {"factorB": None, "xValue": None},
     "samples": {"factorB": None},
 }
+#: Before 2.9.5 a preview was plain text. One that waited while the program was changed has expired.
+PACKED_DRAFT = "typeof(prepared_json)='blob'"
 
 
 class ResearchStore:
@@ -188,7 +190,8 @@ class ResearchStore:
         """The prepared snapshot of a preview that was not applied yet."""
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT prepared_json FROM research_drafts WHERE project_id=? AND token=?",
+                "SELECT prepared_json FROM research_drafts "
+                f"WHERE project_id=? AND token=? AND {PACKED_DRAFT}",
                 (project_id, token),
             ).fetchone()
         if row is None:
@@ -340,7 +343,7 @@ class ResearchStore:
             staged = connection.execute(
                 "SELECT d.raw_json,d.prepared_json,json_extract(v.data_json,'$.plan') AS plan "
                 "FROM research_drafts d JOIN research_public_views v ON v.id=d.token "
-                "WHERE d.project_id=? AND d.token=?",
+                f"WHERE d.project_id=? AND d.token=? AND {PACKED_DRAFT}",
                 (project_id, token),
             ).fetchone()
         raw = json.loads(staged["raw_json"]) if staged else None

@@ -189,6 +189,27 @@ def test_data_saved_without_a_preview_are_stored_as_applied_ones(tmp_path: Path)
     assert store.head("p") == saved
 
 
+def test_a_preview_of_an_earlier_version_has_expired(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    legacy_profile(database)
+    prepare_local_database(database)
+    store = ResearchStore(database)
+    with store.connect() as connection:
+        raw = store.raw(connection, "p", "r2")
+    prepared = prepare(raw, plan(analysisUnit="observation"))
+    token = store.stage("p", "r2", raw, prepared)
+    assert json.loads(store.staged("p", token)) == prepared
+    with store.connect() as connection:
+        connection.execute("UPDATE research_drafts SET prepared_json=?", (snapshot(prepared),))
+
+    with pytest.raises(PreparationError, match="expired"):
+        store.staged("p", token)
+    with pytest.raises(PreparationError, match="Preview this plan again"):
+        store.apply("p", token, "r2")
+    assert store.head("p") == "r2"
+    assert store.apply("p", store.stage("p", "r2", raw, prepared), "r2") == store.head("p")
+
+
 def test_a_copied_project_keeps_its_research_history(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
