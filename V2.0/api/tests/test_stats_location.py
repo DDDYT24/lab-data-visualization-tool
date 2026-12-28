@@ -17,7 +17,7 @@ import pytest
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.location import LOCATION
-from labviz_api.engine.stats.methods.ranks import ROOT_TOL
+from labviz_api.engine.stats.methods.ranks import ROOT_TOL, _normal_p
 from labviz_api.refusals import PreparationError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,3 +127,11 @@ def test_the_keys_cover_every_location_method_and_both_wilcoxon_routes() -> None
         ("exact" in case["rMethod"]) for case in KEYS["cases"] if "Wilcoxon" in case["rMethod"]
     }
     assert routes == {True, False}
+
+
+def test_a_very_small_p_of_a_rank_test_is_not_zero() -> None:
+    # `airquality`, 111 complete days. wilcox.test(Solar.R, Ozone, paired = TRUE) gives V = 6198
+    # and prints p = 0, because it subtracts from 1; pnorm(z, lower.tail = FALSE) of its own z,
+    # 9.090147, gives 2 * p = 9.8905590005876e-20 (R 4.6.2).
+    assert _normal_p(9.090147, "two-sided") == pytest.approx(9.89e-20, rel=1e-3)
+    assert _normal_p(-9.090147, "two-sided") == _normal_p(9.090147, "two-sided")

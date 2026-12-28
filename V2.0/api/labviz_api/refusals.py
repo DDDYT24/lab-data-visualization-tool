@@ -332,7 +332,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
     # `x` of the values are there without their X, `half` without the other reading of the pair.
-    "missing-values": ("count", "x", "half", "file", "files", "row"),
+    "missing-values": ("count", "x", "half", "group", "file", "files", "row"),
     "table-names-first": ("column", "cell"),
     "table-dates-first": ("column", "cell"),
     "table-long": ("column", "cell"),

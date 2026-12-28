@@ -341,7 +341,7 @@ def test_missing_values_are_refused_once_and_left_out_by_one_rule() -> None:
     for spec, count, x in ((strip, 2, 0), (xy, 3, 1)):
         with pytest.raises(PreparationError) as refused:
             compute_chart(seen, spec)
-        params = {"count": count, "x": x, "half": 0, **at}
+        params = {"count": count, "x": x, "half": 0, "group": 0, **at}
         assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
     # One rule leaves out as many as were counted; the reason given by hand stays.
@@ -375,7 +375,7 @@ def test_missing_values_are_told_before_the_control_and_by_file() -> None:
     with pytest.raises(PreparationError) as refused:
         spec = {"kind": "grouped_strip", "normalise": normal}
         compute_chart(data, ScientificChartSpec.model_validate(spec))
-    params = {"count": 1, "x": 0, "half": 0, "file": "b.csv", "files": 2, "row": 2}
+    params = {"count": 1, "x": 0, "half": 0, "group": 0, "file": "b.csv", "files": 2, "row": 2}
     assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
 
@@ -391,13 +391,43 @@ def test_the_rule_never_leaves_out_a_declared_state(kind: str) -> None:
     assert refused.value.code == "strip-non-observed"
 
 
+def test_values_without_a_group_are_no_group_of_a_test() -> None:
+    # `Prestige` in small: a job without its class is no fourth class of jobs.
+    body = b"class,v\nbc,1\nbc,2\nbc,4\nwc,5\nwc,6\nwc,8\nprof,9\nprof,12\nprof,13\n,40\n"
+    raw = parse_sources("project", [("jobs.csv", body)])
+    plan = {"mapping": {"value": "v", "group": "class"}}
+    drawn = {"kind": "grouped_strip", "summary": "none"}
+    anova = drawn | {"test": {"method": "one_way_anova", "unit": "observation"}}
+    welch = drawn | {"test": {"method": "welch_t", "unit": "observation", "groups": ["bc", "wc"]}}
+
+    seen = prepare(raw, PreparationPlan.model_validate(plan))
+    # The figure tells the value as undeclared, and two groups named by the user are compared.
+    for spec in (drawn, welch):
+        shown = compute_chart(seen, ScientificChartSpec.model_validate(spec))
+        assert None in [group["label"] for group in shown["groups"]]
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(seen, ScientificChartSpec.model_validate(anova))
+    params = {"count": 1, "x": 0, "half": 0, "group": 1, "file": "jobs.csv", "files": 1, "row": 11}
+    assert (refused.value.code, refused.value.params) == ("missing-values", params)
+
+    left = prepare(raw, PreparationPlan.model_validate(plan | {"missingReason": "No value"}))
+    result = compute_chart(left, ScientificChartSpec.model_validate(anova))
+    assert [group["label"] for group in result["groups"]] == ["bc", "prof", "wc"]
+    assert [item["value"] for item in result["excluded"]] == [40]
+    # R 4.6.2: summary(aov(v ~ class)) of the nine jobs with a class.
+    tested = result["analysis"]["result"]
+    assert tested["df"] == [2, 6]
+    assert tested["statistic"]["value"] == pytest.approx(20.333333333333, rel=1e-10)
+    assert tested["p"] == pytest.approx(0.0021253644314869, rel=1e-9)
+
+
 def test_only_an_x_is_missing() -> None:
     data = prepared_csv("v,dose\n1,1\n2,\n3,3\n", value="v", x="dose")
     with pytest.raises(PreparationError) as refused:
         compute_chart(data, ScientificChartSpec(kind="xy", summary="none"))
     assert (refused.value.code, refused.value.params) == (
         "missing-values",
-        {"count": 1, "x": 1, "half": 0, "file": "test.csv", "files": 1, "row": 3},
+        {"count": 1, "x": 1, "half": 0, "group": 0, "file": "test.csv", "files": 1, "row": 3},
     )
 
 

@@ -30,6 +30,7 @@ from .research_strip import JITTER, JitterMethod, StripSpec, build_strip
 from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
     BETWEEN_GROUPS,
+    EVERY_GROUP,
     GroupOrder,
     LevelOrder,
     TestSpec,
@@ -337,7 +338,8 @@ def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
     """The data without the values that are missing, or a refusal that counts them.
 
     A value without its X is missing only from a chart that places it by X, and one without the
-    other reading of its pair only from a paired chart; elsewhere they count.
+    other reading of its pair only from a paired chart; elsewhere they count. One without a group
+    among values with groups is drawn as undeclared, but it is no group that a test may compare.
     A value with a declared state, such as below detection, is never missing.
     """
     observations = prepared["observations"]
@@ -360,8 +362,16 @@ def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
             and item["time"] in spec.pair_times
             and not set(spec.pair_times) <= times[item["pairKey"]]
         }
+    reason = prepared.get("plan", {}).get("missingReason")
+    groupless: set[str] = set()
+    if any(item["group"] is not None for item in seen) and (
+        reason or (spec.test and METHODS[spec.test.method].family in EVERY_GROUP)
+    ):
+        groupless = {item["id"] for item in measured if item["group"] is None}
+    count_without = len(without)
+    without |= groupless
     # The preparation has left out those without a value where the plan says so.
-    if reason := prepared.get("plan", {}).get("missingReason"):
+    if reason:
         if not without:
             return prepared
         kept = [
@@ -377,8 +387,9 @@ def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
             "missing-values",
             f"{len(missing)} values are missing, the first in row {first['row']}.",
             count=len(missing),
-            x=len(without) if layer == "numeric" else 0,
-            half=len(without) if layer == "pairTimes" else 0,
+            x=count_without if layer == "numeric" else 0,
+            half=count_without if layer == "pairTimes" else 0,
+            group=len(groupless),
             file=files.get(first["sourceId"], ""),
             files=len(files),
             row=first["row"],

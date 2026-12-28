@@ -128,8 +128,7 @@ def _normal_p(z: float, alternative: Alternative) -> float:
         return float(stats.norm.cdf(z))
     if alternative == "greater":
         return float(stats.norm.sf(z))
-    lower = float(stats.norm.cdf(z))
-    return 2 * min(lower, 1 - lower)
+    return 2 * float(stats.norm.sf(abs(z)))
 
 
 def _tie_term(ranks: np.ndarray) -> float:

@@ -1012,7 +1012,7 @@
     "later-version": "这部分内容由较新版本的 LabViz 保存，请用该版本打开。",
     "limit-required": "低于检出限或定量限的读数必须提供限值。",
     "missing-field": "缺少字段：{fields}",
-    "missing-values": "有 {count} 个值缺失{x, plural, =0 {} other {（其中 X 缺 # 个）}}{half, plural, =0 {} other {（其中 # 个缺配对值）}}，从{files, plural, =1 {第 {row} 行} other {{file} 第 {row} 行}}开始。",
+    "missing-values": "有 {count} 个值缺失{x, plural, =0 {} other {（其中 X 缺 # 个）}}{half, plural, =0 {} other {（其中 # 个缺配对值）}}{group, plural, =0 {} other {（其中 # 个没有分组）}}，从{files, plural, =1 {第 {row} 行} other {{file} 第 {row} 行}}开始。",
     "missing-pivot-key": "某一组缺少测量值，系统不会自动填补。",
     "no-redo": "没有可重做的研究版本。",
     "no-undo": "没有可撤销的研究版本。",

@@ -18,7 +18,7 @@ function shown(cause: unknown, locale: "en" | "zh" = "en") {
 }
 
 /** A value for a refusal: a number where its text counts. */
-const given = (code: string, name: string) => name === "count" ? 71 : code === "missing-values" && ["x", "half"].includes(name) ? { x: 23, half: 48 }[name]! : `<${name}>`;
+const given = (code: string, name: string) => name === "count" ? 71 : code === "missing-values" && ["x", "half", "group"].includes(name) ? { x: 23, half: 48, group: 31 }[name]! : `<${name}>`;
 
 describe("refusal text", () => {
   it.each(Object.entries(refusals))("%s is worded in both languages with its values", (code, needed) => {

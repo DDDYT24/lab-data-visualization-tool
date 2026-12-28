@@ -1012,7 +1012,7 @@
     "later-version": "This was saved by a later version of LabViz. Open it with that version.",
     "limit-required": "A reading below detection or quantification needs the numeric limit.",
     "missing-field": "Missing fields: {fields}",
-    "missing-values": "{files, plural, =1 {Row {row}} other {{file}, row {row}}}: {count, plural, one {a value is missing} other {the first of # missing values}}{x, plural, =0 {} other { (X: #)}}{half, plural, =0 {} other { (no partner: #)}}.",
+    "missing-values": "{files, plural, =1 {Row {row}} other {{file}, row {row}}}: {count, plural, one {a value is missing} other {the first of # missing values}}{x, plural, =0 {} other { (X: #)}}{half, plural, =0 {} other { (no partner: #)}}{group, plural, =0 {} other { (no group: #)}}.",
     "missing-pivot-key": "A group lacks a measurement; nothing is filled in.",
     "no-redo": "There is nothing to redo.",
     "no-undo": "There is nothing to undo.",
