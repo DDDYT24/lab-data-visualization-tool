@@ -166,8 +166,10 @@ export function HomeScreen() {
     }
   }
 
-  const given = useRef({ openFiles, openTable, cells, busy });
-  useEffect(() => { given.current = { openFiles, openTable, cells, busy }; });
+  const notTable = () => setError({ of: "table", text: t("notTable") });
+
+  const given = useRef({ openFiles, openTable, notTable, cells, busy });
+  useEffect(() => { given.current = { openFiles, openTable, notTable, cells, busy }; });
 
   // A paste and a drop are taken anywhere on the screen.
   useEffect(() => {
@@ -179,6 +181,8 @@ export function HomeScreen() {
       const copied = [...event.clipboardData.files];
       const text = event.clipboardData.getData("text/plain");
       const block = /[\t\n\r]/.test(text.replace(/[\r\n]+$/, ""));
+      // A word belongs in a cell; outside the grid it would go nowhere unsaid.
+      if (!block && text.trim() && !cell && !given.current.busy) return given.current.notTable();
       if (!block && (text || !copied.length)) return;
       event.preventDefault();
       if (given.current.busy) return;

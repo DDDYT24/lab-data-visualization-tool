@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { isGridStep, type PreparationPlan } from "@/domain/research-preparation";
 import { tableHasValues } from "@/domain/table-draft";
-import { signsOffer } from "@/features/workspace/shared/signs-offer";
+import { tableOffer } from "@/features/workspace/shared/table-offer";
 import type { TraceStore } from "@/features/workspace/shared/trace";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
@@ -39,7 +39,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
   const { opened, view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted,
-    editor, run, chooseUnit, editTable, readSigns, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
+    editor, run, chooseUnit, editTable, readTableAs, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
   const survivalEntry = entry === "table" && table.tableType === "survival";
   const steps = plan.steps.filter((step) => !isGridStep(step)).length;
   const source = <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1 }}>
@@ -82,7 +82,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
           onChange={(event) => editor.change({ valueTitle: event.target.value || null })} />}
         onChange={editTable} />
       {!preview && <ExclusionsDropped count={exclusionsDropped} />}
-      {tableProblem && <Alert severity="error" data-testid="research-table-problem" action={signsOffer(tableProblem, readSigns, busy)}>{refusalText(tableProblem)}</Alert>}
+      {tableProblem && <Alert severity="error" data-testid="research-table-problem" action={tableOffer(tableProblem, readTableAs, busy)}>{refusalText(tableProblem)}</Alert>}
       {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">
         {survivalEntry ? tt("prismStruckSubjects", { count: new Set(struck.map(([row]) => row)).size })
           : tt("prismStruckCounts", { count: struck.length })}</Alert>}

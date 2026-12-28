@@ -228,3 +228,18 @@ it("refuses a paste over the row limit in its own words, before sending it", asy
   await paste(`A\n${"1\n".repeat(100_000)}`);
   expect(api.createTableProject).toHaveBeenCalledTimes(1);
 });
+
+it("says that a pasted word is no table, but lets a cell take it", async () => {
+  await start();
+  await paste("hello");
+  expect(document.body.textContent).toContain("The pasted text is not a table.");
+  expect(api.createTableProject).not.toHaveBeenCalled();
+  await paste("WT\tKO\n1\t2\n");
+  expect(document.body.textContent).not.toContain("The pasted text is not a table.");
+});
+
+it("leaves a word pasted into a cell to that cell", async () => {
+  await start();
+  await paste("hello", cell("0-0"));
+  expect(document.body.textContent).not.toContain("The pasted text is not a table.");
+});

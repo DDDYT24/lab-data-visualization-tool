@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import math
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
@@ -27,8 +26,11 @@ from .table_rules import (
     numbered,
     plain_number,
     refuse_cell,
+    refuse_names,
+    short,
     stable_id,
     validate_chart_source,
+    with_points,
 )
 
 STATES = {
@@ -222,10 +224,16 @@ def source_reader(name: str, payload: bytes) -> Any:
     except UnicodeDecodeError as exc:
         raise PreparationError("source-encoding", "Use UTF-8 CSV/TSV files.") from exc
     # A text file does not say what separates its columns: tabs, as in a range copied
-    # from a spreadsheet, when its first line holds one.
-    first_line = text.lstrip("\r\n").split("\n", 1)[0]
-    tabs = extension == ".tsv" or (extension == ".txt" and "\t" in first_line)
-    return csv.reader(io.StringIO(text, newline=""), delimiter="\t" if tabs else ",", strict=True)
+    # from a spreadsheet, when its first line holds one. Where the comma is the decimal sign,
+    # Excel writes semicolons instead.
+    first_line, second_line = (*text.lstrip("\r\n").split("\n", 2), "")[:2]
+    if extension == ".tsv" or (extension == ".txt" and "\t" in first_line):
+        separator = "\t"
+    elif ";" in first_line and ";" in second_line and "," not in first_line:
+        separator = ";"
+    else:
+        separator = ","
+    return csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
 
 
 def parse_sources(
@@ -274,6 +282,7 @@ def parse_sources(
             expected = columns
             source_id = stable_id(namespace, digest)
             sources.append({"id": source_id, "name": name, "sha256": digest, "bytes": len(payload)})
+            first_row = len(rows)
             while True:
                 physical_row = reader.line_num + 1
                 values = next(reader, None)
@@ -310,6 +319,11 @@ def parse_sources(
                 )
                 if len(rows) > LIMITS["aggregateRows"]:
                     fail("row-limit", "The combined input exceeds 100,000 rows.")
+            if reader.dialect.delimiter == ";":
+                own = rows[first_row:]
+                table = with_points([[row["cells"][field] for field in columns] for row in own])
+                for row, values in zip(own, table, strict=True):
+                    row["cells"].update(zip(columns, values, strict=True))
         except (csv.Error, StopIteration) as exc:
             raise PreparationError(
                 "invalid-csv", f"{name}: invalid or empty CSV/TSV.", file=name
@@ -325,18 +339,22 @@ def parse_sources(
     }
 
 
-def number(value: str, field: str) -> float | None:
+def number(row: dict[str, Any], field: str, text: str | None = None) -> float | None:
+    """The number of a field of a row, or ``text`` in its place; a refusal names its line."""
+    value = row["cells"][field] if text is None else text
     if value.strip() == "":
         return None
-    try:
-        parsed = plain_number(value)
-    except ValueError as exc:
-        raise PreparationError(
-            "invalid-number", f"{field}: expected a finite number.", field=field
-        ) from exc
-    if not math.isfinite(parsed):
-        fail("invalid-number", f"{field}: expected a finite number.", field=field)
-    return parsed
+    if not is_number(value):
+        line = next(iter(row["origins"].values()))[0]["row"]
+        cell = short(row["cells"][field].strip())
+        fail(
+            "invalid-number",
+            f"Row {line}, {field}: {cell} is not a number.",
+            row=line,
+            field=field,
+            cell=cell,
+        )
+    return plain_number(value)
 
 
 def require_fields(columns: list[str], fields: list[str]) -> None:
@@ -386,15 +404,13 @@ def transform(
                 for field in [step.value_field] + ([step.limit_field] if step.limit_field else []):
                     value = cells[field]
                     if value.strip():
-                        number(value, field)
+                        number(row, field)
                         try:
                             converted = Decimal(value) * scale
-                            number(str(converted), field)
-                            cells[field] = format(converted, "f")
-                        except InvalidOperation as exc:
-                            raise PreparationError(
-                                "invalid-number", f"{field}: conversion failed.", field=field
-                            ) from exc
+                        except InvalidOperation:
+                            converted = Decimal("NaN")
+                        number(row, field, str(converted))
+                        cells[field] = format(converted, "f")
                 cells[step.unit_field] = step.to_unit
         elif isinstance(step, WideStep):
             require_fields(columns, step.fields)
@@ -561,6 +577,8 @@ def read_table(
                 if not value:
                     continue
                 if not is_number(value):
+                    if step.table_type == "column" and field == fields[0]:
+                        refuse_names(rows, fields, line)
                     refuse_cell(value, field, line, readings(), x=False)
                 if step.replicates == "repeated_units":
                     unit = f"{block.label} {replicate}"
@@ -659,7 +677,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
 
         declared_state = get("state")
         try:
-            value = number(cells[mapping.value], mapping.value)
+            value = number(row, mapping.value)
         except PreparationError:
             if declared_state not in {
                 "below_detection",
@@ -682,7 +700,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
                 "absent-state-has-value",
                 "Absent/failed states cannot be treated as numeric readings.",
             )
-        limit = number(cells[mapping.limit], mapping.limit) if mapping.limit else None
+        limit = number(row, mapping.limit) if mapping.limit else None
         if state in {"below_detection", "below_quantification"} and limit is None:
             fail("limit-required", "Limit-qualified measurements require a numeric limit.")
         sample_label, unit_label = get("sample"), get("experimental_unit")
@@ -693,7 +711,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         # V2.5 added appear only when their role is mapped: data without them gives the result,
         # and the hash, that V2.4 gave.
         factor_b = {"factorB": get("factor_b")} if mapping.factor_b else {}
-        x = {"xValue": number(cells[mapping.x], mapping.x)} if mapping.x else {}
+        x = {"xValue": number(row, mapping.x)} if mapping.x else {}
         if sample_id:
             sample = {
                 "id": sample_id,

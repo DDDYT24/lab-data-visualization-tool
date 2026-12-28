@@ -819,7 +819,9 @@
     "invalid-group-field": [],
     "invalid-interval": [],
     "invalid-number": [
-      "field"
+      "row",
+      "field",
+      "cell"
     ],
     "invalid-parent": [],
     "invalid-quality-rule": [
@@ -979,6 +981,10 @@
     ],
     "table-invalid-x": [
       "row"
+    ],
+    "table-names-first": [
+      "column",
+      "cell"
     ],
     "table-repeated-level": [
       "file",

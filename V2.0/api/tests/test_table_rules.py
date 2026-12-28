@@ -8,7 +8,12 @@ from typing import Any
 import pytest
 
 from labviz_api.refusals import PreparationError
-from labviz_api.research_preparation import source_reader
+from labviz_api.research_preparation import (
+    PreparationPlan,
+    parse_sources,
+    prepare,
+    source_reader,
+)
 from labviz_api.research_tables import TableRequest, read_pasted
 from labviz_api.table_rules import (
     LINE_BREAK,
@@ -118,3 +123,51 @@ def test_the_signs_go_from_the_whole_table_and_the_unit_is_told() -> None:
     read = cleaned("xy", rows, ".")
     assert read["cells"][1] == ["10", "1000"] and read["percent"] == ["xUnit"]
     assert "percent" not in cleaned("column", [["A"], ["5"], ["6%"]], ".")
+
+
+@pytest.mark.parametrize(
+    ("text", "columns", "cells"),
+    [
+        # Excel where the comma is the decimal sign.
+        ("WT;KO\n1,5;2\n1.234;3,25\n", ["WT", "KO"], [["1.5", "2"], ["1234", "3.25"]]),
+        # A number with a decimal point says that the comma is none; the cells stay as they are.
+        ("WT;KO\n1.5;2,000\n", ["WT", "KO"], [["1.5", "2,000"]]),
+        ("Sample;WT\na, b;1,5\n", ["Sample", "WT"], [["a, b", "1.5"]]),
+        # No other file changes its reading.
+        ("a;b,WT\n1;2,3\n", ["a;b", "WT"], [["1;2", "3"]]),
+        ("a;b\n1\n", ["a;b"], [["1"]]),
+    ],
+)
+def test_a_file_with_semicolons_has_decimal_commas(
+    text: str, columns: list[str], cells: list[list[str]]
+) -> None:
+    raw = parse_sources("project", [("reader.csv", text.encode())])
+    assert raw["columns"][: len(columns)] == columns
+    assert [[row["cells"][name] for name in columns] for row in raw["rows"]] == cells
+
+
+def test_each_file_has_its_own_decimal_sign() -> None:
+    files = [("a.csv", b"WT;KO\n1,5;2\n"), ("b.csv", b"WT,KO\n1.5,2\n")]
+    raw = parse_sources("project", files)
+    assert [row["cells"]["WT"] for row in raw["rows"]] == ["1.5", "1.5"]
+
+
+@pytest.mark.parametrize(
+    ("cells", "code"),
+    [
+        ([["Region", "Sales"], ["North", "4"], ["South", "5"]], "table-names-first"),
+        # The signs of the values are asked about next.
+        ([["Region", "Sales"], ["North", "$4"], ["South", "$5"]], "table-names-first"),
+        # A repeated or single name is a slip, and so are words among the numbers.
+        ([["Region", "Sales"], ["n/a", "4"], ["n/a", "5"]], "table-invalid-number"),
+        ([["WT", "KO"], ["n/a", "4"], ["3", "5"]], "table-invalid-number"),
+        ([["WT", "KO"], ["high", "low"], ["mid", "5"]], "table-invalid-number"),
+        ([["WT"], ["high"], ["low"]], "table-invalid-number"),
+    ],
+)
+def test_names_in_the_first_column_are_told_from_slips(cells: list[list[str]], code: str) -> None:
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    assert refused.value.code == code

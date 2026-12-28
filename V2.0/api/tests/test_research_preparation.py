@@ -311,7 +311,7 @@ def test_numeric_roles_refuse_csv_values_with_underscores(field: str) -> None:
         prepare(raw, PreparationPlan.model_validate({"mapping": mapping}))
     assert (refused.value.code, refused.value.params) == (
         "invalid-number",
-        {"field": "withUnderscore"},
+        {"row": 2, "field": "withUnderscore", "cell": "1_5"},
     )
 
 
@@ -383,4 +383,7 @@ def test_factor_b_and_a_numeric_x_are_kept_per_observation_and_sample() -> None:
             parse_sources("project", [("x.csv", b"dose,value\nhigh,1\n")]),
             PreparationPlan.model_validate({"mapping": {"value": "value", "x": "dose"}}),
         )
-    assert (invalid.value.code, invalid.value.params) == ("invalid-number", {"field": "dose"})
+    assert (invalid.value.code, invalid.value.params) == (
+        "invalid-number",
+        {"row": 2, "field": "dose", "cell": "high"},
+    )

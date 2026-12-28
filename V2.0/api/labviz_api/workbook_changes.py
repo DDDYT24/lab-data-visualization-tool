@@ -35,7 +35,7 @@ from .research_survival_chart import SurvivalChartRequest, survival_chart
 from .research_tables import TableRequest, excluded_cells, grid
 from .result_difference import count_facts, difference, result_facts, survival_facts
 from .table_changes import LISTED, Changes, Table, compare_tables, place_cells, plain
-from .table_rules import LIMITS, canonical, struck_values
+from .table_rules import LIMITS, canonical, struck_values, with_points
 from .workbook_files import read_workbook
 from .workflow_template import TemplateChart
 
@@ -144,6 +144,8 @@ def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) 
         raise PreparationError("invalid-csv", f"{name}: invalid CSV/TSV.", file=name) from error
     if not rows:
         raise PreparationError("empty-input", "No measurement rows were found.")
+    if reader.dialect.delimiter == ";":
+        rows = with_points(rows)
     width = len(rows[0])
     for at, cells in enumerate(rows):
         # In the grid a value beside the named columns would join the last group unsaid.

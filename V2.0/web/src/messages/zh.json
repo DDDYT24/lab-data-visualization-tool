@@ -188,6 +188,7 @@
     "synthetic": "合成数据",
     "recentError": "暂时无法读取已保存的项目。",
     "retry": "重试",
+    "notTable": "粘贴的内容不是表格。请连同列名一起复制几行数据。",
     "emptyFile": "{file} 是空文件。",
     "drawing": "正在绘制：{title}"
   },
@@ -997,7 +998,7 @@
     "invalid-columns": "列名不能为空、重复或使用保留名称。",
     "invalid-csv": "{file} 不是可读取的 CSV 或 TSV 文件。",
     "invalid-exclusion": "每条排除都需要一个观测和原因。",
-    "invalid-number": "{field}：需要有限的数值。",
+    "invalid-number": "第 {row} 行，{field}：“{cell}” 不是数字。",
     "invalid-parent": "母样本必须存在，且不能形成循环。",
     "invalid-repeat": "技术重复编号必须是正整数。",
     "invalid-research-plan": "数据准备设置无效：{detail}",
@@ -1079,6 +1080,7 @@
     "table-header-length": "每个表头请不超过 255 个字符。",
     "table-invalid-number": "第 {row} 行，{column}：请输入数字，或留空。",
     "table-invalid-x": "第 {row} 行：X 必须是数字。",
+    "table-names-first": "{column} 里是“{cell}”这样的名称，不是数字。",
     "table-repeated-level": "{files, plural, =1 {第 {row} 行} other {{file} 第 {row} 行}}：{level} 已在上方出现；跨行追踪的同一单位在每个水平只测一次。",
     "table-row-label": "第 {row} 行：请在第一列填写因素 B 的水平。",
     "table-signs": "第 {row} 行，{column}：“{cell}” 里除了数字还有别的符号。",
@@ -1442,6 +1444,8 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "namesInRows": "作为行名称",
+    "namesHint": "表格改为分组表，第一列是各行的名称",
     "signsRead": "{cell} → {number}",
     "signsHint": "整张表的数字都这样改写",
     "setup": "表格设置",

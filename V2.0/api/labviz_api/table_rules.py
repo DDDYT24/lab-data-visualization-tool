@@ -98,6 +98,11 @@ def plain_number(value: str) -> float:
     return float(value)
 
 
+def short(text: str) -> str:
+    """A cell as a refusal shows it."""
+    return text if len(text) <= 40 else text[:39] + "\u2026"
+
+
 def is_number(text: str) -> bool:
     try:
         return math.isfinite(plain_number(text))
@@ -136,6 +141,10 @@ def shown_number(text: str, decimal: DecimalSign) -> str | None:
     sign, whole, by, decimals, power = found.groups()
     plain = sign + (whole.replace(by, "") if by else whole)
     return plain + (f".{decimals}" if decimals else "") + (power or "")
+
+
+def _means_number(text: str) -> bool:
+    return shown_number(text, ".") is not None or shown_number(text, ",") is not None
 
 
 def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: bool) -> None:
@@ -178,6 +187,48 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
         point=(point if commas else signed[0]) or "" if points else "",
         comma=(comma if points else signed[1]) or "" if commas else "",
     )
+
+
+def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> None:
+    """Refuse a first column that names the rows, each once, beside columns of numbers."""
+    names, *others = ([row["cells"][field].strip() for row in rows] for field in fields)
+    named = [name for name in names if name]
+    if (
+        others
+        and len(set(named)) == len(named) > 1
+        and not any(map(_means_number, named))
+        and all(_means_number(cell) for column in others for cell in column if cell)
+    ):
+        fail(
+            "table-names-first",
+            f"Row {line}: {fields[0]} holds names, not numbers.",
+            column=fields[0],
+            cell=short(names[0] or named[0]),
+        )
+
+
+def with_points(rows: list[list[str]]) -> list[list[str]]:
+    """The cells of a file separated by semicolons: "1,5" is 1.5 there, and "1.234" is 1234.
+
+    As they are when nothing has a decimal comma, or when a number with a decimal point says
+    that the comma is none.
+    """
+    commas = False
+    for cell in (cell for row in rows for cell in row):
+        if shown_number(cell, ",") is None and is_number(cell):
+            return rows
+        commas |= "," in cell and shown_number(cell, ",") is not None
+    if not commas:
+        return rows
+    return [
+        [
+            cell
+            if any(map(_is_sign, cell)) or (shown := shown_number(cell, ",")) is None
+            else shown
+            for cell in row
+        ]
+        for row in rows
+    ]
 
 
 def without_signs(

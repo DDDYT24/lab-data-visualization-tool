@@ -818,6 +818,22 @@ describe("a Prism file", () => {
     expect(read.mock.lastCall![2]).toEqual([["WT", "KO"], ["1.234", "1.410"]]);
   });
 
+  it("reads names in the first column as the names of the rows", async () => {
+    const cells = [["Region", "Sales"], ["North", "4"], ["South", "5"]];
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-names-first", message: "Names", params: { column: "Region", cell: "North" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("Use it as row names")!.click());
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.lastCall![1].tableType).toBe("grouped");
+    expect(read.mock.lastCall![2]).toEqual(cells);
+  });
+
   it("says when the saved exclusions name values that are no cell of the table", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
     vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));

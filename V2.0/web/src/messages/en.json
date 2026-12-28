@@ -188,6 +188,7 @@
     "synthetic": "Synthetic data",
     "recentError": "Saved projects cannot be read right now.",
     "retry": "Retry",
+    "notTable": "The pasted text is not a table. Copy the rows together with their column names.",
     "emptyFile": "{file} is empty.",
     "drawing": "Drawing {title}"
   },
@@ -997,7 +998,7 @@
     "invalid-columns": "Column names must be present, unique and not reserved.",
     "invalid-csv": "{file} is not a readable CSV or TSV file.",
     "invalid-exclusion": "Each exclusion needs one observation and a reason.",
-    "invalid-number": "{field}: expected a finite number.",
+    "invalid-number": "Row {row}, {field}: “{cell}” is not a number.",
     "invalid-parent": "A parent sample must exist and cannot be its own ancestor.",
     "invalid-repeat": "Technical repeats must be positive whole numbers.",
     "invalid-research-plan": "The preparation settings are not valid: {detail}",
@@ -1079,6 +1080,7 @@
     "table-header-length": "Shorten each header to 255 characters or fewer.",
     "table-invalid-number": "Row {row}, {column}: enter a number or leave the cell blank.",
     "table-invalid-x": "Row {row}: X must be a number.",
+    "table-names-first": "{column} holds names such as “{cell}”, not numbers.",
     "table-repeated-level": "{files, plural, =1 {Row {row}} other {{file}, row {row}}}: {level} is already a row above; a unit followed across the rows is measured once at each level.",
     "table-row-label": "Row {row}: enter its factor B level in the first column.",
     "table-signs": "Row {row}, {column}: “{cell}” holds more than a number.",
@@ -1442,6 +1444,8 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "namesInRows": "Use it as row names",
+    "namesHint": "The table becomes a Grouped table: its first column names the rows",
     "signsRead": "{cell} → {number}",
     "signsHint": "Writes every number of the table this way",
     "setup": "Table settings",
