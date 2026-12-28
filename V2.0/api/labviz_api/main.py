@@ -53,6 +53,7 @@ from .cancellation import (
 from .classic_chart_render import render_chart
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
+from .daily_backup import DailyBackup
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
 from .local_schema import give_back_space, prepare_local_database
 from .models import (
@@ -631,6 +632,9 @@ def create_app(
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
                             await asyncio.to_thread(start_figures)
                     await give_back()
+                    if daily_backup is not None:
+                        # No operation: the program may close meanwhile, and the copy then stops.
+                        await asyncio.to_thread(daily_backup.run)
                 except Exception:
                     LOGGER.exception("Local maintenance failed this cycle")
 
@@ -638,6 +642,8 @@ def create_app(
         try:
             yield
         finally:
+            if daily_backup is not None:
+                await asyncio.to_thread(daily_backup.close)
             maintenance.cancel()
             with suppress(asyncio.CancelledError):
                 await maintenance
@@ -648,6 +654,7 @@ def create_app(
                 installed_guard.close()
 
     analyses = AnalysisMemo()
+    daily_backup = DailyBackup(installed) if installed else None
     problems = ProblemLog(installed.root / "logs" / "problems.json" if installed else None)
     app = FastAPI(
         title="LabViz API",

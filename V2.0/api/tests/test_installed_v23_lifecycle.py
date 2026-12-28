@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import errno
 import http.client
 import json
 import os
@@ -13,6 +15,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -20,6 +23,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from labviz_api.config import Settings
+from labviz_api.daily_backup import DailyBackup
+from labviz_api.daily_copies import list_copies
 from labviz_api.installed_lifecycle import (
     backup_profile,
     import_legacy,
@@ -370,6 +375,41 @@ def test_what_a_kill_left_running_is_over_at_the_next_start(
         client.post("/api/v1/local/session", headers={"X-LabViz-Local-Key": "k" * 43})
         assert client.get(f"/api/v1/jobs/{job}").json()["stage"] == "failed"
     assert {path for path in objects.rglob("*") if path.is_file()} == kept
+
+
+def test_the_running_program_makes_the_copy_of_the_day(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleep = asyncio.sleep
+
+    async def soon(seconds: float, *rest: Any) -> None:
+        await sleep(min(seconds, 0.02), *rest)
+
+    monkeypatch.setattr(asyncio, "sleep", soon)
+    with TestClient(installed_app(profile, monkeypatch)):
+        until = time.monotonic() + 20
+        while not list_copies(profile.root / "daily") and time.monotonic() < until:
+            time.sleep(0.02)
+    (copy,) = list_copies(profile.root / "daily")
+    assert (copy["profileId"], copy["dataEpoch"]) == (profile.identifier, DATA_EPOCH)
+
+
+def test_a_copy_that_fails_is_told_and_not_tried_every_minute(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed_app(profile, monkeypatch)
+    tried: list[int] = []
+
+    def full(*_: Any, **__: Any) -> None:
+        tried.append(1)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr("labviz_api.daily_backup.make_copy", full)
+    backup = DailyBackup(profile)
+    backup.run()
+    backup.run()
+    assert (backup.problem, len(tried)) == ("storage-full", 1)
+    backup.close()
 
 
 def test_a_first_start_that_was_cut_off_is_no_unknown_profile(

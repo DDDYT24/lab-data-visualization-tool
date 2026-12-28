@@ -91,6 +91,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # Databases, stored objects and their file formats.
     "storage": (
         "artifacts",
+        "daily_copies",
         "db",
         "local_migrations",
         "local_schema",
@@ -110,6 +111,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # Work that joins calculation, drawing and storage.
     "services": (
         "auth",
+        "daily_backup",
         "figure_redraw",
         "reproduce",
         "reproduction_bundle",

@@ -16,6 +16,7 @@ import hashlib
 import io
 import re
 import sqlite3
+import threading
 import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,6 +28,8 @@ from .storage.base import ObjectIntegrityError, ObjectStorage
 from .storage.local import LocalObjectStorage
 
 ARTIFACT_PREFIX = "artifacts"
+#: Held by the daily copy and by a sweep: files that a copied database names stay until read.
+FILES_IN_USE = threading.Lock()
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 #: Every artifact a local profile stores, so cleanup never needs to list the filesystem.
 REGISTRY_TABLE = "local_artifacts"
@@ -175,16 +178,22 @@ def sweep(database_path: Path, store: ArtifactStore) -> int:
     The transaction only removes registry rows, so if it fails to commit after files were
     deleted, no reference comes back with it; the next sweep drops the leftover rows.
     A profile that lacks one of the tables is refused before anything is deleted.
+    While the daily copy reads the files nothing is deleted; the sweep of the next minute does it.
     """
     referenced = " UNION ALL ".join(
         f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL" for table, column in REFERENCES
     )
-    with connect(database_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        rows = connection.execute(
-            f"SELECT sha256 FROM {REGISTRY_TABLE} WHERE sha256 NOT IN ({referenced})"
-        ).fetchall()
-        for (digest,) in rows:
-            store.delete(digest)
-            connection.execute(f"DELETE FROM {REGISTRY_TABLE} WHERE sha256 = ?", (digest,))
+    if not FILES_IN_USE.acquire(blocking=False):
+        return 0
+    try:
+        with connect(database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                f"SELECT sha256 FROM {REGISTRY_TABLE} WHERE sha256 NOT IN ({referenced})"
+            ).fetchall()
+            for (digest,) in rows:
+                store.delete(digest)
+                connection.execute(f"DELETE FROM {REGISTRY_TABLE} WHERE sha256 = ?", (digest,))
+    finally:
+        FILES_IN_USE.release()
     return len(rows)

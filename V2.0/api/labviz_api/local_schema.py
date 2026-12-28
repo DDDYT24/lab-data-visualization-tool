@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .persistence_types import storage_full
+from .persistence_types import require_room, storage_full
 
 LOGGER = logging.getLogger(__name__)
 #: Of 4 KB each.
@@ -89,6 +89,12 @@ def _compact(database_path: Path) -> None:
     # shrinks once the rewritten pages are checkpointed back into it.
     with closing(sqlite3.connect(database_path, timeout=30, isolation_level=None)) as connection:
         # Set here because it takes a VACUUM; deleted pages can then be given back in steps.
+        pages, empty, size = (
+            connection.execute(f"PRAGMA {name}").fetchone()[0]
+            for name in ("page_count", "freelist_count", "page_size")
+        )
+        # The new file is written beside the old one, and once more into the write-ahead log.
+        require_room(database_path.parent, 2 * (pages - empty) * size)
         connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
         connection.execute("VACUUM")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -130,11 +136,13 @@ def prepare_local_database(database_path: Path) -> str | None:
             # A new or restored file has no write-ahead log yet. An upgrade cut off with a
             # rollback journal beside the file could not be backed up until the next start.
             pass
+        # Measured: what is rewritten takes at most the size of the file once more.
+        require_room(database_path.parent, database_path.stat().st_size)
         _migrate(database_path)
     if not _is_compact(database_path):
         try:
             _compact(database_path)
-        except sqlite3.Error as error:
+        except (sqlite3.Error, OSError) as error:
             if not storage_full(error):
                 raise
             LOGGER.warning("No room to make the database smaller; the next start tries again.")

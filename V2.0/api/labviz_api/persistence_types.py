@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import errno
+import shutil
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -17,7 +19,15 @@ class ProjectCreation:
 
 
 #: What a write is told beside the code `storage-full`, for which the browser has the words.
+#: Left free for what else the program writes at the same time.
+SPARE_BYTES = 50_000_000
 STORAGE_FULL_MESSAGE = "There is no room left on the disk. Free some space and try again."
+
+
+def require_room(folder: Path, needed: int) -> None:
+    """Refuse a large write before it starts, with the error a full disk gives in the middle."""
+    if shutil.disk_usage(folder).free < needed + SPARE_BYTES:
+        raise OSError(errno.ENOSPC, STORAGE_FULL_MESSAGE, str(folder))
 
 
 def storage_full(error: BaseException | None) -> bool:
