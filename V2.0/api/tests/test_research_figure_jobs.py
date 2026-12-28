@@ -338,7 +338,7 @@ def test_pending_copy_is_recoverable_without_reusing_original_queue(
 def test_generation_reuses_its_complete_scene_for_first_inspection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import labviz_api.research_figure_routes as routes
+    import labviz_api.research_figure_work as figure_work
 
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:
@@ -366,9 +366,39 @@ def test_generation_reuses_its_complete_scene_for_first_inspection(
             assert args[-1] != "scene_json", "First inspection decoded the scene again"
             return original_artifact(*args)
 
-        monkeypatch.setattr(routes, "artifact_row", no_scene_reload)
+        monkeypatch.setattr(figure_work, "artifact_row", no_scene_reload)
         inspected = client.get(url + "/interaction")
         assert inspected.status_code == 200 and inspected.json()["totalRows"] > 0
+
+
+def test_a_figure_too_large_to_keep_is_looked_at_within_the_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import labviz_api.research_figure_routes as routes
+    import labviz_api.research_figure_work as figure_work
+    from labviz_api.research_figure_board import interaction
+
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        chart = charts(client, identifier)[0]
+        base = f"/api/v1/projects/{identifier}/research/figure-boards"
+        board = client.post(base, json={"panelChartIds": [chart["id"]]}).json()
+        figures = cast(FastAPI, client.app).state.research.figures
+        look = f"{base}/{board['id']}/interaction"
+        kept = client.get(look).json()
+        in_turn: list[bool] = []
+
+        def seen(*args: Any, **kwargs: Any) -> Any:
+            in_turn.append(figures.execution.locked())
+            return interaction(*args, **kwargs)
+
+        monkeypatch.setattr(routes, "interaction", seen)
+        assert client.get(look).json() == kept
+        figures.evict()
+        monkeypatch.setattr(figure_work, "MAX_KEPT_OBSERVATIONS", 0)
+        assert client.get(look).json() == kept
+        assert in_turn == [False, True]
 
 
 @pytest.mark.parametrize("enabled", [False, True])

@@ -410,9 +410,12 @@ def inspect(
     active = work.available()
     if not is_drawn(active, project_id, board_id):
         raise PreparationError("figure-not-found", "This composed figure is not available.")
-    scene, index = work.available_figures().scene(project_id, board_id)
     return interaction_response(
-        interaction(
-            scene, mark, row, offset, query, descending, index, highlights_only=highlights_only
+        work.available_figures().look(
+            project_id,
+            board_id,
+            lambda scene, index: interaction(
+                scene, mark, row, offset, query, descending, index, highlights_only=highlights_only
+            ),
         )
     )

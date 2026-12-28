@@ -84,6 +84,7 @@ def main():
             "source_data_routes.py",
             "http_access.py",
             "main.py",
+            "system_routes.py",
             "upkeep.py",
         )
     ]

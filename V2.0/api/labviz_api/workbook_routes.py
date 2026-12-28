@@ -18,7 +18,8 @@ from .workbook_changes import WorkbookRequest, compare_workbook
 router = APIRouter(
     prefix="/api/v1/projects/{project_id}/research", dependencies=[Depends(research_access)]
 )
-# One for each: a shared one would give both parts the name of the last.
+# One for each: a shared one would give both parts the name of the last. The request is a file
+# too, because a form field holds at most 1 MiB and a grid can be larger.
 FILE, REQUEST, FILES = File(), File(), File(default=None)
 
 

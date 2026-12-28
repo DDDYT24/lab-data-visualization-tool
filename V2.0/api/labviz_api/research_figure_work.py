@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from pydantic_core import from_json
@@ -17,13 +18,16 @@ from .research_figure_store import artifact_row, is_drawn
 from .research_preview import clear_previews, preview_png
 from .research_store import ResearchStore
 
+#: A larger figure is read again each time it is looked at.
+MAX_KEPT_OBSERVATIONS = 200_000
+
 OpenScene = tuple[str, str, dict[str, Any], SceneIndex]
 #: Project, figure, width and resolution that a check was made for.
 CheckKey = tuple[str, str, float | None, int]
 
 
 class FigureWork:
-    """One immutable board per application, at most 200,000 distinct observations.
+    """One immutable board per application, at most `MAX_KEPT_OBSERVATIONS`.
 
     Access and existence checks always precede reuse. No export bytes are retained.
     """
@@ -47,7 +51,7 @@ class FigureWork:
             if "rowSets" in scene
             else len(scene["rows"])
         )
-        if distinct <= 200_000:
+        if distinct <= MAX_KEPT_OBSERVATIONS:
             self._scene = (project_id, board_id, scene, SceneIndex.build(scene))
 
     def publish(
@@ -78,29 +82,46 @@ class FigureWork:
                 self._check = None
         clear_previews(project_id)
 
-    def scene(self, project_id: str, board_id: str) -> tuple[dict[str, Any], SceneIndex | None]:
-        """What a drawn figure shows, with its index unless it is too large to be kept."""
-        kept = self._scene
-        if kept is None or kept[:2] != (project_id, board_id):
+    def look[T](
+        self,
+        project_id: str,
+        board_id: str,
+        view: Callable[[dict[str, Any], SceneIndex | None], T],
+    ) -> T:
+        """What `view` finds in a drawn figure.
+
+        A scene too large to be kept has no index and is looked at within the turn, so that no
+        two of them are in memory at once.
+        """
+        kept = self._open_scene(project_id, board_id)
+        if kept is None:
             # Acyclic frozen JSON/index preparation shares the research execution lock.
             # One cold build at a time; do not run cyclic collection on every row allocation.
             with self.execution:
-                kept = self._scene
-                if kept is None or kept[:2] != (project_id, board_id):
-                    restore_gc = gc.isenabled()
-                    if restore_gc:
-                        gc.disable()
-                    try:
-                        row = artifact_row(self.store, project_id, board_id, "scene_json")
-                        scene = from_json(row["scene_json"])
-                        self.remember(project_id, board_id, scene)
-                    finally:
-                        if restore_gc:
-                            gc.enable()
-                    kept = self._scene
-                    if kept is None or kept[:2] != (project_id, board_id):
-                        return scene, None
-        return kept[2], kept[3]
+                kept = self._open_scene(project_id, board_id)
+                if kept is None:
+                    scene = self._load(project_id, board_id)
+                    kept = self._open_scene(project_id, board_id)
+                    if kept is None:
+                        return view(scene, None)
+        return view(kept[2], kept[3])
+
+    def _open_scene(self, project_id: str, board_id: str) -> OpenScene | None:
+        kept = self._scene
+        return kept if kept is not None and kept[:2] == (project_id, board_id) else None
+
+    def _load(self, project_id: str, board_id: str) -> dict[str, Any]:
+        restore_gc = gc.isenabled()
+        if restore_gc:
+            gc.disable()
+        try:
+            row = artifact_row(self.store, project_id, board_id, "scene_json")
+            scene: dict[str, Any] = from_json(row["scene_json"])
+            self.remember(project_id, board_id, scene)
+            return scene
+        finally:
+            if restore_gc:
+                gc.enable()
 
     def check_generation(self) -> int:
         with self._check_lock:

@@ -139,7 +139,7 @@ export function WorkspaceScreen({
             <Typography color="text.secondary">
               {t("startFileDescription")}
             </Typography>
-            <Button component={Link} href="/" startIcon={<ArrowBackRoundedIcon />} variant="contained">
+            <Button component={Link} href="/?workspace=quick" startIcon={<ArrowBackRoundedIcon />} variant="contained">
               {t("returnToUpload")}
             </Button>
           </Stack>

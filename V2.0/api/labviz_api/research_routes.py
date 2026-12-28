@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Callable, Coroutine
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import Response
@@ -14,7 +13,6 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
-from .cancellation import WorkTurn
 from .http_access import GuestCookie, OptionalUser, require_project_access
 from .preflight import PreflightReport, inspect_chart
 from .prism_files import read_prism
@@ -22,7 +20,7 @@ from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_contract import ResearchModel
 from .research_preparation import PreparationPlan, parse_sources, prepare
-from .research_store import ResearchStore, current_view, present
+from .research_store import current_view, present
 from .research_tables import (
     TableCells,
     TableRequest,
@@ -43,14 +41,6 @@ from .workbook_files import read_workbook
 router = APIRouter()
 UPLOADS = File(default=None)
 UPLOAD = File()
-
-
-class ResearchWork(NamedTuple):
-    """What work outside these routes shares with them: the store and the turn to run in."""
-
-    available: Callable[[], ResearchStore]
-    slots: threading.BoundedSemaphore
-    execution: WorkTurn
 
 
 class ApplyResearch(ResearchModel):
