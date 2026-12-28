@@ -273,6 +273,15 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
     )
 
 
+def _are_records(rows: list[dict[str, Any]], fields: list[str], numbers: list[str]) -> bool:
+    """Whether the rows can be read with all their columns, as a file: one column per group would
+    leave a dose or the subject behind. A file needs a name of its own for each column, and plain
+    numbers; signs are settled first."""
+    named = not any(field.endswith((" (2)", " (3)")) for field in fields)
+    cells = (row["cells"][field].strip() for row in rows for field in numbers)
+    return len(fields) > 2 and named and all(is_number(c) for c in cells if c and not no_value(c))
+
+
 def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> None:
     """Refuse a column of words beside columns of numbers: the names of the rows, or their groups.
 
@@ -336,8 +345,7 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             f"{repeated[0]} names a group in every row.",
             column=repeated[0],
             cell=short(words[repeated[0]][0]),
-            # One column per group would leave the others behind: a dose, or the subject.
-            more="yes" if len(fields) > 2 else "",
+            more="yes" if _are_records(rows, fields, numbers) else "",
             value1=value1,
             value2=value2,
             value3=value3,

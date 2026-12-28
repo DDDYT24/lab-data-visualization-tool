@@ -280,7 +280,8 @@ def test_a_long_table_becomes_one_column_per_group() -> None:
         {
             "column": "supp",
             "cell": "VC",
-            "more": "yes",
+            # 1,204 is settled before the table is read as records.
+            "more": "",
             "value1": "len",
             "value2": "dose",
             "value3": "",
@@ -482,3 +483,26 @@ def test_a_long_table_is_not_lined_up_by_a_column_that_only_may_be_the_subjects(
     assert lined_up(decimals) == [["1.5", "3.5"], ["2.5", "4.5"]]
     named = [[*row[:3], "m" + row[3]] for row in rows]
     assert lined_up(named) == [["1.5", "3.5"], ["2.5", "4.5"]]
+
+
+@pytest.mark.parametrize(
+    ("header", "value", "more"),
+    [
+        (["supp", "dose", "len"], "4.2", "yes"),
+        # Signs are settled first, and a file needs a name for each column.
+        (["supp", "dose", "len"], "4,2", ""),
+        (["supp", "len", "len"], "4.2", ""),
+        (["supp", "len", ""], "4.2", ""),
+        (["supp", "len"], "4.2", ""),
+    ],
+)
+def test_a_long_table_is_offered_as_records_where_a_file_can_hold_it(
+    header: list[str], value: str, more: str
+) -> None:
+    body = [["VC", "1", value], ["VC", "2", value], ["OJ", "1", value], ["OJ", "2", value]]
+    cells = [header, *(row[-len(header) :] if len(header) == 3 else row[::2] for row in body)]
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    assert (refused.value.code, refused.value.params["more"]) == ("table-long", more)

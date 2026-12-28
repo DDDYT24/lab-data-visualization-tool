@@ -177,8 +177,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
-  /** `asked`: the files are the table that is open, so they take its place. */
-  function inspectSources(chosen: File[], otherRow = false, asked = false) {
+  function inspectSources(chosen: File[], otherRow = false) {
     if (!chosen.length) return;
     lastFiles.current = chosen;
     updateHandoff(projectId, { files: chosen });
@@ -200,7 +199,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       // The first files of a project are saved and drawn at once as what they seem to hold, as a
       // pasted table is. What cannot be prepared so waits with its columns named, to be put right,
       // and so do files beside a table that was worked on: saving would take its place.
-      if (latest.current.view?.revisionId || (latest.current.worked && !asked)) return;
+      if (latest.current.view?.revisionId || latest.current.worked) return;
       if (sameValue(charted, newChartSettings())) setSettings({ ...charted, ...changedKind(charted, kind) });
       setOperation("computing");
       const result = await prepare(proposed, tables);
@@ -356,11 +355,14 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   /** Reads a refused grid as what it seems to mean, as one step that undo takes back; `kind` is its chart. */
   function readTableAs(reading: TableReading, kind?: ChartSettings["kind"]) {
     if (reading === "records") {
-      // What was left out stays out: as files the values would come back.
+      // What was left out stays out: as a file the values would come back. Spare rows and columns are none.
       const left = new Set([...struckCells(table), ...(table.excluded ?? [])].map(({ row, column }) => `${row},${column}`));
-      const cells = table.cells.map((row, at) => row.map((cell, column) => left.has(`${at},${column}`) ? "" : cell));
+      const width = Math.max(...table.cells.map((row) => row.findLastIndex((cell) => cell.trim()) + 1));
+      const cells = table.cells.map((row, at) => row.slice(0, width).map((cell, column) => left.has(`${at},${column}`) ? "" : cell))
+        .filter((_, at) => table.cells[at].some((cell) => cell.trim()));
+      // The table stays as it is until the preparation of the file is applied.
       chooseEntry("files");
-      return inspectSources([new File([clipboardText(cells)], `${tt("pastedTable")}.tsv`, { type: "text/tab-separated-values" })], false, true);
+      return inspectSources([new File([clipboardText(cells)], `${tt("pastedTable")}.tsv`, { type: "text/tab-separated-values" })]);
     }
     if (reading === "grouped" || reading === "datesAsX") {
       const tableType = reading === "grouped" ? reading : "xy";
@@ -387,7 +389,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       const marked = read.marks ? { struck: orNone(strikes(read.cells, read.marks.struck)), excluded: orNone(read.marks.excluded) }
         : struck && { struck: strikes(read.cells, struck) };
       const next = { ...table, ...unlinked, ...percent, cells: read.cells, ...marked };
-      if (kind && kind !== now.settings.kind) now.takeWithChart(next, kind, "tidy"); else now.editTable(next, { key: "tidy" });
+      // Parting that moved nothing is no step, and a chart that was chosen meanwhile stays.
+      if (long && sameValue(read.cells, table.cells)) return;
+      if (kind && kind !== now.settings.kind && sameValue(now.settings, settings)) now.takeWithChart(next, kind, "tidy"); else now.editTable(next, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */

@@ -898,9 +898,10 @@ describe("a Prism file", () => {
   });
 
   it("reads a long table with all its columns as records, without the values left out", async () => {
-    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["id", "supp", "dose", "len"], ["1", "VC", "0.5", "4.2"], ["2", "OJ", "1", "7"], ["3", "VC", "1", "9"]]), excluded: [{ row: 2, column: 3, reason: "Spilled" }] } } as never);
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["id", "supp", "dose", "len"], ["1", "VC", "0.5", "4.2"], ["2", "OJ", "1", "7"], ["3", "VC", "1", "9"], ["", "", "", ""]].map((row) => [...row, ""])), excluded: [{ row: 2, column: 3, reason: "Spilled" }] } } as never);
     vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
     vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-long", message: "Long", params: { column: "supp", cell: "VC", more: "yes", value1: "len" } });
+    const apply = vi.spyOn(researchApi, "apply");
     const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["id", "supp", "dose", "len"], sources: [], rows: 3, proposal: { value: "len", group: "supp", x: "dose", kind: "xy" } });
     await renderWorkspace("en", savedView);
     await openDetails();
@@ -910,6 +911,10 @@ describe("a Prism file", () => {
     await vi.waitFor(() => expect(inspect).toHaveBeenCalledOnce());
     expect(await inspect.mock.calls[0]![1][0]!.text()).toBe("id\tsupp\tdose\tlen\n1\tVC\t0.5\t4.2\n2\tOJ\t1\t\n3\tVC\t1\t9");
     await vi.waitFor(async () => { await act(async () => {}); expect(container.querySelector<HTMLInputElement>('[data-role="value"] input')!.value).toBe("len"); });
+    // Nothing is saved in the place of the table before it is asked for.
+    expect(apply).not.toHaveBeenCalled();
+    await act(async () => button("Table")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("supp");
   });
 
   it("leaves out what a file has no value for, and takes it back", async () => {
@@ -1572,7 +1577,7 @@ describe("a table nobody has said anything of yet", () => {
     await vi.waitFor(async () => { await act(async () => {}); expect(grid()).not.toContain("supp"); });
     expect(read.mock.calls.find(([, input]) => input.long)![1]).toMatchObject({ long });
     // Undo gives the table as it was pasted and the chart before it, and it is not parted again.
-    expect(drawn.mock.lastCall![4]).toContain('"violin"');
+    await vi.waitFor(async () => { await act(async () => {}); expect(drawn.mock.lastCall![4]).toContain('"violin"'); }, 5_000);
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!.click());
     await act(async () => {});
     expect(grid()).toContain("supp");

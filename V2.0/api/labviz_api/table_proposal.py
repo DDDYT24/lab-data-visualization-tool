@@ -275,12 +275,16 @@ def _series(header: list[str]) -> int:
     return len({name for name in header if name})
 
 
-def _one_of_them(first: str, header: list[str]) -> bool:
-    """Whether the first column is a replicate as the others are: its name comes again, the next
-    has none of its own, or all are numbered in the same way, as Run 1, Run 2, Run 3."""
-    if first and (first in header or (not header[0] and not _says(_X, first))):
+def _one_of_them(first: Column, header: list[str]) -> bool:
+    """Whether the first column is a replicate as the others are: its name comes again, or stands
+    above the next too, as another name does further on (``WT | | KO |``), or all are numbered in
+    the same way, as Run 1, Run 2, Run 3."""
+    if first.header and first.header in header:
         return True
-    names = [_UNIT.sub("", name).strip() for name in (first, *header)]
+    measured = not (first.x or first.identifies or first.numbered)
+    if first.header and measured and not header[0] and any(header):
+        return True
+    names = [_UNIT.sub("", name).strip() for name in (first.header, *header)]
     stems = {_NUMBERED.sub("", name) for name in names}
     return len(stems) == 1 and stems != {""} and stems != {names[0]}
 
@@ -327,7 +331,7 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         return TableProposal("xy", first_chart("curve"))
     if not first.numeric or len(first.said) < len(first.cells):
         return _groups([first, *others])
-    if _one_of_them(first.header, header):
+    if _one_of_them(first, header):
         return _groups([first, *others])
     if first.whole and not first.x and replicates and unique and first.levels < PLACES:
         # A few treatments by number.

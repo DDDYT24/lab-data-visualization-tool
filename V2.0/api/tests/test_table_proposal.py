@@ -149,6 +149,12 @@ def test_replicates_without_names_of_rows_are_groups(again: str) -> None:
     assert propose_table([header, *body]) == ("column", "grouped_strip", None)
 
 
+@pytest.mark.parametrize("name", ["Sample", "Mouse ID", "Plate", "Distance (mm)", "Time"])
+def test_a_first_column_of_numbers_beside_one_without_a_name_is_no_replicate(name: str) -> None:
+    body = [["1", "4.1", "4.3"], ["2", "5.2", "5.0"], ["3", "3.9", "4.4"], ["4", "4.8", "4.6"]]
+    assert propose_table([[name, "", ""], *body]).table_type != "column"
+
+
 def test_too_many_values_for_points_show_their_shape() -> None:
     body = [[str(i % 37 + 0.5), str(i % 41 + 0.25)] for i in range(300)]
     assert propose_table([["A", "B"], *body]) == ("column", "violin", None)
