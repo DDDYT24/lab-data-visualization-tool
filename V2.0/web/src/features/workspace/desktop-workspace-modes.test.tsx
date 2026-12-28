@@ -7,7 +7,9 @@ import {useWorkspaceStore} from '@/lib/workspace-store';
 
 import {WorkspaceScreen} from './workspace-screen';
 
-const state=vi.hoisted(()=>({research:true,mounts:[] as string[],job:null as {stage:string;errorCode?:string;message?:string}|null,loadStatus:'ready',file:true}));
+const state=vi.hoisted(()=>({research:true,mounts:[] as string[],job:null as {stage:string;errorCode?:string;message?:string}|null,loadStatus:'ready',file:true,
+  /** The draft of the quick plot that comes back, and the last one written. */
+  quickPlot:null as object|null,written:{} as {unsaved?:boolean}}));
 // Texts are their keys; of the service errors only processing-interrupted has one here.
 vi.mock('next-intl',()=>({useLocale:()=> 'en',useTranslations:()=>Object.assign((key:string)=>key,{has:(key:string)=>key==='processing-interrupted'})}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/workspace/p1',useRouter:()=>({refresh(){}})}));
@@ -22,14 +24,18 @@ vi.mock('./use-workspace-project',()=>({useWorkspaceProject:()=>({job:state.job,
 vi.mock('./classic/workflow-stepper',()=>({WorkflowStepper:()=>null}));
 vi.mock('@/components/layout/desktop-session',async()=>{
   const React=await import('react');
-  return {useDesktopDraft:(key:string,_project:unknown,_base:unknown,_value:unknown,restore:(value:unknown)=>void,ready:boolean)=>{
+  return {useDesktopDraft:(key:string,_project:unknown,_base:unknown,value:object,restore:(value:unknown)=>void,ready:boolean)=>{
     const done=React.useRef(false);
     React.useEffect(()=>{
+      if(key.startsWith('workspace:')){
+        state.written=value;
+        if(state.quickPlot&&ready&&!done.current){done.current=true;restore({...value,...state.quickPlot});}
+      }
       if(key.startsWith('navigation:')&&ready&&!done.current){
         done.current=true;
         restore({researchTask:'figures',researchMode:state.research,researchOpened:true,quickPlotOpened:true});
       }
-    },[key,ready,restore]);
+    });
   }};
 });
 vi.mock('./classic/chart-step',async()=>{
@@ -42,7 +48,7 @@ vi.mock('./research-workspace',async()=>{
 });
 let root:Root|undefined,container:HTMLDivElement;
 (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-beforeEach(()=>{state.mounts=[];state.job=null;state.loadStatus='ready';state.file=true;useWorkspaceStore.setState({projectId:'p1',currentRevisionId:'r1',currentStep:'chart'});});
+beforeEach(()=>{state.mounts=[];state.job=null;state.loadStatus='ready';state.file=true;state.quickPlot=null;useWorkspaceStore.setState({projectId:'p1',currentRevisionId:'r1',currentStep:'chart'});});
 afterEach(async()=>{if(root)await act(async()=>root!.unmount());root=undefined;container?.remove();});
 const client=new QueryClient();
 const screen=(shown:React.ReactNode)=><QueryClientProvider client={client}>{shown}</QueryClientProvider>;
@@ -66,6 +72,11 @@ it('does not mount parked research during quick plot recovery, but preserves it 
   await render(false);expect(state.mounts).toEqual(['quick']);expect(container.querySelector('[data-testid="research-editor"]')).toBeNull();
   await click('researchWorkspace');expect(state.mounts).toEqual(['quick','research']);
   await backToQuickPlot();expect(state.mounts).toEqual(['quick','research']);
+});
+it.each([[true,true],[undefined,true],[false,false]])('keeps saying of a restored quick plot with unsaved = %s whether it may be unsaved, before it is opened',async(unsaved,kept)=>{
+  state.quickPlot={unsaved,issueActions:{}};await render(true);
+  expect(state.mounts).toEqual(['research']);expect(state.written.unsaved).toBe(kept);
+  await backToQuickPlot();expect(state.written.unsaved).toBe(true);
 });
 it('opens a project without a file in the research workspace and offers no quick plot',async()=>{
   state.file=false;await render(false);

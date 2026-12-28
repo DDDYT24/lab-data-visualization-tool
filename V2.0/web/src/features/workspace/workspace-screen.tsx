@@ -54,6 +54,8 @@ export function WorkspaceScreen({
   const [researchChosen, setResearchMode] = useState(initialResearchMode);
   const [researchOpened, setResearchOpened] = useState(initialResearchMode);
   const [quickPlotOpened, setQuickPlotOpened] = useState(!initialResearchMode);
+  /** What came back in the draft of the quick plot may not be saved, also while nobody has opened it again. */
+  const [quickPlotKept, setQuickPlotKept] = useState(false);
   const projectId = useWorkspaceStore((state) => state.projectId);
   const file = useWorkspaceStore((state) => state.selectedFile);
   const currentStep = useWorkspaceStore((state) => state.currentStep);
@@ -71,9 +73,13 @@ export function WorkspaceScreen({
     issueActions: desktopStore.issueActions, issueActionPast: desktopStore.issueActionPast,
     issueActionFuture: desktopStore.issueActionFuture,
     // The quick plot does not say whether it is saved.
-    unsaved: quickPlotOpened && !withoutFile,
+    unsaved: (quickPlotOpened || quickPlotKept) && !withoutFile,
     taskReferences: desktopStore.job ? [{kind:'import',id:desktopStore.job.id,stage:desktopStore.job.stage}] : [],
-  }, draft => useWorkspaceStore.setState({selectedFile:draft.selectedFile,currentStep:draft.currentStep,chartSpec:draft.chartSpec,issueActions:draft.issueActions,issueActionPast:draft.issueActionPast,issueActionFuture:draft.issueActionFuture}), loadStatus === "ready", uploading || loadStatus === "processing");
+  }, draft => {
+    // A draft from before 2.7 does not say so.
+    setQuickPlotKept(draft.unsaved !== false);
+    useWorkspaceStore.setState({selectedFile:draft.selectedFile,currentStep:draft.currentStep,chartSpec:draft.chartSpec,issueActions:draft.issueActions,issueActionPast:draft.issueActionPast,issueActionFuture:draft.issueActionFuture});
+  }, loadStatus === "ready", uploading || loadStatus === "processing");
   useDesktopDraft(`navigation:${projectId ?? "new"}`, projectId, {}, {
     researchTask, researchMode, researchOpened, quickPlotOpened, unsaved: false,
   }, draft => {

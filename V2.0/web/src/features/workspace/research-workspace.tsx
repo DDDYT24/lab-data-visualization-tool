@@ -114,7 +114,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   // What the chart is drawn from, counted as the user would: each value of the grid, or of the revision.
   const chartValues = draftTable ? draftTable.cells.slice(1).flat().filter((cell) => cell.trim()).length : view?.data?.summary.observations ?? 0;
   const waits = dirty || preview !== null;
-  // Files that wait beside a table that is saved: its columns are none of their groups.
+  // Files that wait beside a table that is saved: nothing of it is theirs.
   const otherData = entry === "files" && waits && view?.data?.sources[0]?.name === PASTED_TABLE;
   const status = cancelled ? text("Preview cancelled — draft retained", "已取消预览：已保留草稿") : error ? text("Save or computation failed — draft retained", "保存或计算失败：已保留草稿")
     : busy ? operation === "saving" ? text("Saving locally…", "正在保存到本地…") : operation === "computing" ? text("Computing…", "正在计算…") : text("Loading…", "正在加载…")
@@ -195,7 +195,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={project.saveTable}
           place={entry} onNameColumn={(role) => { if (!firstRoles.has(role)) details.change({ expandedSections: { ...details.form.expandedSections, metadata: true } }); details.lookFor(role); }}
           // Files say what their columns hold as soon as it is named, also before they are applied.
-          mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={otherData ? none : chartGroups} levels={otherData ? none : chartLevels} times={view.data?.times} fitGroupCount={fitGroupCount}
+          mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={otherData ? none : chartGroups} levels={otherData ? none : chartLevels} times={otherData ? none : view.data?.times} fitGroupCount={otherData ? undefined : fitGroupCount}
           onPairRows={entry === "table" && table.tableType === "column" && groupColumns(table)?.map(({ columns }) => columns.length).join() === "1,1" ? project.pairRows : undefined}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}

@@ -1072,6 +1072,37 @@ describe("a Prism file", () => {
     }
   });
 
+  it("counts files that were set aside for the table as unsaved", async () => {
+    let captured: { entries: Record<string, { value: { unsaved: boolean; dirty: boolean } }> } | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/session/files")) return Response.json({ id: "a".repeat(64) });
+      if (!String(url).endsWith("/session/checkpoint")) return Response.json({});
+      captured = JSON.parse(String(options!.body));
+      return Response.json({ checkpointId: "one", saved: true });
+    });
+    const kept = async () => {
+      await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
+      const { dirty, unsaved } = captured!.entries["research:empty-project"]!.value;
+      return { dirty, unsaved };
+    };
+    try {
+      Object.assign(window, { labvizDesktop: { profileId: "aside" }, labvizDesktopTransport: { url: "http://127.0.0.1:1/", token: "test-only", session: { initial: null, warning: null } } });
+      vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
+      vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["value"], rows: 1 } as never);
+      await renderWorkspace("en", savedView);
+      expect(await kept()).toEqual({ dirty: false, unsaved: false });
+      await act(async () => button("Files")!.click());
+      const source = container.querySelector<HTMLInputElement>('input[accept^=".csv,.tsv"]')!;
+      Object.defineProperty(source, "files", { configurable: true, value: [new File(["value\n1\n"], "mine.csv")] });
+      await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
+      await act(async () => button("Table")!.click());
+      await paste("11", { row: 1, field: "c1" });
+      await act(async () => button("Undo: paste at B2")!.click());
+      expect(await kept()).toEqual({ dirty: false, unsaved: true });
+    } finally {
+      Reflect.deleteProperty(window, "labvizDesktop"); Reflect.deleteProperty(window, "labvizDesktopTransport");
+    }
+  });
   it("keeps its undo steps, the files among them, in a desktop checkpoint", async () => {
     const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object"
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, item]) => [key, sorted(item)])) : value;
