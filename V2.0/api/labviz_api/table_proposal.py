@@ -75,9 +75,9 @@ _ID = re.compile(
 #: there are few.
 _SUBJECT = re.compile(
     r"\b(mouse|mice|rats?|trees?|students?|respondents?|persons?|donors?|specimens?|users?"
-    r"|genes?|proteins?|clones?|items?|members?|employees?|customers?|accounts?|orders?|invoices?|mrn|ssn|tel|telephone|mobile"
+    r"|tags?|chips?|members?|employees?|customers?|accounts?|orders?|invoices?|mrn|ssn|tel|telephone|mobile"
     r"|postal|(patient|subject|sample|animal|mouse|student|user|customer|case|record|donor)ids?)\b"
-    r"|小鼠|大鼠|动物|学生|个体|电话|手机|邮编|身份证|号$",
+    r"|小鼠|大鼠|动物|学生|个体|电话|手机|邮编|身份证|学籍|耳标|号$",
     re.IGNORECASE,
 )
 #: Headers of the number or name of a reading among its like.
@@ -94,11 +94,34 @@ _QUANTITY = re.compile(
 _MEASURED = re.compile(
     r"\b(wt|ko|wild ?type|knock ?outs?|mutants?|ctrl|controls?|vehicle|treated|untreated|drug"
     r"|before|after|pre|post|baseline|raters?|readers?|observers?|judges?|operators?|readings?"
-    r"|measurements?|trials?|tests?|wells?)\b|对照|处理前|处理后|测量|读数",
+    r"|measurements?|trials?|tests?|wells?|dmso|saline|pbs)\b"
+    r"|对照|处理前|处理后|测量|读数",
     re.IGNORECASE,
 )
-#: A unit in brackets at the end of a header.
+#: Headers of things that are measured in whole numbers, a row for each.
+_SOURCE = re.compile(
+    r"\b(genes?|proteins?|clones?|items?|strains?|lines?)\b|基因|蛋白|克隆|菌株|细胞系",
+    re.IGNORECASE,
+)
+#: What can become of a case: these words say that cases were counted.
+_OUTCOME = re.compile(
+    r"\b(outcomes?|results?|improved|unimproved|cured|healed|relapsed?|alive|dead|died|survived"
+    r"|infected|uninfected|positive|negative|yes|no|present|absent|success|failure|responders?"
+    r"|cases?|events?|healthy|diseased?|cancer)\b"
+    r"|结果|结局|疗效|存活|死亡|阳性|阴性|有效|无效|治愈|好转|感染|患病|健康",
+    re.IGNORECASE,
+)
+#: What stands in brackets at the end of a header, and what of it is a unit: "Drug (10 mg/kg)" and
+#: "WT (male)" name groups.
 _UNIT = re.compile(r"[(\[（]([^()\[\]（）]+)[)\]）]\s*$")
+_ONE = (
+    r"(?:%|‰|\$|°[CFK]?|[pnuµμmckMG]?(?:M|mol|g|l|L|m|s|V|A|W|J|N|Pa|Hz|bar|eV|OD|U|B)|[cmk]?m[23]"
+    r"|[CFK]|h|hrs?|hours?|min|minutes?|sec|seconds?|days?|d|weeks?|months?|years?|yrs?|y|ppm|ppb"
+    r"|mmHg|bpm|rpm|kb|bp|kDa|AU|a\.u\.|IU|miles?|mph|mpg|ft|feet|in|inch|inches|lbs?|pounds?|oz"
+    r"|dollars?|USD|EUR|小时|分钟|秒|天|周|月|年|毫克|微克|克|毫升|升|厘米|毫米|米|元|摄氏度)"
+    r"(?:\^-?\d|-\d|[²³⁻¹])*"
+)
+_KNOWN = re.compile(rf"{_ONE}(?:\s*[/·*\s]\s*{_ONE})*")
 _WORDS = re.compile(r"[_.\s]+|(?<=[a-z])(?=[A-Z])")
 
 
@@ -147,9 +170,10 @@ class Column:
     @property
     def unit(self) -> str | None:
         found = _UNIT.search(self.header)
-        # "WT (n = 5)" and "Plate (2)" name no unit.
-        named = found and "=" not in found[1] and not is_number(found[1].strip())
-        return found[1].strip().casefold() if found and named else None
+        # Some headers are a unit and nothing else.
+        said = found[1].strip() if found else self.header
+        # A single letter is the name of a group.
+        return said if _KNOWN.fullmatch(said) and (found or len(said) > 1) else None
 
     @cached_property
     def numbered(self) -> bool:
@@ -196,9 +220,7 @@ class Column:
             alone = self.levels == len(self.said) and _says(_ID, self.header)
             return alone or self.levels > max(GROUPS, len(self.said) / 2)
         many = self.levels > GROUPS or self.levels == len(self.said)
-        return self.whole and (
-            _says(_ID, self.header) or (many and (self.numbered or _says(_SUBJECT, self.header)))
-        )
+        return self.whole and (_says(_ID, self.header) or (many and _says(_SUBJECT, self.header)))
 
     @cached_property
     def codes(self) -> bool:
@@ -264,7 +286,8 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     if first.whole and not first.x and replicates and unique and first.levels < PLACES:
         # A few treatments by number.
         return TableProposal("grouped", first_chart("conditions"))
-    if first.identifies:
+    if first.identifies or (first.numbered and not first.header):
+        # 1, 2, 3 under the name of a group may be its values.
         return TableProposal("grouped", first_chart("groups"))
     if _is_x(first, values, replicates and unique and first.rising):
         return TableProposal("xy", first_chart("curve"))
@@ -279,8 +302,12 @@ def _counts(first: Column, values: list[Column]) -> bool:
         or len(first.cells) > OUTCOMES
         or not all(c.whole and min(c.numbers) >= 0 and len(c.said) == len(c.cells) for c in values)
         or any(_says(pattern, first.header) for pattern in (_X, _REPEAT, _ID, _SUBJECT))
-        or any(_says(pattern, name) for pattern in (_X, _REPEAT, _MEASURED) for name in names)
+        or any(_says(pattern, name) for pattern in (_X, _REPEAT) for name in names)
     ):
+        return False
+    if any(_says(_OUTCOME, name) for name in (first.header, *names, *first.said)):
+        return True
+    if _says(_SOURCE, first.header) or any(_says(_MEASURED, name) for name in names):
         return False
     rows = zip(*(column.numbers for column in values), strict=True)
     # Readings of the same thing lie close together in every row.
@@ -289,13 +316,16 @@ def _counts(first: Column, values: list[Column]) -> bool:
 
 def _is_x(first: Column, values: list[Column], replicates: bool) -> bool:
     """Whether the first column is where the others were read, and not a group beside them."""
+    named = _words(_X, first)
+    if named and any(_words(_X, column) == named for column in values):
+        # A low and a high dose, day 0 and day 7: groups.
+        return False
     if replicates or first.x:
         return True
     if any(len(column.said) < len(column.cells) for column in values):
         # Groups differ in size.
         return False
-    units = {column.unit for column in values}
-    if first.unit and units != {first.unit}:
+    if first.unit and {column.unit for column in values} != {first.unit}:
         return True
     # A strong effect, or values that somebody sorted, make no group an axis.
     if first.spaced:
@@ -303,12 +333,12 @@ def _is_x(first: Column, values: list[Column], replicates: bool) -> bool:
     if len(values) > 1:
         return False
     other = values[0]
-    return other.unit != first.unit or _quantities(first) != _quantities(other)
+    return _words(_QUANTITY, first) != _words(_QUANTITY, other)
 
 
-def _quantities(column: Column) -> set[str]:
+def _words(pattern: re.Pattern[str], column: Column) -> set[str]:
     words = " ".join(_WORDS.split(_UNIT.sub("", column.header)))
-    return {found[0].casefold() for found in _QUANTITY.finditer(words)}
+    return {found[0].casefold() for found in pattern.finditer(words)}
 
 
 def _follows(column: Column, subject: Column) -> bool:
@@ -331,11 +361,15 @@ def propose_roles(rows: list[list[str]]) -> Roles | None:
     use = [column for column in columns if column.said and not column.identifies]
     # A letter among numbers is told where it stands; the column is still one of numbers.
     numeric = [c for c in use if c.numeric]
-    plain = [c for c in numeric if not (c.tells_apart or (c.codes and c.whole) or c.x)]
-    if plain:
-        # Beside a measurement, numbers that only tell records apart are none: the first column,
-        # and long ones anywhere.
-        apart = [c for c in numeric if c.tells_apart and (c is columns[0] or min(c.numbers) > 9999)]
+    apart = [
+        c
+        for c in numeric
+        if (c.numbered and c.levels > GROUPS)
+        or (c.tells_apart and (c is columns[0] or c.numbered or min(c.numbers) > 9999))
+    ]
+    if any(not (c in apart or (c.codes and c.whole) or c.x) for c in numeric):
+        # Beside a measurement, numbers that only tell records apart are none: 1, 2, 3 ..., what
+        # never comes twice in the first column, and long ones anywhere.
         numeric = [c for c in numeric if c not in apart]
     named = [c for c in use if c.names and not c.dated and 2 <= c.levels <= GROUPS]
     codes = [c for c in numeric if c.codes]

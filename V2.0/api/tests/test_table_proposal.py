@@ -14,7 +14,7 @@ from labviz_api.table_proposal import propose_roles, propose_table
 
 
 def rows(text: str) -> list[list[str]]:
-    return [line.split("|") for line in text.split()]
+    return [line.replace("_", " ").split("|") for line in text.split()]
 
 
 @pytest.mark.parametrize(
@@ -26,11 +26,27 @@ def rows(text: str) -> list[list[str]]:
         # Neither sorted values nor a strong effect make a group an axis; units and numbers in
         # brackets that both share do not either.
         ("WT|KO 4.9|6.2 5.0|6.0 5.1|6.6 5.4|7.1 5.9|6.8", "column", "grouped_strip"),
-        ("Control|Low|High 1.1|2.0|3.3 1.2|2.2|3.1 1.4|2.1|3.9 1.9|2.6|3.0", "column", None),
+        (
+            "Control|Low|High 1.1|2.0|3.3 1.2|2.2|3.1 1.4|2.1|3.9 1.9|2.6|3.0",
+            "column",
+            "grouped_strip",
+        ),
         ("siCtrl|siTP53 100|12 96|14 103|11", "column", "grouped_strip"),
         ("Control(mg)|Drug(mg) 1.02|8.4 0.95|7.9 1.10|9.1", "column", "grouped_strip"),
         ("WT(n=3)|KO(n=4) 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("Vehicle|Drug_(10_mg/kg) 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("DMSO_(0.1%)|Drug_(10_µM) 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("WT_(male)|WT_(female) 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("对照|药物（10_µM） 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("Low_dose|High_dose 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        ("Day_0|Day_7 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        # Small whole numbers under the name of a group are its values.
+        ("Control|Drug 1|4 2|5 3|6", "column", "grouped_strip"),
+        ("WT|KO|Rescue 3|7|4 1|8|2 2|6|3", "column", "grouped_strip"),
         # A curve by its header, by its unit, and by a first column that rises evenly.
+        ("Time|Temperature 0|20.1 5|24.5 30|31.0", "xy", "xy"),
+        ("µM|Viability 0|100 1|96 5|71 10|44", "xy", "xy"),
+        ("Load_(kN)|Shift 0|0 1.5|0.2 1.9|0.7", "xy", "xy"),
         ("Time|Control|Drug 0|1.0|1.1 2|1.5|2.4 4|2.2|4.9", "xy", "xy"),
         ("浓度(µM)|吸光度 0.1|0.11 1|0.35 10|0.92", "xy", "xy"),
         ("s|a|b 1|3.1|3.0 2|3.4|3.9 4|3.9|5.2 8|4.4|7.1 16|4.6|8.8", "xy", "xy"),
@@ -49,7 +65,13 @@ def rows(text: str) -> list[list[str]]:
         ("Subject|Before|After 1|5.5|6.1 2|4.9|6.0 3|5.2|5.9", "grouped", "grouped_strip"),
         ("Outcome|Smoker|Never Cancer|12|3 Healthy|40|55", "contingency", None),
         ("Eye|Black|Brown|Red Brown|68|119|26 Blue|20|84|17", "contingency", None),
+        ("Outcome|Drug|Placebo Improved|40|20 Not_improved|10|30", "contingency", None),
+        ("结果|对照|处理 存活|12|20 死亡|8|2", "contingency", None),
+        ("Genotype|Case|Control AA|30|28 Aa|70|72", "contingency", None),
+        ("Sex|Alive|Dead Male|30|28 Female|70|72", "contingency", None),
         # Whole numbers that were measured, and no cases.
+        ("Cell_line|DMSO|Paclitaxel A|1200|300 B|1100|500", "grouped", "factor_strip"),
+        ("Strain|LB|M9 A|1200|300 B|1100|500", "grouped", "factor_strip"),
         ("Treatment|Rep1|Rep2|Rep3 Vehicle|120|130|125 Drug|60|55|70", "grouped", "factor_strip"),
         ("Mouse|Day1|Day2 M1|120|230 M2|110|40", "grouped", "factor_strip"),
         ("Line|WT|KO A|120|230 B|110|40", "grouped", "factor_strip"),
@@ -85,7 +107,7 @@ def records(header: str, make: Any, count: int = 40) -> list[list[str]]:
         ("MRN", lambda i: 700000 + 37 * i),
         ("patientid", lambda i: 1003 + 3 * i),
         ("学号", lambda i: 20230001 + i),
-        ("tag", lambda i: 4000 + 3 * i),
+        ("ear tag", lambda i: 4000 + 3 * i),
         # Each subject has several rows.
         ("animal", lambda i: i // 2 + 1),
     ],
