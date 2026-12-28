@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from labviz_api.engine.layers import LAYERS, first_chart
 from labviz_api.engine.layers.base import FirstOf
 from labviz_api.main import create_app
-from labviz_api.table_proposal import names_and_values, propose_roles, propose_table
+from labviz_api.table_proposal import are_records, names_and_values, propose_roles, propose_table
 
 
 def rows(text: str) -> list[list[str]]:
@@ -153,6 +153,27 @@ def test_replicates_without_names_of_rows_are_groups(again: str) -> None:
 def test_a_first_column_of_numbers_beside_one_without_a_name_is_no_replicate(name: str) -> None:
     body = [["1", "4.1", "4.3"], ["2", "5.2", "5.0"], ["3", "3.9", "4.4"], ["4", "4.8", "4.6"]]
     assert propose_table([[name, "", ""], *body]).table_type != "column"
+
+
+def test_rows_of_subjects_at_their_times_are_records() -> None:
+    # As ChickWeight in R: weight, Time, Chick, Diet.
+    body = [
+        [str(40 + 7 * t + c), str(2 * t), str(c), str(c % 2 + 1)]
+        for c in range(1, 6)
+        for t in range(4)
+    ]
+    header = ["weight", "Time", "Chick", "Diet"]
+    assert are_records([header, *body])
+    assert are_records([header, *body[:-3]])
+    # No word for a time, a time in front, words among them, or two of a name.
+    assert not are_records([["weight", "Trial", "Chick", "Diet"], *body])
+    assert not are_records([["Time", "weight", "Chick", "Diet"], *body])
+    assert not are_records([["weight", "Time", "Chick", "Chick"], *body])
+    # Groups beside each other, one of them named by its dose: scores cross each other by chance.
+    scores = [[str(i % 5 + 1), str(i * 3 % 5 + 1), str(i * 7 % 5 + 1)] for i in range(30)]
+    assert not are_records([["Vehicle", "Placebo", "Dose"], *scores])
+    values = [[f"{i}.1", f"{i * 7 % 31}.4", f"{i * 11 % 29}.7"] for i in range(30)]
+    assert not are_records([["Vehicle", "Low", "High dose"], *values])
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:

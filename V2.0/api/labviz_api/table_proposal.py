@@ -372,6 +372,31 @@ def names_and_values(rows: list[list[str]]) -> dict[str, str] | None:
     return {"group": group, "value": value}
 
 
+def are_records(rows: list[list[str]]) -> bool:
+    """Whether a table of numbers holds one reading in each row, as R keeps them: a time or a dose
+    stands further on than in the first column, and another column crosses it, each pair of the
+    two once. These are the subjects and their times; read as groups they would be measurements."""
+    if len(rows) < 13 or len({name.strip() for name in rows[0]} - {""}) < max(3, len(rows[0])):
+        return False
+    first, *others = _columns(rows)
+    xs = [column for column in others if column.x]
+    if (
+        len(xs) != 1
+        or first.x
+        or not all(c.numeric and "" not in c.cells for c in (first, *others))
+    ):
+        return False
+    times, count = xs[0], len(first.cells)
+    return times.levels >= 3 and any(
+        subject.whole
+        and subject.levels >= 3
+        and times.levels * subject.levels <= 2 * count
+        and len(set(zip(times.cells, subject.cells, strict=True))) == count
+        for subject in (first, *others)
+        if subject is not times
+    )
+
+
 def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:
     """The proposal for means beside their errors: how they are read follows from the means."""
     columns = _columns(rows)

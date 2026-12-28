@@ -1584,6 +1584,20 @@ describe("a table nobody has said anything of yet", () => {
     expect(ask).toHaveBeenCalledOnce();
   });
 
+  it("is read as a file where its rows are records of numbers, and stays as a table", async () => {
+    vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin", records: true });
+    const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["weight", "Time", "Chick"], sources: [], rows: 2, proposal: { value: "weight", x: "Time", kind: "xy" } });
+    const apply = vi.spyOn(researchApi, "apply");
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("weight\tTime\tChick\n42\t0\t1\n51\t2\t1");
+    await vi.waitFor(async () => { await act(async () => {}); expect(container.querySelector<HTMLInputElement>('[data-role="value"] input')?.value).toBe("weight"); }, 5_000);
+    expect(inspect).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+    await act(async () => button("Table").click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("Chick");
+  });
+
   it("keeps what was chosen before the answer came", async () => {
     let answer!: (found: typeof curve) => void;
     vi.spyOn(researchApi, "proposal").mockReturnValue(new Promise((resolve) => { answer = resolve; }));

@@ -34,7 +34,7 @@ from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .research_work import ProjectRows, Work
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
-from .table_proposal import names_and_values, propose_table, proposed_roles
+from .table_proposal import are_records, names_and_values, propose_table, proposed_roles
 from .table_rules import LIMITS, PASTED_NAME
 from .workbook_files import read_workbook
 
@@ -260,6 +260,7 @@ def propose_reading(
         # Only where the headers say what stands beside a value.
         **({"replicates": found.replicates} if found.replicates else {}),
         **({"long": long} if long else {}),
+        **({"records": True} if found.table_type == "column" and are_records(rows) else {}),
     }
 
 

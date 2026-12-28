@@ -585,7 +585,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  function takeProposal({ tableType, kind, replicates, long }: TableProposal) {
+  function takeProposal({ tableType, kind, replicates, long, records }: TableProposal) {
+    if (records) return readTableAs("records");
     if (long) return readTableAs(long, kind ?? undefined);
     if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
     if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });

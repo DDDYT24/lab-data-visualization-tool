@@ -112,7 +112,9 @@ export type TableReplicates = (typeof tableReplicates)[number];
 /** How a pasted grid seems to be meant, and its first chart; a table of counts or times has its own. */
 export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kind: layerKindSchema.nullable(), replicates: z.enum(tableReplicates).optional(),
   /** A name and a value in each row and nothing else: parted into its groups, the table loses nothing. */
-  long: z.object({ group: z.string(), value: z.string() }).optional() });
+  long: z.object({ group: z.string(), value: z.string() }).optional(),
+  /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
+  records: z.literal(true).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;
 /** What an error beside a mean can be; also the readings of a table of means. */
 export const errorKinds = ["mean_sd", "mean_sem", "mean_ci95"] as const;
