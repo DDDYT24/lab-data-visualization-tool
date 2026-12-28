@@ -495,7 +495,8 @@ def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) 
         met = _snapshot_labels(store, project_id, data["revisionId"], "group")
         return table_groups(data["plan"], list(met))
     groups: list[Any] = data["groups"]
-    if len(groups) < 2 or groups != sorted(groups):
+    # A table of pairs came later than the sorting, and its groups are its times.
+    if paired_table(data) or len(groups) < 2 or groups != sorted(groups):
         return groups
     # The first rows are in the view, and mostly have them all.
     found = _labels(data["observations"], "group")

@@ -11,10 +11,10 @@ import json
 import math
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable, Sequence
-from itertools import zip_longest
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field
@@ -254,7 +254,8 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
         filled = [cell for row in rows if (cell := row["cells"][field].strip())]
         said = [cell for cell in filled if not no_value(cell)]
         if said and not any(map(_means_number, said)):
-            words[field] = said
+            # Among names, NA is one too: Na beside K.
+            words[field] = filled
         elif not all(map(_means_number, said)):
             return
         elif filled:
@@ -269,56 +270,129 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             column=fields[0],
             cell=short(words[fields[0]][0]),
         )
-    # Beside the groups may stand a name for each row, such as a sample's.
-    if len(repeated) == 1 and len(set(words[repeated[0]])) > 1:
-        group = repeated[0]
-        body = [[row["cells"][field] for field in fields] for row in rows]
-        at = fields.index(group)
-        values = [name for name in numbers if by_group(fields, body, at, fields.index(name))]
-        if values:
-            # A button for each of the first columns of numbers.
-            value1, value2, value3, value4 = [*values, "", "", ""][:4]
-            fail(
-                "table-long",
-                f"{group} names a group in every row.",
-                column=group,
-                cell=short(words[group][0]),
-                value1=value1,
-                value2=value2,
-                value3=value3,
-                value4=value4,
-            )
+    body = [[row["cells"][field] for field in fields] for row in rows]
+    # Of two columns that repeat, the one that names more may be the subjects read in each group.
+    repeated.sort(key=lambda field: len(set(words[field])))
+    counts = [len(set(words[field])) for field in repeated]
+    subjects = len(repeated) == 2 and counts[0] < counts[1]
+    if not (len(repeated) == 1 or subjects) or counts[0] < 2:
+        return
+    group = repeated[0]
+    at = fields.index(group)
+    if any(map(_states_limit, words[group])) or (
+        subjects and not _names_subjects(body, at, fields.index(repeated[1]))
+    ):
+        return
+    keys = subject_columns(body, at)
+    values = [
+        name
+        for name in numbers
+        if [fields.index(name)] != keys and by_group(fields, body, at, fields.index(name))
+    ]
+    if values:
+        # A button for each of the first columns of numbers.
+        value1, value2, value3, value4 = [*values, "", "", ""][:4]
+        fail(
+            "table-long",
+            f"{group} names a group in every row.",
+            column=group,
+            cell=short(words[group][0]),
+            value1=value1,
+            value2=value2,
+            value3=value3,
+            value4=value4,
+        )
 
 
-def by_group(
-    header: list[str], body: list[list[str]], group: int, value: int
-) -> list[list[str]] | None:
+#: What is written for a value beyond what an instrument can tell. It names no group.
+_LIMITS_SAID = frozenset(
+    {"nd", "n.d.", "bd", "bdl", "bql", "blq", "lod", "loq", "lloq", "uloq", "oor"}
+)
+
+
+def _states_limit(text: str) -> bool:
+    return text[:1] in "<>\u2264\u2265" or text.casefold() in _LIMITS_SAID
+
+
+def _names_subjects(body: list[list[str]], group: int, column: int) -> bool:
+    """Whether a column names what was read in each group: once in a group, mostly in several."""
+    seen: dict[str, set[str]] = {}
+    for row in body:
+        name, subject = row[group].strip(), row[column].strip()
+        if not name:
+            continue
+        if not subject or no_value(subject) or name in seen.setdefault(subject, set()):
+            return False
+        seen[subject].add(name)
+    return 2 * sum(len(groups) > 1 for groups in seen.values()) >= max(1, len(seen))
+
+
+def subject_columns(body: list[list[str]], group: int, value: int | None = None) -> list[int]:
+    """The columns of a long table that may say which rows of its groups belong together.
+
+    Names come before numbers: a column of whole numbers may be ids or a second measurement.
+    """
+    width = len(body[0]) if body else 0
+    found = [
+        at for at in range(width) if at not in (group, value) and _names_subjects(body, group, at)
+    ]
+    numbers = [at for at in found if all(is_number(row[at]) for row in body if row[group].strip())]
+    names = [at for at in found if at not in numbers]
+    whole = [
+        at for at in numbers if all(row[at].strip().isdigit() for row in body if row[group].strip())
+    ]
+    return names or whole
+
+
+class ByGroup(NamedTuple):
+    rows: list[list[str]]
+    #: Where the value of each row of the long table went: its row there, then row and column here.
+    moved: dict[int, tuple[int, int]]
+
+
+def by_group(header: list[str], body: list[list[str]], group: int, value: int) -> ByGroup | None:
     """A long table as one column per group, in the order the groups appear, its cells unchanged.
 
-    None when it holds no number, a value has no group, or the columns would not be read back as
-    those groups.
+    Where a column names the subjects, the values of one stand in one row, so that the rows can
+    be read as pairs. None when it holds no number, a value has no group, two columns may name
+    the subjects, or the columns would not be read back as those groups.
     """
-    columns: dict[str, list[str]] = {}
-    for row in body:
+    subjects = subject_columns(body, group, value)
+    if len(subjects) > 1:
+        return None
+    names: dict[str, int] = {}
+    filled: Counter[str] = Counter()
+    lines: dict[str, int] = {}
+    moved: dict[int, tuple[int, int]] = {}
+    for line, row in enumerate(body, 1):
         name = row[group].strip()
-        if name and not no_value(name):
-            columns.setdefault(name, []).append(row[value])
-        elif row[value].strip():
-            return None
-    names = list(columns)
-    height = max(map(len, columns.values()), default=0)
+        if not name:
+            if row[value].strip():
+                return None
+            continue
+        column = names.setdefault(name, len(names))
+        filled[name] += 1
+        if subjects:
+            at = lines.setdefault(row[subjects[0]].strip(), len(lines) + 1)
+        else:
+            at = filled[name]
+        moved[line] = (at, column)
+    height = max((at for at, _ in moved.values()), default=0)
     # One long group beside many short ones would be a grid of blanks.
     if len(names) > MAX_BLOCKS or len(names) * height > 10 * LIMITS["aggregateRows"]:
         return None
-    if not any(_means_number(cell) for column in columns.values() for cell in column):
+    if not any(_means_number(body[line - 1][value]) for line in moved):
         return None
     try:
-        blocks = canonical("column", names)[2]
+        blocks = canonical("column", list(names))[2]
     except PreparationError:
         return None
     if [block.columns for block in blocks] != [[name] for name in names]:
         return None
-    return [names, *map(list, zip_longest(*columns.values(), fillvalue=""))]
+    rows = [list(names), *([""] * len(names) for _ in range(height))]
+    for line, (at, column) in moved.items():
+        rows[at][column] = body[line - 1][value]
+    return ByGroup(rows, moved)
 
 
 def with_points(rows: list[list[str]]) -> list[list[str]]:

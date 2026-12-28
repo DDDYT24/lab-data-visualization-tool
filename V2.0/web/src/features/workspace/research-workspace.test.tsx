@@ -867,17 +867,32 @@ describe("a Prism file", () => {
     expect(setup()).toContain("Separate experimental units");
   });
 
+  it("takes names of rows out of a table that was read as pairs", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["Subject", "Value"], ["a", "1"], ["b", "2"]]), replicates: "paired_rows" } } as never);
+    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-names-first", message: "Names", params: { column: "Subject", cell: "a" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("Use it as row names")!.click());
+    expect(container.querySelector('[data-testid="table-setup"]')!.textContent).toContain("Separate experimental units");
+  });
+
   it("gives each group of a long table its own column", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["len", "supp"], ["1", "VC"], ["2", "OJ"], ["3", "VC"]]), excluded: [{ row: 1, column: 0, reason: "Spilled" }] } } as never);
-    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { long }, given) => tableRead(long ? [["VC", "OJ"], ["1", "2"], ["3", ""]] : given));
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { long }, given) => long ? { ...(tableRead([["VC", "OJ"], ["2", "1"], ["3", ""]]) as object), marks: { excluded: [{ row: 2, column: 0, reason: "Spilled" }], struck: [] } } as never : tableRead(given));
     vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-long", message: "Long", params: { column: "supp", cell: "VC", value1: "len" } });
+    const drawn = vi.spyOn(researchChartApi, "draft");
     await renderWorkspace("en", savedView);
     await openDetails();
     await act(async () => button("Preview preparation")!.click());
     await closeDetails();
     await act(async () => button("len by supp")!.click());
-    // The marks named cells that stand elsewhere now.
-    expect(read.mock.lastCall![1]).toMatchObject({ long: { group: "supp", value: "len" }, excluded: undefined });
+    // The marks go along, and stay where the API says their cells are now.
+    const asked = read.mock.calls.find(([, input]) => input.long)![1];
+    expect(asked).toMatchObject({ long: { group: "supp", value: "len" }, excluded: [{ row: 1, column: 0, reason: "Spilled" }] });
+    await vi.waitFor(() => expect(JSON.parse(drawn.mock.lastCall![4]).table).toMatchObject({ cells: [["VC", "OJ"], ["2", "1"], ["3", ""]], excluded: [{ row: 2, column: 0, reason: "Spilled" }] }));
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("OJ");
   });
 

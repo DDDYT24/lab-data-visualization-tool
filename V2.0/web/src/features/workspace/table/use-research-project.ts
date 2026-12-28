@@ -9,7 +9,7 @@ import { pairedKind } from "@/domain/capabilities";
 import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { fitsReplicates, emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
@@ -331,21 +331,26 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }
   /** Reads a refused grid as what it seems to mean, as one step that undo takes back. */
   function readTableAs(reading: TableReading) {
-    if (reading === "grouped") return editTable({ ...table, tableType: "grouped" }, { key: "tableType" });
+    if (reading === "grouped") {
+      const replicates = fitsReplicates("grouped", table.replicates) ? table.replicates : "experimental_units";
+      return editTable({ ...table, tableType: "grouped", replicates }, { key: "tableType" });
+    }
     if (reading === "leftOut") return leaveOutMissing(true);
     const long = typeof reading === "object";
     const asked = long ? { long: reading } : reading === "cleared" ? { clearWords: true } : { decimalSign: reading };
-    // The cells of a long table move, so nothing that names a cell can stay with them.
-    const from: TableDraft = long ? { ...table, struck: undefined, excluded: undefined, origin: undefined, workbook: undefined } : table;
+    // The cells of a long table move, so it is no longer the table of its file.
+    const unlinked = long && { origin: undefined, workbook: undefined };
     void run(async () => {
-      const read = await researchApi.table(projectId, { ...tableInput, ...asked, ...(long && { struck: undefined, excluded: undefined, origin: undefined, workbook: undefined }) }, table.cells);
+      const read = await researchApi.table(projectId, { ...tableInput, ...asked, ...unlinked }, table.cells);
       if (!read.cells.length) return setTableProblem(read.refusal);
       // The chart may have been set meanwhile: its settings and steps stay. Another table is not this answer's.
       const now = latest.current;
       if (now.table !== table) return;
       const percent = Object.fromEntries((read.percent ?? []).filter((name) => table[name] === "unspecified").map((name) => [name, "%"]));
-      // A mark goes by the text of its cell.
-      now.editTable({ ...from, ...percent, cells: read.cells, ...(struck && !long && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
+      // A mark goes by the text of its cell, and with its cell where that moves.
+      const marked = read.marks ? { struck: orNone(strikes(read.cells, read.marks.struck)), excluded: orNone(read.marks.excluded) }
+        : struck && { struck: strikes(read.cells, struck) };
+      now.editTable({ ...table, ...unlinked, ...percent, cells: read.cells, ...marked }, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */

@@ -62,7 +62,7 @@ export function useChartTypes({ projectId, source, place, data: { mapping, group
       // The columns of an edited table are read again; those of its revision stand until then.
       ready: known || mapping !== null,
       onPoint: setPointed, onInside: (inside: boolean) => setHeld(inside ? (old) => old ?? types.map(({ key }) => key) : null),
-      onTake: (key: ChartTypeKey) => { if (isOwnChart(key) || key === kind) return; setTaken(key); onTake(key); },
+      onTake: (key: ChartTypeKey) => { if (isOwnChart(key)) return; if (key !== kind) setTaken(key); onTake(key); },
     },
   };
 }

@@ -17,16 +17,20 @@ function shown(cause: unknown, locale: "en" | "zh" = "en") {
   );
 }
 
+/** A value for a refusal: a number where its text counts. */
+const given = (code: string, name: string) => name === "count" ? 71 : code === "missing-values" && ["x", "half"].includes(name) ? { x: 23, half: 48 }[name]! : `<${name}>`;
+
 describe("refusal text", () => {
   it.each(Object.entries(refusals))("%s is worded in both languages with its values", (code, needed) => {
-    const params = Object.fromEntries(needed!.map((name) => [name, name === "count" ? 71 : `<${name}>`]));
+    const params = Object.fromEntries(needed!.map((name) => [name, given(code, name)]));
     for (const locale of ["en", "zh"] as const) {
       const text = shown(new LabVizApiError("API message", 422, code, params), locale);
       expect(text).not.toContain("API message");
       expect(text).not.toContain("refusals.");
       // `reason` and `files` choose the sentence, which may leave out `where`: tried below.
       for (const name of needed!.filter((name) => !["reason", "where", "files"].includes(name))) {
-        expect(text).toContain(name === "count" ? "71" : `&lt;${name}&gt;`);
+        const value = given(code, name);
+        expect(text).toContain(typeof value === "number" ? `${value}` : `&lt;${name}&gt;`);
       }
     }
   });

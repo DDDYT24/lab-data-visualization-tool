@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
-import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
+import { fitsReplicates, tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
 import { clipboardText, emptyAmong, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
 import { holds, movedCells, type TraceStore } from "@/features/workspace/shared/trace";
 import { pastedCells } from "@/lib/pasted-cells";
@@ -197,7 +197,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
               <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
                 onChange={(_, next: TableType | null) => {
                   if (!next) return;
-                  const replicates = value.replicates === (next === "column" ? "repeated_units" : "paired_rows") ? "experimental_units" : value.replicates;
+                  const replicates = fitsReplicates(next, value.replicates) ? value.replicates : "experimental_units";
                   // An untouched grid follows the type; one with values keeps them.
                   set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
                 }}>
@@ -211,7 +211,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
               <TextField select size="small" fullWidth label={t("replicates")} value={value.replicates} disabled={disabled}
                 required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
                 onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
-                {tableReplicates.filter((item) => item !== (value.tableType === "column" ? "repeated_units" : "paired_rows"))
+                {tableReplicates.filter((item) => fitsReplicates(value.tableType, item))
                   .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
               </TextField>
               <InfoTip label={t("replicatesTipLabel")}>

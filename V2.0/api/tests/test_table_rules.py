@@ -3,7 +3,8 @@
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -16,11 +17,13 @@ from labviz_api.research_preparation import (
     prepare,
     source_reader,
 )
-from labviz_api.research_store import listed_labels
+from labviz_api.research_reuse import Renames, renamed_chart
+from labviz_api.research_store import _listed_groups, listed_labels, present
 from labviz_api.research_tables import TableRequest, read_pasted, saved_table
 from labviz_api.table_rules import (
     LINE_BREAK,
     NUMERIC_HEADER,
+    by_group,
     canonical,
     refuse_cell,
     shown_number,
@@ -201,6 +204,8 @@ def test_each_file_has_its_own_decimal_sign() -> None:
             "table-invalid-number",
         ),
         ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"], ["", "7"]], "table-invalid-number"),
+        # What says that nothing could be measured is no group.
+        ([["Ctl", "Trt"], ["1", "ND"], ["2", "ND"], ["3", "<0.1"]], "table-invalid-number"),
         ([["G", "V"], ["a", "4"], ["a (2)", "5"], ["a", "6"]], "table-invalid-number"),
         ([["WT", "KO"], ["high", "4"], ["3", "5"]], "table-invalid-number"),
         # A word for "no value" is neither a name nor a slip.
@@ -369,3 +374,88 @@ def test_pairs_need_two_columns() -> None:
         assert refused.value.code == "table-pair-columns"
     with pytest.raises(ValidationError):
         TableRequest(table_type="xy", replicates="paired_rows", cells=[["x", "a"], ["1", "2"]])
+
+
+@pytest.mark.parametrize("subject", ["{}", "m{}"])
+def test_the_rows_of_a_long_table_keep_the_values_of_a_subject_together(subject: str) -> None:
+    rows = [("1", "pre", 1), ("2", "pre", 2), ("9", "pre", 3), ("3", "post", 2), ("4", "post", 1)]
+    cells = [["v", "g", "id"], *([value, group, subject.format(n)] for value, group, n in rows)]
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    # The subjects are no values to draw.
+    assert (refused.value.code, refused.value.params["column"]) == ("table-long", "g")
+    assert [refused.value.params[f"value{n}"] for n in range(1, 5)] == ["v", "", "", ""]
+    request = TableRequest(
+        table_type="column",
+        cells=cells,
+        long={"group": "g", "value": "v"},
+        struck=[[5, 0]],
+        excluded=[
+            {"row": 2, "column": 0, "reason": "Spilled"},
+            {"row": 1, "column": 2, "reason": "x"},
+        ],
+    )
+    read = read_pasted(request)
+    assert read["cells"] == [["pre", "post"], ["1", "4"], ["2", "3"], ["9", ""]]
+    # The marks go with their values.
+    excluded = [{"row": 2, "column": 0, "reason": "Spilled"}]
+    assert read["marks"] == {"excluded": excluded, "struck": [[1, 1]]}
+
+
+def test_a_group_called_na_is_a_group() -> None:
+    cells = [["ion", "v"], ["K", "1"], ["Na", "2"], ["K", "3"], ["Na", "4"]]
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    assert (refused.value.code, refused.value.params["column"]) == ("table-long", "ion")
+    long = {"group": "ion", "value": "v"}
+    read = read_pasted(TableRequest(table_type="column", cells=cells, long=long))
+    assert read["cells"] == [["K", "Na"], ["1", "2"], ["3", "4"]]
+
+
+def test_pairs_are_normalised_to_one_of_their_times() -> None:
+    data = paired([["before", "after"], ["1", "2"], ["3", "6"]])
+    spec = {"kind": "paired", "pairTimes": ["before", "after"], "summary": "none"}
+    normal = {"normalise": {"control": "before", "scale": "fold"}}
+    result = compute_chart(data, ScientificChartSpec.model_validate(spec | normal))
+    assert [(pair["first"], pair["second"]) for pair in result["pairs"]] == [(0.5, 1), (1.5, 3)]
+
+
+def test_saved_pairs_and_their_copies_keep_the_names_of_the_times() -> None:
+    # In the order of the alphabet, as 2.6 stored the groups of every table.
+    data = paired([["Drug 1", "Drug 2"], *map(list, SLEEP)])
+    shown = present(data, revision="r")
+    assert _listed_groups(cast(Any, None), "project", shown) == ["Drug 1", "Drug 2"]
+
+    renames = Renames(PreparationPlan.model_validate(data["plan"]), {"Drug 2": "Post"})
+    renamed = paired([["Drug 1", "Post"], *map(list, SLEEP)])
+
+    def copied(**spec: Any) -> dict[str, Any]:
+        chart = ScientificChartSpec.model_validate(spec)
+        recipe = cast(Any, SimpleNamespace(chart=chart, compared_groups=[]))
+        return renamed_chart(recipe, renames, renamed, style_every_group=False).model_dump()
+
+    pairs = copied(kind="paired", pairTimes=["Drug 2", "Drug 1"], summary="none")
+    assert pairs["pairTimes"] == ["Post", "Drug 1"]
+    row = {"label": "Dose", "groups": ["Drug 2"]}
+    bars = copied(kind="bar_points", conditions={"groups": ["Drug 1", "Drug 2"], "rows": [row]})
+    assert bars["conditions"]["rows"][0]["groups"] == ["Post"]
+
+
+def test_a_long_table_is_not_lined_up_by_a_column_that_only_may_be_the_subjects() -> None:
+    header = ["v", "g", "w", "id"]
+    rows = [
+        ["1.5", "a", "7", "1"],
+        ["2.5", "a", "8", "2"],
+        ["3.5", "b", "8", "1"],
+        ["4.5", "b", "7", "2"],
+    ]
+    assert by_group(header, rows, 1, 0) is None
+    # A second measurement has decimals; a name is no measurement.
+    decimals = [[*row[:2], row[2] + ".5", row[3]] for row in rows]
+    assert by_group(header, decimals, 1, 0).rows[1:] == [["1.5", "3.5"], ["2.5", "4.5"]]
+    named = [[*row[:3], "m" + row[3]] for row in rows]
+    assert by_group(header, named, 1, 0).rows[1:] == [["1.5", "3.5"], ["2.5", "4.5"]]

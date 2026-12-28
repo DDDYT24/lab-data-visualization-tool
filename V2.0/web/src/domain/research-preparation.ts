@@ -102,6 +102,8 @@ export const tableReplicates = ["experimental_units", "technical_repeats", "repe
 export type TableType = (typeof tableTypes)[number];
 export type TableReplicates = (typeof tableReplicates)[number];
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
+/** What replicates mean in a table of this type: a column table has no rows to follow a unit over, the others no pairs. */
+export const fitsReplicates = (tableType: TableType, replicates: TableReplicates | "") => replicates !== (tableType === "column" ? "repeated_units" : "paired_rows");
 /** The name the API gives a pasted table's source. */
 export const PASTED_TABLE = "pasted-table.tsv";
 /** The Prism file and data table a table came from, while its cells are as they were opened. */
@@ -132,6 +134,8 @@ export const sourceCell = (cell: { row: number; column: string; sheet?: string |
 const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: preparationPlanSchema });
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
+  // Where the marks of a long table stand once it has a column per group.
+  marks: z.object({ excluded: z.array(excludedCellSchema), struck: z.array(z.array(z.number())) }).optional(),
   notice: z.literal("numericHeader").optional(),
   // The units that every value had as a percent sign, once the signs were taken away.
   percent: z.array(z.enum(["unit", "xUnit"])).optional(),

@@ -426,9 +426,17 @@ def _compute_chart(
     prepared = without_missing(prepared, spec)
     normalisation = None
     if spec.normalise is not None:
+        times = paired_table(prepared) and LAYERS[spec.kind].x_axis == "pairTimes"
         observations, normalisation = normalise(
-            prepared["observations"], spec.normalise.control, spec.normalise.scale
+            # The control of pairs is one of their times.
+            [{**item, "group": item["time"]} for item in prepared["observations"]]
+            if times
+            else prepared["observations"],
+            spec.normalise.control,
+            spec.normalise.scale,
         )
+        if times:
+            observations = [{**item, "group": None} for item in observations]
         prepared = {**prepared, "observations": observations}
     checkpoint()
     result = build_strip(

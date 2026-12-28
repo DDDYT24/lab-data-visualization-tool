@@ -272,7 +272,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const pairable = !!onPairRows && dataPlace === "table" && missingRoles(pairedKind, data.mapping).length > 0;
   const types = useChartTypes({ projectId, source, place: dataPlace, data, onData, settings, language, known: older ? known !== null || !!draft.error : !table || known !== null || !!draft.error, live: size <= LIVE_VALUES,
     idle: active && (!pending || older !== null) && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error || blank,
-    onTake: (kind) => { if (pairable && kind === pairedKind) onPairRows!(); else editor.change(changedKind(settings, kind), true); } });
+    onTake: (kind) => { if (pairable && kind === pairedKind) onPairRows!(); else if (kind !== settings.kind) editor.change(changedKind(settings, kind), true); } });
   const peaks = useMemo(() => drawnPeaks(shownChart?.peakFit?.components, plan), [shownChart, plan]);
   const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: { shape: peek.shape, baseline: peek.baseline, ...(peek.positions && { positions: peek.positions }) } }, ...source }) : null;
   const peeked = useTypePictures({ projectId, wanted: peekInput ? { [settings.kind]: peekInput } : {}, order: [settings.kind], idle: active && !busy && !computing && size <= LIVE_VALUES, drawn: null })[settings.kind];

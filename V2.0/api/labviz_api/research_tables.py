@@ -149,15 +149,15 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    marks: dict[str, Any] = {}
     if request.long:
-        # The marks name cells that stand elsewhere now, so the browser sends none.
-        try:
-            header = canonical("column", rows[0] if rows else [])[0]
-            at = [header.index(request.long.group), header.index(request.long.value)]
-        except (PreparationError, ValueError):
-            at = []
-        # The buttons name only columns that can be read so.
-        rows = (by_group(header, rows[1:], *at) if at else None) or rows
+        rows, request = read_long(request, rows, request.long)
+        marks = {
+            "marks": {
+                "excluded": [item.model_dump() for item in request.excluded],
+                "struck": request.struck,
+            }
+        }
     if request.clear_words and request.table_type not in CHART_TABLES:
         start = int(request.table_type != "column")
         rows[1:] = [
@@ -175,12 +175,37 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
             for name, found in (("unit", percent), ("xUnit", first))
             if name == "unit" or request.table_type == "xy"
         }
-    result = read_rows(request, rows, namespace)
+    result = read_rows(request, rows, namespace) | marks
     if any(units.values()):
         result["percent"] = [name for name, found in units.items() if found]
     if rows and rows[0] and all(NUMERIC_HEADER.fullmatch(cell.strip()) for cell in rows[0]):
         result["notice"] = "numericHeader"
     return result
+
+
+def read_long(
+    request: TableRequest, rows: list[list[str]], long: LongColumns
+) -> tuple[list[list[str]], TableRequest]:
+    """The table with one column per group, and the marks at the places its values went to."""
+    try:
+        header = canonical("column", rows[0] if rows else [])[0]
+        group, value = header.index(long.group), header.index(long.value)
+    except (PreparationError, ValueError):
+        return rows, request
+    # The buttons name only columns that can be read so.
+    if (found := by_group(header, rows[1:], group, value)) is None:
+        return rows, request
+    excluded = [
+        item.model_copy(update={"row": to[0], "column": to[1]})
+        for item in request.excluded
+        if item.column == value and (to := found.moved.get(item.row))
+    ]
+    struck = [
+        list(to)
+        for row, column in request.struck
+        if column == value and (to := found.moved.get(row))
+    ]
+    return found.rows, request.model_copy(update={"excluded": excluded, "struck": struck})
 
 
 def excluded_cells(request: TableRequest, rows: list[list[str]]) -> dict[tuple[int, int], str]:

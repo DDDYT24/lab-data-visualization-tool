@@ -39,12 +39,12 @@ from .processing import ProcessingError
 from .refusals import PreparationError
 from .render_plan import plan_bytes
 from .research_chart_render import COLORS, draw_plan
-from .research_charts import ScientificChartSpec, compute_chart
+from .research_charts import ScientificChartSpec, compute_chart, grouped_by_time
 from .research_dataset import encode_raw
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
 from .research_figure_store import artifact_row, board_row
-from .research_preparation import PreparationPlan, TableStep, prepare
+from .research_preparation import PreparationPlan, TableStep, paired_table, prepare
 from .research_store import ResearchStore
 from .research_template_store import (
     NewBoard,
@@ -429,7 +429,10 @@ def renamed_chart(
     if not clustered:
         for style in chart["categoryStyles"]:
             style["group"] = renames.group(style["group"])
-    found = {o["group"] for o in prepared["observations"] if o["exclusionReason"] is None}
+    observations = grouped_by_time(prepared, recipe.chart)["observations"]
+    found = {o["group"] for o in observations if o["exclusionReason"] is None}
+    if paired_table(prepared):
+        chart["pairTimes"] = [renames.group(time) for time in chart["pairTimes"]]
     if normalise := chart.get("normalise"):
         normalise["control"] = renames.group(normalise["control"])
     if test := chart.get("test"):
@@ -459,7 +462,7 @@ def renamed_chart(
             chart[key] = [renames.group(group) for group in order]
     if style_every_group:
         known = {style["group"] for style in chart["categoryStyles"]}
-        groups = {o[field] for o in prepared["observations"]}
+        groups = {o[field] for o in observations}
         for group in sorted(groups - known, key=lambda x: (x is not None, x or "")):
             code = int(hashlib.sha256(str(group).encode()).hexdigest()[:8], 16)
             chart["categoryStyles"].append(
