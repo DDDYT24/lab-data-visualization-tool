@@ -8,8 +8,10 @@ table. The browser has quick copies of three of them (``table-draft.ts``); both 
 from __future__ import annotations
 
 import json
+import math
 import re
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -94,6 +96,115 @@ def plain_number(value: str) -> float:
     if "_" in value:
         raise ValueError
     return float(value)
+
+
+def is_number(text: str) -> bool:
+    try:
+        return math.isfinite(plain_number(text))
+    except ValueError:
+        return False
+
+
+DecimalSign = Literal[".", ","]
+#: What spreadsheets put between thousands, beside a point or a comma.
+SPACES = " \u00a0\u2009\u202f'\u2019"
+_NUMBER = {
+    decimal: re.compile(
+        rf"([+-]?)\s*([0-9]{{1,3}}(?:(?P<by>[{other}{SPACES}])[0-9]{{3}}(?:(?P=by)[0-9]{{3}})*)?"
+        rf"|[0-9]*)(?:{re.escape(decimal)}([0-9]*))?([eE][+-]?[0-9]+)?"
+    )
+    for decimal, other in ((".", ","), (",", "."))
+}
+
+
+def _is_sign(char: str) -> bool:
+    return char == "%" or unicodedata.category(char) == "Sc"
+
+
+def shown_number(text: str, decimal: DecimalSign) -> str | None:
+    """The number of a cell written as people do ("$1,200", "12 %", "1.234,5"), as a plain one.
+
+    None when it is no such number with this decimal sign. The percent sign is only taken away:
+    12% is written as 12, as its reader sees it.
+    """
+    if len(text) > 64 or sum(map(_is_sign, text)) > 1:
+        return None
+    digits = "".join(char for char in text if not _is_sign(char)).replace("\u2212", "-").strip()
+    found = _NUMBER[decimal].fullmatch(digits)
+    if not found or not any(char.isdigit() for char in digits.lower().split("e")[0]):
+        return None
+    sign, whole, by, decimals, power = found.groups()
+    plain = sign + (whole.replace(by, "") if by else whole)
+    return plain + (f".{decimals}" if decimals else "") + (power or "")
+
+
+def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: bool) -> None:
+    """Refuse a cell that is no number, with the numbers it may mean when it only looks like one.
+
+    ``others`` are the cells the table reads as numbers. A comma is the decimal sign in all of
+    them or in none, so one cell can settle what another leaves open.
+    """
+    cell = text.strip()
+    signed = (shown_number(cell, "."), shown_number(cell, ","))
+    if signed == (None, None):
+        if x:
+            fail("table-invalid-x", f"Row {row}: X must be a number.", row=row)
+        fail(
+            "table-invalid-number",
+            f"Row {row}, {column}: expected a number.",
+            row=row,
+            column=column,
+        )
+    points = commas = True
+    example = None
+    for other in others:
+        found = (shown_number(other.strip(), "."), shown_number(other.strip(), ","))
+        if found == (None, None):
+            continue
+        points &= found[0] is not None
+        commas &= found[1] is not None
+        if example is None and found[0] != found[1] and not is_number(other):
+            example = (other.strip(), *found)
+    # Without a cell that the two signs read differently, one offer says it all.
+    shown, point, comma = example or (cell, *signed)
+    commas &= example is not None or not points
+    fail(
+        "table-signs",
+        f"Row {row}, {column}: {cell} is written with more than a number.",
+        row=row,
+        column=column,
+        cell=cell,
+        example=shown if points and commas else cell,
+        point=(point if commas else signed[0]) or "" if points else "",
+        comma=(comma if points else signed[1]) or "" if commas else "",
+    )
+
+
+def without_signs(
+    rows: list[list[str]], decimal: DecimalSign, first: int
+) -> tuple[list[list[str]], list[bool]]:
+    """The cells below the header, from column ``first`` on, as plain numbers.
+
+    Beside them, for each column, whether all of its values were percentages.
+    """
+    percent = [
+        bool(cells) and all(cell.strip().strip("%") != cell.strip() for cell in cells)
+        for cells in (
+            [row[at] for row in rows[1:] if row[at].strip()] for at in range(len(rows[0]))
+        )
+    ]
+    body = [
+        [
+            shown
+            if at >= first
+            and (decimal == "," or not is_number(cell))
+            and (shown := shown_number(cell, decimal)) is not None
+            else cell
+            for at, cell in enumerate(row)
+        ]
+        for row in rows[1:]
+    ]
+    return [rows[0], *body], percent
 
 
 def numbered(columns: list[str]) -> list[str]:

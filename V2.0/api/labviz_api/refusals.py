@@ -213,6 +213,7 @@ RefusalCode = Literal[
     "table-invalid-x",
     "table-repeated-level",
     "table-row-label",
+    "table-signs",
     "table-unread-column",
     "template-blocked",
     "template-field",
@@ -316,6 +317,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-duplicate-block": ("block",),
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
+    "table-signs": ("row", "column", "cell"),
     "table-repeated-level": ("file", "files", "row", "level"),
     "table-row-label": ("row",),
     "table-unread-column": ("column",),
@@ -396,3 +398,8 @@ def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tup
                 raise
             later += 1
     return listed, later
+
+
+#: Values a refusal carries for the button beside its text, which uses none of them: the cell that
+#: is shown as the example, and what it is with a decimal point and with a decimal comma.
+OFFERS: dict[RefusalCode, tuple[str, ...]] = {"table-signs": ("example", "point", "comma")}

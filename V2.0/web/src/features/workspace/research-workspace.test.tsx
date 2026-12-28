@@ -793,6 +793,31 @@ describe("a Prism file", () => {
     expect(refused()).toBeNull();
   });
 
+  it("writes a table with thousands or decimal commas as plain numbers, whichever the user means", async () => {
+    const cells = [["WT", "KO"], ["1,234%", "1,410%"]];
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { decimalSign }, given) => ({
+      ...tableRead(decimalSign ? [["WT", "KO"], ["1.234", "1.410"]] : given) as object, ...(decimalSign && { percent: ["unit"] }) }) as never);
+    const preview = vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-signs", message: "Signs",
+      params: { row: 2, column: "WT", cell: "1,234%", example: "1,234%", point: "1234", comma: "1.234" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    expect(container.textContent).toContain("Row 2, WT: “1,234%” holds more than a number.");
+    expect(button("1,234% → 1234")).toBeTruthy();
+    await act(async () => button("1,234% → 1.234")!.click());
+    expect(read.mock.lastCall![1].decimalSign).toBe(",");
+    expect(container.textContent).not.toContain("holds more than a number");
+
+    preview.mockRejectedValue({ message: "End of test request" });
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    expect(read.mock.lastCall![1]).toMatchObject({ unit: "%" });
+    expect(read.mock.lastCall![1].decimalSign).toBeUndefined();
+    expect(read.mock.lastCall![2]).toEqual([["WT", "KO"], ["1.234", "1.410"]]);
+  });
+
   it("says when the saved exclusions name values that are no cell of the table", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(savedCells) } as never);
     vi.spyOn(researchApi, "table").mockResolvedValue(tableRead(savedCells));

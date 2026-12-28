@@ -1081,6 +1081,7 @@
     "table-invalid-x": "第 {row} 行：X 必须是数字。",
     "table-repeated-level": "{files, plural, =1 {第 {row} 行} other {{file} 第 {row} 行}}：{level} 已在上方出现；跨行追踪的同一单位在每个水平只测一次。",
     "table-row-label": "第 {row} 行：请在第一列填写因素 B 的水平。",
+    "table-signs": "第 {row} 行，{column}：“{cell}” 里除了数字还有别的符号。",
     "table-unread-column": "表格不读取 {column} 这一列；数据只能包含表格中的列。",
     "template-blocked": "应用前请至少解决一个面板。",
     "template-field": "请映射缺少的字段：{field}",
@@ -1441,6 +1442,8 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "signsRead": "{cell} → {number}",
+    "signsHint": "整张表的数字都这样改写",
     "setup": "表格设置",
     "details": "项目详情",
     "closeDetails": "关闭详情",

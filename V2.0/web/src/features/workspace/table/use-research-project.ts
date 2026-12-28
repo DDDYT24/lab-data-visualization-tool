@@ -8,7 +8,7 @@ import { desktopDraftBase, desktopDraftValue, forgetDesktopDraft, moveDesktopDra
 import { newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type DecimalSign } from "@/domain/research-preparation";
 import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
@@ -326,6 +326,16 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (state.around.plan.mapping.value) await showPreview(state.around);
     }, "computing");
   }
+  /** Write the numbers of the grid without their signs, as one step that undo takes back. */
+  function readSigns(decimalSign: DecimalSign) {
+    void run(async () => {
+      const read = await researchApi.table(projectId, { ...tableInput, decimalSign }, table.cells);
+      if (!read.cells.length) return setTableProblem(read.refusal);
+      const percent = Object.fromEntries((read.percent ?? []).filter((name) => table[name] === "unspecified").map((name) => [name, "%"]));
+      // A mark goes by the text of its cell.
+      editTable({ ...table, ...percent, cells: read.cells, ...(struck && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
+    }, "computing");
+  }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
   async function readTable() {
     const read = await researchApi.table(projectId, tableInput, table.cells);
@@ -508,7 +518,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, chooseUnit, editTable, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, readSigns, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

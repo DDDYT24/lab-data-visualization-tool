@@ -112,7 +112,10 @@ export type ExcludedCell = z.infer<typeof excludedCellSchema>;
 export type TableInput = TableOptions & {
   rowHeader: string; struck?: number[][]; struckReason?: string; excluded?: ExcludedCell[]; origin?: PrismOrigin;
   workbook?: WorkbookOrigin;
+  /** Asks for the cells without currency, percent and thousands, their numbers having this decimal sign. */
+  decimalSign?: DecimalSign;
 };
+export type DecimalSign = "." | ",";
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
 export const sourceCell = (cell: { row: number; column: string; sheet?: string | null }, source: string) =>
@@ -121,6 +124,8 @@ const tableSourceSchema = z.object({ name: z.string(), text: z.string(), plan: p
 export const researchTableSchema = z.object({
   cells: z.array(z.array(z.string())),
   notice: z.literal("numericHeader").optional(),
+  // The units that every value had as a percent sign, once the signs were taken away.
+  percent: z.array(z.enum(["unit", "xUnit"])).optional(),
   // The excluded cells that hold no measurement.
   exclusionNotice: z.object({ code: z.literal("exclusions-unplaced"), cells: z.array(z.tuple([z.number(), z.number()])) }).optional(),
   source: tableSourceSchema.optional(),

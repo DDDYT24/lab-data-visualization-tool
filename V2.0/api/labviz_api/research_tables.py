@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field, model_validator
 
@@ -30,6 +30,8 @@ from .table_rules import (
     NUMERIC_HEADER,
     PASTED_NAME,
     ChartTableStep,
+    ChartTableType,
+    DecimalSign,
     StruckCells,
     canonical,
     chart_columns,
@@ -38,9 +40,12 @@ from .table_rules import (
     source_cells,
     stable_id,
     struck_values,
+    without_signs,
 )
 
 Label = Annotated[str, Field(min_length=1, max_length=64)]
+#: Tables that are kept for a chart of their own.
+CHART_TABLES = get_args(ChartTableType)
 GridCells = Annotated[list[list[str]], Field(max_length=LIMITS["aggregateRows"] + 1)]
 
 
@@ -78,6 +83,9 @@ class TableRequest(ResearchModel):
     )
     origin: PrismOrigin | None = None
     workbook: WorkbookOrigin | None = None
+    #: Asked for by the user: take currency, percent and thousands out of the numbers, which
+    #: have this decimal sign. The cells that come back are plain, and the grid shows them.
+    decimal_sign: DecimalSign | None = None
 
     @model_validator(mode="after")
     def units_have_rows(self) -> TableRequest:
@@ -127,7 +135,16 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    units = {}
+    if request.decimal_sign and len(rows) > 1 and request.table_type not in CHART_TABLES:
+        rows, percent = without_signs(
+            rows, request.decimal_sign, int(request.table_type == "grouped")
+        )
+        first = [] if request.table_type == "column" else [percent.pop(0)]
+        units = {"unit": any(percent), "xUnit": request.table_type == "xy" and any(first)}
     result = read_rows(request, rows, namespace)
+    if any(units.values()):
+        result["percent"] = [name for name, found in units.items() if found]
     if rows and rows[0] and all(NUMERIC_HEADER.fullmatch(cell.strip()) for cell in rows[0]):
         result["notice"] = "numericHeader"
     return result

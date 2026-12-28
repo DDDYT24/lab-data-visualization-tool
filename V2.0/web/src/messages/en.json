@@ -1081,6 +1081,7 @@
     "table-invalid-x": "Row {row}: X must be a number.",
     "table-repeated-level": "{files, plural, =1 {Row {row}} other {{file}, row {row}}}: {level} is already a row above; a unit followed across the rows is measured once at each level.",
     "table-row-label": "Row {row}: enter its factor B level in the first column.",
+    "table-signs": "Row {row}, {column}: “{cell}” holds more than a number.",
     "table-unread-column": "The table does not read {column}; the data can hold only the table's columns.",
     "template-blocked": "Resolve at least one panel before applying.",
     "template-field": "Map the missing field: {field}",
@@ -1441,6 +1442,8 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "signsRead": "{cell} → {number}",
+    "signsHint": "Writes every number of the table this way",
     "setup": "Table settings",
     "details": "Project details",
     "closeDetails": "Close details",

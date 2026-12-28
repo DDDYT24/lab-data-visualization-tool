@@ -989,6 +989,11 @@
     "table-row-label": [
       "row"
     ],
+    "table-signs": [
+      "row",
+      "column",
+      "cell"
+    ],
     "table-unread-column": [
       "column"
     ],

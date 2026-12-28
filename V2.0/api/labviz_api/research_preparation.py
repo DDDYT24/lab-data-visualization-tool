@@ -7,6 +7,7 @@ import hashlib
 import io
 import math
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from statistics import mean
@@ -22,8 +23,10 @@ from .table_rules import (
     ChartTableStep,
     TableBlock,
     fail,
+    is_number,
     numbered,
     plain_number,
+    refuse_cell,
     stable_id,
     validate_chart_source,
 )
@@ -513,6 +516,11 @@ def read_table(
         )
     levels: set[str | float] = set()
     expanded = []
+    read = [*fields, *([step.row_field] if step.table_type == "xy" and step.row_field else [])]
+
+    def readings() -> Iterator[str]:
+        return (row["cells"][field] for row in rows for field in read)
+
     # Units are numbered by their row among the table's rows, continuing across stacked files.
     # Refusals name the row as lineage and the grid do: the line of the source, the header 1.
     for number_in_table, row in enumerate(rows, 1):
@@ -521,16 +529,9 @@ def read_table(
         filled = [field for field in fields if cells[field].strip()]
         if filled and step.table_type == "xy":
             x_text = cells[step.row_field or ""]
-            try:
-                x = plain_number(x_text)
-            except ValueError:
-                x = math.nan
-            if not math.isfinite(x):
-                fail(
-                    "table-invalid-x",
-                    f"Row {line}: X must be a number.",
-                    row=line,
-                )
+            if not is_number(x_text):
+                refuse_cell(x_text, step.row_field or "", line, readings(), x=True)
+            x = plain_number(x_text)
         if filled and step.table_type == "grouped" and not cells[step.row_field or ""].strip():
             fail(
                 "table-row-label",
@@ -559,17 +560,8 @@ def read_table(
                 value = cells[field].strip()
                 if not value:
                     continue
-                try:
-                    reading = plain_number(value)
-                except ValueError:
-                    reading = math.nan
-                if not math.isfinite(reading):
-                    fail(
-                        "table-invalid-number",
-                        f"Row {line}, {field}: expected a number.",
-                        row=line,
-                        column=field,
-                    )
+                if not is_number(value):
+                    refuse_cell(value, field, line, readings(), x=False)
                 if step.replicates == "repeated_units":
                     unit = f"{block.label} {replicate}"
                     sample = f"{unit} / {number_in_table}"

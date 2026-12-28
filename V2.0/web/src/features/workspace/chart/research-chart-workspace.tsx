@@ -14,11 +14,12 @@ import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import { hasInexactIntervals } from "@/domain/research-analysis";
 import type { ChartDraftInput, ChartDraftSource, ChartHistory, ChartOrigin, DraftTable, DrawnChart, PeakFit, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
-import { shownUnit, sourceCell } from "@/domain/research-preparation";
+import { shownUnit, sourceCell, type DecimalSign } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { InBar } from "@/features/workspace/shared/bar-places";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import { LaterWork } from "@/features/workspace/shared/later-work";
+import { signsOffer } from "@/features/workspace/shared/signs-offer";
 import type { TraceStore } from "@/features/workspace/shared/trace";
 import { COLUMN_HEIGHT, ownScroll } from "@/features/workspace/shared/own-scroll";
 import { ChartTestResults, TestNotices } from "@/features/workspace/shared/research-chart-results";
@@ -66,7 +67,7 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
-  place = "table", onNameColumn, onSaved, onColumns, onChart, trace, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
+  place = "table", onNameColumn, onSaved, onColumns, onChart, onSigns, trace, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
   /** Told what the figure says of the table: the names of its columns in its order, their numbers, and the colours of its groups. */
   onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; colors: Map<string, string>; current: boolean } | null) => void;
@@ -74,6 +75,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   trace?: TraceStore;
   /** Told which saved chart is on the screen. */
   onChart?: (chart: ChartOrigin | null) => void;
+  /** Writes the numbers of the table without their percent signs, currencies and thousands. */
+  onSigns?: (sign: DecimalSign) => void;
   /** The table as edited since the revision; null while the revision is what is on the screen. */
   table?: DraftTable | null; values?: number;
   /** Saves that table and gives its revision; null when it could not be saved, which it says itself. */
@@ -326,7 +329,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   }
   const refusal = !!draft.error && <Alert severity="error" data-testid="chart-refusal" action={refusedPeak !== null
     ? <Button color="inherit" size="small" onClick={() => setPeakFit(withoutPeak(settings.peakFit, [], refusedPeak))}>{text("removePeak")}</Button>
-    : unfound ? <Button color="inherit" size="small" onClick={placeThem}>{text("placePeaks")}</Button> : isRefusal(draft.error) ? undefined
+    : unfound ? <Button color="inherit" size="small" onClick={placeThem}>{text("placePeaks")}</Button> : isRefusal(draft.error) ? onSigns && signsOffer(draft.error, onSigns, busy)
     : <Button color="inherit" size="small" onClick={draft.redraw}>{text("retry")}</Button>}>
     {text(draft.current ? "resultsNotComputed" : "notDrawn", { reason: refusalText(draft.error) })}</Alert>;
 

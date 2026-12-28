@@ -13,7 +13,7 @@ import pytest
 from labviz_api.engine.layers import LAYERS, violin
 from labviz_api.engine.stats import SUMMARIES
 from labviz_api.processing import MAX_CLASSIC_GROUPS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS
-from labviz_api.refusals import PARAMS, STATUS, PreparationError, RefusalCode
+from labviz_api.refusals import OFFERS, PARAMS, STATUS, PreparationError, RefusalCode
 from labviz_api.render_plan import RenderPlan
 from labviz_api.research_charts import MAX_GROUPS, ScientificChartSpec
 from labviz_api.research_figure_store import refusal, refusal_text
@@ -62,7 +62,8 @@ def test_every_refusal_is_listed_and_passes_the_values_its_text_needs() -> None:
     assert not CODES & UNSEEN.keys()
     assert PARAMS.keys() | STATUS.keys() <= CODES
     for where, code, params in calls:
-        assert params.keys() == set(PARAMS.get(code, ())), where  # type: ignore[call-overload]
+        needed = {*PARAMS.get(code, ()), *OFFERS.get(code, ())}  # type: ignore[call-overload]
+        assert params.keys() == needed, where
 
 
 @pytest.mark.parametrize("locale", ["zh", "en"])
@@ -225,8 +226,8 @@ OTHER_MEANINGS = {
     "api/labviz_api/plan_axes.py": 2,
     "api/labviz_api/figure_spec.py": 3,  # the layer kinds of FigureSpec v2, a contract of its own
     "web/src/domain/figure-spec.ts": 3,
-    "api/labviz_api/research_preparation.py": 3,  # the XY input table, independent of chart kind
-    "api/labviz_api/research_tables.py": 3,
+    "api/labviz_api/research_preparation.py": 4,  # the XY input table, independent of chart kind
+    "api/labviz_api/research_tables.py": 4,
     "api/labviz_api/table_rules.py": 1,
     "api/labviz_api/research_chart_draft.py": 1,
     "web/src/domain/research-charts.ts": 1,

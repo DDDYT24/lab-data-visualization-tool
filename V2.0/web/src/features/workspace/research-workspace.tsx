@@ -18,6 +18,7 @@ import { useRefusalText } from "@/lib/use-refusal-text";
 import { InBar } from "./shared/bar-places";
 import { LaterWork } from "./shared/later-work";
 import { COLUMN_HEIGHT, ownScroll } from "./shared/own-scroll";
+import { signsOffer } from "./shared/signs-offer";
 import { traceStore } from "./shared/trace";
 import { TableChartTypes } from "./chart/chart-type-strip";
 import { ResearchCountChart } from "./chart/research-count-chart";
@@ -140,7 +141,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         {task === "data" && <Box onKeyDown={edits.onKeyDown} sx={{ order: 1 }}><EditHistoryButtons compact history={edits} disabled={busy} /></Box>}
         {view?.supported && <Tooltip title={tt("details")}><IconButton aria-label={tt("details")} aria-haspopup="dialog" onClick={() => setDetailsOpen(true)} sx={{ order: 2, width: 36, height: 36 }}><FactCheckOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
       </InBar>}
-      {!!error && <Alert severity="error" action={
+      {!!error && <Alert severity="error" action={signsOffer(error, project.readSigns, busy) ??
         <Button onClick={() => void project.reload()}>
           {text("Reload saved status", "刷新已保存状态")}
         </Button>
@@ -193,7 +194,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}
-          trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onSaved={() => setChartGeneration((value) => value + 1)} />
+          trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onSigns={project.readSigns} onSaved={() => setChartGeneration((value) => value + 1)} />
       </Box>}
       </Box>
       </Box>
