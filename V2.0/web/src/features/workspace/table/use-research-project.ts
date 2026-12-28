@@ -10,7 +10,7 @@ import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, typ
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal } from "@/domain/research-preparation";
-import { letter, newTableDraft, numericFirstRow, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { clipboardText, letter, newTableDraft, numericFirstRow, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
 import { useEditHistory } from "@/features/workspace/shared/use-edit-history";
@@ -177,7 +177,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     catch (cause) { setError(cause); }
     finally { setBusy(false); }
   }
-  function inspectSources(chosen: File[], otherRow = false) {
+  /** `asked`: the files are the table that is open, so they take its place. */
+  function inspectSources(chosen: File[], otherRow = false, asked = false) {
     if (!chosen.length) return;
     lastFiles.current = chosen;
     updateHandoff(projectId, { files: chosen });
@@ -199,7 +200,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       // The first files of a project are saved and drawn at once as what they seem to hold, as a
       // pasted table is. What cannot be prepared so waits with its columns named, to be put right,
       // and so do files beside a table that was worked on: saving would take its place.
-      if (latest.current.view?.revisionId || latest.current.worked) return;
+      if (latest.current.view?.revisionId || (latest.current.worked && !asked)) return;
       if (sameValue(charted, newChartSettings())) setSettings({ ...charted, ...changedKind(charted, kind) });
       setOperation("computing");
       const result = await prepare(proposed, tables);
@@ -352,8 +353,15 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (state.around.plan.mapping.value) await showPreview(state.around);
     }, "computing");
   }
-  /** Reads a refused grid as what it seems to mean, as one step that undo takes back. */
-  function readTableAs(reading: TableReading) {
+  /** Reads a refused grid as what it seems to mean, as one step that undo takes back; `kind` is its chart. */
+  function readTableAs(reading: TableReading, kind?: ChartSettings["kind"]) {
+    if (reading === "records") {
+      // What was left out stays out: as files the values would come back.
+      const left = new Set([...struckCells(table), ...(table.excluded ?? [])].map(({ row, column }) => `${row},${column}`));
+      const cells = table.cells.map((row, at) => row.map((cell, column) => left.has(`${at},${column}`) ? "" : cell));
+      chooseEntry("files");
+      return inspectSources([new File([clipboardText(cells)], `${tt("pastedTable")}.tsv`, { type: "text/tab-separated-values" })], false, true);
+    }
     if (reading === "grouped" || reading === "datesAsX") {
       const tableType = reading === "grouped" ? reading : "xy";
       const replicates = fitsReplicates(tableType, table.replicates) ? table.replicates : "experimental_units";
@@ -378,7 +386,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       // A mark goes by the text of its cell, and with its cell where that moves.
       const marked = read.marks ? { struck: orNone(strikes(read.cells, read.marks.struck)), excluded: orNone(read.marks.excluded) }
         : struck && { struck: strikes(read.cells, struck) };
-      now.editTable({ ...table, ...unlinked, ...percent, cells: read.cells, ...marked }, { key: "tidy" });
+      const next = { ...table, ...unlinked, ...percent, cells: read.cells, ...marked };
+      if (kind && kind !== now.settings.kind) now.takeWithChart(next, kind, "tidy"); else now.editTable(next, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
@@ -567,13 +576,13 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     takeWithChart({ ...table, replicates: "paired_rows" }, pairedKind, "replicates");
   }
   /** The table read in another way and the chart that shows it, as one step. */
-  function takeWithChart(next: TableDraft, kind: ChartSettings["kind"], key: "replicates" | "tableType") {
+  function takeWithChart(next: TableDraft, kind: ChartSettings["kind"], key: "replicates" | "tableType" | "tidy") {
     const nextSettings = { ...settings, ...changedKind(settings, kind) };
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
   function takeProposal({ tableType, kind, replicates, long }: TableProposal) {
-    if (long) return readTableAs(long);
+    if (long) return readTableAs(long, kind ?? undefined);
     if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
     if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });
     if (tableType !== "column") return takeWithChart({ ...table, tableType }, kind, "tableType");
@@ -590,7 +599,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     if (found && now.table.cells === cells && now.table.tableType === "column" && sameValue(now.settings, settings)) now.takeProposal(found);
   }
   const current = {
-    table, plan, view, settings, entry, editTable, takeProposal, saving: busy && operation === "saving",
+    table, plan, view, settings, entry, editTable, takeWithChart, takeProposal, saving: busy && operation === "saving",
     worked: tableHasValues(table.cells) || edits.stack.undo.length + edits.stack.redo.length > 0,
   };
   const latest = useRef(current);

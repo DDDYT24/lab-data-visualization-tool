@@ -1518,6 +1518,8 @@
     "datesAsX": "Use the dates as X",
     "datesAsXHint": "The table becomes an XY table",
     "longRead": "{value} by {group}",
+    "recordsRead": "Read each row as one record",
+    "recordsHint": "Keeps every column, to choose the value, the group and X from",
     "longHint": "Gives each group its own column",
     "namesInRows": "Use it as row names",
     "namesHint": "The table becomes a Grouped table: its first column names the rows",

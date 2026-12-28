@@ -13,6 +13,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { RiskTable } from "@/components/common/risk-table";
 import { formatNumber } from "@/domain/methods-sentence";
 import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/api/research-api";
+import { isRefusal } from "@/lib/api/labviz-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
@@ -40,7 +41,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
   const shown = preview && current(preview.input) ? preview : undefined;
   const locked = disabled || pending !== null;
 
-  async function createPreview() {
+  async function createPreview(asked = true) {
     const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
@@ -48,13 +49,14 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     try {
       setPreview({ input, chart: await researchApi.survivalChart(projectId, input) });
     } catch (error) {
-      setProblem({ input, error });
+      // A table that is not finished is told so when its chart is asked for.
+      if (asked || !isRefusal(error)) setProblem({ input, error });
     } finally {
       setPending(null);
     }
   }
 
-  useFirstDrawing(!locked, tableHasValues(cells), createPreview);
+  useFirstDrawing(!locked, tableHasValues(cells), () => void createPreview(false));
 
   async function capture(input: SurvivalChartInput, planHash: string) {
     setPending("capture");

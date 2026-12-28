@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { buildPlanOption, planText } from "@/components/common/render-plan-option";
 import { renderPlanSchema, type RenderPlan } from "@/domain/render-plan";
+import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchApi } from "@/lib/api/research-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import en from "@/messages/en.json";
@@ -104,6 +105,24 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   expect(button("Download SVG")).toBeUndefined();
   await act(async () => button("Preview chart").click());
   expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: false });
+});
+
+it("says what is wrong with an unfinished table only when its chart is asked for", async () => {
+  const preview = vi.spyOn(researchApi, "survivalChart").mockRejectedValue(new LabVizApiError("Not a number", 422, "table-invalid-number", { row: 2, column: "event" }));
+  const cells = [["time", "event", "group"], ["1", "", ""]];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  const show = (disabled: boolean) => act(async () => root!.render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project" cells={cells} disabled={disabled} /></QueryClientProvider>
+    </NextIntlClientProvider>,
+  ));
+  await show(true);
+  expect(preview).not.toHaveBeenCalled();
+  await show(false);
+  expect(preview).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => button("Preview chart").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(en.refusals["table-invalid-number"].replace("{row}", "2").replace("{column}", "event"));
 });
 
 it("keeps matching English and Chinese message keys and names the default interval", () => {

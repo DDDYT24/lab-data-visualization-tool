@@ -83,6 +83,7 @@ def rows(text: str) -> list[list[str]]:
         ("Time|Event|Group 5|1|A 8|0|A 3|1|B", "survival", None),
         # Runs beside each other: none of them names the rows.
         ("Run_1|Run_2|Run_3 850|960|880 740|940|880 900|960|880 850|930|890", "column", None),
+        ("Run_1_(ms)|Run_2_(ms) 850|960 740|940 900|960 850|930", "column", None),
         # Nothing to go by.
         ("WT 1.5", "column", "grouped_strip"),
     ],
@@ -114,10 +115,38 @@ def test_replicates_are_known_however_their_name_comes_again(again: str) -> None
         ("Treatment|Dose|Value A|1|1.1 A|2|1.2 B|1|2.1 B|2|2.2", None),
         ("Gene|Value Actb|1.1 Tp53|1.2 Myc|2.1 Gapdh|2.2", None),
         ("WT|KO 1.5|2.5 1.6|2.4 1.4|2.2 1.5|2.1", None),
+        # By the names the columns are read with: two can share one, or have none.
+        ("Value|Value 1.5|WT 1.6|WT 2.5|KO 2.4|KO", {"group": "Value (2)", "value": "Value"}),
+        ("Line| WT|1.5 WT|1.6 KO|2.5 KO|2.4", {"group": "Line", "value": "Line (2)"}),
+        # What stands in a column without a name is not lost either.
+        ("Line|Value| WT|1.5|NA WT|1.6| KO|2.5| KO|2.4|", None),
     ],
 )
 def test_names_and_values_alone_are_parted(table: str, long: dict[str, str] | None) -> None:
     assert names_and_values(rows(table)) == long
+
+
+def test_a_long_table_is_parted_beyond_the_rows_that_are_looked_at() -> None:
+    body = [["Ctrl" if i < 2500 else "Drug", f"{i % 37}.5", ""] for i in range(5000)]
+    header = ["Arm", "Value", ""]
+    assert names_and_values([header, *body]) == {"group": "Arm", "value": "Value"}
+    assert propose_table([header, *body]).kind == "violin"
+    body[-1][2] = "late"
+    assert names_and_values([header, *body]) is None
+
+
+def test_the_shape_of_a_group_is_shown_where_the_group_has_many_values() -> None:
+    few = [["ABC"[i % 3], f"{i % 37}.5"] for i in range(300)]
+    assert propose_table([["Arm", "Value"], *few]) == ("column", "grouped_strip", None)
+
+
+@pytest.mark.parametrize("again", ["{}", "", "{} ({})"])
+def test_replicates_without_names_of_rows_are_groups(again: str) -> None:
+    # The first column is a replicate like the others, also where its values rise.
+    header = [again.format(g, n) if n > 1 else g for g in ("WT", "KO") for n in (1, 2, 3)]
+    body = [["11", "15", "11", "20", "22", "25"], ["12", "13", "16", "21", "24", "23"]]
+    body += [["14", "12", "18", "26", "27", "22"], ["19", "12", "17", "26", "28", "21"]]
+    assert propose_table([header, *body]) == ("column", "grouped_strip", None)
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:

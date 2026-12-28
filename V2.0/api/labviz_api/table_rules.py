@@ -336,6 +336,8 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             f"{repeated[0]} names a group in every row.",
             column=repeated[0],
             cell=short(words[repeated[0]][0]),
+            # One column per group would leave the others behind: a dose, or the subject.
+            more="yes" if len(fields) > 2 else "",
             value1=value1,
             value2=value2,
             value3=value3,

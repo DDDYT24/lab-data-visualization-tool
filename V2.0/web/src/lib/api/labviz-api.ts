@@ -74,6 +74,9 @@ export class LabVizApiError extends Error {
   }
 }
 
+/** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
+export const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
+
 async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
 

@@ -23,7 +23,7 @@ import { tableOffer, type TableReading } from "@/features/workspace/shared/table
 import type { TraceStore } from "@/features/workspace/shared/trace";
 import { COLUMN_HEIGHT, ownScroll } from "@/features/workspace/shared/own-scroll";
 import { ChartTestResults, TestNotices } from "@/features/workspace/shared/research-chart-results";
-import { LabVizApiError } from "@/lib/api/labviz-api";
+import { isRefusal } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { ChartComparisons, hasComparisons } from "./chart-comparisons";
@@ -61,8 +61,6 @@ type Opened = {
 /** Whether settings ask for the same chart: whether its fit parameters are shown, or which control is named in a chart that marks none, is no part of it. */
 const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null,
   control: one.marks || !one.base || one.base.spec.marks ? one.control : null })) as [object, object]);
-/** What asking again cannot change: a refusal, answered as one or, for settings no chart can have, as a 422. */
-const isRefusal = (error: unknown) => !(error instanceof Error) || (error instanceof LabVizApiError && error.status === 422);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 

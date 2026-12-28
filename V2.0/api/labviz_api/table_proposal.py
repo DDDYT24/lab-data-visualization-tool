@@ -16,7 +16,16 @@ from typing import Any, Literal, NamedTuple
 
 from .dates import means_date
 from .engine.layers import first_chart
-from .table_rules import ErrorKind, beside_mean, given_error, group_of, is_number, no_value
+from .refusals import PreparationError
+from .table_rules import (
+    ErrorKind,
+    beside_mean,
+    canonical,
+    given_error,
+    group_of,
+    is_number,
+    no_value,
+)
 
 ProposedTable = Literal["column", "xy", "grouped", "contingency", "survival"]
 
@@ -244,8 +253,8 @@ def _alike(numbers: list[float]) -> bool:
     return max(numbers) <= 1.25 * min(numbers)
 
 
-def _columns(rows: list[list[str]]) -> list[Column]:
-    header, body = rows[0], rows[1 : ROWS + 1]
+def _columns(rows: list[list[str]], count: int | None = ROWS) -> list[Column]:
+    header, body = rows[0], rows[1:] if count is None else rows[1 : count + 1]
     return [
         Column(name.strip(), [row[at].strip() if at < len(row) else "" for row in body])
         for at, name in enumerate(header)
@@ -266,6 +275,16 @@ def _series(header: list[str]) -> int:
     return len({name for name in header if name})
 
 
+def _one_of_them(first: str, header: list[str]) -> bool:
+    """Whether the first column is a replicate as the others are: its name comes again, the next
+    has none of its own, or all are numbered in the same way, as Run 1, Run 2, Run 3."""
+    if first and (first in header or (not header[0] and not _says(_X, first))):
+        return True
+    names = [_UNIT.sub("", name).strip() for name in (first, *header)]
+    stems = {_NUMBERED.sub("", name) for name in names}
+    return len(stems) == 1 and stems != {""} and stems != {names[0]}
+
+
 def propose_table(rows: list[list[str]]) -> TableProposal:
     """How a grid of values with a header row is read, and its first chart."""
     if rows:
@@ -278,6 +297,12 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         return TableProposal("survival")
     if (error := given_error(rows[0])) and (found := _means(rows, error)):
         return found
+    if parted := _parted(_columns(rows, None)):
+        group, value = parted
+        named: dict[str, list[str]] = {}
+        for name, cell in zip(group.cells, value.cells, strict=True):
+            named.setdefault(name, []).append(cell)
+        return _groups([Column(name, cells) for name, cells in named.items()])
     first, *others = _columns(rows)
     values = [column for column in others if column.said]
     if not values or not all(column.numeric for column in values):
@@ -290,7 +315,7 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
             return TableProposal("contingency")
         if len(values) < 2:
             if not unique:
-                # A name and a value in each row: the plain table offers to part them into groups.
+                # Names that come again too seldom to be groups for certain.
                 return _groups(values)
             return TableProposal("grouped", first_chart("one value each"))
         cells = first.levels * _series(header)
@@ -302,9 +327,7 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         return TableProposal("xy", first_chart("curve"))
     if not first.numeric or len(first.said) < len(first.cells):
         return _groups([first, *others])
-    stems = {_NUMBERED.sub("", column.header) for column in (first, *others)}
-    if len(stems) == 1 and stems != {""} and stems != {first.header}:
-        # Run 1, Run 2, Run 3: the first is one of them.
+    if _one_of_them(first.header, header):
         return _groups([first, *others])
     if first.whole and not first.x and replicates and unique and first.levels < PLACES:
         # A few treatments by number.
@@ -317,19 +340,32 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     return _groups([first, *others])
 
 
-def names_and_values(rows: list[list[str]]) -> dict[str, str] | None:
-    """The two columns of a table that holds nothing but the name of a group and a value in each
-    row: parted into its groups it loses nothing."""
-    if len(rows) < 3:
-        return None
-    columns = [column for column in _columns(rows) if column.header or column.said]
+def _parted(columns: list[Column]) -> tuple[Column, Column] | None:
+    """The group and the value of a table that holds nothing but these two in each row."""
+    columns = [column for column in columns if column.header or any(column.cells)]
     names = [column for column in columns if column.names and not column.dated]
     values = [column for column in columns if column.numeric]
     if len(columns) != 2 or len(names) != 1 or len(values) != 1:
         return None
     group, value = names[0], values[0]
     again = 1 < group.levels <= GROUPS and 2 * group.levels <= len(group.said)
-    return {"group": group.header, "value": value.header} if again else None
+    return (group, value) if again else None
+
+
+def names_and_values(rows: list[list[str]]) -> dict[str, str] | None:
+    """The two columns of a table that loses nothing when it is parted into its groups, by the
+    names they are read with: two columns can share one."""
+    if len(rows) < 3:
+        return None
+    columns = _columns(rows, None)
+    if (found := _parted(columns)) is None:
+        return None
+    try:
+        names = canonical("column", rows[0])[0]
+    except PreparationError:
+        return None
+    group, value = (names[columns.index(column)] for column in found)
+    return {"group": group, "value": value}
 
 
 def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:

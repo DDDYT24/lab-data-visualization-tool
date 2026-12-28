@@ -9,6 +9,7 @@ import { useState } from "react";
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { formatNumber, formatP } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
+import { isRefusal } from "@/lib/api/labviz-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { twoByTwo } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
@@ -42,7 +43,7 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
   const locked = disabled || pending !== null;
   const filled = cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()));
 
-  async function createPreview() {
+  async function createPreview(asked = true) {
     const input: CountChartInput = { cells, style, locale, ...(method && { method }), ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
@@ -50,13 +51,14 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
     try {
       setPreview({ input, chart: await researchApi.countChart(projectId, input) });
     } catch (error) {
-      setProblem({ input, error });
+      // A table that is not finished is told so when its chart is asked for.
+      if (asked || !isRefusal(error)) setProblem({ input, error });
     } finally {
       setPending(null);
     }
   }
 
-  useFirstDrawing(!locked, filled, createPreview);
+  useFirstDrawing(!locked, filled, () => void createPreview(false));
 
   async function capture(input: CountChartInput, planHash: string) {
     setPending("capture");

@@ -280,6 +280,7 @@ def test_a_long_table_becomes_one_column_per_group() -> None:
         {
             "column": "supp",
             "cell": "VC",
+            "more": "yes",
             "value1": "len",
             "value2": "dose",
             "value3": "",

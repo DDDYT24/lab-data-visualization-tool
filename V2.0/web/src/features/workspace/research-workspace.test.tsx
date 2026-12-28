@@ -897,6 +897,21 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("OJ");
   });
 
+  it("reads a long table with all its columns as records, without the values left out", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["id", "supp", "dose", "len"], ["1", "VC", "0.5", "4.2"], ["2", "OJ", "1", "7"], ["3", "VC", "1", "9"]]), excluded: [{ row: 2, column: 3, reason: "Spilled" }] } } as never);
+    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-long", message: "Long", params: { column: "supp", cell: "VC", more: "yes", value1: "len" } });
+    const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["id", "supp", "dose", "len"], sources: [], rows: 3, proposal: { value: "len", group: "supp", x: "dose", kind: "xy" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("Read each row as one record")!.click());
+    await vi.waitFor(() => expect(inspect).toHaveBeenCalledOnce());
+    expect(await inspect.mock.calls[0]![1][0]!.text()).toBe("id\tsupp\tdose\tlen\n1\tVC\t0.5\t4.2\n2\tOJ\t1\t\n3\tVC\t1\t9");
+    await vi.waitFor(async () => { await act(async () => {}); expect(container.querySelector<HTMLInputElement>('[data-role="value"] input')!.value).toBe("len"); });
+  });
+
   it("leaves out what a file has no value for, and takes it back", async () => {
     const data = { ...savedView.data!, summary: { ...savedView.data!.summary, states: { observed: 2, missing: 3 } } };
     const view = { ...savedView, data };
@@ -1546,16 +1561,18 @@ describe("a table nobody has said anything of yet", () => {
 
   it("is parted into its groups where it holds names and values alone, once", async () => {
     const long = { group: "supp", value: "len" };
-    const ask = vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "grouped_strip", long });
+    const ask = vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin", long });
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, input, given) =>
       ({ cells: input.long ? [["VC", "OJ"], ["1", "2"], ["3", "4"]] : given, refusal: null, table: null }) as never);
+    const drawn = vi.spyOn(researchChartApi, "draft");
     const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
     await renderWorkspace("en");
     await act(async () => button("Table").click());
     await paste("supp\tlen\nVC\t1\nOJ\t2\nVC\t3\nOJ\t4");
     await vi.waitFor(async () => { await act(async () => {}); expect(grid()).not.toContain("supp"); });
     expect(read.mock.calls.find(([, input]) => input.long)![1]).toMatchObject({ long });
-    // Undo gives the table as it was pasted, and it is not parted again.
+    // Undo gives the table as it was pasted and the chart before it, and it is not parted again.
+    expect(drawn.mock.lastCall![4]).toContain('"violin"');
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!.click());
     await act(async () => {});
     expect(grid()).toContain("supp");

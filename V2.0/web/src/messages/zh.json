@@ -1518,6 +1518,8 @@
     "datesAsX": "用日期作 X",
     "datesAsXHint": "改为 XY 表",
     "longRead": "按 {group} 分组画 {value}",
+    "recordsRead": "每行当作一条记录",
+    "recordsHint": "保留所有列，从中选数值、分组和 X",
     "longHint": "每组各成一列",
     "namesInRows": "作为行名称",
     "namesHint": "表格改为分组表，第一列是各行的名称",
