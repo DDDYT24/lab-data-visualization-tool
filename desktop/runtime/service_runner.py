@@ -19,6 +19,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance import start_seconds
 from process_job import OwnedJob
+from session import log_file
 
 
 def atomic(path: Path, value):
@@ -349,8 +350,8 @@ def main():
             env.pop(name, None)
 
         def start(command, output, error):
-            stdout = (logs / output).open("ab")
-            stderr = (logs / error).open("ab")
+            stdout = log_file(logs / output)
+            stderr = log_file(logs / error)
             files.extend((stdout, stderr))
             return subprocess.Popen(
                 command,

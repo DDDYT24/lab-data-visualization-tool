@@ -20,6 +20,7 @@ MAX_SNAPSHOT = 16 * 1024 * 1024
 # Unsaved work in 100 projects, the most the API answers for at once, with up to ten screens each.
 MAX_ENTRIES = 1000
 MAX_STAGING = 512 * 1024 * 1024
+LOG_LIMIT = 5 * 1024 * 1024
 MAX_CAPTURE_RESERVE = MAX_FILES_TOTAL
 NAMESPACES = {
     "home",
@@ -52,6 +53,14 @@ def unlinked(path: Path) -> Path:
         if io_path(item).is_symlink() or io_path(item).is_junction():
             raise ValueError("Linked session paths are not supported")
     return path
+
+
+def log_file(path: Path):
+    """A log to append to. One that has grown large becomes the previous one, and only one is kept."""
+    path = unlinked(path)
+    if path.exists() and path.stat().st_size > LOG_LIMIT:
+        os.replace(path, unlinked(path.with_name(path.name + '.old')))
+    return path.open('ab')
 
 
 def encoded(value) -> bytes:

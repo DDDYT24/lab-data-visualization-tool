@@ -18,6 +18,9 @@ from pathlib import Path
 from .persistence_types import storage_full
 
 LOGGER = logging.getLogger(__name__)
+#: Of 4 KB each.
+KEPT_PAGES = 256
+STEP_PAGES = 500
 BASELINE_REVISION = "0100_local_baseline"
 #: The chain head this build expects. ``test_local_schema_migrations`` keeps the two equal,
 #: so a new revision cannot be added without updating the fast path that skips Alembic.
@@ -89,6 +92,25 @@ def _compact(database_path: Path) -> None:
         connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
         connection.execute("VACUUM")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def give_back_space(database_path: Path) -> bool:
+    """Give a few of the pages that deletions left empty back to the disk; whether more are left.
+
+    One call holds other writers up for about 20 ms, also in a file of 1 GB. `KEPT_PAGES` stay,
+    since the next edit would only ask for them again.
+    """
+    with closing(sqlite3.connect(database_path, timeout=30, isolation_level=None)) as connection:
+
+        def free() -> int:
+            return int(connection.execute("PRAGMA freelist_count").fetchone()[0]) - KEPT_PAGES
+
+        if (before := free()) <= 0:
+            return False
+        # Each row that is fetched gives one page back.
+        connection.execute(f"PRAGMA incremental_vacuum({min(before, STEP_PAGES)})").fetchall()
+        # No step forward, as while `auto_vacuum` is not set yet: there is no use in going on.
+        return 0 < free() < before
 
 
 def _is_compact(database_path: Path) -> bool:

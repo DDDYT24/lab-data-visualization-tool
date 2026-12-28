@@ -54,7 +54,7 @@ from .classic_chart_render import render_chart
 from .client_identity import ClientIdentityError, ClientIdentityResolver
 from .config import Settings
 from .installed_profile import DATA_EPOCH, cookie_suffix, environment_profile
-from .local_schema import prepare_local_database
+from .local_schema import give_back_space, prepare_local_database
 from .models import (
     AuthenticatedUser,
     AuthState,
@@ -607,18 +607,30 @@ def create_app(
 
         await asyncio.to_thread(start_figures)
 
+        def operation() -> Any:
+            activity = getattr(_app.state, "desktop_activity", None)
+            return activity.operation() if activity is not None else nullcontext(True)
+
+        async def give_back() -> None:
+            # One operation for each step, so that the program can close or sleep in between.
+            more = True
+            while more:
+                with operation() as admitted:
+                    more = admitted and await asyncio.to_thread(
+                        give_back_space, resolved_repository.database_path
+                    )
+                await asyncio.sleep(0.1)
+
         async def maintain_temporary_data() -> None:
             while True:
                 await asyncio.sleep(60)
-                activity = getattr(_app.state, "desktop_activity", None)
                 try:
-                    with (
-                        activity.operation() if activity is not None else nullcontext(True)
-                    ) as admitted:
+                    with operation() as admitted:
                         if admitted:
                             await asyncio.to_thread(resolved_project_store.cleanup_expired)
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
                             await asyncio.to_thread(start_figures)
+                    await give_back()
                 except Exception:
                     LOGGER.exception("Local maintenance failed this cycle")
 

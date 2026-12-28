@@ -233,7 +233,7 @@ def health(folder, owner, timeout=120):
     running=owner/'appdata/LabVizV23/logs/running.json'
     # Before the start: the service writes the new epoch when the upgrade is done.
     allowed=start_seconds(owner/'appdata/LabVizV23',timeout)
-    log=(owner/'activation-health.log').open('ab')
+    log=log_file(owner/'activation-health.log')
     child=subprocess.Popen([str(folder/'app/runtime/python/python.exe'),'-B','-X','utf8',str(folder/'runtime/service_runner.py'),str(config)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
     job=OwnedJob(child)
     ready=None

@@ -285,6 +285,15 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(self.session.file(x['__labvizFile']),b'xxxxxxxx')
             self.assertEqual(self.session.file(y['__labvizFile']),b'yyyyyyyy')
 
+    def test_a_log_beyond_its_limit_becomes_the_previous_one_and_only_one_is_kept(self):
+        path=self.session.files/'services.log'
+        with patch.object(module,'LOG_LIMIT',8):
+            for text in (b'first run',b'second run',b'third'):
+                with module.log_file(path) as log:log.write(text)
+            with module.log_file(path) as log:log.write(b'+4')
+        self.assertEqual(path.read_bytes(),b'third+4')
+        self.assertEqual(path.with_name('services.log.old').read_bytes(),b'second run')
+
     def test_staging_without_a_verified_snapshot_never_discards_failed_recovery_material(self):
         with patch.object(module,'MAX_STAGING',8):
             ref=self.source(b'original');self.session.begin('capture')

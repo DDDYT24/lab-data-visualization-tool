@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preferences import Preferences
 from process_job import OwnedJob
-from session import Session
+from session import Session, log_file
 from maintenance import DATA_EPOCH, Maintenance, start_seconds
 from updates import UpdateCheck
 from workbook_links import Dialog, WorkbookLinks
@@ -419,7 +419,7 @@ def main() -> None:
         )
         ready, preferences, failure, job, links = None, None, None, None, None
         suspended = False
-        with (logs / "services.log").open("ab") as log:
+        with log_file(logs / "services.log") as log:
             timeout = start_seconds(
                 appdata / "LabVizV23",
                 min(180, max(1, int(config.get("startupTimeoutSeconds", 180)))),
