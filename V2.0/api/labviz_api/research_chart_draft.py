@@ -125,6 +125,9 @@ class ChartDrafts(LatestDrafts):
         #: What the latest test was made of, and its analysis. Without it the marks of a chart
         #: would leave the figure and come back with every letter of its title.
         self._compared: tuple[Any, dict[str, Any]] | None = None
+        #: The latest data and what they were read from. The comparison, the next title and the
+        #: small pictures of the types are of the same table; reading it takes half their time.
+        self._latest: tuple[Any, tuple[dict[str, Any], dict[str, Any]]] | None = None
 
     def answer(
         self,
@@ -201,12 +204,25 @@ class ChartDrafts(LatestDrafts):
     def _read(
         self, project_id: str, request: ChartDraftRequest
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """The data of a draft, and the notices about its table."""
+        """The data of a draft, and the notices about its table. Nobody may change them."""
+        if request.revision_id is not None:
+            self.store.require_head(project_id, request.revision_id)
+        of = (project_id, request.revision_id, request.chart_id, request.table)
+        last = self._latest
+        if last is not None and last[0] == of:
+            return last[1]
+        # One table at a time: the one before is let go of first.
+        self._latest = last = None
+        read: tuple[dict[str, Any], dict[str, Any]]
         if request.table is not None:
-            return read_draft_table(request.table, project_id)
-        if request.chart_id is not None:
-            return self._charted(project_id, request.chart_id), {}
-        return self._applied(project_id, request.revision_id), {}
+            read = read_draft_table(request.table, project_id)
+        elif request.chart_id is not None:
+            read = self._charted(project_id, request.chart_id), {}
+        else:
+            assert request.revision_id is not None
+            read = self._snapshot(project_id, request.revision_id), {}
+        self._latest = (of, read)
+        return read
 
     def _computed(
         self,
@@ -234,12 +250,6 @@ class ChartDrafts(LatestDrafts):
         if keep and spec.test is not None and "analysis" in result:
             self._compared = (asked, result["analysis"])
         return result, not compare and comparison_follows(spec)
-
-    def _applied(self, project_id: str, revision_id: str | None) -> dict[str, Any]:
-        """The applied revision, the only one a chart can be saved of."""
-        self.store.require_head(project_id, revision_id)
-        assert revision_id is not None
-        return self._snapshot(project_id, revision_id)
 
     def _charted(self, project_id: str, chart_id: str) -> dict[str, Any]:
         """The data a saved chart was made of, to look at them in another way."""

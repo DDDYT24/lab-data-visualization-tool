@@ -291,6 +291,12 @@ def test_a_draft_equals_the_chart_saved_afterwards(shared: Workbench, name: str)
     early = [shared.draft(table=table, spec=spec, part="plan") for spec in specs]
     first = [shared.draft(table=table, spec=spec) for spec in specs]
     assert shared.stored() == before
+    # They were made of one reading of the table, which no chart may change.
+    turns = shared.client.app.state.research.chart_drafts  # type: ignore[attr-defined]
+    of, held = turns._latest
+    turns._latest = None
+    shared.draft(table=table, spec=specs[0])
+    assert turns._latest == (of, held) and turns._latest[1] is not held
 
     revision = shared.save(table)
     before = shared.stored()
@@ -531,9 +537,38 @@ def test_a_revision_without_its_cached_snapshot_is_read_and_not_cached(bench: Wo
     whole = bench.draft(revisionId=revision)
     with sqlite3.connect(bench.config.database_path) as connection:
         connection.execute("DELETE FROM research_prepared")
+    # The latest data are held in memory; those of another table take their place.
+    bench.draft(table=TABLE)
     before = bench.stored()
     assert bench.draft(revisionId=revision) == whole
     assert bench.stored() == before
+
+
+def test_the_latest_data_are_read_once_and_never_taken_for_others(
+    bench: Workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[Any] = []
+    whole = drafts.read_draft_table
+
+    def counted(*of: Any) -> Any:
+        read.append(of)
+        return whole(*of)
+
+    monkeypatch.setattr(drafts, "read_draft_table", counted)
+    first = bench.draft(table=TABLE)
+    titled = bench.draft(table=TABLE, spec={"title": "Dose"})
+    assert len(read) == 1 and titled["cells"] == first["cells"]
+    cells = [list(row) for row in TABLE["cells"]]
+    cells[1][0] = "77"
+    other = bench.draft(table={**TABLE, "cells": cells})
+    assert len(read) == 2 and other["plan"]["panels"] != first["plan"]["panels"]
+    assert bench.draft(table=TABLE) == first and len(read) == 3
+    # A revision held in memory is still refused once another is current.
+    revision = bench.save(TABLE)
+    bench.draft(revisionId=revision)
+    bench.save({**TABLE, "cells": cells})
+    late = bench.ask(revisionId=revision)
+    assert late.status_code == 409, late.text
 
 
 def test_refusals_are_those_of_the_save(bench: Workbench) -> None:

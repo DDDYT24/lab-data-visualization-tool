@@ -123,8 +123,12 @@ class ChartTableStep(ResearchModel):
     struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
+#: One for all calls: `json.dumps` makes a new encoder for each value of a table.
+_identity = json.JSONEncoder(ensure_ascii=False).encode
+
+
 def stable_id(namespace: str, *parts: str) -> str:
-    return uuid5(NAMESPACE_URL, json.dumps([namespace, *parts], ensure_ascii=False)).hex
+    return uuid5(NAMESPACE_URL, _identity([namespace, *parts])).hex
 
 
 def fail(code: RefusalCode, message: str, **params: str | int) -> None:

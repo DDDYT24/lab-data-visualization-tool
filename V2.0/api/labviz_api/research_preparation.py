@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, NamedTuple, NoReturn
 from pydantic import Field, model_validator
 
 from .dates import DateOrder, date_order, date_text, either_order, means_date, read_date
+from .engine.stats.units import unit_mean
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .table_rules import (
@@ -1052,7 +1053,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             buckets: dict[str, list[float]] = defaultdict(list)
             for item in valid:
                 buckets[item[key]].append(item["value"])
-            summary_values = [mean(values) for values in buckets.values()]
+            summary_values = [unit_mean(values) for values in buckets.values()]
     unknown = any(item["experimentalUnit"] is None for item in observations)
     summary = {
         "independentUnits": None

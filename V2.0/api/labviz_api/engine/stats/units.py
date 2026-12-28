@@ -10,6 +10,15 @@ from . import SUMMARIES
 from .summaries import convert_error, quartiles
 
 
+def unit_mean(values: list[float]) -> float:
+    """The value of a unit: the mean of its readings, exact to the last digit.
+
+    Most units have a single one, which is its own mean and needs none of the exact sum's time;
+    `+ 0` gives the 0.0 that `mean` makes of -0.0.
+    """
+    return values[0] + 0 if len(values) == 1 else mean(values)
+
+
 def _declared_repeats(members: list[dict[str, Any]]) -> bool:
     repeats = {item["technicalRepeat"] for item in members}
     return (
@@ -131,7 +140,7 @@ def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
                 "chart-ambiguous-repeat",
                 "Filter to one time/measurement or declare unique technical repeats.",
             )
-        values.append(mean(item["value"] for item in members))
+        values.append(unit_mean([item["value"] for item in members]))
     return values
 
 
