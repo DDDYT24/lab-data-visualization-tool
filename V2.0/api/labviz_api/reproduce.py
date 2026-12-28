@@ -55,6 +55,9 @@ DIGESTS = frozenset({"resultSha256", "planHash"})
 SAID_SINCE_2_9 = frozenset({"undetermined", "medianStretch"})
 #: How far a p-value of the random integration may be from the exact one (measured: 6e-4).
 RANDOM_P = 1e-3
+#: Until 2.9 these took an upper tail as 1 minus the lower one, which rounds it by up to this.
+RANK_TESTS = frozenset({"mann_whitney", "wilcoxon_paired", "wilcoxon_one_sample"})
+LOST_TAIL = 4e-16
 SHOWN = 10
 VERDICTS = {
     0: "The results are the same.",
@@ -202,6 +205,24 @@ def pooled_test(stored: Any, computed: dict[str, Any]) -> str | None:
     )
 
 
+def lost_tail(stored: Any, computed: dict[str, Any]) -> str | None:
+    """Set aside the last digits of a small p-value of a rank test, which 2.8 could store as 0."""
+    was, now = (r.get("analysis") if isinstance(r, dict) else None for r in (stored, computed))
+    if not (isinstance(was, dict) and now and now["method"] in RANK_TESTS):
+        return None
+    result, before = now["result"], was.get("result")
+    p = before.get("p") if isinstance(before, dict) else None
+    if result.get("exact") or not is_number(p) or abs(p - result["p"]) > LOST_TAIL:
+        return None
+    exact, result["p"] = result["p"], p
+    if abs(p - exact) <= ROUNDING * exact:
+        return None
+    return (
+        f"the last digits of p = {p!r:.24}, which is {exact:.6g}. LabViz took it from 1 minus "
+        "the other tail until 2.9, which loses the digits of very small values"
+    )
+
+
 def random_dunnett(stored: Any, computed: dict[str, Any]) -> str | None:
     """Set aside Dunnett's numbers that 2.6 integrated at random, if its p-values are near enough.
 
@@ -318,7 +339,7 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             saved = bundle.stored(result_name(index))
             if (computed.get("fits") or {}).get("method") == NONLINEAR_METHOD:
                 comparison.fitted = FROM_FITS
-            for set_aside in (pooled_test, random_dunnett, undetermined_fit):
+            for set_aside in (pooled_test, random_dunnett, lost_tail, undetermined_fit):
                 if retired := set_aside(saved, computed):
                     comparison.retired.append(retired)
             # What is drawn from a table is a copy of its own.

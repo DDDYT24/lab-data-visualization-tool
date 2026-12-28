@@ -201,9 +201,9 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
-    #: Leaves out every observation without a value for this reason, and from a chart that needs
-    #: an X or pairs those without one or without the other reading. A rule and not a list, so it
-    #: holds after a filter too.
+    #: Leaves out every observation without a value for this reason, and from charts those that
+    #: lack what the chart needs: a group beside values with groups, an X, the other reading of a
+    #: pair. A rule and not a list, so it holds after a filter too.
     missing_reason: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")] | None = (
         Field(default=None, exclude_if=lambda value: value is None)
     )

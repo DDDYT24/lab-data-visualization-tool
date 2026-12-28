@@ -842,7 +842,7 @@ describe("a Prism file", () => {
   it("empties the words for no value, in the whole table", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["WT", "KO"], ["1", "n/a"]]) } as never);
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { clearWords }, given) => tableRead(clearWords ? [["WT", "KO"], ["1", ""]] : given));
-    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-no-value", message: "No value", params: { row: 2, column: "KO", cell: "n/a", count: 1 } });
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-no-value", message: "Missing", params: { row: 2, column: "KO", cell: "n/a", count: 1 } });
     await renderWorkspace("en", savedView);
     await openDetails();
     await act(async () => button("Preview preparation")!.click());
@@ -901,13 +901,13 @@ describe("a Prism file", () => {
     const view = { ...savedView, data };
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
     const preview = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: view.revisionId, data } as never);
-    const apply = vi.spyOn(researchApi, "apply").mockImplementation(async () => ({ ...view, data: { ...data, plan: { ...(data.plan as object), missingReason: "No value" } } }) as never);
+    const apply = vi.spyOn(researchApi, "apply").mockImplementation(async () => ({ ...view, data: { ...data, plan: { ...(data.plan as object), missingReason: "Missing" } } }) as never);
     await renderWorkspace("en", view as never);
     await openDetails();
-    const leaveOut = () => [...document.querySelectorAll("label")].find((item) => item.textContent === "Leave out 3 missing values")!.querySelector("input")!;
+    const leaveOut = () => [...document.querySelectorAll("label")].find((item) => item.textContent === "Leave out 3 missing entries")!.querySelector("input")!;
     expect(leaveOut().checked).toBe(false);
     await act(async () => leaveOut().click());
-    expect((preview.mock.lastCall![1] as { missingReason?: string }).missingReason).toBe("No value");
+    expect((preview.mock.lastCall![1] as { missingReason?: string }).missingReason).toBe("Missing");
     expect(apply).toHaveBeenCalledTimes(1);
     expect(leaveOut().checked).toBe(true);
     await act(async () => leaveOut().click());

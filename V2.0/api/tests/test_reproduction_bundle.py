@@ -21,7 +21,7 @@ from test_template_difference import DESIGNS, Lab, lab, plan_of, source
 
 from labviz_api import reproduction_bundle, research_figure_store
 from labviz_api.main import create_app
-from labviz_api.reproduce import Comparison, main, reproduce
+from labviz_api.reproduce import Comparison, lost_tail, main, reproduce
 from labviz_api.reproduction_bundle import BundleError, read_bundle, result_name
 
 __all__ = ["lab"]
@@ -104,6 +104,21 @@ def test_dunnetts_numbers_of_2_6_are_set_aside_when_near(
     entries["drawings/1.json"] = entries["drawings/1.json"].replace(b"p = 0.1530", b"p = 0.1535")
     assert main([str(written(tmp_path, entries))]) == code
     assert ("not compared: the intervals of Dunnett" in capsys.readouterr().out) == (code == 3)
+
+
+@pytest.mark.parametrize(
+    ("stored", "exact", "set_aside"),
+    [(0.0, 9.4e-28, True), (8.21565e-15, 8.0e-15, True), (0.0, 1e-9, False), (0.03, 0.03, False)],
+)
+def test_a_small_p_that_2_8_rounded_is_set_aside(
+    stored: float, exact: float, set_aside: bool
+) -> None:
+    def result(p: float) -> dict[str, Any]:
+        return {"analysis": {"method": "mann_whitney", "result": {"p": p, "exact": False}}}
+
+    computed = result(exact)
+    assert (lost_tail(result(stored), computed) is not None) == set_aside
+    assert computed["analysis"]["result"]["p"] == (stored if set_aside else exact)
 
 
 def test_layers_and_notes_are_computed_again(lab: Lab, tmp_path: Path) -> None:

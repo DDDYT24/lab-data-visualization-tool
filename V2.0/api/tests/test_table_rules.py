@@ -201,13 +201,18 @@ def test_each_file_has_its_own_decimal_sign() -> None:
         ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"]], "table-long"),
         ([["V", "G"], ["4", "a"], ["n/a", "b"], ["$6", "a"]], "table-long"),
         ([["ID", "V", "G"], ["m1", "4", "a"], ["m2", "5", "b"], ["m3", "6", "a"]], "table-long"),
-        # Two columns of groups, a value without its group, and a name that would become a
-        # replicate of the one before it cannot be read as one column per group.
+        # Two columns of groups, and a name that would become a replicate of the one before it,
+        # cannot be read as one column per group.
         (
             [["G", "H", "V"], ["a", "x", "4"], ["b", "x", "5"], ["a", "y", "6"]],
             "table-invalid-number",
         ),
-        ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"], ["", "7"]], "table-invalid-number"),
+        ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"], ["", "7"]], "table-group-empty"),
+        # A column that is mostly empty holds notes.
+        (
+            [["Note", "V"], ["ok", "4"], ["ok", "5"], ["", "6"], ["", "7"], ["", "8"]],
+            "table-invalid-number",
+        ),
         # What says that nothing could be measured is no group.
         ([["Ctl", "Trt"], ["1", "ND"], ["2", "ND"], ["3", "<0.1"]], "table-invalid-number"),
         ([["G", "V"], ["a", "4"], ["a (2)", "5"], ["a", "6"]], "table-invalid-number"),
@@ -226,6 +231,16 @@ def test_names_in_the_first_column_are_told_from_slips(cells: list[list[str]], c
     with pytest.raises(PreparationError) as refused:
         prepare(raw, PreparationPlan.model_validate(table["plan"]))
     assert refused.value.code == code
+
+
+def test_the_rows_of_a_long_table_that_lack_their_group_are_told() -> None:
+    cells = [["class", "v"], *(["bc", f"{i}"] for i in range(4)), ["", "7"], ["", ""], ["", "8"]]
+    table = cleaned("column", [*cells, ["wc", "9"], ["wc", "11"]], None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    params = {"column": "class", "row": 6, "count": 2}
+    assert (refused.value.code, refused.value.params) == ("table-group-empty", params)
 
 
 def test_words_for_no_value_are_counted_and_emptied_on_request() -> None:

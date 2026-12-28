@@ -269,7 +269,15 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
     dated = 2 * len(dates) > len(first)
     repeated = [field for field, said in words.items() if len(set(said)) < len(said)]
     names = not repeated and len(first) > 1
-    values = [] if names else _long_values(rows, fields, words, repeated, numbers)
+    values, nameless = ([], []) if names else _long_values(rows, fields, words, repeated, numbers)
+    if nameless and not dated:
+        fail(
+            "table-group-empty",
+            f"Row {nameless[0]} has a value and no {repeated[0]}.",
+            column=repeated[0],
+            row=nameless[0],
+            count=len(nameless),
+        )
     # A button for each of the first columns of numbers.
     value1, value2, value3, value4 = [*values, "", "", "", ""][:4]
     if dated:
@@ -311,27 +319,41 @@ def _long_values(
     words: dict[str, list[str]],
     repeated: list[str],
     numbers: list[str],
-) -> list[str]:
-    """The numbers a long table can be read by; sorts `repeated`, so that its group is first."""
-    body = [[row["cells"][field] for field in fields] for row in rows]
+) -> tuple[list[str], list[int]]:
+    """The numbers a long table can be read by, and the rows that lack only their group.
+
+    None can be read while a row lacks it. Sorts `repeated`, so that its group is first.
+    """
     # Of two columns that repeat, the one that names more may be the subjects read in each group.
     repeated.sort(key=lambda field: len(set(words[field])))
     counts = [len(set(words[field])) for field in repeated]
     subjects = len(repeated) == 2 and counts[0] < counts[1]
     if not (len(repeated) == 1 or subjects) or counts[0] < 2:
-        return []
+        return [], []
     group = repeated[0]
     at = fields.index(group)
+    nameless = [
+        row["origins"][fields[0]][0]["row"]
+        for row in rows
+        if not row["cells"][group].strip() and any(row["cells"][name].strip() for name in numbers)
+    ]
+    # A few forgotten groups; a column that is mostly empty holds notes.
+    if 2 * len(nameless) > len(rows):
+        return [], []
+    body = [
+        [row["cells"][field] for field in fields] for row in rows if row["cells"][group].strip()
+    ]
     if any(map(_states_limit, words[group])) or (
         subjects and not _names_subjects(body, at, fields.index(repeated[1]))
     ):
-        return []
+        return [], []
     keys = subject_columns(body, at)
-    return [
+    values = [
         name
         for name in numbers
         if [fields.index(name)] != keys and by_group(fields, body, at, fields.index(name))
     ]
+    return ([], nameless) if values and nameless else (values, [])
 
 
 #: What is written for a value beyond what an instrument can tell. It names no group.

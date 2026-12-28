@@ -392,11 +392,11 @@ def test_the_rule_never_leaves_out_a_declared_state(kind: str) -> None:
 
 
 def test_values_without_a_group_are_no_group_of_a_test() -> None:
-    # `Prestige` in small: a job without its class is no fourth class of jobs.
-    body = b"class,v\nbc,1\nbc,2\nbc,4\nwc,5\nwc,6\nwc,8\nprof,9\nprof,12\nprof,13\n,40\n"
+    # `Prestige` in small: jobs without their class are no fourth class of jobs.
+    body = b"class,v\nbc,1\nbc,2\nbc,4\nwc,5\nwc,6\nwc,8\nprof,9\nprof,12\nprof,13\n,40\n,41\n"
     raw = parse_sources("project", [("jobs.csv", body)])
     plan = {"mapping": {"value": "v", "group": "class"}}
-    drawn = {"kind": "grouped_strip", "summary": "none"}
+    drawn = {"kind": "grouped_strip", "summary": "none", "groupOrder": "table"}
     anova = drawn | {"test": {"method": "one_way_anova", "unit": "observation"}}
     welch = drawn | {"test": {"method": "welch_t", "unit": "observation", "groups": ["bc", "wc"]}}
 
@@ -405,20 +405,45 @@ def test_values_without_a_group_are_no_group_of_a_test() -> None:
     for spec in (drawn, welch):
         shown = compute_chart(seen, ScientificChartSpec.model_validate(spec))
         assert None in [group["label"] for group in shown["groups"]]
+    # A chart that goes on from this one compares no more than the declared groups either.
+    assert shown["spec"]["comparisonOrder"] == ["bc", "wc", "prof"]
     with pytest.raises(PreparationError) as refused:
         compute_chart(seen, ScientificChartSpec.model_validate(anova))
-    params = {"count": 1, "x": 0, "half": 0, "group": 1, "file": "jobs.csv", "files": 1, "row": 11}
+    params = {"count": 2, "x": 0, "half": 0, "group": 2, "file": "jobs.csv", "files": 1, "row": 11}
     assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
     left = prepare(raw, PreparationPlan.model_validate(plan | {"missingReason": "No value"}))
     result = compute_chart(left, ScientificChartSpec.model_validate(anova))
-    assert [group["label"] for group in result["groups"]] == ["bc", "prof", "wc"]
-    assert [item["value"] for item in result["excluded"]] == [40]
+    assert [group["label"] for group in result["groups"]] == ["bc", "wc", "prof"]
+    assert [item["value"] for item in result["excluded"]] == [40, 41]
     # R 4.6.2: summary(aov(v ~ class)) of the nine jobs with a class.
     tested = result["analysis"]["result"]
     assert tested["df"] == [2, 6]
     assert tested["statistic"]["value"] == pytest.approx(20.333333333333, rel=1e-10)
     assert tested["p"] == pytest.approx(0.0021253644314869, rel=1e-9)
+
+    # A stored chart keeps its numbers: 2.6 had no order, and 2.8 named the group in it.
+    before: dict[str, Any] = anova | {"groupOrder": None}
+    for old in (before, anova | {"comparisonOrder": ["bc", "wc", "prof", None]}):
+        kept = compute_chart(seen, ScientificChartSpec.model_validate(old))
+        assert kept["analysis"]["result"]["df"] == [3, 7]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"test": {"method": "welch_t", "unit": "observation"}},
+        {"test": {"method": "mann_whitney", "unit": "observation"}},
+        {"kind": "xy", "fit": {"model": "four_parameter_logistic", "compareEc50": True}},
+    ],
+)
+def test_one_group_is_not_compared_with_the_values_without_one(asked: dict[str, Any]) -> None:
+    rows = "".join(f"{group},{x},{x * 2 + 1}\n" for group in ("A", "") for x in range(1, 7))
+    data = prepared_csv("g,x,v\n" + rows, value="v", group="g", x="x")
+    spec = {"kind": "grouped_strip", "summary": "none", "groupOrder": "table"} | asked
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(data, ScientificChartSpec.model_validate(spec))
+    assert (refused.value.code, refused.value.params["group"]) == ("missing-values", 6)
 
 
 def test_only_an_x_is_missing() -> None:

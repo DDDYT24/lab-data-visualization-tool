@@ -1005,6 +1005,11 @@
     "table-duplicate-block": [
       "block"
     ],
+    "table-group-empty": [
+      "column",
+      "row",
+      "count"
+    ],
     "table-header-length": [],
     "table-invalid-number": [
       "row",

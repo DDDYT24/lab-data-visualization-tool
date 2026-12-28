@@ -30,7 +30,6 @@ from .research_strip import JITTER, JitterMethod, StripSpec, build_strip
 from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
     BETWEEN_GROUPS,
-    EVERY_GROUP,
     GroupOrder,
     LevelOrder,
     TestSpec,
@@ -311,7 +310,8 @@ def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> Scient
     if family not in BETWEEN_GROUPS and not (spec.fit and spec.fit.compare_ec50):
         return spec.model_copy(update={"comparison_order": None})
     chosen = spec.comparison_order or (spec.test.groups if spec.test is not None else [])
-    order = [label for label in dict.fromkeys([*chosen, *table]) if label in table]
+    declared = [label for label in table if label is not None]
+    order = [label for label in dict.fromkeys([*chosen, *declared]) if label in table]
     test = spec.test and with_comparison(spec.test, order)
     return spec.model_copy(update={"comparison_order": order, "test": test})
 
@@ -334,12 +334,28 @@ def grouped_by_time(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
     return {**prepared, "observations": observations}
 
 
+def compares_unnamed(spec: ScientificChartSpec) -> bool:
+    """Whether the chart compares groups that nobody chose by name."""
+    if spec.test is None:
+        return spec.fit is not None and spec.fit.compare_ec50
+    return METHODS[spec.test.method].family in BETWEEN_GROUPS and not spec.test.groups
+
+
+def compares_undeclared(spec: ScientificChartSpec) -> bool:
+    """Whether the values without a group are one of those the chart compares, as it was stored.
+
+    Charts from before 2.7 have no order of groups; since then the undeclared group is named in it.
+    They keep their numbers.
+    """
+    return spec.group_order is None or None in (spec.comparison_order or [])
+
+
 def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
     """The data without the values that are missing, or a refusal that counts them.
 
     A value without its X is missing only from a chart that places it by X, and one without the
     other reading of its pair only from a paired chart; elsewhere they count. One without a group
-    among values with groups is drawn as undeclared, but it is no group that a test may compare.
+    is drawn as undeclared, but no comparison takes it for a group unless somebody chose it.
     A value with a declared state, such as below detection, is never missing.
     """
     observations = prepared["observations"]
@@ -365,7 +381,7 @@ def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
     reason = prepared.get("plan", {}).get("missingReason")
     groupless: set[str] = set()
     if any(item["group"] is not None for item in seen) and (
-        reason or (spec.test and METHODS[spec.test.method].family in EVERY_GROUP)
+        not compares_undeclared(spec) and (reason or compares_unnamed(spec))
     ):
         groupless = {item["id"] for item in measured if item["group"] is None}
     count_without = len(without)

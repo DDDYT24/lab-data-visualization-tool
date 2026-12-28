@@ -17,7 +17,7 @@ import pytest
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.engine.stats.methods.location import LOCATION
-from labviz_api.engine.stats.methods.ranks import ROOT_TOL, _normal_p
+from labviz_api.engine.stats.methods.ranks import ROOT_TOL, rank_sum, signed_rank
 from labviz_api.refusals import PreparationError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,8 +130,13 @@ def test_the_keys_cover_every_location_method_and_both_wilcoxon_routes() -> None
 
 
 def test_a_very_small_p_of_a_rank_test_is_not_zero() -> None:
-    # `airquality`, 111 complete days. wilcox.test(Solar.R, Ozone, paired = TRUE) gives V = 6198
-    # and prints p = 0, because it subtracts from 1; pnorm(z, lower.tail = FALSE) of its own z,
-    # 9.090147, gives 2 * p = 9.8905590005876e-20 (R 4.6.2).
-    assert _normal_p(9.090147, "two-sided") == pytest.approx(9.89e-20, rel=1e-3)
-    assert _normal_p(-9.090147, "two-sided") == _normal_p(9.090147, "two-sided")
+    # R takes the two-sided p from 1 and prints 0 here; its one-sided p comes from the tail:
+    # x <- 1:80 + 100; y <- 1:80; 2 * wilcox.test(x, y, alternative = "greater")$p.value and
+    # 2 * wilcox.test(1:80 / 7, alternative = "greater", exact = FALSE)$p.value (R 4.6.2; the
+    # correction for continuity is the same on both sides).
+    high, low = [float(i + 100) for i in range(1, 81)], [float(i) for i in range(1, 81)]
+    for first, second in ((high, low), (low, high)):
+        assert rank_sum(first, second).p == pytest.approx(9.385827100658e-28, rel=1e-10)
+    assert signed_rank([value / 7 for value in low], 0.0).p == pytest.approx(
+        7.999532481409e-15, rel=1e-10
+    )
