@@ -145,6 +145,7 @@ HEADER = {"kind": "grouped_strip", "revisionId": "r1", "xSignature": ["x"], "ySi
     ("change", "code"),
     [
         ({"kind": "line"}, "figure-layer-unplanned"),
+        ({"kind": "heat_grid"}, "figure-layer-cells"),
         ({"revisionId": "r2"}, "figure-layer-revision"),
         ({"ySignature": ["other"]}, "figure-layer-axis"),
     ],

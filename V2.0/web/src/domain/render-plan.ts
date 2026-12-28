@@ -23,6 +23,8 @@ type Axis = {
   niceRule: "nice-1-2-5-v1" | null; grid: boolean;
   /** Its values are dates (`dateText`); absent on every other axis. */
   dates?: true;
+  /** It counts, so its ticks are whole numbers; absent on every other axis. */
+  whole?: true;
   /** On a log axis: where the marks of a dose of 0 stand, and the break beside them. */
   zero?: { at: number; breakAt: number };
 };

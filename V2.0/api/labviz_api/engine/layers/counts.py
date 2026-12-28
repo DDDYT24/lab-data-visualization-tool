@@ -83,7 +83,13 @@ def averages_repeats(result: Result) -> bool:
         return False
     items = [point["observation"] for point in result["points"]]
     # A chart of groups takes every reading of a unit together; one over x those at the same x.
-    level = "factorB" if "factorLevels" in result else "xValue" if "xField" in result else None
+    level = (
+        "factorB"
+        if "factorLevels" in result or "heat" in result
+        else "xValue"
+        if "xField" in result
+        else None
+    )
     places = {(item["group"], level and item[level], item[field]) for item in items}
     return len(places) < len(items)
 

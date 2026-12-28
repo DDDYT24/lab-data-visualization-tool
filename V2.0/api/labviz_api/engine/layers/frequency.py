@@ -208,5 +208,10 @@ LAYER = Layer(
     plan=plan,
     told=lambda result: {"bins": {"width": result["bins"]["width"]}},
     method=method,
-    y_unit=lambda result: ["percent" if percent(result) else "count"],
+    # A percentage of all is not one of each group.
+    y_unit=lambda result: (
+        ["percent", *(["group"] if len(result["bins"]["series"]) > 1 else [])]
+        if percent(result)
+        else ["count"]
+    ),
 )

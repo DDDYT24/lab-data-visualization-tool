@@ -100,6 +100,7 @@ RefusalCode = Literal[
     "figure-incompatible-axis",
     "figure-zero-dose",
     "figure-layer-axis",
+    "figure-layer-cells",
     "figure-layer-conditions",
     "figure-layer-repeated",
     "figure-layer-revision",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -9,10 +10,11 @@ from typing import Any
 import pytest
 from test_research_charts import prepared_csv
 
+from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.layers.frequency import chosen_width, class_width, limits, outline
 from labviz_api.plan_axes import apply_axis_controls
 from labviz_api.refusals import PreparationError
-from labviz_api.render_plan import RenderPlan, build_research_plan
+from labviz_api.render_plan import RenderPlan, build_research_plan, merge_axis
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_figure_sources import scientific_source
@@ -142,3 +144,21 @@ def test_a_log_count_axis_carries_bars_and_outlines_alike() -> None:
     bars, _, line, _ = panel["marks"]
     assert floor > 0 and bars["y1"] == [40, floor, 1]
     assert line["y"] == [floor, 40, 40, floor, floor, 1, 1, floor]
+
+
+def test_an_axis_of_counts_has_no_halves_after_a_change_of_its_ends() -> None:
+    plan = build_research_plan(chart({"a": [1, 1, 2, 2, 2, 3]}))
+    assert plan["panels"][0]["axes"]["y"]["whole"] is True
+    shared = merge_axis(copy.deepcopy(plan), "y", 0.0, 4.0)
+    assert [tick["label"] for tick in shared["ticks"]] == ["0", "1", "2", "3", "4"]
+    chosen = apply_axis_controls(plan, [{"y": {"domain": [0, 3]}}])["panels"][0]["axes"]["y"]
+    assert [tick["label"] for tick in chosen["ticks"]] == ["0", "1", "2", "3"]
+    shares = build_research_plan(chart({"a": [1, 1, 2, 2, 2, 3]}, height="percent"))
+    assert "whole" not in shares["panels"][0]["axes"]["y"]
+
+
+def test_a_percentage_of_a_group_shares_no_axis_with_one_of_all() -> None:
+    signature = LAYERS["frequency"].y_signature
+    one = chart({"a": [1, 2, 3]}, height="percent")
+    two = chart({"a": [1, 2], "b": [2, 3]}, height="percent")
+    assert signature(one) != signature(two)

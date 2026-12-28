@@ -974,6 +974,7 @@
     "figure-incompatible-axis": "Panels that share the {axis} axis need the same meaning, unit and categories, and charts that lie or stand the same way.",
     "figure-zero-dose": "Panels with a dose of 0 can share X only if their lowest dose above 0 is the same.",
     "figure-layer-axis": "Layers of one panel need the same axes (meaning, unit and categories) and must lie or stand the same way.",
+    "figure-layer-cells": "A heat map covers the layers under it; give it a panel of its own.",
     "figure-layer-conditions": "The layers of one panel have different + / − tables. Give them the same table, or only one of them.",
     "figure-layer-repeated": "Each chart is drawn once in a panel.",
     "figure-layer-revision": "Layers of one panel must show the same research revision.",
@@ -1761,8 +1762,8 @@
       "analysisUnit": "analysis unit",
       "tidy": "tidy table",
       "cells": "what the cells show",
-      "barWidth": "Bin width",
-      "barHeight": "Height of the bars",
+      "barWidth": "bin width",
+      "barHeight": "height of the bars",
       "peakShape": "peak shape",
       "peakBaseline": "baseline",
       "peakPositions": "peaks"

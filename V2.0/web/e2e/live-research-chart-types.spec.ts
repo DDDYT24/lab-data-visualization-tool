@@ -24,7 +24,7 @@ const figure = (charts: Locator) => charts.getByTestId("render-plan-chart").firs
 
 test("a pasted table is drawn in every type that fits; pointing shows one, a click takes it, undo gives it back", async ({ page }) => {
   const charts = await paste(page);
-  await expect(strip(charts).locator("img")).toHaveCount(4);
+  await expect(strip(charts).locator("img")).toHaveCount(5);
   await expect(strip(charts).getByRole("button").first()).toHaveText("Raw points");
   await expect(tile(charts, "Raw points")).toHaveAttribute("aria-pressed", "true");
   const before = (await figure(charts).getAttribute("data-plan-hash"))!;
@@ -76,7 +76,7 @@ test("the same by keyboard, and a chosen test goes along", async ({ page }) => {
 test("on a phone the strip scrolls within itself; a counts table names its own chart", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const charts = await paste(page);
-  await expect(strip(charts).locator("img")).toHaveCount(4);
+  await expect(strip(charts).locator("img")).toHaveCount(5);
   const [inner, outer] = await strip(charts).evaluate((element) => [element.scrollWidth, element.clientWidth]);
   expect(inner).toBeGreaterThan(outer!);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -105,7 +105,7 @@ test("a chart of older data is looked at and changed with those data until the c
     await page.getByRole("button", { name: "Save chart", exact: true }).click();
     await expect(page.getByTestId("chart-state")).toHaveText("Saved");
   };
-  await expect(strip(charts).locator("img")).toHaveCount(4);
+  await expect(strip(charts).locator("img")).toHaveCount(5);
   const old = (await small(charts, "Violin"))!;
   await save();
   // Another table takes the place of the first, and is saved with a chart of its own.

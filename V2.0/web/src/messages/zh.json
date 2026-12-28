@@ -974,6 +974,7 @@
     "figure-incompatible-axis": "共用 {axis} 轴的面板必须含义、单位和类别一致，并且同为横向或同为纵向。",
     "figure-zero-dose": "含剂量 0 的面板，只有大于 0 的最低剂量相同时才能共用 X 轴。",
     "figure-layer-axis": "同一面板的图层必须使用相同的坐标轴（含义、单位和类别），并且同为横向或同为纵向。",
+    "figure-layer-cells": "热图会盖住下面的图层，请让它单独占一个面板。",
     "figure-layer-conditions": "同一面板的图层有不同的 + / − 条件表。请使用相同的表，或只在一个图层上保留。",
     "figure-layer-repeated": "同一面板中每个图表只能出现一次。",
     "figure-layer-revision": "同一面板的图层必须来自同一研究版本。",

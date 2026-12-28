@@ -66,6 +66,18 @@
           ],
           "title": "Dates"
         },
+        "whole": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Whole"
+        },
         "zero": {
           "anyOf": [
             {

@@ -106,6 +106,18 @@ def axis_ticks(low: float, high: float, limit: int = AXIS_MAX_TICKS) -> list[dic
     return [{"value": value, "label": label} for value, label in zip(values, labels, strict=True)]
 
 
+def value_ticks(axis: dict[str, Any], low: float, high: float) -> list[dict[str, Any]]:
+    """The ticks of a linear axis between new ends; no half on an axis that counts."""
+    ticks = axis_ticks(low, high)
+    if not axis.get("whole"):
+        return ticks
+    return [
+        {**tick, "label": tick["label"].removesuffix(".0")}
+        for tick in ticks
+        if float(tick["value"]).is_integer()
+    ]
+
+
 def axis_position(scale: str, value: float) -> float:
     """Where a value sits along an axis, in the units the axis is linear in."""
     if scale == "log10":
@@ -262,7 +274,8 @@ def controlled_axis(
         ticks, rule = date_ticks(low, high), None
     elif scale == "linear":
         # The rule names how the whole axis was framed; a manual domain was not framed by it.
-        ticks, rule = axis_ticks(low, high), AXIS_NICE_RULE if control["domain"] is None else None
+        rule = AXIS_NICE_RULE if control["domain"] is None else None
+        ticks = value_ticks(axis, low, high)
     else:
         start = zero["breakAt"] if zero else low
         decades = decade_ticks(scale, start, high)

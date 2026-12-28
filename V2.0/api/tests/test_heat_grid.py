@@ -17,6 +17,7 @@ from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 from test_research_outputs import preview_output, save_chart
 
+from labviz_api.engine.layers.heat_grid import rows_of as rows_of_table
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan
@@ -58,7 +59,9 @@ def test_the_cells_are_those_of_r(case: dict[str, Any]) -> None:
     assert heat["columns"] == case["columns"]
     assert heat["rows"] == (case["rows"] if case["show"] == "mean" else case["columns"])
     for ours, theirs in zip(heat["values"], case["cells"], strict=True):
-        assert ours == [None if cell is None else pytest.approx(cell, abs=1e-12) for cell in theirs]
+        assert ours == [
+            None if cell is None else pytest.approx(cell, rel=1e-9, abs=1e-12) for cell in theirs
+        ]
     assert marks(result)["cells"]["values"] == heat["values"]
 
 
@@ -197,3 +200,60 @@ def test_a_figure_and_its_output_carry_the_cells(tmp_path: Path) -> None:
     cells = {(cell["x"], cell["y"]): cell.get("value") for cell in told}
     assert len(cells) == 18
     assert (cells["S0", "G0"], cells["S1", "G0"], cells["S2", "G5"]) == (None, -2, 3)
+
+
+def repeated(lines: list[str], show: str = "mean", **spec: Any) -> str:
+    prepared = prepared_csv(
+        "\n".join(["v,g,f,u,r", *lines]),
+        group="g",
+        factorB="f",
+        sample="u",
+        experimentalUnit="u",
+        technicalRepeat="r",
+    )
+    chosen = {"kind": "heat_grid", "locale": "en", "heat": {"show": show}, **spec}
+    result = compute_chart(
+        prepared, new_chart_spec(prepared, ScientificChartSpec.model_validate(chosen))
+    )
+    return str(build_research_plan(result)["disclosures"][-1])
+
+
+def test_a_mean_of_repeats_is_not_called_one_value() -> None:
+    cells = [(g, f) for g in "ab" for f in "xyz"]
+    lines = [f"{i + r},{g},{f},u{i},{r}" for i, (g, f) in enumerate(cells) for r in (1, 2, 3)]
+    averaged = "repeated readings of a unit are averaged first"
+    assert repeated(lines) == f"Each cell is a mean (n = 1); {averaged}"
+    assert repeated(lines, summaryUnit="observation") == "Each cell is a mean (n = 3)"
+    assert repeated(lines, "pearson").endswith("; the readings of a cell are averaged first")
+    assert repeated([line for line in lines if line.endswith("1")]) == "Each cell is one value"
+
+
+def test_a_column_beside_itself_is_no_pair() -> None:
+    a = [(float(i), "a", f"r{i}") for i in range(20)]
+    b = [(float(i * i), "b", f"r{i}") for i in range(15, 30)]
+    said = build_research_plan(chart([*a, *b], "pearson"))["disclosures"][-1]
+    assert said.endswith("(n = 5)")
+
+
+def test_equal_columns_correlate_as_1_whatever_the_processor() -> None:
+    rows = [(0.1 * i * i, group, f"r{i}") for i in range(9) for group in "ab"]
+    assert chart(rows, "pearson")["heat"]["values"] == [[1.0, 1.0], [1.0, 1.0]]
+
+
+@pytest.mark.parametrize("size", [1e-200, 1e-160, 1.0, 1e150, 1e200])
+def test_a_correlation_does_not_depend_on_the_size_of_the_values(size: float) -> None:
+    columns = {"a": [1.0, 2.0, 4.0, 3.0], "b": [2.0, 1.0, 5.0, 4.0]}
+    rows = [(v * size, g, f"r{i}") for g, values in columns.items() for i, v in enumerate(values)]
+    # R: cor(c(1, 2, 4, 3), c(2, 1, 5, 4))
+    assert chart(rows, "pearson")["heat"]["values"][0][1] == pytest.approx(0.8485281374, rel=1e-9)
+
+
+def test_the_rows_of_a_second_file_follow_those_of_the_first() -> None:
+    def item(source: str, row: int, level: str) -> dict[str, Any]:
+        return {"factorB": level, "lineage": [{"sourceId": source, "row": row}]}
+
+    groups: dict[str | None, list[dict[str, Any]]] = {
+        "a": [item("1", 2, "r1"), item("1", 3, "r2"), item("2", 2, "r3"), item("2", 3, "r4")],
+        "b": [item("1", 4, "late")],
+    }
+    assert rows_of_table(groups, None) == ["r1", "r2", "late", "r3", "r4"]

@@ -99,7 +99,8 @@
      ],
      "title": "Count",
      "niceRule": "nice-1-2-5-v1",
-     "grid": true
+     "grid": true,
+     "whole": true
     },
     "y2": null,
     "z": null
@@ -722,5 +723,5 @@
   "n = 50 per group",
   "Readings counted in bins 0.2 wide; a value on a limit counts in the bin above it"
  ],
- "planHash": "167ed001751c82428b8dba7862bcb1c77766c976a89b6df2699bd594d1a6bf27"
+ "planHash": "0ae162a8f84290676fc106c9018dd05911a2137a1e64570b84f58cc9847479fb"
 }

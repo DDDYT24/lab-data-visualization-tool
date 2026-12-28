@@ -512,6 +512,11 @@ def check_layers(panels: list[list[dict[str, Any]]]) -> None:
                     "figure-layer-unplanned",
                     "A captured chart is drawn on its own; it cannot share a panel with layers.",
                 )
+            if "heat" in LAYERS[layer["kind"]].options:
+                raise PreparationError(
+                    "figure-layer-cells",
+                    "A heat map covers the layers under it; give it a panel of its own.",
+                )
             if layer["revisionId"] != first["revisionId"]:
                 raise PreparationError(
                     "figure-layer-revision",

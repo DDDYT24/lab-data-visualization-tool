@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import stats
+import numpy.typing as npt
 
+from ...cancellation import checkpoint
 from ...refusals import PreparationError
 from ...render_contract import CORRELATION_PALETTE, SURFACE_GRAYSCALE_PALETTE, SURFACE_PALETTE
+from ...scientific_imports import scientific_module
 from ..levels import ordered_levels
+from ..precision import canonical
 from ..stats.units import summarize
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, PlanContext, Result
+from .counts import averages_repeats
 
 if TYPE_CHECKING:
+    from scipy import stats
+
     from ...research_charts import ScientificChartSpec
+else:
+    stats = scientific_module("scipy.stats")
 
 MAXIMUM_ROWS = 100
 #: Two pairs always lie on a line, so their correlation says nothing.
@@ -27,6 +36,11 @@ CROSS = 0.28
 CROSS_COLOR = "#8a8a8a"
 
 Grid = list[list[float | None]]
+Column = npt.NDArray[np.float64]
+
+
+def file_of(item: Result) -> str:
+    return str(item["lineage"][0]["sourceId"])
 
 
 def rows_of(groups: Groups, order: Any) -> list[str]:
@@ -36,25 +50,28 @@ def rows_of(groups: Groups, order: Any) -> list[str]:
         raise PreparationError(
             "chart-missing-factor", "Map factor B for every included observation."
         )
-    # One group after the other would put a level that the first group lacks last.
-    items.sort(key=lambda item: item["lineage"][0]["row"])
+    # One group after the other would put a level that the first group lacks last; the rows of
+    # several files follow each other.
+    files = {name: at for at, name in enumerate(dict.fromkeys(map(file_of, items)))}
+    items.sort(key=lambda item: (files[file_of(item)], item["lineage"][0]["row"]))
     table = list(dict.fromkeys(item["factorB"] for item in items))
     if order == "natural":
         return [str(level) for level in ordered_levels(set(table), order)]
     return list(dict.fromkeys([*(level for level in order or [] if level in table), *table]))
 
 
-def correlation(x: list[float | None], y: list[float | None], show: str) -> tuple[Any, int]:
+def correlation(x: Column, y: Column, show: str) -> tuple[float | None, int]:
     """The coefficient over the rows where both have a value, and how many those are."""
-    pairs = np.array(
-        [(a, b) for a, b in zip(x, y, strict=True) if a is not None and b is not None]
-    ).reshape(-1, 2)
+    both = np.flatnonzero(~(np.isnan(x) | np.isnan(y)))
+    pairs = np.column_stack((x[both], y[both]))
     if len(pairs) < MINIMUM_PAIRS or np.any(np.ptp(pairs, axis=0) == 0):
         return None, len(pairs)
     if show == "spearman":
         pairs = np.apply_along_axis(stats.rankdata, 0, pairs)
-    # Equal columns give 1 but for the last digit.
-    return float(np.clip(np.corrcoef(pairs.T)[0, 1], -1, 1)), len(pairs)
+    apart = pairs - pairs.mean(axis=0)
+    # Squares of very large or small values would leave the range of numbers.
+    x, y = (apart / np.abs(apart).max(axis=0)).T
+    return canonical(float(x @ y / math.sqrt((x @ x) * (y @ y)))), len(pairs)
 
 
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
@@ -88,14 +105,17 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         return
     if len(columns) < 2:
         raise PreparationError("heat-one-group", "A correlation needs at least two groups.")
-    series = [[row[index] for row in means] for index in range(len(columns))]
-    found = [[correlation(x, y, show) for x in series] for y in series]
-    result["heat"] = {
-        "columns": columns,
-        "rows": columns,
-        "values": [[value for value, _ in row] for row in found],
-        "n": [[count for _, count in row] for row in found],
-    }
+    series = np.array(means, dtype=np.float64).T
+    size = len(columns)
+    values: Grid = [[None] * size for _ in columns]
+    pairs = [[0] * size for _ in columns]
+    for one in range(size):
+        checkpoint()
+        for other in range(one, size):
+            value, count = correlation(series[one], series[other], show)
+            values[one][other] = values[other][one] = value
+            pairs[one][other] = pairs[other][one] = count
+    result["heat"] = {"columns": columns, "rows": columns, "values": values, "n": pairs}
 
 
 def gaps(result: Result) -> int:
@@ -103,13 +123,14 @@ def gaps(result: Result) -> int:
 
 
 def counted(result: Result) -> str:
-    """How many readings or pairs the cells with a value have."""
+    """How many units or pairs the cells with a value have; a column with itself is no pair."""
     heat = result["heat"]
+    itself = result["spec"]["heat"]["show"] != "mean"
     found = {
         n
-        for values, counts in zip(heat["values"], heat["n"], strict=True)
-        for value, n in zip(values, counts, strict=True)
-        if value is not None
+        for y, (values, counts) in enumerate(zip(heat["values"], heat["n"], strict=True))
+        for x, (value, n) in enumerate(zip(values, counts, strict=True))
+        if value is not None and not (itself and x == y)
     }
     if not found:
         return "0"
@@ -119,7 +140,9 @@ def counted(result: Result) -> str:
 
 def method(result: Result, zh: bool) -> str:
     show, n = result["spec"]["heat"]["show"], counted(result)
-    if show == "mean" and n == "1":
+    items = [point["observation"] for point in result["points"]]
+    single = len({(item["group"], item["factorB"]) for item in items}) == len(items)
+    if show == "mean" and single:
         text = "每格为一个值" if zh else "Each cell is one value"
     elif show == "mean":
         text = f"每格为均值（n = {n}）" if zh else f"Each cell is a mean (n = {n})"
@@ -129,6 +152,14 @@ def method(result: Result, zh: bool) -> str:
         text = (
             f"Each cell is {COEFFICIENTS[show]} of two columns over the rows where both have "
             f"a value (n = {n})"
+        )
+    if show != "mean" and not single:
+        text += "；同一格的读数先取平均" if zh else "; the readings of a cell are averaged first"
+    elif averages_repeats(result):
+        text += (
+            "；同一单位的重复读数先取平均"
+            if zh
+            else "; repeated readings of a unit are averaged first"
         )
     if gaps(result):
         text += "；打叉的格没有值" if zh else "; crossed cells have no value"

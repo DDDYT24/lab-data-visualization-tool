@@ -34,6 +34,7 @@ from .plan_ticks import (
     controlled_axis,
     move_x,
     nice_axis,
+    value_ticks,
     zero_dose,
 )
 from .refusals import PreparationError
@@ -103,6 +104,10 @@ class Axis(ResearchModel):
     grid: bool
     #: Values are dates, the days since 1970-01-01; absent on every other axis.
     dates: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
+    )
+    #: It counts, so its ticks are whole numbers; absent on every other axis.
+    whole: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
     )
     #: Absent on every axis but a log one that shows a dose of 0.
@@ -476,7 +481,7 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     axis: dict[str, Any] = plan["panels"][0]["axes"][dimension]
     axis["domain"] = [low, high]
     if axis["scale"] == "linear":
-        axis["ticks"] = date_ticks(low, high) if axis.get("dates") else axis_ticks(low, high)
+        axis["ticks"] = date_ticks(low, high) if axis.get("dates") else value_ticks(axis, low, high)
     elif axis["scale"] == "log10":
         axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
@@ -713,13 +718,7 @@ def build_research_plan(
         domain, y_ticks = rows["domain"], rows["ticks"]
     elif drawn.y_axis:
         domain = bar_domain(0.0, max(y_values))
-        y_ticks = axis_ticks(*domain)
-        if drawn.y_axis["whole"]:
-            y_ticks = [
-                {**tick, "label": tick["label"].removesuffix(".0")}
-                for tick in y_ticks
-                if float(tick["value"]).is_integer()
-            ]
+        y_ticks = value_ticks(drawn.y_axis, *domain)
     elif any(mark.get("shape") == "bars" for mark in drawn.below):
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
@@ -847,6 +846,7 @@ def build_research_plan(
                         else result.get("valueField", result["unit"]),
                         "niceRule": AXIS_NICE_RULE,
                         "grid": True,
+                        **({"whole": True} if drawn.y_axis and drawn.y_axis["whole"] else {}),
                     },
                     "y2": None,
                     "z": None,

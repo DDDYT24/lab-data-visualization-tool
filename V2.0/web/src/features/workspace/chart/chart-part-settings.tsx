@@ -83,13 +83,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
         {!choices.requiresSummary && <MenuItem value="none">{t("none")}</MenuItem>}
         {choices.availableSummaries.map((key) => <MenuItem key={key} value={key}>{summaries[key].label[language]}</MenuItem>)}
       </TextField>
-      {choices.chosenSummary !== "none" && <TextField size="small" select label={t("summaryUnit")} value={settings.summaryUnit ?? "default"}
-        onChange={(event) => change({ summaryUnit: event.target.value === "default" ? null : event.target.value as ScientificChartSpec["summaryUnit"] }, true)}>
-        <MenuItem value="default">{t("automatic")}</MenuItem>
-        <MenuItem value="experimental_unit">{t("unitExperimental")}</MenuItem>
-        <MenuItem value="sample">{t("unitSample")}</MenuItem>
-        <MenuItem value="observation">{t("unitObservation")}</MenuItem>
-      </TextField>}
+      {choices.chosenSummary !== "none" && <SummaryUnit {...props.editor} />}
     </Stack>;
     case "curve": return numericX && <Stack spacing={1}>
       <ChartXYSettings model={settings.fitModel} onModel={(fitModel) => change({ fitModel, compareEc50: false }, true)}
@@ -104,10 +98,22 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
       {(part.kind === "level" || !choices.coloursLevels) && !choices.takes("heat") && <Colour name={part.name} drawn={drawn?.categoryStyles} chosen={settings.styles}
         onChange={(styles, picked) => change({ styles }, picked)} />}
       {/* Where the values are normalised to another group, naming it once more joins the two. */}
-      {part.kind === "group" && groups.length > 1 && (part.name === choices.control && (!normalise || normalise.control.trim() === part.name) ? <Typography variant="body2" color="text.secondary">{t("control")}</Typography>
+      {part.kind === "group" && groups.length > 1 && (choices.layer.tests || normalise) && (part.name === choices.control && (!normalise || normalise.control.trim() === part.name) ? <Typography variant="body2" color="text.secondary">{t("control")}</Typography>
         : <Button size="small" variant="outlined" onClick={() => change(namedControl(settings, part.name), true)}>{t("useAsControl")}</Button>)}
     </Stack>;
   }
+}
+
+/** What each value of a summary stands for: the readings of one unit are averaged first. */
+export function SummaryUnit({ settings, change }: ChartSettingsProps["editor"]) {
+  const t = useTranslations("chartSettings");
+  return <TextField size="small" select label={t("summaryUnit")} value={settings.summaryUnit ?? "default"}
+    onChange={(event) => change({ summaryUnit: event.target.value === "default" ? null : event.target.value as ScientificChartSpec["summaryUnit"] }, true)}>
+    <MenuItem value="default">{t("automatic")}</MenuItem>
+    <MenuItem value="experimental_unit">{t("unitExperimental")}</MenuItem>
+    <MenuItem value="sample">{t("unitSample")}</MenuItem>
+    <MenuItem value="observation">{t("unitObservation")}</MenuItem>
+  </TextField>;
 }
 
 /** The colour of a group or level, until one is chosen the server's. */

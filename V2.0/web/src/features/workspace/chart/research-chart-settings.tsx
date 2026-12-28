@@ -12,7 +12,7 @@ import { LabelMarkup, labelText } from "@/components/common/label-markup";
 import { barHeights, cellShows, type BarHeight, type CellShow, type MarksShown, type ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
-import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
+import { ChartPartSettings, SummaryUnit, testProps, type ChartSettingsProps } from "./chart-part-settings";
 import { partKey, samePart, type ChartPart } from "./chart-parts";
 import { ChartPeaks } from "./chart-peaks";
 import { OrderList } from "./order-list";
@@ -142,10 +142,13 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     </Box>}
     {choices.takes("heat") && <Box>
       {heading(t("cells.title"))}
-      <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("cells.title")} value={settings.cells}
-        onChange={(_, cells: CellShow | null) => { if (cells) change({ cells }, true); }}>
-        {cellShows.map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`cells.${key}`)}</ToggleButton>)}
-      </ToggleButtonGroup>
+      <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("cells.title")} value={settings.cells}
+          onChange={(_, cells: CellShow | null) => { if (cells) change({ cells }, true); }}>
+          {cellShows.map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`cells.${key}`)}</ToggleButton>)}
+        </ToggleButtonGroup>
+        <SummaryUnit {...props.editor} />
+      </Stack>
     </Box>}
     {choices.takes("peakFit") && <ChartPeaks {...props} hovered={hovered} onHover={onHover} onPart={onPart} />}
     {layer.tests && <Box data-testid="chart-test">
