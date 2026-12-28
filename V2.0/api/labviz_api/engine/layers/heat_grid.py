@@ -18,7 +18,7 @@ from ..precision import canonical
 from ..stats.units import summarize
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, PlanContext, Result
-from .counts import averages_repeats
+from .counts import averages_repeats, holds_means
 
 if TYPE_CHECKING:
     from scipy import stats
@@ -132,6 +132,9 @@ def counted(result: Result) -> str:
         for x, (value, n) in enumerate(zip(values, counts, strict=True))
         if value is not None and not (itself and x == y)
     }
+    if None in found:
+        # Means whose table does not say of how many values.
+        return ""
     if not found:
         return "0"
     low, high = min(found), max(found)
@@ -142,7 +145,11 @@ def method(result: Result, zh: bool) -> str:
     show, n = result["spec"]["heat"]["show"], counted(result)
     items = [point["observation"] for point in result["points"]]
     single = len({(item["group"], item["factorB"]) for item in items}) == len(items)
-    if show == "mean" and single:
+    if show == "mean" and holds_means(result):
+        text = "每格为数据给出的均值" if zh else "Each cell is a mean given in the data"
+        if n:
+            text += f"（n = {n}）" if zh else f" (n = {n})"
+    elif show == "mean" and single:
         text = "每格为一个值" if zh else "Each cell is one value"
     elif show == "mean":
         text = f"每格为均值（n = {n}）" if zh else f"Each cell is a mean (n = {n})"

@@ -744,14 +744,23 @@ def read_table(
     return expanded, remaining + list(written_fields)
 
 
+#: A mean of more values than whole numbers are exact for was not counted.
+MOST_VALUES = 2**53 - 1
+
+
 def given_beside(row: dict[str, Any], mapping: RoleMapping) -> dict[str, Any]:
     """The error of a mean and its n, for the data whose values are means."""
     if mapping.error is None:
         return {}
 
     def refused(field: str) -> dict[str, Any]:
-        line = row["origins"][field][0]["row"]
-        return {"row": line, "field": field, "cell": short(row["cells"][field].strip())}
+        # A typed table is known by the header of the column, not by the field it is read into.
+        origin = row["origins"][field][0]
+        return {
+            "row": origin["row"],
+            "field": origin["column"],
+            "cell": short(row["cells"][field].strip()),
+        }
 
     error = number(row, mapping.error)
     if error is not None and error < 0:
@@ -764,7 +773,7 @@ def given_beside(row: dict[str, Any], mapping: RoleMapping) -> dict[str, Any]:
             cell=at["cell"],
         )
     n = number(row, mapping.n) if mapping.n else None
-    if n is not None and (n < 1 or not n.is_integer()):
+    if n is not None and not (1 <= n <= MOST_VALUES and n.is_integer()):
         at = refused(str(mapping.n))
         fail(
             "given-n-value",

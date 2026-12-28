@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import math
+import zipfile
+from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from pydantic import ValidationError
+from test_figure_layout import figure
+from test_research_api import settings, unlock
 
 from labviz_api.engine.fit.lines import fit_line
 from labviz_api.engine.stats.summaries import convert_error
+from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
@@ -84,11 +93,15 @@ def test_means_are_no_problem_of_the_data() -> None:
 def test_the_headers_keep_the_words_of_the_table_and_read_the_same_again() -> None:
     header = read("xy", CURVE)["cells"][0]
     assert header == ["Dose", "WT", "WT (SD)", "WT (n)", "KO", "KO (SD)", "KO (n)"]
-    text = CURVE.split()
-    again = read("xy", " ".join(["|".join(header).replace(" ", "_"), *text[1:]]))
+    again = read("xy", " ".join(["|".join(header).replace(" ", "_"), *CURVE.split()[1:]]))
     assert again["cells"][0] == header
     blank = read("xy", "Dose|WT|||KO|| 1|1|1|3|2|1|3")["cells"][0]
-    assert blank == header
+    # Nobody said which error it is, and the table is read alike with another one chosen.
+    assert blank == [name.replace("SD", "error") for name in header]
+    text = " ".join(["|".join(blank).replace(" ", "_"), "1|1|1|3|2|1|3"])
+    assert read("xy", text, "mean_sem")["cells"][0] == blank
+    other = read("xy", "Dose|WT|SEM|n 1|10|1|9")["refusal"]
+    assert (other["code"], other["params"]) == ("table-given-kind", {"column": "SEM"})
     named = read("xy", "Dose|WT_mean|WT_SD|KO_mean|KO_SD 1|1|1|3|2")
     assert named["cells"][0] == ["Dose", "WT mean", "WT SD", "KO mean", "KO SD"]
     step = named["table"]["plan"]["steps"][0]
@@ -288,6 +301,11 @@ def test_the_table_comes_back_as_it_was_typed() -> None:
         ("Dose|WT|SD|KO|SEM 1|1|1|2|1 2|3|1|4|1", ("xy", "xy", None)),
         # A gene and a patient by such a name are no error.
         ("Time|SD|WT 0|1|1 1|3|1 2|3|1", ("xy", "xy", None)),
+        # Nor is a series beside others that have none, or a standard.
+        ("Time|Blank|Std|Sample 0|0.05|1.2|0.4 1|0.06|1.3|0.5", ("xy", "xy", None)),
+        ("Time|Control|CI|Drug 0|1|1.2|2 1|1.1|1.3|3", ("xy", "xy", None)),
+        ("Time|Blank|Std 0|0.05|1.2 1|0.06|1.3", ("xy", "xy", None)),
+        ("Group|Mean|Std_Dev|Count A|10|1|3 B|20|2|4", ("grouped", "factor_bar", "mean_sd")),
     ],
 )
 def test_headers_that_say_so_propose_a_table_of_means(text: str, proposal: tuple[Any, ...]) -> None:
@@ -298,3 +316,104 @@ def test_other_data_carry_nothing_of_it() -> None:
     prepared = data("xy", "Dose|WT|WT 1|10|11 2|20|22", "experimental_units")
     assert not {"error", "errorKind", "n"} & prepared["observations"][0].keys()
     assert not {"error", "errorKind", "n"} & prepared["plan"]["mapping"].keys()
+
+
+def test_a_mean_of_one_value_has_no_other_error() -> None:
+    prepared = data("grouped", "Group|Mean|SD|n Control|10|1|4 Drug|20|2|1")
+    cells = chart(prepared, "factor_bar", summary="mean_sem")["groups"][0]["cells"]
+    assert [cell.get("error") for cell in cells] == [0.5, None]
+    assert [cell["error"] for cell in chart(prepared, "factor_bar")["groups"][0]["cells"]] == [1, 2]
+
+
+@pytest.mark.parametrize("n", ["99999999999999999999", "1e300", "0", "2.5"])
+def test_an_n_nobody_counted_is_named_by_its_column(n: str) -> None:
+    with pytest.raises(PreparationError) as raised:
+        data("grouped", f"Group|Mean|SD|n Control|10|1|{n}")
+    assert raised.value.code == "given-n-value"
+    assert raised.value.params["field"] == "Mean (n)"
+
+
+def test_what_the_figure_says_of_means() -> None:
+    prepared = data("grouped", "Group|A|SD|n|B|SD|n x|10|1|3|20|2| y|11|1|3|21|2|4")
+
+    def said(kind: str, **options: Any) -> str:
+        return "\n".join(build_research_plan(chart(prepared, kind, **options))["disclosures"])
+
+    # Only some of them say of how many values they are.
+    assert "Each cell is a mean given in the data" in said("heat_grid")
+    assert "one value" not in said("heat_grid") and "n =" not in said("heat_grid")
+    assert "Means as given in the data" in said("factor_strip", summary="none")
+    scaled = said("factor_bar", normalise={"control": "A", "scale": "percent"})
+    assert "scaled to the control, whose own error is not included" in scaled
+    bare = data("grouped", "Group|A|SD|B|SD x|10||20|")
+    lines = build_research_plan(chart(bare, "factor_bar"))["disclosures"]
+    assert "Mean; means as given in the data" in lines
+
+
+def test_means_called_repeats_of_a_sample_are_not_averaged() -> None:
+    table = "g,s,r,x,v,e\n" + "\n".join(
+        f"A,s{x},{r},{x},{x + r / 10},0.1" for x in (1, 2, 3, 4) for r in (1, 2)
+    )
+    mapping = {"value": "v", "group": "g", "x": "x", "sample": "s", "experimentalUnit": "s"}
+    mapping |= {"technicalRepeat": "r", "error": "e", "errorKind": "mean_sd"}
+    plan = PreparationPlan.model_validate({"mapping": mapping})
+    prepared = prepare(parse_sources("p", [("t.csv", table.encode())]), plan)
+    for weights in ({}, {"weights": "error"}):
+        fit = {"model": "linear", **weights}
+        refused(
+            "given-mean-several", lambda fit=fit: chart(prepared, "xy", summary="none", fit=fit)
+        )
+
+
+def test_a_line_that_misses_its_points_has_no_r_squared_of_one() -> None:
+    near = data("xy", "Dose|WT|SD 1|10|1 2|20|1 3|30|1 4|40.01|1")
+    fit = {"model": "linear", "equation": True}
+    (panel,) = build_research_plan(chart(near, "xy", fit=fit))["panels"]
+    assert "R² > 0.9999" in str(panel["legend"])
+
+
+def test_a_table_of_means_goes_through_the_program(tmp_path: Path) -> None:
+    """Saved, drawn, checked and frozen, once without n and once with it."""
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        for text, counted in (
+            ("Group|Mean|SD Control|10|1 Drug|20|2", ["", ""]),
+            (BARS.replace("SEM", "SD"), ["4", "9"]),
+        ):
+            body = {
+                "locale": "en",
+                "title": "Means",
+                "table": {"tableType": "grouped", "cells": rows(text), "replicates": "mean_sd"},
+            }
+            made = client.post("/api/v1/projects/table", json=body)
+            assert made.status_code == 201, made.text
+            base = f"/api/v1/projects/{made.json()['projectId']}/research"
+            revision = client.get(base).json()["revisionId"]
+            saved = client.post(
+                f"{base}/charts", json={"revisionId": revision, "spec": {"kind": "factor_bar"}}
+            )
+            assert saved.is_success, saved.text
+            report = client.get(f"{base}/charts/{saved.json()['id']}/preflight")
+            assert report.status_code == 200, report.text
+            assert "bar-small-n-no-points" not in {f["code"] for f in report.json()["findings"]}
+            board = client.post(f"{base}/figure-boards", json=figure([saved.json()["id"]], "A"))
+            assert board.is_success, board.text
+            checked = client.get(f"{base}/figure-boards/{board.json()['id']}/preflight")
+            assert checked.status_code == 200, checked.text
+            drafted = client.post(
+                f"{base}/outputs/preview?dpi=300", json={"boardId": board.json()["id"]}
+            ).json()
+            answer = {"token": drafted["token"], "notes": drafted["notes"]}
+            kept = client.post(f"{base}/outputs", json=answer | {"reviewedIncludedData": True})
+            assert kept.is_success, kept.text
+            package = client.get(f"{base}/outputs/{kept.json()['id']}/download")
+            with zipfile.ZipFile(io.BytesIO(package.content)) as archive:
+                source = archive.read("panels/A-source.csv").decode("utf-8-sig")
+                book = load_workbook(io.BytesIO(archive.read("Source Data.xlsx")), read_only=True)
+                assert next(iter(book["A"].values))[0] == "Source means"
+            lines = list(csv.DictReader(io.StringIO(source)))
+            assert [(row["error"], row["errorKind"]) for row in lines] == [
+                ("1.0", "mean_sd"),
+                ("2.0", "mean_sd"),
+            ]
+            assert [row["n"] for row in lines] == counted

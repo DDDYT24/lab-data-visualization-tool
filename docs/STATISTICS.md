@@ -64,8 +64,9 @@ values. Box plots show no summary beside the box unless you choose one.
 
 **Tables of means.** Where the table already holds a mean with its SD, SEM or 95 % interval, and perhaps
 *n*, LabViz draws what is given and says so under the chart. A 95 % interval is given as its half width.
-With *n*, one kind of error is worked out from another by the formulas above, and a mean with *n* = 1 has
-none; without *n*, only the given kind can be shown. The single values are not known, so there are no
+With *n*, one kind of error is worked out from another by the formulas above; a mean with *n* = 1 then has
+no error bar. Without *n*, only the given kind can be shown. Scaled to a control, means and errors are divided
+by the control mean, and the error of the control itself is not included. The single values are not known, so there are no
 tests, no points beside the mean and no violins, box plots or areas under the curve.
 
 - **Quartiles** interpolate at rank 1 + (*n* − 1)*p* (R's type 7), also in box plots. Whiskers reach the
@@ -235,7 +236,7 @@ is a finding. For these five models LabViz can also show
   curve to within 1 % of its height.
 
 **Weights.** Where the table gives each mean with its error, these five lines can weigh every mean by
-1/error². The error is the SEM if *n* is given for every mean, else the error as the table gives it. Only
+1/error². The error is the SEM if *n* is given and above 1 for every mean, else the error as the table gives it. Only
 the ratios of the errors count: the scatter around the line still sets the standard errors, as in R's
 `lm(weights = )` and `nls(weights = )`. R² is then 1 − Σ*w*(y − ŷ)² / Σ*w*(y − ȳ)², with the weighted mean ȳ.
 A mean without an error, or with an error of zero, is refused, and there is no band for one new value,
@@ -402,6 +403,7 @@ The tests compare LabViz with numbers computed by R 4.6.2 from synthetic data. T
 | Michaelis-Menten, one-phase | `nls` | 2e-3 |
 | Straight line, polynomials, logarithmic, with bands | `lm`, `predict` | 1e-9 |
 | Power curve, with bands | `nls`, delta method | 1e-6 |
+| The same lines weighted by 1/error² | `lm(weights = )`; power curve `nls(weights = )` | 1e-9; power curve 1e-6 |
 | Peaks | `nls` with exact derivatives | 1e-6; residual sum of squares 1e-9 |
 | Area under the curve | trapezoids written out in R | 1e-12 |
 | Histogram | `hist`; the widths written out with `IQR` | counts equal; widths 1e-12; percentages 1e-9 |

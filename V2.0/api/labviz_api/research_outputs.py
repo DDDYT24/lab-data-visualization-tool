@@ -18,7 +18,7 @@ from pydantic import Field
 from . import saved_work
 from .dates import date_text
 from .engine.layers import LAYERS, xy
-from .engine.layers.counts import count_text, given_text, holds_means, unit_counts
+from .engine.layers.counts import count_text, drawn_summary, given_text, holds_means, unit_counts
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -337,10 +337,15 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             description += f". {method}" if locale == "en" else f"。{method}"
         for notice in xy.notices(science, locale == "zh"):
             description += f". {notice[:-1]}" if locale == "en" else f"。{notice[:-1]}"
-        if summary := SUMMARIES.get(spec["summary"]):
+        given = given_text(science)
+        if summary := SUMMARIES.get(drawn_summary(science)):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
-            if given := given_text(science):
+            if given:
                 description += f" ({given.en})" if locale == "en" else f"（{given.zh}）"
+        elif given:
+            description += (
+                f". {given.en[:1].upper()}{given.en[1:]}" if locale == "en" else f"。{given.zh}"
+            )
         if named_unit(chart["unit"]):
             description += (
                 f". Values shown in {chart['unit']}"
@@ -586,6 +591,7 @@ def materialize(
                 "reportedText",
                 "reportedUnit",
                 "derivedValue",
+                *(["error", "errorKind", "n"] if holds_means(science) else []),
                 "unit",
                 "state",
                 "limit",
@@ -606,7 +612,11 @@ def materialize(
             }
             analysis = science
             reported_role = (
-                "Reported measurement text/unit plus derived value; "
+                "Means calculated before, as the data give them; "
+                "exclusions and source references retained. Original "
+                "upload bytes are not included."
+                if holds_means(science)
+                else "Reported measurement text/unit plus derived value; "
                 "exclusions and source references retained. Original "
                 "upload bytes are not included."
             )
@@ -741,7 +751,8 @@ def materialize(
             test_methods_en += xy.notices(layer_science, False)
             test_methods_zh += xy.notices(layer_science, True)
         sheet = workbook.create_sheet(tab_name)
-        xlsx_row(sheet, ["Source observations"])
+        means = science is not None and holds_means(science)
+        xlsx_row(sheet, ["Source means" if means else "Source observations"])
         xlsx_row(sheet, headers)
         for row in csv_rows:
             xlsx_row(sheet, (row.get(key) for key in headers))
@@ -808,9 +819,12 @@ def materialize(
         if excluded is not None:
             omitted = number(excluded)
             processing_en = (
-                f"Excluded observations: {omitted}. Preparation details are in manifest.json."
+                f"Excluded {'means' if means else 'observations'}: {omitted}. "
+                "Preparation details are in manifest.json."
             )
-            processing_zh = f"排除观测 {omitted} 条。数据准备细节见 manifest.json。"
+            processing_zh = (
+                f"排除{'均值' if means else '观测'} {omitted} 条。数据准备细节见 manifest.json。"
+            )
         else:
             processing_en = "Used the captured chart inputs and mappings."
             processing_zh = "使用保存的图表输入与映射。"

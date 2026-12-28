@@ -20,6 +20,7 @@ from .engine.layers.base import PlanContext
 from .engine.layers.counts import (
     averages_repeats,
     count_text,
+    drawn_summary,
     given_text,
     holds_means,
     unit_counts,
@@ -605,17 +606,21 @@ def plain_disclosures(result: dict[str, Any]) -> list[str]:
     spec, layer = result["spec"], LAYERS[result["spec"]["kind"]]
     zh = spec["locale"] == "zh"
     lines = []
+    source = given_text(result)
+    given = str(getattr(source, spec["locale"])) if source else ""
     if spec["summary"] != "none":
-        text = str(getattr(SUMMARIES[spec["summary"]].label, spec["locale"]))
+        text = str(getattr(SUMMARIES[drawn_summary(result)].label, spec["locale"]))
         if averages_repeats(result):
             text += (
                 "；同一单位的重复读数先取平均"
                 if zh
                 else "; repeated readings of a unit are averaged first"
             )
-        if given := given_text(result):
-            text += ("；" if zh else "; ") + str(getattr(given, spec["locale"]))
+        if given:
+            text += ("；" if zh else "; ") + given
         lines.append(text)
+    elif given:
+        lines.append(given[:1].upper() + given[1:])
     if layer.plain_note:
         lines.append(getattr(layer.plain_note, spec["locale"]))
     # No group stands on these axes to have its n under it.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING, cast
@@ -18,7 +18,14 @@ from ..stats.fit_comparison import (
     undetermined_mark,
 )
 from ..stats.methods import METHODS
-from ..stats.units import fit_values, given_errors, kind_of_weights, summarize
+from ..stats.units import (
+    are_means,
+    fit_values,
+    given_errors,
+    kind_of_weights,
+    several_means,
+    summarize,
+)
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
 from .counts import weight_text
@@ -88,6 +95,12 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         ]
 
 
+def r2_text(value: float) -> str:
+    """Four digits, but never a whole 1 for a line that misses its points."""
+    text = f"{value:.4g}"
+    return "> 0.9999" if text == "1" and value < 1 else text
+
+
 def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     request = spec.fit
     assert request is not None
@@ -103,6 +116,10 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         label = group["label"]
         members = groups[label]
         x, y = fit_values(members)
+        if len(x) < len(members) and are_means(members):
+            # Means named as repeats of one sample would be averaged without their errors and n.
+            most = max(Counter(item["xValue"] for item in members).values())
+            raise several_means(most)
         if request.model in lines.LINE_MODELS:
             errors = given_errors(members, weighed) if weighed else None
             fit = asdict(
@@ -227,7 +244,8 @@ def fit_table(fits: Result, context: PlanContext) -> Result:
                 ]
             )
         if curve.get("r2") is not None:
-            rows.append([rows[-1][0], "R²", f"{curve['r2']:.4g}", ""])
+            told = r2_text(curve["r2"]) if fits["model"] in lines.LINE_MODELS else None
+            rows.append([rows[-1][0], "R²", told or f"{curve['r2']:.4g}", ""])
     title = "拟合参数" if zh else "Fit parameters"
     if fits["model"] in lines.EQUATIONS:
         title += ("：" if zh else ": ") + lines.EQUATIONS[fits["model"]]
@@ -295,7 +313,8 @@ def plan(context: PlanContext) -> LayerPlan:
                 told = {row["name"]: row["estimate"] for row in curve["parameters"]}
                 legend_parameters = lines.equation(fits["model"], told, curve["x"], curve["y"])
                 if curve["r2"] is not None:
-                    legend_parameters += f", R² = {curve['r2']:.4g}"
+                    told_r2 = r2_text(curve["r2"])
+                    legend_parameters += f", R² {'' if told_r2[0] == '>' else '= '}{told_r2}"
             name = context.name(group) if group is not None else ""
             label = " · ".join(part for part in (name, legend_parameters) if part)
             if not label:

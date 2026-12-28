@@ -83,11 +83,14 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
   return { key: key === "first" || key === "second" ? "pairTimes" : key ?? "kind" };
 }
 
-/** The settings a saved chart was made with, to go on from it; its schema lets a field at its default be left out. */
-export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" | "chosenStyles">): ChartSettings {
+/**
+ * The settings a saved chart was made with, to go on from it; its schema lets a field at its default be left out.
+ * `typed`: it goes on from a typed table, whose y axis LabViz names.
+ */
+export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" | "chosenStyles">, typed = false): ChartSettings {
   const spec = chart.spec as ScientificChartSpec;
   // The name LabViz gave: the next drawing gives it again, after the series was renamed too.
-  const own = layers[spec.kind].xAxis === "numeric" && chart.groups.length === 1 && spec.valueTitle === chart.groups[0].label;
+  const own = typed && layers[spec.kind].xAxis === "numeric" && chart.groups.length === 1 && spec.valueTitle === chart.groups[0].label;
   const order = (given: string | string[] | undefined) => (Array.isArray(given) ? given : []);
   return storedChartSettings({
     kind: spec.kind, title: spec.title, pointRendering: spec.pointRendering, seed: spec.jitterSeed,

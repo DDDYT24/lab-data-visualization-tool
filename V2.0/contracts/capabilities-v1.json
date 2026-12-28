@@ -1078,6 +1078,9 @@
     "table-given-columns": [
       "group"
     ],
+    "table-given-kind": [
+      "column"
+    ],
     "table-given-mean": [
       "row",
       "group"

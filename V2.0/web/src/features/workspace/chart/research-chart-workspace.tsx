@@ -178,7 +178,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       initialSelection.current = saved?.id; setHistory(list);
       if (!saved) return;
       // Settings nobody touched become those of the chart that is opened with the project.
-      const own = settingsOfChart(saved);
+      const own = settingsOfChart(saved, place === "table");
       const untouched = !latest.current.touched && sameValue(latest.current.settings, newChartSettings());
       if (untouched) setSettings(own);
       setOpened((old) => old?.chart.id === saved.id ? { ...old, chart: saved } : { chart: saved, settings: untouched ? own : null, revisionId });
@@ -206,7 +206,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   }
   const openChart = (id: string) => run(async () => {
     const saved = await researchChartApi.get(projectId, id);
-    const own = settingsOfChart(saved);
+    const own = settingsOfChart(saved, place === "table");
     initialSelection.current = id;
     // The table may have been edited while the chart was fetched.
     latest.current.change(own, true);

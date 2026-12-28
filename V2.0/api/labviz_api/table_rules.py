@@ -76,7 +76,7 @@ ERROR_KINDS: tuple[ErrorKind, ...] = get_args(ErrorKind)
 #: Headers of an error beside a mean, by what they say it is, and of how many values it has.
 ERROR_WORDS = {
     "mean_sd": re.compile(
-        r"±?\s*(s\.?d\.?|std?\.?(\s*dev\.?)?|standard deviation|标准差)", re.IGNORECASE
+        r"±?\s*(s\.?d\.?|std?\.?\s*dev\.?|standard deviation|标准差)", re.IGNORECASE
     ),
     "mean_sem": re.compile(
         r"±?\s*(s\.?e\.?(m\.?)?|std?\.?\s*err(or)?\.?|standard error( of the mean)?|标准误差?)",
@@ -84,12 +84,11 @@ ERROR_WORDS = {
     ),
     "mean_ci95": re.compile(r"±?\s*(95\s*%\s*)?(c\.?i\.?|置信区间)", re.IGNORECASE),
 }
-_ERROR = re.compile(r"±|err(or)?\.?|误差", re.IGNORECASE)
-_COUNT = re.compile(r"n\s*=?|例数|样本数|样本量", re.IGNORECASE)
+#: Words that do not say which error. "Std" may be a standard as well, so it proposes nothing.
+_ERROR = re.compile(r"±|err(or)?\.?|std?\.?|误差", re.IGNORECASE)
+_COUNT = re.compile(r"n\s*=?|counts?|例数|样本数|样本量", re.IGNORECASE)
 #: What the mean is called beside the name of its group: "WT mean".
 _MEAN = re.compile(r"(?<=\S)[\s_.-]*[(（]?(mean|avg|average|均值|平均值?)[)）]?$", re.IGNORECASE)
-#: What a column is called whose header is blank.
-_SHORT = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "95% CI"}
 
 
 class TableBlock(ResearchModel):
@@ -584,8 +583,14 @@ def canonical(
                     f"{name}: its mean, its error and its n stand side by side, in this order.",
                     group=name,
                 )
+            if any(kind != given and p.fullmatch(word) for kind, p in ERROR_WORDS.items()):
+                fail(
+                    "table-given-kind",
+                    f"{label} is not the error that the table is read with.",
+                    column=label,
+                )
             named = label.casefold().startswith(name.casefold()) and label != name
-            columns.append(label if named else f"{name} ({word or (_SHORT[given], 'n')[at - 1]})")
+            columns.append(label if named else f"{name} ({word or ('error', 'n')[at - 1]})")
             continue
         following = f"{blocks[-1][0]} ({len(blocks[-1][1]) + 1})" if blocks else None
         if blocks and label in ("", blocks[-1][0], following):

@@ -52,7 +52,10 @@ test("template replacement and frozen research output survive reopen", async ({ 
   await templates.getByRole("button", { name: "Create figure from new data", exact: true }).click();
   await expect(templates.getByRole("status")).toHaveText("New figure saved. The old one is unchanged.");
   const boards = (await (await page.request.get(base + "/figure-boards")).json()).boards;
-  await select("Saved figure for template / output", new RegExp(boards[0].id.slice(0, 8)));
+  expect(boards).toHaveLength(2);
+  // The newest stands first, below the line that asks for a choice.
+  await reuse.getByRole("combobox", { name: "Saved figure for template / output", exact: true }).click();
+  await page.getByRole("option").nth(1).click();
   await reuse.getByRole("button", { name: "Preview included output files", exact: true }).click();
   await expect(reuse.getByTestId("output-preview")).toContainText("panels/A-source.csv");
   await reuse.getByRole("textbox", { name: "Figure legend (Chinese)", exact: true }).fill("已核对的新批次图注");

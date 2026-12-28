@@ -78,6 +78,14 @@ def given_errors(items: list[dict[str, Any]], kind: str) -> list[float]:
     ]
 
 
+def several_means(count: int) -> PreparationError:
+    return PreparationError(
+        "given-mean-several",
+        f"{count} means stand at the same place; one can be drawn there.",
+        count=count,
+    )
+
+
 def given_summary(items: list[dict[str, Any]], choice: str) -> dict[str, Any]:
     """The mean of the table with its own error, or with one calculated from that and its n."""
     method = SUMMARIES[choice]
@@ -86,22 +94,20 @@ def given_summary(items: list[dict[str, Any]], choice: str) -> dict[str, Any]:
             "given-mean-median", "A median cannot be told from means; choose a mean."
         )
     if len(items) > 1:
-        raise PreparationError(
-            "given-mean-several",
-            f"{len(items)} means stand at the same place; one can be drawn there.",
-            count=len(items),
-        )
+        raise several_means(len(items))
     (item,) = items
     center, n = float(item["value"]), item.get("n")
     summary: dict[str, Any] = {"summary": center, "summaryN": n}
     if method.half_width and item["error"] is not None:
         error = item["error"]
         if choice != item["errorKind"]:
-            if n is None or n < 2:
+            if n is None:
                 raise PreparationError(
-                    "given-n-missing",
-                    "Another error can be calculated only where n is known and above 1.",
+                    "given-n-missing", "Another error can be calculated only where n is known."
                 )
+            if n < 2:
+                # One value has no spread to calculate one from.
+                return summary
             error = convert_error(error, item["errorKind"], choice, n)
         summary |= {"error": error, "interval": [center - error, center + error]}
     return summary

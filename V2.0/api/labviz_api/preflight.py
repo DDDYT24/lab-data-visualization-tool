@@ -15,6 +15,7 @@ from typing import Any, Literal, cast
 
 from .clear_layout import BRACKET_LINE
 from .dates import place_on_x
+from .engine.layers.counts import holds_means
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
@@ -711,10 +712,11 @@ def inspect_chart(
 
 
 def small_bars(marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bars of few values without these values. A mean given without its n is none of them."""
     summaries = {
         (mark.get("layer", 0), mark["id"].rsplit(":", 1)[-1]): mark
         for mark in marks
-        if mark["kind"] == "summary" and mark["n"] <= THRESHOLDS["bar_n"]
+        if mark["kind"] == "summary" and mark["n"] is not None and mark["n"] <= THRESHOLDS["bar_n"]
     }
     if not summaries:
         return []
@@ -811,7 +813,13 @@ def plan_checks(
             results.append(
                 finding("log-nonpositive", label, axis=axis, count=count, minimum=minimum)
             )
-    if small := small_bars(marks):
+    # The single values behind a mean that the table gave cannot be drawn.
+    means = {
+        layer
+        for layer, source in sources.items()
+        if source.get("scientific") and holds_means(source["scientific"])
+    }
+    if small := small_bars([mark for mark in marks if mark.get("layer", 0) not in means]):
         results.append(
             finding("bar-small-n-no-points", label, groups=small, maximum=THRESHOLDS["bar_n"])
         )

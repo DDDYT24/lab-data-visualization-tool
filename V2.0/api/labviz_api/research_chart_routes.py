@@ -13,7 +13,7 @@ from pydantic_core import to_json
 
 from .cancellation import OPERATION_ID_PATTERN, CancelResponse
 from .plan_notes import marked_plan
-from .preflight import PreflightReport, inspect_chart
+from .preflight import PreflightReport, inspect_chart, small_bars
 from .refusals import PreparationError, readable
 from .research_chart_draft import ChartDraftRequest, ChartDrafts
 from .research_chart_render import draw_plan
@@ -248,10 +248,12 @@ def register_chart_routes(
             except PreparationError as error:
                 if error.code != "chart-plan-missing":
                     raise
-            # Group intervals already carry their type and n in the saved plan.
-            if plan is not None and any(
+            # Group intervals already carry their type and n in the saved plan, but not whether
+            # the single values behind a small bar are known.
+            marks = plan["panels"][0]["marks"] if plan else []
+            if small_bars(marks) or any(
                 mark["kind"] == "errorbar" and not mark["id"].startswith("interval:")
-                for mark in plan["panels"][0]["marks"]
+                for mark in marks
             ):
                 result = chart_row(active, project_id, chart_id, "json")["result_json"]
                 sources = {0: {"scientific": chart_result(result)}}

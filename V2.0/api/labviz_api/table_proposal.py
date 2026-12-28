@@ -304,12 +304,20 @@ def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:
     """The proposal for means beside their errors: how they are read follows from the means."""
     columns = _columns(rows)
     names: list[Column] = []
+    #: How many columns stand beside each.
+    beside: list[int] = []
     for column in columns:
         if not names or beside_mean(group_of(names[-1].header, error), column.header) is None:
             names.append(column)
+            beside.append(0)
         elif column.said and not column.numeric:
             return None
+        else:
+            beside[-1] += 1
     first, *means = names
+    if not all(beside[1:]):
+        # A series without an error: what looks like one beside another may be a series too.
+        return None
     if not means or columns[1] is not means[0]:
         # The first column is a mean itself: one row, a group for each name.
         return TableProposal("column", first_chart("means"), error) if len(rows) == 2 else None

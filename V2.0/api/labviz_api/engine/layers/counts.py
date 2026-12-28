@@ -29,17 +29,40 @@ ERROR_NAMES = {
 
 
 def given_text(result: Result) -> Text | None:
-    """Where the error bars of a table of means come from; None where none are drawn."""
-    choice = result["spec"]["summary"]
-    if not holds_means(result) or choice == "none" or not SUMMARIES[choice].half_width:
+    """Where the means and error bars of a table of means come from; None for other data."""
+    if not holds_means(result):
         return None
+    choice = drawn_summary(result)
     kind = result["points"][0]["observation"]["errorKind"]
-    if kind == choice:
-        return Text("means and errors as given in the data", "均值与误差取自数据")
-    name = ERROR_NAMES[kind]
-    return Text(
-        f"calculated from the given mean, {name.en} and n", f"由数据给出的均值、{name.zh}和 n 算出"
-    )
+    if choice == "none" or not SUMMARIES[choice].half_width:
+        text = Text("means as given in the data", "均值取自数据")
+    elif kind == choice:
+        text = Text("means and errors as given in the data", "均值与误差取自数据")
+    else:
+        name = ERROR_NAMES[kind]
+        text = Text(
+            f"calculated from the given mean, {name.en} and n",
+            f"由数据给出的均值、{name.zh}和 n 算出",
+        )
+    if "normalisation" in result:
+        return Text(
+            f"{text.en}, scaled to the control, whose own error is not included",
+            f"{text.zh}，并按对照换算，未计入对照自身的误差",
+        )
+    return text
+
+
+def drawn_summary(result: Result) -> str:
+    """The summary as a figure names it: means whose table gives no error at all have no bars."""
+    choice = str(result["spec"]["summary"])
+    if (
+        choice != "none"
+        and SUMMARIES[choice].half_width
+        and holds_means(result)
+        and all(point["observation"]["error"] is None for point in result["points"])
+    ):
+        return "mean"
+    return choice
 
 
 def weight_text(fits: Result, zh: bool) -> str | None:

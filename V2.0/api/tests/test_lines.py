@@ -144,10 +144,20 @@ GROUPS = "g,x,y\n" + "".join(
 )
 
 
+def rounded(value: Any) -> Any:
+    if isinstance(value, dict):
+        hashes = {"planHash", "resultSha256"}
+        return {key: rounded(item) for key, item in value.items() if key not in hashes}
+    if isinstance(value, list):
+        return [rounded(item) for item in value]
+    return float(f"{value:.9g}") if isinstance(value, float) else value
+
+
 def test_the_plan_is_the_one_that_the_preview_is_tested_with() -> None:
     fit = {"model": "linear", "band": "mean", "equation": True}
     plan = build_research_plan(drawn(GROUPS, fit=fit))
-    assert plan == json.loads(FIXTURE.read_text("utf-8"))
+    # Processors differ in the last digits of a line, and so do the hashes over them.
+    assert rounded(plan) == rounded(json.loads(FIXTURE.read_text("utf-8")))
     # Bands lie behind the curves, and these behind the points.
     assert [mark["id"] for mark in plan["panels"][0]["marks"]] == [
         f"{kind}:{group}" for kind in ("xy-band", "xy-fit", "points") for group in (0, 1)
