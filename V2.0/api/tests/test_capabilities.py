@@ -113,7 +113,7 @@ CLOUD = {
     "share-not-found",
 }
 # Codes of what a reply says beside its data. Nothing was refused, and the table words them.
-NOTICES = {"exclusions-unplaced"}
+NOTICES = {"exclusions-unplaced", "copy-incomplete"}  # The latter is worded in Settings.
 CODE = re.compile(r"[a-z]+(?:-[a-z][a-z0-9]*)+")  # not "utf-8"
 ERROR = re.compile(r"(?:Error|Problem|Conflict|NotFound|Unavailable|Pending|Migrated)$")
 
