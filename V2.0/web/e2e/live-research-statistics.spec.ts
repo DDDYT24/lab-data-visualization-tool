@@ -147,7 +147,10 @@ test("levels are compared in natural or chosen order and bound to a figure's axi
   if (shots) await charts.screenshot({ path: `${shots}/levels-natural.png` });
 
   await openPart(charts, null);
-  await charts.getByRole("button", { name: "Move Day 7", exact: true }).press("ArrowUp");
+  // A key does not wait until the chart is saved and its settings can be used again.
+  const handle = charts.getByRole("button", { name: "Move Day 7", exact: true });
+  await expect(handle).toBeEnabled();
+  await handle.press("ArrowUp");
   await expect(charts.getByRole("list", { name: "Order of day", exact: true }).getByRole("listitem")).toHaveText(["Day 7", "Day 0", "Day 14"]);
   await generate.click();
   await expect(compared.getByRole("row")).toHaveText([/Comparison/, /Drug: \(Day 0\) − \(Day 7\)/, /Drug: \(Day 14\) − \(Day 7\)/]);
