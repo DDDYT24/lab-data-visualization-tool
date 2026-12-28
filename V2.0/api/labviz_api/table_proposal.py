@@ -93,6 +93,12 @@ _SUBJECT = re.compile(
 )
 #: Headers of the number or name of a reading among its like.
 _REPEAT = re.compile(r"\b(replicates?|reps?|repeats?|repetition)\b|重复|平行", re.IGNORECASE)
+#: A reading among its like, with what was read in front of it: rep1, WT_rep 2, 对照重复1.
+_REPEATED = re.compile(
+    r"(?:(?P<series>.*?)[\s_.-]+)?(?P<word>replicates?|reps?|repeats?)[\s_.#-]*\d+"
+    r"|(?P<named>.*?)[\s_.-]*(?P<said>重复|平行)[\s_.#-]*\d+",
+    re.IGNORECASE,
+)
 #: Headers of measured quantities: two of them side by side are no two groups.
 _QUANTITY = re.compile(
     r"\b(length|width|height|weight|mass|area|volume|perimeter|girth|size|rooms|income|price|cost"
@@ -344,6 +350,30 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     return _groups([first, *others])
 
 
+def one_name_each(rows: list[list[str]]) -> list[str] | None:
+    """The header with the same name above all repeats of a series, where the names only number
+    them: rep1, rep2, rep3, or WT rep1, WT rep2, KO rep1. As they stand, each would be a group.
+
+    Beside a first column that is no repeat itself, and where its rows are few enough to be the
+    places or conditions of a chart: of many rows, the repeats are compared with each other.
+    """
+    if len(rows) < 3 or len(rows[0]) < 3:
+        return None
+    first, *others = rows[0]
+    if _REPEATED.fullmatch(first.strip()) or (_columns(rows)[0].names and len(rows) - 1 > GROUPS):
+        return None
+    names = []
+    for header in map(str.strip, others):
+        if (found := _REPEATED.fullmatch(header)) is None:
+            return None
+        names.append(found["series"] or found["named"] or found["word"] or found["said"])
+    blocks = [name for name, _ in itertools.groupby(names)]
+    # A series in two places cannot be read as one, and one reading each repeats nothing.
+    if len(blocks) != len(set(blocks)) or len(blocks) == len(names):
+        return None
+    return [first, *names]
+
+
 def _parted(columns: list[Column]) -> tuple[Column, Column] | None:
     """The group and the value of a table that holds nothing but these two in each row."""
     columns = [column for column in columns if column.header or any(column.cells)]
@@ -373,10 +403,18 @@ def names_and_values(rows: list[list[str]]) -> dict[str, str] | None:
 
 
 def are_records(rows: list[list[str]]) -> bool:
-    """Whether a table of numbers holds one reading in each row, as R keeps them: a time or a dose
-    stands further on than in the first column, and another column crosses it, each pair of the
-    two once. These are the subjects and their times; read as groups they would be measurements."""
-    if len(rows) < 13 or len({name.strip() for name in rows[0]} - {""}) < max(3, len(rows[0])):
+    """Whether a table holds one reading in each row, as R keeps them.
+
+    One column has the names of the groups; among groups beside each other it would be none.
+    Of numbers alone, a time or a dose stands further on than in the first column, and another
+    column crosses it, each pair of the two once. These are the subjects and their times; read as
+    groups they would be measurements."""
+    if len({name.strip() for name in rows[0]} - {""}) < max(3, len(rows[0])):
+        return False
+    roles = propose_roles(rows) if len(rows) > 2 else None
+    if roles and any(c.header == roles.group and c.names for c in _columns(rows)):
+        return True
+    if len(rows) < 13:
         return False
     first, *others = _columns(rows)
     xs = [column for column in others if column.x]

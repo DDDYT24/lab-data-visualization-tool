@@ -34,7 +34,13 @@ from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .research_work import ProjectRows, Work
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
-from .table_proposal import are_records, names_and_values, propose_table, proposed_roles
+from .table_proposal import (
+    are_records,
+    names_and_values,
+    one_name_each,
+    propose_table,
+    proposed_roles,
+)
 from .table_rules import LIMITS, PASTED_NAME
 from .workbook_files import read_workbook
 
@@ -253,12 +259,16 @@ def propose_reading(
     require_project_access(repository, project_id, user, guest_token, ready=True)
     work.available()
     rows = grid(TableRequest(table_type="column", cells=body.cells))
+    header = one_name_each(rows)
+    if header:
+        rows = [header, *rows[1:]]
     found, long = propose_table(rows), names_and_values(rows)
     return {
         "tableType": found.table_type,
         "kind": found.kind,
         # Only where the headers say what stands beside a value.
         **({"replicates": found.replicates} if found.replicates else {}),
+        **({"header": header} if header else {}),
         **({"long": long} if long else {}),
         **({"records": True} if found.table_type == "column" and are_records(rows) else {}),
     }

@@ -422,6 +422,16 @@ def test_the_rows_of_a_long_table_keep_the_values_of_a_subject_together(subject:
     assert read["marks"] == {"excluded": excluded, "struck": [[1, 1]]}
 
 
+def test_the_numbers_of_the_rows_are_not_offered_as_values() -> None:
+    body = [[str(at), "ab"[at % 2], str(0.5 * at % 1.5), f"{at * 7 % 5}.2"] for at in range(1, 9)]
+    table = cleaned("column", [["No", "supp", "dose", "len"], *body], None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    params = refused.value.params
+    assert (refused.value.code, params["value1"], params["value2"]) == ("table-long", "dose", "len")
+
+
 def test_a_group_called_na_is_a_group() -> None:
     cells = [["ion", "v"], ["K", "1"], ["Na", "2"], ["K", "3"], ["Na", "4"]]
     table = cleaned("column", cells, None)["table"]

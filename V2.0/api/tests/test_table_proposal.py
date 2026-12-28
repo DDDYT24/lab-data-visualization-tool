@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 from labviz_api.engine.layers import LAYERS, first_chart
 from labviz_api.engine.layers.base import FirstOf
 from labviz_api.main import create_app
-from labviz_api.table_proposal import are_records, names_and_values, propose_roles, propose_table
+from labviz_api.table_proposal import (
+    are_records,
+    names_and_values,
+    one_name_each,
+    propose_roles,
+    propose_table,
+)
 
 
 def rows(text: str) -> list[list[str]]:
@@ -177,6 +183,39 @@ def test_rows_of_subjects_at_their_times_are_records() -> None:
     assert not are_records([["Vehicle", "Low", "High dose"], *values])
 
 
+@pytest.mark.parametrize(
+    ("header", "named"),
+    [
+        ("dose|rep1|rep2|rep3", "dose|rep|rep|rep"),
+        ("dose|Replicate_1|Replicate_2", "dose|Replicate|Replicate"),
+        ("dose|WT_rep1|WT_rep2|KO_rep1|KO_rep2", "dose|WT|WT|KO|KO"),
+        ("剂量|对照重复1|对照重复2|药物重复1", "剂量|对照|对照|药物"),
+        # Groups with a number, one reading of each, a series in two places, and other columns.
+        ("dose|Drug_1|Drug_2", None),
+        ("dose|WT_rep1|KO_rep1", None),
+        ("dose|WT_rep1|KO_rep1|WT_rep2|KO_rep2", None),
+        ("dose|rep1|rep2|mean", None),
+        ("rep1|rep2|rep3", None),
+    ],
+)
+def test_names_that_only_number_repeats_are_one_name(header: str, named: str | None) -> None:
+    names = header.replace("_", " ").split("|")
+    body = [[str(at), *(f"{at}.{i}" for i in range(1, len(names)))] for at in (1, 3, 10)]
+    assert one_name_each([names, *body]) == (named and named.split("|"))
+
+
+def test_a_column_that_names_the_groups_makes_records_of_the_rows() -> None:
+    # As ToothGrowth in R, with the number of the row in front and without.
+    body = [
+        [str(i + 1), "VC" if i < 30 else "OJ", str([0.5, 1, 2][i // 10 % 3]), str(4.2 + i % 9)]
+        for i in range(60)
+    ]
+    assert are_records([["id", "supp", "dose", "len"], *body])
+    assert are_records([["supp", "dose", "len"], *(row[1:] for row in body)])
+    # A name in front of its own values is a grouped table, and two columns are parted.
+    assert not are_records([["supp", "len"], *([row[1], row[3]] for row in body)])
+
+
 def test_too_many_values_for_points_show_their_shape() -> None:
     body = [[str(i % 37 + 0.5), str(i % 41 + 0.25)] for i in range(300)]
     assert propose_table([["A", "B"], *body]) == ("column", "violin", None)
@@ -283,6 +322,9 @@ def test_the_routes_propose_and_store_nothing(tmp_path: Any, monkeypatch: Any) -
         cells = [["Time", "A", ""], ["0", "1", ""], ["2", "3", ""], ["", "", ""]]
         answer = client.post(f"{base}/table/proposal", json={"cells": cells})
         assert answer.json() == {"tableType": "xy", "kind": "xy"}
+        named = [["dose", "rep1", "rep2"], ["1", "2", "3"], ["10", "5", "6"]]
+        answer = client.post(f"{base}/table/proposal", json={"cells": named})
+        assert answer.json() == {"tableType": "xy", "kind": "xy", "header": ["dose", "rep", "rep"]}
         file = "id,arm,weight\n" + "\n".join(f"{i},{'ab'[i % 2]},{i % 7}.5" for i in range(40))
         read = client.post(f"{base}/inspect", files={"files": ("a.csv", file)}).json()
         assert read["proposal"] == {"value": "weight", "kind": "grouped_strip", "group": "arm"}

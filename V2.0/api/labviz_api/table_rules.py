@@ -397,6 +397,16 @@ def _long_values(
         for name in numbers
         if [fields.index(name)] != keys and by_group(fields, body, at, fields.index(name))
     ]
+    # 1, 2, 3 ... down the rows count them, where there is another column that was measured.
+    measured = [
+        name
+        for name in values
+        if not all(
+            cell.strip() == str(at)
+            for at, cell in enumerate((row[fields.index(name)] for row in body), 1)
+        )
+    ]
+    values = measured or values
     return ([], nameless) if values and nameless else (values, [])
 
 
