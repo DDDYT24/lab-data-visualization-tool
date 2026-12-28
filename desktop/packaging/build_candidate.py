@@ -15,6 +15,8 @@ import tomllib
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
+# What Setup carries of the service: desktop_data and all it imports.
+SETUP_MODULES=('__init__.py','desktop_data.py','installed_lifecycle.py','installed_profile.py','source_data.py')
 sys.path.insert(0,str(ROOT/'desktop/runtime'))
 sys.path.insert(0,str(ROOT/'desktop/packaging'))
 from session import encoded, unlinked
@@ -53,7 +55,7 @@ def freeze(bundle, output, cargo):
     support=output/'installer-support.zip'
     members=[]
     members += [p for p in (bundle/'app/runtime/python').iterdir() if p.is_file()]
-    members += [bundle/'app/V2.0/api/labviz_api'/name for name in ['__init__.py','installed_profile.py','installed_lifecycle.py','source_data.py']]
+    members += [bundle/'app/V2.0/api/labviz_api'/name for name in SETUP_MODULES]
     members += list((bundle/'runtime').glob('*.py'))
     with zipfile.ZipFile(support,'x',zipfile.ZIP_DEFLATED,compresslevel=9) as archive:
         for p in sorted(members):archive.write(p,p.relative_to(bundle).as_posix())

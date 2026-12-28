@@ -67,7 +67,7 @@ def version(root, candidate, verify_files=False):
     if record['format'] != 'labviz-desktop-package-v1' or envelope['packageId'] != candidate or hashlib.sha256(encoded(record)).hexdigest() != candidate or record['appId'] != DESKTOP_ID or type(record['dataEpoch']) is not int or not 1 <= record['dataEpoch'] <= DATA_EPOCH or record['checkpointSchema'] != 1:
         raise ValueError('Desktop package identity or format differs')
     if verify_files:
-        from labviz_api.source_data import safe_files
+        from labviz_api.desktop_data import safe_files
         members = [f for f in safe_files(folder) if f != folder/'desktop-package.json']
         with ThreadPoolExecutor(max_workers=8) as pool:
             hashes = list(pool.map(file_sha, members))
@@ -154,7 +154,7 @@ def restore_desktop(owner, source):
 def restore_snapshot(owner, receipt, payload):
     directory = owned_backup(owner, receipt, payload)
     with backend(owner, payload) as profile:
-        from labviz_api.installed_lifecycle import replace_active
+        from labviz_api.desktop_data import replace_active
         retained = replace_active(profile, directory/'data')
     desktop = restore_desktop(owner, directory/'desktop')
     checkpoint_schema(owner, strict=True)

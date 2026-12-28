@@ -165,7 +165,7 @@ class MaintenanceTests(unittest.TestCase):
             if len(copies)>1:raise OSError(28,'No space left on device','C:/secret')
             return copy2(*args,**kwargs)
         before={p:p.read_bytes() for p in self.profile.data.rglob('*') if p.is_file()}
-        for broken in (patch('labviz_api.source_data.backup_data',side_effect=data_full),
+        for broken in (patch('labviz_api.installed_lifecycle.backup_data',side_effect=data_full),
                        patch.object(m.shutil,'copy2',side_effect=late),
                        patch.object(m.os,'fsync',side_effect=OSError(28,'No space left on device','C:/secret'))):
             jobs=m.Maintenance(self.owner,self.owner,self.payload);jobs.submit({'action':'backup'})

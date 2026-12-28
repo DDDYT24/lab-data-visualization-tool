@@ -94,10 +94,8 @@ def verify_installed(backup: Path) -> dict[str, Any]:
     return manifest
 
 
-def _backup(profile: InstalledProfile) -> Path:
-    safe_files(profile.data)
-    parent = unlinked(profile.root / "backups")
-    destination = unique_directory(parent)
+def copy_data(profile: InstalledProfile, destination: Path) -> None:
+    """The data of a profile nobody writes to, copied into a new folder and checked there."""
     manifest = backup_data(profile.data, destination)
     manifest["installed"] = {
         "appId": APP_ID,
@@ -107,6 +105,12 @@ def _backup(profile: InstalledProfile) -> Path:
     }
     atomic_json(destination / "manifest.json", manifest)
     verify_installed(destination)
+
+
+def _backup(profile: InstalledProfile) -> Path:
+    safe_files(profile.data)
+    destination = unique_directory(unlinked(profile.root / "backups"))
+    copy_data(profile, destination)
     return destination
 
 
@@ -115,7 +119,7 @@ def backup_profile(profile: InstalledProfile) -> Path:
         return _backup(profile)
 
 
-def _restore_new(backup: Path, target: InstalledProfile) -> dict[str, Any]:
+def restore_new(backup: Path, target: InstalledProfile) -> dict[str, Any]:
     manifest = verify_installed(backup)
     epoch = manifest["installed"]["dataEpoch"]
     if epoch > DATA_EPOCH:
@@ -134,7 +138,7 @@ def restore_independent(backup: Path) -> InstalledProfile:
     root = Path(os.environ["LOCALAPPDATA"]) / "LabVizV23Profiles" / uuid4().hex
     target = InstalledProfile.open(root, create=True)
     with target.lock():
-        _restore_new(backup, target)
+        restore_new(backup, target)
     return target
 
 
@@ -253,7 +257,7 @@ def import_legacy(profile: InstalledProfile, source: Path) -> Path:
         atomic_json(backup / "manifest.json", manifest)
         if profile.data.exists():
             profile.data.rmdir()
-        _restore_new(backup, profile)
+        restore_new(backup, profile)
         return backup
 
 

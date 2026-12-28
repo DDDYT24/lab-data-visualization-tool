@@ -129,6 +129,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # HTTP routes and the programs that are started.
     "entry": (
         "client_identity",
+        "desktop_data",
         "desktop_lifecycle",
         "installed_lifecycle",
         "installed_server",

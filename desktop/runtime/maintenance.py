@@ -64,7 +64,7 @@ def backend(owner, payload):
     source = str(payload / 'V2.0/api')
     if source not in sys.path:
         sys.path.insert(0, source)
-    from labviz_api.installed_profile import InstalledProfile
+    from labviz_api.desktop_data import InstalledProfile
     previous = os.environ.get('LOCALAPPDATA')
     os.environ['LOCALAPPDATA'] = str(owner / 'appdata')
     try:
@@ -78,7 +78,7 @@ def backend(owner, payload):
 
 def files(root):
     """Reject linked descendants before reading or copying any of their content."""
-    from labviz_api.source_data import safe_files
+    from labviz_api.desktop_data import safe_files
     return safe_files(unlinked(root))
 
 
@@ -92,7 +92,6 @@ def checkpoint_schema(owner, *, strict=False):
     if not unlinked(path).exists():
         return 1
     from session import Session
-    from labviz_api.installed_profile import InstalledProfile
     profile = read(owner / 'appdata/LabVizV23/profile.json')['profileId']
     check = Session(owner / 'session', profile, lambda _: {}, lambda _: [])
     if strict and check.warning:
@@ -116,15 +115,8 @@ def backup(owner, payload, reason='user'):
 def copied(owner, payload, identifier, destination, reason):
     """Fill one new backup folder; its record is written last and makes it one."""
     with backend(owner, payload) as profile:
-        from labviz_api.installed_lifecycle import readonly_source_guard, schema_fingerprint, verify_installed
-        from labviz_api.source_data import backup_data
-        with profile.lock(), readonly_source_guard(profile.data):
-            manifest = backup_data(profile.data, destination / 'data')
-            manifest['installed'] = {'appId': '55B46BB7-101E-46DC-951A-3DE7E402EDD0',
-                'sourceProfileId': profile.identifier, 'dataEpoch': profile.epoch(),
-                'schemaSha256': schema_fingerprint(destination / 'data/labviz.db')}
-            atomic(destination / 'data/manifest.json', encoded(manifest))
-            verify_installed(destination / 'data')
+        from labviz_api.desktop_data import backed_up
+        with backed_up(profile, destination / 'data'):
             for relative in ('preferences.json', 'session'):
                 source = unlinked(owner / relative)
                 if source.is_dir():
@@ -156,7 +148,7 @@ def verify(directory, payload):
     actual = {f.relative_to(directory).as_posix(): digest(f) for f in files(directory) if f.name != 'desktop-backup.json' or f.parent != directory}
     if record['files'] != actual:
         raise ValueError('Desktop backup files differ; all copies retained')
-    from labviz_api.installed_lifecycle import verify_installed
+    from labviz_api.desktop_data import verify_installed
     data = verify_installed(directory / 'data')
     if data['installed']['sourceProfileId'] != record['profileId']:
         raise ValueError('Backup profile identities differ')
@@ -183,11 +175,10 @@ def restore(directory, base, payload):
     previous = os.environ.get('LOCALAPPDATA')
     os.environ['LOCALAPPDATA'] = str(target / 'appdata')
     try:
-        from labviz_api.installed_profile import InstalledProfile
-        from labviz_api.installed_lifecycle import _restore_new
+        from labviz_api.desktop_data import InstalledProfile, restore_new
         profile = InstalledProfile.open(target / 'appdata/LabVizV23', create=True)
         with profile.lock():
-            _restore_new(directory / 'data', profile)
+            restore_new(directory / 'data', profile)
         source = directory / 'desktop'
         for item in files(source) if source.exists() else []:
             output = unlinked(target / item.relative_to(source))

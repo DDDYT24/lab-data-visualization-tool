@@ -45,7 +45,7 @@ class ShutdownTests(unittest.TestCase):
         self.assertTrue(controller.quiet_clock_resumed(10, 9))
     def test_runner_main_propagates_timeout_and_writes_session_bound_receipt(self):
         from labviz_api.installed_profile import InstalledProfile, APP_ID
-        import labviz_api.installed_lifecycle as lifecycle
+        import labviz_api.desktop_data as door
         for timeout in [False, True]:
             with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder).resolve(); payload = root / 'payload'; program = root / 'program'
@@ -71,7 +71,7 @@ class ShutdownTests(unittest.TestCase):
                         (backend / 'logs/stop.request').write_text(json.dumps({'profileId': profile.identifier, 'sessionId': 'a' * 32}))
                     return Response(b'{}')
                 with patch.object(runner.sys, 'argv', ['runner', str(config)]), patch.object(InstalledProfile, 'open', return_value=profile), \
-                     patch.object(lifecycle, 'recover_profile'), patch.object(runner, 'Mutex', return_value=Mock()), \
+                     patch.object(door, 'recover_profile'), patch.object(runner, 'Mutex', return_value=Mock()), \
                      patch.object(runner, 'sid', return_value='test'), patch.object(runner, 'protect', return_value=b'test'), \
                      patch.object(runner.uuid, 'uuid4', return_value=SimpleNamespace(hex='a' * 32)), \
                      patch.object(runner.subprocess, 'Popen', side_effect=[api, web]), patch.object(runner, 'OwnedJob', return_value=job), \

@@ -256,8 +256,7 @@ def main():
     profile_root = Path(config["backendProfile"])
     program = Path(config["programRoot"])
     sys.path.insert(0, str(payload / "V2.0/api"))
-    from labviz_api.installed_profile import DATA_EPOCH, InstalledProfile, APP_ID, unlinked
-    from labviz_api.installed_lifecycle import recover_profile
+    from labviz_api.desktop_data import APP_ID, DATA_EPOCH, InstalledProfile, recover_profile, unlinked
 
     unlinked(profile_root)
     unlinked(payload)
