@@ -226,7 +226,8 @@ def source_reader(name: str, payload: bytes) -> Any:
     # A text file does not say what separates its columns: tabs, as in a range copied
     # from a spreadsheet, when its first line holds one. Where the comma is the decimal sign,
     # Excel writes semicolons instead.
-    first_line, second_line = (*text.lstrip("\r\n").split("\n", 2), "")[:2]
+    first_line, _, rest = text.lstrip("\r\n").partition("\n")
+    second_line = rest.lstrip("\r\n").partition("\n")[0]
     if extension == ".tsv" or (extension == ".txt" and "\t" in first_line):
         separator = "\t"
     elif ";" in first_line and ";" in second_line and "," not in first_line:
@@ -345,7 +346,9 @@ def number(row: dict[str, Any], field: str, text: str | None = None) -> float | 
     if value.strip() == "":
         return None
     if not is_number(value):
-        line = next(iter(row["origins"].values()))[0]["row"]
+        # A field that a step wrote comes from no cell of its own.
+        origins = row["origins"]
+        line = next(refs for refs in (origins.get(field), *origins.values()) if refs)[0]["row"]
         cell = short(row["cells"][field].strip())
         fail(
             "invalid-number",

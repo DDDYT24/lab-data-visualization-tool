@@ -141,7 +141,11 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
             rows, request.decimal_sign, int(request.table_type == "grouped")
         )
         first = [] if request.table_type == "column" else [percent.pop(0)]
-        units = {"unit": any(percent), "xUnit": request.table_type == "xy" and any(first)}
+        units = {
+            name: True in found and False not in found
+            for name, found in (("unit", percent), ("xUnit", first))
+            if name == "unit" or request.table_type == "xy"
+        }
     result = read_rows(request, rows, namespace)
     if any(units.values()):
         result["percent"] = [name for name, found in units.items() if found]

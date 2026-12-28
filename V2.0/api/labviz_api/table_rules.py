@@ -115,15 +115,18 @@ DecimalSign = Literal[".", ","]
 SPACES = " \u00a0\u2009\u202f'\u2019"
 _NUMBER = {
     decimal: re.compile(
-        rf"([+-]?)\s*([0-9]{{1,3}}(?:(?P<by>[{other}{SPACES}])[0-9]{{3}}(?:(?P=by)[0-9]{{3}})*)?"
+        rf"([+-]?)\s*([1-9][0-9]{{0,2}}(?P<by>[{other}{SPACES}])[0-9]{{3}}(?:(?P=by)[0-9]{{3}})*"
         rf"|[0-9]*)(?:{re.escape(decimal)}([0-9]*))?([eE][+-]?[0-9]+)?"
     )
     for decimal, other in ((".", ","), (",", "."))
 }
 
 
+PERCENT = "%\uff05"
+
+
 def _is_sign(char: str) -> bool:
-    return char == "%" or unicodedata.category(char) == "Sc"
+    return char in PERCENT or unicodedata.category(char) == "Sc"
 
 
 def shown_number(text: str, decimal: DecimalSign) -> str | None:
@@ -132,13 +135,24 @@ def shown_number(text: str, decimal: DecimalSign) -> str | None:
     None when it is no such number with this decimal sign. The percent sign is only taken away:
     12% is written as 12, as its reader sees it.
     """
-    if len(text) > 64 or sum(map(_is_sign, text)) > 1:
+    digits = text.strip()
+    if len(digits) > 64:
         return None
-    digits = "".join(char for char in text if not _is_sign(char)).replace("\u2212", "-").strip()
     found = _NUMBER[decimal].fullmatch(digits)
-    if not found or not any(char.isdigit() for char in digits.lower().split("e")[0]):
+    if not found:
+        signs = [at for at, char in enumerate(digits) if _is_sign(char)]
+        if len(signs) > 1 or any(
+            re.search("[0-9]", digits[:at]) and re.search("[0-9]", digits[at:]) for at in signs
+        ):
+            return None
+        digits = "".join(char for char in digits if not _is_sign(char)).replace("\u2212", "-")
+        digits = digits.strip()
+        found = _NUMBER[decimal].fullmatch(digits)
+    if not found:
         return None
     sign, whole, by, decimals, power = found.groups()
+    if not whole and not decimals:
+        return None
     plain = sign + (whole.replace(by, "") if by else whole)
     return plain + (f".{decimals}" if decimals else "") + (power or "")
 
@@ -166,7 +180,11 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
         )
     points = commas = True
     example = None
+    signs: set[str] = set()
     for other in others:
+        if "." not in other and "," not in other and is_number(other):
+            continue
+        signs.update(filter(_is_sign, other))
         found = (shown_number(other.strip(), "."), shown_number(other.strip(), ","))
         if found == (None, None):
             continue
@@ -177,6 +195,9 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
     # Without a cell that the two signs read differently, one offer says it all.
     shown, point, comma = example or (cell, *signed)
     commas &= example is not None or not points
+    if len(signs) > 1:
+        # Dollars beside euros, or beside percentages, are no numbers of one kind.
+        points = commas = False
     fail(
         "table-signs",
         f"Row {row}, {column}: {cell} is written with more than a number.",
@@ -197,6 +218,7 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
         others
         and len(set(named)) == len(named) > 1
         and not any(map(_means_number, named))
+        and any(cell for column in others for cell in column)
         and all(_means_number(cell) for column in others for cell in column if cell)
     ):
         fail(
@@ -208,22 +230,29 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
 
 
 def with_points(rows: list[list[str]]) -> list[list[str]]:
-    """The cells of a file separated by semicolons: "1,5" is 1.5 there, and "1.234" is 1234.
+    """The values of a file separated by semicolons: "1,5" is 1.5 there, and "1.234" is 1234.
 
-    As they are when nothing has a decimal comma, or when a number with a decimal point says
-    that the comma is none.
+    As they are when nothing has a decimal comma, when a number with a decimal point says that
+    the comma is none, or when "1.234" stands beside "1,234" and nothing settles which is which.
     """
-    commas = False
-    for cell in (cell for row in rows for cell in row):
-        if shown_number(cell, ",") is None and is_number(cell):
-            return rows
-        commas |= "," in cell and shown_number(cell, ",") is not None
-    if not commas:
+    commas = thousands = settled = False
+    for cell in (cell for row in rows for cell in row if "," in cell or "." in cell):
+        if shown_number(cell, ",") is None:
+            if shown_number(cell, ".") is not None:
+                return rows
+        elif "," in cell:
+            commas = True
+            settled = settled or shown_number(cell, ".") is None
+        else:
+            thousands = True
+    if not commas or (thousands and not settled):
         return rows
     return [
         [
             cell
-            if any(map(_is_sign, cell)) or (shown := shown_number(cell, ",")) is None
+            if ("," not in cell and "." not in cell)
+            or any(map(_is_sign, cell))
+            or (shown := shown_number(cell, ",")) is None
             else shown
             for cell in row
         ]
@@ -233,15 +262,15 @@ def with_points(rows: list[list[str]]) -> list[list[str]]:
 
 def without_signs(
     rows: list[list[str]], decimal: DecimalSign, first: int
-) -> tuple[list[list[str]], list[bool]]:
+) -> tuple[list[list[str]], list[bool | None]]:
     """The cells below the header, from column ``first`` on, as plain numbers.
 
-    Beside them, for each column, whether all of its values were percentages.
+    Beside them, for each column, whether all of its values were percentages; None without any.
     """
     percent = [
-        bool(cells) and all(cell.strip().strip("%") != cell.strip() for cell in cells)
+        all(any(char in PERCENT for char in cell) for cell in cells) if cells else None
         for cells in (
-            [row[at] for row in rows[1:] if row[at].strip()] for at in range(len(rows[0]))
+            [row[at] for row in rows[1:] if _means_number(row[at])] for at in range(len(rows[0]))
         )
     ]
     body = [

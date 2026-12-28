@@ -22,6 +22,7 @@ from labviz_api.table_rules import (
     refuse_cell,
     shown_number,
 )
+from labviz_api.workbook_changes import read_version
 
 CASES = json.loads(
     (Path(__file__).parents[2] / "contracts/fixtures/table-reading-cases.json").read_text("utf-8")
@@ -95,6 +96,11 @@ def test_a_number_written_as_people_do(text: str, point: str | None, comma: str 
         (["1,234", "n/a"], ("1,234", "1234", "1.234")),
         # Both signs in one table: no reading fits, so none is offered.
         (["1,5", "2.5"], ("1,5", "", "")),
+        (["1,5", "0.500"], ("1,5", "", "")),
+        # No thousands begin with 0.
+        (["0,125"], ("0,125", "", "0.125")),
+        (["1,234", "0,567"], ("1,234", "", "1.234")),
+        (["$5", "\u20ac5"], ("$5", "", "")),
     ],
 )
 def test_the_whole_table_says_what_a_comma_is(
@@ -123,6 +129,11 @@ def test_the_signs_go_from_the_whole_table_and_the_unit_is_told() -> None:
     read = cleaned("xy", rows, ".")
     assert read["cells"][1] == ["10", "1000"] and read["percent"] == ["xUnit"]
     assert "percent" not in cleaned("column", [["A"], ["5"], ["6%"]], ".")
+    # Every value of every group, or the axis would name the others percentages too.
+    assert "percent" not in cleaned("column", [["A", "B"], ["5", "6%"]], ".")
+    assert cleaned("column", [["A", "B", "C"], ["5%", "6%", ""]], ".")["percent"] == ["unit"]
+    # A sign within a number is a slip.
+    assert cleaned("column", [["A"], ["12%"], ["1\u20ac50"]], ".")["cells"][2] == ["1\u20ac50"]
 
 
 @pytest.mark.parametrize(
@@ -133,6 +144,13 @@ def test_the_signs_go_from_the_whole_table_and_the_unit_is_told() -> None:
         # A number with a decimal point says that the comma is none; the cells stay as they are.
         ("WT;KO\n1.5;2,000\n", ["WT", "KO"], [["1.5", "2,000"]]),
         ("Sample;WT\na, b;1,5\n", ["Sample", "WT"], [["a, b", "1.5"]]),
+        # Below 1 a point is no thousands sign, so it settles the commas as well.
+        ("OD;Count\n0.512;1,204\n", ["OD", "Count"], [["0.512", "1,204"]]),
+        ("A;B\n0.500;1,5\n", ["A", "B"], [["0.500", "1,5"]]),
+        # Nothing says which of the two is the decimal sign: neither is guessed.
+        ("WT;KO\n12.345;1,204\n", ["WT", "KO"], [["12.345", "1,204"]]),
+        ("WT;KO\n1,204;2\n", ["WT", "KO"], [["1.204", "2"]]),
+        ("WT;KO\n\n1,5;2\n", ["WT", "KO"], [["1.5", "2"]]),
         # No other file changes its reading.
         ("a;b,WT\n1;2,3\n", ["a;b", "WT"], [["1;2", "3"]]),
         ("a;b\n1\n", ["a;b"], [["1"]]),
@@ -144,6 +162,15 @@ def test_a_file_with_semicolons_has_decimal_commas(
     raw = parse_sources("project", [("reader.csv", text.encode())])
     assert raw["columns"][: len(columns)] == columns
     assert [[row["cells"][name] for name in columns] for row in raw["rows"]] == cells
+
+
+def test_a_linked_file_with_semicolons_reads_like_an_opened_one() -> None:
+    payload = b"Dose;0.5;1.234\n1;1,5;2\n"
+    raw = parse_sources("project", [("doses.csv", payload)])
+    header, *body = read_version("doses.csv", payload, None, 1).rows
+    assert header == raw["columns"][:3] == ["Dose", "0.5", "1.234"]
+    assert body == [[row["cells"][name] for name in header] for row in raw["rows"]]
+    assert body == [["1", "1.5", "2"]]
 
 
 def test_each_file_has_its_own_decimal_sign() -> None:
@@ -163,6 +190,7 @@ def test_each_file_has_its_own_decimal_sign() -> None:
         ([["WT", "KO"], ["n/a", "4"], ["3", "5"]], "table-invalid-number"),
         ([["WT", "KO"], ["high", "low"], ["mid", "5"]], "table-invalid-number"),
         ([["WT"], ["high"], ["low"]], "table-invalid-number"),
+        ([["WT", "KO"], ["high", ""], ["low", ""]], "table-invalid-number"),
     ],
 )
 def test_names_in_the_first_column_are_told_from_slips(cells: list[list[str]], code: str) -> None:

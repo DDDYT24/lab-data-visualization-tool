@@ -818,6 +818,27 @@ describe("a Prism file", () => {
     expect(read.mock.lastCall![2]).toEqual([["WT", "KO"], ["1.234", "1.410"]]);
   });
 
+  it("keeps what is set on the chart while the signs are taken away", async () => {
+    const cells = [["WT", "KO"], ["12%", "14%"]];
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);
+    let answer = () => {};
+    vi.spyOn(researchApi, "table").mockImplementation((_, { decimalSign }, given) => decimalSign
+      ? new Promise((resolve) => { answer = () => resolve(tableRead([["WT", "KO"], ["12", "14"]]) as never); })
+      : Promise.resolve(tableRead(given)));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-signs", message: "Signs",
+      params: { row: 2, column: "WT", cell: "12%", example: "12%", point: "12", comma: "" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("12% → 12")!.click());
+    await act(async () => button("Horizontal")!.click());
+    expect(button("Horizontal")!.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { answer(); });
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).not.toContain("12%");
+    expect(button("Horizontal")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("reads names in the first column as the names of the rows", async () => {
     const cells = [["Region", "Sales"], ["North", "4"], ["South", "5"]];
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);

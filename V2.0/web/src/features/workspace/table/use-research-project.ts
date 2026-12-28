@@ -333,9 +333,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     void run(async () => {
       const read = await researchApi.table(projectId, { ...tableInput, decimalSign: reading }, table.cells);
       if (!read.cells.length) return setTableProblem(read.refusal);
+      // The chart may have been set meanwhile: its settings and steps stay. Another table is not this answer's.
+      const now = latest.current;
+      if (now.table !== table) return;
       const percent = Object.fromEntries((read.percent ?? []).filter((name) => table[name] === "unspecified").map((name) => [name, "%"]));
       // A mark goes by the text of its cell.
-      editTable({ ...table, ...percent, cells: read.cells, ...(struck && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
+      now.editTable({ ...table, ...percent, cells: read.cells, ...(struck && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */
@@ -505,6 +508,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record(state, label);
     changeTable(state.table); setSettings(state.settings);
   }
+  const latest = useRef({ table, editTable });
+  useEffect(() => { latest.current = { table, editTable }; });
   const readPrism = async (file: File) => {
     let found: Awaited<ReturnType<typeof researchApi.prism>> | null = null;
     await run(async () => { found = await researchApi.prism(projectId, file); });

@@ -145,7 +145,7 @@ def read_version(name: str, payload: bytes, sheet: str | None, header_row: int) 
     if not rows:
         raise PreparationError("empty-input", "No measurement rows were found.")
     if reader.dialect.delimiter == ";":
-        rows = with_points(rows)
+        rows[1:] = with_points(rows[1:])
     width = len(rows[0])
     for at, cells in enumerate(rows):
         # In the grid a value beside the named columns would join the last group unsaid.

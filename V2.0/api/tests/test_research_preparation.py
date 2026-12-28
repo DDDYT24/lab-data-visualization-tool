@@ -315,6 +315,33 @@ def test_numeric_roles_refuse_csv_values_with_underscores(field: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "step", "row", "cell"),
+    [
+        (
+            b"WT,KO\n1,2\nx,3\n",
+            {"kind": "wide_to_long", "fields": ["WT", "KO"], "nameField": "g", "valueField": "v"},
+            3,
+            "x",
+        ),
+        (
+            b"s,n,v\n1,A,1\n1,v2,bad\n2,A,3\n2,v2,4\n",
+            {"kind": "long_to_wide", "indexFields": ["s"], "nameField": "n", "valueField": "v"},
+            3,
+            "bad",
+        ),
+    ],
+)
+def test_a_wrong_number_is_named_where_the_file_has_it(
+    text: bytes, step: dict[str, Any], row: int, cell: str
+) -> None:
+    raw = parse_sources("project", [("t.csv", text)])
+    value = "v" if step["kind"] == "wide_to_long" else "v2"
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate({"steps": [step], "mapping": {"value": value}}))
+    assert refused.value.params == {"row": row, "field": value, "cell": cell}
+
+
 def test_generated_preparation_schema_matches_backend() -> None:
     import json
 
