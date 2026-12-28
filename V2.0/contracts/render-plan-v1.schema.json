@@ -799,6 +799,18 @@
             }
           ],
           "title": "Orientation"
+        },
+        "legendAt": {
+          "anyOf": [
+            {
+              "const": "right",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Legendat"
         }
       },
       "required": [

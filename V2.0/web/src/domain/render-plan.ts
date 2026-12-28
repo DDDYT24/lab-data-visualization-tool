@@ -61,6 +61,8 @@ export type RenderPlanPanel = {
   riskTable?: { title: string; rows: { group: string; color: string; counts: number[] }[] } | null;
   /** The panel lies: what is stated in x runs down its side, what is stated in y along its bottom. */
   orientation?: "horizontal" | null;
+  /** The legend stands right of the plot; absent above it. */
+  legendAt?: "right" | null;
 };
 /** What a panel states in x and y as the screen has it: from left to right, then from bottom to top. */
 export const onScreen = <T,>({ orientation }: Pick<RenderPlanPanel, "orientation">, x: T, y: T): [T, T] =>

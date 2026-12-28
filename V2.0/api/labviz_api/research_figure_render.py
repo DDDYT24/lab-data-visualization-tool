@@ -568,13 +568,20 @@ def position_result_notes(
 
 
 def drawn_today(source: dict[str, Any]) -> bool:
-    """Whether a chart is drawn with the layout rule of new drawings, as a lying one always is."""
+    """Whether a chart is drawn with the layout rule of new drawings.
+
+    One that lies or has its legend at the side always is.
+    """
     if SURVIVAL.key in source:
         return True
     if COUNTS.key in source:
         return "layout" in source[COUNTS.key]["plan"]["geometry"]
     spec = source.get("scientific", {}).get("spec", {})
-    return spec.get("wording") == "plain" or orientation(source) is not None
+    return (
+        spec.get("wording") == "plain"
+        or orientation(source) is not None
+        or spec.get("legend") == "right"
+    )
 
 
 def survival_plan(

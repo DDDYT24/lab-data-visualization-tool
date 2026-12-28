@@ -68,6 +68,10 @@ export type ScientificChartSpec = {
   conditions?: ConditionTable;
   /** Drawn lying, with the groups from the top down; absent in an upright chart. */
   orientation?: "horizontal";
+  /** Where the names of the colours stand; absent above the plot. */
+  legend?: "right" | "none";
+  /** How much thicker the lines and larger the points are drawn; absent as usual. */
+  lineScale?: number; markerScale?: number;
   /** How the peaks of a spectrum are fitted; absent in every other chart. */
   peakFit?: PeakFit;
   /** Absent in every chart but a histogram. */

@@ -24,6 +24,8 @@ export type ChartSettingsProps = {
   barWidth?: number;
   /** The rows of a heat map as it is drawn. */
   rows?: string[];
+  /** Whether the figure on the screen names its colours in a legend. */
+  legend: boolean;
 } & PeakProps;
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({

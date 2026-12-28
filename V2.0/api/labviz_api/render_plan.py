@@ -413,6 +413,11 @@ class Panel(ResearchModel):
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
 
+    # The legend stands right of the plot, one name under the other. Absent: above it.
+    legend_at: Literal["right"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
     @model_validator(mode="after")
     def check_conditions(self) -> Panel:
         if self.conditions and self.orientation:
@@ -504,6 +509,14 @@ def axis_below(panel: dict[str, Any]) -> dict[str, Any]:
 def categories(axis: dict[str, Any]) -> list[tuple[float, str]]:
     """The names on a category axis, without the counts, which charts word in different ways."""
     return [(tick["value"], tick["label"].partition("\n")[0]) for tick in axis["ticks"]]
+
+
+def resize(marks: list[dict[str, Any]], lines: float, points: float) -> None:
+    """Draw the marks with other lines and points than the usual ones."""
+    for mark in marks:
+        for name, scale in (("width", lines), ("size", points), ("markerSize", points)):
+            if scale != 1 and name in mark:
+                mark[name] *= scale
 
 
 def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
@@ -723,6 +736,10 @@ def build_research_plan(
             )
             y_values += [float(p["y"]) for p in points]
     marks += drawn.above
+    resize(marks, spec.get("lineScale", 1.0), spec.get("markerScale", 1.0))
+    if spec.get("legend") == "none":
+        drawn.legend = []
+    beside = bool(drawn.legend) and spec.get("legend") == "right"
     zero: dict[str, float] | None = drawn.x_axis.get("zero")
     if zero:
         move_x(marks, 0.0, zero["at"])
@@ -844,8 +861,9 @@ def build_research_plan(
         geometry["histogram"] = GEOMETRY["histogram"]["niceRule"]
     if geometry["jitter"] and spec.get("jitterMethod"):
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
-    # A lying chart is always a new drawing, also from a spec saved before the rule.
-    if plain or lying:
+    # A lying chart is always a new drawing, also from a spec saved before the rule; so is one with
+    # its legend at the side.
+    if plain or lying or spec.get("legend") == "right":
         geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
@@ -893,6 +911,8 @@ def build_research_plan(
     }
     if lying:
         plan["panels"][0]["orientation"] = "horizontal"
+    if beside:
+        plan["panels"][0]["legendAt"] = "right"
     if conditions := spec.get("conditions"):
         plan["panels"][0]["conditions"] = [
             {

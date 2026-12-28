@@ -39,6 +39,8 @@ from .table_charts import shows_counts
 # Between two things stacked on each other, and between the outermost text and the page.
 GAP_POINTS = 6.0
 EDGE_POINTS = 8.0
+# What a legend at the side may take of the width of its page or panel.
+LEGEND_SHARE = 0.3
 # The smallest text a legend is drawn in before its names go onto several lines.
 # Names drawn at their smallest share of it (`NAMES`) are still 5 pt, the least journals accept.
 SMALLEST_POINTS = 6.25
@@ -163,8 +165,11 @@ def write_sides(
     relabel(name, "\n".join(title_lines(panel["axes"]["y"]["title"], room)))
 
 
-def legend_above(ax: Any, room: float, renderer: Any) -> None:
-    """Set the legend in as few rows as fit `room` pixels, without a frame."""
+def set_legend(ax: Any, room: float, renderer: Any, right: bool = False) -> None:
+    """Set the legend above the plot in as few rows as fit `room` pixels, without a frame.
+
+    At the `right` of the plot its names stand one under the other.
+    """
     old = ax.get_legend()
     # A legend set before, for another width, keeps its words as they were before any line break.
     names = [text.get_label() or text.get_text() for text in old.get_texts()]
@@ -182,7 +187,7 @@ def legend_above(ax: Any, room: float, renderer: Any) -> None:
             title_fontproperties=font.copy(),
             ncols=max(1, columns),
             prop=font.copy(),
-            loc="lower right",
+            loc="upper left" if right else "lower right",
             borderaxespad=0,
             borderpad=0,
             frameon=False,
@@ -196,11 +201,21 @@ def legend_above(ax: Any, room: float, renderer: Any) -> None:
         return legend
 
     for smaller in sorted({size, max(SMALLEST_POINTS, 0.8 * size)}, reverse=True):
-        for columns in range(len(names), 0, -1):
+        for columns in range(1 if right else len(names), 0, -1):
             if drawn(names, columns, smaller).get_window_extent(renderer).width <= room:
                 return
     # The line and its gaps take about four letters' width beside each name.
     drawn([wrapped(name, points - 4 * smaller, smaller) for name in names], 1, smaller)
+
+
+def legend_beside(ax: Any, page: float, renderer: Any) -> None:
+    """Set the legend right of the plot, in its share of the page's width in pixels."""
+    from matplotlib.transforms import offset_copy
+
+    set_legend(ax, LEGEND_SHARE * page, renderer, right=True)
+    ax.get_legend().set_bbox_to_anchor(
+        (1, 1), transform=offset_copy(ax.transAxes, ax.figure, x=2 * GAP_POINTS, units="points")
+    )
 
 
 def stack_above(ax: Any, legend: Any, renderer: Any, beside: Any = None) -> float:
@@ -247,7 +262,8 @@ def lay_out_chart(
         # The names are measured below; short ones leave their room to the plot.
         left = 0.0
     # The legend of counts stays below its bars, whose labels follow its order.
-    above = ax.get_legend() is not None and not counted
+    beside = panel.get("legendAt") == "right" and ax.get_legend() is not None
+    above = ax.get_legend() is not None and not counted and not beside
     for _ in range(2):
         figure.subplots_adjust(left=left, right=right)
         if lying:
@@ -257,7 +273,9 @@ def lay_out_chart(
         if rows:
             write_rows(ax, panel, size, renderer)
         if above:
-            legend_above(ax, ax.bbox.width, renderer)
+            set_legend(ax, ax.bbox.width, renderer)
+        if beside:
+            legend_beside(ax, page.width, renderer)
         if counted:
             fit_counts(ax, panel, renderer)
             drop_legend(ax, renderer)
@@ -497,13 +515,16 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
             write_rows(ax, drawn, size, renderer, width_share(ax))
     beside = max(0.0, ax.bbox.x0 - ax.yaxis.get_tightbbox(renderer).x0)
     legend = ax.get_legend()
+    right = drawn is not None and drawn.get("legendAt") == "right"
     if legend is not None:
         for text in (*legend.get_texts(), legend.get_title()):
             text.set_fontsize(size)
         if counted:
             drop_legend(ax, renderer)
+        elif right:
+            legend_beside(ax, slot.width * ax.figure.bbox.width, renderer)
         else:
-            legend_above(ax, ax.bbox.width + beside, renderer)
+            set_legend(ax, ax.bbox.width + beside, renderer)
     if counted:
         fit_counts(ax, drawn, renderer, size)
     else:
@@ -517,7 +538,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
         panel.letter.set_fontsize(size + 1)
         room -= 2 * (panel.letter.get_window_extent(renderer).width + GAP_POINTS * point)
     relabel(ax.title, wrapped(panel.title, room / point, size + 1))
-    above = stack_above(ax, None if counted else ax.get_legend(), renderer, panel.letter)
+    above = stack_above(ax, None if counted or right else ax.get_legend(), renderer, panel.letter)
     if panel.footer is not None:
         small = min(8.0, max(SMALLEST_POINTS, size - 2))
         panel.footer.set_fontsize(small)

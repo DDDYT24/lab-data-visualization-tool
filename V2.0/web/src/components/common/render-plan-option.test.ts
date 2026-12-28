@@ -761,6 +761,20 @@ describe("layout of new drawings", () => {
     expect(Number(option.grid[0]!.bottom)).toBeGreaterThan(depth + 8);
   });
 
+  it("stands a legend at the side in a room of its own, with long names on several lines", () => {
+    const name = "High fat diet with the long name of a drug";
+    const legend = ["Control", name].map((label) => ({ label, color: "#1768ac", symbol: "line" as const }));
+    const built = (legendAt?: "right") => buildPlanOption({ plan: { ...plan, geometry: { ...plan.geometry, layout: "names-v1" }, panels: [{ ...plan.panels[0]!, legend, ...(legendAt && { legendAt }) }] }, text, width: 700, height: 440 });
+    const above = built(), side = built("right");
+    const right = (option: typeof side) => Number(option.grid[0]!.right);
+    expect(right(above)).toBe(24);
+    expect(right(side)).toBeGreaterThan(120);
+    expect(right(side)).toBeLessThan(0.3 * 700 + 40);
+    expect(side.legend).toMatchObject({ orient: "vertical", left: 700 - right(side) + 10 });
+    expect(side.legend.formatter(name).split("\n").length).toBeGreaterThan(1);
+    expect(above.legend.formatter(name)).toBe(name);
+  });
+
   it("gives a long title its lines, and moves the legend and the plot below them", () => {
     const { option } = drawn(["A", "B"], 390, "Tumour volume of the animals after three weeks of treatment");
     const rows = option.title.text.split("\n").length;

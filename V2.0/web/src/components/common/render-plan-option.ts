@@ -738,6 +738,15 @@ export function buildSurfacePlanOption({
   };
 }
 
+/** The symbol before a name of the legend with its gap, and the space around the legend. */
+const LEGEND = { symbol: 30, padding: 5, share: 0.3 };
+/** A legend right of the plot takes at most its share of the width, as in the export, and breaks longer names into lines. */
+function sideLegend(panel: RenderPlanPanel, width: number) {
+  const lines = (name: string) => titleLines(name, (LEGEND.share * width - LEGEND.symbol) / AXIS_FONT).join("\n");
+  const names = [...panel.legend.map(({ label }) => label), ...(panel.legendCaption ? [panel.legendCaption] : [])];
+  return { lines, width: Math.ceil(Math.max(...names.map((name) => labelEm(lines(name)))) * AXIS_FONT + LEGEND.symbol + 2 * LEGEND.padding + SIDE_GAP + SIDE_EDGE) };
+}
+
 export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, selected = [], text, width = 800, height = PLAN_HEIGHT, zoomed = false }: {
   colors?: PlanColors; fontFamily?: string; plan: RenderPlan; selected?: readonly string[]; text: PlanText;
   /** Of the window the chart is drawn in, in pixels. */
@@ -747,7 +756,9 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
   const countChart = plan.source.kind === "contingency";
   const survivalChart = plan.source.kind === "survival";
   const panel = panels[0]!;
-  const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, panelGrid(panel, 0, 1) as Grid, width, height) : null;
+  const side = panel.legendAt === "right" && panels.length === 1 ? sideLegend(panel, width) : null;
+  const room = side ? { ...panelGrid(panel, 0, 1), right: side.width } : panelGrid(panel, 0, 1);
+  const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, room as Grid, width, height) : null;
   const grid = clear ? [clear.grid] : panels.map((item, index) => panelGrid(item, index, panels.length));
   const axisIndexes = (count: number) => Array.from({ length: count }, (_, index) => index);
   const seriesIn = panels.flatMap((item, index) => item.marks.map((mark) => ({ mark, index })));
@@ -785,7 +796,8 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38 + (clear?.lower ?? 0), right: 16 }),
       ...(survivalChart ? { type: "scroll", top: 38 + (clear?.lower ?? 0), left: 12, right: 12, selectedMode: false as const } : {}),
-      formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
+      ...(side && clear ? { type: "scroll", orient: "vertical", align: "left", left: width - side.width + SIDE_GAP, right: "auto", top: clear.grid.top - LEGEND.padding, bottom: clear.grid.bottom } : {}),
+      formatter: (name: string) => legends.format(side ? side.lines(name) : name), textStyle: { color: colors.text, ...legends.style },
       data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol], ...(entry.symbol === "marker" && { itemStyle: { opacity: 1 } }) })),
         ...captions.map((name) => ({ name, icon: "none" }))],
     },

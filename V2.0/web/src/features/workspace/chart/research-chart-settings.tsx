@@ -206,7 +206,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       {opens({ kind: "yAxis" }, false, labelText(settings.valueTitle ?? ""))}
       {exists({ kind: "xAxis" }) && opens({ kind: "xAxis" })}
       {exists({ kind: "curve" }) && opens({ kind: "curve" }, false, settings.fitModel && xyText(`models.${settings.fitModel}`))}
-      <ChartDetails editor={props.editor} choices={choices} language={language} />
+      <ChartDetails editor={props.editor} choices={choices} language={language} legend={props.legend} />
     </Box>
   </Stack>;
 }

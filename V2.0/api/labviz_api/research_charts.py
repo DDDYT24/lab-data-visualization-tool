@@ -224,6 +224,18 @@ class ScientificChartSpec(ResearchModel):
     orientation: Literal["horizontal"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: Where the names of the colours stand: right of the plot, or nowhere; charts without it have
+    #: them above.
+    legend: Literal["right", "none"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: How much thicker than usual the lines are drawn, and how much larger the points.
+    line_scale: float | None = Field(
+        default=None, ge=0.25, le=4, exclude_if=lambda value: value is None
+    )
+    marker_scale: float | None = Field(
+        default=None, ge=0.25, le=4, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_options(self) -> ScientificChartSpec:

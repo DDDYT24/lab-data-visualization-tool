@@ -2640,6 +2640,50 @@
           ],
           "default": null,
           "title": "Orientation"
+        },
+        "legend": {
+          "anyOf": [
+            {
+              "enum": [
+                "right",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Legend"
+        },
+        "lineScale": {
+          "anyOf": [
+            {
+              "maximum": 4,
+              "minimum": 0.25,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linescale"
+        },
+        "markerScale": {
+          "anyOf": [
+            {
+              "maximum": 4,
+              "minimum": 0.25,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Markerscale"
         }
       },
       "title": "ScientificChartSpec",

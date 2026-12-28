@@ -33,6 +33,8 @@ export type ChartSettings = {
   marks: Omit<SignificanceMarks, "control"> | null; countLabels: "n" | "none" | null;
   /** Null stands upright. A kind that cannot lie keeps the choice for the next one. */
   orientation: "horizontal" | null;
+  /** Null stands above the plot, and draws lines and points as usual. */
+  legendPlace: "right" | "none" | null; lineScale: number | null; markerScale: number | null;
   peakFit: PeakFit;
   /** As typed; empty leaves the width to the server. */
   barWidth: string; barHeight: BarHeight;
@@ -47,7 +49,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false, fitWeights: false, joinMeans: null,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: "mean", control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: "mean", control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -94,7 +96,8 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, fitBand: spec.fit?.band ?? null, fitEquation: spec.fit?.equation ?? false, fitWeights: spec.fit?.weights === "error", joinMeans: spec.joinMeans ?? (spec.fit ? true : null), aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
     valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
-    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null },
+    marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation,
+    legendPlace: spec.legend, lineScale: spec.lineScale, markerScale: spec.markerScale, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null },
     barWidth: spec.bins?.width ? String(spec.bins.width) : "", barHeight: spec.bins?.height, cells: spec.heat?.show, control: spec.marks?.control,
     base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
@@ -242,6 +245,8 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
       label: row.label.trim(), groups: row.groups.filter((group) => groups.includes(group)),
     })) } }),
     ...(takes("orientation") && settings.orientation && { orientation: settings.orientation }),
+    ...(settings.legendPlace && { legend: settings.legendPlace }), ...(settings.lineScale && { lineScale: settings.lineScale }),
+    ...(settings.markerScale && { markerScale: settings.markerScale }),
     ...(takes("peakFit") && { peakFit: { shape: settings.peakFit.shape, baseline: settings.peakFit.baseline, ...(settings.peakFit.positions && { positions: settings.peakFit.positions }) } }),
     ...(takes("bins") && { bins: { height: settings.barHeight, ...(settings.barWidth && { width: Number(settings.barWidth) }) } }),
     ...(takes("heat") && { heat: { show: settings.cells } }),

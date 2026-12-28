@@ -101,6 +101,15 @@ it("joins the means as the saved chart does, and leaves it to the server in a ne
   expect(asked({ ...both, kind: "violin" }).spec).not.toHaveProperty("joinMeans");
 });
 
+it("asks for another legend, lines and points only where they were chosen", () => {
+  const data = { mapping: {}, groups: ["A", "B"], levels: [] };
+  const plain = chartChoices(newChartSettings(), data, "en").spec;
+  for (const name of ["legend", "lineScale", "markerScale"]) expect(plain).not.toHaveProperty(name);
+  const sizes = { lineScale: 1.6, markerScale: 0.7 }, chosen = { ...sizes, legendPlace: "right" as const }, spec = { ...sizes, legend: "right" };
+  expect(chartChoices({ ...newChartSettings(), ...chosen }, data, "en").spec).toMatchObject(spec);
+  expect(settingsOfChart(saved({ ...v25, ...spec }))).toMatchObject(chosen);
+});
+
 it("weighs a line only where the table gives errors, and then has no band for a new value", () => {
   const data = (errorKind?: "mean_sd") => ({ mapping: { x: "dose", ...(errorKind && { error: "sd", errorKind }) }, groups: ["Drug"], levels: [] });
   const settings = { ...newChartSettings(), kind: "xy", fitModel: "linear", fitWeights: true, fitBand: "prediction" } as const;

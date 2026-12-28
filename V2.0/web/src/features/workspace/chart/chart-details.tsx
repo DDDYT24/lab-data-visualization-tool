@@ -38,14 +38,25 @@ function downloadExample(example: ScientificChartSpec["kind"]) {
   anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Thinner and thicker lines, smaller and larger points than usual. */
+const LINES = { thin: 0.6, thick: 1.6 }, POINTS = { small: 0.7, large: 1.5 };
+
 /** The settings that are rarely touched. */
-export function ChartDetails({ editor: { settings, change }, choices: { layer, takes, numericX, noPoints, badBandwidth, badSeed }, language }: {
-  editor: ChartEditor; choices: ChartChoices; language: "en" | "zh";
+export function ChartDetails({ editor: { settings, change }, choices: { layer, takes, numericX, noPoints, badBandwidth, badSeed }, language, legend }: {
+  editor: ChartEditor; choices: ChartChoices; language: "en" | "zh"; legend: boolean;
 }) {
   const t = useTranslations("chartSettings");
   const { seed, bandwidth, scale, pointRendering } = settings;
   return <Fold label={t("details")} open={badSeed || badBandwidth}>
     <Stack spacing={2} sx={{ pt: 1.5 }}>
+      {(legend || settings.legendPlace) && <TextField size="small" select label={t("legend.title")} value={settings.legendPlace ?? "above"}
+        onChange={(event) => change({ legendPlace: event.target.value === "above" ? null : event.target.value as "right" | "none" }, true)}>
+        {(["above", "right", "none"] as const).map((key) => <MenuItem key={key} value={key}>{t(`legend.${key}`)}</MenuItem>)}
+      </TextField>}
+      {!takes("heat") && <Scale label={t("lines.title")} names={{ thin: t("lines.thin"), usual: t("lines.usual"), thick: t("lines.thick") }} scales={LINES}
+        value={settings.lineScale} onChange={(lineScale) => change({ lineScale }, true)} />}
+      {!noPoints && <Scale label={t("points.title")} names={{ small: t("points.small"), usual: t("points.usual"), large: t("points.large") }} scales={POINTS}
+        value={settings.markerScale} onChange={(markerScale) => change({ markerScale }, true)} />}
       {!numericX && !noPoints && !takes("pairTimes") && <TextField size="small" label={t("seed")} value={seed} error={badSeed}
         onChange={(event) => change({ seed: event.target.value })} slotProps={{ htmlInput: { maxLength: 128 } }} />}
       {takes("bandwidth") && <>
@@ -76,4 +87,15 @@ export function ChartDetails({ editor: { settings, change }, choices: { layer, t
       </Fold>
     </Stack>
   </Fold>;
+}
+
+/** A size by name; one that was set by another way keeps its number. */
+function Scale({ label, names, scales, value, onChange }: {
+  label: string; names: Record<string, string>; scales: Record<string, number>; value: number | null; onChange: (scale: number | null) => void;
+}) {
+  const own = value !== null && !Object.values(scales).includes(value);
+  return <TextField size="small" select label={label} value={value ?? "usual"} onChange={(event) => onChange(event.target.value === "usual" ? null : Number(event.target.value))}>
+    {Object.entries(names).map(([key, name]) => <MenuItem key={key} value={scales[key] ?? "usual"}>{name}</MenuItem>)}
+    {own && <MenuItem value={value}>{Math.round(value * 100)} %</MenuItem>}
+  </TextField>;
 }
