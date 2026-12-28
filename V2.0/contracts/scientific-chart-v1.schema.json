@@ -186,6 +186,11 @@
       "properties": {
         "model": {
           "enum": [
+            "linear",
+            "quadratic",
+            "cubic",
+            "logarithmic",
+            "power",
             "four_parameter_logistic",
             "michaelis_menten",
             "one_phase_decay",
@@ -204,6 +209,27 @@
         "compareEc50": {
           "default": false,
           "title": "Compareec50",
+          "type": "boolean"
+        },
+        "band": {
+          "anyOf": [
+            {
+              "enum": [
+                "mean",
+                "prediction"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Band"
+        },
+        "equation": {
+          "default": false,
+          "title": "Equation",
           "type": "boolean"
         }
       },

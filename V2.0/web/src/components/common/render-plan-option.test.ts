@@ -1,4 +1,5 @@
 import heatGrid from "../../../../contracts/fixtures/v29-heat-grid-plan.json";
+import lineFit from "../../../../contracts/fixtures/v29-line-fit-plan.json";
 import { describe, expect, it } from "vitest";
 import { init, type EChartsOption } from "echarts";
 
@@ -152,6 +153,14 @@ it("writes conditions under the axis in place of the names, each name level with
   expect(titled.grid[0]!.bottom).toBeGreaterThanOrEqual(titled.xAxis[0]!.nameGap + 2 * 12);
   // The reading under the pointer still names the group.
   expect(planTooltip({ ...plan, panels: [{ ...panel, conditions }] }, 2, 0, text)).toBe(planTooltip(plan, 2, 0, text));
+});
+
+it("shades the band of each line as the plan gives it", () => {
+  const drawn = lineFit as unknown as RenderPlan;
+  const built = buildPlanOption({ plan: drawn, text }) as unknown as { series: { id?: string }[] };
+  const bands = built.series.filter(({ id }) => id?.includes("xy-band:"));
+  expect(bands.length).toBeGreaterThanOrEqual(2);
+  expect(JSON.stringify(built.series)).toContain(String((drawn.panels[0]!.marks[0] as { lower: number[] }).lower[0]));
 });
 
 describe("classic marks", () => {

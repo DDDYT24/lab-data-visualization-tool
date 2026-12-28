@@ -10,7 +10,7 @@ import { methods, type Comparisons, type LayerKind, type MethodFamily } from "@/
 import { defaultTest, testsOffered, type TestChoice, type TestSection, type TestSpec } from "@/domain/research-analysis";
 import type { MuInput } from "@/domain/chart-settings";
 import { adjustmentName, comparisonName, type Language } from "@/domain/methods-sentence";
-import { fitModels, type FitModel } from "@/domain/research-charts";
+import { fitModels, isLine, type FitBand, type FitModel } from "@/domain/research-charts";
 import { Fold } from "./fold";
 
 const adjusted: Comparisons[] = ["dunn", "within_group", "per_time", "levels_first", "levels_all"];
@@ -136,11 +136,12 @@ export function ChartTestOptions(props: ChartTestProps) {
   </Stack>;
 }
 
-export function ChartXYSettings({ model, onModel, groupCount, testSelected, compareEc50, onCompareEc50, auc, canEnableAuc, onAuc }: {
+export function ChartXYSettings({ model, onModel, groupCount, testSelected, compareEc50, onCompareEc50, auc, canEnableAuc, onAuc, band, onBand, equation, onEquation }: {
   model: FitModel | null; onModel: (model: FitModel | null) => void;
   groupCount: number | undefined; testSelected: boolean;
   compareEc50: boolean; onCompareEc50: (value: boolean) => void;
   auc: boolean; canEnableAuc: boolean; onAuc: (value: boolean) => void;
+  band: FitBand | null; onBand: (value: FitBand | null) => void; equation: boolean; onEquation: (value: boolean) => void;
 }) {
   const t = useTranslations("researchChart");
   return <Stack spacing={1}>
@@ -154,6 +155,15 @@ export function ChartXYSettings({ model, onModel, groupCount, testSelected, comp
         {model === "four_parameter_logistic" && groupCount === undefined ? t("checkGroups") : t("fitPerGroup")}
       </InfoTip>}
     </Stack>
+    {isLine(model) && <Stack spacing={1} sx={{ pt: 1 }}>
+      <TextField size="small" select label={t("band")} value={band ?? "none"}
+        onChange={(event) => onBand(event.target.value === "none" ? null : event.target.value as FitBand)}>
+        {(["none", "mean", "prediction"] as const).map((key) => <MenuItem key={key} value={key}>{t(`bands.${key}`)}</MenuItem>)}
+      </TextField>
+      <Stack direction="row">
+        <FormControlLabel label={t("equation")} control={<Checkbox checked={equation} onChange={(_, checked) => onEquation(checked)} />} />
+      </Stack>
+    </Stack>}
     {model === "four_parameter_logistic" && groupCount === 2 && <Stack direction="row" sx={{ alignItems: "center" }}>
       <FormControlLabel label={t("compareEc50")} disabled={testSelected}
         control={<Checkbox checked={compareEc50} onChange={(_, checked) => onCompareEc50(checked)} />} />

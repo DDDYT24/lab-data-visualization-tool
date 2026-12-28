@@ -191,6 +191,24 @@ it("offers the API fit models and saves the selected nonlinear model", async () 
   expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
 });
 
+it("offers a band and the equation for a line, not for the other curves", async () => {
+  const create = emptyHistory();
+  await render();
+  await takeType("XY");
+  await open("curve");
+  await select("Fit model", "Straight line");
+  await select("Band", "Mean");
+  await act(async () => checkbox("Equation and R²")!.click());
+  await generate();
+  const spec = create.mock.lastCall?.[2];
+  expect(spec).toMatchObject({ kind: "xy", fit: { model: "linear", band: "mean", equation: true } });
+  expect(scientificChartSpecSchema.safeParse(spec).success).toBe(true);
+  await select("Fit model", "Michaelis–Menten");
+  expect(checkbox("Equation and R²")).toBeUndefined();
+  await generate();
+  expect(create.mock.lastCall?.[2]?.fit).toEqual({ model: "michaelis_menten", compareEc50: false });
+});
+
 it("can compare EC50 for two 4PL groups and leaves other tests out of the request", async () => {
   const create = emptyHistory();
   await render();

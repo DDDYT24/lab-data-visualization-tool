@@ -746,18 +746,20 @@ def build_research_plan(
     disclosures += drawn.disclosures
     zh = spec["locale"] == "zh"
     if fits := result.get("fits"):
-        averaged = fits["method"] == "nonlinear-least-squares-v2"
+        averaged = fits["method"] != "nonlinear-least-squares-v1"
+        curved = fits["method"].startswith("nonlinear")
         if zh:
             inputs = (
-                "非线性最小二乘拟合先对同一样本和 X 值下声明的技术重复取平均。"
+                ("非线性最小二乘拟合" if curved else "最小二乘拟合")
+                + "先对同一样本和 X 值下声明的技术重复取平均。"
                 if averaged
                 else "非线性最小二乘拟合使用观测值，"
             )
             assumptions = "Wald 区间假定残差独立且方差相同。"
         else:
             inputs = (
-                "Nonlinear least squares averages declared technical repeats at the same sample "
-                "and X value. "
+                ("Nonlinear least squares" if curved else "Least squares")
+                + " averages declared technical repeats at the same sample and X value. "
                 if averaged
                 else "Nonlinear least squares uses observations. "
             )

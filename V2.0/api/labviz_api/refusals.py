@@ -130,6 +130,7 @@ RefusalCode = Literal[
     "fit-parameter-boundary",
     "fit-too-few",
     "fit-x-negative",
+    "fit-x-positive",
     "heat-one-group",
     "histogram-many-bins",
     "incompatible-pair",

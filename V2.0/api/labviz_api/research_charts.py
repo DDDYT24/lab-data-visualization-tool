@@ -12,6 +12,7 @@ from pydantic_core import to_json
 
 from .cancellation import checkpoint
 from .engine.fit import peaks as fitting
+from .engine.fit.lines import LINE_MODELS, Band, LineModel
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
@@ -92,9 +93,22 @@ class SignificanceMarks(ResearchModel):
 
 
 class NonlinearFitSpec(ResearchModel):
-    model: Model
+    model: Literal[LineModel, Model]
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
     compare_ec50: bool = False
+    #: Around the curve: where the mean lies at each x, or where one new value does.
+    band: Band | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The equation and R² beside the name of each curve.
+    equation: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def check_line(self) -> NonlinearFitSpec:
+        if (self.band or self.equation) and self.model not in LINE_MODELS:
+            raise ValueError(
+                "Only straight lines, polynomials, logarithmic and power curves "
+                "have a band or an equation."
+            )
+        return self
 
 
 class AucSpec(ResearchModel):

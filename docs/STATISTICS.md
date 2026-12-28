@@ -183,6 +183,10 @@ Least squares on the measured scale, every point with the same weight.
 
 | Model | Equation | Parameters reported |
 | --- | --- | --- |
+| Straight line | y = Intercept + Slope·x | Slope, Intercept |
+| Quadratic, cubic | y = B0 + B1·x + B2·x² (+ B3·x³) | B0 to B2 or B3 |
+| Logarithmic | y = a + b·ln x | a, b |
+| Power | y = a·x^b | a, b |
 | Dose-response, 4PL | y = Bottom + (Top − Bottom) / (1 + (x/EC50)^Hill), Top above Bottom | Bottom, Top, EC50, Hill |
 | Michaelis-Menten | y = Vmax·x / (Km + x) | Vmax, Km |
 | One-phase decay | y = Plateau + Span·e^(−kx) | Plateau, Span, k, t½ = ln 2 / k |
@@ -193,8 +197,9 @@ Least squares on the measured scale, every point with the same weight.
 - Standard errors come from the Jacobian at the solution and the residual variance RSS/(*n* − *p*).
   Intervals are estimate ± *t* × SE, so they are symmetrical; t½ gets its error from that of k.
 - AIC counts the residual variance as a parameter.
-- A fit needs more points than parameters and at least as many different x values as parameters. The
-  4PL needs every dose above zero, the others no negative x.
+- A fit needs more points than parameters and at least as many different x values as parameters. No
+  model takes a negative x except the straight line and the polynomials; the logarithmic and the power
+  curve also refuse an x of zero.
 - LabViz refuses a fit that does not converge, whose parameters the data cannot tell apart, or that
   ends at the edge of what a parameter may be.
 - **Not determined by the data.** A fit can converge and still say little about one of its numbers, for
@@ -211,6 +216,19 @@ Least squares on the measured scale, every point with the same weight.
 
   The numbers are still reported. A fit without this note can be wrong too: where the readings cover
   only a part of the curve, noise can look like a plateau of its own.
+
+**Straight line, polynomials, logarithmic and power curve.** R² = 1 − RSS / Σ(y − ȳ)², on the measured
+scale; there is none where all y are equal. No parameter is called undetermined: a slope that may be zero
+is a finding. For these five models LabViz can also show
+
+- a **band** at each x: for the mean, *t* × SE of the curve there, or for one new value, with the residual
+  variance added. For the power curve the error of the curve comes from the Jacobian. Neither is a band
+  for the whole line at once;
+- the **equation** beside the curve, with four digits, or with more where four would not draw the same
+  curve to within 1 % of its height.
+
+The power curve is fitted as it is, not as a straight line through logarithms, which would weigh small
+values more. LabViz does not choose the order of a polynomial and does not compare two slopes.
 
 The line drawn with a Pearson correlation is the ordinary least-squares line.
 
@@ -368,6 +386,8 @@ The tests compare LabViz with numbers computed by R 4.6.2 from synthetic data. T
 | Kaplan-Meier, log-rank | `survfit`, `survdiff` (survival 3.8-12) | 1e-9 |
 | 4PL, per-unit EC50 ratio | `drm` (drc 4.0-0), `t.test` | 2e-3; p-value of the ratio 5e-3 |
 | Michaelis-Menten, one-phase | `nls` | 2e-3 |
+| Straight line, polynomials, logarithmic, with bands | `lm`, `predict` | 1e-9 |
+| Power curve, with bands | `nls`, delta method | 1e-6 |
 | Peaks | `nls` with exact derivatives | 1e-6; residual sum of squares 1e-9 |
 | Area under the curve | trapezoids written out in R | 1e-12 |
 | Histogram | `hist`; the widths written out with `IQR` | counts equal; widths 1e-12; percentages 1e-9 |

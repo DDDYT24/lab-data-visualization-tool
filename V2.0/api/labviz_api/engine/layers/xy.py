@@ -6,10 +6,11 @@ import math
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ...refusals import PreparationError
-from ..fit.nonlinear import LOGISTIC, METHOD, fit_model
+from ..fit import lines
+from ..fit.nonlinear import LOGISTIC, METHOD, Model, fit_model
 from ..stats.fit_comparison import (
     INTERVALS_METHOD,
     UNIT_METHOD,
@@ -26,6 +27,18 @@ if TYPE_CHECKING:
 
 
 X_POOLING_FAMILIES = {"two_groups", "groups", "two_factor", "one_sample"}
+
+
+BAND_OPACITY = 0.18
+#: The line of a fit in the legend where no group and no number names it.
+MICHAELIS_MENTEN = Text("Michaelis–Menten", "Michaelis–Menten")
+UNNAMED = {
+    "linear": Text("Linear fit", "线性拟合"),
+    "quadratic": Text("Quadratic fit", "二次拟合"),
+    "cubic": Text("Cubic fit", "三次拟合"),
+    "logarithmic": Text("Logarithmic fit", "对数拟合"),
+    "power": Text("Power fit", "幂函数拟合"),
+}
 
 
 def observed_x(result: Result) -> list[float]:
@@ -88,10 +101,15 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         label = group["label"]
         members = groups[label]
         x, y = fit_values(members)
-        fit = asdict(fit_model(request.model, x, y, request.confidence))
-        if not fit["undetermined"]:
-            # Absent as in the charts of earlier versions, whose results stay byte for byte.
-            del fit["undetermined"]
+        if request.model in lines.LINE_MODELS:
+            fit = asdict(lines.fit_line(request.model, x, y, request.confidence, request.band))
+            if request.band is None:
+                del fit["lower"], fit["upper"]
+        else:
+            fit = asdict(fit_model(cast(Model, request.model), x, y, request.confidence))
+            if not fit["undetermined"]:
+                # Absent as in the charts of earlier versions, whose results stay byte for byte.
+                del fit["undetermined"]
         frozen.append(
             {
                 **fit,
@@ -100,7 +118,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
             }
         )
     result["fits"] = {
-        "method": METHOD,
+        "method": lines.METHOD if request.model in lines.LINE_MODELS else METHOD,
         **request.model_dump(),
         "curves": frozen,
     }
@@ -202,8 +220,13 @@ def fit_table(fits: Result, context: PlanContext) -> Result:
                     f"[{parameter['lower']:.5g}, {parameter['upper']:.5g}]",
                 ]
             )
+        if curve.get("r2") is not None:
+            rows.append([rows[-1][0], "R²", f"{curve['r2']:.4g}", ""])
+    title = "拟合参数" if zh else "Fit parameters"
+    if fits["model"] in lines.EQUATIONS:
+        title += ("：" if zh else ": ") + lines.EQUATIONS[fits["model"]]
     return {
-        "title": "拟合参数" if zh else "Fit parameters",
+        "title": title,
         "columns": [
             "分组" if zh else "Group",
             "参数" if zh else "Parameter",
@@ -246,9 +269,12 @@ def plan(context: PlanContext) -> LayerPlan:
     )
     fits = result.get("fits")
     if fits:
-        zh = result["spec"]["locale"] == "zh"
+        locale = result["spec"]["locale"]
+        zh = locale == "zh"
         built.parameter_tables.append(fit_table(fits, context))
         built.disclosures += notices(result, zh, context.name)
+        if shaded := band_text(fits, zh):
+            built.disclosures.append(shaded + ("。" if zh else "."))
         for position, curve in enumerate(fits["curves"]):
             group = curve["group"]
             color = context.colors[group]
@@ -259,15 +285,36 @@ def plan(context: PlanContext) -> LayerPlan:
                 for row in curve["parameters"]
                 if row["name"] in {"k", "t½", "EC50"}
             )
+            if fits.get("equation"):
+                told = {row["name"]: row["estimate"] for row in curve["parameters"]}
+                legend_parameters = lines.equation(fits["model"], told, curve["x"], curve["y"])
+                if curve["r2"] is not None:
+                    legend_parameters += f", R² = {curve['r2']:.4g}"
             name = context.name(group) if group is not None else ""
             label = " · ".join(part for part in (name, legend_parameters) if part)
             if not label:
-                label = "Michaelis–Menten"
+                label = str(getattr(UNNAMED.get(fits["model"], MICHAELIS_MENTEN), locale))
             built.legend.append({"label": label, "color": color, "symbol": "dashed"})
             built.below.append(
                 line(f"xy-fit:{position}", label, color, curve["x"], curve["y"], fit=True)
             )
             built.y_values.extend(curve["y"])
+            if "lower" in curve:
+                built.below.insert(
+                    position,
+                    {
+                        "kind": "band",
+                        "id": f"xy-band:{position}",
+                        "group": label,
+                        "color": color,
+                        "opacity": BAND_OPACITY,
+                        "axis": "y",
+                        "x": curve["x"],
+                        "lower": curve["lower"],
+                        "upper": curve["upper"],
+                    },
+                )
+                built.y_values.extend((min(curve["lower"]), max(curve["upper"])))
     for group in result["groups"]:
         label = group["label"]
         name, color = context.name(label), context.colors[label]
@@ -319,6 +366,9 @@ def plan(context: PlanContext) -> LayerPlan:
                 f" ({level:g}% {confidence} [{estimate['lower']:.4g}, {estimate['upper']:.4g}])"
             )
         built.result_text = label
+        if fits and fits["model"] == "linear" and len(fits["curves"]) == 1:
+            # One line is enough: the fitted one, whose numbers stand in the table.
+            return built
         group = analysis["groups"][0]["group"]
         built.below.append(
             line(
@@ -334,6 +384,29 @@ def plan(context: PlanContext) -> LayerPlan:
     return built
 
 
+def band_text(fits: Result, zh: bool) -> str | None:
+    """What is shaded around the curves, without a full stop."""
+    band = fits.get("band")
+    if band is None:
+        return None
+    level = f"{fits['confidence'] * 100:g}%"
+    if zh:
+        what = "均值的置信带" if band == "mean" else "单个新值的预测带"
+        return f"阴影为{what}（{level}），逐个 X 计算"
+    what = "confidence band of the mean" if band == "mean" else "band for one new value"
+    return f"Shaded: {level} {what} at each X"
+
+
+def method(result: Result, zh: bool) -> str | None:
+    """The line and its band; of the other curves the captions of 2.5 to 2.8 say nothing."""
+    fits = result.get("fits")
+    if not fits or fits["method"] != lines.METHOD:
+        return None
+    name = getattr(UNNAMED[fits["model"]], "zh" if zh else "en")
+    fitted = f"{name}（最小二乘）" if zh else f"{name} by least squares"
+    return ("。" if zh else ". ").join(filter(None, (fitted, band_text(fits, zh))))
+
+
 LAYER = Layer(
     kind="xy",
     first_for="curve",
@@ -345,4 +418,5 @@ LAYER = Layer(
     geometry=(),
     compute=compute,
     plan=plan,
+    method=method,
 )

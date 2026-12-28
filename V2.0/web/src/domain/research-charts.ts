@@ -6,7 +6,11 @@ import { renderPlanSchema } from "./render-plan";
 import { researchDataSchema, researchTableSchema, type PreparationPlan, type TableInput } from "./research-preparation";
 
 export const scientificChartSpecSchema = z.fromJSONSchema(specJson as Parameters<typeof z.fromJSONSchema>[0]);
-export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth";
+export const lineModels = ["linear", "quadratic", "cubic", "logarithmic", "power"] as const;
+export type FitModel = "four_parameter_logistic" | "michaelis_menten" | "one_phase_decay" | "one_phase_growth" | typeof lineModels[number];
+/** What is shaded around a line: where the mean lies, or where one new value does. */
+export type FitBand = "mean" | "prediction";
+export const isLine = (model: FitModel | null) => (lineModels as readonly (FitModel | null)[]).includes(model);
 export const fitModels = specJson.$defs.NonlinearFitSpec.properties.model.enum as FitModel[];
 
 export type PeakShape = "gaussian" | "lorentzian" | "pseudo_voigt";
@@ -40,7 +44,7 @@ export type ScientificChartSpec = {
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
-  fit?: { model: FitModel; confidence?: number; compareEc50?: boolean } | null;
+  fit?: { model: FitModel; confidence?: number; compareEc50?: boolean; band?: FitBand; equation?: boolean } | null;
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;
   /** Factor B's text levels: natural order, or these first. Charts saved before V2.6 have none. */
   levelOrder?: "natural" | string[];

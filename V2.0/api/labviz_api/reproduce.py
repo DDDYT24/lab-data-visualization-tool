@@ -21,6 +21,7 @@ from typing import Any
 from pydantic_core import from_json, to_json
 
 from . import __version__
+from .engine.fit.lines import METHOD as LINES_METHOD
 from .engine.fit.nonlinear import METHOD as NONLINEAR_METHOD
 from .engine.stats.fit_comparison import INTERVALS_METHOD, POOLED_METHOD
 from .figure_spec import as_figure, chart_ids, layer_ids
@@ -48,6 +49,7 @@ ROUNDING = 1e-9
 #: digits (measured on 410 curves whose parameters the data determine: up to 8e-7).
 FITTED = 1e-5
 #: The numbers of a result that come from such a curve.
+FIT_METHODS = (NONLINEAR_METHOD, LINES_METHOD)
 FROM_FITS = ("fits.curves", "analysis.result")
 #: These digests cover numbers compared one by one here; one last digit changes them.
 DIGESTS = frozenset({"resultSha256", "planHash"})
@@ -337,7 +339,7 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
             comparison.differences.append(f"could not be computed: {error}")
         else:
             saved = bundle.stored(result_name(index))
-            if (computed.get("fits") or {}).get("method") == NONLINEAR_METHOD:
+            if (computed.get("fits") or {}).get("method") in FIT_METHODS:
                 comparison.fitted = FROM_FITS
             for set_aside in (pooled_test, random_dunnett, lost_tail, undetermined_fit):
                 if retired := set_aside(saved, computed):
@@ -372,7 +374,7 @@ def drawings(bundle: Bundle, loaded: dict[str, dict[str, Any]]) -> Iterator[Comp
         return
     # Every place of a drawing starts with "": its curves are not named apart from the rest.
     fits = (source.get("scientific", {}).get("fits") or {} for source in loaded.values())
-    fitted = ("",) if any(fit.get("method") == NONLINEAR_METHOD for fit in fits) else ()
+    fitted = ("",) if any(fit.get("method") in FIT_METHODS for fit in fits) else ()
     for index, label in enumerate(bundle.manifest.drawings):
         comparison = Comparison(f"drawing of panel {label}", fitted=fitted)
         comparison.check(bundle.stored(drawing_name(index)), from_json(artifacts["plan:" + label]))

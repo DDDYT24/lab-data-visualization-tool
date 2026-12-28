@@ -146,7 +146,7 @@ def _problem(model: Model, x: list[float], y: list[float]) -> Problem:
     )
 
 
-def _solve(
+def solve(
     residuals: Callable[[Vector], Vector], start: Vector, lower: Vector, upper: Vector
 ) -> tuple[Vector, Vector, Vector]:
     try:
@@ -231,7 +231,7 @@ def _no_upper_rate(problem: Problem, scaled_rss: float, df: int) -> list[str]:
 def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -> Fit:
     checkpoint()
     problem = _problem(model, x, y)
-    p, residuals, jacobian = _solve(problem.residuals, problem.start, problem.lower, problem.upper)
+    p, residuals, jacobian = solve(problem.residuals, problem.start, problem.lower, problem.upper)
     _, singular, right = np.linalg.svd(jacobian, full_matrices=False)
     if singular[-1] <= singular[0] * max(jacobian.shape) * np.finfo(float).eps:
         raise PreparationError("fit-parameter-boundary", "The fit parameters cannot be identified.")

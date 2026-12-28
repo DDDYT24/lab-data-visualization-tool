@@ -87,6 +87,17 @@ it("keeps what the version of a saved chart left open, and what no control holds
     .toMatchObject({ fit: xy.fit, auc: xy.auc });
 });
 
+it("keeps the band and the equation of a line, and leaves them out for a curve that has none", () => {
+  const data = { mapping: { x: "dose" }, groups: ["Drug"], levels: [] };
+  const fit = { model: "linear", confidence: 0.9, compareEc50: false, band: "prediction", equation: true };
+  const opened = settingsOfChart(saved({ ...v25, kind: "xy", fit }));
+  const asked = (change: Partial<ChartSettings>) => chartChoices({ ...opened, title: "New", ...change }, data, "en").spec?.fit;
+  expect(asked({})).toEqual(fit);
+  expect(asked({ fitModel: "michaelis_menten" })).toEqual({ model: "michaelis_menten", confidence: 0.9, compareEc50: false });
+  expect(asked({ fitBand: null, fitEquation: false })).toEqual({ model: "linear", confidence: 0.9, compareEc50: false });
+  expect(chartSettingsEdit(opened, { ...opened, fitBand: "mean" })).toEqual({ key: "fitBand" });
+});
+
 it("compares the groups of a saved chart as before when they are drawn in another order", () => {
   const data = { mapping: {}, groups: ["Vehicle", "Drug 1"], levels: [] };
   const old = settingsOfChart(saved({ ...v25, test: defaultTest("welch_t") }, [], ["Drug 1", "Vehicle"]));

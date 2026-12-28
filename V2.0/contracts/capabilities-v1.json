@@ -854,6 +854,7 @@
     "fit-parameter-boundary": [],
     "fit-too-few": [],
     "fit-x-negative": [],
+    "fit-x-positive": [],
     "formula-without-value": [
       "cell"
     ],

@@ -88,9 +88,10 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
     case "curve": return numericX && <Stack spacing={1}>
       <ChartXYSettings model={settings.fitModel} onModel={(fitModel) => change({ fitModel, compareEc50: false }, true)}
         groupCount={data.fitGroupCount} testSelected={choices.chosenTest !== null} compareEc50={fit?.compareEc50 ?? false}
-        onCompareEc50={(compareEc50) => change({ compareEc50 }, true)} auc={auc} canEnableAuc={choices.canEnableAuc} onAuc={(aucEnabled) => change({ aucEnabled }, true)} />
-      {fit && <FormControlLabel label={xyText("showFitParameters")}
-        control={<Checkbox checked={showFit} onChange={(_, checked) => change({ showFitParameters: checked }, true)} />} />}
+        onCompareEc50={(compareEc50) => change({ compareEc50 }, true)} auc={auc} canEnableAuc={choices.canEnableAuc} onAuc={(aucEnabled) => change({ aucEnabled }, true)}
+        band={settings.fitBand} onBand={(fitBand) => change({ fitBand }, true)} equation={settings.fitEquation} onEquation={(fitEquation) => change({ fitEquation }, true)} />
+      {fit && <Stack direction="row"><FormControlLabel label={xyText("showFitParameters")}
+        control={<Checkbox checked={showFit} onChange={(_, checked) => change({ showFitParameters: checked }, true)} />} /></Stack>}
     </Stack>;
     case "test": return <ChartTestOptions {...testProps(props)} />;
     case "group":

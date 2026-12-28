@@ -3,7 +3,7 @@ import { geometryContract } from "./chart-render-contract";
 import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
 import {
-  barHeights, cellShows, defaultPeakFit, fitModels, peakBaselines, peakShapes, type BarHeight, type CategoryStyle, type CellShow, type ConditionTable, type FitModel, type NewChartSpec, type PeakFit, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
+  barHeights, cellShows, defaultPeakFit, fitModels, isLine, peakBaselines, peakShapes, type BarHeight, type CategoryStyle, type CellShow, type ConditionTable, type FitBand, type FitModel, type NewChartSpec, type PeakFit, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
 } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
@@ -21,7 +21,7 @@ export type ChartSettings = {
   /** Null leaves the choice to the server, which knows what the data declare. */
   summary: ScientificChartSpec["summary"] | null; summaryUnit: ScientificChartSpec["summaryUnit"] | null; first: string; second: string;
   bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean; test: TestSpec | null; mu: MuInput;
-  normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; showFitParameters: boolean | null;
+  normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; fitBand: FitBand | null; fitEquation: boolean; showFitParameters: boolean | null;
   aucEnabled: boolean; groupOrder: string[]; levelOrder: string[]; conditions: ConditionTable;
   /** What was measured, as the y axis says it; null leaves it to the server. */
   valueTitle: string | null;
@@ -43,7 +43,7 @@ export type ChartSettings = {
 export const newChartSettings = (): ChartSettings => ({
   pointRendering: "auto", kind: layerKinds[0]!, title: "", seed: geometryContract.jitter.defaultSeed,
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
-  points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false,
+  points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
   valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: "mean", control: null, base: null,
 });
@@ -89,7 +89,7 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     first: spec.pairTimes?.[0], second: spec.pairTimes?.[1],
     bandwidth: spec.bandwidth ? String(spec.bandwidth) : "", scale: spec.densityScale, points: spec.showPoints,
     test: spec.test ?? null, normalise: spec.normalise ?? null,
-    fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, aucEnabled: !!spec.auc,
+    fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, fitBand: spec.fit?.band ?? null, fitEquation: spec.fit?.equation ?? false, aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
     valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
     marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null },
@@ -180,6 +180,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const fit = takes("fit") && fitModel ? {
     model: fitModel,
     compareEc50: fitModel === "four_parameter_logistic" && fitGroupCount === 2 && !chosenTest && settings.compareEc50,
+    ...(isLine(fitModel) && { ...(settings.fitBand && { band: settings.fitBand }), ...(settings.fitEquation && { equation: true }) }),
   } : undefined;
   const canEnableAuc = !chosenTest || (chosenTest.unit === "experimental_unit" && methodsFor(kind, mapping, true).includes(chosenTest.method));
   const auc = takes("auc") && aucEnabled && canEnableAuc;

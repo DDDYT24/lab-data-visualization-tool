@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
 import heatGrid from "../../../../../contracts/fixtures/v29-heat-grid-plan.json";
+import lineFit from "../../../../../contracts/fixtures/v29-line-fit-plan.json";
 import counted from "../../../../../contracts/fixtures/v29-frequency-plan.json";
 import spectrum from "../../../../../contracts/fixtures/v28-peaks-plan.json";
 import { axisPosition, onScreen, type RenderPlan } from "@/domain/render-plan";
@@ -33,6 +34,15 @@ describe("the parts of a drawn chart", () => {
       const top = mark.upper.reduce((best, value, i) => value - mark.lower[i]! > mark.upper[best]! - mark.lower[best]! ? i : best, 0);
       expect(under(...at.pixel(mark.x[top]!, (mark.lower[top]! + mark.upper[top]!) / 2))).toEqual({ kind: "peak", name: String(index + 1) });
     });
+  });
+
+  it("finds a line through its band, which is no part of its own", () => {
+    const plan = lineFit as unknown as RenderPlan, at = placed(plan);
+    const { parts, at: under } = chartParts(plan, { groups: ["A", "B"], levels: [] }, at);
+    expect(parts.map(({ part }) => partKey(part))).toEqual(expect.arrayContaining(["group:A", "group:B", "curve"]));
+    const line = plan.panels[0]!.marks.find(({ id }) => id === "xy-fit:0");
+    if (line?.kind !== "polyline") throw new Error();
+    expect(under(...at.pixel(line.x[3]!, line.y[3]!))).toEqual({ kind: "curve" });
   });
 
   it("finds the measurement of a histogram below it, where the values lie", () => {
