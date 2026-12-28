@@ -20,6 +20,8 @@ export type ChartSettingsProps = {
   drawn: ScientificChartSpec | undefined;
   /** The most of the comparisons that the last computed figure had room to mark. */
   marksFit: MarksShown;
+  /** How wide the bins of the histogram on the screen are. */
+  barWidth?: number;
 } & PeakProps;
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({

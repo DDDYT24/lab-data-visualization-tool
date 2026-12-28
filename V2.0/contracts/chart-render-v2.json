@@ -31,7 +31,10 @@
   },
   "histogram": {
     "rule": "numpy-auto-v1",
-    "numpyBins": "auto"
+    "numpyBins": "auto",
+    "niceRule": "shared-1-2-5-width-v1",
+    "mostChosen": 100,
+    "most": 1000
   },
   "quantile": {
     "rule": "linear-v1",

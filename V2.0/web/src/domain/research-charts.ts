@@ -18,6 +18,11 @@ export const peakBaselines = peakFields.baseline.enum as PeakBaseline[];
 export type PeakFit = { shape: PeakShape; baseline: PeakBaseline; positions?: number[] | null };
 export const defaultPeakFit: PeakFit = { shape: peakFields.shape.default as PeakShape, baseline: peakFields.baseline.default as PeakBaseline, positions: null };
 
+/** The bins of a histogram; without a width the server chooses one. */
+export type BarHeight = "count" | "percent";
+export type Bins = { width?: number; height: BarHeight };
+export const barHeights = specJson.$defs.BinSpec.properties.height.enum as BarHeight[];
+
 export type Condition = { label: string; groups: string[] };
 export type ConditionTable = { groups: string[]; rows: Condition[] };
 /** `group` is a level of factor B in a chart coloured by levels. */
@@ -56,6 +61,8 @@ export type ScientificChartSpec = {
   orientation?: "horizontal";
   /** How the peaks of a spectrum are fitted; absent in every other chart. */
   peakFit?: PeakFit;
+  /** Absent in every chart but a histogram. */
+  bins?: Bins;
 };
 type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**
@@ -124,6 +131,7 @@ export const scientificChartSchema = chartHeader.extend({
   /** The most of its comparisons whose brackets leave room for the data; null without any. */
   marksFit: z.enum(["all", "control", "none"]).nullable().optional(),
   peakFit: fittedPeaksSchema.optional(),
+  bins: z.object({ width: z.number() }).optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
@@ -189,7 +197,7 @@ const drawnChartSchema = chartTraceSchema.extend({
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
     spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
-    analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true,
+    analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true, bins: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
   /** What the settings can name. */

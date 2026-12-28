@@ -34,12 +34,13 @@ type StripProps = {
 function Sign({ type }: { type: ChartTypeKey }) {
   const layer = isOwnChart(type) ? null : layers[type];
   const lines = type === "survival" ? "M14 12H34V22H54V34H82" : layer?.options.includes("peakFit") ? "M12 48C26 48 28 24 34 24S42 46 50 46S58 11 65 11S74 48 88 48" : layer?.xAxis === "numeric" ? "M14 46C40 44 44 14 82 13" : layer?.xAxis === "pairTimes" ? "M30 40L66 16M30 32L66 24M30 46L66 34" : null;
-  const bars = !layer || !!layer.limits.minimumSummaries;
-  const places = layer?.xAxis === "groupFactorB" ? [20, 33, 58, 71] : [24, 48, 72];
-  const top = (at: number) => [30, 16, 24, 34][at]!;
+  const counts = layer?.xAxis === "value", bars = !layer || counts || !!layer.limits.minimumSummaries;
+  const places = counts ? [22, 34, 46, 58, 70] : layer?.xAxis === "groupFactorB" ? [20, 33, 58, 71] : [24, 48, 72];
+  const top = (at: number) => (counts ? [42, 26, 12, 22, 38] : [30, 16, 24, 34])[at]!;
+  const half = counts ? 6 : 5;
   return <Box component="svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden data-sign sx={{ width: 1, height: 1, display: "block", fill: "none", stroke: "currentColor", strokeWidth: 1.5, color: "text.secondary" }}>
     <path d="M8 6V52H90" strokeWidth={1} />
-    {lines ? <path d={lines} /> : places.map((x, at) => bars ? <rect key={x} x={x - 5} y={top(at)} width={10} height={52 - top(at)} />
+    {lines ? <path d={lines} /> : places.map((x, at) => bars ? <rect key={x} x={x - half} y={top(at)} width={2 * half} height={52 - top(at)} />
       : layer!.options.includes("bandwidth") ? <path key={x} d={`M${x} ${top(at) - 8}q9 13 0 24q-9 -11 0 -24`} />
         : layer!.defaultSummary === "none" ? <path key={x} d={`M${x - 6} ${top(at) - 4}h12v14h-12zM${x - 6} ${top(at) + 3}h12M${x} ${top(at) - 4}v-6M${x} ${top(at) + 10}v6`} />
           : [0, 7, 14].map((step) => <circle key={`${x}:${step}`} cx={x + (step === 7 ? 3 : -2)} cy={top(at) + step - 4} r={1.8} />))}

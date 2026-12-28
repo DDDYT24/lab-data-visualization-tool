@@ -447,7 +447,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
         </TextField>}
         <ResearchChartSettings disabled={busy} editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} barWidth={shownChart?.bins?.width} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
           numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}

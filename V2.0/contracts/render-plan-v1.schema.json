@@ -1027,6 +1027,7 @@
             "factor_bar",
             "xy",
             "peaks",
+            "frequency",
             "histogram",
             "box",
             "bar",

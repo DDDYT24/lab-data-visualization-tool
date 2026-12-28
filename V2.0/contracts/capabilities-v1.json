@@ -206,6 +206,26 @@
       },
       "defaultSummary": "none",
       "tests": false
+    },
+    "frequency": {
+      "title": {
+        "en": "Histogram",
+        "zh": "直方图"
+      },
+      "short": {
+        "en": "Histogram",
+        "zh": "直方图"
+      },
+      "options": [
+        "bins"
+      ],
+      "roles": [],
+      "xAxis": "value",
+      "limits": {
+        "maximumBins": 1000
+      },
+      "defaultSummary": "none",
+      "tests": false
     }
   },
   "summaries": {
@@ -812,6 +832,10 @@
     "fit-x-negative": [],
     "formula-without-value": [
       "cell"
+    ],
+    "histogram-many-bins": [
+      "n",
+      "limit"
     ],
     "incompatible-pair": [],
     "incompatible-unit": [

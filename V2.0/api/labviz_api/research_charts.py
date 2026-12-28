@@ -117,6 +117,14 @@ class PeakFitSpec(ResearchModel):
     )
 
 
+class BinSpec(ResearchModel):
+    #: Of every bin, in the unit of the values; absent, it is chosen from the data.
+    width: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, exclude_if=lambda value: value is None
+    )
+    height: Literal["count", "percent"] = "count"
+
+
 class ScientificChartSpec(ResearchModel):
     schema_version: Literal[1] = 1
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
@@ -144,6 +152,8 @@ class ScientificChartSpec(ResearchModel):
     auc: AucSpec | None = None
     #: The peaks of a spectrum; only a chart of peaks has them.
     peak_fit: PeakFitSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The bins of a histogram; no other kind has them.
+    bins: BinSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of the groups on the axis and in the legend, and of the lists of results; charts
@@ -199,6 +209,10 @@ class ScientificChartSpec(ResearchModel):
         if "peak_fit" in layer.options and self.peak_fit is None:
             # Written into the spec, so that a saved chart names what it was fitted with.
             self.peak_fit = PeakFitSpec()
+        if "bins" in layer.options and self.bins is None:
+            self.bins = BinSpec()
+        if not layer.points:
+            self.show_points = False
         layer.check(self)
         if self.test is not None:
             check_kind(self.test, self.kind)
@@ -211,6 +225,8 @@ class ScientificChartSpec(ResearchModel):
                     "A + / − table stands under a vertical chart only.",
                 )
         for name in KIND_OPTIONS:
+            if name == "show_points" and not layer.points:
+                continue
             field = type(self).model_fields[name]
             unused = field.get_default(call_default_factory=True)
             if name not in layer.options and getattr(self, name) != unused:
@@ -549,7 +565,7 @@ def _compute_chart(
                     "fit-dates", "A curve needs X as numbers, such as the days since the start."
                 )
     for group in result["groups"]:
-        if layer.x_axis in {"groupFactorB", "numeric"}:
+        if layer.x_axis in {"groupFactorB", "numeric", "value"}:
             group.update(summary=None, summaryN=None)
         else:
             group.update(summarize(groups[group["label"]], spec.summary, spec.summary_unit))

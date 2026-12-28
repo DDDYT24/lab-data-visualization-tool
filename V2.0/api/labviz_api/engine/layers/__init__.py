@@ -10,6 +10,7 @@ from . import (
     box_points,
     factor_bar,
     factor_strip,
+    frequency,
     grouped_strip,
     paired,
     peaks,
@@ -37,6 +38,7 @@ LAYERS: dict[str, Layer] = Layers(
         factor_bar,
         xy,
         peaks,
+        frequency,
     )
 )
 

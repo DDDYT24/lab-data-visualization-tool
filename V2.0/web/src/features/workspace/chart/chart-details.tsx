@@ -39,14 +39,14 @@ function downloadExample(example: ScientificChartSpec["kind"]) {
 }
 
 /** The settings that are rarely touched. */
-export function ChartDetails({ editor: { settings, change }, choices: { layer, takes, numericX, badBandwidth, badSeed }, language }: {
+export function ChartDetails({ editor: { settings, change }, choices: { layer, takes, numericX, countsValues, badBandwidth, badSeed }, language }: {
   editor: ChartEditor; choices: ChartChoices; language: "en" | "zh";
 }) {
   const t = useTranslations("chartSettings");
   const { seed, bandwidth, scale, pointRendering } = settings;
   return <Fold label={t("details")} open={badSeed || badBandwidth}>
     <Stack spacing={2} sx={{ pt: 1.5 }}>
-      {!numericX && !takes("pairTimes") && <TextField size="small" label={t("seed")} value={seed} error={badSeed}
+      {!numericX && !countsValues && !takes("pairTimes") && <TextField size="small" label={t("seed")} value={seed} error={badSeed}
         onChange={(event) => change({ seed: event.target.value })} slotProps={{ htmlInput: { maxLength: 128 } }} />}
       {takes("bandwidth") && <>
         <TextField size="small" label={t("bandwidth")} type="number" value={bandwidth} error={badBandwidth}
@@ -61,7 +61,7 @@ export function ChartDetails({ editor: { settings, change }, choices: { layer, t
           <InfoTip label={t("aboutDensity")}>{t("densityTip", { count: layer.limits.observationsPerGroup! })}</InfoTip>
         </Stack>
       </>}
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+      {!countsValues && <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
         <TextField size="small" select fullWidth label={t("pointLayer")} value={pointRendering}
           onChange={(event) => change({ pointRendering: event.target.value as typeof pointRendering }, true)}>
           <MenuItem value="auto">{t("pointAuto")}</MenuItem>
@@ -69,7 +69,7 @@ export function ChartDetails({ editor: { settings, change }, choices: { layer, t
           <MenuItem value="raster">{t("pointRaster")}</MenuItem>
         </TextField>
         <InfoTip label={t("aboutPointLayer")}>{t("pointLayerTip")}</InfoTip>
-      </Stack>
+      </Stack>}
       <Fold label={t("examples")}>
         <Typography variant="body2" sx={{ py: 1 }}>{t("examplesText")}</Typography>
         {layerKinds.map((key) => <Button key={key} size="small" onClick={() => downloadExample(key)}>{layers[key].short[language]} CSV</Button>)}

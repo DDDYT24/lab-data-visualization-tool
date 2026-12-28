@@ -25,6 +25,17 @@ it("keeps what this version stored, also when it is what 2.6 began with", () => 
   expect(storedChartSettings(settings)).toEqual(settings);
 });
 
+it("asks for the bins of a histogram as typed, and leaves an empty width to the server", () => {
+  const asked = (part: Partial<ChartSettings>) => chartChoices({ ...newChartSettings(), kind: "frequency", ...part }, { mapping: {}, groups: [], levels: [] }, "en");
+  expect(asked({}).spec).toMatchObject({ bins: { height: "count" }, showPoints: false, summary: "none", test: null });
+  expect(asked({ barWidth: "0.5", barHeight: "percent" }).spec?.bins).toEqual({ width: 0.5, height: "percent" });
+  expect(asked({ barWidth: "-1" })).toMatchObject({ spec: null, badBarWidth: true });
+  expect(chartChoices({ ...newChartSettings(), kind: "violin", barWidth: "-1" }, { mapping: {}, groups: [], levels: [] }, "en").spec).not.toHaveProperty("bins");
+  const again = settingsOfChart(saved(asked({ barWidth: "0.5", barHeight: "percent" }).spec!));
+  expect(again).toMatchObject({ kind: "frequency", barWidth: "0.5", barHeight: "percent" });
+  expect(storedChartSettings({ ...newChartSettings(), barHeight: "density" as never }).barHeight).toBe("count");
+});
+
 it("goes on from a saved chart: its settings ask for the same chart again", () => {
   const data = { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, groups: ["Control", "Drug"], levels: ["1", "7"] };
   const chosen: ChartSettings = {

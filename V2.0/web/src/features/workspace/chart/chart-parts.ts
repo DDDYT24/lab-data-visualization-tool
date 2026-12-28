@@ -71,10 +71,12 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const titleWidth = panel.title ? textWidth(panel.title, TITLE.size) + 24 : NO_TITLE;
   outside.push({ part: { kind: "title" }, boxes: [{ left: Math.max(0, (width - titleWidth) / 2), top: TITLE.top, width: Math.min(width, titleWidth), height: TITLE.height }] });
   const below = { top: plot.bottom + 2, height: height - plot.bottom - 4 };
-  outside.push({ part: { kind: "yAxis" }, boxes: [lying ? { ...below, left: plot.left - NEAR, width: plotBox.width + 2 * NEAR }
+  /** The values lie along the bottom of a lying chart, and of one that counts them. */
+  const valuesBelow = lying || xKind === "value";
+  outside.push({ part: { kind: "yAxis" }, boxes: [valuesBelow ? { ...below, left: plot.left - NEAR, width: plotBox.width + 2 * NEAR }
     : { left: 4, top: plot.top - NEAR, width: plot.left - 6, height: plotBox.height + 2 * NEAR }] });
   if (lying) outside.push({ part: { kind: "xAxis" }, boxes: [{ ...below, left: 4, width: plot.left - NEAR - 6 }] });
-  else if (xKind !== "numeric") {
+  else if (xKind !== "numeric" && xKind !== "value") {
     const top = columns ? namesEnd : plot.bottom + 2, left = panel.conditions ? 4 : plot.left;
     outside.push({ part: { kind: "xAxis" }, boxes: [{ left, top, width: plot.right - left, height: height - top - 2 }] });
   }

@@ -1158,15 +1158,15 @@ describe("the strip of chart types", () => {
   const shownKind = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.kind;
   const small = () => vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => drawnChart(input, { hash: `small:${JSON.parse(input).spec.kind}` }));
   /** All small drawings are there. */
-  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(6); });
+  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(7); });
 
   it("draws the types that fit from the table, dims the others and says what they lack", async () => {
     emptyHistory(); const idle = small();
     await render(); await settled();
-    expect(Array.from(strip().querySelectorAll<HTMLElement>("[data-type]"), (one) => `${one.dataset.type} ${one.dataset.fits}`).slice(0, 7))
-      .toEqual(["xy true", "peaks true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false"]);
+    expect(Array.from(strip().querySelectorAll<HTMLElement>("[data-type]"), (one) => `${one.dataset.type} ${one.dataset.fits}`).slice(0, 8))
+      .toEqual(["xy true", "peaks true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "frequency true", "paired false"]);
     // The figure on the screen is not asked for twice.
-    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks"]);
+    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks", "frequency"]);
     expect(tile("paired").title).toBe("Needs two columns, each row one pair");
     expect(tile("factor_bar").title).toBe("Needs a grouped table");
     expect(tile("survival").title).toBe("Needs a survival table");
@@ -1273,7 +1273,7 @@ describe("the strip of chart types", () => {
     emptyHistory(); small();
     const onNameColumn = vi.fn();
     await render("en", 2, { place: "files", mapping: { value: "Value" }, onNameColumn });
-    await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(4); });
+    await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); });
     expect(tile("factor_bar").title).toBe("Needs factor B");
     expect(line()).not.toBeNull();
     await act(async () => tile("factor_bar").click()); await pause(200);
@@ -1368,7 +1368,7 @@ describe("the strip of chart types", () => {
     await render("en", 2, { values: LIVE_VALUES + 1 }); await pause(600);
     expect(idle).not.toHaveBeenCalled();
     expect(strip().querySelectorAll("img")).toHaveLength(0);
-    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(11);
+    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(12);
     await pointAt("violin");
     expect(preview()).toBeNull();
     await act(async () => tile("violin").click());

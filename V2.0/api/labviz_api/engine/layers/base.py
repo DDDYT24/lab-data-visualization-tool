@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 #: The line of residuals that a layer draws below its data, on their scale.
 RESIDUALS = "fit:residuals"
+#: The line around the bins of one group; it stands on the axis as they do.
+OUTLINE = "bins-outline"
 Mark = dict[str, Any]
 Result = dict[str, Any]
 # Included observations by group label.
@@ -51,12 +53,19 @@ class LayerPlan:
     # Texts at places of the axes, and lines under the chart.
     notes: list[Mark] = field(default_factory=list)
     disclosures: list[str] = field(default_factory=list)
+    # The title of a y axis that counts, from 0, and whether only whole numbers are marked on it;
+    # without one the axis is that of the values.
+    y_axis: dict[str, Any] | None = None
     # How the points look where they are only the ground of what the kind draws.
     points: Mark = field(default_factory=dict)
 
 
 def nothing(*_: Any) -> None:
     return None
+
+
+def measured(result: Result) -> list[Any]:
+    return [result["points"][0]["observation"]["measurementType"], result["unit"]]
 
 
 def no_numbers(_: Result) -> Result:
@@ -76,7 +85,7 @@ class Layer:
     plan: Callable[[PlanContext], LayerPlan]
     # Column roles the data must map.
     roles: tuple[str, ...] = ()
-    x_axis: Literal["group", "pairTimes", "groupFactorB", "numeric"] = "group"
+    x_axis: Literal["group", "pairTimes", "groupFactorB", "numeric", "value"] = "group"
     # Geometry rules of chart-render-v2 that the plan names.
     geometry: tuple[str, ...] = ("jitter",)
     limits: Mapping[str, int] = field(default_factory=dict)
@@ -84,6 +93,8 @@ class Layer:
     default_summary: str = "none"
     # Whether its values can be compared by a test.
     tests: bool = True
+    # Whether its values can be drawn as points.
+    points: bool = True
     # Further rules of the spec; raises PreparationError.
     check: Callable[[ScientificChartSpec], None] = nothing
     # Adds the kind's own numbers to the shared result.
@@ -94,6 +105,8 @@ class Layer:
     method: Callable[[Result, bool], str | None] = nothing
     # Whether its values are readings along one curve, so that they are never counted as units.
     readings: bool = False
+    # What its y axis counts, where that is not the measurement.
+    y_unit: Callable[[Result], list[Any]] | None = None
     # Method disclosures: on the chart, under a figure panel, in an output's methods text.
     plan_note: str | None = None
     # What its shapes show, under a chart worded for a paper.
@@ -103,13 +116,14 @@ class Layer:
 
     def y_signature(self, result: Result) -> list[Any]:
         """Charts can share a y axis when these are equal."""
-        measured = result["points"][0]["observation"]["measurementType"]
-        return ["numeric", measured, result["unit"]]
+        return self.y_unit(result) if self.y_unit else ["numeric", *measured(result)]
 
     def x_signature(self, result: Result) -> list[Any]:
         """Charts can share an x axis when these are equal."""
         if self.x_axis == "pairTimes":
             return ["paired", result["spec"]["pairTimes"]]
+        if self.x_axis == "value":
+            return ["value", *measured(result)]
         if self.x_axis == "numeric":
             if result.get("xScale") == "log10":
                 return [self.x_axis, result.get("xField", ""), "log10"]

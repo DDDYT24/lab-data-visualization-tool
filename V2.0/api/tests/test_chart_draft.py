@@ -114,6 +114,8 @@ TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
             test_of("one_sample_t", groups=["Control"], mu=1),
             test_of("wilcoxon_one_sample", groups=["Control"], mu=1),
             {"normalise": {"control": "Control", "scale": "percent"}, **test_of("welch_t")},
+            {"kind": "frequency"},
+            {"kind": "frequency", "bins": {"width": 0.5, "height": "percent"}},
         ],
     ),
     "R06": (

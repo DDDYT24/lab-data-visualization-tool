@@ -395,7 +395,7 @@
       "dotted": "Dotted",
       "dashdot": "Dash-dot"
     },
-    "sampled": "Preview uses {count} evenly distributed rows from {total} total rows.",
+    "sampled": "The table shows {count} evenly distributed rows of {total}.",
     "customize": "Customize export",
     "back": "Back",
     "saveFailed": "The chart settings could not be saved.",
@@ -997,6 +997,7 @@
     "figure-source-changed": "The data of a saved panel no longer match their fingerprint.",
     "figure-type": "Choose a line, scatter, box or correlation chart in the main workspace.",
     "file-count-limit": "Choose between one and five files.",
+    "histogram-many-bins": "Bins this narrow would be {n}; at most {limit} can be drawn. Make them wider.",
     "incompatible-pair": "A pair must belong to the same sample and unit.",
     "incompatible-unit": "Cannot convert {found} to {target}.",
     "invalid-columns": "Column names must be present, unique and not reserved.",
@@ -1320,6 +1321,14 @@
       "p": "p value",
       "stars": "Stars",
       "tooMany": "Up to nine brackets fit above each other. With more comparisons only those with the control are marked, or none."
+    },
+    "bins": {
+      "title": "Bins",
+      "height": "Height of the bars",
+      "count": "Count",
+      "percent": "Percent",
+      "width": "Width",
+      "automatic": "Automatic ({width})"
     },
     "part": {
       "title": "Title",
@@ -1744,6 +1753,8 @@
       "workbook": "take over workbook",
       "analysisUnit": "analysis unit",
       "tidy": "tidy table",
+      "barWidth": "Bin width",
+      "barHeight": "Height of the bars",
       "peakShape": "peak shape",
       "peakBaseline": "baseline",
       "peakPositions": "peaks"

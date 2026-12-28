@@ -591,7 +591,7 @@ def plain_disclosures(result: dict[str, Any]) -> list[str]:
     if layer.plain_note:
         lines.append(getattr(layer.plain_note, spec["locale"]))
     # No group stands on these axes to have its n under it.
-    if layer.x_axis in {"pairTimes", "numeric"} and spec.get("countLabels") != "none":
+    if layer.x_axis in {"pairTimes", "numeric", "value"} and spec.get("countLabels") != "none":
         counts = [count for group in unit_counts(result).values() for count in group]
         text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
         if len(result["groups"]) > 1:
@@ -707,7 +707,16 @@ def build_research_plan(
     zero: dict[str, float] | None = drawn.x_axis.get("zero")
     if zero:
         move_x(marks, 0.0, zero["at"])
-    if any(mark.get("shape") == "bars" for mark in drawn.below):
+    if drawn.y_axis:
+        domain = bar_domain(0.0, max(y_values))
+        y_ticks = axis_ticks(*domain)
+        if drawn.y_axis["whole"]:
+            y_ticks = [
+                {**tick, "label": tick["label"].removesuffix(".0")}
+                for tick in y_ticks
+                if float(tick["value"]).is_integer()
+            ]
+    elif any(mark.get("shape") == "bars" for mark in drawn.below):
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
     else:
@@ -794,6 +803,8 @@ def build_research_plan(
         rule: GEOMETRY[rule]["rule"] if rule in layer.geometry else None
         for rule in ("jitter", "density", "histogram", "quantile", "decimation")
     }
+    if geometry["histogram"]:
+        geometry["histogram"] = GEOMETRY["histogram"]["niceRule"]
     if geometry["jitter"] and spec.get("jitterMethod"):
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
     # A lying chart is always a new drawing, also from a spec saved before the rule.
@@ -826,7 +837,9 @@ def build_research_plan(
                         "scale": "linear",
                         "domain": domain,
                         "ticks": y_ticks,
-                        "title": result.get("valueField", result["unit"]),
+                        "title": drawn.y_axis["title"]
+                        if drawn.y_axis
+                        else result.get("valueField", result["unit"]),
                         "niceRule": AXIS_NICE_RULE,
                         "grid": True,
                     },

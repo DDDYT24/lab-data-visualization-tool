@@ -399,16 +399,16 @@ export function ChartStep({
             emphasizeIssues
             preview={preview}
           />
+          {preview.sampled ? (
+            <Alert severity="info" sx={{ mt: 1.5 }}>
+              {t("sampled", {
+                count: preview.rows.length,
+                total: preview.totalRows,
+              })}
+            </Alert>
+          ) : null}
         </AccordionDetails>
       </Accordion>
-      {preview.sampled ? (
-        <Alert severity="info">
-          {t("sampled", {
-            count: preview.rows.length,
-            total: preview.totalRows,
-          })}
-        </Alert>
-      ) : null}
       {analysisQuery.data?.recommendations.map((recommendation) => (
         <Paper
           aria-label={t("recommendationTitle", {

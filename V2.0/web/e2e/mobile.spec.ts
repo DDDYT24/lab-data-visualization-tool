@@ -184,7 +184,6 @@ test("uses the disclosed low-cost fallback for a 101 x 101 mobile surface", asyn
   expect(renderedPointCount).toBeLessThanOrEqual(800);
   await expect(surface).toHaveAttribute("data-surface-fallback", "low-cost");
   await expect(page.getByText(/lower-cost view is active/i)).toBeVisible();
-  await expect(
-    page.getByText("Preview uses 200 evenly distributed rows from 10201 total rows."),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "View the chart data as a table" }).click();
+  await expect(page.getByText("The table shows 200 evenly distributed rows of 10201.")).toBeVisible();
 });

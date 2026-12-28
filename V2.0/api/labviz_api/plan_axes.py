@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .engine.layers.base import RESIDUALS
+from .engine.layers.base import OUTLINE, RESIDUALS
 from .plan_ticks import PLAIN_CONTROL, controlled_axis, move_x, nice_axis
 from .refusals import PreparationError
 from .render_plan import plan_hash
@@ -70,6 +70,8 @@ def rebase_histograms(panel: dict[str, Any]) -> None:
         if mark["kind"] == "rects" and mark.get("axis", "y") == "y":
             mark["y0"] = [floor] * len(mark["y1"])
             mark["y1"] = [max(count, floor) for count in mark["y1"]]
+        elif OUTLINE in mark["id"]:
+            mark["y"] = [max(count, floor) for count in mark["y"]]
 
 
 def apply_axis_controls(
@@ -123,8 +125,8 @@ def apply_axis_controls(
                 if dimension == "x" or mark.get("axis", "y") == "y"
                 for value in (
                     # A log count axis is framed by the counts; bases and empty bins have none.
-                    [count for count in mark["y1"] if count > 0]
-                    if counts and mark["kind"] == "rects"
+                    [count for count in mark["y1" if "y1" in mark else "y"] if count > 0]
+                    if counts and (mark["kind"] == "rects" or OUTLINE in mark["id"])
                     else mark_values(mark, dimension)
                 )
             ]

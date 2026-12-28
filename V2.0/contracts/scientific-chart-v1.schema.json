@@ -29,6 +29,35 @@
       "title": "AucSpec",
       "type": "object"
     },
+    "BinSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "height": {
+          "default": "count",
+          "enum": [
+            "count",
+            "percent"
+          ],
+          "title": "Height",
+          "type": "string"
+        }
+      },
+      "title": "BinSpec",
+      "type": "object"
+    },
     "CategoryStyle": {
       "additionalProperties": false,
       "properties": {
@@ -426,7 +455,8 @@
         "factor_strip",
         "factor_bar",
         "xy",
-        "peaks"
+        "peaks",
+        "frequency"
       ],
       "title": "Kind",
       "type": "string"
@@ -588,6 +618,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/PeakFitSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "bins": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BinSpec"
         },
         {
           "type": "null"

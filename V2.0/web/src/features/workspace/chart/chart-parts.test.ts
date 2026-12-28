@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
+import counted from "../../../../../contracts/fixtures/v29-frequency-plan.json";
 import spectrum from "../../../../../contracts/fixtures/v28-peaks-plan.json";
 import { axisPosition, onScreen, type RenderPlan } from "@/domain/render-plan";
 import { chartParts, partKey, type Placed } from "./chart-parts";
@@ -31,6 +32,14 @@ describe("the parts of a drawn chart", () => {
       const top = mark.upper.reduce((best, value, i) => value - mark.lower[i]! > mark.upper[best]! - mark.lower[best]! ? i : best, 0);
       expect(under(...at.pixel(mark.x[top]!, (mark.lower[top]! + mark.upper[top]!) / 2))).toEqual({ kind: "peak", name: String(index + 1) });
     });
+  });
+
+  it("finds the measurement of a histogram below it, where the values lie", () => {
+    const plan = counted as unknown as RenderPlan, at = placed(plan);
+    const { parts, at: under } = chartParts(plan, { groups: ["setosa", "versicolor", "virginica"], levels: [] }, at);
+    expect(parts.map(({ part }) => partKey(part))).toEqual(["title", "yAxis"]);
+    expect(under(250, 430)).toEqual({ kind: "yAxis" });
+    expect(under(20, 200)).toBeUndefined();
   });
 
   it("finds a group by its points, its column and its name, and the summary mark before the column", () => {

@@ -395,7 +395,7 @@
       "dotted": "点线",
       "dashdot": "点划线"
     },
-    "sampled": "预览使用完整 {total} 行中的 {count} 个均匀分布行。",
+    "sampled": "表格从 {total} 行中均匀显示 {count} 行。",
     "customize": "设置导出",
     "back": "上一步",
     "saveFailed": "无法保存图表设置。",
@@ -997,6 +997,7 @@
     "figure-source-changed": "已保存面板的数据与其指纹不一致。",
     "figure-type": "请在主工作台选择折线、散点、箱线或相关图。",
     "file-count-limit": "请选择 1 到 5 个文件。",
+    "histogram-many-bins": "区间太窄，会分成 {n} 个，最多可以画 {limit} 个。请调宽一些。",
     "incompatible-pair": "一对读数必须属于同一样本和同一单位。",
     "incompatible-unit": "无法将 {found} 换算为 {target}。",
     "invalid-columns": "列名不能为空、重复或使用保留名称。",
@@ -1320,6 +1321,14 @@
       "p": "p 值",
       "stars": "星号",
       "tooMany": "上下最多叠放九条括线。比较更多时，只标与对照的比较，或不标。"
+    },
+    "bins": {
+      "title": "区间",
+      "height": "柱高",
+      "count": "个数",
+      "percent": "百分比",
+      "width": "宽度",
+      "automatic": "自动（{width}）"
     },
     "part": {
       "title": "标题",
@@ -1744,6 +1753,8 @@
       "workbook": "采用工作簿数据",
       "analysisUnit": "分析单位",
       "tidy": "整理表格",
+      "barWidth": "区间宽度",
+      "barHeight": "柱高",
       "peakShape": "峰形",
       "peakBaseline": "基线",
       "peakPositions": "峰"

@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { keyframes } from "@emotion/react";
-import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
-import type { MarksShown, ScientificChartSpec } from "@/domain/research-charts";
+import { barHeights, type BarHeight, type MarksShown, type ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
@@ -94,7 +94,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
 }
 
 function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part" | "numbers" | "disabled"> & { exists: (part: ChartPart) => boolean }) {
-  const { editor: { settings, change }, choices, data, language, drawn, marksFit } = props;
+  const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
   const { kind } = settings;
@@ -127,6 +127,19 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       onChange={(_, next: "vertical" | "horizontal" | null) => { if (next) change({ orientation: next === "vertical" ? null : next }, true); }}>
       {(["vertical", "horizontal"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`orientation.${key}`)}</ToggleButton>)}
     </ToggleButtonGroup>}
+    {choices.takes("bins") && <Box>
+      {heading(t("bins.title"))}
+      <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+        <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("bins.height")} value={settings.barHeight}
+          onChange={(_, barHeight: BarHeight | null) => { if (barHeight) change({ barHeight }, true); }}>
+          {barHeights.map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`bins.${key}`)}</ToggleButton>)}
+        </ToggleButtonGroup>
+        <TextField size="small" fullWidth label={t("bins.width")} type="number" value={settings.barWidth} error={choices.badBarWidth}
+          helperText={choices.badBarWidth ? t("positive") : undefined} onChange={(event) => change({ barWidth: event.target.value })}
+          placeholder={barWidth === undefined ? t("automatic") : t("bins.automatic", { width: String(barWidth) })}
+          slotProps={{ htmlInput: { min: 0, step: "any" }, inputLabel: { shrink: true } }} />
+      </Stack>
+    </Box>}
     {choices.takes("peakFit") && <ChartPeaks {...props} hovered={hovered} onHover={onHover} onPart={onPart} />}
     {layer.tests && <Box data-testid="chart-test">
       <Stack direction="row" sx={{ alignItems: "center" }}>
