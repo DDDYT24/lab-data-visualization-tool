@@ -280,7 +280,7 @@ def test_template_preview_rebinds_renamed_groups_and_reports_a_gone_result() -> 
     connection = store.connect.return_value.__enter__.return_value
     connection.execute.return_value.fetchone.side_effect = [
         {"spec_json": figure.model_dump_json()},
-        {"revision_id": "source", "result_json": json.dumps(original)},
+        {"revision_id": "source", "packed_sha256": "digest"},
         {"png": "digest"},
     ]
     picture = io.BytesIO()
@@ -289,6 +289,7 @@ def test_template_preview_rebinds_renamed_groups_and_reports_a_gone_result() -> 
     store.artifacts.read.return_value = picture.getvalue()
     store.read_revision.return_value = {"plan_json": plan.model_dump_json()}
     store.read_raw.return_value = source
+    store.text.return_value = json.dumps(original)
     template = template_from_board(store, "project", "figure", "Comparison")
     (note,) = template.figure.panels[0].annotations
     assert isinstance(note, BoundBracket) and note.chart_id == "chart-0"

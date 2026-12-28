@@ -9,13 +9,11 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic_core import to_json
-
 from . import __version__
 from .artifacts import MEDIA_TYPES, remember
 from .cancellation import Cancelled
 from .refusals import PreparationError
-from .research_chart_store import read_stored_plan
+from .research_chart_store import packed_result, read_stored_plan
 from .research_panel_headers import remember_header, source_header
 from .research_store import ResearchStore
 
@@ -52,18 +50,14 @@ def panel_record(store: ResearchStore, project_id: str, identifier: str) -> tupl
     """The revision and the stored result of a chart; a captured panel has no revision here."""
     with store.connect() as connection:
         row = connection.execute(
-            "SELECT revision_id,result_json FROM research_charts WHERE project_id=? AND id=?",
-            (project_id, identifier),
+            "SELECT revision_id,packed_sha256 FROM research_charts WHERE project_id=? AND id=? "
+            "UNION ALL "
+            "SELECT NULL,packed_sha256 FROM research_figure_sources WHERE project_id=? AND id=?",
+            (project_id, identifier, project_id, identifier),
         ).fetchone()
-        if row:
-            return row["revision_id"], row["result_json"]
-        row = connection.execute(
-            "SELECT result_json FROM research_figure_sources WHERE project_id=? AND id=?",
-            (project_id, identifier),
-        ).fetchone()
-        if row:
-            return None, row["result_json"]
-    raise panel_unavailable()
+    if row is None:
+        raise panel_unavailable()
+    return row["revision_id"], store.text(row["packed_sha256"])
 
 
 def panel_unavailable() -> PreparationError:
@@ -103,19 +97,43 @@ def panel_headers(
     return found
 
 
+def insert_source(
+    connection: sqlite3.Connection,
+    store: ResearchStore,
+    project_id: str,
+    identifier: str,
+    *,
+    result: dict[str, Any],
+    packed: bytes,
+    created_at: str,
+) -> None:
+    """Store a captured panel; ``packed`` is its result as ``packed_result`` gives it."""
+    connection.execute(
+        "INSERT INTO research_figure_sources (id,project_id,packed_sha256,result_sha256,"
+        "revision_id,kind,title,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        (
+            identifier,
+            project_id,
+            remember(connection, store.artifacts, packed, media_type=MEDIA_TYPES["packed"]),
+            *(result[key] for key in ("resultSha256", "revisionId", "kind", "title")),
+            created_at,
+        ),
+    )
+
+
 def save_source(store: ResearchStore, project_id: str, result: dict[str, Any]) -> str:
     identifier = uuid4().hex
+    # Each builder already checks finite JSON through its full digest.
+    packed = packed_result(result)
     with store.connect() as connection:
-        connection.execute(
-            "INSERT INTO research_figure_sources (id,project_id,result_json,created_at) "
-            "VALUES (?,?,?,?)",
-            (
-                identifier,
-                project_id,
-                # Each builder already checks finite JSON through its full digest.
-                to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
-                datetime.now(UTC).isoformat(),
-            ),
+        insert_source(
+            connection,
+            store,
+            project_id,
+            identifier,
+            result=result,
+            packed=packed,
+            created_at=datetime.now(UTC).isoformat(),
         )
         remember_header(connection, project_id, identifier, source_header(result))
     return identifier
@@ -125,8 +143,7 @@ def source_with_result(store: ResearchStore, project_id: str, result_sha256: str
     """The captured panel of the project that already holds this result."""
     with store.connect() as connection:
         same = connection.execute(
-            "SELECT id FROM research_figure_sources WHERE project_id=? "
-            "AND json_extract(result_json, '$.resultSha256')=?",
+            "SELECT id FROM research_figure_sources WHERE project_id=? AND result_sha256=?",
             (project_id, result_sha256),
         ).fetchone()
     return same["id"] if same else None
@@ -136,16 +153,8 @@ def source_rows(store: ResearchStore, project_id: str) -> list[sqlite3.Row]:
     """What a list says of every captured panel, newest first."""
     with store.connect() as connection:
         return connection.execute(
-            "SELECT c.id,c.created_at, "
-            "coalesce(json_extract(h.header_json, '$.revisionId'), "
-            "json_extract(c.result_json, '$.revisionId')) AS revision_id, "
-            "coalesce(json_extract(h.header_json, '$.kind'), "
-            "json_extract(c.result_json, '$.kind')) AS kind, "
-            "coalesce(json_extract(h.header_json, '$.title'), "
-            "json_extract(c.result_json, '$.title')) AS title "
-            "FROM research_figure_sources c LEFT JOIN research_panel_headers h "
-            "ON h.id=c.id AND h.project_id=c.project_id "
-            "WHERE c.project_id=? ORDER BY c.created_at DESC",
+            "SELECT id,created_at,revision_id,kind,title FROM research_figure_sources "
+            "WHERE project_id=? ORDER BY created_at DESC",
             (project_id,),
         ).fetchall()
 

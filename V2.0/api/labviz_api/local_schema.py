@@ -17,7 +17,7 @@ from pathlib import Path
 BASELINE_REVISION = "0100_local_baseline"
 #: The chain head this build expects. ``test_local_schema_migrations`` keeps the two equal,
 #: so a new revision cannot be added without updating the fast path that skips Alembic.
-CURRENT_REVISION = "0111_second_factor_and_x"
+CURRENT_REVISION = "0112_packed_texts"
 VERSION_TABLE = "alembic_version_local"
 #: Kept inside the package so that every route that ships ``labviz_api`` (the container
 #: image, the Windows installer and the desktop bundle) ships the migrations with it.
@@ -78,6 +78,8 @@ def _migrate(database_path: Path) -> None:
     # cannot run inside the migration's own transaction. In WAL mode the file itself only
     # shrinks once the rewritten pages are checkpointed back into it.
     with closing(sqlite3.connect(database_path, timeout=30, isolation_level=None)) as connection:
+        # Pages that a deletion frees can then be given back in small steps.
+        connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
         connection.execute("VACUUM")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

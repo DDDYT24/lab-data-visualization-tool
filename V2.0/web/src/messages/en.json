@@ -993,6 +993,7 @@
     "project-without-file": "This project was started from a table, not from an imported file, so it has no quick plot. Its data are in the research workspace.",
     "row-limit": "The table exceeds 100,000 rows.",
     "row-width": "{file}, row {row}: the number of cells differs from the header.",
+    "saved-data-damaged": "This saved data is missing or damaged on the disk. Restore a backup to get it back.",
     "schema-mismatch": "Stacked files need the same headers in the same order.",
     "single-file-limit": "{file} is larger than 50 MiB.",
     "stats-choose-groups": "Choose the groups this test compares.",

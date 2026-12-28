@@ -102,7 +102,6 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "research_figure_store",
         "research_output_store",
         "research_panel_headers",
-        "research_rows",
         "research_store",
         "research_template_store",
         "source_data",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -9,7 +10,7 @@ from uuid import uuid4
 
 from pydantic_core import to_json
 
-from .artifacts import MEDIA_TYPES, remember
+from .artifacts import MEDIA_TYPES, pack, remember
 from .engine.layers import peaks
 from .engine.layers.counts import column_numbers, group_counts
 from .plan_notes import bracket_label
@@ -29,6 +30,11 @@ CHART_PAGE_ROWS = 100
 CHART_VIEW_VERSION = 1
 
 
+def packed_result(result: dict[str, Any]) -> bytes:
+    """A chart's result, or a captured panel, as it is stored."""
+    return pack(to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"))
+
+
 def insert_chart(
     connection: sqlite3.Connection,
     store: ResearchStore,
@@ -36,24 +42,28 @@ def insert_chart(
     revision: str,
     identifier: str,
     *,
-    result_json: str,
+    result: dict[str, Any],
+    packed: bytes,
     artifacts: dict[str, bytes],
     plan: bytes,
     created_at: str,
 ) -> None:
+    """Store a chart; ``packed`` is its result as ``packed_result`` gives it, made unlocked."""
     digests = [
         remember(connection, store.artifacts, artifacts[kind], media_type=MEDIA_TYPES[kind])
         for kind in ("svg", "png", "pdf")
     ]
     connection.execute(
         "INSERT INTO research_charts "
-        "(id,project_id,revision_id,result_json,svg_sha256,png_sha256,pdf_sha256,"
-        "plan_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        "(id,project_id,revision_id,packed_sha256,result_sha256,spec_json,"
+        "svg_sha256,png_sha256,pdf_sha256,plan_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (
             identifier,
             project_id,
             revision,
-            result_json,
+            remember(connection, store.artifacts, packed, media_type=MEDIA_TYPES["packed"]),
+            result["resultSha256"],
+            json.dumps(result["spec"], ensure_ascii=False, allow_nan=False),
             *digests,
             remember(connection, store.artifacts, plan, media_type=MEDIA_TYPES["json"]),
             created_at,
@@ -71,6 +81,7 @@ def save_chart(
 ) -> str:
     identifier = uuid4().hex
     created_at = datetime.now(UTC).isoformat()
+    packed = packed_result(result)
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         store.check_head(connection, project_id, revision)
@@ -80,7 +91,8 @@ def save_chart(
             project_id,
             revision,
             identifier,
-            result_json=to_json(result, ensure_ascii=False, round_trip=True).decode("utf-8"),
+            result=result,
+            packed=packed,
             artifacts=artifacts,
             plan=plan_bytes(plan),
             created_at=created_at,
@@ -109,26 +121,26 @@ def chart_row(
     if field not in {None, "svg", "png", "pdf", "json"}:
         raise ValueError("Unknown chart artifact")
     columns = (
-        "c.id, c.revision_id, c.created_at, c.plan_sha256, c.result_json"
+        "id, revision_id, created_at, plan_sha256, packed_sha256"
         if field in {None, "json"}
-        else (
-            f"c.{field}_sha256 AS {field}, coalesce(json_extract(h.header_json, "
-            "'$.resultSha256'), json_extract(c.result_json, '$.resultSha256')) AS result_sha256"
-        )
+        else f"{field}_sha256 AS {field}, result_sha256"
     )
     if header_only:
-        columns = "c.id, c.revision_id, c.created_at, c.plan_sha256"
+        columns = "id, revision_id, created_at, plan_sha256"
     with store.connect() as connection:
         row = connection.execute(
-            f"SELECT {columns} FROM research_charts c LEFT JOIN research_panel_headers h "
-            "ON h.id=c.id AND h.project_id=c.project_id WHERE c.id=? AND c.project_id=?",
+            f"SELECT {columns} FROM research_charts WHERE id=? AND project_id=?",
             (chart_id, project_id),
         ).fetchone()
     if row is None:
         raise PreparationError("chart-not-found", "This chart is not available in this project.")
     chart = dict(row)
-    if field in {"svg", "png", "pdf"} and not header_only:
+    if header_only:
+        return chart
+    if field in {"svg", "png", "pdf"}:
         chart[field] = store.artifacts.read(chart[field])
+    else:
+        chart["result_json"] = store.text(chart.pop("packed_sha256"))
     return chart
 
 
@@ -136,12 +148,8 @@ def chart_rows(store: ResearchStore, project_id: str) -> list[sqlite3.Row]:
     """What a list says of every chart, newest first."""
     with store.connect() as connection:
         return connection.execute(
-            "SELECT c.id, c.revision_id, "
-            "coalesce(json_extract(h.header_json, '$.spec'), "
-            "json_extract(c.result_json, '$.spec')) AS spec_json, "
-            "c.created_at FROM research_charts c LEFT JOIN research_panel_headers h "
-            "ON h.id=c.id AND h.project_id=c.project_id "
-            "WHERE c.project_id=? ORDER BY c.created_at DESC, c.id DESC",
+            "SELECT id, revision_id, spec_json, created_at FROM research_charts "
+            "WHERE project_id=? ORDER BY created_at DESC, id DESC",
             (project_id,),
         ).fetchall()
 
@@ -152,9 +160,8 @@ def chart_with_result(
     """The chart of a revision that already holds this result."""
     with store.connect() as connection:
         row = connection.execute(
-            "SELECT c.id FROM research_charts c JOIN research_panel_headers h ON h.id=c.id "
-            "WHERE c.project_id=? AND c.revision_id=? "
-            "AND json_extract(h.header_json,'$.resultSha256')=?",
+            "SELECT id FROM research_charts "
+            "WHERE project_id=? AND revision_id=? AND result_sha256=?",
             (project_id, revision_id, result_sha256),
         ).fetchone()
     return None if row is None else str(row["id"])

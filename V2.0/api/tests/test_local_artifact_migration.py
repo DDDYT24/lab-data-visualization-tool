@@ -13,6 +13,7 @@ from labviz_api.artifacts import (
     REGISTRY_TABLE,
     artifact_key,
     local_artifact_store,
+    pack,
     remember,
     sweep,
 )
@@ -124,7 +125,8 @@ def test_identical_renders_share_one_file_and_one_registry_row(tmp_path: Path) -
     with sqlite3.connect(database) as connection:
         registered = dict(connection.execute(f"SELECT sha256, byte_size FROM {REGISTRY_TABLE}"))
     # The PNG appears in an export, a snapshot, a chart and a board but is stored once.
-    assert registered == {sha(payload): len(payload) for payload in (SVG, PNG, PDF, ZIP, THUMBNAIL)}
+    payloads = (SVG, PNG, PDF, ZIP, THUMBNAIL, pack("{}"))  # The last is the chart's result.
+    assert registered == {sha(payload): len(payload) for payload in payloads}
     stored = [path for path in (tmp_path / "objects/artifacts").rglob("*") if path.is_file()]
     assert sorted(path.name for path in stored if len(path.name) == 64) == sorted(registered)
 

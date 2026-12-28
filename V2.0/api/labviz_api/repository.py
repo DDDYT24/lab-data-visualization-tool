@@ -17,7 +17,6 @@ from labviz_api.local_schema import connect
 from labviz_api.persistence_types import ProjectCreation, storage_full
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
 from labviz_api.refusals import later_version
-from labviz_api.research_rows import copy_rows
 
 if TYPE_CHECKING:
     from labviz_api.cleaning_recipe import CleanedVersion, FrozenRows
@@ -1183,11 +1182,10 @@ class ProjectRepository:
                     ),
                 )
                 connection.execute(
-                    "INSERT INTO research_prepared (revision_id,prepared_json) "
-                    "SELECT ?,prepared_json FROM research_prepared WHERE revision_id=?",
+                    "INSERT INTO research_prepared (revision_id,packed_sha256) "
+                    "SELECT ?,packed_sha256 FROM research_prepared WHERE revision_id=?",
                     (revision_ids[row["id"]], row["id"]),
                 )
-                copy_rows(connection, row["id"], revision_ids[row["id"]])
             head = connection.execute(
                 "SELECT * FROM research_heads WHERE project_id=?", (source_project_id,)
             ).fetchone()
@@ -1209,14 +1207,16 @@ class ProjectRepository:
                 chart_ids[chart["id"]] = uuid4().hex
                 connection.execute(
                     "INSERT INTO research_charts "
-                    "(id,project_id,revision_id,result_json,"
+                    "(id,project_id,revision_id,packed_sha256,result_sha256,spec_json,"
                     "svg_sha256,png_sha256,pdf_sha256,plan_sha256,created_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         chart_ids[chart["id"]],
                         project_id,
                         revision_ids[chart["revision_id"]],
-                        chart["result_json"],
+                        chart["packed_sha256"],
+                        chart["result_sha256"],
+                        chart["spec_json"],
                         chart["svg_sha256"],
                         chart["png_sha256"],
                         chart["pdf_sha256"],
@@ -1232,12 +1232,16 @@ class ProjectRepository:
                 chart_ids[source_panel["id"]] = uuid4().hex
                 connection.execute(
                     "INSERT INTO research_figure_sources "
-                    "(id,project_id,result_json,created_at) "
-                    "VALUES (?,?,?,?)",
+                    "(id,project_id,packed_sha256,result_sha256,revision_id,kind,title,created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
                     (
                         chart_ids[source_panel["id"]],
                         project_id,
-                        source_panel["result_json"],
+                        source_panel["packed_sha256"],
+                        source_panel["result_sha256"],
+                        revision_ids.get(source_panel["revision_id"], source_panel["revision_id"]),
+                        source_panel["kind"],
+                        source_panel["title"],
                         source_panel["created_at"],
                     ),
                 )

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from local_profiles import keep_text, packed_text
 from test_chart_tables_beside_data import MEASUREMENTS, Research
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
@@ -21,8 +22,9 @@ from test_research_api import project, settings, unlock
 from labviz_api.main import create_app
 from labviz_api.research_figure_store import REPEATABLE, refusal
 
+#: Where each says what it is; the result of a chart is a packed text beside its row.
 SAVED = {
-    "research_charts": "result_json",
+    "research_charts": "spec_json",
     "research_figure_boards": "spec_json",
     "research_templates": "spec_json",
 }
@@ -42,9 +44,18 @@ class Store:
     def later(self, table: str, identifier: str, change: Callable[[dict[str, Any]], None]) -> str:
         """A copy of a saved row with something this version does not know."""
         (row,) = self.ask(f"SELECT * FROM {table} WHERE id=?", identifier)
-        content = json.loads(row[SAVED[table]])
-        change(content)
-        row |= {"id": uuid4().hex, SAVED[table]: json.dumps(content)}
+        if table == "research_charts":
+            content = json.loads(packed_text(self.path, table, identifier))
+            change(content)
+            row |= {
+                "packed_sha256": keep_text(self.path, json.dumps(content)),
+                "spec_json": json.dumps(content["spec"]),
+            }
+        else:
+            content = json.loads(row[SAVED[table]])
+            change(content)
+            row[SAVED[table]] = json.dumps(content)
+        row["id"] = uuid4().hex
         row["created_at"] = "2099-01-01T00:00:00+00:00"
         self.insert(table, row)
         # The panel header that is kept beside a chart says the same.
@@ -201,9 +212,9 @@ def test_a_table_prepared_in_an_unknown_way_is_refused_by_name(
     change(plan)
     store.ask("UPDATE research_revisions SET plan_json=?", json.dumps(plan))
     if cached:  # As the later version left it, which writes the table and its snapshot together.
-        (kept,) = store.ask("SELECT prepared_json FROM research_prepared")
-        snapshot = json.loads(kept["prepared_json"]) | {"plan": plan}
-        store.ask("UPDATE research_prepared SET prepared_json=?", json.dumps(snapshot))
+        kept = json.loads(packed_text(store.path, "research_prepared", row["id"]))
+        digest = keep_text(store.path, json.dumps(kept | {"plan": plan}))
+        store.ask("UPDATE research_prepared SET packed_sha256=?", digest)
     else:
         store.ask("DELETE FROM research_prepared")
     before = store.saved()
@@ -277,12 +288,11 @@ def test_a_captured_chart_of_an_imported_file_is_not_drawn_without_what_is_unkno
         captured = client.post(f"{url}/figure-sources").json()["id"]
         saved = client.post(f"{url}/figure-boards", json=figure([captured], "A"))
         assert saved.status_code == 200, saved.text
-        (row,) = store.ask("SELECT * FROM research_figure_sources WHERE id=?", captured)
-        panel = json.loads(row["result_json"])
+        panel = json.loads(packed_text(store.path, "research_figure_sources", captured))
         change(panel)
         store.ask(
-            "UPDATE research_figure_sources SET result_json=? WHERE id=?",
-            json.dumps(panel),
+            "UPDATE research_figure_sources SET packed_sha256=? WHERE id=?",
+            keep_text(store.path, json.dumps(panel)),
             captured,
         )
         for path, body in (
@@ -328,14 +338,16 @@ def test_a_captured_chart_of_another_kind_is_not_offered(
         unlock(client)
         captured = client.post(f"{url}/figure-sources/counts", json={"cells": cells}).json()["id"]
     later = uuid4().hex
-    for table, column in (
-        ("research_figure_sources", "result_json"),
-        ("research_panel_headers", "header_json"),
-    ):
-        (row,) = store.ask(f"SELECT * FROM {table} WHERE id=?", captured)
-        content = json.loads(row[column]) | {"kind": "roc"}
-        content.pop("countChart", None)
-        store.insert(table, row | {"id": later, column: json.dumps(content)})
+    content = json.loads(packed_text(store.path, "research_figure_sources", captured))
+    content.pop("countChart")
+    digest = keep_text(store.path, json.dumps(content | {"kind": "roc"}))
+    (row,) = store.ask("SELECT * FROM research_figure_sources WHERE id=?", captured)
+    store.insert(
+        "research_figure_sources", row | {"id": later, "kind": "roc", "packed_sha256": digest}
+    )
+    (row,) = store.ask("SELECT * FROM research_panel_headers WHERE id=?", captured)
+    header = json.dumps(json.loads(row["header_json"]) | {"kind": "roc"})
+    store.insert("research_panel_headers", row | {"id": later, "header_json": header})
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
         offered = client.get(f"{url}/figure-sources").json()
@@ -371,9 +383,10 @@ def test_a_table_captured_with_an_unknown_setting_is_not_drawn_without_it(
 
     later = uuid4().hex
     (row,) = store.ask("SELECT * FROM research_figure_sources WHERE id=?", captured)
-    result = json.loads(row["result_json"])
+    result = json.loads(packed_text(store.path, "research_figure_sources", captured))
     result["countChart" if kind == "counts" else "survivalChart"]["request"].update(insets=[])
-    store.insert("research_figure_sources", row | {"id": later, "result_json": json.dumps(result)})
+    digest = keep_text(store.path, json.dumps(result))
+    store.insert("research_figure_sources", row | {"id": later, "packed_sha256": digest})
     (row,) = store.ask("SELECT * FROM research_panel_headers WHERE id=?", captured)
     store.insert("research_panel_headers", row | {"id": later})
     with TestClient(create_app(settings(tmp_path))) as client:

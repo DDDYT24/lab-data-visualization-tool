@@ -10,6 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 
+from labviz_api.artifacts import MEDIA_TYPES, local_artifact_store, pack, remember
 from labviz_api.local_schema import (
     BASELINE_REVISION,
     MIGRATIONS_PATH,
@@ -38,6 +39,27 @@ def new_repository(database: Path, ttl_seconds: int = 7_200) -> ProjectRepositor
 def new_research_store(database: Path) -> ResearchStore:
     prepare_local_database(database)
     return ResearchStore(database)
+
+
+def packed_text(database: Path, table: str, identifier: str) -> str:
+    """The packed text that a row names: a snapshot, the result of a chart or a panel."""
+    key = "revision_id" if table == "research_prepared" else "id"
+    with connect(database) as connection:
+        (digest,) = connection.execute(
+            f"SELECT packed_sha256 FROM {table} WHERE {key}=?", (identifier,)
+        ).fetchone()
+    return local_artifact_store(database).read_text(digest)
+
+
+def keep_text(database: Path, text: str) -> str:
+    """Store another text, as another version would, and return the digest for its row."""
+    with connect(database) as connection:
+        return remember(
+            connection,
+            local_artifact_store(database),
+            pack(text),
+            media_type=MEDIA_TYPES["packed"],
+        )
 
 
 def form(database: Path) -> dict[tuple[str, str], str]:

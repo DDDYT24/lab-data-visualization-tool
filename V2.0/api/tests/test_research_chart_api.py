@@ -413,12 +413,12 @@ def test_compact_catalogs_and_artifact_hash_preserve_older_header_compatibility(
         original_png = client.get(chart_url + "/artifact/png").content
         with sqlite3.connect(config.database_path) as connection:
             frozen = connection.execute(
-                "SELECT result_json FROM research_charts WHERE id=?", (chart["id"],)
+                "SELECT packed_sha256 FROM research_charts WHERE id=?", (chart["id"],)
             ).fetchone()[0]
-            # The fast path must not evaluate the large JSON fallback when a complete
-            # immutable header exists. Deliberate corruption is confined to this test DB.
+            # The fast path must not open the packed result when a complete immutable
+            # header exists. Deliberate corruption is confined to this test DB.
             connection.execute(
-                "UPDATE research_charts SET result_json='invalid-json' WHERE id=?", (chart["id"],)
+                "UPDATE research_charts SET packed_sha256=? WHERE id=?", ("0" * 64, chart["id"])
             )
         assert client.get(chart_url).json() == chart
         assert client.get(base + "/charts").json() == expected_charts
@@ -426,9 +426,12 @@ def test_compact_catalogs_and_artifact_hash_preserve_older_header_compatibility(
         exported = client.get(chart_url + "/artifact/png")
         assert exported.content == original_png
         assert exported.headers["x-labviz-result-sha256"] == chart["resultSha256"]
+        # What does need the result says that it is gone, rather than showing something else.
+        lost = client.get(chart_url + "/artifact/json")
+        assert (lost.status_code, lost.json()["code"]) == (422, "saved-data-damaged")
         with sqlite3.connect(config.database_path) as connection:
             connection.execute(
-                "UPDATE research_charts SET result_json=? WHERE id=?", (frozen, chart["id"])
+                "UPDATE research_charts SET packed_sha256=? WHERE id=?", (frozen, chart["id"])
             )
             # Headers written before this optimization have no full spec.
             connection.execute(

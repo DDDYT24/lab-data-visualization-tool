@@ -993,6 +993,7 @@
     "project-without-file": "这个项目从表格开始，没有导入文件，因此没有快速出图。数据在研究工作台里。",
     "row-limit": "数据超过 100,000 行。",
     "row-width": "{file} 第 {row} 行的单元格数与表头不一致。",
+    "saved-data-damaged": "这份已保存的数据在磁盘上缺失或已损坏，可从备份恢复。",
     "schema-mismatch": "合并的文件必须表头相同且顺序一致。",
     "single-file-limit": "{file} 超过 50 MiB。",
     "stats-choose-groups": "请选择此检验要比较的组。",

@@ -20,7 +20,6 @@ from labviz_api.local_schema import (
     require_sqlite_url,
     sqlite_url,
 )
-from labviz_api.research_rows import TABLES
 
 TTL = 7_200
 BASELINE_TABLES = {
@@ -169,14 +168,6 @@ def test_a_baseline_that_fails_midway_leaves_the_profile_as_it_was(tmp_path: Pat
         assert connection.execute("SELECT * FROM decisions").fetchall() == [("p", "keep")]
 
 
-def test_a_copied_project_takes_every_column_of_its_rows(tmp_path: Path) -> None:
-    prepare_local_database(tmp_path / "labviz.db")
-    with sqlite3.connect(tmp_path / "labviz.db") as connection:
-        for table, columns in TABLES.items():
-            present = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
-            assert present == {"revision_id", *columns}, table
-
-
 def test_preparing_twice_is_idempotent(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
 
@@ -190,10 +181,9 @@ def test_preparing_twice_is_idempotent(tmp_path: Path) -> None:
 
 def test_an_upgrade_stopped_after_0109_altered_the_table_starts_again(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database)
-    # The column exists, but the run stopped before Alembic recorded 0109 or 0110.
+    upgrade_to(database, "0109_chart_render_plans")
+    # The column exists, but the run stopped before Alembic recorded 0109.
     with sqlite3.connect(database) as connection:
-        connection.execute("DROP TABLE research_figure_panel_plans")
         connection.execute(f"UPDATE {VERSION_TABLE} SET version_num = '0108_pack_decision_rows'")
 
     assert prepare_local_database(database) == head_revision()
@@ -202,7 +192,7 @@ def test_an_upgrade_stopped_after_0109_altered_the_table_starts_again(tmp_path: 
 
 def test_an_upgrade_stopped_inside_0111_starts_again(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
-    prepare_local_database(database)
+    upgrade_to(database, "0111_second_factor_and_x")
     # The columns exist, but the run stopped before the table and Alembic's version row.
     with sqlite3.connect(database) as connection:
         connection.execute("DROP TABLE research_figure_panel_images")
@@ -226,7 +216,7 @@ def test_0111_keeps_the_rows_written_before_it(tmp_path: Path) -> None:
             "VALUES ('r1', 0, 's1', 'a1', 'WT')"
         )
 
-    assert prepare_local_database(database) == head_revision()
+    upgrade_to(database, "0111_second_factor_and_x")
     with sqlite3.connect(database) as connection:
         observation = connection.execute(
             "SELECT group_label, value, factor_b_label, x_value FROM research_observations"

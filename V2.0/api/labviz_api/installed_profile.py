@@ -15,7 +15,8 @@ APP_ID = "55B46BB7-101E-46DC-951A-3DE7E402EDD0"
 # Epoch 2 holds the local schema migrations 0101-0108, which epoch 1 runtimes cannot read.
 # Epoch 3 adds 0109 (chart render plans) and 0110 (figure panel plans), which V2.3.0 cannot read.
 # Epoch 4 adds 0111 (factor B, numeric x, figure panel images), which V2.4.0 cannot read.
-DATA_EPOCH = 4
+# Epoch 5 adds 0112 (packed snapshots and results, no detail rows), which V2.8.0 cannot read.
+DATA_EPOCH = 5
 UNFINISHED_MARKER = r"profile\.json\.new-[a-f0-9]{32}"
 
 

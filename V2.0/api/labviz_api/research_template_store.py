@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from .refusals import PreparationError
 from .research_chart_store import insert_chart
-from .research_figure_store import insert_artifacts, insert_board
+from .research_figure_store import insert_artifacts, insert_board, insert_source
 from .research_store import ResearchStore
 
 if TYPE_CHECKING:
@@ -25,14 +25,16 @@ class NewRevision:
     parent_id: str | None
     raw: dict[str, Any]
     dataset: ParquetArtifact
-    prepared: dict[str, Any]
+    plan: dict[str, Any]
+    packed: bytes
 
 
 @dataclass(frozen=True)
 class NewChart:
     id: str
     revision_id: str
-    result_json: str
+    result: dict[str, Any]
+    packed: bytes
     artifacts: dict[str, bytes]
     plan: bytes
 
@@ -121,12 +123,12 @@ def apply_workflow(
     *,
     revisions: list[NewRevision],
     charts: list[NewChart],
-    panels: list[tuple[str, str]],
+    panels: list[tuple[str, dict[str, Any], bytes]],
     board: NewBoard | None,
 ) -> None:
     """Save everything a filled template gives, or nothing. The last revision is the new head.
 
-    `panels` are the identifier and the result of each classic panel.
+    `panels` are the identifier of each classic panel and its result, also packed.
     """
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -149,7 +151,8 @@ def apply_workflow(
                 parent_id=revision.parent_id,
                 raw=revision.raw,
                 dataset=revision.dataset,
-                prepared_json=json.dumps(revision.prepared, allow_nan=False),
+                plan=revision.plan,
+                packed=revision.packed,
                 created_at=created_at,
             )
         for chart in charts:
@@ -159,16 +162,22 @@ def apply_workflow(
                 project_id,
                 chart.revision_id,
                 chart.id,
-                result_json=chart.result_json,
+                result=chart.result,
+                packed=chart.packed,
                 artifacts=chart.artifacts,
                 plan=chart.plan,
                 created_at=created_at,
             )
-        connection.executemany(
-            "INSERT INTO research_figure_sources (id,project_id,result_json,created_at) "
-            "VALUES (?,?,?,?)",
-            [(identifier, project_id, result, created_at) for identifier, result in panels],
-        )
+        for identifier, result, packed in panels:
+            insert_source(
+                connection,
+                store,
+                project_id,
+                identifier,
+                result=result,
+                packed=packed,
+                created_at=created_at,
+            )
         if revisions:
             connection.execute(
                 "INSERT INTO research_heads (project_id,revision_id,future_json) "

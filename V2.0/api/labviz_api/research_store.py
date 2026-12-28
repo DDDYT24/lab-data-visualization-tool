@@ -11,18 +11,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 from uuid import uuid4
 
-from .artifacts import local_artifact_store
+from .artifacts import MEDIA_TYPES, local_artifact_store, pack, remember
 from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw, version_sources
 from .research_preparation import ChartTableType, prepare, table_groups
-from .research_rows import count, observation_page, sample_page, write_rows
 from .research_tables import is_chart_table
 from .saved_work import content, table_plan
+from .storage.base import ObjectIntegrityError
 
 if TYPE_CHECKING:
     from .parquet import ParquetArtifact
+
+
+#: What a page says of a row whose role is not mapped; the snapshot has no such key.
+ONLY_MAPPED: dict[str, dict[str, Any]] = {
+    "observations": {"factorB": None, "xValue": None},
+    "samples": {"factorB": None},
+}
 
 
 class ResearchStore:
@@ -45,7 +52,7 @@ class ResearchStore:
             ).fetchone()
             if row is None:
                 return None
-            prepared = self.prepared(connection, project_id, row["id"], must_keep=False)
+            prepared = self.prepared(connection, project_id, row["id"])
             return dict(row) | {"prepared_json": prepared}
 
     def revision(
@@ -66,14 +73,23 @@ class ResearchStore:
         version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
         return load_raw(connection, self.artifacts, version)
 
+    def text(self, digest: str) -> str:
+        """A packed text that a row names."""
+        try:
+            return self.artifacts.read_text(digest)
+        except (FileNotFoundError, ObjectIntegrityError) as error:
+            raise PreparationError(
+                "saved-data-damaged", "The saved data cannot be read."
+            ) from error
+
     def kept(self, connection: sqlite3.Connection, project_id: str, revision_id: str) -> str | None:
         """The snapshot kept of a revision, also one that a later version prepared: to show it."""
         row = connection.execute(
-            "SELECT p.prepared_json FROM research_prepared p "
+            "SELECT p.packed_sha256 FROM research_prepared p "
             "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
             (project_id, revision_id),
         ).fetchone()
-        return None if row is None else str(row["prepared_json"])
+        return None if row is None else self.text(row["packed_sha256"])
 
     def prepared(
         self,
@@ -82,12 +98,11 @@ class ResearchStore:
         revision_id: str,
         *,
         keep: bool = True,
-        must_keep: bool = True,
     ) -> str:
         """Return a revision's prepared snapshot to compute from, and keep it when it was not.
 
-        Without `keep` nothing is written, for a chart that is not saved. Without `must_keep` a
-        full disk is no error, for a caller that does not read the cache in SQL afterwards.
+        It is kept at once, in a transaction of its own; a full disk is no error. Without `keep`
+        nothing is written, for a chart that is not saved.
         """
         plan = table_plan(self.revision(connection, project_id, revision_id)["plan_json"])
         if (kept := self.kept(connection, project_id, revision_id)) is not None:
@@ -95,18 +110,20 @@ class ResearchStore:
         text = snapshot(prepare(self.raw(connection, project_id, revision_id), plan))
         if keep:
             try:
-                connection.execute(
-                    "INSERT OR IGNORE INTO research_prepared (revision_id,prepared_json) "
-                    "VALUES (?,?)",
-                    (revision_id, text),
-                )
-                if not must_keep:
-                    connection.commit()
-            except sqlite3.OperationalError as error:
-                if must_keep or not storage_full(error):
+                self.keep(connection, revision_id, pack(text))
+                connection.commit()
+            except Exception as error:
+                if not storage_full(error):
                     raise
                 connection.rollback()
         return text
+
+    def keep(self, connection: sqlite3.Connection, revision_id: str, packed: bytes) -> None:
+        digest = remember(connection, self.artifacts, packed, media_type=MEDIA_TYPES["packed"])
+        connection.execute(
+            "INSERT OR IGNORE INTO research_prepared (revision_id,packed_sha256) VALUES (?,?)",
+            (revision_id, digest),
+        )
 
     # For callers above storage, which hold no connection. A revision never changes, so what is
     # read of one in several steps belongs together.
@@ -136,6 +153,14 @@ class ResearchStore:
         with self.connect() as connection:
             return self.prepared(connection, project_id, revision_id, keep=keep)
 
+    def read_shown(self, project_id: str, revision_id: str) -> dict[str, Any]:
+        """The snapshot to show, which a later version may have prepared."""
+        with self.connect() as connection:
+            text = self.kept(connection, project_id, revision_id)
+            if text is None:
+                text = self.prepared(connection, project_id, revision_id)
+        return dict(json.loads(text))
+
     def staged(self, project_id: str, token: str) -> str:
         """The prepared snapshot of a preview that was not applied yet."""
         with self.connect() as connection:
@@ -151,17 +176,11 @@ class ResearchStore:
         self, project_id: str, revision_id: str | None, kind: str, offset: int, limit: int
     ) -> tuple[list[dict[str, Any]], int]:
         """Some observations or samples of the current revision, and how many there are."""
-        with self.connect() as connection:
-            head = connection.execute(
-                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
-            ).fetchone()
-            if head is None or head["revision_id"] != revision_id:
-                raise PreparationError(
-                    "research-conflict", "The revision changed. Reload research."
-                )
-            read = observation_page if kind == "observations" else sample_page
-            rows = read(connection, head["revision_id"], offset, limit)
-            return rows, count(connection, head["revision_id"], kind)
+        head = self.head(project_id)
+        if head is None or head != revision_id:
+            raise PreparationError("research-conflict", "The revision changed. Reload research.")
+        rows = self.read_shown(project_id, head)[kind]
+        return [ONLY_MAPPED[kind] | row for row in rows[offset : offset + limit]], len(rows)
 
     def dataset(self, project_id: str, revision_id: str) -> dict[str, Any]:
         """Which stored table a revision was prepared from, and the files that table came from."""
@@ -188,15 +207,6 @@ class ResearchStore:
             ).fetchone()
         return current["namespace"] if current else None
 
-    def ensure_prepared(self, project_id: str) -> None:
-        """Make sure the head revision's snapshot is cached for queries that read it in SQL."""
-        with self.connect() as connection:
-            head = connection.execute(
-                "SELECT revision_id FROM research_heads WHERE project_id=?", (project_id,)
-            ).fetchone()
-            if head and self.kept(connection, project_id, head["revision_id"]) is None:
-                self.prepared(connection, project_id, head["revision_id"])
-
     def insert_revision(
         self,
         connection: sqlite3.Connection,
@@ -206,12 +216,13 @@ class ResearchStore:
         parent_id: str | None,
         raw: dict[str, Any],
         dataset: ParquetArtifact,
-        prepared_json: str,
+        plan: dict[str, Any],
+        packed: bytes,
         created_at: str,
     ) -> None:
-        """Record an applied revision; ``dataset`` is ``encode_raw(raw)``, built unlocked."""
+        """Record an applied revision; ``dataset`` is ``encode_raw(raw)``, built unlocked, as is
+        ``packed``, its snapshot."""
         version_id = freeze_raw(connection, self.artifacts, project_id, raw, dataset)
-        prepared = json.loads(prepared_json)
         connection.execute(
             "INSERT INTO research_revisions "
             "(id,project_id,parent_id,dataset_version_id,plan_json,created_at) "
@@ -221,15 +232,11 @@ class ResearchStore:
                 project_id,
                 parent_id,
                 version_id,
-                json.dumps(prepared["plan"], sort_keys=True),
+                json.dumps(plan, sort_keys=True),
                 created_at,
             ),
         )
-        connection.execute(
-            "INSERT INTO research_prepared (revision_id,prepared_json) VALUES (?,?)",
-            (revision_id, prepared_json),
-        )
-        write_rows(connection, revision_id, prepared)
+        self.keep(connection, revision_id, packed)
 
     @staticmethod
     def check_head(connection: sqlite3.Connection, project_id: str, expected: str | None) -> None:
@@ -288,6 +295,8 @@ class ResearchStore:
             ).fetchone()
         raw = json.loads(staged["raw_json"]) if staged else None
         dataset = encode_raw(raw) if raw else None
+        plan = json.loads(staged["prepared_json"])["plan"] if staged else {}
+        packed = pack(staged["prepared_json"]) if staged else None
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self.check_head(connection, project_id, expected)
@@ -298,6 +307,7 @@ class ResearchStore:
             if (
                 raw is None
                 or dataset is None
+                or packed is None
                 or draft is None
                 or draft["expected_revision"] != expected
             ):
@@ -305,7 +315,7 @@ class ResearchStore:
                     "preview-expired", "Preview this plan again before applying."
                 )
             # A counts or survival table is kept beside the measurements, which stay the head.
-            beside = is_chart_table(json.loads(staged["prepared_json"])["plan"])
+            beside = is_chart_table(plan)
             data = (
                 self.measurements(connection, project_id, expected) if expected and beside else None
             )
@@ -316,7 +326,8 @@ class ResearchStore:
                 parent_id=data or expected,
                 raw=raw,
                 dataset=dataset,
-                prepared_json=staged["prepared_json"],
+                plan=plan,
+                packed=packed,
                 created_at=datetime.now(UTC).isoformat(),
             )
             if data is None:
@@ -448,26 +459,12 @@ def _labels(observations: list[dict[str, Any]], field: str) -> list[str]:
     return list(dict.fromkeys(str(label) for label in found if label is not None))
 
 
-#: The labels of a role in the snapshot `prepared`, as `_labels` gives them.
-LABELS = """(SELECT json_group_array(label) FROM (
-    SELECT json_extract(value,'$.{0}') AS label FROM json_each(prepared,'$.observations')
-    WHERE label IS NOT NULL GROUP BY label ORDER BY min(key)))"""
-
-
 @lru_cache(maxsize=32)
 def _snapshot_labels(
     store: ResearchStore, project_id: str, revision_id: str, field: str
 ) -> tuple[str, ...]:
     """Read from a revision's whole snapshot, which never changes."""
-    with store.connect() as connection:
-        if store.kept(connection, project_id, revision_id) is None:
-            store.prepared(connection, project_id, revision_id)
-        (labels,) = connection.execute(
-            f"SELECT {LABELS.format(field)} FROM "
-            "(SELECT prepared_json AS prepared FROM research_prepared WHERE revision_id=?)",
-            (revision_id,),
-        ).fetchone()
-    return tuple(json.loads(labels))
+    return tuple(_labels(store.read_shown(project_id, revision_id)["observations"], field))
 
 
 def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
@@ -551,37 +548,10 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "canRedo": bool(json.loads(compact["future_json"])),
             "data": data,
         }
-    # JSONB skips repeated parsing of the large snapshot. Older SQLite keeps the text path.
-    binary = (
-        "jsonb(p.prepared_json)" if sqlite3.sqlite_version_info >= (3, 45) else "p.prepared_json"
-    )
-    store.ensure_prepared(project_id)
     with store.connect() as connection:
         row = connection.execute(
-            f"""
-            WITH snapshot AS MATERIALIZED (
-                SELECT r.id,r.parent_id,h.future_json,{binary} AS prepared
-                FROM research_heads h JOIN research_revisions r ON r.id=h.revision_id
-                JOIN research_prepared p ON p.revision_id=r.id
-                WHERE h.project_id=?
-            )
-            SELECT id,parent_id,future_json,
-                json_extract(prepared,'$.sources') AS sources,
-                json_extract(prepared,'$.columns') AS columns,
-                json_extract(prepared,'$.summary') AS summary,
-                json_extract(prepared,'$.plan') AS plan,
-                json_extract(prepared,'$.history') AS history,
-                json_array_length(prepared,'$.samples') AS sample_count,
-                json_array_length(prepared,'$.observations') AS observation_count,
-                (SELECT json_group_array(json(value)) FROM
-                    (SELECT value FROM json_each(prepared,'$.samples') LIMIT 200)) AS samples,
-                (SELECT json_group_array(json(value)) FROM
-                    (SELECT value FROM json_each(prepared,'$.observations') LIMIT 100))
-                    AS observations,
-                {LABELS.format("group")} AS "groups",
-                {LABELS.format("factorB")} AS levels
-            FROM snapshot
-        """,
+            "SELECT r.id,r.parent_id,h.future_json FROM research_heads h "
+            "JOIN research_revisions r ON r.id=h.revision_id WHERE h.project_id=?",
             (project_id,),
         ).fetchone()
     if row is None:
@@ -593,33 +563,11 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
             "canRedo": False,
             "data": None,
         }
-    listed = {key: json.loads(row[key]) for key in ("plan", "groups", "levels")}
     return {
         "schemaVersion": 1,
         "supported": True,
         "revisionId": row["id"],
         "canUndo": row["parent_id"] is not None,
         "canRedo": bool(json.loads(row["future_json"])),
-        "data": {
-            "schemaVersion": 1,
-            "supported": True,
-            "revisionId": row["id"],
-            **{
-                key: json.loads(row[key])
-                for key in (
-                    "sources",
-                    "columns",
-                    "summary",
-                    "history",
-                    "samples",
-                    "observations",
-                )
-            },
-            "plan": listed["plan"],
-            "groups": table_groups(listed["plan"], listed["groups"]),
-            "levels": sorted(listed["levels"]),
-            "displayedObservations": min(100, row["observation_count"]),
-            "displayedSamples": min(200, row["sample_count"]),
-            "previewSampled": row["observation_count"] > 100,
-        },
+        "data": present(store.read_shown(project_id, row["id"]), revision=row["id"]),
     }

@@ -10,6 +10,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from local_profiles import packed_text
 from matplotlib.figure import Figure
 from test_figure_exports import groups
 from test_figure_exports import source as grouped_source
@@ -435,7 +436,6 @@ def test_old_layout_reopens_without_fabricated_export(tmp_path: Path) -> None:
 
 
 def test_capture_selected_legacy_panel_preserves_assignments_and_categories(tmp_path: Path) -> None:
-    import sqlite3
 
     config = settings(tmp_path)
     with TestClient(create_app(config)) as client:
@@ -449,13 +449,9 @@ def test_capture_selected_legacy_panel_preserves_assignments_and_categories(tmp_
         captured = client.post(url + "/research/figure-sources?panel=2")
         assert captured.status_code == 200, captured.text
         assert client.get(url + "/workspace").json()["chart"] == before
-        with sqlite3.connect(config.database_path) as connection:
-            result = json.loads(
-                connection.execute(
-                    "SELECT result_json FROM research_figure_sources WHERE id=?",
-                    (captured.json()["id"],),
-                ).fetchone()[0]
-            )
+        result = json.loads(
+            packed_text(config.database_path, "research_figure_sources", captured.json()["id"])
+        )
         assert result["legacySpec"]["series"][0]["field"] == "z"
         assert result["legacySpec"]["series"][0]["panel"] == 1
         assert [m["y"] for m in result["marks"]] == [4, 3, 2, 1]
@@ -647,13 +643,9 @@ def test_capture_sample_linkage_reads_only_revision_namespace(
             f"/api/v1/projects/{identifier}/research/figure-sources?sampleField=x"
         )
         assert response.status_code == 200, response.text
-        with ResearchStore(config.database_path).connect() as connection:
-            frozen = json.loads(
-                connection.execute(
-                    "SELECT result_json FROM research_figure_sources WHERE id=?",
-                    (response.json()["id"],),
-                ).fetchone()[0]
-            )
+        frozen = json.loads(
+            packed_text(config.database_path, "research_figure_sources", response.json()["id"])
+        )
         from labviz_api.research_preparation import stable_id
 
         assert frozen["rows"][0]["sampleId"] == stable_id(namespace, "sample", "1")

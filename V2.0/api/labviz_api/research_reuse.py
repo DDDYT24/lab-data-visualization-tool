@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from labviz_api.scientific_imports import scientific_module
 
 from . import saved_work
+from .artifacts import pack
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -663,7 +664,7 @@ def apply_template(
     spec = StoredTemplate.model_validate(payload["template"])
     timestamp = now()
     charts: list[NewChart] = []
-    legacy_panels: list[tuple[str, str]] = []
+    legacy_panels: list[tuple[str, dict[str, Any], bytes]] = []
     ids = []
     loaded: dict[str, dict[str, Any]] = {}
     # One revision for each table, however many charts it has.
@@ -683,14 +684,15 @@ def apply_template(
                 NewChart(
                     key,
                     revision,
-                    json.dumps(result, allow_nan=False),
+                    result,
+                    pack(json.dumps(result, allow_nan=False)),
                     draw_plan(plan),
                     plan_bytes(plan),
                 )
             )
             loaded[key] = scientific_source(result, revision)
         else:
-            legacy_panels.append((key, json.dumps(result, allow_nan=False)))
+            legacy_panels.append((key, result, pack(json.dumps(result, allow_nan=False))))
             loaded[key] = result
     datasets = {
         index: encode_raw(payload["files"][index])
@@ -718,7 +720,8 @@ def apply_template(
                 parent_id,
                 payload["files"][payload["fileOf"][table]],
                 datasets[payload["fileOf"][table]],
-                payload["prepared"][str(table)],
+                payload["prepared"][str(table)]["plan"],
+                pack(json.dumps(payload["prepared"][str(table)], allow_nan=False)),
             )
             for table, (revision_id, parent_id) in revisions.items()
         ],

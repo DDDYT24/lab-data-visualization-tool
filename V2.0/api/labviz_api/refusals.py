@@ -169,6 +169,7 @@ RefusalCode = Literal[
     "project-without-file",
     "row-limit",
     "row-width",
+    "saved-data-damaged",
     "schema-mismatch",
     "single-file-limit",
     "stats-choose-groups",

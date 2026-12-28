@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from local_profiles import packed_text
 from test_stored_results import same
 
 from labviz_api.reproduce import reproduce
@@ -177,22 +178,20 @@ def test_what_each_released_version_saved_opens_and_is_computed_again(
         unlock(api)
         before = rows(root)
         with closing(sqlite3.connect(root / "labviz.db")) as connection:
-            charts = connection.execute(
-                "SELECT id,project_id,result_json FROM research_charts"
-            ).fetchall()
+            charts = connection.execute("SELECT id,project_id FROM research_charts").fetchall()
             boards = connection.execute(
                 "SELECT id,project_id,spec_json FROM research_figure_boards"
             ).fetchall()
             (templates,) = connection.execute("SELECT count(*) FROM research_templates").fetchone()
         assert len(charts) >= 2 and boards and templates
-        for identifier, owner, text in charts:
-            result = json.loads(text)
+        for identifier, owner in charts:
+            result = json.loads(packed_text(root / "labviz.db", "research_charts", identifier))
             base = f"/api/v1/projects/{owner}/research"
             shown = api.get(f"{base}/charts/{identifier}").json()
             for name in ("spec", "groups", "resultSha256"):
                 assert shown[name] == result[name]
             assert api.get(f"{base}/charts/{identifier}/trace").status_code == 200
-        projects = {owner for _, owner, _ in charts}
+        projects = {owner for _, owner in charts}
         listed = 0
         for owner in projects:
             base = f"/api/v1/projects/{owner}/research"

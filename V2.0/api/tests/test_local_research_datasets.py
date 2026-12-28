@@ -8,11 +8,12 @@ from typing import Any
 import pytest
 from local_profiles import upgrade_to
 
+from labviz_api.artifacts import sweep
 from labviz_api.local_schema import CURRENT_REVISION, prepare_local_database
+from labviz_api.refusals import PreparationError
 from labviz_api.repository import ProjectRepository
 from labviz_api.research_dataset import decode_raw, encode_raw
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
-from labviz_api.research_rows import count, observation_page, sample_page
 from labviz_api.research_store import ResearchStore, snapshot
 
 TTL = 7_200
@@ -31,7 +32,7 @@ def plan(**extra: Any) -> PreparationPlan:
 
 
 def observation_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows read factorB and xValue as null where the snapshot has none (not mapped)."""
+    """A page gives factorB and xValue as null where the snapshot has none (not mapped)."""
     return [
         {**item, "factorB": item.get("factorB"), "xValue": item.get("xValue")} for item in items
     ]
@@ -176,44 +177,34 @@ def snapshot_of(database: Path, revision_id: str) -> dict[str, Any]:
         return dict(json.loads(store.prepared(connection, "p", revision_id)))
 
 
-def test_upgrading_writes_every_revision_as_rows(tmp_path: Path) -> None:
+def test_a_page_is_read_out_of_the_snapshot(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
-
     prepare_local_database(database)
 
     store = ResearchStore(database)
-    with store.connect() as connection:
-        for revision_id, _, prepared_json in chain:
-            prepared = json.loads(prepared_json)
-            observations = prepared["observations"]
-            assert count(connection, revision_id, "observations") == len(observations)
-            assert observation_page(connection, revision_id, 0, 200) == observation_rows(
-                observations
-            )
-            assert observation_page(connection, revision_id, 1, 2) == observation_rows(
-                observations[1:3]
-            )
-            assert sample_page(connection, revision_id, 0, 200) == sample_rows(prepared["samples"])
-            analysis = connection.execute(
-                "SELECT analysis_unit, observation_count, sample_count, independent_unit_count, "
-                "summary_json FROM research_analyses WHERE revision_id=?",
-                (revision_id,),
-            ).fetchone()
-            summary = prepared["summary"]
-            assert tuple(analysis)[:4] == (
-                summary["analysisUnit"],
-                summary["observations"],
-                summary["samples"],
-                summary["independentUnits"],
-            )
-            assert json.loads(analysis["summary_json"]) == summary
+    for revision_id, _, prepared_json in chain:
+        with store.connect() as connection:
+            connection.execute("UPDATE research_heads SET revision_id=?", (revision_id,))
+        prepared = json.loads(prepared_json)
+        observations, samples = prepared["observations"], prepared["samples"]
+        total = len(observations)
+        page = store.page("p", revision_id, "observations", 0, 200)
+        assert page == (observation_rows(observations), total)
+        page = store.page("p", revision_id, "observations", 1, 2)
+        assert page == (observation_rows(observations[1:3]), total)
+        assert store.page("p", revision_id, "observations", total, 100) == ([], total)
+        page = store.page("p", revision_id, "samples", 0, 200)
+        assert page == (sample_rows(samples), len(samples))
+    with pytest.raises(PreparationError, match="revision changed"):
+        store.page("p", "r1", "observations", 0, 200)
 
 
-def test_rows_answer_provenance_and_state_queries_in_sql(tmp_path: Path) -> None:
+def test_0104_wrote_every_revision_as_rows(tmp_path: Path) -> None:
+    """They went with 0112; a profile from before 0104 still passes through both."""
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
-    prepare_local_database(database)
+    upgrade_to(database, "0104_research_rows")
     raw = chain[0][1]
     second = raw["sources"][1]["id"]
 
@@ -229,12 +220,19 @@ def test_rows_answer_provenance_and_state_queries_in_sql(tmp_path: Path) -> None
             "SELECT sample_label FROM research_observations WHERE revision_id='r1' "
             "AND state='missing'"
         ).fetchall()
+        counted = connection.execute(
+            "SELECT revision_id, observation_count FROM research_analyses ORDER BY revision_id"
+        ).fetchall()
     # Row 3 of two.csv is É; B has no reading in one.csv.
     assert [tuple(row) for row in traced] == [(raw["rows"][4]["id"], "É")]
     assert [row[0] for row in missing] == ["B"]
+    assert [tuple(row) for row in counted] == [
+        (revision, json.loads(prepared)["summary"]["observations"])
+        for revision, _, prepared in chain
+    ]
 
 
-def test_applied_and_copied_revisions_keep_their_rows(tmp_path: Path) -> None:
+def test_applied_and_copied_revisions_share_one_snapshot(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     legacy_profile(database)
     prepare_local_database(database)
@@ -248,27 +246,26 @@ def test_applied_and_copied_revisions_keep_their_rows(tmp_path: Path) -> None:
     repository.duplicate_project(
         source_project_id="p", project_id="copy", job_id="job", owner_user_id="user"
     )
-    copied = ResearchStore(database).current("copy")
+    copied = store.head("copy")
     assert copied is not None
-
     with store.connect() as connection:
-        for revision_id in (applied, copied["id"]):
-            assert observation_page(connection, revision_id, 0, 200) == observation_rows(
-                prepared["observations"]
-            )
-            recorded = connection.execute(
-                "SELECT kind, input_rows, output_rows FROM research_steps WHERE revision_id=?",
-                (revision_id,),
-            ).fetchall()
-            assert [tuple(row) for row in recorded] == [("filter", 5, 2)]
+        rows = connection.execute(
+            "SELECT packed_sha256 FROM research_prepared WHERE revision_id IN (?,?)",
+            (applied, copied),
+        ).fetchall()
+    assert len(rows) == 2 and rows[0] == rows[1]
 
+    # Deleting one leaves the file, because the other still names it.
     assert repository.delete_project("p")
-    with store.connect() as connection:
-        assert count(connection, applied, "observations") == 0
-        assert count(connection, copied["id"], "observations") == 2
+    sweep(database, store.artifacts)
+    page = store.page("copy", copied, "observations", 0, 200)
+    assert page == (observation_rows(prepared["observations"]), 2)
+    assert repository.delete_project("copy")
+    sweep(database, store.artifacts)
+    assert not store.artifacts.exists(rows[0]["packed_sha256"])
 
 
-def test_factor_b_and_x_are_written_and_paged_as_rows(tmp_path: Path) -> None:
+def test_factor_b_and_x_are_paged(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     prepare_local_database(database)
     with sqlite3.connect(database) as connection:
@@ -284,11 +281,10 @@ def test_factor_b_and_x_are_written_and_paged_as_rows(tmp_path: Path) -> None:
     store = ResearchStore(database)
     revision = store.apply("p", store.stage("p", None, raw, prepared), None)
 
-    with store.connect() as connection:
-        observations = observation_page(connection, revision, 0, 200)
-        assert observations == prepared["observations"]
-        assert [(item["factorB"], item["xValue"]) for item in observations] == [
-            ("Drug", 0.5),
-            ("Vehicle", 2.0),
-        ]
-        assert sample_page(connection, revision, 0, 200) == prepared["samples"]
+    observations, _ = store.page("p", revision, "observations", 0, 200)
+    assert observations == prepared["observations"]
+    assert [(item["factorB"], item["xValue"]) for item in observations] == [
+        ("Drug", 0.5),
+        ("Vehicle", 2.0),
+    ]
+    assert store.page("p", revision, "samples", 0, 200)[0] == prepared["samples"]

@@ -16,7 +16,7 @@ from session import atomic, encoded, failure, unlinked, io_path
 
 DESKTOP_ID = 'org.labviz.desktop.preview'
 # Keep in step with DATA_EPOCH in V2.0/api/labviz_api/installed_profile.py.
-DATA_EPOCH = 4
+DATA_EPOCH = 5
 HEX = re.compile(r'^[a-f0-9]{32}$')
 
 

@@ -25,7 +25,6 @@ IN_SQL = {
     # Hashes, and the revision a chart was made from, are said the same way by every version.
     # The spec, the kind and the first page go through `saved_work` before they are used.
     "research_chart_store.py",
-    "research_figure_store.py",
     # The kind of a table, compared with those known here.
     "research_store.py",
 }

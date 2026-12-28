@@ -295,7 +295,7 @@ Implementation order:
 ## 7. Local SQLite Profile
 
 The desktop keeps one SQLite database per profile. Its schema is a separate Alembic chain,
-`api/labviz_api/local_migrations` (revisions `0100`–`0111`), run by
+`api/labviz_api/local_migrations` (revisions `0100`–`0112`), run by
 `local_schema.prepare_local_database` at startup. Binaries live in the content-addressed
 `objects/` store; every table column that names one is listed in `artifacts.REFERENCES`, and
 the sweep deletes any object none of them names. Project deletion commits before the sweep.
@@ -312,12 +312,16 @@ upgrade.
 | 2 | V2.3.0 | `0101`–`0108`: binaries out of SQLite, Parquet dataset versions, research rows, frozen decision rows |
 | 3 | V2.4.0 | `0109`–`0110`: the RenderPlan of each chart and figure panel |
 | 4 | V2.5 | `0111`: factor B and a numeric x per observation, factor B per sample, the image of a figure panel |
+| 5 | V2.9 | `0112`: snapshots, chart results and captured panels as packed files, no research rows |
 
-Research revisions are stored as rows (`research_observations`, `research_samples`,
-`research_lineage`, `research_steps`, `research_analyses`) beside their JSON snapshot. The
-rows mirror the snapshot field for field. A snapshot holds factor B and x only when its revision
-maps them, so a chart of data without them keeps the result and hash V2.4 gave; their rows then
-read null. `0111` holds every schema change of V2.5: analysis results are stored in the
+The snapshot of a research revision, the result of a chart and a panel captured for a figure each
+lie once, packed with zlib, in the artifact store; `packed_sha256` in their row names the file and
+the text comes back bit for bit. What a list says of a chart or a panel (spec, kind, title, result
+hash) stands in columns of its own, so no list opens a packed text. A page of a table is read out
+of the snapshot. From `0104` to `0111` a revision was also stored as rows; `0112` drops them,
+because pages were their only reader and they took a quarter of the space. A snapshot holds factor
+B and x only when its revision maps them, so a chart of data without them keeps the result and hash
+V2.4 gave. `0111` holds every schema change of V2.5: analysis results are stored in the
 chart's `result_json`, survival censoring is an observation state, and contingency counts are
 values with the outcome as factor B.
 

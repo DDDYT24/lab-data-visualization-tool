@@ -16,6 +16,7 @@ import hashlib
 import io
 import re
 import sqlite3
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,9 @@ REFERENCES = (
     ("research_charts", "png_sha256"),
     ("research_charts", "pdf_sha256"),
     ("research_charts", "plan_sha256"),
+    ("research_charts", "packed_sha256"),
+    ("research_figure_sources", "packed_sha256"),
+    ("research_prepared", "packed_sha256"),
     ("research_figure_artifacts", "svg_sha256"),
     ("research_figure_artifacts", "png_sha256"),
     ("research_figure_artifacts", "pdf_sha256"),
@@ -54,6 +58,7 @@ MEDIA_TYPES = {
     "zip": "application/zip",
     "parquet": "application/vnd.apache.parquet",
     "json": "application/json",
+    "packed": "application/zlib",
 }
 
 
@@ -63,6 +68,14 @@ class StoredArtifact:
 
     sha256: str
     byte_size: int
+
+
+def pack(text: str) -> bytes:
+    """A large text as it is stored; `ArtifactStore.read_text` gives it back bit for bit.
+
+    A sixth to a tenth of its size. The highest level takes four times as long for 5 % less.
+    """
+    return zlib.compress(text.encode("utf-8"), 6)
 
 
 def artifact_key(sha256: str) -> str:
@@ -110,6 +123,10 @@ class ArtifactStore:
         if hashlib.sha256(payload).hexdigest() != sha256.lower():
             raise ObjectIntegrityError("A stored artifact does not match its recorded digest.")
         return payload
+
+    def read_text(self, sha256: str) -> str:
+        """What `pack` was given."""
+        return zlib.decompress(self.read(sha256)).decode("utf-8")
 
     def exists(self, sha256: str) -> bool:
         return self.storage.exists(artifact_key(sha256))
