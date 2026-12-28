@@ -1179,7 +1179,7 @@ describe("a Prism file", () => {
       await act(async () => { await window.labvizDesktopCheckpoint!("one"); });
       // As it was before the save: of the revision before, and not applied.
       const { entries } = captured!;
-      Object.assign(entries["research:empty-project"]!.value, { dirty: true, table: draft(cells.map((row) => [...row])) });
+      Object.assign(entries["research:empty-project"]!.value, { dirty: true, unsaved: true, table: draft(cells.map((row) => [...row])) });
       for (const entry of Object.values(entries)) if ("research" in entry.base) entry.base.research = "before";
       expect(entries["chart:empty-project"]).toBeDefined();
       await act(async () => root!.unmount()); container.remove();
