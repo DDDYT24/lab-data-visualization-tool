@@ -19,6 +19,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field
 
+from .dates import means_date
 from .engine.stats.methods.contingency import count_matrix
 from .engine.stats.methods.survival import survival_rows
 from .refusals import PreparationError, RefusalCode
@@ -262,6 +263,13 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             numbers.append(field)
     if not numbers:
         return
+    if list(words) == fields[:1] and all(map(means_date, words[fields[0]])):
+        fail(
+            "table-dates-first",
+            f"Row {line}: {fields[0]} holds dates.",
+            column=fields[0],
+            cell=words[fields[0]][0],
+        )
     repeated = [field for field, said in words.items() if len(set(said)) < len(said)]
     if not repeated and list(words) == fields[:1] and len(words[fields[0]]) > 1:
         fail(

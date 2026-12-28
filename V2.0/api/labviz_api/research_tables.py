@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import Field, model_validator
 
+from .dates import DateOrder, date_text, read_date
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .research_preparation import (
@@ -98,6 +99,8 @@ class TableRequest(ResearchModel):
     #: Asked for by the user: take currency, percent and thousands out of the numbers, which
     #: have this decimal sign. The cells that come back are plain, and the grid shows them.
     decimal_sign: DecimalSign | None = None
+    #: Asked for by the user: write the dates in X with their year first, read in this order.
+    date_order: DateOrder | None = None
 
     @model_validator(mode="after")
     def units_have_rows(self) -> TableRequest:
@@ -105,6 +108,8 @@ class TableRequest(ResearchModel):
             raise ValueError("The rows of a column table are its units.")
         if self.table_type != "column" and self.replicates == "paired_rows":
             raise ValueError("Only the rows of a column table are pairs.")
+        if self.date_order and self.table_type != "xy":
+            raise ValueError("Only an XY table has dates to read.")
         return self
 
 
@@ -158,6 +163,10 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
                 "struck": request.struck,
             }
         }
+    if request.date_order:
+        for row in rows[1:]:
+            if row and (value := read_date(row[0], request.date_order)) is not None:
+                row[0] = date_text(value)
     if request.clear_words and request.table_type not in CHART_TABLES:
         start = int(request.table_type != "column")
         rows[1:] = [
@@ -277,7 +286,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         origin=request.origin,
         struck_reason=request.struck_reason if set(reasons) - by_hand else None,
     )
-    paired = request.replicates == "paired_rows"
+    paired, with_x = request.replicates == "paired_rows", request.table_type == "xy"
     mapping = RoleMapping(
         value="value",
         group=None if paired else "group",
@@ -287,8 +296,8 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         experimental_unit="unit",
         technical_repeat="repeat" if request.replicates == "technical_repeats" else None,
         factor_b=row_field if request.table_type == "grouped" else None,
-        x=row_field if request.table_type == "xy" else None,
-        x_unit=request.x_unit if request.table_type == "xy" else "unspecified",
+        x=row_field if with_x else None,
+        x_unit=request.x_unit if with_x else "unspecified",
         default_unit=request.unit,
         # The label the table's batch was given (``parse_sources``).
         batch="__labviz_batch",

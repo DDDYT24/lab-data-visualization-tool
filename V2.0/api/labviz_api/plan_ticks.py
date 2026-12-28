@@ -11,6 +11,7 @@ import math
 import sys
 from typing import Any
 
+from .dates import date_labels, date_ticks
 from .refusals import PreparationError
 from .render_contract import GEOMETRY
 
@@ -184,6 +185,8 @@ def controlled_axis(
     if axis["scale"] == "category":
         raise PreparationError("axis-control-category", "A category axis has no scale or limits.")
     scale = control["scale"]
+    if axis.get("dates") and scale != "linear":
+        raise PreparationError("axis-date-scale", "An axis of dates keeps its even scale.")
     if scale == "log10" and any(value <= 0 for value in values):
         raise PreparationError(
             "axis-log-nonpositive", "A log axis cannot show zero or negative values."
@@ -208,12 +211,16 @@ def controlled_axis(
         chosen = [float(value) for value in control["ticks"]]
         if any(not low <= value <= high for value in chosen):
             raise PreparationError("axis-ticks-outside", "Every tick must lie inside the axis.")
-        if scale == "linear":
+        if axis.get("dates"):
+            labels = date_labels(chosen)
+        elif scale == "linear":
             labels = chosen_labels(chosen)
         else:
             labels = [scale_label(value) for value in chosen]
         ticks = [{"value": v, "label": label} for v, label in zip(chosen, labels, strict=True)]
         rule = None
+    elif axis.get("dates"):
+        ticks, rule = date_ticks(low, high), None
     elif scale == "linear":
         # The rule names how the whole axis was framed; a manual domain was not framed by it.
         ticks, rule = axis_ticks(low, high), AXIS_NICE_RULE if control["domain"] is None else None

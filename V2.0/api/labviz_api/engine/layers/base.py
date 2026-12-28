@@ -98,6 +98,8 @@ class Layer:
         if self.x_axis == "numeric":
             if result.get("xScale") == "log10":
                 return [self.x_axis, result.get("xField", ""), "log10"]
+            if result.get("xKind"):
+                return [self.x_axis, result.get("xField", ""), result["xKind"]]
             return [self.x_axis, result.get("xField", "")]
         labels = [group["label"] for group in result["groups"]]
         if self.x_axis == "groupFactorB":

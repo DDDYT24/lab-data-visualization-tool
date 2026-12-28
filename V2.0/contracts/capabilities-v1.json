@@ -659,6 +659,7 @@
     "axis-control-3d": [],
     "axis-control-category": [],
     "axis-control-invalid": [],
+    "axis-date-scale": [],
     "axis-log-bars": [],
     "axis-log-nonpositive": [],
     "axis-residuals-linear": [],
@@ -734,6 +735,11 @@
       "outcome"
     ],
     "contingency-zero-margin": [],
+    "date-order": [
+      "row",
+      "column",
+      "cell"
+    ],
     "duplicate-columns": [
       "columns"
     ],
@@ -791,6 +797,7 @@
       "limit"
     ],
     "fit-comparison-kind": [],
+    "fit-dates": [],
     "fit-nonconvergent": [],
     "fit-not-suitable": [
       "reason"
@@ -813,6 +820,11 @@
     "invalid-columns": [],
     "invalid-csv": [
       "file"
+    ],
+    "invalid-date": [
+      "row",
+      "column",
+      "cell"
     ],
     "invalid-exclusion": [],
     "invalid-fit-method": [],
@@ -980,6 +992,10 @@
       "limit"
     ],
     "table-block-label": [],
+    "table-dates-first": [
+      "column",
+      "cell"
+    ],
     "table-duplicate-block": [
       "block"
     ],

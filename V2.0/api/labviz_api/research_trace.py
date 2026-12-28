@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .dates import date_text
 from .engine.layers import LAYERS
 from .engine.stats.fit_comparison import METHOD_LABELS as EC50_METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
@@ -149,7 +150,14 @@ def compared(
         if level is None or not followed_over:
             return counts.get((group, level))
         key = "sampleId" if unit == "sample" else "experimentalUnit"
-        return len({item[key] for item in members[group] if item[followed_over] == level})
+        dated = followed_over == "xValue" and result.get("xKind") == "date"
+        return len(
+            {
+                item[key]
+                for item in members[group]
+                if (date_text(item["xValue"]) if dated else item[followed_over]) == level
+            }
+        )
 
     def told(
         marks: list[str], groups: list[Any], at: Any, row: dict[str, Any] | None

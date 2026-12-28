@@ -53,6 +53,19 @@
         "grid": {
           "title": "Grid",
           "type": "boolean"
+        },
+        "dates": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dates"
         }
       },
       "required": [

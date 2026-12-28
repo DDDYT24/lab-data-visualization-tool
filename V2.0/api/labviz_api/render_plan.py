@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
+from .dates import date_domain, date_ticks
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
 from .engine.layers.counts import averages_repeats, count_text, unit_counts
@@ -76,6 +77,8 @@ class Axis(ResearchModel):
     title: str
     nice_rule: Literal["nice-1-2-5-v1"] | None
     grid: bool
+    #: Values are dates, the days since 1970-01-01; absent on every other axis.
+    dates: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PanelAxes(ResearchModel):
@@ -448,7 +451,7 @@ def merge_axis(plan: dict[str, Any], dimension: str, low: float, high: float) ->
     axis: dict[str, Any] = plan["panels"][0]["axes"][dimension]
     axis["domain"] = [low, high]
     if axis["scale"] == "linear":
-        axis["ticks"] = axis_ticks(low, high)
+        axis["ticks"] = date_ticks(low, high) if axis.get("dates") else axis_ticks(low, high)
     elif axis["scale"] == "log10":
         axis.update(controlled_axis(axis, {"scale": "log10", "domain": [low, high]}, []))
     return axis
@@ -624,7 +627,10 @@ def build_research_plan(
         for tick in drawn.x_axis["ticks"]:
             name, newline, count = tick["label"].partition("\n")
             tick["label"] = name[:36] + newline + count
-    if drawn.x_axis["scale"] == "linear":
+    if drawn.x_axis.get("dates"):
+        x_domain = date_domain(*drawn.x_axis["domain"])
+        drawn.x_axis.update(domain=x_domain, ticks=date_ticks(*x_domain), niceRule=None)
+    elif drawn.x_axis["scale"] == "linear":
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
     elif drawn.x_axis["scale"] == "log10":

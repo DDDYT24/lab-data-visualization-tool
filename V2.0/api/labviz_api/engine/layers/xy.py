@@ -245,6 +245,7 @@ def plan(context: PlanContext) -> LayerPlan:
             "domain": (min(p["x"] for p in points), max(p["x"] for p in points)),
             "title": result.get("xField", "X"),
             "grid": True,
+            **({"dates": True} if result.get("xKind") == "date" else {}),
         }
     )
     fits = result.get("fits")

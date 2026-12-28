@@ -10,10 +10,11 @@ from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from statistics import mean
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple, NoReturn
 
 from pydantic import Field, model_validator
 
+from .dates import DateOrder, date_order, date_text, either_order, means_date, read_date
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .table_rules import (
@@ -206,6 +207,8 @@ class PreparationPlan(ResearchModel):
     missing_reason: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")] | None = (
         Field(default=None, exclude_if=lambda value: value is None)
     )
+    #: How dates such as 03/04/2026 are read in the files; no cell of the column settles it.
+    date_order: DateOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: Where the data come from when they follow a workbook.
     workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -372,6 +375,55 @@ def number(row: dict[str, Any], field: str, text: str | None = None) -> float | 
             cell=cell,
         )
     return plain_number(value)
+
+
+class XValues(NamedTuple):
+    #: The X of each row, by its id.
+    values: dict[str, float | None]
+    dates: bool
+
+
+def x_values(rows: list[dict[str, Any]], field: str, order: DateOrder | None = None) -> XValues:
+    """A column X: numbers, or dates where it holds more dates than numbers.
+
+    The order of day and month is that of the plan, or the one that a cell of the column settles.
+    """
+    texts = [row["cells"][field].strip() for row in rows]
+    others = [text for text in texts if not is_number(text)]
+    dates = sum(map(means_date, others))
+    if not dates or len(texts) - len(others) > dates:
+        return XValues({row["id"]: number(row, field) for row in rows}, False)
+    order = order or date_order(texts)
+    values = {}
+    for row, text in zip(rows, texts, strict=True):
+        value = read_date(text, order)
+        if value is None and text and not no_value(text):
+            refuse_date(row, field, text, order)
+        values[row["id"]] = value
+    return XValues(values, True)
+
+
+def refuse_date(row: dict[str, Any], field: str, text: str, order: DateOrder | None) -> NoReturn:
+    line = next(refs for refs in (row["origins"].get(field), *row["origins"].values()) if refs)
+    at = line[0]["row"]
+    if order is None and either_order(text):
+        day_first, month_first = (read_date(text, "dmy") or 0.0, read_date(text, "mdy") or 0.0)
+        fail(
+            "date-order",
+            f"Row {at}, {field}: {text} can be two dates.",
+            row=at,
+            column=field,
+            cell=text,
+            dmy=date_text(day_first),
+            mdy=date_text(month_first),
+        )
+    raise PreparationError(
+        "invalid-date",
+        f"Row {at}, {field}: {short(text)} is not a date.",
+        row=at,
+        column=field,
+        cell=short(text),
+    )
 
 
 def require_fields(columns: list[str], fields: list[str]) -> None:
@@ -548,7 +600,8 @@ def read_table(
         )
     levels: set[str | float] = set()
     expanded = []
-    read = [*fields, *([step.row_field] if step.table_type == "xy" and step.row_field else [])]
+    x_field = step.row_field if step.table_type == "xy" else None
+    read = [*fields, *([x_field] if x_field else [])]
 
     if step.replicates == "paired_rows" and not len(step.blocks) == len(fields) == 2:
         fail("table-pair-columns", "Pairs need exactly two columns, each with its own name.")
@@ -556,17 +609,24 @@ def read_table(
     def readings() -> Iterator[str]:
         return (row["cells"][field] for row in rows for field in read)
 
+    used = [row for row in rows if any(row["cells"][field].strip() for field in fields)]
+    dated = (
+        x_values(used, x_field)
+        if x_field and any(means_date(row["cells"][x_field]) for row in used)
+        else None
+    )
     # Units are numbered by their row among the table's rows, continuing across stacked files.
     # Refusals name the row as lineage and the grid do: the line of the source, the header 1.
     for number_in_table, row in enumerate(rows, 1):
         cells = row["cells"]
         line = row["origins"][fields[0]][0]["row"]
         filled = [field for field in fields if cells[field].strip()]
-        if filled and step.table_type == "xy":
-            x_text = cells[step.row_field or ""]
-            if not is_number(x_text):
-                refuse_cell(x_text, step.row_field or "", line, readings(), x=True)
-            x = plain_number(x_text)
+        if filled and x_field:
+            x_text = cells[x_field]
+            date_x = dated.values[row["id"]] if dated and dated.dates else None
+            if date_x is None and not is_number(x_text):
+                refuse_cell(x_text, x_field, line, readings(), x=True)
+            x = plain_number(x_text) if date_x is None else date_x
         if filled and step.table_type == "grouped" and not cells[step.row_field or ""].strip():
             fail(
                 "table-row-label",
@@ -576,7 +636,7 @@ def read_table(
         # A unit followed across the rows is measured once at each level.
         if filled and step.replicates == "repeated_units":
             level_text = cells[step.row_field or ""].strip()
-            level = x if step.table_type == "xy" else level_text
+            level = x if x_field else level_text
             if level in levels:
                 file = str(cells.get("__labviz_source", ""))
                 files = len({row["cells"].get("__labviz_source") for row in rows})
@@ -695,6 +755,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "invalid-exclusion", "Exclusions require unique observation IDs and non-empty reasons."
         )
     states: Counter[str] = Counter()
+    placed = x_values(rows, mapping.x, plan.date_order) if mapping.x else None
     for row in rows:
         cells = row["cells"]
 
@@ -738,7 +799,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         # V2.5 added appear only when their role is mapped: data without them gives the result,
         # and the hash, that V2.4 gave.
         factor_b = {"factorB": get("factor_b")} if mapping.factor_b else {}
-        x = {"xValue": number(row, mapping.x)} if mapping.x else {}
+        x = {"xValue": placed.values[row["id"]]} if placed else {}
         if sample_id:
             sample = {
                 "id": sample_id,
@@ -928,6 +989,8 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "observations": observations,
         "summary": summary,
         "history": history,
+        # Absent for numbers, whose snapshots stay as they were.
+        **({"xKind": "date"} if placed and placed.dates else {}),
         "plan": plan.model_dump(mode="json", by_alias=True),
     }
 

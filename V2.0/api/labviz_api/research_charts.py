@@ -514,6 +514,13 @@ def _compute_chart(
         result["factorLevels"] = _ordered(levels, spec.level_order)
     if layer.x_axis == "numeric":
         result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
+        if prepared.get("xKind"):
+            # Absent for numbers, whose results stay as they were.
+            result["xKind"] = prepared["xKind"]
+            if spec.fit is not None or spec.peak_fit is not None:
+                raise PreparationError(
+                    "fit-dates", "A curve needs X as numbers, such as the days since the start."
+                )
     for group in result["groups"]:
         if layer.x_axis in {"groupFactorB", "numeric"}:
             group.update(summary=None, summaryN=None)

@@ -226,7 +226,7 @@ OTHER_MEANINGS = {
     "api/labviz_api/plan_axes.py": 2,
     "api/labviz_api/figure_spec.py": 3,  # the layer kinds of FigureSpec v2, a contract of its own
     "web/src/domain/figure-spec.ts": 3,
-    "api/labviz_api/research_preparation.py": 4,  # the XY input table, independent of chart kind
+    "api/labviz_api/research_preparation.py": 2,  # the XY input table, independent of chart kind
     "api/labviz_api/research_tables.py": 4,
     "api/labviz_api/table_rules.py": 1,
     "api/labviz_api/research_chart_draft.py": 1,

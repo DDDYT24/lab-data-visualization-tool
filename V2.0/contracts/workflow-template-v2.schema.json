@@ -1782,6 +1782,22 @@
           "default": null,
           "title": "Missingreason"
         },
+        "dateOrder": {
+          "anyOf": [
+            {
+              "enum": [
+                "dmy",
+                "mdy"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dateorder"
+        },
         "workbook": {
           "anyOf": [
             {

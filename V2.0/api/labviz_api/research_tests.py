@@ -20,10 +20,11 @@ import math
 import re
 from collections import defaultdict
 from itertools import combinations
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn, cast
 
 from pydantic import Field
 
+from .dates import date_text
 from .engine.layers import LAYERS
 from .engine.layers.xy import X_POOLING_FAMILIES
 from .engine.stats.auc import InternalTimeGap, UnitArea, comparable_areas
@@ -361,6 +362,7 @@ def _subjects(
     chosen: list[str | None],
     summary_values: Any,
     order: LevelOrder | None,
+    dates: bool,
 ) -> tuple[list[list[float]], list[str | None], list[Level], str]:
     """Repeated measures: each unit's value at every level, the units of each group in turn.
 
@@ -392,7 +394,10 @@ def _subjects(
             members.append(label)
         for k, level in enumerate(levels):
             if all(math.isnan(values[k]) for values in readings[-len(units) :]):
-                _empty_cell(label, level)
+                _empty_cell(label, date_text(cast(float, level)) if dates else level)
+    if dates:
+        # Told as dates from here on: in tables, comparisons and the methods.
+        levels = [date_text(cast(float, level)) for level in levels]
     return readings, members, levels, field
 
 
@@ -482,7 +487,7 @@ def run_test(
             names = [{"group": label, "level": level} for label, level in cells]
         elif method.family == "repeated":
             readings, members, levels, field = _subjects(
-                test, groups, chosen, summary_values, order
+                test, groups, chosen, summary_values, order, result.get("xKind") == "date"
             )
             if test.comparisons == "per_time" and len(chosen) < 2:
                 raise PreparationError(
