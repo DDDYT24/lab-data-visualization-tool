@@ -105,7 +105,7 @@ try {
     await expect(page.getByTestId('research-status')).toHaveText('Saved state');
     const researchFile = path.join(fixtures, mode === 'large' ? 'desktop-100k.csv' : 'desktop-small.csv');
     await research.locator('input[type="file"][accept^=".csv"]').first().setInputFiles(researchFile);
-    await research.getByRole('button', { name: 'More metadata, limits and experimental records', exact: true }).click();
+    await research.getByRole('button', { name: /^Sample, unit, X and other columns/ }).click();
     for (const [label, field] of [['Measurement value', 'value'], ['Sample ID', 'sample'], ['Independent experimental unit', 'sample'], ['Unit column', 'unit'], ['Group', 'group'], ['Time point', 'time'], ['Pair key', 'pair']]) {
       await research.getByRole('combobox', { name: label, exact: true }).fill(field);
       await research.getByRole('combobox', { name: label, exact: true }).press('Tab');
