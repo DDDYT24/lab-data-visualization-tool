@@ -23,8 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preferences import Preferences
 from process_job import OwnedJob
-from session import Session, log_file
-from maintenance import DATA_EPOCH, Maintenance, is_damaged, start_seconds
+from session import Session, failure, log_file
+from maintenance import DATA_EPOCH, Maintenance, go_back, is_damaged, start_seconds
 from updates import UpdateCheck
 from workbook_links import Dialog, WorkbookLinks
 
@@ -259,10 +259,10 @@ def choose_copy(maintenance, requests):
 
     Nothing is changed until one is chosen, and the damaged work is set aside, not deleted.
     """
-    refused = set()
+    refused, warned, reason = set(), None, None
     while True:
         copies = [copy for copy in maintenance.daily()["copies"] if copy["id"] not in refused]
-        emit("choose-copy", copies=copies, failed=bool(refused))
+        emit("choose-copy", copies=copies, reason=reason)
         while True:
             action = requests.get()
             # Nothing is open yet that could be lost: the window exits without asking.
@@ -271,11 +271,16 @@ def choose_copy(maintenance, requests):
             chosen = action.removeprefix("copy-chosen:")
             if chosen in {copy["id"] for copy in copies}:
                 break
-        emit("progress", message="Going back to the copy you chose")
-        maintenance.submit({"action": "go-back", "copy": chosen})
-        if maintenance.execute()["state"] == "completed":
+        emit("progress", message="Going back to the backup you chose")
+        try:
+            go_back(maintenance.owner, maintenance.payload, chosen, warned == chosen)
             return True
-        refused.add(chosen)
+        except Exception as error:
+            reason = failure(error).get("code", "failed")
+            if reason == "copy-incomplete":
+                warned = chosen
+            elif reason != "storage-full":
+                refused.add(chosen)
 
 
 def program_version(payload: Path) -> str:

@@ -2,6 +2,7 @@
 import json
 import queue
 import shutil
+import sqlite3
 import threading
 import unittest
 from unittest.mock import patch
@@ -164,9 +165,55 @@ class DailyCopiesTests(unittest.TestCase):
         (self.profile.root / 'daily/copies/00000002/labviz.db').write_bytes(b'damaged as well')
         chosen, told = self.offered('copy-chosen:own-2', 'copy-chosen:own-1')
         self.assertTrue(chosen)
-        offers = [([copy['id'] for copy in fields['copies']], fields['failed']) for kind, fields in told if kind == 'choose-copy']
-        self.assertEqual(offers, [(['own-2', 'own-1'], False), (['own-1'], True)])
+        offers = [([copy['id'] for copy in fields['copies']], fields['reason']) for kind, fields in told if kind == 'choose-copy']
+        self.assertEqual(offers, [(['own-2', 'own-1'], None), (['own-1'], 'failed')])
         self.assertFalse(list(self.profile.root.glob('*-staging-*')))
+
+    def test_a_database_the_disk_does_not_give_back_is_offered_the_copies(self):
+        self.copy()
+        for code, offered in ((sqlite3.SQLITE_IOERR_READ, True), (sqlite3.SQLITE_BUSY, False), (sqlite3.SQLITE_READONLY, False)):
+            error = sqlite3.OperationalError('cannot be read')
+            error.sqlite_errorcode = code
+            self.ended(False)
+            with patch.object(daily_copies, 'check_database', side_effect=error):
+                self.assertEqual(maintenance.is_damaged(self.owner, self.payload), offered)
+
+    def test_a_full_disk_refuses_no_copy(self):
+        self.copy()
+        self.damage()
+        full = OSError(28, 'No space left on device')
+        full.code = 'storage-full'
+        with patch.object(controller, 'go_back', side_effect=[full, None]):
+            chosen, told = self.offered('copy-chosen:own-1', 'copy-chosen:own-1')
+        self.assertTrue(chosen)
+        self.assertEqual([(len(fields['copies']), fields['reason']) for kind, fields in told if kind == 'choose-copy'],
+                         [(1, None), (1, 'storage-full')])
+
+    def test_a_copy_with_lost_files_is_marked_and_used_when_chosen_once_more(self):
+        made = self.copy()
+        record = self.profile.root / 'daily/copies/00000001/copy.json'
+        told = {**{name: value for name, value in made.items() if name != 'number'}, 'objects': ['a' * 64], 'missing': ['a' * 64]}
+        maintenance.atomic(record, maintenance.encoded(told))
+        self.assertEqual([copy['complete'] for copy in self.maintenance.daily()['copies']], [False])
+        self.maintenance.submit({'action': 'go-back', 'copy': 'own-1'})
+        result = self.maintenance.execute()
+        self.assertEqual((result['state'], result['code']), ('failed', 'copy-incomplete'))
+        self.maintenance.submit({'action': 'go-back', 'copy': 'own-1'})
+        self.assertEqual(self.maintenance.execute()['state'], 'completed')
+
+        self.damage()
+        chosen, told = self.offered('copy-chosen:own-1', 'copy-chosen:own-1')
+        self.assertTrue(chosen)
+        self.assertEqual([fields['reason'] for kind, fields in told if kind == 'choose-copy'], [None, 'copy-incomplete'])
+
+    def test_what_is_left_of_a_deleted_folder_and_a_damaged_backup_are_still_listed(self):
+        self.copy()
+        disk = self.root / 'disk'
+        disk.mkdir()
+        self.choose_in_window(str(disk))
+        self.request('/maintenance/daily-folder', {'own': False})
+        shutil.rmtree(self.profile.root / 'daily/copies')
+        self.assertIn('daily', {copy['reason'] for copy in self.maintenance.space()['copies']})
 
 
 if __name__ == '__main__':

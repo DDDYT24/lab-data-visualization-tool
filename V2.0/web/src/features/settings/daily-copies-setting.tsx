@@ -44,7 +44,7 @@ export function DailyCopiesSetting() {
         {!!daily.copies.length && <Button onClick={ask} variant="outlined">{t("dailyBack")}</Button>}
       </Stack>
     } />
-    {daily.problem && <Alert severity={daily.problem === "database-damaged" ? "error" : "warning"} sx={{ mb: 1.5 }}>{t(`dailyProblems.${daily.problem}`)}</Alert>}
+    {daily.problem && <Alert severity={daily.problem === "database-damaged" ? "error" : "warning"} sx={{ mb: 1.5 }}>{t(daily.problem === "database-damaged" && !daily.copies.length ? "dailyDamagedAlone" : `dailyProblems.${daily.problem}`)}</Alert>}
     {choose.isError && <Alert severity="error" sx={{ mb: 1.5 }}>{t("dailyFolderFailed")}</Alert>}
     {(daily.canChoose || daily.folder) && <Stack direction="row" spacing={1} sx={{ alignItems: "center", pb: 1.5 }}>
       <Typography sx={{ flex: "none" }} variant="body2">{t("dailyFolder")}</Typography>
@@ -57,10 +57,10 @@ export function DailyCopiesSetting() {
       <DialogContent>
         <DialogContentText>{t("dailyBackBody")}</DialogContentText>
         <RadioGroup aria-label={t("dailyBackTitle")} onChange={(_, value) => setChosen(value)} sx={{ mt: 1.5 }} value={chosen}>
-          {daily.copies.map(copy => <FormControlLabel control={<Radio size="small" />} disabled={waiting} key={copy.id} label={date(copy.createdUtcSeconds)} slotProps={{ typography: { sx: { fontVariantNumeric: "tabular-nums" }, variant: "body2" } }} value={copy.id} />)}
+          {daily.copies.map(copy => <FormControlLabel control={<Radio size="small" />} disabled={waiting} key={copy.id} label={date(copy.createdUtcSeconds) + (copy.complete ? "" : ` · ${t("dailyIncomplete")}`)} slotProps={{ typography: { sx: { fontVariantNumeric: "tabular-nums" }, variant: "body2" } }} value={copy.id} />)}
         </RadioGroup>
         {waiting && <Alert severity="info" sx={{ mt: 2 }}>{t("dailyBackWaiting")}</Alert>}
-        {failed && <Alert severity="error" sx={{ mt: 2 }}>{t(operation?.code === "storage-full" ? "dailyBackFull" : "dailyBackFailed")}</Alert>}
+        {failed && <Alert severity={operation?.code === "copy-incomplete" ? "warning" : "error"} sx={{ mt: 2 }}>{t(operation?.code === "storage-full" ? "dailyBackFull" : operation?.code === "copy-incomplete" ? "dailyBackIncomplete" : "dailyBackFailed")}</Alert>}
       </DialogContent>
       <DialogActions>
         <Button disabled={waiting} onClick={() => setOpen(false)}>{t("dailyBackCancel")}</Button>

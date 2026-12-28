@@ -754,6 +754,9 @@
       "storage-full": "磁盘空间不足，没有完成每日备份。请腾出空间，一小时内会自动重试。",
       "backup-failed": "每日备份没有完成，一小时内会自动重试。"
     },
+    "dailyDamagedAlone": "每日备份发现已保存的数据有损坏，而且还没有完好的备份。请先导出还需要的内容，再退出 LabViz。",
+    "dailyIncomplete": "不完整",
+    "dailyBackIncomplete": "这份备份有文件丢失，部分图或数据会缺少。数据没有改变。再次点击“退回”即可照样退回。",
     "dailyBackTitle": "退回到某一天的备份",
     "dailyBackBody": "已保存的数据会变回当时的样子。现在的数据会另外保留，不会删除。LabViz 会短暂关闭工作区。",
     "dailyBackWaiting": "正在等待进行中的操作结束……",

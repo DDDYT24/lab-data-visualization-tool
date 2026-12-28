@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .daily_copies import (
     DatabaseDamagedError,
+    IncompleteCopyError,
     check_opens,
     choose_folder,
     chosen_folder,
@@ -40,6 +41,7 @@ __all__ = [
     "backed_up",
     "go_back_to_copy",
     "DatabaseDamagedError",
+    "IncompleteCopyError",
     "check_opens",
     "choose_folder",
     "chosen_folder",

@@ -8,13 +8,14 @@ import os
 import shutil
 import sqlite3
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .daily_copies import copies_of, unpack_copy
+from .daily_copies import IncompleteCopyError, copies_of, unpack_copy
 from .installed_profile import APP_ID, DATA_EPOCH, InstalledProfile, atomic_json, unlinked
 from .source_data import (
     backup_data,
@@ -165,6 +166,16 @@ def _journal_paths(profile: InstalledProfile, document: dict[str, Any]) -> tuple
     return incoming, retained
 
 
+def _rename(source: Path, destination: Path) -> None:
+    """Rename a folder, which another program may be reading for a moment."""
+    for _ in range(20):
+        try:
+            return os.replace(source, destination)
+        except PermissionError:
+            time.sleep(0.1)
+    os.replace(source, destination)
+
+
 def _recover(profile: InstalledProfile) -> None:
     journal = unlinked(profile.root / "restore-journal.json")
     if not journal.exists():
@@ -182,9 +193,8 @@ def _recover(profile: InstalledProfile) -> None:
         if profile.data.exists():
             if retained.exists():
                 raise ValueError("Ambiguous restore state; all copies retained.")
-            unlinked(profile.data)
-            os.replace(profile.data, retained)
-        os.replace(incoming, profile.data)
+            _rename(unlinked(profile.data), retained)
+        _rename(incoming, profile.data)
     elif not profile.data.exists():
         if retained.exists():
             os.replace(retained, profile.data)
@@ -203,7 +213,8 @@ def recover_profile(profile: InstalledProfile) -> None:
         # Without a journal nothing refers to what an exchange was cut off while preparing.
         for pattern in ("copy-staging-*", "restore-staging-*"):
             for path in profile.root.glob(pattern):
-                shutil.rmtree(unlinked(path))
+                # One that is still held by another program goes at a later start.
+                shutil.rmtree(unlinked(path), ignore_errors=True)
 
 
 def replace_active(profile: InstalledProfile, backup: Path) -> Path:
@@ -230,18 +241,32 @@ def replace_active(profile: InstalledProfile, backup: Path) -> Path:
                 "files": manifest["files"],
             },
         )
-        _recover(profile)
+        try:
+            _recover(profile)
+        except OSError:
+            if profile.data.exists() and not retained.exists():
+                # Nothing was changed yet, and the next start shall not do it unasked.
+                (profile.root / "restore-journal.json").unlink()
+                shutil.rmtree(incoming, ignore_errors=True)
+            raise
         return retained
 
 
-def go_back_to_copy(profile: InstalledProfile, identifier: str) -> Path:
-    """Put a daily copy in the place of the saved work; returns where that work is kept."""
+def go_back_to_copy(
+    profile: InstalledProfile, identifier: str, *, incomplete: bool = False
+) -> Path:
+    """Put a daily copy in the place of the saved work; returns where that work is kept.
+
+    A copy with lost files is refused before anything changes, unless `incomplete` allows it.
+    """
     record = next((copy for copy in copies_of(profile) if copy["id"] == identifier), None)
     if record is None:
         raise ValueError("This copy is not there any more.")
-    staging = unlinked(profile.root / ("copy-staging-" + uuid4().hex))
+    staging = unlinked(profile.root / ("copy-staging-" + uuid4().hex[:8]))
     try:
-        unpack_copy(record["folder"], record, staging)
+        lost = unpack_copy(record["folder"], record, staging, profile.data / "objects")
+        if lost and not incomplete:
+            raise IncompleteCopyError(f"{len(lost)} files of this copy are lost.")
         _identify(profile, staging, write_manifest(staging, record["folder"]), record["dataEpoch"])
         return replace_active(profile, staging)
     finally:

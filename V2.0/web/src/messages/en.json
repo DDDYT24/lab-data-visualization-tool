@@ -754,6 +754,9 @@
       "storage-full": "There was no room for the daily backup. Free some space; it is tried again within an hour.",
       "backup-failed": "The daily backup could not be made. It is tried again within an hour."
     },
+    "dailyDamagedAlone": "The daily backup found damage in your saved work, and there is no good backup yet. Export what you still need, then exit LabViz.",
+    "dailyIncomplete": "incomplete",
+    "dailyBackIncomplete": "Files of this backup are lost, so some figures or data would be missing. Nothing was changed. Press Go back again to go back all the same.",
     "dailyBackTitle": "Go back to a daily backup",
     "dailyBackBody": "Your saved work becomes what it was then. What you have now is set aside, not deleted. LabViz closes the workspace for a moment.",
     "dailyBackWaiting": "Waiting until running work has finished…",

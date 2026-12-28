@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
@@ -24,6 +25,7 @@ from labviz_api.artifacts import (
 )
 from labviz_api.local_schema import connect, prepare_local_database
 from labviz_api.persistence_types import storage_full
+from labviz_api.source_data import check_database
 from scripts.saved_work import FIXTURE, unpack
 
 WHO = {"profileId": "p" * 32, "dataEpoch": 5}
@@ -184,9 +186,9 @@ def test_a_copy_cut_off_at_any_file_is_no_copy_and_the_next_one_is_whole(
         (folder / "copies/00000001").mkdir()
         (folder / "copies/00000001/labviz.db").write_bytes(b"half")
         (folder / "objects/ab").mkdir(exist_ok=True)
-        (folder / "objects/ab/half.new").write_bytes(b"half")
+        (folder / "objects/ab/.labviz-upload-half").write_bytes(b"half")
         assert copy(data, folder)["missing"] == []
-        assert not list(folder.glob("objects/*/*.new"))
+        assert not list(folder.glob("objects/*/.labviz-upload-*"))
 
 
 def test_a_clock_that_is_set_back_neither_stops_the_copies_nor_changes_their_order(
@@ -222,3 +224,120 @@ def test_nothing_is_swept_while_the_files_are_copied(data: Path, tmp_path: Path)
         record = copy(data, folder, stopped=delete_the_project_first)
     assert deleted == [0] and record["missing"] == []
     assert sweep(data / "labviz.db", store) >= len(record["objects"])
+
+
+def test_folders_and_records_that_are_not_ours_are_left_alone(data: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "daily"
+    copy(data, folder)
+    for name in ("00000009 (PC-2)", "2025 mine", "00000001 - Copy"):
+        shutil.copytree(folder / "copies/00000001", folder / "copies" / name)
+        (folder / "copies" / name / "copy.json").rename(folder / "copies" / name / "mine.json")
+    assert not daily.is_due(folder)
+    change(data, "Later")
+    assert copy(data, folder)["number"] == 2
+    assert len(list((folder / "copies").iterdir())) == 5
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"objects": ["../../../../../EVIL.bat"]},
+        {"missing": ["C:/Windows"]},
+        {"databaseSha256": "x"},
+        {"createdUtcSeconds": float("inf")},
+        {"checkedUtcSeconds": "now"},
+        {"dataEpoch": "5"},
+        {"profileId": None},
+        {"objects": None},
+        {"format": "labviz-daily-copy-v2"},
+    ],
+)
+def test_a_record_that_is_not_right_is_no_copy_and_loses_no_file(
+    data: Path, tmp_path: Path, wrong: dict[str, Any]
+) -> None:
+    folder = tmp_path / "daily"
+    copy(data, folder)
+    path = folder / "copies/00000001/copy.json"
+    path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), **wrong}), "utf-8")
+    kept = files(folder)
+    assert daily.list_copies(folder) == []
+    with connect(data / "labviz.db") as connection:
+        connection.execute("DELETE FROM projects")
+    copy(data, folder)
+    assert files(folder) == kept
+    for day in range(daily.KEPT):
+        change_version(data, day + 1)
+        copy(data, folder)
+    # Seven good ones are there now, and the damaged one is older.
+    assert not path.parent.exists() and files(folder) == {}
+
+
+def change_version(data: Path, version: int) -> None:
+    with connect(data / "labviz.db") as connection:
+        connection.execute(f"PRAGMA user_version = {version}")
+
+
+def test_a_file_the_disk_does_not_give_back_ends_no_copy(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "daily"
+    digests = copy(data, tmp_path / "whole")["objects"]
+    unreadable = {data / "objects/artifacts" / digests[0][:2] / digests[0]}
+    open_file = Path.open
+
+    def refuse(path: Path, *args: Any, **more: Any) -> Any:
+        if path in unreadable:
+            raise PermissionError(errno.EACCES, "Bad sector", str(path))
+        return open_file(path, *args, **more)
+
+    monkeypatch.setattr(Path, "open", refuse)
+    assert copy(data, folder)["missing"] == [digests[0]]
+    unreadable = {folder / "objects" / digests[1][:2] / digests[1]}
+    change(data, "Later")
+    assert copy(data, folder)["missing"] == []
+
+
+def test_damage_on_the_disk_of_the_copies_is_not_told_as_damage_of_the_work(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = check_database
+
+    def damaged(path: Path, stopped: Any = None) -> None:
+        if path.parent != data:
+            raise sqlite3.DatabaseError("database disk image is malformed")
+        check(path, stopped)
+
+    monkeypatch.setattr(daily, "check_database", damaged)
+    with pytest.raises(OSError, match="read back"):
+        copy(data, tmp_path / "daily")
+
+
+def test_a_missing_database_is_damage_and_none_is_made_in_its_place(
+    data: Path, tmp_path: Path
+) -> None:
+    for path in data.glob("labviz.db*"):
+        path.unlink()
+    with pytest.raises(daily.DatabaseDamagedError):
+        copy(data, tmp_path / "daily")
+    assert not list(data.glob("labviz.db*"))
+
+
+def test_the_copy_of_a_large_database_stops_in_the_middle_and_writers_go_on(
+    data: Path, tmp_path: Path
+) -> None:
+    with connect(data / "labviz.db") as connection:
+        connection.execute("CREATE TABLE filler (bytes BLOB)")
+        connection.executemany("INSERT INTO filler VALUES (?)", [(os.urandom(100_000),)] * 300)
+    asked: list[int] = []
+
+    def write_and_go_on() -> bool:
+        change(data, f"Edit {len(asked)}")
+        asked.append(1)
+        return False
+
+    assert copy(data, tmp_path / "daily", stopped=write_and_go_on)["missing"] == []
+    assert len(asked) > 20
+
+    left = iter(range(3))
+    assert copy(data, tmp_path / "cut", stopped=lambda: next(left, None) is None) is None
+    assert not list((tmp_path / "cut/copies").iterdir())

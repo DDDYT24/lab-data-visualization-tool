@@ -14,7 +14,7 @@ const dailySchema = z.object({
   /** The folder the user chose; null for the one inside the data of LabViz. */
   folder: z.string().nullable(),
   problem: z.enum(["database-damaged", "folder-missing", "storage-full", "backup-failed"]).nullable(),
-  copies: z.array(z.object({ id: z.string(), createdUtcSeconds: z.number(), checkedUtcSeconds: z.number() })),
+  copies: z.array(z.object({ id: z.string(), createdUtcSeconds: z.number(), checkedUtcSeconds: z.number(), complete: z.boolean() })),
   canChoose: z.boolean(),
 });
 export type DailyCopies = z.infer<typeof dailySchema>;

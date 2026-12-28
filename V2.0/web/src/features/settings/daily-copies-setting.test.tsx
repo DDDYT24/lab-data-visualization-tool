@@ -12,19 +12,19 @@ import { DailyCopiesSetting } from "./daily-copies-setting";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined, container: HTMLDivElement;
 const copies = [
-  { id: "own-9", createdUtcSeconds: 1_798_000_000, checkedUtcSeconds: 1_798_100_000 },
-  { id: "own-8", createdUtcSeconds: 1_797_900_000, checkedUtcSeconds: 1_797_900_000 },
+  { id: "own-9", createdUtcSeconds: 1_798_000_000, checkedUtcSeconds: 1_798_100_000, complete: true },
+  { id: "own-8", createdUtcSeconds: 1_797_900_000, checkedUtcSeconds: 1_797_900_000, complete: false },
 ];
 const own = { folder: null, problem: null, copies, canChoose: true };
 
-async function mount({ daily = own as object, chosen = own as object, operation = "waiting", desktop = true } = {}) {
+async function mount({ daily = own as object, chosen = own as object, operation = "waiting", code = undefined as string | undefined, desktop = true } = {}) {
   const asked: { path: string; body?: unknown }[] = [];
   if (desktop) Object.defineProperty(window, "labvizDesktopTransport", { configurable: true, value: { url: "http://127.0.0.1:51234/preferences", token: "test-only" } });
   vi.stubGlobal("fetch", vi.fn(async (url: URL, options: RequestInit) => {
     asked.push({ path: url.pathname, body: options.body && JSON.parse(String(options.body)) });
     const answers: Record<string, object> = {
       "/maintenance/daily": daily, "/maintenance/daily-folder": chosen,
-      "/maintenance/submit": { requestId: "r", state: "waiting" }, "/maintenance/status": { operation: { requestId: "r", state: operation } },
+      "/maintenance/submit": { requestId: "r", state: "waiting" }, "/maintenance/status": { operation: { requestId: "r", state: operation, code } },
     };
     return { ok: true, json: async () => answers[url.pathname] };
   }));
@@ -65,6 +65,14 @@ it("says that nothing changed when going back fails", async () => {
   await press("Go back…");
   await press("Go back", dialog());
   expect(dialog().textContent).toContain("Nothing was changed");
+});
+
+it("marks a copy with lost files, and asks once more before it is used", async () => {
+  await mount({ operation: "failed", code: "copy-incomplete" });
+  await press("Go back…");
+  expect(dialog().textContent).toMatch(/· incomplete/);
+  await press("Go back", dialog());
+  expect(dialog().textContent).toContain("Press Go back again");
 });
 
 it("shows the folder that the window's dialog gave", async () => {

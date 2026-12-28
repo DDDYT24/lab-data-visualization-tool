@@ -31,12 +31,19 @@ class DailyBackup:
     def __init__(self, profile: InstalledProfile) -> None:
         self.profile = profile
         self._failed: tuple[Path | None, float] | None = None
+        self._logged: str | None = None
         self._stop = threading.Event()
 
     def run(self) -> None:
         """Make the copy of the day when it is due. A failure is kept to be shown, not raised."""
         if self._stop.is_set():
             return
+        try:
+            self._run()
+        except OSError:
+            LOGGER.exception("The state of the daily copies could not be read")
+
+    def _run(self) -> None:
         chosen = chosen_folder(self.profile)
         # Another folder is tried at once.
         if self._failed and self._failed[0] == chosen and time.monotonic() < self._failed[1]:
@@ -60,7 +67,9 @@ class DailyBackup:
                     )
             self._failed = None
         except Exception as error:
-            self._failed = (chosen, time.monotonic() + RETRY_SECONDS)
+            # A folder that is missing costs nothing to look for each minute.
+            wait = 0 if isinstance(error, FolderMissingError) else RETRY_SECONDS
+            self._failed = (chosen, time.monotonic() + wait)
             problem = (
                 "database-damaged"
                 if isinstance(error, DatabaseDamagedError)
@@ -70,7 +79,9 @@ class DailyBackup:
                 if storage_full(error)
                 else "backup-failed"
             )
-            LOGGER.exception("The daily copy was not made")
+            if problem != self._logged:
+                LOGGER.exception("The daily copy was not made")
+        self._logged = problem
         # For the desktop, which shows it. On a full disk it may not be written either.
         with suppress(OSError):
             if problem != problem_of(self.profile):

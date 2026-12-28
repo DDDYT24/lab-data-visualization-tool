@@ -23,14 +23,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from labviz_api.artifacts import local_artifact_store, remember
 from labviz_api.config import Settings
 from labviz_api.daily_backup import DailyBackup
 from labviz_api.daily_copies import (
     DatabaseDamagedError,
+    IncompleteCopyError,
     check_opens,
     choose_folder,
     copies_of,
     list_copies,
+    make_copy,
     problem_of,
 )
 from labviz_api.installed_lifecycle import (
@@ -45,6 +48,7 @@ from labviz_api.installed_lifecycle import (
 )
 from labviz_api.installed_profile import DATA_EPOCH, InstalledProfile, cookie_suffix
 from labviz_api.installed_server import local_server
+from labviz_api.local_schema import connect
 from labviz_api.main import create_app
 from labviz_api.source_data import file_sha
 
@@ -478,6 +482,88 @@ def test_going_back_works_from_a_damaged_database_and_leaves_no_half_exchange(
     assert (retained / "labviz.db").read_bytes().startswith(b"not a database")
     recover_profile(profile)
     assert not list(profile.root.glob("*-staging-*"))
+
+
+def test_going_back_checks_each_file_and_asks_once_more_when_some_are_lost(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(installed_app(profile, monkeypatch)):
+        pass
+    database = profile.data / "labviz.db"
+    store = local_artifact_store(database)
+    with connect(database) as connection:
+        digests = [
+            remember(connection, store, name, media_type="image/png")
+            for name in (b"damaged in the copies", b"lost in the copies", b"whole")
+        ]
+    make_copy(
+        profile.data,
+        profile.root / "daily",
+        identity={"profileId": profile.identifier, "dataEpoch": DATA_EPOCH},
+        references=[("local_artifacts", "sha256")],
+    )
+    damaged, lost, _ = (profile.root / "daily/objects" / name[:2] / name for name in digests)
+    damaged.write_bytes(b"other bytes")
+    lost.unlink()
+    objects = profile.data / "objects/artifacts"
+
+    go_back_to_copy(profile, "own-1")
+    # The present work had both.
+    assert all(file_sha(objects / name[:2] / name) == name for name in digests)
+
+    (objects / lost.name[:2] / lost.name).unlink()
+    (profile.data / "kept.txt").write_text("the work of now")
+    with pytest.raises(IncompleteCopyError):
+        go_back_to_copy(profile, "own-1")
+    assert (profile.data / "kept.txt").exists()
+    go_back_to_copy(profile, "own-1", incomplete=True)
+    assert not (objects / lost.name[:2] / lost.name).exists()
+    assert file_sha(objects / damaged.name[:2] / damaged.name) == damaged.name
+
+
+def test_an_exchange_that_is_refused_is_not_made_up_for_at_the_next_start(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(installed_app(profile, monkeypatch)):
+        pass
+    DailyBackup(profile).run()
+    (profile.data / "kept.txt").write_text("the work of now")
+    rename = os.replace
+
+    def held(source: Path, destination: Path) -> None:
+        if Path(source) == profile.data:
+            raise PermissionError("held by another program")
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", held)
+        patch.setattr(time, "sleep", lambda _: None)
+        with pytest.raises(PermissionError):
+            go_back_to_copy(profile, "own-1")
+    recover_profile(profile)
+    assert (profile.data / "kept.txt").exists()
+    assert not list(profile.root.glob("*-staging-*"))
+
+
+def test_the_copy_of_the_day_is_made_when_the_clean_up_fails(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleep = asyncio.sleep
+
+    async def soon(seconds: float, *rest: Any) -> None:
+        await sleep(min(seconds, 0.02), *rest)
+
+    def fails(_: Any) -> None:
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    app = installed_app(profile, monkeypatch)
+    monkeypatch.setattr(asyncio, "sleep", soon)
+    monkeypatch.setattr(type(app.state.project_store), "cleanup_expired", fails)
+    with TestClient(app):
+        until = time.monotonic() + 20
+        while not copies_of(profile) and time.monotonic() < until:
+            time.sleep(0.02)
+    assert copies_of(profile)
 
 
 def test_the_copies_go_to_the_chosen_folder_and_a_missing_one_is_told(

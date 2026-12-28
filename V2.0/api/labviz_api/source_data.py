@@ -7,11 +7,14 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
+
+from .persistence_types import require_room
 
 
 def file_sha(path: Path) -> str:
@@ -43,12 +46,14 @@ def safe_files(root: Path) -> list[Path]:
     return sorted(files)
 
 
-def check_database(path: Path) -> None:
+def check_database(path: Path, stopped: Callable[[], bool] | None = None) -> None:
     if path.is_symlink() or path.is_junction():
         raise ValueError("Linked databases are unsupported.")
     if not path.is_file():
         raise ValueError("No existing SQLite database found.")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        if stopped is not None:
+            connection.set_progress_handler(stopped, 100_000)
         if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("SQLite integrity check failed.")
         if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
@@ -118,7 +123,14 @@ def backup_data(data: Path, destination: Path) -> dict[str, Any]:
         raise ValueError("Object storage path is not a directory.")
     # SQLite-only projects may never create the optional object directory.
     objects = safe_files(data / "objects") if (data / "objects").is_dir() else []
-    destination.mkdir(parents=True, exist_ok=False)
+    kept = [database, *data.glob("labviz.db-wal")]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    require_room(
+        destination.parent,
+        # The database is copied twice: as it lies there, and as one file.
+        2 * sum(path.stat().st_size for path in kept) + sum(f.stat().st_size for f in objects),
+    )
+    destination.mkdir(exist_ok=False)
     (destination / "objects").mkdir()
     # SQLite read-only WAL connections can create shared-memory sidecars. Read a
     # stopped-writer copy instead, preserving every byte in the original directory.
@@ -179,7 +191,9 @@ def restore_copy(backup: Path, destination: Path) -> dict[str, Any]:
     manifest = verify_backup(backup)
     if destination.resolve().is_relative_to(backup.resolve()):
         raise ValueError("Restore destination must be outside the backup directory.")
-    destination.mkdir(parents=True, exist_ok=False)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    require_room(destination.parent, sum(record["size"] for record in manifest["files"]))
+    destination.mkdir(exist_ok=False)
     (destination / "objects").mkdir()
     for record in manifest["files"]:
         target = destination / record["path"]

@@ -18,7 +18,7 @@
     "since": "optional: absent from the session before V2.9",
     "sessionField": "dailyCopies",
     "folderDialog": {"controllerToHost": "choose-folder: requestId", "hostToController": "folder-chosen: requestId, path or null"},
-    "damagedWork": {"controllerToHost": "choose-copy: copies (id, createdUtcSeconds), failed", "hostToController": "copy-chosen: id"},
+    "damagedWork": {"controllerToHost": "choose-copy: copies (id, createdUtcSeconds, complete), reason (null, failed, storage-full, copy-incomplete)", "hostToController": "copy-chosen: id"},
     "routes": ["GET /maintenance/daily", "POST /maintenance/daily-folder", "POST /maintenance/submit go-back"]
   },
   "workbookLinks": {

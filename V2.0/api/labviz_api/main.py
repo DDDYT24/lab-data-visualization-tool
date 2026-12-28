@@ -632,11 +632,12 @@ def create_app(
                             await asyncio.to_thread(resolved_project_store.recover_stale_jobs)
                             await asyncio.to_thread(start_figures)
                     await give_back()
-                    if daily_backup is not None:
-                        # No operation: the program may close meanwhile, and the copy then stops.
-                        await asyncio.to_thread(daily_backup.run)
                 except Exception:
                     LOGGER.exception("Local maintenance failed this cycle")
+                if daily_backup is not None:
+                    # Apart from the steps above: what stops them may be the damage it tells of.
+                    # No operation: the program may close meanwhile, and the copy then stops.
+                    await asyncio.to_thread(daily_backup.run)
 
         maintenance = asyncio.create_task(maintain_temporary_data())
         try:

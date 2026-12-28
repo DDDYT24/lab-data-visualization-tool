@@ -18,9 +18,9 @@ class ProjectCreation:
     replayed: bool
 
 
-#: What a write is told beside the code `storage-full`, for which the browser has the words.
 #: Left free for what else the program writes at the same time.
 SPARE_BYTES = 50_000_000
+#: What a write is told beside the code `storage-full`, for which the browser has the words.
 STORAGE_FULL_MESSAGE = "There is no room left on the disk. Free some space and try again."
 
 

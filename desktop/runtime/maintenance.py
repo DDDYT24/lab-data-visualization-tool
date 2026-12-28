@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import threading
 import time
 import uuid
@@ -236,7 +237,10 @@ def saved_copies(owner, other_folder=False):
             if kind == 'backup':
                 # One without its record was cut off while it was written or deleted.
                 record = unlinked(path / 'desktop-backup.json')
-                told = read(record)['manifest'] if record.exists() else {'reason': 'unfinished'}
+                try:
+                    told = read(record)['manifest'] if record.exists() else {'reason': 'unfinished'}
+                except (ValueError, KeyError, TypeError):
+                    told = {'reason': 'unfinished'}  # Damaged: no backup any more, and it can go.
                 # Backups made before V2.9 do not say why.
                 made, reason = told.get('createdUtcSeconds', made), told.get('reason', 'backup')
             else:
@@ -245,7 +249,7 @@ def saved_copies(owner, other_folder=False):
                            'createdUtcSeconds': made, 'bytes': size(path)})
     if other_folder and (owner / OWN_DAILY).is_dir():
         copies.append({'id': OWN_DAILY, 'reason': 'daily', 'bytes': size(owner / OWN_DAILY),
-                       'createdUtcSeconds': (owner / OWN_DAILY / 'copies').stat().st_mtime})
+                       'createdUtcSeconds': (owner / OWN_DAILY).stat().st_mtime})
     return sorted(copies, key=lambda copy: copy['createdUtcSeconds'], reverse=True)
 
 
@@ -269,15 +273,15 @@ def daily(owner, payload):
             'folder': str(chosen.parents[1]) if chosen else None,
             'problem': problem_of(profile),
             'copies': [{'id': copy['id'], 'createdUtcSeconds': copy['createdUtcSeconds'],
-                        'checkedUtcSeconds': copy['checkedUtcSeconds']} for copy in copies_of(profile)],
+                        'checkedUtcSeconds': copy['checkedUtcSeconds'], 'complete': not copy['missing']} for copy in copies_of(profile)],
         }
 
 
-def go_back(owner, payload, identifier):
+def go_back(owner, payload, identifier, incomplete=False):
     """Put a daily copy in the place of the saved work, with the writer stopped."""
     with backend(owner, payload) as profile:
         from labviz_api.desktop_data import go_back_to_copy, tell_problem
-        retained = go_back_to_copy(profile, identifier)
+        retained = go_back_to_copy(profile, identifier, incomplete=incomplete)
         tell_problem(profile, None)
         return {'copy': identifier, 'setAside': 'appdata/LabVizV23/' + retained.name}
 
@@ -308,8 +312,8 @@ def is_damaged(owner, payload):
             check_opens(database)
         except DatabaseDamagedError:
             return True
-        except OSError:
-            return False
+        except (OSError, sqlite3.Error):
+            return False  # Not readable now: the services find out, and tell it.
         return False
 
 
@@ -344,6 +348,7 @@ class Maintenance:
         self.pending = None
         self.exit_pending = False
         self.suspension_pending = False
+        self.warned = None  # The daily copy of which the user knows that files are lost.
         self.dialog = None  # Asks the native window for a folder, when that window can.
         self.status_path = owner / 'maintenance.json'
         self.result = read(self.status_path) if self.status_path.exists() else None
@@ -411,7 +416,9 @@ class Maintenance:
             return {'selected': True, 'nextCopyId': copy_id}
 
     def other_folder(self):
-        return self.daily()['folder'] is not None
+        with backend(self.owner, self.payload) as profile:
+            from labviz_api.desktop_data import chosen_folder
+            return chosen_folder(profile) is not None
 
     def space(self):
         return {'totalBytes': size(self.owner), 'copies': saved_copies(self.owner, self.other_folder())}
@@ -508,7 +515,7 @@ class Maintenance:
             elif job['action'] == 'clear-cache':
                 result = clear_cache(self.owner, self.payload)
             elif job['action'] == 'go-back':
-                result = go_back(self.owner, self.payload, job['copy'])
+                result = go_back(self.owner, self.payload, job['copy'], self.warned == job['copy'])
             else:
                 directory = unlinked(self.owner / 'backups' / job['backupId'])
                 if job['action'] == 'verify':
@@ -524,6 +531,8 @@ class Maintenance:
                 self.pending = None
             return self.result
         except Exception as error:
+            if failure(error).get('code') == 'copy-incomplete':
+                self.warned = job['copy']
             self.fail(error)
             return self.result
 
