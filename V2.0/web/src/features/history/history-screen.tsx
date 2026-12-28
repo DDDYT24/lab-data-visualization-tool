@@ -49,12 +49,7 @@ import { forgetDesktopProject } from "@/components/layout/desktop-session";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+import { formatBytes } from "@/lib/format-bytes";
 
 export function HistoryScreen() {
   const locale = useLocale();

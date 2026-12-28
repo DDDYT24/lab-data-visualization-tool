@@ -215,7 +215,7 @@ def prepare(root, candidate, base, payload):
             with backend(owner,payload) as profile:
                 if profile.epoch()>DATA_EPOCH: raise ValueError('A newer data schema requires a compatible application')
                 checkpoint_schema(owner,strict=True)
-            saved = backup(owner,payload)
+            saved = backup(owner,payload,'upgrade')
         finally: held.close()
     else: saved = None
     document={'format':'labviz-desktop-upgrade-v1','appId':DESKTOP_ID,'packageId':candidate,'previous':pointer(root,'current-candidate.json'),'profileRoot':str(owner),'backup':saved,'state':'prepared'}

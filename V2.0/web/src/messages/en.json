@@ -737,7 +737,24 @@
     "defaultsNote": "These browser defaults are applied when you start a new figure.",
     "updatesTitle": "Check for updates automatically",
     "updatesDetail": "Asks GitHub for the list of LabViz versions after a start and once a day. Nothing about you, your computer, your version or your data is sent. Nothing is downloaded or installed.",
-    "updatesFailed": "The setting was not saved. Try again."
+    "updatesFailed": "The setting was not saved. Try again.",
+    "spaceTitle": "Space on this computer",
+    "spaceDetail": "Everything LabViz keeps for this profile: your work, drafts, backups and logs. The program itself is not counted.",
+    "copyReasons": {
+      "upgrade": "Before an upgrade",
+      "user": "Backup you made",
+      "backup": "Backup",
+      "set-aside": "Set aside when going back",
+      "unfinished": "Unfinished backup"
+    },
+    "copyDelete": "Delete",
+    "copyDeleteNamed": "Delete: {name}, {date}",
+    "copyDeleteTitle": "Delete this copy of {date}?",
+    "copyDeleteBody": "It frees {size} and cannot be undone. Your current work stays as it is.",
+    "copyDeleteUpgrade": "You can then no longer go back to the version before this upgrade.",
+    "copyDeleteSetAside": "It holds the work that was replaced when you went back. If you still need something from it, keep it.",
+    "copyDeleteCancel": "Keep",
+    "copyDeleteFailed": "The copy was not deleted completely. Wait until running work has finished, then try again."
   },
   "shared": {
     "loadingTitle": "Loading shared chart",

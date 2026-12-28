@@ -3,6 +3,7 @@ import json
 import urllib.request
 import urllib.error
 import unittest
+from pathlib import Path
 import test_maintenance
 import maintenance
 import installation
@@ -37,6 +38,40 @@ class MaintenanceHttpTests(unittest.TestCase):
         self.assertEqual(self.request('/maintenance/submit',{'action':'run','command':'cmd.exe'})[0],409)
         self.assertEqual(self.request('/maintenance/submit',{'action':'backup'})[0],202)
         self.assertEqual(self.request('/maintenance/submit',{'action':'backup'})[0],409)
+
+    def test_copies_are_listed_with_their_size_and_deleted_one_by_one(self):
+        kept=Path(maintenance.backup(self.owner,self.payload)['backupDirectory'])
+        left=Path(maintenance.backup(self.owner,self.payload,'upgrade')['backupDirectory'])
+        aside=self.profile.root/('data.retained-'+'c'*32);(aside/'objects').mkdir(parents=True);(aside/'objects/x').write_bytes(b'x'*1000)
+        cut=self.owner/'backups'/('d'*32);cut.mkdir();(cut/'part').write_bytes(b'part')
+        (self.owner/'backups/notes').mkdir()
+        status,_,space=self.request('/maintenance/space')
+        self.assertEqual(status,200)
+        self.assertEqual({row['id']:row['reason'] for row in space['copies']},{'backups/'+kept.name:'user','backups/'+left.name:'upgrade',
+            'backups/'+'d'*32:'unfinished','appdata/LabVizV23/data.retained-'+'c'*32:'set-aside'})
+        sizes={row['reason']:row['bytes'] for row in space['copies']}
+        self.assertEqual((sizes['set-aside'],sizes['unfinished']),(1000,4))
+        self.assertEqual(sizes['user'],sum(f.stat().st_size for f in kept.rglob('*') if f.is_file()))
+        self.assertGreater(space['totalBytes'],sum(sizes.values()))
+        maintenance.verify(left,self.payload)
+
+        before=(self.profile.data/'labviz.db').read_bytes()
+        for row in space['copies']:
+            if row['reason']!='user':
+                status,_,after=self.request('/maintenance/delete-copy',{'id':row['id']})
+                self.assertEqual(status,200);self.assertNotIn(row['id'],{other['id'] for other in after['copies']})
+        self.assertEqual([row['reason'] for row in after['copies']],['user'])
+        self.assertFalse(left.exists() or aside.exists() or cut.exists())
+        maintenance.verify(kept,self.payload);self.assertEqual((self.profile.data/'labviz.db').read_bytes(),before)
+
+    def test_nothing_but_a_listed_copy_can_be_deleted_and_not_during_an_operation(self):
+        kept=Path(maintenance.backup(self.owner,self.payload)['backupDirectory'])
+        for identifier in ('appdata/LabVizV23/data','backups','backups/../session','session','C:/Windows','','backups/'+'e'*32,None,7):
+            self.assertEqual(self.request('/maintenance/delete-copy',{'id':identifier})[0],409)
+        self.assertEqual(self.request('/maintenance/delete-copy',{'id':'backups/'+kept.name},token='invalid')[0],403)
+        self.service.maintenance.submit({'action':'verify','backupId':kept.name})
+        self.assertEqual(self.request('/maintenance/delete-copy',{'id':'backups/'+kept.name})[0],409)
+        maintenance.verify(kept,self.payload);self.assertTrue((self.owner/'session/checkpoint.json').exists())
 
     def test_partial_copy_cannot_be_selected_and_default_selection_is_explicit(self):
         self.assertEqual(self.request('/maintenance/select-copy',{'copyId':'a'*32})[0],409)

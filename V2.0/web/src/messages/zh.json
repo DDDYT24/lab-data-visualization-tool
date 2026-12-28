@@ -737,7 +737,24 @@
     "defaultsNote": "这些浏览器默认值会在新建图表时应用。",
     "updatesTitle": "自动检查更新",
     "updatesDetail": "启动后以及每天一次向 GitHub 查询 LabViz 版本列表，不发送任何关于你、你的电脑、当前版本或数据的信息，也不会下载或安装任何内容。",
-    "updatesFailed": "设置未保存，请重试。"
+    "updatesFailed": "设置未保存，请重试。",
+    "spaceTitle": "占用的磁盘空间",
+    "spaceDetail": "LabViz 为当前资料保存的全部内容：你的数据、草稿、备份和日志，不含程序本身。",
+    "copyReasons": {
+      "upgrade": "升级前的备份",
+      "user": "你做的备份",
+      "backup": "备份",
+      "set-aside": "退回时换下的数据",
+      "unfinished": "未完成的备份"
+    },
+    "copyDelete": "删除",
+    "copyDeleteNamed": "删除：{name}，{date}",
+    "copyDeleteTitle": "删除 {date} 的这份副本？",
+    "copyDeleteBody": "将腾出 {size}，删除后无法恢复。当前的数据不受影响。",
+    "copyDeleteUpgrade": "删除后无法再退回这次升级之前的版本。",
+    "copyDeleteSetAside": "里面是退回时被换下的数据。如果还需要其中的内容，请保留。",
+    "copyDeleteCancel": "保留",
+    "copyDeleteFailed": "副本没有完全删除。请等正在进行的操作结束后重试。"
   },
   "shared": {
     "loadingTitle": "正在载入分享图表",

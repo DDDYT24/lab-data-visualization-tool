@@ -18,6 +18,7 @@ DESKTOP_ID = 'org.labviz.desktop.preview'
 # Keep in step with DATA_EPOCH in V2.0/api/labviz_api/installed_profile.py.
 DATA_EPOCH = 5
 HEX = re.compile(r'^[a-f0-9]{32}$')
+COPIES = {'backups/*': 'backup', 'appdata/LabVizV23/data.retained-*': 'set-aside', 'desktop.retained-*': 'set-aside'}
 
 
 def read(path):
@@ -99,20 +100,20 @@ def checkpoint_schema(owner, *, strict=False):
     return 1 if not check.warning else None
 
 
-def backup(owner, payload):
+def backup(owner, payload, reason='user'):
     owner = identity(owner)
     identifier = uuid.uuid4().hex
     destination = unlinked(owner / 'backups' / identifier)
     destination.mkdir(parents=True, exist_ok=False)
     try:
-        return copied(owner, payload, identifier, destination)
+        return copied(owner, payload, identifier, destination, reason)
     except BaseException:
         # Nothing refers to it, and on a full disk its files take the room the next try needs.
         shutil.rmtree(io_path(destination), ignore_errors=True)
         raise
 
 
-def copied(owner, payload, identifier, destination):
+def copied(owner, payload, identifier, destination, reason):
     """Fill one new backup folder; its record is written last and makes it one."""
     with backend(owner, payload) as profile:
         from labviz_api.installed_lifecycle import readonly_source_guard, schema_fingerprint, verify_installed
@@ -138,7 +139,7 @@ def copied(owner, payload, identifier, destination):
             content = {f.relative_to(destination).as_posix(): digest(f) for f in files(destination)}
             record = {'format': 'labviz-desktop-backup-v1', 'appId': DESKTOP_ID,
                 'backupId': identifier, 'profileId': profile.identifier, 'dataEpoch': profile.epoch(),
-                'checkpointSchema': checkpoint_schema(owner), 'createdUtcSeconds': time.time(), 'files': content}
+                'checkpointSchema': checkpoint_schema(owner), 'createdUtcSeconds': time.time(), 'reason': reason, 'files': content}
             atomic(destination / 'desktop-backup.json', encoded({'manifest': record, 'sha256': hashlib.sha256(encoded(record)).hexdigest()}))
         verify(destination, payload)
         return {'backupId': identifier, 'backupDirectory': str(destination)}
@@ -212,6 +213,48 @@ def restore(directory, base, payload):
             os.environ.pop('LOCALAPPDATA', None)
         else:
             os.environ['LOCALAPPDATA'] = previous
+
+
+def size(path):
+    total = 0
+    for folder, _, names in os.walk(io_path(unlinked(path))):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except FileNotFoundError:
+                pass  # The window's own cache changes while it is counted.
+    return total
+
+
+def saved_copies(owner):
+    """The copies of the work that can be deleted: backups, and what going back has set aside."""
+    copies = []
+    for pattern, kind in COPIES.items():
+        for path in sorted(owner.glob(pattern)):
+            if not HEX.fullmatch(path.name.rpartition('-')[2]):
+                continue
+            made = path.stat().st_mtime
+            if kind == 'backup':
+                # One without its record was cut off while it was written or deleted.
+                record = unlinked(path / 'desktop-backup.json')
+                told = read(record)['manifest'] if record.exists() else {'reason': 'unfinished'}
+                # Backups made before V2.9 do not say why.
+                made, reason = told.get('createdUtcSeconds', made), told.get('reason', 'backup')
+            else:
+                reason = kind
+            copies.append({'id': path.relative_to(owner).as_posix(), 'reason': reason,
+                           'createdUtcSeconds': made, 'bytes': size(path)})
+    return sorted(copies, key=lambda copy: copy['createdUtcSeconds'], reverse=True)
+
+
+def delete_copy(owner, identifier):
+    if identifier not in {copy['id'] for copy in saved_copies(owner)}:
+        raise ValueError('This copy is not there any more')
+    path = unlinked(owner / identifier)
+    files(path)
+    # Its record first: what a kill leaves is then no backup, and can be deleted again.
+    io_path(path / 'desktop-backup.json').unlink(missing_ok=True)
+    shutil.rmtree(io_path(path))
 
 
 def clear_cache(owner, payload):
@@ -310,6 +353,16 @@ class Maintenance:
                     'appId': DESKTOP_ID, 'copyId': copy_id}))
             return {'selected': True, 'nextCopyId': copy_id}
 
+    def space(self):
+        return {'totalBytes': size(self.owner), 'copies': saved_copies(self.owner)}
+
+    def delete_copy(self, identifier):
+        with self.lock:
+            if self.pending or self.exit_pending or self.suspension_pending:
+                raise ValueError('Wait for the current data operation or exit to finish before deleting a copy')
+            delete_copy(self.owner, identifier)
+            return self.space()
+
     def submit(self, value):
         if not isinstance(value, dict) or not set(value) <= {'action', 'backupId', 'requestId'} or value.get('action') not in {'backup', 'verify', 'restore', 'prepare-update', 'clear-cache'}:
             raise ValueError('Unknown desktop maintenance operation')
@@ -393,7 +446,9 @@ class Maintenance:
 
     def handle(self, handler):
         try:
-            if handler.command == 'GET' and handler.path == '/maintenance/status':
+            if handler.command == 'GET' and handler.path == '/maintenance/space':
+                handler.respond(200, self.space())
+            elif handler.command == 'GET' and handler.path == '/maintenance/status':
                 entries = []
                 parent = unlinked(self.owner / 'backups')
                 if parent.exists():
@@ -412,6 +467,10 @@ class Maintenance:
                     if set(value) != {'copyId'} or (value['copyId'] is not None and (not isinstance(value['copyId'], str) or not HEX.fullmatch(value['copyId']))):
                         raise ValueError('Choose a restored profile')
                     handler.respond(200, self.select_copy(value['copyId']))
+                elif handler.path == '/maintenance/delete-copy':
+                    if set(value) != {'id'} or not isinstance(value['id'], str):
+                        raise ValueError('Choose a copy')
+                    handler.respond(200, self.delete_copy(value['id']))
                 elif handler.path == '/maintenance/submit':
                     handler.respond(202, self.submit(value))
                 else:
