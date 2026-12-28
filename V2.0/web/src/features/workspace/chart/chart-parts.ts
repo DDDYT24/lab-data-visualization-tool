@@ -73,7 +73,9 @@ export function chartParts(plan: RenderPlan, { groups, levels }: Named, { width,
   const below = { top: plot.bottom + 2, height: height - plot.bottom - 4 };
   /** The values lie along the bottom of a lying chart, and of one that counts them. */
   const valuesBelow = lying || xKind === "value";
-  outside.push({ part: { kind: "yAxis" }, boxes: [valuesBelow ? { ...below, left: plot.left - NEAR, width: plotBox.width + 2 * NEAR }
+  /** The colours of a heat map tell its values, and their scale stands at its right. */
+  const cells = panel.marks.some((mark) => mark.kind === "mesh");
+  outside.push({ part: { kind: "yAxis" }, boxes: [cells ? { left: plot.right + 6, top: plot.top, width: width - plot.right - 10, height: plotBox.height } : valuesBelow ? { ...below, left: plot.left - NEAR, width: plotBox.width + 2 * NEAR }
     : { left: 4, top: plot.top - NEAR, width: plot.left - 6, height: plotBox.height + 2 * NEAR }] });
   if (lying) outside.push({ part: { kind: "xAxis" }, boxes: [{ ...below, left: 4, width: plot.left - NEAR - 6 }] });
   else if (xKind !== "numeric" && xKind !== "value") {

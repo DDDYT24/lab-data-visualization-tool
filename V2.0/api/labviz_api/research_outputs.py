@@ -431,10 +431,17 @@ def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
 
 
 def plot_rows(
-    marks: list[dict[str, Any]], x_axis: dict[str, Any] | None = None
+    marks: list[dict[str, Any]], axes: dict[str, Any] | None = None
 ) -> Iterator[tuple[Any, ...]]:
-    """The numbers that are drawn; X as its axis tells it, a date or a dose of 0."""
-    dates, zero = ((x_axis or {}).get(key) for key in ("dates", "zero"))
+    """The numbers that are drawn; X as its axis tells it, a date or a dose of 0, and the cells
+    of a heat map by the names of their row and column."""
+    axes = axes or {"x": {}, "y": {}}
+    dates, zero = (axes["x"].get(key) for key in ("dates", "zero"))
+    names = {
+        name: {tick["value"]: tick["label"] for tick in axes[name]["ticks"]}
+        for name in ("x", "y")
+        if axes[name].get("scale") == "category"
+    }
 
     def place(x: float) -> float | str:
         return date_text(x) if dates else 0 if zero and x == zero["at"] else x
@@ -449,7 +456,11 @@ def plot_rows(
         if mark["kind"] == "mesh":
             for y, row in zip(mark["y"], mark["values"], strict=True):
                 for x, value in zip(mark["x"], row, strict=True):
-                    cell = {"x": x, "y": y, "value": value}
+                    cell = {
+                        "x": names.get("x", {}).get(x, x),
+                        "y": names.get("y", {}).get(y, y),
+                        "value": value,
+                    }
                     yield (
                         mark.get("layer"),
                         mark["id"],
@@ -554,7 +565,7 @@ def materialize(
                 "sampleLabel",
                 "experimentalUnit",
                 "group",
-                *(["factorB"] if "factorLevels" in science else []),
+                *(["factorB"] if "factorLevels" in science or "heat" in science else []),
                 "time",
                 "batch",
                 "technicalRepeat",
@@ -747,7 +758,7 @@ def materialize(
                     layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
                 ]
             ]
-        for values in plot_rows(marks, plan and plan["panels"][0]["axes"]["x"]):
+        for values in plot_rows(marks, plan and plan["panels"][0]["axes"]):
             xlsx_row(sheet, values)
         if at_risk := plan and plan["panels"][0].get("riskTable"):
             ticks = plan["panels"][0]["axes"]["x"]["ticks"]

@@ -14,6 +14,7 @@ from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
 
 from labviz_api import research_tests
+from labviz_api.engine.levels import ordered_levels
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
@@ -22,7 +23,6 @@ from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import analysis_method
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_store import present
-from labviz_api.research_tests import _ordered
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT.parent / "contracts/fixtures/v25"
@@ -481,7 +481,7 @@ def test_text_levels_are_ordered_as_the_chart_says_and_as_text_without_an_order(
 def test_natural_order_reads_the_numbers_in_a_label(
     labels: tuple[str, ...], ordered: list[str]
 ) -> None:
-    assert _ordered(set(labels), "natural") == ordered
+    assert ordered_levels(set(labels), "natural") == ordered
 
 
 def test_a_comparison_without_variation_is_refused_by_name() -> None:

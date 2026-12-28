@@ -114,6 +114,24 @@ def width_share(ax: Any) -> float:
     return float(sum(ratios[cell.colspan.start : cell.colspan.stop]) / sum(ratios))
 
 
+def write_rows(
+    ax: Any, panel: dict[str, Any], size: float, renderer: Any, share: float = 1.0
+) -> None:
+    """Write the names of the rows left of an upright plot; `share` is its `width_share`."""
+    point = renderer.points_to_pixels(1)
+    axis = panel["axes"]["y"]
+    low, high = axis["domain"]
+    labels, _, size = beside_names(
+        [clean_label(tick["label"]) for tick in axis["ticks"]],
+        NAMES["beside"] * share * ax.figure.bbox.width / point,
+        ax.bbox.height / abs(high - low) / point,
+        size,
+    )
+    ax.set_yticklabels(labels, fontsize=size, multialignment="right")
+    for text, label in zip(ax.get_yticklabels(), labels, strict=True):
+        relabel(text, label)
+
+
 def write_sides(
     ax: Any, panel: dict[str, Any], size: float, renderer: Any, share: float = 1.0
 ) -> None:
@@ -221,10 +239,11 @@ def lay_out_chart(
     counted = shows_counts(plan)
     names = panel["axes"]["x"]["scale"] == "category"
     lying = panel.get("orientation") == "horizontal"
+    rows = panel["axes"]["y"]["scale"] == "category"
     size = ax.get_xticklabels()[0].get_fontsize() if names else 0.0
     table_height = table.bbox.height if table is not None else 0.0
     left, right = figure.subplotpars.left, figure.subplotpars.right
-    if lying:
+    if lying or rows:
         # The names are measured below; short ones leave their room to the plot.
         left = 0.0
     # The legend of counts stays below its bars, whose labels follow its order.
@@ -235,6 +254,8 @@ def lay_out_chart(
             write_sides(ax, panel, size, renderer)
         elif names:
             write_names(ax, panel, size, renderer)
+        if rows:
+            write_rows(ax, panel, size, renderer)
         if above:
             legend_above(ax, ax.bbox.width, renderer)
         if counted:
@@ -460,11 +481,20 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     ax.tick_params(labelsize=size)
     ax.xaxis.label.set_fontsize(size)
     ax.yaxis.label.set_fontsize(size)
+    if panel.plan is not None and "layout" in panel.plan["geometry"]:
+        # The numbers of a colour scale are those of an axis. A captured chart keeps its own size.
+        for bar in (image.colorbar for image in ax.images if image.colorbar is not None):
+            bar.ax.tick_params(labelsize=size)
+            bar.ax.yaxis.label.set_fontsize(size)
     if drawn and drawn["axes"]["x"]["scale"] == "category":
         if lying:
             write_sides(ax, drawn, size, renderer, width_share(ax))
         else:
             write_names(ax, drawn, size, renderer)
+        # A captured classic heat map keeps its names.
+        clear = panel.plan is not None and "layout" in panel.plan["geometry"]
+        if clear and drawn["axes"]["y"]["scale"] == "category":
+            write_rows(ax, drawn, size, renderer, width_share(ax))
     beside = max(0.0, ax.bbox.x0 - ax.yaxis.get_tightbbox(renderer).x0)
     legend = ax.get_legend()
     if legend is not None:

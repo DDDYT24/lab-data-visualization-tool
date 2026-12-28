@@ -132,6 +132,8 @@ TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
         [
             {"kind": "factor_strip", **test_of("two_way_anova", "within_group")},
             {"kind": "factor_bar", **test_of("two_way_anova")},
+            {"kind": "heat_grid"},
+            {"kind": "heat_grid", "heat": {"show": "spearman"}},
         ],
     ),
     "R10": (column("R10", "group", repeat="technical_repeat"), [test_of("welch_t")]),

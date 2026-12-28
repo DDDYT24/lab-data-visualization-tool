@@ -164,6 +164,23 @@
       "title": "ConditionTable",
       "type": "object"
     },
+    "HeatSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "show": {
+          "default": "mean",
+          "enum": [
+            "mean",
+            "pearson",
+            "spearman"
+          ],
+          "title": "Show",
+          "type": "string"
+        }
+      },
+      "title": "HeatSpec",
+      "type": "object"
+    },
     "NonlinearFitSpec": {
       "additionalProperties": false,
       "properties": {
@@ -456,7 +473,8 @@
         "factor_bar",
         "xy",
         "peaks",
-        "frequency"
+        "frequency",
+        "heat_grid"
       ],
       "title": "Kind",
       "type": "string"
@@ -629,6 +647,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/BinSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "heat": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HeatSpec"
         },
         {
           "type": "null"

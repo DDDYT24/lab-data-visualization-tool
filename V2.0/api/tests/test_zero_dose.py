@@ -91,7 +91,7 @@ def test_the_zero_stands_left_of_a_break() -> None:
     assert min(fit["x"]) == 0.94 and means["breaks"] == [1]
     assert any("dose of 0 enters the fit" in line for line in plan["disclosures"])
     # The numbers of an export, and the result, say 0.
-    told = [row[4 + PLOT_COLUMNS.index("x")] for row in plot_rows([points], axis)]
+    told = [row[4 + PLOT_COLUMNS.index("x")] for row in plot_rows([points], {"x": axis, "y": {}})]
     assert told.count(0) == 6 == sum(point["x"] == 0 for point in result["points"])
 
 

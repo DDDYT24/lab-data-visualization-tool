@@ -15,6 +15,7 @@ from .engine.fit import peaks as fitting
 from .engine.fit.nonlinear import LOGISTIC, Model
 from .engine.fit.regression import regression_line
 from .engine.layers import LAYERS, LayerKind
+from .engine.levels import ordered_levels
 from .engine.stats import SummaryChoice
 from .engine.stats.auc import Baseline, missing_internal_times, unit_areas
 from .engine.stats.fit_comparison import UNIT_METHOD
@@ -33,7 +34,6 @@ from .research_tests import (
     GroupOrder,
     LevelOrder,
     TestSpec,
-    _ordered,
     _pairs,
     analysis_inputs,
     check_kind,
@@ -125,6 +125,12 @@ class BinSpec(ResearchModel):
     height: Literal["count", "percent"] = "count"
 
 
+class HeatSpec(ResearchModel):
+    #: What the colour of a cell tells: the mean of its values, or how two groups correlate over
+    #: the levels of factor B.
+    show: Literal["mean", "pearson", "spearman"] = "mean"
+
+
 class ScientificChartSpec(ResearchModel):
     schema_version: Literal[1] = 1
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
@@ -154,6 +160,8 @@ class ScientificChartSpec(ResearchModel):
     peak_fit: PeakFitSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The bins of a histogram; no other kind has them.
     bins: BinSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What a heat map shows; no other kind has it.
+    heat: HeatSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of the groups on the axis and in the legend, and of the lists of results; charts
@@ -211,6 +219,8 @@ class ScientificChartSpec(ResearchModel):
             self.peak_fit = PeakFitSpec()
         if "bins" in layer.options and self.bins is None:
             self.bins = BinSpec()
+        if "heat" in layer.options and self.heat is None:
+            self.heat = HeatSpec()
         if not layer.points:
             self.show_points = False
         layer.check(self)
@@ -554,7 +564,7 @@ def _compute_chart(
                 f"Filter to at most {MAX_GROUPS} factor B levels.",
                 limit=MAX_GROUPS,
             )
-        result["factorLevels"] = _ordered(levels, spec.level_order)
+        result["factorLevels"] = ordered_levels(levels, spec.level_order)
     if layer.x_axis == "numeric":
         result["xField"] = prepared.get("plan", {}).get("mapping", {}).get("x") or "X"
         if prepared.get("xKind"):

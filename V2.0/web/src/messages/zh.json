@@ -997,6 +997,7 @@
     "figure-source-changed": "已保存面板的数据与其指纹不一致。",
     "figure-type": "请在主工作台选择折线、散点、箱线或相关图。",
     "file-count-limit": "请选择 1 到 5 个文件。",
+    "heat-one-group": "计算相关至少需要两个分组。",
     "histogram-many-bins": "区间太窄，会分成 {n} 个，最多可以画 {limit} 个。请调宽一些。",
     "incompatible-pair": "一对读数必须属于同一样本和同一单位。",
     "incompatible-unit": "无法将 {found} 换算为 {target}。",
@@ -1321,6 +1322,12 @@
       "p": "p 值",
       "stars": "星号",
       "tooMany": "上下最多叠放九条括线。比较更多时，只标与对照的比较，或不标。"
+    },
+    "cells": {
+      "title": "单元格",
+      "mean": "均值",
+      "pearson": "Pearson r",
+      "spearman": "Spearman ρ"
     },
     "bins": {
       "title": "区间",
@@ -1753,6 +1760,7 @@
       "workbook": "采用工作簿数据",
       "analysisUnit": "分析单位",
       "tidy": "整理表格",
+      "cells": "单元格内容",
       "barWidth": "区间宽度",
       "barHeight": "柱高",
       "peakShape": "峰形",

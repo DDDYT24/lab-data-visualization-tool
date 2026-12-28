@@ -1,0 +1,151 @@
+{
+ "schemaVersion": 1,
+ "contract": "render-plan-v1",
+ "source": {
+  "kind": "heat_grid",
+  "resultSha256": "1e2fa812771b52e56c27168c652e6ac45fa00ea1404e023381d0afc2a52572d4",
+  "algorithmVersion": "scientific-charts-v1"
+ },
+ "geometry": {
+  "contract": "chart-render-v2",
+  "axis": "nice-1-2-5-v1",
+  "jitter": null,
+  "density": null,
+  "histogram": null,
+  "quantile": null,
+  "decimation": null,
+  "layout": "clear-text-v1"
+ },
+ "rendering": {
+  "pointRendering": "auto",
+  "rasterizePoints": false
+ },
+ "panels": [
+  {
+   "id": "A",
+   "title": "",
+   "axes": {
+    "x": {
+     "scale": "category",
+     "domain": [
+      -0.5,
+      1.5
+     ],
+     "ticks": [
+      {
+       "value": 0.0,
+       "label": "A"
+      },
+      {
+       "value": 1.0,
+       "label": "B"
+      }
+     ],
+     "title": "",
+     "niceRule": null,
+     "grid": false
+    },
+    "y": {
+     "scale": "category",
+     "domain": [
+      2.5,
+      -0.5
+     ],
+     "ticks": [
+      {
+       "value": 0.0,
+       "label": "L"
+      },
+      {
+       "value": 1.0,
+       "label": "M"
+      },
+      {
+       "value": 2.0,
+       "label": "H"
+      }
+     ],
+     "title": "",
+     "niceRule": null,
+     "grid": false
+    },
+    "y2": null,
+    "z": null
+   },
+   "marks": [
+    {
+     "kind": "mesh",
+     "id": "cells",
+     "group": "v",
+     "shape": "cells",
+     "x": [
+      0.0,
+      1.0
+     ],
+     "y": [
+      0.0,
+      1.0,
+      2.0
+     ],
+     "values": [
+      [
+       44.55555555555556,
+       28.22222222222222
+      ],
+      [
+       24.0,
+       null
+      ],
+      [
+       24.555555555555557,
+       18.77777777777778
+      ]
+     ],
+     "colorDomain": [
+      18.77777777777778,
+      44.55555555555556
+     ],
+     "palette": [
+      "#440154",
+      "#3b528b",
+      "#21918c",
+      "#5ec962",
+      "#fde725"
+     ],
+     "colorTitle": "v",
+     "decimation": null
+    },
+    {
+     "kind": "segments",
+     "id": "gaps",
+     "group": "No value",
+     "color": "#8a8a8a",
+     "width": 0.8,
+     "opacity": 1.0,
+     "x0": [
+      0.72,
+      0.72
+     ],
+     "x1": [
+      1.28,
+      1.28
+     ],
+     "y0": [
+      0.72,
+      1.28
+     ],
+     "y1": [
+      1.28,
+      0.72
+     ],
+     "sourceRefs": []
+    }
+   ],
+   "legend": []
+  }
+ ],
+ "disclosures": [
+  "Each cell is a mean (n = 9); crossed cells have no value"
+ ],
+ "planHash": "9040809ac6887624f4a0485dbab933455f87b16a8068da1be46a1d2ebfe7df4e"
+}

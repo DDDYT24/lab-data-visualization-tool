@@ -244,7 +244,7 @@ def test_repeated_measures_over_a_factor_beside_dates() -> None:
 def test_the_drawn_numbers_of_an_export_say_the_dates() -> None:
     panel = build_research_plan(chart())["panels"][0]
     at = 4 + PLOT_COLUMNS.index("x")
-    assert {row[at] for row in plot_rows(panel["marks"], panel["axes"]["x"])} == {
+    assert {row[at] for row in plot_rows(panel["marks"], panel["axes"])} == {
         "2026-01-01", "2026-02-01", "2026-03-01",
     }  # fmt: skip
 

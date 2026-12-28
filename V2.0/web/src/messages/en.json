@@ -997,6 +997,7 @@
     "figure-source-changed": "The data of a saved panel no longer match their fingerprint.",
     "figure-type": "Choose a line, scatter, box or correlation chart in the main workspace.",
     "file-count-limit": "Choose between one and five files.",
+    "heat-one-group": "A correlation needs at least two groups.",
     "histogram-many-bins": "Bins this narrow would be {n}; at most {limit} can be drawn. Make them wider.",
     "incompatible-pair": "A pair must belong to the same sample and unit.",
     "incompatible-unit": "Cannot convert {found} to {target}.",
@@ -1321,6 +1322,12 @@
       "p": "p value",
       "stars": "Stars",
       "tooMany": "Up to nine brackets fit above each other. With more comparisons only those with the control are marked, or none."
+    },
+    "cells": {
+      "title": "Cells",
+      "mean": "Mean",
+      "pearson": "Pearson r",
+      "spearman": "Spearman ρ"
     },
     "bins": {
       "title": "Bins",
@@ -1753,6 +1760,7 @@
       "workbook": "take over workbook",
       "analysisUnit": "analysis unit",
       "tidy": "tidy table",
+      "cells": "what the cells show",
       "barWidth": "Bin width",
       "barHeight": "Height of the bars",
       "peakShape": "peak shape",

@@ -21,6 +21,9 @@ export const defaultPeakFit: PeakFit = { shape: peakFields.shape.default as Peak
 /** The bins of a histogram; without a width the server chooses one. */
 export type BarHeight = "count" | "percent";
 export type Bins = { width?: number; height: BarHeight };
+/** What the colour of a heat map's cell tells: a mean, or how two groups correlate. */
+export type CellShow = "mean" | "pearson" | "spearman";
+export const cellShows = specJson.$defs.HeatSpec.properties.show.enum as CellShow[];
 export const barHeights = specJson.$defs.BinSpec.properties.height.enum as BarHeight[];
 
 export type Condition = { label: string; groups: string[] };
@@ -63,6 +66,8 @@ export type ScientificChartSpec = {
   peakFit?: PeakFit;
   /** Absent in every chart but a histogram. */
   bins?: Bins;
+  /** Absent in every chart but a heat map. */
+  heat?: { show: CellShow };
 };
 type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**
@@ -132,6 +137,7 @@ export const scientificChartSchema = chartHeader.extend({
   marksFit: z.enum(["all", "control", "none"]).nullable().optional(),
   peakFit: fittedPeaksSchema.optional(),
   bins: z.object({ width: z.number() }).optional(),
+  heat: z.object({ rows: z.array(z.string()) }).optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({
@@ -197,7 +203,7 @@ const drawnChartSchema = chartTraceSchema.extend({
   plan: renderPlanSchema,
   chart: scientificChartSchema.pick({
     spec: true, chosenStyles: true, resultSha256: true, groups: true, sources: true, observations: true, excluded: true, counts: true, columnNumbers: true,
-    analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true, bins: true,
+    analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true, bins: true, heat: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
   /** What the settings can name. */

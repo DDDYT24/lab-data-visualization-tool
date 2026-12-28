@@ -54,7 +54,7 @@ class LayerPlan:
     notes: list[Mark] = field(default_factory=list)
     disclosures: list[str] = field(default_factory=list)
     # The title of a y axis that counts, from 0, and whether only whole numbers are marked on it;
-    # without one the axis is that of the values.
+    # or a whole axis of names; without one the axis is that of the values.
     y_axis: dict[str, Any] | None = None
     # How the points look where they are only the ground of what the kind draws.
     points: Mark = field(default_factory=dict)

@@ -531,6 +531,9 @@ def draw_plan(
             [clean_label(tick["label"]) for tick in y_axis["ticks"]],
         )
         on.set_ylim(*y_axis["domain"])
+        if clear:
+            # An image keeps its cells square, whatever room there is.
+            ax.set_aspect("auto")
         draw_notes(on, panel.get("notes", []), layer_lift(panel["marks"]))
         if target_axis is not None:
             if table_rows and not clear and (slot := ax.get_subplotspec()) is not None:

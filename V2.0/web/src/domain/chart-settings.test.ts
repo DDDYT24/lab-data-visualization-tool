@@ -36,6 +36,19 @@ it("asks for the bins of a histogram as typed, and leaves an empty width to the 
   expect(storedChartSettings({ ...newChartSettings(), barHeight: "density" as never }).barHeight).toBe("count");
 });
 
+it("leaves the rows of a heat map to the table, and the levels of the next kind to their natural order", () => {
+  const data = { mapping: { group: "sample", factorB: "gene" }, groups: ["S1"], levels: ["G1", "G2"] };
+  const heat: ChartSettings = { ...newChartSettings(), kind: "heat_grid", cells: "pearson" };
+  const { spec, coloursLevels } = chartChoices(heat, data, "en");
+  expect(spec).toMatchObject({ heat: { show: "pearson" }, showPoints: false, summary: "none" });
+  expect(spec).not.toHaveProperty("levelOrder");
+  expect(coloursLevels).toBe(false);
+  expect(chartChoices({ ...heat, levelOrder: ["G2"] }, data, "en").spec?.levelOrder).toEqual(["G2"]);
+  const again = settingsOfChart(saved(spec!));
+  expect(again.cells).toBe("pearson");
+  expect(chartChoices({ ...again, kind: "factor_strip" }, data, "en").spec?.levelOrder).toBe("natural");
+});
+
 it("goes on from a saved chart: its settings ask for the same chart again", () => {
   const data = { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, groups: ["Control", "Drug"], levels: ["1", "7"] };
   const chosen: ChartSettings = {
@@ -194,7 +207,7 @@ it("asks for a lying chart only where it was chosen and the kind can lie, and go
   const specOf = (settings: ChartSettings) => chartChoices(settings, data, "en").spec!;
   expect(specOf(upright)).not.toHaveProperty("orientation");
   const can = layerKinds.filter((kind) => specOf({ ...lying, kind, summary: "mean_sd" }).orientation === "horizontal");
-  expect(can).toEqual(layerKinds.filter((kind) => ["group", "groupFactorB"].includes(layers[kind].xAxis)));
+  expect(can).toEqual(layerKinds.filter((kind) => ["group", "groupFactorB"].includes(layers[kind].xAxis) && kind !== "heat_grid"));
   expect(chartSettingsEdit(upright, lying)).toEqual({ key: "orientation" });
   const saved = { spec: { ...specOf(lying), summary: "none", summaryUnit: "sample" }, groups: [{ label: "A" }, { label: "B" }], chosenStyles: [] } as unknown as Parameters<typeof settingsOfChart>[0];
   const again = settingsOfChart(saved);

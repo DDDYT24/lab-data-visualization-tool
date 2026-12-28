@@ -93,7 +93,8 @@ function tooltipLines(mark: RenderPlanMark, index: number, text: PlanText) {
     case "errorbar":
       return [mark.group];
     case "segments":
-      return [mark.group, `${shown(mark.y0[index]!)} → ${shown(mark.y1[index]!)}`];
+      // Those that cross out a cell join no two readings.
+      return !mark.sourceRefs.length ? [mark.group] : [mark.group, `${shown(mark.y0[index]!)} → ${shown(mark.y1[index]!)}`];
     case "violin":
       return [mark.group, `n = ${mark.n}`, `h = ${shown(mark.bandwidth)} (${mark.bandwidthRule})`];
     case "summary":
@@ -114,8 +115,14 @@ const yAxisOf = (panel: RenderPlanPanel, mark?: RenderPlanMark) =>
 const planMarks = (plan: RenderPlan) => plan.panels.flatMap((panel) => panel.marks);
 
 export function planTooltip(plan: RenderPlan, seriesIndex: number, index: number, text: PlanText) {
-  const mark = planMarks(plan)[seriesIndex];
-  return mark ? tooltipLines(mark, index, text).map(tooltipLabel).join("<br/>") : "";
+  const { panel, mark } = plan.panels.flatMap((panel) => panel.marks.map((mark) => ({ panel, mark })))[seriesIndex] ?? {};
+  if (!panel || !mark) return "";
+  const lines = tooltipLines(mark, index, text);
+  if (mark.kind === "mesh") {
+    const [x, y] = meshCells(mark)[index]!, name = (axis: PlanAxis, at: number) => axis.ticks.find(({ value }) => value === at)?.label ?? shown(at);
+    lines.unshift(`${name(panel.axes.y, y!)} \u00d7 ${name(panel.axes.x, x!)}`);
+  }
+  return lines.map(tooltipLabel).join("<br/>");
 }
 
 /** The shared tooltip of line and scatter charts: one x and each series' value there. */
@@ -599,6 +606,8 @@ type ClearLayout = {
   size?: number; lineHeight?: number; nameGap?: number;
   /** The value axis of a lying plot. */
   y?: PlanAxis;
+  /** The names of the rows left of a heat map. */
+  rows?: { axis: PlanAxis; size: number };
 };
 // From the edge to the names left of a lying plot, from them to the plot, and from the plot to the title of its values.
 const SIDE_EDGE = 8, SIDE_GAP = 10, VALUE_TITLE_GAP = 30;
@@ -629,6 +638,13 @@ function lyingLayout({ axes: { x, y } }: RenderPlanPanel, { right, top }: Grid, 
   };
 }
 
+/** The names left of the rows of an upright plot, in a size that keeps one from the next. */
+function rowNames({ axes: { y } }: RenderPlanPanel, tall: number, width: number) {
+  const { labels, size } = besideNames(y.ticks.map((tick) => tick.label), besideRoom(width), tall / Math.abs(y.domain[1] - y.domain[0]), AXIS_FONT);
+  return { size, axis: { ...y, ticks: y.ticks.map(({ value }, index) => ({ value, label: labels[index]! })) },
+    left: Math.ceil(Math.max(...labels.map(labelEm)) * size + SIDE_GAP + SIDE_EDGE) };
+}
+
 /**
  * A new drawing in a window of a given width (`geometry.layout` of its plan). The title takes the lines it needs,
  * and the group names are written by the rule the export follows, with the room they have here.
@@ -639,6 +655,8 @@ function clearLayout(panel: RenderPlanPanel, grid: Grid, width: number, height: 
   const lower = (title.length - 1) * TITLE_LINE;
   if (lies(panel)) return { title: title.join("\n"), lower, rotate: 0, ...lyingLayout(panel, { ...grid, top: grid.top + lower }, width, height) };
   if (x.scale !== "category" || panel.conditions) return { title: title.join("\n"), lower, x: conditionAxis(panel), rotate: 0, grid: { ...grid, top: grid.top + lower } };
+  const besides = panel.axes.y.scale === "category" ? rowNames(panel, height - grid.top - lower - grid.bottom, width) : null;
+  if (besides) grid = { ...grid, left: besides.left };
   const pitch = (width - grid.left - grid.right) / Math.abs(x.domain[1] - x.domain[0]);
   const names = categoryNames(x.ticks.map((tick) => tick.label), pitch, AXIS_FONT);
   const line = names.size * geometryContract.layout.names.lineEm;
@@ -648,7 +666,7 @@ function clearLayout(panel: RenderPlanPanel, grid: Grid, width: number, height: 
     : Math.max(...names.labels.map((label) => label.split("\n").length)) * line;
   const nameGap = Math.max(X_TITLE_GAP, depth + 20);
   return {
-    title: title.join("\n"), lower, rotate: names.angle, size: names.size, lineHeight: line, nameGap,
+    title: title.join("\n"), lower, ...(besides && { rows: besides }), rotate: names.angle, size: names.size, lineHeight: line, nameGap,
     x: { ...x, ticks: x.ticks.map(({ value }, index) => ({ value, label: names.labels[index]! })) },
     grid: { ...grid, top: grid.top + lower, bottom: Math.max(grid.bottom, x.title ? nameGap + x.title.split("\n").length * CONDITION_LINE + 8 : depth + 20) },
   };
@@ -752,7 +770,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
   const values = clear?.y && (zoomed && clear.y.scale === "linear" ? { ...panel.axes.y, title: clear.y.title } : clear.y);
   const lying = values ? axisOption(values, zoomed, VALUE_TITLE_GAP, 0, colors) : null;
   const yAxis = panels.flatMap((item, index) => {
-    const primary = axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);
+    const primary = clear?.rows ? axisOption(clear.rows.axis, zoomed, 0, index, colors, 0, clear.rows.size * geometryContract.layout.names.lineEm, clear.rows.size) : axisOption(item.axes.y, zoomed, panels.length === 1 ? yAxisRoom(item) - 20 : 44, index, colors);
     return item.axes.y2
       ? [primary, { ...axisOption(item.axes.y2, zoomed, 44, index, colors), position: "right" }]
       : [primary];
@@ -768,7 +786,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38 + (clear?.lower ?? 0), right: 16 }),
       ...(survivalChart ? { type: "scroll", top: 38 + (clear?.lower ?? 0), left: 12, right: 12, selectedMode: false as const } : {}),
       formatter: legends.format, textStyle: { color: colors.text, ...legends.style },
-      data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol] })),
+      data: [...panels.flatMap((item) => item.legend).map((entry) => ({ name: entry.label, icon: LEGEND_ICONS[entry.symbol], ...(entry.symbol === "marker" && { itemStyle: { opacity: 1 } }) })),
         ...captions.map((name) => ({ name, icon: "none" }))],
     },
     grid,
@@ -790,7 +808,8 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     visualMap: seriesIn.flatMap(({ mark }, seriesIndex) => mark.kind === "mesh" ? [{
       type: "continuous", seriesIndex, dimension: 2, calculable: false, orient: "vertical", right: 8, top: "middle",
       min: mark.colorDomain[0], max: mark.colorDomain[1], inRange: { color: mark.palette },
-      text: [shown(mark.colorDomain[1]), shown(mark.colorDomain[0])], textStyle: { color: colors.text },
+      // The name of the colours stands above them, as wide as the room beside the plot.
+      text: [[...(clear ? titleLines(mark.colorTitle, 84 / AXIS_FONT) : []), shown(mark.colorDomain[1])].join("\n"), shown(mark.colorDomain[0])], textStyle: { color: colors.text },
     }] : []),
     series: [
       ...seriesIn.map(({ mark, index }) => {

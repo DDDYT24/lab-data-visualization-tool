@@ -1,3 +1,4 @@
+import heatGrid from "../../../../contracts/fixtures/v29-heat-grid-plan.json";
 import { describe, expect, it } from "vitest";
 import { init, type EChartsOption } from "echarts";
 
@@ -131,8 +132,8 @@ it("writes conditions under the axis in place of the names, each name level with
     series: { id?: string; renderItem: (at: object) => { style: { text: string; x: number; y: number; align: string } } }[];
   };
   const drawn = option({ conditions });
-  const counted = { ...panel.axes.x, ticks: [{ value: 0, label: "A, B\nobs=2, units=2" }, { value: 1, label: "C" }] };
-  expect(option({ conditions, axes: { ...panel.axes, x: counted } }).xAxis[0]!.axisLabel.formatter(0)).toBe("−\n+\nobs=2,\nunits=2");
+  const heatGrid = { ...panel.axes.x, ticks: [{ value: 0, label: "A, B\nobs=2, units=2" }, { value: 1, label: "C" }] };
+  expect(option({ conditions, axes: { ...panel.axes, x: heatGrid } }).xAxis[0]!.axisLabel.formatter(0)).toBe("−\n+\nobs=2,\nunits=2");
   expect([0, 1].map((value) => drawn.xAxis[0]!.axisLabel.formatter(value))).toEqual(["−\n+\nobs=2", "+\n+"]);
   const names = drawn.series.find((series) => series.id === "conditions-A")!;
   const coordSys = { x: 100, y: 20, width: 300, height: 200 };
@@ -145,7 +146,7 @@ it("writes conditions under the axis in place of the names, each name level with
   expect(drawn.yAxis[0]!.nameGap).toBe(plain.yAxis[0]!.nameGap);
   expect(plain.series.some((series) => series.id?.startsWith("conditions"))).toBe(false);
   // A title goes below the conditions and the counts, and the plot leaves room for each of its lines.
-  const titled = option({ conditions: [...conditions, ...conditions], axes: { ...panel.axes, x: { ...counted, title: "Dose\nMean ± SD" } } });
+  const titled = option({ conditions: [...conditions, ...conditions], axes: { ...panel.axes, x: { ...heatGrid, title: "Dose\nMean ± SD" } } });
   expect(titled.xAxis[0]!.name).toBe("Dose\nMean ± SD");
   expect(titled.xAxis[0]!.nameGap).toBeGreaterThan(6 * titled.xAxis[0]!.axisLabel.lineHeight!);
   expect(titled.grid[0]!.bottom).toBeGreaterThanOrEqual(titled.xAxis[0]!.nameGap + 2 * 12);
@@ -367,7 +368,20 @@ describe("mesh marks", () => {
     const value = (dimension: number) => [1, 0, -0.5][dimension]!;
     const item = built.series[0].renderItem({}, { coord, value, visual: () => "#dddddd" });
     expect(item).toMatchObject({ shape: { x: 5, y: -5, width: 10, height: 10 }, style: { fill: "#dddddd" } });
-    expect(planTooltip(heatmap, 0, 1, text)).toBe("Correlation<br/>−0.5");
+    expect(planTooltip(heatmap, 0, 1, text)).toBe("A × B<br/>Correlation<br/>−0.5");
+  });
+
+  it("names the rows left of a heat map, and says of a crossed cell only that it has no value", () => {
+    const map = heatGrid as unknown as RenderPlan;
+    const built = buildPlanOption({ plan: map, text }) as unknown as { yAxis: { inverse: boolean; axisLabel: { formatter: (value: number) => string } }[]; grid: { left: number }[] };
+    expect([0, 1, 2].map(built.yAxis[0]!.axisLabel.formatter)).toEqual(["L", "M", "H"]);
+    expect(built.yAxis[0]!.inverse).toBe(true);
+    expect((built as unknown as { visualMap: { text: string[] }[] }).visualMap[0]!.text[0]).toMatch(/^v\n44\./);
+    const long = structuredClone(map);
+    long.panels[0]!.axes.y.ticks[0]!.label = "A longer name";
+    expect((buildPlanOption({ plan: long, text }) as unknown as typeof built).grid[0]!.left).toBeGreaterThan(built.grid[0]!.left);
+    expect(planTooltip(map, 0, 0, text)).toMatch(/^L \u00d7 A<br\/>v<br\/>44\./);
+    expect(planTooltip(map, 1, 0, text)).toBe("No value");
   });
 
   // 101 x 101 with a peak at (1, 1) that the low-cost grid leaves out.

@@ -707,7 +707,11 @@ def build_research_plan(
     zero: dict[str, float] | None = drawn.x_axis.get("zero")
     if zero:
         move_x(marks, 0.0, zero["at"])
-    if drawn.y_axis:
+    rows = drawn.y_axis if drawn.y_axis and drawn.y_axis.get("scale") == "category" else None
+    if rows:
+        # The axis of names is whole already.
+        domain, y_ticks = rows["domain"], rows["ticks"]
+    elif drawn.y_axis:
         domain = bar_domain(0.0, max(y_values))
         y_ticks = axis_ticks(*domain)
         if drawn.y_axis["whole"]:
@@ -833,7 +837,8 @@ def build_research_plan(
                 "title": spec["title"] or ("" if plain else getattr(layer.title, spec["locale"])),
                 "axes": {
                     "x": drawn.x_axis,
-                    "y": {
+                    "y": rows
+                    or {
                         "scale": "linear",
                         "domain": domain,
                         "ticks": y_ticks,

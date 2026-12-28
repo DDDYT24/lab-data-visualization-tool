@@ -10,13 +10,13 @@ const told = (asked: Parameters<typeof chartTypes>[0]) => chartTypes(asked).map(
 it.each([
   ["a column table", { table: "column", mapping: { value: "Value", group: "Group", experimentalUnit: "Unit" } }, [
     "grouped_strip", "violin", "bar_points", "box_points", "frequency",
-    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "peaks: x", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "peaks: x", "heat_grid: factorB", "contingency: contingency", "survival: survival"]],
   ["a grouped table", { table: "grouped", mapping: { value: "Value", group: "Group", factorB: "Time" } }, [
-    "factor_strip", "factor_bar", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
+    "factor_strip", "factor_bar", "heat_grid", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
     "paired: sample+pair+time", "xy: x", "peaks: x", "contingency: contingency", "survival: survival"]],
   ["an XY table", { table: "xy", mapping: { value: "Value", group: "Group", x: "Dose", factorB: null } }, [
     "xy", "peaks", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
-    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "heat_grid: factorB", "contingency: contingency", "survival: survival"]],
   ["a counts table", { table: "contingency" }, ["contingency", ...layerKinds.map((key) => `${key}: measured`), "survival: survival"]],
   ["a survival table", { table: "survival" }, ["survival", ...layerKinds.map((key) => `${key}: measured`), "contingency: contingency"]],
 ] as const)("puts the types that fit %s first and says what the others lack", (_, asked, expected) => {

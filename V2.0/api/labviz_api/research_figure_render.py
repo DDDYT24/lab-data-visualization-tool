@@ -1240,17 +1240,24 @@ def draw_panels(drawing: Drawing) -> None:
         ax.tick_params(labelsize=drawing.spec.font_size)
         ax.xaxis.label.set_fontsize(drawing.spec.font_size)
         ax.yaxis.label.set_fontsize(drawing.spec.font_size)
-        if drawing.spec.grid_visible:
+        footer = panel_footer(drawing, i)
+        plan = drawing.plans[i]
+        # Lines over the cells of a heat map would change their colours; a captured one keeps them.
+        cells = (
+            plan is not None
+            and "layout" in plan["geometry"]
+            and any(mark["kind"] == "mesh" for mark in plan["panels"][0]["marks"])
+        )
+        lines = drawing.spec.grid_visible and not cells
+        if lines:
             ax.grid(True, alpha=0.2)
         else:
             ax.grid(False)
-        footer = panel_footer(drawing, i)
-        plan = drawing.plans[i]
         if plan is not None:
             plan["panels"][0] |= {"id": panel_labels[i], "title": heading}
             plan["disclosures"] = footer.split("\n")
             for name in ("x", "y"):
-                plan["panels"][0]["axes"][name]["grid"] = drawing.spec.grid_visible
+                plan["panels"][0]["axes"][name]["grid"] = lines
         legend = ax.get_legend()
         if legend:
             for text in legend.get_texts():

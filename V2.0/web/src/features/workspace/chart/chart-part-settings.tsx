@@ -22,6 +22,8 @@ export type ChartSettingsProps = {
   marksFit: MarksShown;
   /** How wide the bins of the histogram on the screen are. */
   barWidth?: number;
+  /** The rows of a heat map as it is drawn. */
+  rows?: string[];
 } & PeakProps;
 
 export const testProps = ({ editor: { settings, change }, choices, data, language }: ChartSettingsProps): ChartTestProps => ({
@@ -99,7 +101,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
     case "test": return <ChartTestOptions {...testProps(props)} />;
     case "group":
     case "level": return <Stack spacing={2} sx={{ alignItems: "flex-start" }}>
-      {(part.kind === "level" || !choices.coloursLevels) && <Colour name={part.name} drawn={drawn?.categoryStyles} chosen={settings.styles}
+      {(part.kind === "level" || !choices.coloursLevels) && !choices.takes("heat") && <Colour name={part.name} drawn={drawn?.categoryStyles} chosen={settings.styles}
         onChange={(styles, picked) => change({ styles }, picked)} />}
       {/* Where the values are normalised to another group, naming it once more joins the two. */}
       {part.kind === "group" && groups.length > 1 && (part.name === choices.control && (!normalise || normalise.control.trim() === part.name) ? <Typography variant="body2" color="text.secondary">{t("control")}</Typography>

@@ -40,7 +40,8 @@ function Sign({ type }: { type: ChartTypeKey }) {
   const half = counts ? 6 : 5;
   return <Box component="svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden data-sign sx={{ width: 1, height: 1, display: "block", fill: "none", stroke: "currentColor", strokeWidth: 1.5, color: "text.secondary" }}>
     <path d="M8 6V52H90" strokeWidth={1} />
-    {lines ? <path d={lines} /> : places.map((x, at) => bars ? <rect key={x} x={x - half} y={top(at)} width={2 * half} height={52 - top(at)} />
+    {layer?.options.includes("heat") ? [0, 1, 2].flatMap((row) => [0, 1, 2, 3].map((at) => <rect key={`${row}:${at}`} x={16 + 17 * at} y={9 + 14 * row} width={15} height={12} fill="currentColor" stroke="none" opacity={[0.15, 0.7, 0.4, 0.25, 0.55][(3 * row + 2 * at) % 5]} />))
+      : lines ? <path d={lines} /> : places.map((x, at) => bars ? <rect key={x} x={x - half} y={top(at)} width={2 * half} height={52 - top(at)} />
       : layer!.options.includes("bandwidth") ? <path key={x} d={`M${x} ${top(at) - 8}q9 13 0 24q-9 -11 0 -24`} />
         : layer!.defaultSummary === "none" ? <path key={x} d={`M${x - 6} ${top(at) - 4}h12v14h-12zM${x - 6} ${top(at) + 3}h12M${x} ${top(at) - 4}v-6M${x} ${top(at) + 10}v6`} />
           : [0, 7, 14].map((step) => <circle key={`${x}:${step}`} cx={x + (step === 7 ? 3 : -2)} cy={top(at) + step - 4} r={1.8} />))}

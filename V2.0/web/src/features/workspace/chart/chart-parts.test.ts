@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
+import heatGrid from "../../../../../contracts/fixtures/v29-heat-grid-plan.json";
 import counted from "../../../../../contracts/fixtures/v29-frequency-plan.json";
 import spectrum from "../../../../../contracts/fixtures/v28-peaks-plan.json";
 import { axisPosition, onScreen, type RenderPlan } from "@/domain/render-plan";
@@ -40,6 +41,15 @@ describe("the parts of a drawn chart", () => {
     expect(parts.map(({ part }) => partKey(part))).toEqual(["title", "yAxis"]);
     expect(under(250, 430)).toEqual({ kind: "yAxis" });
     expect(under(20, 200)).toBeUndefined();
+  });
+
+  it("finds the values of a heat map at the scale of its colours, and its groups by their columns", () => {
+    const plan = heatGrid as unknown as RenderPlan, at = placed(plan);
+    const { parts, at: under } = chartParts(plan, { groups: ["A", "B"], levels: [] }, at);
+    expect(parts.map(({ part }) => partKey(part))).toEqual(expect.arrayContaining(["title", "yAxis", "group:A", "group:B"]));
+    expect(under(at.plot.right + 10, 200)).toEqual({ kind: "yAxis" });
+    expect(under(20, 200)).toBeUndefined();
+    expect(under(at.plot.left + 10, 200)).toEqual({ kind: "group", name: "A" });
   });
 
   it("finds a group by its points, its column and its name, and the summary mark before the column", () => {

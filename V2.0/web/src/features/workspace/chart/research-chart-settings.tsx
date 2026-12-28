@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { LabelMarkup, labelText } from "@/components/common/label-markup";
-import { barHeights, type BarHeight, type MarksShown, type ScientificChartSpec } from "@/domain/research-charts";
+import { barHeights, cellShows, type BarHeight, type CellShow, type MarksShown, type ScientificChartSpec } from "@/domain/research-charts";
 import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, testProps, type ChartSettingsProps } from "./chart-part-settings";
@@ -94,7 +94,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
 }
 
 function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part" | "numbers" | "disabled"> & { exists: (part: ChartPart) => boolean }) {
-  const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth } = props;
+  const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth, rows } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
   const { kind } = settings;
@@ -115,7 +115,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
   const bars = summary === "mean" || summary === "median" ? "none" : summary;
   const colourOf = (name: string) => (settings.styles.find(({ group }) => group === name) ?? (drawn?.kind === kind ? drawn : undefined)?.categoryStyles?.find(({ group }) => group === name))?.color;
   const list = (of: "group" | "level", names: string[], label: string, coloured: boolean, order: (names: string[]) => void) => <OrderList label={label}
-    items={names.map((name) => ({ name, color: coloured ? colourOf(name) : undefined, note: of === "group" && names.length > 1 && name === choices.control ? t("control") : undefined }))}
+    items={names.map((name) => ({ name, color: coloured ? colourOf(name) : undefined, note: of === "group" && names.length > 1 && (layer.tests || settings.normalise) && name === choices.control ? t("control") : undefined }))}
     selected={hovered?.kind === of ? hovered.name : undefined} onOrder={order} onOpen={(name) => onPart({ kind: of, name })} onHover={(name) => onHover(name === null ? null : { kind: of, name })} />;
   // Marks that found no room are drawn as those that did.
   const wide = ["all", "control", "none"] as const;
@@ -139,6 +139,13 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
           placeholder={barWidth === undefined ? t("automatic") : t("bins.automatic", { width: String(barWidth) })}
           slotProps={{ htmlInput: { min: 0, step: "any" }, inputLabel: { shrink: true } }} />
       </Stack>
+    </Box>}
+    {choices.takes("heat") && <Box>
+      {heading(t("cells.title"))}
+      <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("cells.title")} value={settings.cells}
+        onChange={(_, cells: CellShow | null) => { if (cells) change({ cells }, true); }}>
+        {cellShows.map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`cells.${key}`)}</ToggleButton>)}
+      </ToggleButtonGroup>
     </Box>}
     {choices.takes("peakFit") && <ChartPeaks {...props} hovered={hovered} onHover={onHover} onPart={onPart} />}
     {layer.tests && <Box data-testid="chart-test">
@@ -179,11 +186,12 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     {/* The two readings of a pair are no groups to order; the axis says which comes first. */}
     {!choices.takes("peakFit") && data.groups.length > 0 && !(choices.takes("pairTimes") && !data.mapping?.group) && <Box>
       {heading(t("groupsHeading"))}
-      {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels, (groupOrder) => change({ groupOrder }, true))}
+      {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels && !choices.takes("heat"), (groupOrder) => change({ groupOrder }, true))}
     </Box>}
-    {(choices.ordersLevels || choices.coloursLevels) && data.levels.length > 0 && <Box>
+    {/* A correlation runs over the rows and draws none. */}
+    {(choices.ordersLevels || choices.coloursLevels) && !(choices.takes("heat") && settings.cells !== "mean") && data.levels.length > 0 && <Box>
       {heading(data.mapping!.factorB!)}
-      {list("level", choices.listedLevels, t("levels", { factor: data.mapping!.factorB! }), choices.coloursLevels, (levelOrder) => change({ levelOrder }, true))}
+      {list("level", choices.takes("heat") ? rows ?? choices.listedLevels : choices.listedLevels, t("levels", { factor: data.mapping!.factorB! }), choices.coloursLevels, (levelOrder) => change({ levelOrder }, true))}
     </Box>}
     <Box>
       {opens({ kind: "title" }, false, labelText(settings.title))}

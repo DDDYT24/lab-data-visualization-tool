@@ -1368,7 +1368,7 @@ describe("the strip of chart types", () => {
     await render("en", 2, { values: LIVE_VALUES + 1 }); await pause(600);
     expect(idle).not.toHaveBeenCalled();
     expect(strip().querySelectorAll("img")).toHaveLength(0);
-    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(12);
+    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(13);
     await pointAt("violin");
     expect(preview()).toBeNull();
     await act(async () => tile("violin").click());

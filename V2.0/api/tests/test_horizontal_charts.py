@@ -106,7 +106,8 @@ TURNED = [layer.kind for layer in LAYERS.values() if "orientation" in layer.opti
 
 
 def test_the_kinds_with_groups_on_one_axis_can_lie_and_the_others_say_no() -> None:
-    assert set(TURNED) == {
+    # A heat map has names on both axes: turning it would only exchange them.
+    assert {*TURNED, "heat_grid"} == {
         layer.kind for layer in LAYERS.values() if layer.x_axis in {"group", "groupFactorB"}
     }
     for kind in LAYERS:

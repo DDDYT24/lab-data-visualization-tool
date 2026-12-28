@@ -226,6 +226,29 @@
       },
       "defaultSummary": "none",
       "tests": false
+    },
+    "heat_grid": {
+      "title": {
+        "en": "Heat map",
+        "zh": "热图"
+      },
+      "short": {
+        "en": "Heat map",
+        "zh": "热图"
+      },
+      "options": [
+        "heat"
+      ],
+      "roles": [
+        "factorB"
+      ],
+      "xAxis": "group",
+      "limits": {
+        "maximumRows": 100,
+        "minimumPairs": 3
+      },
+      "defaultSummary": "none",
+      "tests": false
     }
   },
   "summaries": {
@@ -833,6 +856,7 @@
     "formula-without-value": [
       "cell"
     ],
+    "heat-one-group": [],
     "histogram-many-bins": [
       "n",
       "limit"
