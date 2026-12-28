@@ -943,6 +943,18 @@ describe("the figure on the screen and what is saved", () => {
     expect(buttonNamed("Redraw")!.disabled).toBe(true);
   });
 
+  it("draws the first chart of a large table unasked and with its comparison, and no change after it", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , part, input]) => ({ ...drawnChart(input), pending: part === "plan" }));
+    await render("en", 2, { values: 50_000 }); await settle();
+    expect(drawing()).toBeDefined();
+    expect(vi.mocked(researchChartApi.draft).mock.calls.map(([, , , part]) => part)).toEqual(["plan", "results"]);
+    expect(buttonNamed("Redraw")!.disabled).toBe(true);
+    await title("Changed"); await settle();
+    expect(researchChartApi.draft).toHaveBeenCalledTimes(2);
+    expect(buttonNamed("Redraw")!.disabled).toBe(false);
+  });
+
   /** Answers as the API does: with the groups of the table that was sent, after `ready`. */
   const readsTable = (ready: () => Promise<void> = async () => {}) => vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
     await ready();

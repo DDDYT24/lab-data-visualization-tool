@@ -43,7 +43,7 @@ import { useChartTypes } from "./use-chart-types";
 import { useTypePictures } from "./use-type-pictures";
 import { useChartTrace } from "./use-chart-trace";
 
-/** The values above which a change is drawn when it is asked for (V2.7 plan, M3b). */
+/** The values above which a change is drawn when it is asked for (V2.7 plan, M3b); a first chart comes unasked. */
 export const LIVE_VALUES = 10_000;
 
 /**
@@ -142,7 +142,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     : JSON.stringify({ spec, ...source! } satisfies ChartDraftInput);
   const size = older?.observations ?? values;
   const live = saveAsked || size <= LIVE_VALUES;
-  const draft = useChartDraft(projectId, input, live, onData);
+  const draft = useChartDraft(projectId, input, live, onData, opened === null);
 
   useDesktopDraft(`chart:${projectId}`, projectId, { research: revisionId }, {
     ...settings,

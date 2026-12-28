@@ -12,12 +12,13 @@ type Answer = { input: string | null; view: DrawnChart };
  * What saving `input` (a `ChartDraftInput` as JSON; null while there is nothing to draw) would
  * give, asked for after each change: first the drawing, then a comparison that takes longer. Only
  * the newest input's answer is taken; until it comes, and when it is a refusal, the last drawing
- * stays. Without `live`, an input is drawn when `redraw` asks for it. `onData` (always the same
+ * stays. Without `live`, an input is drawn when `redraw` asks for it, or where it is `first`: no
+ * chart is there yet, and none was drawn. `onData` (always the same
  * function) is told what the settings can name in the data, also when the chart is refused. The
  * input that the settings then come to is asked for in the place of the first, so that one that is
  * `current` was always written with the names of its own data.
  */
-export function useChartDraft(projectId: string, input: string | null, live: boolean, onData: (data: DrawnChart["data"]) => void) {
+export function useChartDraft(projectId: string, input: string | null, live: boolean, onData: (data: DrawnChart["data"]) => void, first = false) {
   const [session] = useState(() => crypto.randomUUID());
   const sequence = useRef(0);
   const changed = useRef(-Infinity);
@@ -36,6 +37,8 @@ export function useChartDraft(projectId: string, input: string | null, live: boo
     setTold(null);
     if (asked === told) setAsked(input);
   }
+  // The first drawing comes to its end: its comparison is still wanted when it is there.
+  if (first && !live && answer === null && input !== null && asked !== input) setAsked(input);
   const wanted = live || asked === input ? input : null;
 
   useEffect(() => {
