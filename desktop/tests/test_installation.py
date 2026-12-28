@@ -4,6 +4,8 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 import test_maintenance
@@ -30,6 +32,26 @@ class InstallationTests(unittest.TestCase):
             with patch.object(m,'health',return_value={'servicesReady':True}):result=m.activate(root,self.owner,self.payload)
             self.assertEqual(result['packageId'],target);self.assertEqual((self.profile.data/'labviz.db').read_bytes(),before)
             self.assertEqual(m.pointer(root,'current-candidate.json'),target)
+
+    def test_the_health_check_starts_the_candidate_and_ends_it(self):
+        _,_,folder=self.package('first');(folder/'app').mkdir()
+        m.atomic(folder/'app/candidate-build.json',m.encoded({'candidateId':'first'}))
+        # Stands for the services: says that it runs, and ends when it is asked to.
+        logs=self.owner/'appdata/LabVizV23/logs';logs.mkdir(parents=True,exist_ok=True)
+        script=self.root/'services.py';script.write_text(f"""
+import json,os,pathlib,time
+logs=pathlib.Path({str(logs)!r})
+new=logs/'running.new';new.write_text(json.dumps(dict(launcher=dict(pid=os.getpid()),candidateId='first',profileId='p',sessionId='s')))
+os.replace(new,logs/'running.json')
+while not (logs/'stop.request').exists():time.sleep(.02)
+print('stopped')
+""",encoding='utf-8')
+        popen=subprocess.Popen;started=[]
+        def start(command,**options):
+            started.append(command);return popen([sys._base_executable,str(script)],**options)
+        with patch.object(m.subprocess,'Popen',start):self.assertEqual(m.health(folder,self.owner,30),{'servicesReady':True})
+        self.assertEqual(Path(started[0][0]),folder/'app/runtime/python/python.exe')
+        self.assertIn(b'stopped',(self.owner/'activation-health.log').read_bytes())
 
     def test_failed_health_restores_data_draft_and_previous_candidate(self):
         # The previous package may predate the current data epoch.

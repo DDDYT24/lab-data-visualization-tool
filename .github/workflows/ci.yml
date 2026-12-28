@@ -142,6 +142,8 @@ jobs:
           ruff check labviz_api tests migrations scripts
           ruff format --check labviz_api tests migrations scripts
           mypy labviz_api tests migrations scripts
+          # The desktop has its own style; a name that does not exist is an error in any.
+          ruff check --isolated --select F821 ../../desktop
       - name: API tests
         if: ${{ !cancelled() }}
         run: python scripts/test_part.py ${{ matrix.part }}/2

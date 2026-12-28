@@ -59,7 +59,10 @@ def log_file(path: Path):
     """A log to append to. One that has grown large becomes the previous one, and only one is kept."""
     path = unlinked(path)
     if path.exists() and path.stat().st_size > LOG_LIMIT:
-        os.replace(path, unlinked(path.with_name(path.name + '.old')))
+        try:
+            os.replace(path, unlinked(path.with_name(path.name + '.old')))
+        except PermissionError:
+            pass  # Still held by a program that is ending: it grows until the next start.
     return path.open('ab')
 
 
@@ -100,7 +103,8 @@ def failure(error) -> dict:
     if full(error):
         return {"code": "storage-full", "message": "There is no room left on the disk."}
     # The text of the system names the file, and the page gets no path.
-    return {"message": getattr(error, "strerror", None) or str(error)}
+    told = {"message": getattr(error, "strerror", None) or str(error)}
+    return {**told, "code": error.code} if isinstance(getattr(error, "code", None), str) else told
 
 
 def staged_files(node) -> set:

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance import DATA_EPOCH, DESKTOP_ID, backend, backup, checkpoint_schema, identity, read, verify, restored_copy, files, start_seconds
-from session import atomic, encoded, unlinked
+from session import atomic, encoded, log_file, unlinked
 from service_runner import Mutex, sid, SimpleProcess, record as process_record
 from process_job import OwnedJob
 
