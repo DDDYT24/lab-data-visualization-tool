@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from test_research_charts import prepared_csv
 
-from labviz_api.engine.layers.frequency import chosen_width, class_width, limits
+from labviz_api.engine.layers.frequency import chosen_width, class_width, limits, outline
 from labviz_api.plan_axes import apply_axis_controls
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import RenderPlan, build_research_plan
@@ -49,6 +49,16 @@ def test_the_counts_are_those_of_r(case: dict[str, Any]) -> None:
 def test_the_plan_is_the_one_that_the_preview_is_tested_with() -> None:
     petals = {group["group"]: group["values"] for group in CASES[2]["groups"]}
     assert build_research_plan(chart(petals)) == json.loads(FIXTURE.read_text("utf-8"))
+
+
+def test_the_outline_leaves_out_bins_without_a_value() -> None:
+    told = outline([0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 2.0, 0.0, 1.0])
+    assert told == {
+        "x": [1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0],
+        "y": [0.0, 2.0, 2.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+        "breaks": [4],
+    }
+    assert "breaks" not in outline([0.0, 1.0, 2.0], [1.0, 3.0])
 
 
 def test_the_width_is_a_round_number_for_values_of_any_size() -> None:

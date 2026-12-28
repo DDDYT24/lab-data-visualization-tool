@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from statistics import median
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -107,6 +107,27 @@ def method(result: Result, zh: bool) -> str:
     return f"Readings counted in bins {width} wide; a value on a limit counts in the bin above it"
 
 
+def outline(edges: list[float], heights: list[float]) -> dict[str, Any]:
+    """The line around the bins that hold values, a run for each stretch of them."""
+    x: list[float] = []
+    y: list[float] = []
+    breaks: list[int] = []
+    for index, height in enumerate(heights):
+        if not height:
+            continue
+        if not index or not heights[index - 1]:
+            if x:
+                breaks.append(len(x))
+            x.append(edges[index])
+            y.append(0.0)
+        x += edges[index : index + 2]
+        y += [height, height]
+        if index + 1 == len(heights) or not heights[index + 1]:
+            x.append(edges[index + 1])
+            y.append(0.0)
+    return {"x": x, "y": y, **({"breaks": breaks} if breaks else {})}
+
+
 def plan(context: PlanContext) -> LayerPlan:
     result, counted = context.result, context.result["bins"]
     zh = result["spec"]["locale"] == "zh"
@@ -163,8 +184,7 @@ def plan(context: PlanContext) -> LayerPlan:
                     "lineStyle": "solid",
                     "markerSize": 0,
                     "axis": "y",
-                    "x": [edge for edge in edges for _ in range(2)],
-                    "y": [0.0, *(height for height in heights for _ in range(2)), 0.0],
+                    **outline(edges, heights),
                     "decimation": None,
                 }
             )
