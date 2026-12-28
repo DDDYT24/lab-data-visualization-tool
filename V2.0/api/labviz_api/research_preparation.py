@@ -18,6 +18,7 @@ from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .table_rules import (
     LIMITS,
+    MAX_BLOCKS,
     TABLE_FIELDS,
     ChartTableStep,
     TableBlock,
@@ -152,7 +153,7 @@ class TableStep(ResearchModel):
 
     kind: Literal["table_to_long"]
     table_type: Literal["column", "grouped", "xy"]
-    blocks: Annotated[list[TableBlock], Field(min_length=1, max_length=128)]
+    blocks: Annotated[list[TableBlock], Field(min_length=1, max_length=MAX_BLOCKS)]
     row_field: str | None = None
     replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
         "experimental_units"
@@ -589,7 +590,7 @@ def read_table(
                 if not value:
                     continue
                 if not is_number(value):
-                    if step.table_type == "column" and field == fields[0]:
+                    if step.table_type == "column":
                         refuse_names(rows, fields, line)
                     refuse_no_value(
                         value,

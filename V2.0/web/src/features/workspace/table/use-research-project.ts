@@ -331,16 +331,19 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   function readTableAs(reading: TableReading) {
     if (reading === "grouped") return editTable({ ...table, tableType: "grouped" }, { key: "tableType" });
     if (reading === "leftOut") return leaveOutMissing(true);
-    const asked = reading === "cleared" ? { clearWords: true } : { decimalSign: reading };
+    const long = typeof reading === "object";
+    const asked = long ? { long: reading } : reading === "cleared" ? { clearWords: true } : { decimalSign: reading };
+    // The cells of a long table move, so nothing that names a cell can stay with them.
+    const from: TableDraft = long ? { ...table, struck: undefined, excluded: undefined, origin: undefined, workbook: undefined } : table;
     void run(async () => {
-      const read = await researchApi.table(projectId, { ...tableInput, ...asked }, table.cells);
+      const read = await researchApi.table(projectId, { ...tableInput, ...asked, ...(long && { struck: undefined, excluded: undefined, origin: undefined, workbook: undefined }) }, table.cells);
       if (!read.cells.length) return setTableProblem(read.refusal);
       // The chart may have been set meanwhile: its settings and steps stay. Another table is not this answer's.
       const now = latest.current;
       if (now.table !== table) return;
       const percent = Object.fromEntries((read.percent ?? []).filter((name) => table[name] === "unspecified").map((name) => [name, "%"]));
       // A mark goes by the text of its cell.
-      now.editTable({ ...table, ...percent, cells: read.cells, ...(struck && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
+      now.editTable({ ...from, ...percent, cells: read.cells, ...(struck && !long && { struck: strikes(read.cells, struck) }) }, { key: "tidy" });
     }, "computing");
   }
   /** The grid as a plan and a file to prepare; `source` is null when it cannot be read, which is then shown. */

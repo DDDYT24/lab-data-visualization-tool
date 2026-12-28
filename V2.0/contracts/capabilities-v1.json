@@ -989,6 +989,10 @@
     "table-invalid-x": [
       "row"
     ],
+    "table-long": [
+      "column",
+      "cell"
+    ],
     "table-names-first": [
       "column",
       "cell"

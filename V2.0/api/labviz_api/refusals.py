@@ -213,6 +213,7 @@ RefusalCode = Literal[
     "table-invalid-number",
     "table-invalid-x",
     "table-names-first",
+    "table-long",
     "table-no-value",
     "table-repeated-level",
     "table-row-label",
@@ -323,6 +324,7 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     # `x` of the values are there without their X.
     "missing-values": ("count", "x", "file", "files", "row"),
     "table-names-first": ("column", "cell"),
+    "table-long": ("column", "cell"),
     "table-no-value": ("row", "column", "cell", "count"),
     "table-signs": ("row", "column", "cell"),
     "table-repeated-level": ("file", "files", "row", "level"),
@@ -409,4 +411,7 @@ def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tup
 
 #: Values a refusal carries for the button beside its text, which uses none of them: the cell that
 #: is shown as the example, and what it is with a decimal point and with a decimal comma.
-OFFERS: dict[RefusalCode, tuple[str, ...]] = {"table-signs": ("example", "point", "comma")}
+OFFERS: dict[RefusalCode, tuple[str, ...]] = {
+    "table-signs": ("example", "point", "comma"),
+    "table-long": ("value1", "value2", "value3", "value4"),
+}

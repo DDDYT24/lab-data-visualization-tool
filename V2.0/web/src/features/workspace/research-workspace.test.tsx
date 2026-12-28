@@ -852,6 +852,20 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).not.toContain("n/a");
   });
 
+  it("gives each group of a long table its own column", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["len", "supp"], ["1", "VC"], ["2", "OJ"], ["3", "VC"]]), excluded: [{ row: 1, column: 0, reason: "Spilled" }] } } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { long }, given) => tableRead(long ? [["VC", "OJ"], ["1", "2"], ["3", ""]] : given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-long", message: "Long", params: { column: "supp", cell: "VC", value1: "len" } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("len by supp")!.click());
+    // The marks named cells that stand elsewhere now.
+    expect(read.mock.lastCall![1]).toMatchObject({ long: { group: "supp", value: "len" }, excluded: undefined });
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("OJ");
+  });
+
   it("leaves out what a file has no value for, and takes it back", async () => {
     const data = { ...savedView.data!, summary: { ...savedView.data!.summary, states: { observed: 2, missing: 3 } } };
     const view = { ...savedView, data };

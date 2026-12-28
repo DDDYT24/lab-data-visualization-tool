@@ -118,8 +118,11 @@ export type TableInput = TableOptions & {
   decimalSign?: DecimalSign;
   /** Asks for the cells with those that hold a word for "no value" emptied. */
   clearWords?: boolean;
+  /** Asks for a long table as one column per group: the headers of its groups and its values. */
+  long?: LongColumns;
 };
 export type DecimalSign = "." | ",";
+export type LongColumns = { group: string; value: string };
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */
 export const sourceCell = (cell: { row: number; column: string; sheet?: string | null }, source: string) =>

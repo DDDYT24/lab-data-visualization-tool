@@ -187,6 +187,18 @@ def test_each_file_has_its_own_decimal_sign() -> None:
         ([["Region", "Sales"], ["North", "$4"], ["South", "$5"]], "table-names-first"),
         # A repeated or single name is a slip, and so are words among the numbers.
         ([["Region", "Sales"], ["North", "4"], ["North", "5"]], "table-invalid-number"),
+        # Names that repeat are groups, wherever their column stands and whatever names the rows.
+        ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"]], "table-long"),
+        ([["V", "G"], ["4", "a"], ["n/a", "b"], ["$6", "a"]], "table-long"),
+        ([["ID", "V", "G"], ["m1", "4", "a"], ["m2", "5", "b"], ["m3", "6", "a"]], "table-long"),
+        # Two columns of groups, a value without its group, and a name that would become a
+        # replicate of the one before it cannot be read as one column per group.
+        (
+            [["G", "H", "V"], ["a", "x", "4"], ["b", "x", "5"], ["a", "y", "6"]],
+            "table-invalid-number",
+        ),
+        ([["G", "V"], ["a", "4"], ["b", "5"], ["a", "6"], ["", "7"]], "table-invalid-number"),
+        ([["G", "V"], ["a", "4"], ["a (2)", "5"], ["a", "6"]], "table-invalid-number"),
         ([["WT", "KO"], ["high", "4"], ["3", "5"]], "table-invalid-number"),
         # A word for "no value" is neither a name nor a slip.
         ([["Region", "Sales"], ["North", "4"], ["South", "n/a"]], "table-names-first"),
@@ -220,3 +232,51 @@ def test_words_for_no_value_are_counted_and_emptied_on_request() -> None:
     rows = [["Dose", "A"], ["NA", "NA"], ["1", "2"]]
     read = read_pasted(TableRequest(table_type="grouped", cells=rows, clear_words=True))
     assert read["cells"][1] == ["NA", ""]
+
+
+def test_a_long_table_becomes_one_column_per_group() -> None:
+    cells = [
+        ["len", "supp", "dose"],
+        ["4.2", "VC", "0.5"],
+        ["", "OJ", "1"],
+        ["n/a", "VC", "2"],
+        ["1,204", " OJ", "1"],
+        ["7", "VC", "NA"],
+        ["", "", ""],
+    ]
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    assert (refused.value.code, refused.value.params) == (
+        "table-long",
+        {
+            "column": "supp",
+            "cell": "VC",
+            "value1": "len",
+            "value2": "dose",
+            "value3": "",
+            "value4": "",
+        },
+    )
+
+    def read(group: str, value: str) -> list[list[str]]:
+        long = {"group": group, "value": value}
+        return read_pasted(TableRequest(table_type="column", cells=cells, long=long))["cells"]
+
+    # Blanks and signs move with their rows and are asked about next; nothing is left out unsaid.
+    assert read("supp", "len") == [["VC", "OJ"], ["4.2", ""], ["n/a", "1,204"], ["7", ""]]
+    assert read("supp", "dose") == [["VC", "OJ"], ["0.5", "1"], ["2", "1"], ["NA", ""]]
+    # Columns that are gone, or hold no groups, leave the table as it is.
+    assert read("supp", "gone") == read("dose", "supp") == cells[:-1]
+
+
+def test_a_long_table_gives_the_numbers_of_the_wide_one() -> None:
+    wide = [["a", "b", "c"], ["1", "4", "7"], ["2", "5", "8"], ["3", "", "9.5"]]
+    long = [["value", "group"]] + [
+        [row[at], wide[0][at]] for row in wide[1:] for at in range(3) if row[at]
+    ]
+    table = TableRequest(table_type="column", cells=long, long={"group": "group", "value": "value"})
+    read = read_pasted(table)
+    assert read["cells"] == wide
+    assert read["table"] == read_pasted(TableRequest(table_type="column", cells=wide))["table"]

@@ -12,6 +12,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -28,6 +29,8 @@ LIMITS = json.loads(
 )["limits"]
 
 
+#: The groups or data sets of one table.
+MAX_BLOCKS = 128
 #: A group's label is its first column's header (``TableBlock.label``).
 HEADER_LENGTH = 255
 
@@ -235,24 +238,82 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
 
 
 def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> None:
-    """Refuse a first column that names the rows, each once, beside columns of numbers."""
-    names, *others = ([row["cells"][field].strip() for row in rows] for field in fields)
-    named = [name for name in names if name and not no_value(name)]
-    if (
-        others
-        and len(set(named)) == len(named) > 1
-        and not any(map(_means_number, named))
-        and any(cell for column in others for cell in column)
-        and all(
-            _means_number(cell) or no_value(cell) for column in others for cell in column if cell
-        )
-    ):
+    """Refuse a column of words beside columns of numbers: the names of the rows, or their groups.
+
+    Names that stand once each in the first column make a grouped table. Names that repeat make
+    a long table, as R and SPSS keep it: one row per value, its group beside it.
+    """
+    words: dict[str, list[str]] = {}
+    numbers: list[str] = []
+    for field in fields:
+        filled = [cell for row in rows if (cell := row["cells"][field].strip())]
+        said = [cell for cell in filled if not no_value(cell)]
+        if said and not any(map(_means_number, said)):
+            words[field] = said
+        elif not all(map(_means_number, said)):
+            return
+        elif filled:
+            numbers.append(field)
+    if not numbers:
+        return
+    repeated = [field for field, said in words.items() if len(set(said)) < len(said)]
+    if not repeated and list(words) == fields[:1] and len(words[fields[0]]) > 1:
         fail(
             "table-names-first",
             f"Row {line}: {fields[0]} holds names, not numbers.",
             column=fields[0],
-            cell=short(named[0]),
+            cell=short(words[fields[0]][0]),
         )
+    # Beside the groups may stand a name for each row, such as a sample's.
+    if len(repeated) == 1 and len(set(words[repeated[0]])) > 1:
+        group = repeated[0]
+        body = [[row["cells"][field] for field in fields] for row in rows]
+        at = fields.index(group)
+        values = [name for name in numbers if by_group(fields, body, at, fields.index(name))]
+        if values:
+            # A button for each of the first columns of numbers.
+            value1, value2, value3, value4 = [*values, "", "", ""][:4]
+            fail(
+                "table-long",
+                f"{group} names a group in every row.",
+                column=group,
+                cell=short(words[group][0]),
+                value1=value1,
+                value2=value2,
+                value3=value3,
+                value4=value4,
+            )
+
+
+def by_group(
+    header: list[str], body: list[list[str]], group: int, value: int
+) -> list[list[str]] | None:
+    """A long table as one column per group, in the order the groups appear, its cells unchanged.
+
+    None when it holds no number, a value has no group, or the columns would not be read back as
+    those groups.
+    """
+    columns: dict[str, list[str]] = {}
+    for row in body:
+        name = row[group].strip()
+        if name and not no_value(name):
+            columns.setdefault(name, []).append(row[value])
+        elif row[value].strip():
+            return None
+    names = list(columns)
+    height = max(map(len, columns.values()), default=0)
+    # One long group beside many short ones would be a grid of blanks.
+    if len(names) > MAX_BLOCKS or len(names) * height > 10 * LIMITS["aggregateRows"]:
+        return None
+    if not any(_means_number(cell) for column in columns.values() for cell in column):
+        return None
+    try:
+        blocks = canonical("column", names)[2]
+    except PreparationError:
+        return None
+    if [block.columns for block in blocks] != [[name] for name in names]:
+        return None
+    return [names, *map(list, zip_longest(*columns.values(), fillvalue=""))]
 
 
 def with_points(rows: list[list[str]]) -> list[list[str]]:

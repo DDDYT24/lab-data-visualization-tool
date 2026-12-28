@@ -33,6 +33,7 @@ from .table_rules import (
     ChartTableType,
     DecimalSign,
     StruckCells,
+    by_group,
     canonical,
     chart_columns,
     fail,
@@ -64,6 +65,11 @@ class ExcludedCell(ResearchModel):
     reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
+class LongColumns(ResearchModel):
+    group: str
+    value: str
+
+
 class TableRequest(ResearchModel):
     table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells
@@ -86,6 +92,8 @@ class TableRequest(ResearchModel):
     workbook: WorkbookOrigin | None = None
     #: Asked for by the user: empty the cells that hold a word for "no value".
     clear_words: bool = False
+    #: Asked for by the user: a long table as one column per group, by these headers.
+    long: LongColumns | None = None
     #: Asked for by the user: take currency, percent and thousands out of the numbers, which
     #: have this decimal sign. The cells that come back are plain, and the grid shows them.
     decimal_sign: DecimalSign | None = None
@@ -138,6 +146,15 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    if request.long:
+        # The marks name cells that stand elsewhere now, so the browser sends none.
+        try:
+            header = canonical("column", rows[0] if rows else [])[0]
+            at = [header.index(request.long.group), header.index(request.long.value)]
+        except (PreparationError, ValueError):
+            at = []
+        # The buttons name only columns that can be read so.
+        rows = (by_group(header, rows[1:], *at) if at else None) or rows
     if request.clear_words and request.table_type not in CHART_TABLES:
         start = int(request.table_type != "column")
         rows[1:] = [
