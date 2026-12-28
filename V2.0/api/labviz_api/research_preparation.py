@@ -436,7 +436,10 @@ def require_fields(columns: list[str], fields: list[str]) -> None:
 
 
 def transform(
-    raw: dict[str, Any], steps: list[Step], filtered: set[str] | None = None
+    raw: dict[str, Any],
+    steps: list[Step],
+    filtered: set[str] | None = None,
+    order: DateOrder | None = None,
 ) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
     """The rows after every step; ``filtered`` collects the ids of those a filter left out."""
     columns = list(raw["columns"])
@@ -511,7 +514,7 @@ def transform(
             rows = expanded
             columns = remaining + [step.name_field, step.value_field]
         elif isinstance(step, TableStep):
-            rows, columns = read_table(rows, columns, step)
+            rows, columns = read_table(rows, columns, step, order)
         elif isinstance(step, LongStep):
             require_fields(columns, step.index_fields + [step.name_field, step.value_field])
             if step.value_field.startswith("__labviz_"):
@@ -577,7 +580,7 @@ def transform(
 
 
 def read_table(
-    rows: list[dict[str, Any]], columns: list[str], step: TableStep
+    rows: list[dict[str, Any]], columns: list[str], step: TableStep, order: DateOrder | None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """One row per filled cell; a blank cell holds no observation, as in a ragged column."""
     fields = [field for block in step.blocks for field in block.columns]
@@ -611,7 +614,7 @@ def read_table(
 
     used = [row for row in rows if any(row["cells"][field].strip() for field in fields)]
     dated = (
-        x_values(used, x_field)
+        x_values(used, x_field, order)
         if x_field and any(means_date(row["cells"][x_field]) for row in used)
         else None
     )
@@ -704,7 +707,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         validate_chart_source(raw, plan.steps[0])
         columns, rows, history = raw["columns"], [], []
     else:
-        columns, rows, history = transform(raw, plan.steps, filtered)
+        columns, rows, history = transform(raw, plan.steps, filtered, plan.date_order)
     mapping = plan.mapping
     mapped = mapping.model_dump(by_alias=False)
     if mapping.value.startswith("__labviz_"):

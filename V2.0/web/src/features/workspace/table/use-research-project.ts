@@ -258,7 +258,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     return tablePatch({ cells: appliedCells }, { cells }) === null && sameValue(settings, appliedSettings);
   }
   function chooseEntry(next: "files" | "table") {
-    setEntry(next); setPreview(null); setTableProblem(null); setExclusionsDropped(0);
+    // What was refused is of the entry that is left; its buttons would act on the other one.
+    setEntry(next); setPreview(null); setTableProblem(null); setError(null); setExclusionsDropped(0);
     // Each entry keeps its own plan and files: a table's plan reads the table's columns. A table
     // declares its units, so it is analysed by unit unless the user chooses otherwise (P13).
     const restored = parked ?? { plan: next === "table" ? tablePlan : emptyPlan, files: [] };

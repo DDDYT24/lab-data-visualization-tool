@@ -60,6 +60,7 @@ describe("the methods sentence", () => {
       "1 experimental unit had missing internal time points. AUC used the observed times.");
     expect(methodsSentence(result, spec, {}, "zh")).toContain(
       "1 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。");
+    expect(methodsSentence({ ...result, aucTime: "days" }, spec, {}, "en")).toContain("one trapezoidal AUC, with time in days.");
     const legacy = analysis({ method: "welch_t", inputTransform: "signed-trapezoidal-auc" });
     expect(methodsSentence(legacy, spec, {}, "en")).not.toContain("missing internal time points");
   });

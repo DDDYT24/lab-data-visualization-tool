@@ -247,8 +247,8 @@ def template_from_board(
 def table_recipe(store: ResearchStore, project_id: str, revision_id: str) -> TemplateSource:
     plan = table_plan(store.read_revision(project_id, revision_id)["plan_json"])
     plan.exclusions = []
-    # Other data have not come from this workbook or Prism file.
-    plan.workbook = None
+    # Other data have not come from this workbook or Prism file, and may write dates otherwise.
+    plan.workbook = plan.date_order = None
     for step in plan.steps:
         if isinstance(step, TableStep):
             step.origin = step.struck_reason = None

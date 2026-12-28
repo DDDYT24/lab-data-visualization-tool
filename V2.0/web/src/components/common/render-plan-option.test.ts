@@ -227,6 +227,14 @@ describe("render plan adapter", () => {
     expect(yAxis.axisLabel.formatter(-1.23456789e-8)).toBe("−1.23457e−8");
   });
 
+  it("tells what a zoomed axis of dates picks as dates", () => {
+    const [panel] = plan.panels;
+    const x = { ...panel!.axes.y, dates: true as const, ticks: [{ value: 20516, label: "2026-03-04" }], domain: [20510, 20520] as [number, number] };
+    const dated = { ...plan, panels: [{ ...panel!, axes: { ...panel!.axes, x } }] };
+    const { xAxis: [xAxis] } = buildPlanOption({ plan: dated, text, zoomed: true }) as Series;
+    expect(xAxis.axisLabel.formatter(20514.5)).toBe("2026-03-02 12:00");
+  });
+
   it("draws a violin as the outline of its grid and half widths", () => {
     const violin = series(0);
     expect(violin.type).toBe("custom");

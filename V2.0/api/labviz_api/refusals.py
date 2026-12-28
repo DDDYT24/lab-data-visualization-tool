@@ -71,7 +71,6 @@ RefusalCode = Literal[
     "chart-unknown-summary-unit",
     "column-limit",
     "conflicting-sample",
-    "date-order",
     "contingency-count-range",
     "contingency-count-table",
     "contingency-empty",
@@ -82,6 +81,7 @@ RefusalCode = Literal[
     "contingency-shape",
     "contingency-struck",
     "contingency-zero-margin",
+    "date-order",
     "duplicate-field",
     "duplicate-or-missing-pair",
     "duplicate-pivot-key",
@@ -424,5 +424,6 @@ def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tup
 OFFERS: dict[RefusalCode, tuple[str, ...]] = {
     "table-signs": ("example", "point", "comma"),
     "table-long": ("value1", "value2", "value3", "value4"),
+    "table-dates-first": ("names", "value1", "value2", "value3", "value4"),
     "date-order": ("dmy", "mdy"),
 }

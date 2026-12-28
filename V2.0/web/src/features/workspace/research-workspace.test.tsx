@@ -933,6 +933,28 @@ describe("a Prism file", () => {
     expect(read.mock.lastCall![2][1]).toEqual(["2026-04-03", "1"]);
   });
 
+  it("offers dates that may be names or groups in all these ways", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["Day", "V"], ["2024-01", "1"]]) } as never);
+    vi.spyOn(researchApi, "table").mockImplementation(async (_, __, given) => tableRead(given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-dates-first", message: "Dates", params: { column: "Day", cell: "2024-01", names: "yes", value1: "V", value2: "", value3: "", value4: "" } });
+    await renderWorkspace("en", savedView);
+    await openDetails(); await act(async () => button("Preview preparation")!.click()); await closeDetails();
+    for (const name of ["Use the dates as X", "Use it as row names", "V by Day"]) expect(button(name), name).toBeTruthy();
+  });
+
+  it("asks a file for the order of its dates, for one column and while the files are shown", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
+    const plan = { ...(savedView.data!.plan as object), mapping: { value: "v", x: "a" } };
+    const preview = vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "date-order", message: "Order", params: { row: 2, column: "a", cell: "03/04/2026", dmy: "2026-04-03", mdy: "2026-03-04" } });
+    await renderWorkspace("en", { ...savedView, data: { ...savedView.data!, plan } } as never);
+    const look = async () => { await openDetails(); await act(async () => button("Preview preparation")!.click()); await closeDetails(); };
+    await look();
+    await act(async () => button("Read as 2026-04-03")!.click());
+    expect((preview.mock.lastCall![1] as { dateOrder?: string }).dateOrder).toBe("dmy");
+    await act(async () => button("Table")!.click());
+    expect(button("Read as 2026-04-03")).toBeFalsy();
+  });
+
   it("reads names in the first column as the names of the rows", async () => {
     const cells = [["Region", "Sales"], ["North", "4"], ["South", "5"]];
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);

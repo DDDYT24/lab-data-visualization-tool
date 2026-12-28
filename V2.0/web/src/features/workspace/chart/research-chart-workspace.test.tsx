@@ -597,7 +597,8 @@ it.each([
         { group: "Drug", parameters: [{ name: "EC50", estimate: 2, se: 0.1, lower: 1.7, upper: 2.3 }] },
         { group: "Control", parameters: [{ name: "EC50", estimate: 1, se: 0.1, lower: 0.7, upper: 1.3 }], undetermined: ["EC50"] },
       ] },
-      auc: { units: [{ group: "Drug", experimentalUnit: "Mouse-1", area: -12.5, baseline: 0, x: [1, 2] }] },
+      auc: { units: [{ group: "Drug", experimentalUnit: "Mouse-1", area: -12.5, baseline: 0, x: pooled ? [20516, 20518.5] : [1, 2] }] },
+      ...(pooled && { xKind: "date" }),
     } })
     : Response.json({ code: "unavailable" }, { status: 404 }));
   await render(locale);
@@ -627,6 +628,9 @@ it.each([
   await act(async () => button!.click());
   expect(container.querySelector(`table[aria-label="${auc}"]`)?.textContent).toContain("Mouse-1");
   expect(container.textContent).toContain("−12.5");
+  // Over dates the range is told as dates, and the area in days.
+  expect(container.textContent).toContain(pooled ? "[2026-03-04, 2026-03-06 12:00]" : "[1, 2]");
+  expect(container.textContent!.includes("AUC（数值 × 天）")).toBe(pooled);
 });
 
 it.each([[0.99, "1", true], [0.95, "1", false], [0.99, "2", false]])("offers to save a Dunnett chart again only for the wide intervals of 2.6 (%s, version %s)", async (confidence, methodVersion, asked) => {

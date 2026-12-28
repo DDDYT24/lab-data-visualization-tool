@@ -51,6 +51,8 @@ export const analysisSchema = z.object({
   ec50Fallback: ec50Reason.optional(),
   ec50NotCompared: ec50Reason.optional(),
   inputTransform: z.literal("signed-trapezoidal-auc").optional(),
+  /** The unit of time of the areas, where X holds dates. */
+  aucTime: z.literal("days").optional(),
   aucMissingInternalTimes: z.array(z.object({
     group: z.string().nullable(), experimentalUnit: z.string(), missingCount: z.number(),
   })).optional(),

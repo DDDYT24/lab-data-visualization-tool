@@ -12,6 +12,7 @@ import {
 
 import { InfoTip } from "@/components/common/info-tip";
 import { summaries } from "@/domain/capabilities";
+import { dateText } from "@/domain/dates";
 import { formatLevel, formatNumber, type Language } from "@/domain/methods-sentence";
 import type { chartDetailsSchema, DrawnChart, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
@@ -70,7 +71,7 @@ export function ChartXYResults({ projectId, chartId, given, showFit, showAuc, la
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>{t("auc")}</AccordionSummary>
       {aucOpen && <AccordionDetails>
         {found && !auc && <Typography role="status">{t("detailsUnavailable")}</Typography>}
-        {auc && <Stack spacing={1}>
+        {found && auc && <Stack spacing={1}>
           {!!auc.missingInternalTimes?.length && <Alert severity="warning" role="status">
             {t("aucGaps", { count: auc.missingInternalTimes.length })}
           </Alert>}
@@ -81,13 +82,13 @@ export function ChartXYResults({ projectId, chartId, given, showFit, showAuc, la
                 <TableCell scope="col">{t("experimentalUnit")}</TableCell>
                 <TableCell scope="col" align="right">{t("xRange")}</TableCell>
                 <TableCell scope="col" align="right">{t("baseline")}</TableCell>
-                <TableCell scope="col" align="right">AUC</TableCell>
+                <TableCell scope="col" align="right">{found.xKind ? t("aucDays") : "AUC"}</TableCell>
               </TableRow></TableHead>
               <TableBody>{auc.units.slice(offset, offset + pageSize).map(({ group, experimentalUnit, area, baseline, x }) => (
                 <TableRow key={JSON.stringify([group, experimentalUnit])}>
                   <TableCell>{formatLevel(group, language)}</TableCell>
                   <TableCell component="th" scope="row">{experimentalUnit}</TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>[{formatNumber(x[0])}, {formatNumber(x[1])}]</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>[{x.map((place) => found.xKind ? dateText(place) : formatNumber(place)).join(", ")}]</TableCell>
                   <TableCell align="right">{formatNumber(baseline)}</TableCell>
                   <TableCell align="right">{formatNumber(area)}</TableCell>
                 </TableRow>

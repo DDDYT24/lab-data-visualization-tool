@@ -512,7 +512,7 @@ function axisOption(
       color: colors.text, ...ticks.style, ...(lineHeight && { lineHeight }), customValues, showMinLabel: true, showMaxLabel: true,
       ...(size !== AXIS_FONT && { fontSize: size }),
       rotate: rotate ?? (axis.scale === "category" && axis.ticks.length > LONG_AXIS_TICKS ? 30 : 0),
-      formatter: (value: number) => names.get(value) ?? shown(axisValue(axis.scale, value)),
+      formatter: (value: number) => names.get(value) ?? (axis.dates ? dateText(value) : shown(axisValue(axis.scale, value))),
     },
     splitLine: { show: axis.grid, lineStyle: { color: colors.grid } },
   };

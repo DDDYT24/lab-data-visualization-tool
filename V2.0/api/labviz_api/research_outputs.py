@@ -16,6 +16,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from . import saved_work
+from .dates import date_text
 from .engine.layers import LAYERS, peaks, xy
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
@@ -432,9 +433,16 @@ def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
     sheet.append(row)
 
 
-def plot_rows(marks: list[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
+def plot_rows(marks: list[dict[str, Any]], dates: bool = False) -> Iterator[tuple[Any, ...]]:
+    """The numbers that are drawn; on an axis of dates X is written as one."""
+
+    def told(key: str, value: Any) -> Any:
+        if not dates or not key.startswith("x") or value is None:
+            return value
+        return [date_text(each) for each in value] if isinstance(value, list) else date_text(value)
+
     for mark in marks:
-        columns = {key: mark.get(key) for key in PLOT_COLUMNS}
+        columns = {key: told(key, mark.get(key)) for key in PLOT_COLUMNS}
         if mark["kind"] == "mesh":
             for y, row in zip(mark["y"], mark["values"], strict=True):
                 for x, value in zip(mark["x"], row, strict=True):
@@ -735,7 +743,8 @@ def materialize(
                     layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
                 ]
             ]
-        for values in plot_rows(marks):
+        dates = bool(plan and plan["panels"][0]["axes"]["x"].get("dates"))
+        for values in plot_rows(marks, dates):
             xlsx_row(sheet, values)
         if at_risk := plan and plan["panels"][0].get("riskTable"):
             ticks = plan["panels"][0]["axes"]["x"]["ticks"]

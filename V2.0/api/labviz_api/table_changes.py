@@ -14,6 +14,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from .dates import date_text, read_date
+
 #: Changed cells, rows and choices that are listed; the others are counted.
 LISTED = 50
 #: The share of its cells a row or column must have kept to be taken for the same one.
@@ -92,13 +94,15 @@ class Changes:
 
 
 def plain(cell: str) -> str | float:
-    """The cell as it is compared: 5.10 typed here is the 5.1 that Excel keeps."""
+    """The cell as it is compared: 5.10 typed here is the 5.1 that Excel keeps,
+    and 2026/4/4 the 2026-04-04 that a table is read as."""
     text = cell.strip()
     if text and "_" not in text and not CODE.match(text):
         try:
             number = float(text)
         except ValueError:
-            return text
+            day = read_date(text)
+            return text if day is None else date_text(day)
         if math.isfinite(number):
             return number
     return text

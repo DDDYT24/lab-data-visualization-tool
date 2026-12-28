@@ -69,6 +69,7 @@ export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit" |
 // artifact only when the user opens the results.
 export const chartDetailsSchema = z.object({
   result: z.object({
+    xKind: z.literal("date").optional(),
     fits: z.object({
       confidence: z.number(),
       curves: z.array(z.object({

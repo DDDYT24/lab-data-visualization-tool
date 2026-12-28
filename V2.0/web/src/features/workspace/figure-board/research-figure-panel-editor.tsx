@@ -24,8 +24,7 @@ type Orientation = RenderPlan["panels"][number]["orientation"];
 
 const shown = (value: number) => String(Number(value.toPrecision(6)));
 
-/** A number typed freely: the draft changes only when the text parses, and empty means none. */
-/** A number, or on an axis of dates the date that is typed for it. */
+/** A number, or a date on an axis of dates, typed freely: the draft changes only when the text parses, and empty means none. */
 function NumberField({ label, name, value, onChange, placeholder, required = false, disabled, dates, t }: {
   t: T; label: string; name?: string; value: number | null; onChange: (value: number | null) => void; placeholder?: string; required?: boolean; disabled?: boolean; dates?: boolean;
 }) {

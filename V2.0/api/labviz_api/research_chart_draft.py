@@ -161,7 +161,7 @@ class ChartDrafts(LatestDrafts):
                     "pending": pending,
                     "plan": marked_plan(result),
                     "chart": result_view(result)
-                    | {name: result[name] for name in ("fits", "auc") if name in result},
+                    | {name: result[name] for name in ("fits", "auc", "xKind") if name in result},
                     "data": data,
                     **trace(prepared, result),
                     **notices,

@@ -270,7 +270,7 @@ def measured_cells(raw: dict[str, Any], plan: PreparationPlan, table: Table) -> 
     unfiltered: list[Step] = [step for step in plan.steps if not isinstance(step, FilterStep)]
     for steps in (unfiltered, plan.steps):
         try:
-            _, rows, _ = transform(raw, steps)
+            _, rows, _ = transform(raw, steps, order=plan.date_order)
         except PreparationError:
             continue
         for row in rows:

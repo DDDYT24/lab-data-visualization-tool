@@ -29,7 +29,8 @@ EARLIEST, LATEST = (date(year, 1, 1).toordinal() - EPOCH for year in (2, 9999))
 _TIME = r"(?:[T ]\s*(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?)?"
 _YEAR_FIRST = re.compile(rf"(\d{{4}})([-/.])(\d{{1,2}})\2(\d{{1,2}}){_TIME}", re.ASCII)
 _WORDS = re.compile(rf"(\d{{4}})\s*年\s*(\d{{1,2}})\s*月(?:\s*(\d{{1,2}})\s*日{_TIME})?", re.ASCII)
-_MONTH = re.compile(r"(\d{4})[-/](\d{1,2})", re.ASCII)
+# A year of our time, and two digits after a hyphen: 1001-1 and 2024-1 are names.
+_MONTH = re.compile(r"((?:1[89]|2[01])\d{2})(?:-(\d{2})|/(\d{1,2}))", re.ASCII)
 _YEAR_LAST = re.compile(rf"(\d{{1,2}})([-/.])(\d{{1,2}})\2(\d{{4}}){_TIME}", re.ASCII)
 
 
@@ -52,7 +53,7 @@ def read_date(text: str, order: DateOrder | None = None) -> float | None:
     elif found := _WORDS.fullmatch(text):
         year, month, day, *time = found.groups()
     elif found := _MONTH.fullmatch(text):
-        year, month = found.groups()
+        year, month = found[1], found[2] or found[3]
         day, time = None, []
     elif found := _YEAR_LAST.fullmatch(text):
         first, _, second, year, *time = found.groups()
@@ -86,13 +87,13 @@ def date_order(cells: Iterable[str]) -> DateOrder | None:
 
 def date_text(value: float) -> str:
     """A date as people sort it, with its time only where it has one."""
-    seconds = round(value * SECONDS)
-    day, rest = divmod(seconds, SECONDS)
+    day, rest = divmod(round(value * SECONDS * 1000), SECONDS * 1000)
     text = date.fromordinal(day + EPOCH).isoformat()
     if not rest:
         return text
-    hour, minute, second = rest // 3600, rest // 60 % 60, rest % 60
-    return f"{text} {hour:02}:{minute:02}" + (f":{second:02}" if second else "")
+    minutes, rest = divmod(rest, 60_000)
+    seconds = f":{rest / 1000:06.3f}".rstrip("0").rstrip(".") if rest else ""
+    return f"{text} {minutes // 60:02}:{minutes % 60:02}{seconds}"
 
 
 def place_on_x(result: dict[str, Any], x: float) -> float | str:
@@ -166,7 +167,7 @@ def date_ticks(low: float, high: float, limit: int = DATE_MAX_TICKS) -> list[dic
 def date_labels(values: list[float]) -> list[str]:
     """Labels of ticks: years or months where every tick begins one, else days, else the time.
 
-    Between midnights a tick says its time only; the first one says its day where none does.
+    Among times, a tick says its day only where it is another day than that of the tick before.
     """
     texts = [date_text(value) for value in values]
     if all(len(text) == 10 for text in texts):
@@ -174,9 +175,8 @@ def date_labels(values: list[float]) -> list[str]:
             if len(texts) > 1 and all(text.endswith(end) for text in texts):
                 return [text[:length] for text in texts]
         return texts
-    if all(len(text) > 10 for text in texts):
-        days = {text[:10] for text in texts[1:]}
-        if days == {texts[0][:10]}:
-            return [texts[0], *(text[11:] for text in texts[1:])]
-        return texts
-    return [text if len(text) == 10 else text[11:] for text in texts]
+    days = [None, *(text[:10] for text in texts)]
+    return [
+        text[11:] if len(text) > 10 and text[:10] == before else text
+        for text, before in zip(texts, days, strict=False)
+    ]

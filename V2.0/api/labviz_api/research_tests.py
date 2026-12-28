@@ -370,6 +370,7 @@ def _subjects(
     """
     items = [item for label in chosen for item in groups[label]]
     field = "factorB" if any(item.get("factorB") is not None for item in items) else "xValue"
+    dates = dates and field == "xValue"
     levels = _levels(items, field, order)
     key = "sampleId" if test.unit == "sample" else "experimentalUnit"
     readings, members = [], []
@@ -581,5 +582,6 @@ def run_test(
         "result": numbers,
         "assumptions": assumptions,
         **({"inputTransform": "signed-trapezoidal-auc"} if areas is not None else {}),
+        **({"aucTime": "days"} if areas is not None and result.get("xKind") == "date" else {}),
         **({"aucMissingInternalTimes": auc_gaps} if auc_gaps else {}),
     }

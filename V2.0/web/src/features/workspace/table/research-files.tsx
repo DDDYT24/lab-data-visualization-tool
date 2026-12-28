@@ -1,7 +1,7 @@
 "use client";
 
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, Stack, TextField, Typography } from "@mui/material";
+import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, Chip, Stack, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
@@ -35,7 +35,8 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
   const roleInput = ([key, en, cn]: readonly [string, string, string]) => (
     <Autocomplete key={key} data-role={key} freeSolo options={allColumns}
       inputValue={plan.mapping[key] ?? ""}
-      onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null } })}
+      // Another column may write day and month in the other order.
+      onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null }, ...(key === "x" && { dateOrder: undefined }) })}
       renderInput={(params) => <TextField {...params} label={text(en, cn)} size="small" />}
     />
   );
@@ -79,6 +80,8 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
             {roles.filter(([key]) => !firstRoles.has(key)).map(roleInput)}
             {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
+            {plan.dateOrder && <Chip label={tt(`dateOrder.${plan.dateOrder}`)} disabled={busy} sx={{ alignSelf: "flex-start" }}
+              onDelete={() => edit({ ...plan, dateOrder: undefined })} />}
             <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
               value={shownUnit(plan.mapping.defaultUnit)}
               onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, defaultUnit: event.target.value.trim() ? event.target.value : unspecifiedUnit } })} />

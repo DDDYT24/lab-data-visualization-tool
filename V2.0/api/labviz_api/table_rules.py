@@ -263,53 +263,75 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             numbers.append(field)
     if not numbers:
         return
-    if list(words) == fields[:1] and all(map(means_date, words[fields[0]])):
+    first = words[fields[0]] if list(words) == fields[:1] else []
+    dates = [cell for cell in first if means_date(cell)]
+    # One cell that is no date does not make them names; it is told once they are X.
+    dated = 2 * len(dates) > len(first)
+    repeated = [field for field, said in words.items() if len(set(said)) < len(said)]
+    names = not repeated and len(first) > 1
+    values = [] if names else _long_values(rows, fields, words, repeated, numbers)
+    # A button for each of the first columns of numbers.
+    value1, value2, value3, value4 = [*values, "", "", "", ""][:4]
+    if dated:
+        # Days can also be the names of the rows, or their groups.
         fail(
             "table-dates-first",
             f"Row {line}: {fields[0]} holds dates.",
             column=fields[0],
-            cell=words[fields[0]][0],
+            cell=dates[0].strip(),
+            names="yes" if names else "",
+            value1=value1,
+            value2=value2,
+            value3=value3,
+            value4=value4,
         )
-    repeated = [field for field, said in words.items() if len(set(said)) < len(said)]
-    if not repeated and list(words) == fields[:1] and len(words[fields[0]]) > 1:
+    if names:
         fail(
             "table-names-first",
             f"Row {line}: {fields[0]} holds names, not numbers.",
             column=fields[0],
-            cell=short(words[fields[0]][0]),
+            cell=short(first[0]),
         )
+    if values:
+        fail(
+            "table-long",
+            f"{repeated[0]} names a group in every row.",
+            column=repeated[0],
+            cell=short(words[repeated[0]][0]),
+            value1=value1,
+            value2=value2,
+            value3=value3,
+            value4=value4,
+        )
+
+
+def _long_values(
+    rows: list[dict[str, Any]],
+    fields: list[str],
+    words: dict[str, list[str]],
+    repeated: list[str],
+    numbers: list[str],
+) -> list[str]:
+    """The numbers a long table can be read by; sorts `repeated`, so that its group is first."""
     body = [[row["cells"][field] for field in fields] for row in rows]
     # Of two columns that repeat, the one that names more may be the subjects read in each group.
     repeated.sort(key=lambda field: len(set(words[field])))
     counts = [len(set(words[field])) for field in repeated]
     subjects = len(repeated) == 2 and counts[0] < counts[1]
     if not (len(repeated) == 1 or subjects) or counts[0] < 2:
-        return
+        return []
     group = repeated[0]
     at = fields.index(group)
     if any(map(_states_limit, words[group])) or (
         subjects and not _names_subjects(body, at, fields.index(repeated[1]))
     ):
-        return
+        return []
     keys = subject_columns(body, at)
-    values = [
+    return [
         name
         for name in numbers
         if [fields.index(name)] != keys and by_group(fields, body, at, fields.index(name))
     ]
-    if values:
-        # A button for each of the first columns of numbers.
-        value1, value2, value3, value4 = [*values, "", "", ""][:4]
-        fail(
-            "table-long",
-            f"{group} names a group in every row.",
-            column=group,
-            cell=short(words[group][0]),
-            value1=value1,
-            value2=value2,
-            value3=value3,
-            value4=value4,
-        )
 
 
 #: What is written for a value beyond what an instrument can tell. It names no group.

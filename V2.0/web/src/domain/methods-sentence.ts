@@ -335,7 +335,8 @@ export function methodsSentence(
     : ` ${spread ? "Shapiro-Wilk and Brown-Forsythe tests are" : "The Shapiro-Wilk test is"} reported, not used to choose the test.`;
   let auc = "";
   if (analysis.inputTransform) {
-    auc = zh ? "每个实验单位贡献一个梯形 AUC。" : "Each experimental unit contributed one trapezoidal AUC. ";
+    auc = zh ? `每个实验单位贡献一个梯形 AUC${analysis.aucTime ? "，时间以天计" : ""}。`
+      : `Each experimental unit contributed one trapezoidal AUC${analysis.aucTime ? ", with time in days" : ""}. `;
     const missing = analysis.aucMissingInternalTimes?.length;
     if (missing) {
       auc += zh ? `${missing} 个实验单位缺少内部时间点。AUC 按实际观测时间点计算。`
