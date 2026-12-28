@@ -235,7 +235,7 @@ OTHER_MEANINGS = {
     "web/src/domain/research-preparation.ts": 1,
     "web/src/domain/table-draft.ts": 1,
     "web/src/features/workspace/table/research-table-entry.tsx": 1,
-    "web/src/features/workspace/table/use-research-project.ts": 1,
+    "web/src/features/workspace/table/use-research-project.ts": 2,
     "api/labviz_api/research_contract.py": 2,  # the prospective research-v1 contract
     "api/labviz_api/engine/layers/base.py": 1,  # the first word of a stored axis signature
     "web/src/domain/render-plan.ts": 1,  # the violin mark

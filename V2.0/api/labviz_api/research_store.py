@@ -534,6 +534,7 @@ def present(prepared: dict[str, Any], *, revision: str | None = None) -> dict[st
         "samples": prepared["samples"][:200],
         "observations": prepared["observations"][:100],
         **listed_labels(prepared),
+        **({"xKind": prepared["xKind"]} if "xKind" in prepared else {}),
         "displayedObservations": min(100, len(prepared["observations"])),
         "displayedSamples": min(200, len(prepared["samples"])),
         "previewSampled": len(prepared["observations"]) > 100,

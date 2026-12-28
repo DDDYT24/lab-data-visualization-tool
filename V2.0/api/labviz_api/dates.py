@@ -95,6 +95,11 @@ def date_text(value: float) -> str:
     return f"{text} {hour:02}:{minute:02}" + (f":{second:02}" if second else "")
 
 
+def place_on_x(result: dict[str, Any], x: float) -> float | str:
+    """A place on the X of a chart, as it is told in words and tables."""
+    return date_text(x) if result.get("xKind") == "date" else x
+
+
 def date_domain(low: float, high: float) -> tuple[float, float]:
     """The axis around dates: a margin at both ends, or two days around a single one."""
     margin = (high - low) * DATE_MARGIN or 2.0

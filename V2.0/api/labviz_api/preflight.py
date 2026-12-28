@@ -14,6 +14,7 @@ from itertools import combinations, pairwise
 from typing import Any, Literal, cast
 
 from .clear_layout import BRACKET_LINE
+from .dates import place_on_x
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
@@ -300,7 +301,7 @@ def interval_checks(
         elif name == "xy-error" and science:
             group = next(g for g in science["groups"] if str(g["position"]) == position)
             small.extend(
-                {"group": mark["group"], "x": cell["x"], "n": cell["summaryN"]}
+                {"group": mark["group"], "x": place_on_x(science, cell["x"]), "n": cell["summaryN"]}
                 for cell in group["xySummaries"]
                 if cell["summaryN"] < THRESHOLDS["sd_n"]
             )
@@ -786,7 +787,8 @@ def plan_checks(
         )
     for axis, spec in panel["axes"].items():
         # Figures saved before 2.7 rounded ticks set by hand at steps such as 2.5.
-        if spec and spec["scale"] == "linear" and (rounded := rounded_ticks(spec["ticks"])):
+        plain = spec and spec["scale"] == "linear" and not spec.get("dates")
+        if spec and plain and (rounded := rounded_ticks(spec["ticks"])):
             results.append(finding("axis-label-rounded", label, axis=axis, ticks=rounded))
         if spec is None or spec["scale"] != "log10":
             continue

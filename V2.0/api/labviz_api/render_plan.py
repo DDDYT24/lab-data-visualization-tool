@@ -69,6 +69,11 @@ class Tick(ResearchModel):
     label: str
 
 
+def absent_when_unset(schema: dict[str, Any]) -> None:
+    """A field plans leave out rather than set to null, so a schema reader adds no default."""
+    schema.pop("default", None)
+
+
 class Axis(ResearchModel):
     # A log10 or symlog axis places values with plan_ticks.axis_position; marks stay in data units.
     scale: Literal["linear", "category", "log10", "symlog"]
@@ -78,7 +83,9 @@ class Axis(ResearchModel):
     nice_rule: Literal["nice-1-2-5-v1"] | None
     grid: bool
     #: Values are dates, the days since 1970-01-01; absent on every other axis.
-    dates: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    dates: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
+    )
 
 
 class PanelAxes(ResearchModel):
@@ -94,11 +101,6 @@ class Decimation(ResearchModel):
     rule: str
     input: int
     drawn: int
-
-
-def absent_when_unset(schema: dict[str, Any]) -> None:
-    """A field plans leave out rather than set to null, so a schema reader adds no default."""
-    schema.pop("default", None)
 
 
 class LayeredMark(ResearchModel):
@@ -744,6 +746,10 @@ def build_research_plan(
             else "Signed trapezoidal AUC is relative to the selected baseline and spans each "
             "unit’s first to last observed time."
         )
+        if result.get("xKind") == "date":
+            disclosures.append(
+                "AUC 的时间以天为单位。" if zh else "The time of the AUC is in days."
+            )
         if gaps := auc.get("missingInternalTimes"):
             count = len(gaps)
             disclosures.append(

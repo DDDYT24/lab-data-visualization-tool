@@ -914,6 +914,25 @@ describe("a Prism file", () => {
     expect((preview.mock.lastCall![1] as { missingReason?: string }).missingReason).toBeUndefined();
   });
 
+  it("places a table by the dates of its first column, in the order that is asked for", async () => {
+    const cells = [["Day", "WT"], ["03/04/2026", "1"], ["04/04/2026", "2"]];
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { dateOrder }, given) => tableRead(dateOrder ? [["Day", "WT"], ["2026-04-03", "1"], ["2026-04-04", "2"]] : given));
+    const preview = vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-dates-first", message: "Dates", params: { column: "Day", cell: "03/04/2026" } });
+    await renderWorkspace("en", savedView);
+    const look = async () => { await openDetails(); await act(async () => button("Preview preparation")!.click()); await closeDetails(); };
+    await look();
+    preview.mockRejectedValue({ code: "date-order", message: "Order", params: { row: 2, column: "Day", cell: "03/04/2026", dmy: "2026-04-03", mdy: "2026-03-04" } });
+    await act(async () => button("Use the dates as X")!.click());
+    await look();
+    expect(read.mock.lastCall![1].tableType).toBe("xy");
+    expect(button("Read as 2026-03-04")).toBeTruthy();
+    await act(async () => button("Read as 2026-04-03")!.click());
+    expect(read.mock.calls.find(([, input]) => input.dateOrder)![1].dateOrder).toBe("dmy");
+    await look();
+    expect(read.mock.lastCall![2][1]).toEqual(["2026-04-03", "1"]);
+  });
+
   it("reads names in the first column as the names of the rows", async () => {
     const cells = [["Region", "Sales"], ["North", "4"], ["South", "5"]];
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);

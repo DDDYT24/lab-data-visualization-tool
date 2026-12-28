@@ -182,3 +182,37 @@ it.each([
     vi.unstubAllGlobals();
   }
 });
+
+it("takes and shows the limits of an axis of dates as dates", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const onChange = vi.fn();
+  const axis = { label: "Date", quantity: null, unit: null, scale: "linear" as const, domain: [20546, 20555] as [number, number],
+    ticks: [], niceRule: null, grid: true };
+  try {
+    const panel = { ...emptyDraft().panels[0]!, chartId: "chart" };
+    await act(async () => root.render(<NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <ResearchFigurePanelEditor projectId="project" language="en" orientation={undefined}
+        panel={{ ...panel, axes: { ...panel.axes, x: { ...panel.axes.x, domain: [20546, 20555] } } }} label="A" axes={{ x: { ...axis, dates: true }, y: axis } as never}
+        sharedX={false} sharedY={false} legend={false} candidates={[]}
+        chartName={(id) => id} chartTitle={(id) => id} disabled={false} onChange={onChange} t={(en) => en} />
+    </NextIntlClientProvider>));
+    const from = container.querySelector<HTMLInputElement>('input[aria-label="X axis from"]')!;
+    const type = (text: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(from, text);
+      from.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(from.value).toBe("2026-04-03");
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Y axis from"]')!.placeholder).not.toContain("-");
+    await type("2026-04");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Enter a date, such as 2026-03-04");
+    await type("2026-04-01");
+    expect(onChange.mock.lastCall![0].axes.x.domain).toEqual([20544, 20555]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

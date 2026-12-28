@@ -307,17 +307,24 @@ test("three scientific charts persist and export the same saved data", async ({ 
   await expect(charts.getByText("必须大于零", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
   await charts.getByRole("spinbutton", { name: "带宽（留空使用 Scott）", exact: true }).fill("");
-  // A refusal is worded in the reader's language, also when the settings are refused before any data.
-  expectConsoleError(/422/);
+  // The times are those of the data, and taking the other one exchanges the two.
   await takeType(charts, "配对变化图");
   await openPart(charts, "xAxis");
-  await charts.getByRole("textbox", { name: "第一个时间点", exact: true }).fill("第一周");
-  await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第一周");
+  const times = ["第一个时间点", "第二个时间点"].map((name) => charts.getByRole("combobox", { name, exact: true }));
+  const [first, second] = await Promise.all(times.map((time) => time.innerText()));
+  expect([first, second].sort()).toEqual(["after", "before"]);
+  await times[0].click();
+  await page.getByRole("option", { name: second, exact: true }).click();
+  await expect(times[0]).toHaveText(second);
+  await expect(times[1]).toHaveText(first);
+  await expect(page.getByRole("button", { name: "保存图表", exact: true })).toBeEnabled();
+  // A refusal is worded in the reader's language.
+  await openPart(charts, "yAxis");
+  await charts.getByRole("checkbox", { name: "按对照归一化", exact: true }).check();
+  await charts.getByRole("combobox", { name: "对照组", exact: true }).fill("Z");
   const refused = charts.getByTestId("chart-refusal");
-  await expect(refused).toHaveText("未绘制：请填写两个不同的时间点。");
+  await expect(refused).toContainText("未绘制：");
   await expect(page.getByRole("button", { name: "保存图表", exact: true })).toBeDisabled();
-  await charts.getByRole("textbox", { name: "第二个时间点", exact: true }).fill("第二周");
-  await expect(refused).toHaveText("未绘制：请筛选到所选的两个时间点。");
   await refused.screenshot({ path: testInfo.outputPath("chart-refused-zh.png") });
   // A saved chart whose plan the API refuses shows its saved image and says so.
   expectConsoleError(/422/);

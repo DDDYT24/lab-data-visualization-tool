@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -14,6 +14,9 @@ from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.research_trace import traced
+from labviz_api.result_difference import result_facts
+from labviz_api.workbook_files import cell_text
 
 
 def days(text: str) -> float:
@@ -38,6 +41,19 @@ def days(text: str) -> float:
 )
 def test_a_date_is_read_as_it_is_written(text: str, value: float | None) -> None:
     assert read_date(text, "dmy") == value
+
+
+@pytest.mark.parametrize(
+    ("cell", "text"),
+    [
+        (datetime(2026, 3, 4), "2026-03-04"),
+        (datetime(2026, 3, 4, 14, 5), "2026-03-04 14:05"),
+        (datetime(2026, 3, 4, 14, 5, 9, 400000), "2026-03-04 14:05:09"),
+    ],
+)
+def test_a_date_of_a_workbook_is_read(cell: datetime, text: str) -> None:
+    value = read_date(cell_text(cell))
+    assert value is not None and date_text(value) == text
 
 
 def test_a_date_is_written_back() -> None:
@@ -203,6 +219,17 @@ def test_a_chart_over_dates_has_an_axis_of_dates() -> None:
 
 def test_repeated_measures_over_dates_name_the_dates() -> None:
     test = {"method": "repeated_anova", "unit": "experimental_unit"}
-    result = chart(test=test | {"comparisons": "per_time"})
+    result = chart(summary="mean", test=test | {"comparisons": "per_time"})
     rows = result["analysis"]["result"]["comparisons"]["rows"]
     assert {row["at"] for row in rows} == {"2026-01-01", "2026-02-01", "2026-03-01"}
+    cells = {point["observation"]["id"]: [0, 0, 0] for point in result["points"]}
+    told = [row for row in traced(result, cells) if row["kind"] == "summary"]
+    assert {row["at"] for row in told} == {"2026-01-01", "2026-02-01", "2026-03-01"}
+    assert {fact.level for fact in result_facts(result).facts if fact.kind == "summary"} == {
+        "2026-01-01", "2026-02-01", "2026-03-01",
+    }  # fmt: skip
+
+
+def test_an_area_over_dates_says_its_unit() -> None:
+    plan = build_research_plan(chart(auc={"baseline": "zero"}))
+    assert any("in days" in line for line in plan["disclosures"])

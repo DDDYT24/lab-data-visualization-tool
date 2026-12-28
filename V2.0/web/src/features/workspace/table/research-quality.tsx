@@ -7,6 +7,7 @@ import {
 } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 
+import { dateText } from "@/domain/dates";
 import { shownUnit, sourceCell, type PreparationPlan } from "@/domain/research-preparation";
 
 import { newRoles, roles, states, useWording } from "./research-words";
@@ -127,7 +128,7 @@ export function ResearchQuality({ project, details }: { project: ResearchProject
             <TableCell>{observation.sampleLabel ?? "—"} / {observation.experimentalUnit ?? "—"}</TableCell>
             <TableCell>{observation.batch ?? "—"} / {observation.time ?? "—"} / {observation.technicalRepeat ?? "—"}
               {factorBMapped && <><br />{tt("factorB")}: {observation.factorB ?? "—"}</>}
-              {xMapped && <><br />X: {observation.xValue ?? "—"}</>}</TableCell>
+              {xMapped && <><br />X: {observation.xValue == null ? "—" : data.xKind ? dateText(observation.xValue) : observation.xValue}</>}</TableCell>
             <TableCell>{rawValues ? observation.reportedText || "—" : observation.value ?? "—"} {shownUnit(rawValues ? observation.reportedUnit : observation.unit)}<br />
               {text("Reported", "原始报告")}: {observation.reportedText || "—"} {shownUnit(observation.reportedUnit)}<br />
               {states[observation.state]?.[zh ? 1 : 0] ?? observation.state}

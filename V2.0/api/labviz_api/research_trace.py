@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from .dates import date_text
+from .dates import place_on_x
 from .engine.layers import LAYERS
 from .engine.stats.fit_comparison import METHOD_LABELS as EC50_METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
@@ -104,7 +104,8 @@ def traced(result: dict[str, Any], cells: dict[str, Cell]) -> list[dict[str, Any
         for index, cell in enumerate(group.get("xySummaries", [])):
             marks = [f"xy-mean:{position}", f"xy-error:{position}"]
             rows = behind([label], "xValue", [cell["x"]])
-            out.append(summary(cell, label, cell["x"], marks) | {"index": index, "cells": rows})
+            at = place_on_x(result, cell["x"])
+            out.append(summary(cell, label, at, marks) | {"index": index, "cells": rows})
     positions = {group["label"]: group["position"] for group in result["groups"]}
     if fits := result.get("fits"):
         out += [
@@ -150,14 +151,12 @@ def compared(
         if level is None or not followed_over:
             return counts.get((group, level))
         key = "sampleId" if unit == "sample" else "experimentalUnit"
-        dated = followed_over == "xValue" and result.get("xKind") == "date"
-        return len(
-            {
-                item[key]
-                for item in members[group]
-                if (date_text(item["xValue"]) if dated else item[followed_over]) == level
-            }
-        )
+
+        def at(item: Item) -> Any:
+            value = item[followed_over]
+            return place_on_x(result, value) if followed_over == "xValue" else value
+
+        return len({item[key] for item in members[group] if at(item) == level})
 
     def told(
         marks: list[str], groups: list[Any], at: Any, row: dict[str, Any] | None

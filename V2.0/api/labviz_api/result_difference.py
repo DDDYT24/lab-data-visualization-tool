@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from .dates import place_on_x
 from .research_contract import ResearchModel
 
 #: A longer result keeps the first facts. The test and the fits come first and always fit, so only
@@ -153,11 +154,12 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
                 )
             )
         for point in group.get("xySummaries") or []:
-            at: dict[str, Any] = {"kind": "summary", "group": group["label"], "level": point["x"]}
+            place = place_on_x(result, point["x"])
+            at: dict[str, Any] = {"kind": "summary", "group": group["label"], "level": place}
             # How many readings this mean has; its unit is the chart's, not the test's.
             facts.append(Fact(name="n", value=point["summaryN"], **at))
             if point["summary"] is not None:
-                lower, upper = point["interval"] or (None, None)
+                lower, upper = point.get("interval") or (None, None)
                 facts.append(
                     Fact(name=summary, value=point["summary"], lower=lower, upper=upper, **at)
                 )

@@ -5,11 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useWorkbooks } from "@/components/common/use-workbooks";
 import { desktopDraftBase, desktopDraftValue, forgetDesktopDraft, moveDesktopDrafts, useDesktopDraft } from "@/components/layout/desktop-session";
-import { pairedKind } from "@/domain/capabilities";
+import { alongXKind, pairedKind } from "@/domain/capabilities";
 import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { fitsReplicates, emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
+import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
 import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
@@ -184,7 +184,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       const inspected = await researchApi.inspect(projectId, tables);
       setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
       // Files chosen by hand are not the version of the linked workbook, and what they miss was not looked at.
-      setPlan((now) => ({ ...now, workbook: undefined, missingReason: undefined }));
+      setPlan((now) => ({ ...now, workbook: undefined, missingReason: undefined, dateOrder: undefined }));
     });
   }
 
@@ -331,13 +331,18 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }
   /** Reads a refused grid as what it seems to mean, as one step that undo takes back. */
   function readTableAs(reading: TableReading) {
-    if (reading === "grouped") {
-      const replicates = fitsReplicates("grouped", table.replicates) ? table.replicates : "experimental_units";
-      return editTable({ ...table, tableType: "grouped", replicates }, { key: "tableType" });
+    if (reading === "grouped" || reading === "datesAsX") {
+      const tableType = reading === "grouped" ? reading : "xy";
+      const replicates = fitsReplicates(tableType, table.replicates) ? table.replicates : "experimental_units";
+      const next: TableDraft = { ...table, tableType, replicates };
+      // Whoever wants the dates as X wants to see them along the axis.
+      return reading === "datesAsX" ? takeWithChart(next, alongXKind, "tableType") : editTable(next, { key: "tableType" });
     }
     if (reading === "leftOut") return leaveOutMissing(true);
-    const long = typeof reading === "object";
-    const asked = long ? { long: reading } : reading === "cleared" ? { clearWords: true } : { decimalSign: reading };
+    const dated = typeof reading === "object" && "dateOrder" in reading ? reading : null;
+    if (dated && entry === "files") return planned({ ...plan, ...dated });
+    const long = typeof reading === "object" && !("dateOrder" in reading) ? reading : null;
+    const asked = dated ?? (long ? { long } : reading === "cleared" ? { clearWords: true } : { decimalSign: reading as DecimalSign });
     // The cells of a long table move, so it is no longer the table of its file.
     const unlinked = long && { origin: undefined, workbook: undefined };
     void run(async () => {
@@ -438,7 +443,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
    * becomes a revision at once; a draft gets its preview.
    */
   function leaveOutMissing(on: boolean) {
-    const next = { ...plan, missingReason: on ? tt("missingReason") : undefined };
+    planned({ ...plan, missingReason: on ? tt("missingReason") : undefined });
+  }
+  function planned(next: PreparationPlan) {
     void run(async () => {
       if (dirty || preview) return showPreview({ plan: next, files });
       const result = await prepare(next, files);
@@ -534,8 +541,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }
   /** Reads each row of the table as a pair and shows them so, as one step that undo takes back. */
   function pairRows() {
-    const next: TableDraft = { ...table, replicates: "paired_rows" }, nextSettings = { ...settings, ...changedKind(settings, pairedKind) };
-    edits.record({ ...work, table: next, settings: nextSettings }, { key: "replicates" });
+    takeWithChart({ ...table, replicates: "paired_rows" }, pairedKind, "replicates");
+  }
+  /** The table read in another way and the chart that shows it, as one step. */
+  function takeWithChart(next: TableDraft, kind: ChartSettings["kind"], key: "replicates" | "tableType") {
+    const nextSettings = { ...settings, ...changedKind(settings, kind) };
+    edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
   const latest = useRef({ table, editTable });

@@ -1,5 +1,6 @@
 import { summaries, summaryKeys, type SummaryKey } from "@/domain/capabilities";
 import { chartLineType, geometryContract, gridColor } from "@/domain/chart-render-contract";
+import { dateText } from "@/domain/dates";
 import {
   axisPosition, axisValue, onScreen, type RenderPlan, type RenderPlanMark, type RenderPlanNote, type RenderPlanPanel,
 } from "@/domain/render-plan";
@@ -134,8 +135,8 @@ export function planAxisTooltip(plan: RenderPlan) {
   return (params: { seriesName: string; seriesIndex?: number; value: [number, number] }[]) => {
     const [first] = params;
     if (!first) return "";
-    const x = real(first)[0];
-    return [names.get(x) ?? shown(x), ...params.map((item) => `${item.seriesName}: ${shown(real(item)[1])}`)]
+    const x = real(first)[0], dated = drawn[first.seriesIndex ?? 0]?.panel.axes.x.dates;
+    return [dated ? dateText(x) : names.get(x) ?? shown(x), ...params.map((item) => `${item.seriesName}: ${shown(real(item)[1])}`)]
       .map(tooltipLabel).join("<br/>");
   };
 }

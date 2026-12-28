@@ -10,6 +10,7 @@ import {
 } from "@/domain/figure-draft";
 import type { BoundBracket, FigureAnnotation } from "@/domain/figure-spec";
 import { layers, methods } from "@/domain/capabilities";
+import { dateText, typedDate } from "@/domain/dates";
 import type { ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
 import { researchChartApi } from "@/lib/api/research-chart-api";
 import { onScreen, type RenderPlan } from "@/domain/render-plan";
@@ -24,21 +25,24 @@ type Orientation = RenderPlan["panels"][number]["orientation"];
 const shown = (value: number) => String(Number(value.toPrecision(6)));
 
 /** A number typed freely: the draft changes only when the text parses, and empty means none. */
-function NumberField({ label, name, value, onChange, placeholder, required = false, disabled, t }: {
-  t: T; label: string; name?: string; value: number | null; onChange: (value: number | null) => void; placeholder?: string; required?: boolean; disabled?: boolean;
+/** A number, or on an axis of dates the date that is typed for it. */
+function NumberField({ label, name, value, onChange, placeholder, required = false, disabled, dates, t }: {
+  t: T; label: string; name?: string; value: number | null; onChange: (value: number | null) => void; placeholder?: string; required?: boolean; disabled?: boolean; dates?: boolean;
 }) {
-  const [text, setText] = useState(value === null ? "" : String(value));
+  const written = (given: number | null) => given === null ? "" : dates ? dateText(given) : String(given);
+  const read = (typed: string) => dates ? typedDate(typed) ?? NaN : Number(typed);
+  const [text, setText] = useState(written(value));
   const [last, setLast] = useState(value);
-  if (value !== last) { setLast(value); setText(value === null ? "" : String(value)); }
-  const parsed = text.trim() === "" ? null : Number(text);
+  if (value !== last) { setLast(value); setText(written(value)); }
+  const parsed = text.trim() === "" ? null : read(text);
   const invalid = (parsed === null && required) || (parsed !== null && !Number.isFinite(parsed));
   // `name` is the accessible name when the visible label is short ("From" under "X axis").
   return <TextField size="small" label={label} value={text} placeholder={placeholder} disabled={disabled} error={invalid}
-    helperText={invalid ? (parsed === null ? t("Required", "必填") : t("Enter a number", "请输入数字")) : undefined}
-    slotProps={{ htmlInput: { inputMode: "decimal", ...(name ? { "aria-label": name } : {}) } }} sx={{ minWidth: 0 }}
+    helperText={invalid ? (parsed === null ? t("Required", "必填") : dates ? t("Enter a date, such as 2026-03-04", "请输入日期，例如 2026-03-04") : t("Enter a number", "请输入数字")) : undefined}
+    slotProps={{ htmlInput: { inputMode: dates ? "text" : "decimal", ...(name ? { "aria-label": name } : {}) } }} sx={{ minWidth: 0 }}
     onChange={(event) => {
       setText(event.target.value);
-      const next = event.target.value.trim() === "" ? null : Number(event.target.value);
+      const next = event.target.value.trim() === "" ? null : read(event.target.value);
       if (next === null ? !required : Number.isFinite(next)) { setLast(next); onChange(next); }
     }} />;
 }
@@ -49,7 +53,7 @@ function PositionField({ label, value, onChange, axis, disabled, t }: {
 }) {
   // Text dragged between two groups has the place of neither.
   const between = axis?.scale === "category" && !axis.ticks.some((tick) => tick.value === value);
-  if (axis?.scale !== "category") return <NumberField t={t} label={label} value={value} required disabled={disabled} onChange={(next) => onChange(next!)} />;
+  if (axis?.scale !== "category") return <NumberField t={t} label={label} value={value} required dates={axis?.dates} disabled={disabled} onChange={(next) => onChange(next!)} />;
   return <TextField select size="small" label={label} value={value} disabled={disabled} onChange={(event) => onChange(Number(event.target.value))}>
     {axis.ticks.map((tick) => <MenuItem key={tick.value} value={tick.value}>{tick.label.split("\n")[0]}</MenuItem>)}
     {between && <MenuItem value={value}>{t("Placed by hand", "手动放置")}</MenuItem>}
@@ -70,6 +74,7 @@ function AxisControls({ field, name, axis, control, shared, disabled, onChange, 
   const limits = (next: [number | null, number | null]) => onChange({
     ...control, domain: next[0] === null && next[1] === null ? null : next as [number, number],
   });
+  const place = (value: number) => axis?.dates ? dateText(value) : shown(value);
   const half = low === null || high === null ? (low === null && high === null ? null : t("Give both limits", "请填写上下限")) : low >= high ? t("Lower limit must be below upper", "下限须小于上限") : null;
   return <Stack spacing={1} data-figure-field={field}>
     <Typography variant="subtitle2">{name}</Typography>
@@ -77,11 +82,11 @@ function AxisControls({ field, name, axis, control, shared, disabled, onChange, 
       <TextField select size="small" label={t(`${name} scale`, `${name}刻度`)} value={control.scale} disabled={disabled}
         onChange={(event) => onChange({ ...control, scale: event.target.value as AxisDraft["scale"], ticks: null })}>
         <MenuItem value="linear">{t("Linear", "线性")}</MenuItem>
-        <MenuItem value="log10">{t("Log 10", "对数 10")}</MenuItem>
-        <MenuItem value="symlog">{t("Symmetric log", "对称对数")}</MenuItem>
+        {!axis?.dates && <MenuItem value="log10">{t("Log 10", "对数 10")}</MenuItem>}
+        {!axis?.dates && <MenuItem value="symlog">{t("Symmetric log", "对称对数")}</MenuItem>}
       </TextField>
-      <NumberField t={t} label={t("From", "下限")} name={t(`${name} from`, `${name}下限`)} value={low} disabled={disabled} placeholder={auto ? shown(auto[0]) : t("Auto", "自动")} onChange={(value) => limits([value, high])} />
-      <NumberField t={t} label={t("To", "上限")} name={t(`${name} to`, `${name}上限`)} value={high} disabled={disabled} placeholder={auto ? shown(auto[1]) : t("Auto", "自动")} onChange={(value) => limits([low, value])} />
+      <NumberField t={t} label={t("From", "下限")} name={t(`${name} from`, `${name}下限`)} value={low} disabled={disabled} dates={axis?.dates} placeholder={auto ? place(auto[0]) : t("Auto", "自动")} onChange={(value) => limits([value, high])} />
+      <NumberField t={t} label={t("To", "上限")} name={t(`${name} to`, `${name}上限`)} value={high} disabled={disabled} dates={axis?.dates} placeholder={auto ? place(auto[1]) : t("Auto", "自动")} onChange={(value) => limits([low, value])} />
     </Box>
     {half && <Typography role="alert" variant="caption" color="error">{half}</Typography>}
   </Stack>;

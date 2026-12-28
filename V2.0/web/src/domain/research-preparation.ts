@@ -22,6 +22,8 @@ export type PreparationPlan = {
   workbook?: WorkbookOrigin;
   /** Every observation without a value, or without the X it is mapped to, is left out for this reason. */
   missingReason?: string;
+  /** How dates such as 03/04/2026 are read in the files. */
+  dateOrder?: DateOrder;
 };
 /** The unit the API stores when nobody named one. */
 export const unspecifiedUnit = "unspecified";
@@ -57,6 +59,8 @@ export const researchDataSchema = z.object({
   observations: z.array(observation),
   history: z.array(z.object({ inputRows: z.number(), outputRows: z.number(),
     algorithmVersion: z.string(), step: z.record(z.string(), z.unknown()) })),
+  // Absent for numbers.
+  xKind: z.literal("date").optional(),
   // Every label, not only those of the rows shown; a revision applied by V2.5 has none stored.
   groups: z.array(z.string()).optional(), levels: z.array(z.string()).optional(), times: z.array(z.string()).optional(),
   displayedObservations: z.number(), displayedSamples: z.number(), previewSampled: z.boolean(),
@@ -120,12 +124,16 @@ export type TableInput = TableOptions & {
   decimalSign?: DecimalSign;
   /** Asks for the cells with those that hold a word for "no value" emptied. */
   clearWords?: boolean;
+  /** Asks for the dates in X with their year first, read in this order of day and month. */
+  dateOrder?: DateOrder;
   /** Why a reading without the other one of its pair is left out, in the user's language. */
   unpairedReason?: string;
   /** Asks for a long table as one column per group: the headers of its groups and its values. */
   long?: LongColumns;
 };
 export type DecimalSign = "." | ",";
+/** Which of day and month comes first where a date ends with its year. */
+export type DateOrder = "dmy" | "mdy";
 export type LongColumns = { group: string; value: string };
 
 /** A source cell by name. A Prism table names its rows without the header, which is row 1 here. */

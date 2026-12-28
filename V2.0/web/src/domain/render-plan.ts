@@ -21,6 +21,8 @@ type Tick = { value: number; label: string };
 type Axis = {
   scale: AxisScale; domain: [number, number]; ticks: Tick[]; title: string;
   niceRule: "nice-1-2-5-v1" | null; grid: boolean;
+  /** Its values are dates (`dateText`); absent on every other axis. */
+  dates?: true;
 };
 // `layer` is set only on marks of a panel's second and later layers (S4e).
 type MarkBase = { id: string; group: string; color: string; layer?: number };
