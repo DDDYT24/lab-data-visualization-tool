@@ -6,7 +6,7 @@ from typing import Annotated
 from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 
 from .http_access import (
     API_PREFIX,
@@ -44,6 +44,7 @@ from .persistence.sqlite import SqliteProjectStore
 from .refusals import PreparationError
 from .repository import TABLE_MODE
 from .research_figure_store import newest_drawings
+from .research_work import Work
 from .scientific_imports import prefetch
 
 #: Wide enough for a card at twice the screen's density.
@@ -175,7 +176,7 @@ def delete_project(
     project_id: str,
     user: RequiredUser,
     repository: Store,
-    request: Request,
+    work: Work,
     guest_token: GuestCookie = None,
 ) -> Response:
     require_project_access(repository, project_id, user, guest_token)
@@ -184,9 +185,8 @@ def delete_project(
         owner_user_id=user["id"],
         guest_token_digest=guest_digest(guest_token) if guest_token else None,
     )
-    clear_research = getattr(request.app.state, "clear_research_caches", None)
-    if clear_research is not None:
-        clear_research(project_id)
+    if work.figures is not None:
+        work.figures.clear_project(project_id)
     return Response(status_code=204)
 
 
@@ -255,13 +255,13 @@ def get_project_workspace(
 def list_projects(
     user: OptionalUser,
     repository: Store,
-    request: Request,
+    work: Work,
     settings: CurrentSettings,
 ) -> ProjectList:
     projects = []
     rows = repository.list_projects(user["id"] if user else None)
     local = bool(getattr(repository, "local_profile", False))
-    drawings = newest_drawings(request.app.state.research.available()) if local and rows else {}
+    drawings = newest_drawings(work.available()) if local and rows else {}
     root = f"{settings.public_web_url.rstrip('/')}{API_PREFIX}/projects"
     for row in rows:
         source = SourceFile.model_validate_json(row["source_json"])

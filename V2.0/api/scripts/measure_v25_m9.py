@@ -16,7 +16,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
-from threading import BoundedSemaphore, Lock
 from time import perf_counter, sleep
 from typing import Any, cast
 from unittest.mock import patch
@@ -27,7 +26,7 @@ API = Path(__file__).resolve().parents[1]
 if Path(labviz_api.__file__ or "").resolve() != API / "labviz_api" / "__init__.py":
     raise RuntimeError("Run from this worktree's api directory with the project interpreter.")
 
-from fastapi import FastAPI, Response  # noqa: E402
+from fastapi import Response  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
@@ -52,6 +51,7 @@ from labviz_api.research_figure_board import read_board  # noqa: E402
 from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare  # noqa: E402
 from labviz_api.research_store import ResearchStore  # noqa: E402
 from labviz_api.research_strip import build_strip  # noqa: E402
+from labviz_api.research_work import ResearchWork  # noqa: E402
 from scripts import measure_v23_phase5 as phase5  # noqa: E402
 from scripts.measure_v22_performance import _csv_payload  # noqa: E402
 
@@ -336,18 +336,13 @@ def trace_requests(
         assert current is not None
         prepared_hash = digest(current["prepared_json"].encode("utf-8"))
         del current
-        app = FastAPI()
-        slots, execution = BoundedSemaphore(2), Lock()
-        for register in (
-            research_figure_routes.register_figure_routes,
-            research_chart_routes.register_chart_routes,
-        ):
-            register(
-                app, store, lambda: store, None, None, no_access_check, "unused", slots, execution
-            )
+        work = ResearchWork(store)
+        assert work.figures is not None
+        modules = (research_figure_routes, research_chart_routes)
         endpoints = {
             (route.path, method): route.endpoint
-            for route in app.routes
+            for module in modules
+            for route in module.router.routes
             if isinstance(route, APIRoute)
             for method in route.methods or ()
         }
@@ -357,8 +352,10 @@ def trace_requests(
         chart_ids: list[str] = []
         result_hashes: dict[str, str] = {}
         request_times: dict[str, Any] = {}
-        actor = {"user": None, "guest_token": None, "repository": repository}
+        actor = {"user": None, "guest_token": None, "repository": repository, "work": work}
         with ExitStack() as stack:
+            for module in modules:
+                stack.enter_context(patch.object(module, "require_project_access", no_access_check))
             install_probes(stack, trace, prepared_hash)
             trace.probe(stack, store, "current", lambda _, args, opts: prepared_hash)
             for kind in KINDS:
@@ -381,7 +378,7 @@ def trace_requests(
                     chart_ids.append(chart["id"])
                     result_hashes[kind] = chart["resultSha256"]
             with trace.request("boardBuild"):
-                jobs = app.state.figure_jobs
+                jobs = work.figures.jobs
                 try:
                     started = perf_counter()
                     response = Response()

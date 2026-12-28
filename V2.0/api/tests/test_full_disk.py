@@ -247,7 +247,7 @@ def test_a_figure_that_found_no_room_says_so_and_is_drawn_later(
     url = f"{base}/figure-boards/{saved.json()['id']}"
     if kind == "rows":
         deadline = time.monotonic() + 40
-        worker = client.app.state.figure_jobs  # type: ignore[attr-defined]
+        worker = client.app.state.research.figures.jobs  # type: ignore[attr-defined]
         while not worker.unrecorded and time.monotonic() < deadline:
             time.sleep(0.05)
         assert client.get(url).json()["artifactState"] == "running"

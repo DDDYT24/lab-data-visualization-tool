@@ -89,7 +89,7 @@ with TestClient(app) as client:
         report: dict[str, Any] = {"repeat": repeat + 1}
         images = {}
         for deferred in [False, True] if repeat % 2 == 0 else [True, False]:
-            app.state.clear_research_caches(project)
+            app.state.research.figures.clear_project(project)
             gc.collect()  # Explicit probe isolation; never claimed as a UI setting.
             started = time.perf_counter()
             response = client.post(
@@ -117,7 +117,7 @@ with TestClient(app) as client:
             assert interaction.status_code == 200, interaction.text
             assert interaction.json()["totalRows"] == args.rows * 4
             assert len(interaction.json()["rows"]) == 100
-            app.state.clear_research_caches(project)
+            app.state.research.figures.clear_project(project)
             request_started = time.perf_counter()
             cold = client.get(board_url + "/interaction")
             cold_interaction_ms = (time.perf_counter() - request_started) * 1000

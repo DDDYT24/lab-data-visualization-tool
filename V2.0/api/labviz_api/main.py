@@ -20,23 +20,29 @@ from . import (
     export_routes,
     http_access,
     project_routes,
+    research_chart_routes,
+    research_figure_routes,
+    research_reuse_routes,
+    research_routes,
     share_routes,
     system_routes,
     table_project_routes,
+    workbook_routes,
 )
 from .analysis_memo import AnalysisMemo
 from .auth import AuthRepository, AuthService, build_auth_service
 from .cancellation import ExportOperations
 from .client_identity import ClientIdentityResolver
 from .config import Settings
-from .http_access import API_PREFIX, GUEST_COOKIE, LOCAL_COOKIE, LOCAL_USER_ID
+from .http_access import API_PREFIX, LOCAL_COOKIE, LOCAL_USER_ID
 from .http_problems import add_problem_handlers
 from .installed_profile import DATA_EPOCH, InstalledProfile, ProfileLock, environment_profile
 from .local_schema import prepare_local_database
 from .persistence import ProjectStore, build_project_store
 from .problem_log import ProblemLog, ProblemRecorder
 from .repository import ProjectRepository
-from .research_routes import register_research_routes
+from .research_store import ResearchStore
+from .research_work import ResearchWork
 from .source_data_routes import register_source_data_routes
 from .upkeep import upkeep
 
@@ -166,6 +172,10 @@ def create_app(
     app.state.problems = problems
     app.state.analyses = AnalysisMemo()
     app.state.export_operations = ExportOperations()
+    # Research data are additive SQLite tables; with PostgreSQL there are none.
+    app.state.research = ResearchWork(
+        ResearchStore(settings.database_path) if settings.persistence_backend == "sqlite" else None
+    )
     if installed_guard is not None:
         weakref.finalize(app, installed_guard.close)
     app.add_middleware(ProblemRecorder, log=problems)
@@ -187,17 +197,14 @@ def create_app(
         share_routes,
         export_routes,
         table_project_routes,
+        research_routes,
+        research_chart_routes,
+        research_figure_routes,
+        research_reuse_routes,
+        workbook_routes,
     ):
         app.include_router(routes.router)
     register_source_data_routes(app, settings, http_access.optional_user, LOCAL_USER_ID)
-    app.state.research = register_research_routes(
-        app,
-        settings,
-        http_access.project_store,
-        http_access.optional_user,
-        http_access.require_project_access,
-        GUEST_COOKIE,
-    )
     return app
 
 

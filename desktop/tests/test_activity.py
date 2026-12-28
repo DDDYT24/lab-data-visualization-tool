@@ -24,7 +24,7 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         self.database = Path(self.temp.name) / 'app.db'
         with self.connect() as db:
             db.executescript('CREATE TABLE jobs(stage TEXT); CREATE TABLE research_figure_jobs(state TEXT);')
-        self.activity = module.Activity(self.database, SimpleNamespace(state=SimpleNamespace()))
+        self.activity = module.Activity(self.database, SimpleNamespace(state=SimpleNamespace(research=SimpleNamespace(figures=None))))
 
     def tearDown(self):
         self.temp.cleanup()
@@ -90,9 +90,10 @@ class ActivityTests(unittest.IsolatedAsyncioTestCase):
         with self.connect() as db:
             db.execute("UPDATE research_figure_jobs SET state='ready'")
         import threading
-        self.activity.app.state.figure_jobs = SimpleNamespace(lock=threading.Lock(), owned={'writing-cache': None})
+        jobs = SimpleNamespace(lock=threading.Lock(), owned={'writing-cache': None})
+        self.activity.app.state.research.figures = SimpleNamespace(jobs=jobs)
         self.assertFalse(self.activity.status()['idle'])
-        self.activity.app.state.figure_jobs.owned.clear()
+        jobs.owned.clear()
         self.assertTrue(self.activity.status()['idle'])
 
     async def test_maintenance_cannot_enter_during_drain(self):

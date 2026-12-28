@@ -1,0 +1,117 @@
+"""What the figure routes keep between requests: one open figure, its last check, drafts, jobs."""
+
+from __future__ import annotations
+
+import gc
+import threading
+from typing import Any
+
+from pydantic_core import from_json
+
+from .cancellation import WorkTurn
+from .preflight import PreflightReport
+from .research_figure_board import SceneIndex
+from .research_figure_draft import FigureDrafts
+from .research_figure_jobs import FigureJobs
+from .research_figure_store import artifact_row, is_drawn
+from .research_preview import clear_previews, preview_png
+from .research_store import ResearchStore
+
+OpenScene = tuple[str, str, dict[str, Any], SceneIndex]
+#: Project, figure, width and resolution that a check was made for.
+CheckKey = tuple[str, str, float | None, int]
+
+
+class FigureWork:
+    """One immutable board per application, at most 200,000 distinct observations.
+
+    Access and existence checks always precede reuse. No export bytes are retained.
+    """
+
+    def __init__(
+        self, store: ResearchStore, slots: threading.BoundedSemaphore, execution: WorkTurn
+    ) -> None:
+        self.store = store
+        self.execution = execution
+        self.drafts = FigureDrafts(store, execution)
+        self.jobs = FigureJobs(store, slots, execution, self.publish, self.evict, self.warm)
+        self._scene: OpenScene | None = None
+        self._check: tuple[CheckKey, PreflightReport] | None = None
+        self._check_lock = threading.Lock()
+        self._check_generation = 0
+
+    def remember(self, project_id: str, board_id: str, scene: dict[str, Any]) -> None:
+        self._scene = None
+        distinct = (
+            sum(len(rows) for rows in scene.get("rowSets", {}).values())
+            if "rowSets" in scene
+            else len(scene["rows"])
+        )
+        if distinct <= 200_000:
+            self._scene = (project_id, board_id, scene, SceneIndex.build(scene))
+
+    def publish(
+        self, project_id: str, board_id: str, scene: dict[str, Any], index: SceneIndex | None
+    ) -> None:
+        self._scene = (project_id, board_id, scene, index) if index is not None else None
+
+    def evict(self) -> None:
+        self.drafts.forget()
+        if self._scene is not None:
+            self._scene = None
+            gc.collect()
+
+    def warm(self, project_id: str, board_id: str, payload: bytes) -> None:
+        preview_png(project_id, board_id, payload, 1400)
+        # Deletion can precede the start of this optional work as well as occur
+        # during resizing. Never leave a late warm-up cached for a deleted board.
+        if not is_drawn(self.store, project_id, board_id):
+            clear_previews(project_id)
+
+    def clear_project(self, project_id: str) -> None:
+        if self._scene is not None and self._scene[0] == project_id:
+            self._scene = None
+        self.drafts.forget()
+        with self._check_lock:
+            self._check_generation += 1
+            if self._check is not None and self._check[0][0] == project_id:
+                self._check = None
+        clear_previews(project_id)
+
+    def scene(self, project_id: str, board_id: str) -> tuple[dict[str, Any], SceneIndex | None]:
+        """What a drawn figure shows, with its index unless it is too large to be kept."""
+        kept = self._scene
+        if kept is None or kept[:2] != (project_id, board_id):
+            # Acyclic frozen JSON/index preparation shares the research execution lock.
+            # One cold build at a time; do not run cyclic collection on every row allocation.
+            with self.execution:
+                kept = self._scene
+                if kept is None or kept[:2] != (project_id, board_id):
+                    restore_gc = gc.isenabled()
+                    if restore_gc:
+                        gc.disable()
+                    try:
+                        row = artifact_row(self.store, project_id, board_id, "scene_json")
+                        scene = from_json(row["scene_json"])
+                        self.remember(project_id, board_id, scene)
+                    finally:
+                        if restore_gc:
+                            gc.enable()
+                    kept = self._scene
+                    if kept is None or kept[:2] != (project_id, board_id):
+                        return scene, None
+        return kept[2], kept[3]
+
+    def check_generation(self) -> int:
+        with self._check_lock:
+            return self._check_generation
+
+    def kept_check(self, key: CheckKey) -> PreflightReport | None:
+        with self._check_lock:
+            return self._check[1] if self._check is not None and self._check[0] == key else None
+
+    def keep_check(self, key: CheckKey, report: PreflightReport, generation: int) -> None:
+        with self._check_lock:
+            # Deletion can finish while the immutable artifacts are being inspected.
+            if generation == self._check_generation:
+                self._check = (key, report)

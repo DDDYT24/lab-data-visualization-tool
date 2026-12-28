@@ -22,6 +22,10 @@ from .refusals import PreparationError
 
 
 def add_problem_handlers(app: FastAPI) -> None:
+    @app.exception_handler(PreparationError)
+    async def research_error(_request: Request, error: PreparationError) -> JSONResponse:
+        return JSONResponse(status_code=error.status, content=error.body())
+
     @app.exception_handler(ApiProblem)
     async def api_problem_handler(_request: Request, exc: ApiProblem) -> JSONResponse:
         return JSONResponse(

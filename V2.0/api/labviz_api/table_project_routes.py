@@ -5,11 +5,10 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable
-from contextlib import nullcontext
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -33,7 +32,7 @@ from .persistence.contracts import NewProjects
 from .persistence.sqlite import SqliteProjectStore
 from .refusals import PreparationError
 from .research_tables import read_pasted
-from .research_tiff import tiff_work
+from .research_work import Work
 from .table_projects import (
     EXAMPLE_SOURCE,
     TABLE_SOURCE,
@@ -146,13 +145,12 @@ def create_table_project(
     response: Response,
     user: OptionalUser,
     repository: Store,
-    request: Request,
+    research: Work,
     settings: CurrentSettings,
     idempotency_key: IdempotencyKey = None,
     guest_cookie: GuestCookie = None,
 ) -> ProjectSession | JSONResponse:
     """A project that holds the given table, or an empty one to type into."""
-    research = request.app.state.research
     store = research.available()
     project_id = uuid4().hex
     read = read_pasted(body.table, project_id) if body.table else None
@@ -161,7 +159,7 @@ def create_table_project(
 
     def build(_progress: Callable[[float], None]) -> None:
         if read:
-            with tiff_work(research.slots, research.execution):
+            with research.turn():
                 batch = (body.batch_label or "").strip() or None
                 save_table(store, project_id, table_source(read), batch)
 
@@ -202,33 +200,32 @@ def create_example_project(
     response: Response,
     user: OptionalUser,
     repository: Store,
-    request: Request,
+    research: Work,
     settings: CurrentSettings,
     idempotency_key: IdempotencyKey = None,
     guest_cookie: GuestCookie = None,
 ) -> ProjectSession:
     """A project with an example's tables, charts and figure. Its job tells when it is ready."""
-    state = request.app.state
-    research = state.research
     store = research.available()
+    figures = research.available_figures()
     title = example_title(slug, body.locale)
     project_id = uuid4().hex
 
     def build(progress: Callable[[float], None]) -> None:
         # One of the two places for the whole example, but the lock for one chart at a time:
         # a table pasted in another window is saved between two of them.
-        with tiff_work(research.slots, nullcontext()):
+        with research.place():
             figure = build_example(
                 store,
                 project_id,
                 slug,
                 body.locale,
-                state.evict_research_scene,
+                figures.evict,
                 progress,
                 research.execution,
             )
         if figure is not None:
-            state.figure_jobs.save(project_id, figure)
+            figures.jobs.save(project_id, figure)
 
     return start_project(
         repository,

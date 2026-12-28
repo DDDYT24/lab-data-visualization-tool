@@ -188,12 +188,12 @@ def test_a_newer_draft_ends_the_one_before_it(opened: Any, monkeypatch: pytest.M
 
 
 def active(opened: Any) -> Any:
-    return opened[0].app.state.figure_drafts.active
+    return opened[0].app.state.research.figures.drafts.active
 
 
 def test_an_overtaken_draft_gives_its_thread_back_while_others_work(opened: Any) -> None:
     _, _, ids, draw, config = opened
-    execution = opened[0].app.state.figure_drafts.execution
+    execution = opened[0].app.state.research.figures.drafts.execution
     answers: dict[int, Any] = {}
 
     def ask(sequence: int) -> threading.Thread:
@@ -219,7 +219,7 @@ def test_a_project_deleted_while_its_charts_are_read_is_not_kept(
     opened: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _, ids, draw, _ = opened
-    held = client.app.state.figure_drafts
+    held = client.app.state.research.figures.drafts
 
     def deleted(*args: Any) -> Any:
         held.forget()
@@ -232,7 +232,7 @@ def test_a_project_deleted_while_its_charts_are_read_is_not_kept(
 
 def test_a_draft_is_drawn_while_the_job_queue_is_full(opened: Any) -> None:
     client, _, ids, draw, _ = opened
-    slots = client.app.state.figure_jobs.slots
+    slots = client.app.state.research.figures.jobs.slots
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     try:
         assert draw(figure(ids[:1], "A")).status_code == 200
@@ -250,7 +250,7 @@ def test_the_kept_charts_are_drawn_again_unchanged_and_freed(
     body = figure(ids, "ABC", layout=ROW, palette={"categorical": "okabe_ito"})
     body["panels"][0]["annotations"] = NOTES
     once = draw(body, 1).json()
-    kept = client.app.state.figure_drafts.kept[1]
+    kept = client.app.state.research.figures.drafts.kept[1]
     before = json.dumps(kept, sort_keys=True, default=str)
     # Only what changed is planned again, and a plan used twice is drawn as a new one.
     monkeypatch.setattr(render, "build_research_plan", lambda *_, **__: pytest.fail("planned"))
@@ -259,11 +259,11 @@ def test_the_kept_charts_are_drawn_again_unchanged_and_freed(
     assert json.dumps(kept, sort_keys=True, default=str) == before
     monkeypatch.undo()
     plain = draw(body | {"palette": {"categorical": "grayscale"}}, 3).json()
-    client.app.state.figure_drafts.forget()
+    client.app.state.research.figures.drafts.forget()
     fresh = draw(body | {"palette": {"categorical": "grayscale"}}, 4).json()
     assert {**fresh, "sequence": 3} == plain and plain["image"] != once["image"]
     assert client.post(base + "/figure-boards", json=body).status_code == 200
-    assert client.app.state.figure_drafts.kept is None
+    assert client.app.state.research.figures.drafts.kept is None
 
 
 def test_a_draft_that_cannot_be_drawn_says_why(opened: Any) -> None:

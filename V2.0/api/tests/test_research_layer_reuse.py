@@ -184,7 +184,7 @@ def test_cold_scene_failure_restores_gc_state(tmp_path: Path, enabled: bool) -> 
             chart = charts(client, identifier)[0]["id"]
             base = f"/api/v1/projects/{identifier}/research/figure-boards"
             board = client.post(base, json={"panelChartIds": [chart]}).json()["id"]
-            application.state.clear_research_caches(identifier)
+            application.state.research.figures.clear_project(identifier)
             with ResearchStore(config.database_path).connect() as connection:
                 connection.execute(
                     "UPDATE research_figure_artifacts SET scene_json=? WHERE board_id=?",

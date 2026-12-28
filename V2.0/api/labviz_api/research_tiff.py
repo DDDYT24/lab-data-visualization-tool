@@ -2,8 +2,6 @@
 
 import io
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
 from PIL.TiffImagePlugin import STRIPBYTECOUNTS, STRIPOFFSETS, ImageFileDirectory_v2
@@ -13,17 +11,6 @@ from .refusals import PreparationError
 DEFAULT_TIFF_DPI = 600
 MAX_FIGURE_SIDE_PIXELS = 32_768
 MAX_FIGURE_PIXELS = 200_000_000
-
-
-@contextmanager
-def tiff_work(slots: Any, execution: Any) -> Iterator[None]:
-    if not slots.acquire(blocking=False):
-        raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
-    try:
-        with execution:
-            yield
-    finally:
-        slots.release()
 
 
 def tiff_resolution(value: str) -> int:

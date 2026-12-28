@@ -260,7 +260,7 @@ def test_optional_preview_failure_preserves_committed_exports(tmp_path: Path) ->
             called.set()
             raise RuntimeError("Injected optional preview failure")
 
-        app.state.figure_jobs.on_preview = fail
+        app.state.research.figures.jobs.on_preview = fail
         saved = client.post(base + "?deferArtifacts=true", json={"panelChartIds": [chart["id"]]})
         url = base + "/" + saved.json()["id"]
         assert called.wait(10)
@@ -280,14 +280,14 @@ def test_deleted_project_is_not_cached_by_a_late_warm_up(tmp_path: Path) -> None
         unlock(client)
         identifier = project(client)
         chart = charts(client, identifier)[0]
-        original = app.state.figure_jobs.on_preview
+        original = app.state.research.figures.jobs.on_preview
 
         def delayed(project_id: str, board_id: str, payload: bytes) -> None:
             entered.set()
             assert release.wait(10)
             original(project_id, board_id, payload)
 
-        app.state.figure_jobs.on_preview = delayed
+        app.state.research.figures.jobs.on_preview = delayed
         base = f"/api/v1/projects/{identifier}/research/figure-boards"
         saved = client.post(base + "?deferArtifacts=true", json={"panelChartIds": [chart["id"]]})
         assert saved.status_code == 202
@@ -345,7 +345,7 @@ def test_generation_reuses_its_complete_scene_for_first_inspection(
         unlock(client)
         identifier = project(client)
         chart = charts(client, identifier)[0]
-        worker = cast(FastAPI, client.app).state.figure_jobs
+        worker = cast(FastAPI, client.app).state.research.figures.jobs
         original_publish = worker.on_ready
         published = threading.Event()
 
@@ -507,7 +507,7 @@ def test_a_figure_cancelled_and_queued_again_before_it_is_begun_is_drawn(
         unlock(client)
         identifier = project(client)
         chart = charts(client, identifier)[0]["id"]
-        worker = cast(FastAPI, client.app).state.figure_jobs
+        worker = cast(FastAPI, client.app).state.research.figures.jobs
 
         def waited(store: Any, board: str, *args: Any, **kwargs: Any) -> Any:
             asked.append(board)

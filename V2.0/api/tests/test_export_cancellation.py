@@ -66,7 +66,7 @@ def test_cancel_running_and_queued_figures_then_retry_after_restart(
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1796601600")
     config = settings(tmp_path)
     app = create_app(config)
-    worker = app.state.figure_jobs
+    worker = app.state.research.figures.jobs
     entered, release, ready = threading.Event(), threading.Event(), threading.Event()
     with rc_context({"svg.hashsalt": "cancel-test"}), TestClient(app) as client:
         unlock(client)
@@ -130,7 +130,7 @@ def test_cancel_running_and_queued_figures_then_retry_after_restart(
 
     reopened = create_app(config)
     retry_ready = threading.Event()
-    reopened.state.figure_jobs.on_preview = lambda *_: retry_ready.set()
+    reopened.state.research.figures.jobs.on_preview = lambda *_: retry_ready.set()
     with rc_context({"svg.hashsalt": "cancel-test"}), TestClient(reopened) as client:
         unlock(client)
         for board_id in (queued, running):
@@ -144,7 +144,7 @@ def test_cancel_running_and_queued_figures_then_retry_after_restart(
             assert expected.content == retried.content
         assert client.post(f"{base}/{running}/cancel").json() == {"status": "not-cancellable"}
     # The worker releases running and queued slots exactly once.
-    for current in (worker, reopened.state.figure_jobs):
+    for current in (worker, reopened.state.research.figures.jobs):
         assert current.slots.acquire(blocking=False)
         assert current.slots.acquire(blocking=False)
         assert not current.slots.acquire(blocking=False)
@@ -158,7 +158,7 @@ def test_figure_cancel_and_publication_choose_one_result(
 ) -> None:
     config = settings(tmp_path)
     app = create_app(config)
-    worker = app.state.figure_jobs
+    worker = app.state.research.figures.jobs
     entered, release, cancelling = threading.Event(), threading.Event(), threading.Event()
     original_index = SceneIndex.build
 

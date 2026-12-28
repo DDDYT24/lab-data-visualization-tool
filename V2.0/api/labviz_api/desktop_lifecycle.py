@@ -75,11 +75,11 @@ class Activity:
                 figures = db.execute(
                     "SELECT count(*) FROM research_figure_jobs WHERE state IN ('queued','running')"
                 ).fetchone()[0]
-            jobs = getattr(self.app.state, "figure_jobs", None)
+            kept = self.app.state.research.figures
             owned = 0
-            if jobs is not None:
-                with jobs.lock:
-                    owned = len(jobs.owned)
+            if kept is not None:
+                with kept.jobs.lock:
+                    owned = len(kept.jobs.owned)
             return {
                 "format": "labviz-desktop-activity-v1",
                 "draining": self.draining,

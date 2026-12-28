@@ -55,7 +55,7 @@ def test_preflight_reuses_only_matching_saved_report(tmp_path: Path) -> None:
             assert client.get(path, params={"widthMm": 200, "tiffDpi": 300}).status_code == 200
             assert run.call_count == 3
             assert client.get(path).json() == original.json()
-            app.state.clear_research_caches(identifier)
+            app.state.research.figures.clear_project(identifier)
             assert client.get(path).json() == original.json()
             assert run.call_count == 5
             assert client.delete(base).status_code == 204
@@ -243,7 +243,7 @@ def test_a_project_deleted_while_its_figure_is_made_gets_no_figure(
         assert response.status_code == 422, response.text
         assert response.json()["code"] == "figure-chart-unavailable"
         # Both places in the queue are free again.
-        slots = cast(FastAPI, client.app).state.figure_jobs.slots
+        slots = cast(FastAPI, client.app).state.research.figures.jobs.slots
         assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
         slots.release(2)
     with ResearchStore(settings(tmp_path).database_path).connect() as connection:

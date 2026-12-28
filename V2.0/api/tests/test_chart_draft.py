@@ -567,7 +567,7 @@ def test_refusals_are_those_of_the_save(bench: Workbench) -> None:
     bench.save(edited(1, 1, "2.5"))
     outdated = bench.ask(revisionId=revision)
     assert outdated.status_code == 409 and outdated.json()["code"] == "research-conflict"
-    assert not bench.client.app.state.chart_drafts.active  # type: ignore[attr-defined]
+    assert not bench.client.app.state.research.chart_drafts.active  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -619,7 +619,7 @@ def test_a_newer_draft_ends_the_one_before_it(
     bench: Workbench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
-    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    turns = bench.client.app.state.research.chart_drafts  # type: ignore[attr-defined]
     first = in_background(bench, answers, 1)
     assert held.entered.wait(30)
     third = in_background(bench, answers, 3)
@@ -642,7 +642,7 @@ def test_a_cancelled_draft_stops_and_is_not_answered(
     bench: Workbench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held, answers = Held(monkeypatch), {}  # type: ignore[var-annotated]
-    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    turns = bench.client.app.state.research.chart_drafts  # type: ignore[attr-defined]
     running = in_background(bench, answers, 4)
     assert held.entered.wait(30)
 
@@ -665,7 +665,7 @@ def test_a_cancelled_draft_stops_and_is_not_answered(
 def test_an_idle_draft_gives_way_to_all_other_work(
     bench: Workbench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    turns = bench.client.app.state.research.chart_drafts  # type: ignore[attr-defined]
     busy = {"sequence": 1, "superseded": True}
     # While other work has the turn it is not begun, and it does not wait.
     with turns.execution:
@@ -772,7 +772,7 @@ def test_a_table_without_a_second_factor_is_refused_a_chart_of_one(
 
 
 def test_an_idle_draft_leaves_the_editor_its_comparison(bench: Workbench) -> None:
-    turns = bench.client.app.state.chart_drafts  # type: ignore[attr-defined]
+    turns = bench.client.app.state.research.chart_drafts  # type: ignore[attr-defined]
     bench.draft(table=TABLE, spec=ANOVA)
     kept = turns._compared
     assert kept is not None
@@ -783,7 +783,7 @@ def test_an_idle_draft_leaves_the_editor_its_comparison(bench: Workbench) -> Non
 
 
 def test_a_draft_does_not_need_a_place_in_the_job_queue(bench: Workbench) -> None:
-    slots = bench.client.app.state.figure_jobs.slots  # type: ignore[attr-defined]
+    slots = bench.client.app.state.research.figures.jobs.slots  # type: ignore[attr-defined]
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     try:
         assert bench.ask(table=TABLE).status_code == 200

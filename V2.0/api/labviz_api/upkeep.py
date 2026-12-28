@@ -54,12 +54,12 @@ def upkeep(
             # The projects open on a full disk too.
             if not storage_full(exc):
                 raise
-        figure_jobs = getattr(app.state, "figure_jobs", None)
+        figures = app.state.research.figures
 
         def start_figures() -> None:
             try:
-                if figure_jobs is not None:
-                    figure_jobs.start()
+                if figures is not None:
+                    figures.jobs.start()
             except sqlite3.Error as exc:
                 if not storage_full(exc):
                     raise
@@ -104,8 +104,8 @@ def upkeep(
             maintenance.cancel()
             with suppress(asyncio.CancelledError):
                 await maintenance
-            if figure_jobs is not None:
-                await asyncio.to_thread(figure_jobs.close)
+            if figures is not None:
+                await asyncio.to_thread(figures.jobs.close)
             package_log.removeHandler(problems)
             if installed_guard is not None:
                 installed_guard.close()
