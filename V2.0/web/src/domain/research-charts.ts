@@ -153,7 +153,7 @@ export type DraftTable = TableInput & {
 export type ChartDraftSource = { table: DraftTable } | { revisionId: string } | { chartId: string };
 export type ChartDraftInput = { spec: NewChartSpec } & ChartDraftSource;
 const chartDataSchema = z.object({
-  mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
+  mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()), times: z.array(z.string()).optional(),
 });
 const cell = z.tuple([z.number(), z.number(), z.number()]);
 const traced = {

@@ -7,7 +7,7 @@ import { Box, ButtonBase, Fade, Tooltip, Typography } from "@mui/material";
 import { planPicture } from "@/components/common/plan-picture";
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { focusRing, moves, still } from "@/components/common/styles";
-import { layers, type LayerKind } from "@/domain/capabilities";
+import { layers, pairedKind, type LayerKind } from "@/domain/capabilities";
 import type { RenderPlan } from "@/domain/render-plan";
 import type { TableType } from "@/domain/research-preparation";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -25,6 +25,8 @@ type StripProps = {
   types: (ChartType & { plan?: RenderPlan | null; current?: boolean })[]; chosen: ChartTypeKey; place?: DataPlace;
   /** Until the table is read its place is kept. */
   ready?: boolean; disabled?: boolean;
+  /** The rows of the table can be read as the pairs that a type needs. */
+  pairable?: boolean;
   onPoint?: (key: ChartTypeKey | null) => void; onInside?: (inside: boolean) => void; onTake?: (key: ChartTypeKey) => void;
 };
 
@@ -69,7 +71,7 @@ export function useLackText() {
     if ("refusal" in lack) return refusalText(lack.refusal);
     if ("table" in lack) return t(`needsTable.${lack.table}`);
     // What a table holds is a matter of its type; pairs are named only in files.
-    if (place === "table") return t(lack.roles.includes("x") ? "needsTable.xy" : lack.roles.includes("factorB") ? "needsTable.grouped" : "needsTable.files");
+    if (place === "table") return t(lack.roles.includes("x") ? "needsTable.xy" : lack.roles.includes("factorB") ? "needsTable.grouped" : "needsTable.pairs");
     return t("needsRoles", { roles: lack.roles.map((name) => role(name)).join(zh ? "、" : ", ") });
   };
 }
@@ -78,7 +80,7 @@ export function useLackText() {
  * The types of chart, drawn small from the user's own table. The arrow keys go from one to the
  * next; Enter or a click takes one.
  */
-export function ChartTypeStrip({ types, chosen, place = "table", ready = true, disabled = false, onPoint = ignore, onInside = ignore, onTake = ignore }: StripProps) {
+export function ChartTypeStrip({ types, chosen, place = "table", ready = true, pairable = false, disabled = false, onPoint = ignore, onInside = ignore, onTake = ignore }: StripProps) {
   const t = useTranslations("chartTypes");
   const zh = useLocale().startsWith("zh");
   const say = useLackText();
@@ -118,9 +120,10 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, d
     {ready && types.map(({ key, lacks, plan, current = true }) => {
       const pressed = key === chosen;
       // One that needs other data cannot be taken. The columns of files can still be named, and values changed, after a type was taken.
-      const closed = disabled || (!pressed && (isOwnChart(key) || (!!lacks && ("table" in lacks || ("roles" in lacks && place !== "files")))));
+      const pairs = pairable && key === pairedKind;
+      const closed = disabled || (!pairs && !pressed && (isOwnChart(key) || (!!lacks && ("table" in lacks || ("roles" in lacks && place !== "files")))));
       // A finger has no way to point: its tap on a closed one says why. The tooltip's own touch timer ends with a quick tap.
-      return <Tooltip key={key} describeChild title={lacks ? say(lacks, place) : ""} leaveTouchDelay={4000}
+      return <Tooltip key={key} describeChild title={pairs ? t("pairRows") : lacks ? say(lacks, place) : ""} leaveTouchDelay={4000}
         open={told === key} onOpen={() => setTold(key)} onClose={() => setTold((old) => old === key ? null : old)}>
         <ButtonBase disableRipple aria-pressed={pressed} aria-disabled={closed || undefined} tabIndex={key === reached ? 0 : -1} data-type={key} data-fits={!lacks} data-current={current}
           // A press is on this type also when the strip moves under it, as with a figure that needs more room.

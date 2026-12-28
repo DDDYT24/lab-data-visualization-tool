@@ -6,15 +6,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from labviz_api.refusals import PreparationError
+from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_preparation import (
     PreparationPlan,
     parse_sources,
     prepare,
     source_reader,
 )
-from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.research_store import listed_labels
+from labviz_api.research_tables import TableRequest, read_pasted, saved_table
 from labviz_api.table_rules import (
     LINE_BREAK,
     NUMERIC_HEADER,
@@ -280,3 +283,89 @@ def test_a_long_table_gives_the_numbers_of_the_wide_one() -> None:
     read = read_pasted(table)
     assert read["cells"] == wide
     assert read["table"] == read_pasted(TableRequest(table_type="column", cells=wide))["table"]
+
+
+def paired(cells: list[list[str]], **request: str) -> dict[str, Any]:
+    asked = TableRequest(table_type="column", replicates="paired_rows", cells=cells, **request)
+    table = read_pasted(asked)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    return prepare(raw, PreparationPlan.model_validate(table["plan"]))
+
+
+# `sleep`, which comes with R: the extra sleep of ten people with each of two drugs.
+SLEEP = [
+    ("0.7", "1.9"),
+    ("-1.6", "0.8"),
+    ("-0.2", "1.1"),
+    ("-1.2", "0.1"),
+    ("-0.1", "-0.1"),
+    ("3.4", "4.4"),
+    ("3.7", "5.5"),
+    ("0.8", "1.6"),
+    ("0", "4.6"),
+    ("2", "3.4"),
+]
+
+
+def test_two_pasted_columns_reach_the_paired_test_with_the_numbers_of_r() -> None:
+    data = paired([["Drug 1", "Drug 2"], *map(list, SLEEP)])
+    spec = {
+        "kind": "paired",
+        "pairTimes": ["Drug 1", "Drug 2"],
+        "summary": "none",
+        "test": {"method": "paired_t", "unit": "experimental_unit"},
+    }
+    result = compute_chart(data, ScientificChartSpec.model_validate(spec))
+    assert len(result["pairs"]) == 10
+    comparison = result["analysis"]["result"]
+    # R prints t = -4.0621, df = 9, p-value = 0.002833 and [-2.4598858, -0.7001142] for the
+    # first minus the second (its help page of `sleep`).
+    assert comparison["statistic"]["value"] == pytest.approx(4.0621, abs=5e-5)
+    assert comparison["df"] == pytest.approx(9)
+    assert comparison["p"] == pytest.approx(0.002833, abs=5e-7)
+    interval = [comparison["estimate"][name] for name in ("lower", "upper")]
+    assert interval == pytest.approx([0.7001142, 2.4598858], abs=5e-8)
+    assert data["summary"]["withheldReasons"] == []
+    assert listed_labels(data)["times"] == ["Drug 1", "Drug 2"]
+
+    # Another chart shows the two columns, which are no independent groups for a test.
+    strip = {"kind": "grouped_strip", "groupOrder": "table"}
+    shown = compute_chart(data, ScientificChartSpec.model_validate(strip))
+    assert [group["label"] for group in shown["groups"]] == ["Drug 1", "Drug 2"]
+    welch = strip | {"test": {"method": "welch_t", "unit": "experimental_unit"}}
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(data, ScientificChartSpec.model_validate(welch))
+    assert refused.value.code == "stats-paired-groups"
+
+
+def test_a_table_of_pairs_is_given_back_as_one() -> None:
+    cells = [["before", "after"], ["1", "2"], ["3", ""]]
+    request = TableRequest(table_type="column", replicates="paired_rows", cells=cells)
+    table = read_pasted(request)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    back = saved_table(raw, table["plan"])
+    assert back is not None and (back["replicates"], back["cells"]) == ("paired_rows", cells)
+
+
+def test_half_a_pair_is_left_out_of_a_paired_chart_and_counted() -> None:
+    cells = [["before", "after"], ["1", "2"], ["3", ""], ["", ""], ["4", "6"], ["", "7"]]
+    data = paired(cells, unpaired_reason="Ohne Partner")
+    # The reading itself is good; only a chart of pairs has no place for it.
+    assert data["summary"]["excluded"] == 0
+    spec = ScientificChartSpec(kind="paired", pair_times=["before", "after"], summary="none")
+    result = compute_chart(data, spec)
+    assert [(pair["first"], pair["second"]) for pair in result["pairs"]] == [(1, 2), (4, 6)]
+    assert [(item["value"], item["exclusionReason"]) for item in result["excluded"]] == [
+        (3, "Ohne Partner"),
+        (7, "Ohne Partner"),
+    ]
+
+
+def test_pairs_need_two_columns() -> None:
+    for cells in ([["a"], ["1"]], [["a", "b", "c"], ["1", "2", "3"]], [["a", ""], ["1", "2"]]):
+        # The two readings of a block without a second header are replicates, not two times.
+        with pytest.raises(PreparationError) as refused:
+            paired(cells)
+        assert refused.value.code == "table-pair-columns"
+    with pytest.raises(ValidationError):
+        TableRequest(table_type="xy", replicates="paired_rows", cells=[["x", "a"], ["1", "2"]])

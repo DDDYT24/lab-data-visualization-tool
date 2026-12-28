@@ -184,6 +184,7 @@ RefusalCode = Literal[
     "stats-needs-factor",
     "stats-needs-groups",
     "stats-no-replicates",
+    "stats-paired-groups",
     "stats-perfect-correlation",
     "stats-repeated-unit",
     "stats-too-few",
@@ -214,6 +215,7 @@ RefusalCode = Literal[
     "table-invalid-x",
     "table-names-first",
     "table-long",
+    "table-pair-columns",
     "table-no-value",
     "table-repeated-level",
     "table-row-label",
@@ -321,8 +323,8 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-duplicate-block": ("block",),
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
-    # `x` of the values are there without their X.
-    "missing-values": ("count", "x", "file", "files", "row"),
+    # `x` of the values are there without their X, `half` without the other reading of the pair.
+    "missing-values": ("count", "x", "half", "file", "files", "row"),
     "table-names-first": ("column", "cell"),
     "table-long": ("column", "cell"),
     "table-no-value": ("row", "column", "cell", "count"),

@@ -18,6 +18,8 @@ type LayerCapability = {
 // A kind this version does not know (a project saved by a later one) reads as undefined.
 export const layers: Record<LayerKind, LayerCapability> & Record<string, LayerCapability | undefined> = capabilities.layers;
 export const layerKinds = Object.keys(capabilities.layers) as [LayerKind, ...LayerKind[]];
+/** The kind that joins the two readings of a pair. */
+export const pairedKind = layerKinds.find((kind) => layers[kind].xAxis === "pairTimes")!;
 export const summaries: Record<SummaryKey, { label: Words }> = capabilities.summaries;
 export const summaryKeys = Object.keys(capabilities.summaries) as SummaryKey[];
 export type MethodFamily = "one_sample" | "two_groups" | "paired_readings" | "groups" | "two_factor" | "repeated" | "association" | "contingency" | "survival";

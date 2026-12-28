@@ -55,6 +55,11 @@ LINE_BREAK = re.compile(r"\r\n|\r|\n")
 NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+#: What the values beside each other in a table are. ``paired_rows``: a row of a column table is
+#: one unit, read once in each of the two columns.
+Replicates = Literal["experimental_units", "technical_repeats", "repeated_units", "paired_rows"]
+
+
 class TableBlock(ResearchModel):
     """One group of a table: its label and its columns, replicates in order."""
 

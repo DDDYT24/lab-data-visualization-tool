@@ -163,7 +163,8 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
     </Box>}
     {choices.takes("showPoints") && <FormControlLabel label={t("showPoints")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}
       control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.points} onChange={(_, points) => change({ points }, true)} />} />}
-    {!choices.takes("peakFit") && data.groups.length > 0 && <Box>
+    {/* The two readings of a pair are no groups to order; the axis says which comes first. */}
+    {!choices.takes("peakFit") && data.groups.length > 0 && !(choices.takes("pairTimes") && !data.mapping?.group) && <Box>
       {heading(t("groupsHeading"))}
       {list("group", choices.listedGroups, t("groups"), !choices.coloursLevels, (groupOrder) => change({ groupOrder }, true))}
     </Box>}

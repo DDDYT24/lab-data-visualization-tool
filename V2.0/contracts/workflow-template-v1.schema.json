@@ -1864,7 +1864,7 @@
     },
     "TableStep": {
       "additionalProperties": false,
-      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row.",
+      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row. Where the rows\nare pairs, the two columns are the times of the reading and each row is its own unit.",
       "properties": {
         "kind": {
           "const": "table_to_long",
@@ -1906,7 +1906,8 @@
           "enum": [
             "experimental_units",
             "technical_repeats",
-            "repeated_units"
+            "repeated_units",
+            "paired_rows"
           ],
           "title": "Replicates",
           "type": "string"

@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { segments, unseen } from "@/components/common/styles";
+import { groupColumns } from "@/domain/table-draft";
 import type { ChartOrigin } from "@/domain/research-charts";
 import { fittedGroupCount, PASTED_TABLE, type PreparationPlan } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
@@ -191,7 +192,8 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={project.saveTable}
           place={entry} onNameColumn={(role) => { if (!firstRoles.has(role)) details.change({ expandedSections: { ...details.form.expandedSections, metadata: true } }); details.lookFor(role); }}
           // Files say what their columns hold as soon as it is named, also before they are applied.
-          mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
+          mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} times={view.data?.times} fitGroupCount={fitGroupCount}
+          onPairRows={entry === "table" && table.tableType === "column" && groupColumns(table)?.map(({ columns }) => columns.length).join() === "1,1" ? project.pairRows : undefined}
           // While another revision takes over, a chart of the one before would be refused as out of date.
           pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}
           trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onReadTable={project.readTableAs} onSaved={() => setChartGeneration((value) => value + 1)} />

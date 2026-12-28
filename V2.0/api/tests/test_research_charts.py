@@ -341,7 +341,7 @@ def test_missing_values_are_refused_once_and_left_out_by_one_rule() -> None:
     for spec, count, x in ((strip, 2, 0), (xy, 3, 1)):
         with pytest.raises(PreparationError) as refused:
             compute_chart(seen, spec)
-        params = {"count": count, "x": x, **at}
+        params = {"count": count, "x": x, "half": 0, **at}
         assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
     # One rule leaves out as many as were counted; the reason given by hand stays.
@@ -374,7 +374,7 @@ def test_missing_values_are_told_before_the_control_and_by_file() -> None:
     normal = {"control": "C", "scale": "fold"}
     with pytest.raises(PreparationError) as refused:
         compute_chart(data, ScientificChartSpec(kind="grouped_strip", normalise=normal))
-    params = {"count": 1, "x": 0, "file": "b.csv", "files": 2, "row": 2}
+    params = {"count": 1, "x": 0, "half": 0, "file": "b.csv", "files": 2, "row": 2}
     assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
 
@@ -396,7 +396,7 @@ def test_only_an_x_is_missing() -> None:
         compute_chart(data, ScientificChartSpec(kind="xy", summary="none"))
     assert (refused.value.code, refused.value.params) == (
         "missing-values",
-        {"count": 1, "x": 1, "file": "test.csv", "files": 1, "row": 3},
+        {"count": 1, "x": 1, "half": 0, "file": "test.csv", "files": 1, "row": 3},
     )
 
 

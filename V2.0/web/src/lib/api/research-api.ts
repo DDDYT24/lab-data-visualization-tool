@@ -65,7 +65,7 @@ const workbookComparisonSchema = z.object({
   exclusions: z.object({ kept: z.number(), placed: z.number(), ended: z.number(), gone: listed(reasonedSchema) }).nullable(),
   questions: z.array(reasonedSchema.extend({ options: z.array(cellSchema) })),
   data: z.object({
-    mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()),
+    mapping: z.record(z.string(), z.string().nullable()), groups: z.array(z.string()), levels: z.array(z.string()), times: z.array(z.string()).optional(),
   }).nullable(),
   result: z.object({ difference: differenceSchema.nullable(), refusal: refusalSchema }).nullable(),
   next: z.union([

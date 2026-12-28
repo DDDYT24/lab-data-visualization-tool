@@ -11,7 +11,7 @@ import { useTypePictures } from "./use-type-pictures";
  * The types of chart with a small drawing of each from the table, the one that is pointed at, and
  * its plan to show in the place of the figure. Pointing changes nothing; `onTake` takes one.
  */
-export function useChartTypes({ projectId, source, place, data: { mapping, groups, levels, fitGroupCount }, onData, settings, language, known, live, idle, shown, kept, settled, onTake }: {
+export function useChartTypes({ projectId, source, place, data: { mapping, groups, levels, times, fitGroupCount }, onData, settings, language, known, live, idle, shown, kept, settled, onTake }: {
   projectId: string; source: ChartDraftSource | null; place: DataPlace; data: ChartData; onData: (data: DrawnChart["data"]) => void; settings: ChartSettings; language: "en" | "zh";
   /** Whether the columns of the data are known. Those of a saved chart are asked for here, with a drawing of its own type whatever its size. */
   known: boolean;
@@ -35,11 +35,11 @@ export function useChartTypes({ projectId, source, place, data: { mapping, group
   const wanted = useMemo(() => {
     const inputs: Partial<Record<LayerKind, string>> = {};
     if (body && (known ? live : ofChart)) for (const each of known ? layerKinds : [kind]) {
-      const { spec, missingRoles } = chartChoices({ ...settings, ...changedKind(settings, each) }, { mapping, groups, levels, fitGroupCount }, language);
+      const { spec, missingRoles } = chartChoices({ ...settings, ...changedKind(settings, each) }, { mapping, groups, levels, times, fitGroupCount }, language);
       if (spec && !(known && missingRoles)) inputs[each] = `{"spec":${JSON.stringify(spec)},${body.slice(1)}`;
     }
     return inputs;
-  }, [body, known, ofChart, live, kind, settings, mapping, groups, levels, fitGroupCount, language]);
+  }, [body, known, ofChart, live, kind, settings, mapping, groups, levels, times, fitGroupCount, language]);
 
   const savedPlan = live && kept ? shown : null;
   const order = [...layerKinds].filter((each) => !savedPlan || !known || each !== kind);

@@ -842,6 +842,7 @@
     "missing-values": [
       "count",
       "x",
+      "half",
       "file",
       "files",
       "row"
@@ -927,6 +928,7 @@
     "stats-needs-factor": [],
     "stats-needs-groups": [],
     "stats-no-replicates": [],
+    "stats-paired-groups": [],
     "stats-perfect-correlation": [],
     "stats-repeated-unit": [],
     "stats-too-few": [
@@ -1003,6 +1005,7 @@
       "cell",
       "count"
     ],
+    "table-pair-columns": [],
     "table-repeated-level": [
       "file",
       "files",

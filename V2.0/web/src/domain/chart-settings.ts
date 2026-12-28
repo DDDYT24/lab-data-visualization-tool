@@ -118,7 +118,7 @@ export function withRenamedGroup(settings: ChartSettings, from: string, to: stri
   // In a kind that colours the levels, a style is that of a level.
   const styled = !layers[settings.kind].roles.includes("factorB") && settings.styles.some(({ group }) => group === from);
   return {
-    ...settings, groupOrder: all(settings.groupOrder), control: one(control),
+    ...settings, groupOrder: all(settings.groupOrder), control: one(control), first: one(settings.first), second: one(settings.second),
     styles: styled ? settings.styles.filter(({ group }) => group !== to).map((style) => ({ ...style, group: one(style.group) })) : settings.styles,
     test: test && { ...test, groups: all(test.groups), control: one(test.control) },
     normalise: normalise && { ...normalise, control: normalise.control.trim() === from ? to : normalise.control },
@@ -139,12 +139,14 @@ export function withRenamedGroups(settings: ChartSettings, names: Record<string,
 /** What the data of a chart offer its settings. */
 export type ChartData = {
   mapping?: Record<string, string | null>; groups: string[]; levels: string[];
+  /** The times of the readings, where a column names them. */
+  times?: string[];
   /** The groups that have values to fit a curve to, once they are known. */
   fitGroupCount?: number;
 };
 
 /** What the settings come to for these data, with the spec a chart of them is asked for: null while something is missing. */
-export function chartChoices(settings: ChartSettings, { mapping, groups, levels, fitGroupCount }: ChartData, language: "en" | "zh") {
+export function chartChoices(settings: ChartSettings, { mapping, groups, levels, times = [], fitGroupCount }: ChartData, language: "en" | "zh") {
   const { kind, seed, summary, summaryUnit, bandwidth, points, test, mu, fitModel, aucEnabled, normalise, conditions } = settings;
   const layer = layers[kind];
   const takes = (option: string) => layer.options.includes(option);
@@ -197,6 +199,9 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     : chosenTest.comparisons === "dunnett" || chosenTest.comparisons === "levels_first" ? "one" : "several");
   const markable = layer.xAxis === (family === "two_factor" || family === "repeated" ? "groupFactorB" : family === "paired_readings" ? "pairTimes" : "group") ? compares : null;
   const marks = settings.marks ?? (from ? from.marks : { show: "all", label: "p" } as const) ?? null;
+  // The two chosen, or the first two there are while the data hold no such times.
+  const chosenTimes = [settings.first, settings.second];
+  const pairTimes = times.length < 2 || (settings.first !== settings.second && chosenTimes.every((time) => times.includes(time))) ? chosenTimes : times.slice(0, 2);
   const spec: NewChartSpec | null = badBandwidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX ? geometryContract.jitter.defaultSeed : seed,
@@ -204,7 +209,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     showPoints: takes("showPoints") ? points : true,
     ...(!takes("summary") ? { summary: "none" as const } : chosenSummary && { summary: chosenSummary }),
     ...(summaryUnit && { summaryUnit }),
-    pairTimes: takes("pairTimes") ? [settings.first, settings.second] : [],
+    pairTimes: takes("pairTimes") ? pairTimes : [],
     bandwidth: takes("bandwidth") && bandwidth !== "" ? Number(bandwidth) : null,
     densityScale: settings.scale, pointRendering: settings.pointRendering,
     test: mu.cleared ? null : chosenTest, normalise: normalise ? { ...normalise, control: normalise.control.trim() } : null,
@@ -224,7 +229,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   };
   return {
     spec, layer, takes, numericX, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups,
-    coloursLevels, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
+    coloursLevels, pairTimes, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badSeed,
   };
 }
 export type ChartChoices = ReturnType<typeof chartChoices>;

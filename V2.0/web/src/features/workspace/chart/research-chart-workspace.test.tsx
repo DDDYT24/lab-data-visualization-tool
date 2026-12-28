@@ -1163,7 +1163,7 @@ describe("the strip of chart types", () => {
       .toEqual(["xy true", "peaks true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "paired false"]);
     // The figure on the screen is not asked for twice.
     expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks"]);
-    expect(tile("paired").title).toBe("Needs files with sample, pair and time columns");
+    expect(tile("paired").title).toBe("Needs two columns, each row one pair");
     expect(tile("factor_bar").title).toBe("Needs a grouped table");
     expect(tile("survival").title).toBe("Needs a survival table");
     expect(tile("survival").getAttribute("aria-disabled")).toBe("true");

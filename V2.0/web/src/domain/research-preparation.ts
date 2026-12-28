@@ -58,7 +58,7 @@ export const researchDataSchema = z.object({
   history: z.array(z.object({ inputRows: z.number(), outputRows: z.number(),
     algorithmVersion: z.string(), step: z.record(z.string(), z.unknown()) })),
   // Every label, not only those of the rows shown; a revision applied by V2.5 has none stored.
-  groups: z.array(z.string()).optional(), levels: z.array(z.string()).optional(),
+  groups: z.array(z.string()).optional(), levels: z.array(z.string()).optional(), times: z.array(z.string()).optional(),
   displayedObservations: z.number(), displayedSamples: z.number(), previewSampled: z.boolean(),
 });
 export const researchViewSchema = z.object({
@@ -98,7 +98,7 @@ export const researchPageSchema = z.object({
 export type ResearchPage = z.infer<typeof researchPageSchema>;
 
 export const tableTypes = ["column", "grouped", "xy", "contingency", "survival"] as const;
-export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units"] as const;
+export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units", "paired_rows"] as const;
 export type TableType = (typeof tableTypes)[number];
 export type TableReplicates = (typeof tableReplicates)[number];
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
@@ -118,6 +118,8 @@ export type TableInput = TableOptions & {
   decimalSign?: DecimalSign;
   /** Asks for the cells with those that hold a word for "no value" emptied. */
   clearWords?: boolean;
+  /** Why a reading without the other one of its pair is left out, in the user's language. */
+  unpairedReason?: string;
   /** Asks for a long table as one column per group: the headers of its groups and its values. */
   long?: LongColumns;
 };

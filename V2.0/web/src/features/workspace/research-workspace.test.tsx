@@ -852,6 +852,21 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).not.toContain("n/a");
   });
 
+  it("reads two columns as pairs from the strip of types, in one step", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["Before", "After"], ["1", "2"], ["3", "5"]]) } as never);
+    const drawn = vi.spyOn(researchChartApi, "draft");
+    await renderWorkspace("en", savedView);
+    const setup = () => container.querySelector('[data-testid="table-setup"]')!.textContent;
+    const tile = () => container.querySelector<HTMLElement>('[data-type="paired"]')!;
+    expect(tile().title).toBe("Read each row as one pair");
+    expect(tile().getAttribute("aria-disabled")).toBeNull();
+    await act(async () => tile().click());
+    expect(setup()).toContain("Each row is one pair");
+    await vi.waitFor(() => expect(JSON.parse(drawn.mock.lastCall![4])).toMatchObject({ spec: { kind: "paired" }, table: { replicates: "paired_rows", unpairedReason: "No partner" } }));
+    await act(async () => container.querySelector<HTMLElement>('[aria-label^="Undo"]')!.click());
+    expect(setup()).toContain("Separate experimental units");
+  });
+
   it("gives each group of a long table its own column", async () => {
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: { ...draft([["len", "supp"], ["1", "VC"], ["2", "OJ"], ["3", "VC"]]), excluded: [{ row: 1, column: 0, reason: "Spilled" }] } } as never);
     const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { long }, given) => tableRead(long ? [["VC", "OJ"], ["1", "2"], ["3", ""]] : given));

@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import Field, model_validator
 
@@ -32,6 +32,7 @@ from .table_rules import (
     ChartTableStep,
     ChartTableType,
     DecimalSign,
+    Replicates,
     StruckCells,
     by_group,
     canonical,
@@ -73,9 +74,7 @@ class LongColumns(ResearchModel):
 class TableRequest(ResearchModel):
     table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells
-    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
-        "experimental_units"
-    )
+    replicates: Replicates = "experimental_units"
     unit: Label = "unspecified"
     x_unit: Label = "unspecified"
     #: The browser's word for a blank row header, in the user's language.
@@ -84,6 +83,8 @@ class TableRequest(ResearchModel):
     struck: StruckCells = Field(default_factory=list)
     #: The reason written for them, in the user's language.
     struck_reason: Label = "Excluded in Prism"
+    #: The reason a reading without its partner is left out of pairs, in the user's language.
+    unpaired_reason: Label = "No partner"
     #: The grid moves them with their cells; ids are of one table and cannot be carried over.
     excluded: Annotated[list[ExcludedCell], Field(max_length=LIMITS["aggregateRows"])] = Field(
         default_factory=list
@@ -102,6 +103,8 @@ class TableRequest(ResearchModel):
     def units_have_rows(self) -> TableRequest:
         if self.table_type == "column" and self.replicates == "repeated_units":
             raise ValueError("The rows of a column table are its units.")
+        if self.table_type != "column" and self.replicates == "paired_rows":
+            raise ValueError("Only the rows of a column table are pairs.")
         return self
 
 
@@ -215,7 +218,8 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
                         kind="chart_table",
                         table_type=table_type,
                         headers=headers,
-                        replicates=request.replicates,
+                        # Kept as sent, though these tables have none; pairs are of columns only.
+                        replicates=cast(Any, request.replicates),
                         struck=[list(at) for at in struck_values(rows, request.struck, 0)],
                     )
                 ],
@@ -248,9 +252,12 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         origin=request.origin,
         struck_reason=request.struck_reason if set(reasons) - by_hand else None,
     )
+    paired = request.replicates == "paired_rows"
     mapping = RoleMapping(
         value="value",
-        group="group",
+        group=None if paired else "group",
+        time="group" if paired else None,
+        pair="unit" if paired else None,
         sample="sample",
         experimental_unit="unit",
         technical_repeat="repeat" if request.replicates == "technical_repeats" else None,
@@ -274,6 +281,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
             for (row, column), reason in reasons.items()
         ],
         analysis_unit="experimental_unit",
+        missing_reason=request.unpaired_reason if paired else None,
         workbook=request.workbook,
     )
     return {

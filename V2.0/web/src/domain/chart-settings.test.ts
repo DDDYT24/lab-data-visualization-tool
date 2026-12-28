@@ -201,3 +201,16 @@ it("renames several groups at once, also two that swap their names", () => {
   expect(next.styles.map(({ group, color }) => [group, color])).toEqual([["KO", "#111111"], ["WT", "#222222"]]);
   expect(withRenamedGroups(settings, {})).toBe(settings);
 });
+
+it("takes the two readings of a pair from the data, and in the order chosen", () => {
+  const data = { mapping: { sample: "s", pair: "u", time: "g" }, groups: ["Day 0", "Day 7"], levels: [], times: ["Day 0", "Day 7"] };
+  const settings: ChartSettings = { ...newChartSettings(), kind: "paired" };
+  const of = (next: ChartSettings, times?: string[]) => chartChoices(next, { ...data, times }, "en").spec!.pairTimes;
+  expect(of(settings, data.times)).toEqual(["Day 0", "Day 7"]);
+  const turned = { ...settings, first: "Day 7", second: "Day 0" };
+  expect(of(turned, data.times)).toEqual(["Day 7", "Day 0"]);
+  // A header that gets another name keeps its place.
+  expect(of(withRenamedGroup(turned, "Day 7", "Week 1"), ["Day 0", "Week 1"])).toEqual(["Week 1", "Day 0"]);
+  // Data of a project saved before the times were listed keep what was typed.
+  expect(of(settings)).toEqual(["before", "after"]);
+});

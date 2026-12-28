@@ -197,7 +197,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
               <ToggleButtonGroup exclusive size="small" value={value.tableType} disabled={disabled} aria-label={t("tableType")}
                 onChange={(_, next: TableType | null) => {
                   if (!next) return;
-                  const replicates = next === "column" && value.replicates === "repeated_units" ? "experimental_units" : value.replicates;
+                  const replicates = value.replicates === (next === "column" ? "repeated_units" : "paired_rows") ? "experimental_units" : value.replicates;
                   // An untouched grid follows the type; one with values keeps them.
                   set({ tableType: next, replicates, cells: tableHasValues(cells) ? cells : templateTable(next, t) }, { key: "tableType" });
                 }}>
@@ -211,7 +211,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
               <TextField select size="small" fullWidth label={t("replicates")} value={value.replicates} disabled={disabled}
                 required={!value.replicates} error={!value.replicates} helperText={value.replicates ? undefined : t("replicatesChoose")}
                 onChange={(event) => set({ replicates: event.target.value as TableDraft["replicates"] }, { key: "replicates" })}>
-                {tableReplicates.filter((item) => value.tableType !== "column" || item !== "repeated_units")
+                {tableReplicates.filter((item) => item !== (value.tableType === "column" ? "repeated_units" : "paired_rows"))
                   .map((item) => <MenuItem key={item} value={item}>{t(`replicate.${item}`)}</MenuItem>)}
               </TextField>
               <InfoTip label={t("replicatesTipLabel")}>

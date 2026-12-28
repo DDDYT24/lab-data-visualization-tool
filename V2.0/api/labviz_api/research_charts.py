@@ -25,7 +25,7 @@ from .engine.stats.units import summarize, summary_values
 from .plan_notes import MarksShown, widest_marks
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
-from .research_preparation import UNSPECIFIED_UNIT, table_groups
+from .research_preparation import UNSPECIFIED_UNIT, paired_table, table_groups
 from .research_strip import JITTER, JitterMethod, StripSpec, build_strip
 from .research_styles import COLORS, NEW_PALETTE, PaletteName, category_style, palette_styles
 from .research_tests import (
@@ -271,7 +271,7 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
     # A value that is only a limit is refused later, by name.
     observations = [
         item
-        for item in prepared["observations"]
+        for item in grouped_by_time(prepared, spec)["observations"]
         if item["exclusionReason"] is None and item["value"] is not None
     ]
     unit = spec.summary_unit
@@ -325,40 +325,51 @@ def comparison_follows(spec: ScientificChartSpec) -> bool:
     return spec.fit is not None and spec.fit.compare_ec50
 
 
+def grouped_by_time(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+    """A table of pairs as a chart that is not of pairs shows it: the two readings as its groups."""
+    if not paired_table(prepared) or LAYERS[spec.kind].x_axis == "pairTimes":
+        return prepared
+    observations = [{**item, "group": item["time"]} for item in prepared["observations"]]
+    return {**prepared, "observations": observations}
+
+
 def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
     """The data without the values that are missing, or a refusal that counts them.
 
-    A value without its X is missing only from a chart that places it by X; elsewhere it counts.
+    A value without its X is missing only from a chart that places it by X, and one without the
+    other reading of its pair only from a paired chart; elsewhere they count.
     A value with a declared state, such as below detection, is never missing.
     """
     observations = prepared["observations"]
-    by_x = LAYERS[spec.kind].x_axis == "numeric" and any(
-        item.get("xValue") is not None for item in observations
-    )
+    layer = LAYERS[spec.kind].x_axis
+    seen = [item for item in observations if item["exclusionReason"] is None]
+    measured = [item for item in seen if item["state"] == "observed"]
+    without: set[str] = set()
+    if layer == "numeric" and any(item.get("xValue") is not None for item in observations):
+        without = {item["id"] for item in measured if item["xValue"] is None}
+    elif layer == "pairTimes":
+        # A pair with more than two readings, or without its names, is refused by the chart.
+        times: dict[str, set[str]] = defaultdict(set)
+        for item in seen:
+            if item["state"] != "missing":
+                times[item["pairKey"]].add(item["time"])
+        without = {
+            item["id"]
+            for item in measured
+            if item["pairKey"]
+            and item["time"] in spec.pair_times
+            and not set(spec.pair_times) <= times[item["pairKey"]]
+        }
     # The preparation has left out those without a value where the plan says so.
-    reason = prepared.get("plan", {}).get("missingReason")
-    without_x = {
-        item["id"]
-        for item in observations
-        if by_x
-        and item["exclusionReason"] is None
-        and item["state"] == "observed"
-        and item["xValue"] is None
-    }
-    if reason:
-        if not without_x:
+    if reason := prepared.get("plan", {}).get("missingReason"):
+        if not without:
             return prepared
         kept = [
-            {**item, "exclusionReason": reason} if item["id"] in without_x else item
+            {**item, "exclusionReason": reason} if item["id"] in without else item
             for item in observations
         ]
         return {**prepared, "observations": kept}
-    missing = [
-        item
-        for item in observations
-        if item["id"] in without_x
-        or (item["exclusionReason"] is None and item["state"] == "missing")
-    ]
+    missing = [item for item in seen if item["id"] in without or item["state"] == "missing"]
     if missing:
         first = missing[0]["lineage"][0]
         files = {source["id"]: source["name"] for source in prepared["sources"]}
@@ -366,7 +377,8 @@ def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict
             "missing-values",
             f"{len(missing)} values are missing, the first in row {first['row']}.",
             count=len(missing),
-            x=len(without_x),
+            x=len(without) if layer == "numeric" else 0,
+            half=len(without) if layer == "pairTimes" else 0,
             file=files.get(first["sourceId"], ""),
             files=len(files),
             row=first["row"],
@@ -395,6 +407,16 @@ def _compute_chart(
         raise PreparationError(
             "auc-test-kind", "Compare AUC with a group test on experimental units."
         )
+    if (
+        spec.test
+        and paired_table(prepared)
+        and METHODS[spec.test.method].family in {"two_groups", "groups"}
+    ):
+        raise PreparationError(
+            "stats-paired-groups",
+            "The two columns are readings of the same units, not independent groups.",
+        )
+    prepared = grouped_by_time(prepared, spec)
     order = None
     if spec.group_order is not None:
         found = dict.fromkeys(item["group"] for item in prepared["observations"])

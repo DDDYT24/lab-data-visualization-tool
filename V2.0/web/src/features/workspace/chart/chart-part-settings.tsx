@@ -33,7 +33,7 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
   const refused = useTranslations("refusals");
-  const { groups } = data;
+  const { groups, times = [] } = data;
   const { takes, numericX, fit, auc } = choices;
   const { normalise } = settings;
   switch (part.kind) {
@@ -57,8 +57,14 @@ export function ChartPartSettings({ part, ...props }: ChartSettingsProps & { par
       </>}
     </Stack>;
     case "xAxis": return takes("pairTimes") ? <Stack spacing={2}>
-      <TextField size="small" label={t("firstTime")} value={settings.first} onChange={(event) => change({ first: event.target.value })} />
-      <TextField size="small" label={t("secondTime")} value={settings.second} onChange={(event) => change({ second: event.target.value })} />
+      {(["firstTime", "secondTime"] as const).map((name, at) => <TextField key={name} size="small" label={t(name)} select={times.length > 1} value={choices.pairTimes[at]}
+        onChange={(event) => {
+          const next = [...choices.pairTimes], other = 1 - at;
+          // The time of the other reading is given back in exchange.
+          if (times.length > 1 && next[other] === event.target.value) next[other] = next[at];
+          next[at] = event.target.value;
+          change({ first: next[0], second: next[1] }, times.length > 1);
+        }}>{times.map((time) => <MenuItem key={time} value={time}>{time}</MenuItem>)}</TextField>)}
     </Stack> : <Stack spacing={2} useFlexGap>
       <FormControlLabel label={t("countLabels")} control={<Checkbox checked={(settings.countLabels ?? settings.base?.spec.countLabels) !== "none"}
         // A chart of an earlier version goes back to its own words.

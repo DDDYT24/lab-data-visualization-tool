@@ -17,7 +17,7 @@ from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
 from .research_dataset import encode_raw, freeze_raw, load_raw, version_sources
-from .research_preparation import prepare, table_groups
+from .research_preparation import paired_table, prepare, table_groups
 from .research_tables import is_chart_table
 from .saved_work import content, table_plan
 from .storage.base import ObjectIntegrityError
@@ -505,10 +505,17 @@ def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) 
 
 
 def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
-    """The groups in the order of the table and the levels of factor B, which a chart can name."""
+    """The groups in the order of the table, the levels of factor B and the times of the readings,
+    which a chart can name."""
     observations = prepared["observations"]
-    return {
-        "groups": table_groups(prepared["plan"], list(_labels(observations, "group"))),
+    # A chart names two of them; those of a long time course are no list to choose from.
+    times = _labels(observations, "time")[:50]
+    return ({"times": times} if times else {}) | {
+        # Of a table of pairs, a chart that is not of pairs shows the times as its groups.
+        "groups": table_groups(
+            prepared["plan"],
+            list(_labels(observations, "time" if paired_table(prepared) else "group")),
+        ),
         "levels": sorted(_labels(observations, "factorB")),
     }
 

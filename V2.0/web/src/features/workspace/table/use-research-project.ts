@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useWorkbooks } from "@/components/common/use-workbooks";
 import { desktopDraftBase, desktopDraftValue, forgetDesktopDraft, moveDesktopDrafts, useDesktopDraft } from "@/components/layout/desktop-session";
-import { newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
+import { pairedKind } from "@/domain/capabilities";
+import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
 import { emptyPlan, isGridStep, PASTED_TABLE, tablePlan, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
@@ -289,6 +290,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     tableType: table.tableType, replicates: table.replicates || "experimental_units" as const, unit: table.unit, xUnit: table.xUnit,
     rowHeader: tt(table.tableType === "xy" ? "templateX" : table.tableType === "contingency" ? "templateOutcome" : "templateFactorB"),
     origin: table.origin, ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
+    ...(table.replicates === "paired_rows" && { unpairedReason: tt("unpairedReason") }),
     ...(table.excluded && { excluded: table.excluded }), ...(table.workbook && { workbook: table.workbook }),
   }), [table, struck, tt]);
   const batchLabel = table.batchLabel.trim() || tt("defaultBatch");
@@ -525,6 +527,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record(state, label);
     changeTable(state.table); setSettings(state.settings);
   }
+  /** Reads each row of the table as a pair and shows them so, as one step that undo takes back. */
+  function pairRows() {
+    const next: TableDraft = { ...table, replicates: "paired_rows" }, nextSettings = { ...settings, ...changedKind(settings, pairedKind) };
+    edits.record({ ...work, table: next, settings: nextSettings }, { key: "replicates" });
+    changeTable(next); setSettings(nextSettings);
+  }
   const latest = useRef({ table, editTable });
   useEffect(() => { latest.current = { table, editTable }; });
   const readPrism = async (file: File) => {
@@ -542,7 +550,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, chooseUnit, editTable, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

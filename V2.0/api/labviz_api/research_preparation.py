@@ -21,6 +21,7 @@ from .table_rules import (
     MAX_BLOCKS,
     TABLE_FIELDS,
     ChartTableStep,
+    Replicates,
     TableBlock,
     fail,
     is_number,
@@ -148,16 +149,15 @@ class TableStep(ResearchModel):
     Columns: one group per block, its rows the experimental units. Grouped: factor A in the
     blocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in
     ``row_field``. The replicate columns of a block are separate experimental units, technical
-    repeats of one unit, or (grouped and XY) one unit each, measured in every row.
+    repeats of one unit, or (grouped and XY) one unit each, measured in every row. Where the rows
+    are pairs, the two columns are the times of the reading and each row is its own unit.
     """
 
     kind: Literal["table_to_long"]
     table_type: Literal["column", "grouped", "xy"]
     blocks: Annotated[list[TableBlock], Field(min_length=1, max_length=MAX_BLOCKS)]
     row_field: str | None = None
-    replicates: Literal["experimental_units", "technical_repeats", "repeated_units"] = (
-        "experimental_units"
-    )
+    replicates: Replicates = "experimental_units"
     #: Names the Prism table in each value's lineage. Row 1 of the table is its header row.
     origin: PrismOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The reason of the exclusions that stand for values struck out in Prism. The table is
@@ -174,6 +174,8 @@ class TableStep(ResearchModel):
             )
         if self.table_type == "column" and self.replicates == "repeated_units":
             raise ValueError("The rows of a column table are its units.")
+        if self.table_type != "column" and self.replicates == "paired_rows":
+            raise ValueError("Only the rows of a column table are pairs.")
         if len({block.label for block in self.blocks}) != len(self.blocks):
             raise ValueError("Each block needs its own label.")
         return self
@@ -199,7 +201,8 @@ class PreparationPlan(ResearchModel):
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
     #: Leaves out every observation without a value for this reason, and from a chart that needs
-    #: an X those without one. A rule and not a list, so it holds after a filter too.
+    #: an X or pairs those without one or without the other reading. A rule and not a list, so it
+    #: holds after a filter too.
     missing_reason: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")] | None = (
         Field(default=None, exclude_if=lambda value: value is None)
     )
@@ -547,6 +550,9 @@ def read_table(
     expanded = []
     read = [*fields, *([step.row_field] if step.table_type == "xy" and step.row_field else [])]
 
+    if step.replicates == "paired_rows" and not len(step.blocks) == len(fields) == 2:
+        fail("table-pair-columns", "Pairs need exactly two columns, each with its own name.")
+
     def readings() -> Iterator[str]:
         return (row["cells"][field] for row in rows for field in read)
 
@@ -602,6 +608,8 @@ def read_table(
                 if step.replicates == "repeated_units":
                     unit = f"{block.label} {replicate}"
                     sample = f"{unit} / {number_in_table}"
+                elif step.replicates == "paired_rows":
+                    unit = sample = str(number_in_table)
                 elif step.replicates == "technical_repeats" or len(block.columns) == 1:
                     unit = sample = f"{block.label} {number_in_table}"
                 else:
@@ -828,19 +836,22 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         if any(item[key] is None for item in valid):
             reasons.append("The selected analysis unit is unknown for some observations.")
     if plan.analysis_unit in {"sample", "experimental_unit"}:
-        repeats: dict[str, set[int | None]] = defaultdict(set)
-        counts: Counter[str] = Counter()
+        repeats: dict[Any, set[int | None]] = defaultdict(set)
+        counts: Counter[Any] = Counter()
+        paired = any(isinstance(s, TableStep) and s.replicates == "paired_rows" for s in plan.steps)
         for item in valid:
-            key = str(
+            reading = (
                 item["experimentalUnit"]
                 if plan.analysis_unit == "experimental_unit"
-                else item["sampleId"]
+                else item["sampleId"],
+                # The two readings of a pair are told apart by their times.
+                item["time"] if paired else None,
             )
-            repeats[key].add(item["technicalRepeat"])
-            counts[key] += 1
+            repeats[reading].add(item["technicalRepeat"])
+            counts[reading] += 1
         if any(
-            count > 1 and (None in repeats[key] or len(repeats[key]) != count)
-            for key, count in counts.items()
+            count > 1 and (None in repeats[reading] or len(repeats[reading]) != count)
+            for reading, count in counts.items()
         ):
             reasons.append(
                 "Ambiguous repetitions: select one measurement/time "
@@ -919,6 +930,12 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         "history": history,
         "plan": plan.model_dump(mode="json", by_alias=True),
     }
+
+
+def paired_table(prepared: dict[str, Any]) -> bool:
+    """Whether the data are a table whose rows are pairs. Its columns are times, not groups."""
+    steps = prepared.get("plan", {}).get("steps") or [{}]
+    return bool(steps[0].get("replicates") == "paired_rows")
 
 
 def table_groups(plan: dict[str, Any], found: list[str | None]) -> list[str | None]:

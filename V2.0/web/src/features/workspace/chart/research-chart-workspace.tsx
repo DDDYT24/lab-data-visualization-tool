@@ -7,7 +7,7 @@ import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, T
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { CHART_HEIGHT } from "@/components/common/render-plan-option";
 import { desktopDraftValue, useDesktopDraft } from "@/components/layout/desktop-session";
-import { layers } from "@/domain/capabilities";
+import { layers, pairedKind } from "@/domain/capabilities";
 import { changedKind, chartChoices, newChartSettings, settingsOfChart, storedChartSettings, type ChartData, type ChartSettings } from "@/domain/chart-settings";
 import { densePointThreshold } from "@/domain/chart-render-contract";
 import { sameValue, type EditStack } from "@/domain/edit-history";
@@ -67,7 +67,7 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
-  place = "table", onNameColumn, onSaved, onColumns, onChart, onReadTable, trace, refreshKey = 0, mapping, groups = [], levels = [], fitGroupCount }: Partial<ChartData> & {
+  place = "table", onNameColumn, onSaved, onColumns, onChart, onReadTable, trace, refreshKey = 0, mapping, groups = [], levels = [], times, fitGroupCount, onPairRows }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
   /** Told what the figure says of the table: the names of its columns in its order, their numbers, and the colours of its groups. */
   onColumns?: (found: { columns?: string[]; numbers: NonNullable<ScientificChart["columnNumbers"]>; colors: Map<string, string>; current: boolean } | null) => void;
@@ -75,6 +75,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   trace?: TraceStore;
   /** Told which saved chart is on the screen. */
   onChart?: (chart: ChartOrigin | null) => void;
+  /** Reads each row of the two columns as a pair and shows them so; absent where the table has other columns. */
+  onPairRows?: () => void;
   /** Reads a refused table as what it seems to mean. */
   onReadTable?: (reading: TableReading) => void;
   /** The table as edited since the revision; null while the revision is what is on the screen. */
@@ -129,7 +131,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const onData = useCallback((found: DrawnChart["data"]) => setRead({ of: dataOf, data: found }), [dataOf]);
   const known = read !== null && read.of === dataOf ? read.data : null;
   const data: ChartData = (table || older) && known ? { ...known, fitGroupCount: known.groups.length }
-    : { mapping, groups, levels, fitGroupCount: fitGroupCount ?? savedGroups };
+    : { mapping, groups, levels, times, fitGroupCount: fitGroupCount ?? savedGroups };
   const choices = chartChoices(settings, data, language);
   const { spec } = choices;
   // Of a revision the roles are known; what an unsaved table lacks, the answer to its draft says.
@@ -267,9 +269,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const lacking = missingRoles(settings.kind, data.mapping, dataPlace === "files");
   const unnamed = !upToDate && !busy && !draft.drawing && !draft.error && (table || older ? known !== null : revisionId !== null || unapplied) ? lacking : [];
   const blank = unnamed.length > 0 || (!!draft.error && !upToDate && !!shownSpec && shownSpec.kind !== settings.kind);
+  const pairable = !!onPairRows && dataPlace === "table" && missingRoles(pairedKind, data.mapping).length > 0;
   const types = useChartTypes({ projectId, source, place: dataPlace, data, onData, settings, language, known: older ? known !== null || !!draft.error : !table || known !== null || !!draft.error, live: size <= LIVE_VALUES,
     idle: active && (!pending || older !== null) && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error || blank,
-    onTake: (kind) => editor.change(changedKind(settings, kind), true) });
+    onTake: (kind) => { if (pairable && kind === pairedKind) onPairRows!(); else editor.change(changedKind(settings, kind), true); } });
   const peaks = useMemo(() => drawnPeaks(shownChart?.peakFit?.components, plan), [shownChart, plan]);
   const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: { shape: peek.shape, baseline: peek.baseline, ...(peek.positions && { positions: peek.positions }) } }, ...source }) : null;
   const peeked = useTypePictures({ projectId, wanted: peekInput ? { [settings.kind]: peekInput } : {}, order: [settings.kind], idle: active && !busy && !computing && size <= LIVE_VALUES, drawn: null })[settings.kind];
@@ -405,7 +408,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {/* One child of the column: what stands under the strip takes no room while there is nothing,
           and the room of its scroll bar is part of the page's margin. */}
       <Box sx={{ minWidth: 0 }}>
-        {active && <Box sx={{ mb: -1 }}><ChartTypeStrip {...types.strip} disabled={busy} /></Box>}
+        {active && <Box sx={{ mb: -1 }}><ChartTypeStrip {...types.strip} pairable={pairable} disabled={busy} /></Box>}
         {shownChart && shownSpec && !blank && <>
           {analysis && <Stack spacing={1} sx={{ "&:not(:empty)": { pt: 2 } }}><TestNotices analysis={analysis} language={language} /></Stack>}
           <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
