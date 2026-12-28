@@ -132,15 +132,16 @@ def chart_row(
             f"SELECT {columns} FROM research_charts WHERE id=? AND project_id=?",
             (chart_id, project_id),
         ).fetchone()
+    gone = PreparationError("chart-not-found", "This chart is not available in this project.")
     if row is None:
-        raise PreparationError("chart-not-found", "This chart is not available in this project.")
+        raise gone
     chart = dict(row)
     if header_only:
         return chart
     if field in {"svg", "png", "pdf"}:
         chart[field] = store.artifacts.read(chart[field])
     else:
-        chart["result_json"] = store.text(chart.pop("packed_sha256"))
+        chart["result_json"] = store.text(chart.pop("packed_sha256"), gone)
     return chart
 
 

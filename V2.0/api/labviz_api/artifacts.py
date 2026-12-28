@@ -70,12 +70,12 @@ class StoredArtifact:
     byte_size: int
 
 
-def pack(text: str) -> bytes:
+def pack(text: str | bytes) -> bytes:
     """A large text as it is stored; `ArtifactStore.read_text` gives it back bit for bit.
 
     A sixth to a tenth of its size. The highest level takes four times as long for 5 % less.
     """
-    return zlib.compress(text.encode("utf-8"), 6)
+    return zlib.compress(text if isinstance(text, bytes) else text.encode("utf-8"), 6)
 
 
 def artifact_key(sha256: str) -> str:
@@ -109,11 +109,16 @@ class ArtifactStore:
             )
         except StorageObjectAlreadyExists:
             # Under content addressing an existing key means the identical bytes are
-            # already stored, so a collision is a deduplicated write rather than a
-            # conflict. Confirm the stored length before trusting it.
+            # already stored, unless the disk damaged them: then these take their place.
             existing = self.storage.head(key)
-            if existing is None or existing.size_bytes != len(payload):
-                raise ObjectIntegrityError("A stored artifact disagrees with its digest.") from None
+            if existing is None or existing.sha256 != digest:
+                self.storage.put(
+                    key,
+                    io.BytesIO(payload),
+                    expected_sha256=digest,
+                    overwrite=True,
+                    metadata={"labviz-media-type": media_type},
+                )
         return StoredArtifact(sha256=digest, byte_size=len(payload))
 
     def read(self, sha256: str) -> bytes:

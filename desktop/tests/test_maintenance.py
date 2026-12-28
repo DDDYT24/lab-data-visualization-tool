@@ -47,6 +47,14 @@ class MaintenanceTests(unittest.TestCase):
     def make_backup(self):
         return Path(m.backup(self.owner,self.payload)['backupDirectory'])
 
+    def test_data_of_an_older_version_gets_the_time_its_upgrade_needs(self):
+        size=(self.profile.data/'labviz.db').stat().st_size
+        with (self.profile.data/'labviz.db-wal').open('wb') as wal:wal.truncate(2_700_000_000-size)
+        self.assertAlmostEqual(m.start_seconds(self.profile.root,120),1120)
+        self.profile.set_epoch(m.DATA_EPOCH)
+        self.assertEqual(m.start_seconds(self.profile.root,120),120)
+        self.assertEqual(m.start_seconds(self.root/'new',120),120)
+
     def test_full_backup_and_independent_restore_keep_frozen_bytes_and_drafts(self):
         before=(self.profile.data/'labviz.db').read_bytes();directory=self.make_backup()
         manifest=m.verify(directory,self.payload)

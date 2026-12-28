@@ -149,7 +149,6 @@ def register_research_routes(
         if token:
             prepared = json.loads(active_store.staged(project_id, token))
         else:
-            # An applied revision pages its rows instead of parsing the whole snapshot.
             page, total = active_store.page(project_id, revision, kind, offset, limit)
             return {
                 "kind": kind,

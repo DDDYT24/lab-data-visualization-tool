@@ -10,7 +10,7 @@ digest, and what lists say of it in columns of its own. The rows of 0104 go: a p
 is read out of the snapshot.
 
 One transaction, version row included: a run that is stopped leaves the profile as it was, and
-the files it wrote are found again by their digest. One text is held at a time. The backup taken
+the next run writes the same files. One text is held at a time. The backup taken
 before an upgrade is the way back, so there is no downgrade.
 """
 
@@ -55,7 +55,7 @@ ROWS = (
 )
 
 
-def said(connection: sqlite3.Connection, table: str, rowid: int, text: str) -> dict[str, Any]:
+def said(connection: sqlite3.Connection, table: str, rowid: int, text: bytes) -> dict[str, Any]:
     """The listed values of one row, where its header, as before, comes before its text."""
     keys = {column: key for name, column, key in LISTED if name == table}
     if not keys:
@@ -89,7 +89,9 @@ def move(connection: sqlite3.Connection, store: ArtifactStore, table: str, colum
     rowids = [row[0] for row in connection.execute(f"SELECT rowid FROM {table} ORDER BY rowid")]
     for rowid in rowids:
         (text,) = connection.execute(
-            f"SELECT {column} FROM {table} WHERE rowid = ?", (rowid,)
+            # As bytes: a text damaged on the disk may not be UTF-8 any more.
+            f"SELECT CAST({column} AS BLOB) FROM {table} WHERE rowid = ?",
+            (rowid,),
         ).fetchone()
         values = said(connection, table, rowid, text) | {
             "packed_sha256": remember(

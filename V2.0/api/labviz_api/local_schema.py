@@ -9,11 +9,15 @@ desktop startup never imports Alembic or builds a SQLAlchemy engine.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from .persistence_types import storage_full
+
+LOGGER = logging.getLogger(__name__)
 BASELINE_REVISION = "0100_local_baseline"
 #: The chain head this build expects. ``test_local_schema_migrations`` keeps the two equal,
 #: so a new revision cannot be added without updating the fast path that skips Alembic.
@@ -74,18 +78,30 @@ def _migrate(database_path: Path) -> None:
     config.set_main_option("script_location", str(MIGRATIONS_PATH))
     config.attributes["database_url"] = sqlite_url(database_path)
     command.upgrade(config, "head")
+
+
+def _compact(database_path: Path) -> None:
     # Migrations can drop large columns; SQLite keeps those pages until VACUUM, which
     # cannot run inside the migration's own transaction. In WAL mode the file itself only
     # shrinks once the rewritten pages are checkpointed back into it.
     with closing(sqlite3.connect(database_path, timeout=30, isolation_level=None)) as connection:
-        # Pages that a deletion frees can then be given back in small steps.
+        # Set here because it takes a VACUUM; deleted pages can then be given back in steps.
         connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
         connection.execute("VACUUM")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
+def _is_compact(database_path: Path) -> bool:
+    with closing(sqlite3.connect(database_path)) as connection:
+        return bool(connection.execute("PRAGMA auto_vacuum").fetchone()[0])
+
+
 def prepare_local_database(database_path: Path) -> str | None:
-    """Give a new or older profile the form of this build; a current one is only read."""
+    """Give a new or older profile the form of this build; a current one is only read.
+
+    The upgrade is committed before the file is made smaller. Without room for that the program
+    works all the same, and the next start tries again.
+    """
     if local_schema_revision(database_path) != CURRENT_REVISION:
         database_path.parent.mkdir(parents=True, exist_ok=True)
         with connect(database_path):
@@ -93,4 +109,11 @@ def prepare_local_database(database_path: Path) -> str | None:
             # rollback journal beside the file could not be backed up until the next start.
             pass
         _migrate(database_path)
+    if not _is_compact(database_path):
+        try:
+            _compact(database_path)
+        except sqlite3.Error as error:
+            if not storage_full(error):
+                raise
+            LOGGER.warning("No room to make the database smaller; the next start tries again.")
     return local_schema_revision(database_path)

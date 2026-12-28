@@ -17,6 +17,7 @@ import urllib.request
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from maintenance import start_seconds
 from process_job import OwnedJob
 
 
@@ -361,6 +362,8 @@ def main():
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
 
+        # Before the start: the service writes the new epoch when the upgrade is done.
+        allowed = start_seconds(profile.root, 120)
         listeners[0].close()
         api = start(
             [
@@ -402,7 +405,7 @@ def main():
             with urllib.request.urlopen(request, timeout=2) as response:
                 return json.load(response)
 
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + allowed
         api_ready = web_ready = False
         while time.monotonic() < deadline:
             if api.poll() is not None or web.poll() is not None:

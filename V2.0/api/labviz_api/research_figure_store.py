@@ -57,7 +57,7 @@ def panel_record(store: ResearchStore, project_id: str, identifier: str) -> tupl
         ).fetchone()
     if row is None:
         raise panel_unavailable()
-    return row["revision_id"], store.text(row["packed_sha256"])
+    return row["revision_id"], store.text(row["packed_sha256"], panel_unavailable())
 
 
 def panel_unavailable() -> PreparationError:

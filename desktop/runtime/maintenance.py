@@ -24,6 +24,19 @@ def read(path):
     return json.loads(unlinked(path).read_text(encoding='utf-8'))
 
 
+def start_seconds(root, seconds):
+    """How long the services of a profile may take to answer.
+
+    Data of an older version is rewritten before anything answers. 27 MB a second were measured;
+    a tenth of that is allowed for, because a start that is ended begins the upgrade anew.
+    """
+    root = Path(root)
+    if not (root / 'data-schema.json').is_file() or read(root / 'data-schema.json')['dataEpoch'] >= DATA_EPOCH:
+        return seconds
+    size = sum(path.stat().st_size for path in (root / 'data').glob('labviz.db*'))
+    return seconds + size / 2_700_000
+
+
 def identity(owner):
     owner = unlinked(Path(owner).absolute())
     if read(owner / 'desktop-profile.json') != {

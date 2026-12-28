@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 from uuid import uuid4
 
-from .artifacts import MEDIA_TYPES, local_artifact_store, pack, remember
+from .artifacts import MEDIA_TYPES, REFERENCES, local_artifact_store, pack, remember
 from .local_schema import connect
 from .persistence_types import storage_full
 from .refusals import PreparationError
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from .parquet import ParquetArtifact
 
 
+LOGGER = logging.getLogger(__name__)
 #: What a page says of a row whose role is not mapped; the snapshot has no such key.
 ONLY_MAPPED: dict[str, dict[str, Any]] = {
     "observations": {"factorB": None, "xValue": None},
@@ -73,23 +75,42 @@ class ResearchStore:
         version = self.revision(connection, project_id, revision_id)["dataset_version_id"]
         return load_raw(connection, self.artifacts, version)
 
-    def text(self, digest: str) -> str:
-        """A packed text that a row names."""
+    def text(self, digest: str, gone: PreparationError | None = None) -> str:
+        """A packed text that a row names; `gone` is told when its row was deleted meanwhile."""
         try:
             return self.artifacts.read_text(digest)
-        except (FileNotFoundError, ObjectIntegrityError) as error:
+        except (FileNotFoundError, ObjectIntegrityError, UnicodeDecodeError) as error:
+            if gone is not None and not self._named(digest):
+                raise gone from error
             raise PreparationError(
                 "saved-data-damaged", "The saved data cannot be read."
             ) from error
 
+    def _named(self, digest: str) -> bool:
+        with self.connect() as connection:
+            return any(
+                connection.execute(f"SELECT 1 FROM {table} WHERE {column}=?", (digest,)).fetchone()
+                for table, column in REFERENCES
+                if column == "packed_sha256"
+            )
+
     def kept(self, connection: sqlite3.Connection, project_id: str, revision_id: str) -> str | None:
-        """The snapshot kept of a revision, also one that a later version prepared: to show it."""
+        """The snapshot kept of a revision, also one that a later version prepared: to show it.
+
+        One that is lost or damaged on the disk counts as not kept: it is computed again.
+        """
         row = connection.execute(
             "SELECT p.packed_sha256 FROM research_prepared p "
             "JOIN research_revisions r ON r.id=p.revision_id WHERE r.project_id=? AND r.id=?",
             (project_id, revision_id),
         ).fetchone()
-        return None if row is None else self.text(row["packed_sha256"])
+        if row is None:
+            return None
+        try:
+            return self.text(row["packed_sha256"])
+        except PreparationError:
+            LOGGER.warning("The snapshot of revision %s is lost or damaged.", revision_id)
+            return None
 
     def prepared(
         self,
@@ -121,7 +142,7 @@ class ResearchStore:
     def keep(self, connection: sqlite3.Connection, revision_id: str, packed: bytes) -> None:
         digest = remember(connection, self.artifacts, packed, media_type=MEDIA_TYPES["packed"])
         connection.execute(
-            "INSERT OR IGNORE INTO research_prepared (revision_id,packed_sha256) VALUES (?,?)",
+            "INSERT OR REPLACE INTO research_prepared (revision_id,packed_sha256) VALUES (?,?)",
             (revision_id, digest),
         )
 

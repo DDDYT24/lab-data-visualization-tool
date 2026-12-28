@@ -319,10 +319,12 @@ lie once, packed with zlib, in the artifact store; `packed_sha256` in their row 
 the text comes back bit for bit. What a list says of a chart or a panel (spec, kind, title, result
 hash) stands in columns of its own, so no list opens a packed text. A page of a table is read out
 of the snapshot. From `0104` to `0111` a revision was also stored as rows; `0112` drops them,
-because pages were their only reader and they took a quarter of the space. A snapshot holds factor
+because pages were their only reader and they took a quarter of the space. The file is then made
+smaller by a `VACUUM`, which also sets `auto_vacuum = INCREMENTAL`; without room for it the next
+start tries again. A snapshot holds factor
 B and x only when its revision maps them, so a chart of data without them keeps the result and hash
 V2.4 gave. `0111` holds every schema change of V2.5: analysis results are stored in the
-chart's `result_json`, survival censoring is an observation state, and contingency counts are
+chart's result, survival censoring is an observation state, and contingency counts are
 values with the outcome as factor B.
 
 Saved count and survival grids use the same revision and dataset storage as pasted measurement

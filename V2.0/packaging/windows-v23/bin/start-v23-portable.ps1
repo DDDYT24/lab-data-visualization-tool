@@ -74,10 +74,15 @@ try {
     foreach ($key in @('PYTHONPATH','PYTHONHOME','NODE_PATH')) { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
     $python = Join-Path $packageRoot 'runtime\python\python.exe'
     $node = Join-Path $packageRoot 'runtime\node\node.exe'
+    # Keep in step with start_seconds in desktop/runtime/maintenance.py: older data is rewritten first.
+    $allowed = 120
+    if ($profile.dataEpoch -lt $V23DataEpoch) {
+        $allowed += (Get-ChildItem (Join-Path $ProfileRoot 'data') -Filter 'labviz.db*' -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 2700000
+    }
     $apiReservation.Stop(); $apiReservation = $null
     $apiProcess = Start-Process -FilePath $python -ArgumentList @('-B','-X','utf8','-m','labviz_api.installed_server','--port',"$ApiPort") -WorkingDirectory (Join-Path $packageRoot 'V2.0\api') -RedirectStandardOutput (Join-Path $logs 'api.log') -RedirectStandardError (Join-Path $logs 'api.error.log') -WindowStyle Hidden -PassThru
     $job.Add($apiProcess)
-    $deadline = (Get-Date).AddSeconds(120); $apiReady = $false
+    $deadline = (Get-Date).AddSeconds($allowed); $apiReady = $false
     do {
         $apiProcess.Refresh(); if ($apiProcess.HasExited) { throw 'Owned API exited. See this profile logs; foreign ports were not stopped.' }
         try {

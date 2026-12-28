@@ -14,7 +14,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from maintenance import DATA_EPOCH, DESKTOP_ID, backend, backup, checkpoint_schema, identity, read, verify, restored_copy, files
+from maintenance import DATA_EPOCH, DESKTOP_ID, backend, backup, checkpoint_schema, identity, read, verify, restored_copy, files, start_seconds
 from session import atomic, encoded, unlinked
 from service_runner import Mutex, sid, SimpleProcess, record as process_record
 from process_job import OwnedJob
@@ -231,12 +231,14 @@ def health(folder, owner, timeout=120):
     env={**os.environ,'LOCALAPPDATA':str(owner/'appdata'),'LABVIZ_DESKTOP_MODE':'1','OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}
     for name in ('PYTHONPATH','PYTHONHOME','PYTHONPYCACHEPREFIX','NODE_PATH'):env.pop(name,None)
     running=owner/'appdata/LabVizV23/logs/running.json'
+    # Before the start: the service writes the new epoch when the upgrade is done.
+    allowed=start_seconds(owner/'appdata/LabVizV23',timeout)
     log=(owner/'activation-health.log').open('ab')
     child=subprocess.Popen([str(folder/'app/runtime/python/python.exe'),'-B','-X','utf8',str(folder/'runtime/service_runner.py'),str(config)],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
     job=OwnedJob(child)
     ready=None
     try:
-        deadline=time.monotonic()+timeout
+        deadline=time.monotonic()+allowed
         while time.monotonic()<deadline:
             if child.poll() is not None:raise ValueError('Candidate services failed the activation health check')
             if running.exists():

@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preferences import Preferences
 from process_job import OwnedJob
 from session import Session
-from maintenance import DATA_EPOCH, Maintenance
+from maintenance import DATA_EPOCH, Maintenance, start_seconds
 from updates import UpdateCheck
 from workbook_links import Dialog, WorkbookLinks
 
@@ -420,6 +420,10 @@ def main() -> None:
         ready, preferences, failure, job, links = None, None, None, None, None
         suspended = False
         with (logs / "services.log").open("ab") as log:
+            timeout = start_seconds(
+                appdata / "LabVizV23",
+                min(180, max(1, int(config.get("startupTimeoutSeconds", 180)))),
+            )
             child = subprocess.Popen(
                 command,
                 env=environment,
@@ -431,9 +435,6 @@ def main() -> None:
             try:
                 job = OwnedJob(child)
                 started = time.monotonic()
-                timeout = min(
-                    180, max(1, int(config.get("startupTimeoutSeconds", 180)))
-                )
                 while time.monotonic() - started < timeout:
                     if child.poll() is not None:
                         raise RuntimeError(
