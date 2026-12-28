@@ -151,7 +151,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       </Stack>
     </Box>}
     {choices.takes("peakFit") && <ChartPeaks {...props} hovered={hovered} onHover={onHover} onPart={onPart} />}
-    {layer.tests && <Box data-testid="chart-test">
+    {layer.tests && !data.mapping?.errorKind && <Box data-testid="chart-test">
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {choices.chosenTest ? opens({ kind: "test" }, true) : heading(t("part.test"))}
         <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
@@ -181,7 +181,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       <ToggleButtonGroup exclusive fullWidth size="small" aria-label={t("part.summary")} value={bars}
         // Without its bars a mean stays marked, in a chart that marks one of itself.
         onChange={(_, next: ScientificChartSpec["summary"] | null) => { if (next) change({ summary: next === "none" && layer.defaultSummary !== "none" ? "mean" : next }, true); }}>
-        {(["none", "mean_sd", "mean_sem", "mean_ci95"] as const).map((key) => <ToggleButton key={key} value={key} sx={toggle}>{t(`errorBars.${key}`)}</ToggleButton>)}
+        {(["none", "mean_sd", "mean_sem", "mean_ci95"] as const).map((key) => <ToggleButton key={key} value={key} disabled={key !== "none" && !choices.availableSummaries.includes(key)} sx={toggle}>{t(`errorBars.${key}`)}</ToggleButton>)}
       </ToggleButtonGroup>
     </Box>}
     {choices.takes("joinMeans") && <FormControlLabel label={t("joinMeans")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}

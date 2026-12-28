@@ -7,6 +7,7 @@ table. The browser has quick copies of three of them (``table-draft.ts``); both 
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
@@ -14,7 +15,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field
@@ -46,6 +47,8 @@ ROW_HEADERS = {"grouped": "Factor B", "xy": "X"}
 
 #: What ``table_to_long`` writes for each value, in this order.
 TABLE_FIELDS = ("group", "sample", "unit", "repeat", "value")
+#: Those a table of means adds.
+GIVEN_FIELDS = ("error", "n")
 
 
 #: A line break inside a cell would move every later row to another line of the TSV, so
@@ -58,7 +61,35 @@ NUMERIC_HEADER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[
 
 #: What the values beside each other in a table are. ``paired_rows``: a row of a column table is
 #: one unit, read once in each of the two columns.
-Replicates = Literal["experimental_units", "technical_repeats", "repeated_units", "paired_rows"]
+#: The last three: a group is its mean, the error of it that is named, and n where it is known.
+Replicates = Literal[
+    "experimental_units",
+    "technical_repeats",
+    "repeated_units",
+    "paired_rows",
+    "mean_sd",
+    "mean_sem",
+    "mean_ci95",
+]
+ErrorKind = Literal["mean_sd", "mean_sem", "mean_ci95"]
+ERROR_KINDS: tuple[ErrorKind, ...] = get_args(ErrorKind)
+#: Headers of an error beside a mean, by what they say it is, and of how many values it has.
+ERROR_WORDS = {
+    "mean_sd": re.compile(
+        r"±?\s*(s\.?d\.?|std?\.?(\s*dev\.?)?|standard deviation|标准差)", re.IGNORECASE
+    ),
+    "mean_sem": re.compile(
+        r"±?\s*(s\.?e\.?(m\.?)?|std?\.?\s*err(or)?\.?|standard error( of the mean)?|标准误差?)",
+        re.IGNORECASE,
+    ),
+    "mean_ci95": re.compile(r"±?\s*(95\s*%\s*)?(c\.?i\.?|置信区间)", re.IGNORECASE),
+}
+_ERROR = re.compile(r"±|err(or)?\.?|误差", re.IGNORECASE)
+_COUNT = re.compile(r"n\s*=?|例数|样本数|样本量", re.IGNORECASE)
+#: What the mean is called beside the name of its group: "WT mean".
+_MEAN = re.compile(r"(?<=\S)[\s_.-]*[(（]?(mean|avg|average|均值|平均值?)[)）]?$", re.IGNORECASE)
+#: What a column is called whose header is blank.
+_SHORT = {"mean_sd": "SD", "mean_sem": "SEM", "mean_ci95": "95% CI"}
 
 
 class TableBlock(ResearchModel):
@@ -517,37 +548,58 @@ def numbered(columns: list[str]) -> list[str]:
 
 
 def canonical(
-    table_type: str, header: list[str], row_header: str | None = None
+    table_type: str,
+    header: list[str],
+    row_header: str | None = None,
+    replicates: Replicates = "experimental_units",
 ) -> tuple[list[str], str | None, list[TableBlock]]:
     """Name every column. A blank header, or the one to its left repeated, continues a block.
 
     So does the name this gives that column (``WT (2)`` after ``WT``), so a canonical table,
     shown in the grid and read again, keeps its blocks. A real group named ``WT (2)`` right
     after ``WT`` is therefore read as a replicate of WT.
+
+    In a table of means the columns after a mean are its error and its n. Their headers are
+    blank, or a word for them ("SD", "WT SD", "n"), which the name they get keeps.
     """
+    given = replicates if replicates in ERROR_KINDS else None
     labels = [cell.strip() for cell in header]
     if any(len(label) > HEADER_LENGTH for label in labels):
         fail("table-header-length", "Shorten each header to 255 characters or fewer.")
     row_field = None
     if table_type != "column":
         row_field = labels.pop(0) or row_header or ROW_HEADERS[table_type]
-        if row_field in TABLE_FIELDS:
+        if row_field in (*TABLE_FIELDS, *(GIVEN_FIELDS if given else ())):
             fail("reshape-collision", "A column is named like a field the table writes.")
     blocks: list[tuple[str, list[str]]] = []
     for label in labels:
+        if given and blocks and (word := beside_mean(blocks[-1][0], label)) is not None:
+            name, columns = blocks[-1]
+            at = len(columns)
+            # Another word than the one its place has would turn an n into an error.
+            wrong = word and bool(_COUNT.fullmatch(word)) != (at == 2)
+            if at > 2 or wrong:
+                fail(
+                    "table-given-columns",
+                    f"{name}: its mean, its error and its n stand side by side, in this order.",
+                    group=name,
+                )
+            named = label.casefold().startswith(name.casefold()) and label != name
+            columns.append(label if named else f"{name} ({word or (_SHORT[given], 'n')[at - 1]})")
+            continue
         following = f"{blocks[-1][0]} ({len(blocks[-1][1]) + 1})" if blocks else None
         if blocks and label in ("", blocks[-1][0], following):
             blocks[-1][1].append(str(following))
         elif not label:
             fail("table-block-label", "Name the first column of each group in the header row.")
-        elif any(name == label for name, _ in blocks):
+        elif any(name == group_of(label, given) for name, _ in blocks):
             fail(
                 "table-duplicate-block",
                 f"{label} appears twice; keep its columns next to each other.",
                 block=label,
             )
         else:
-            blocks.append((label, [label]))
+            blocks.append((group_of(label, given), [label]))
     if not blocks:
         fail("table-block-label", "Name the first column of each group in the header row.")
     headers = ([row_field] if row_field else []) + [
@@ -556,6 +608,37 @@ def canonical(
     if len(set(headers)) != len(headers) or any(name.startswith("__labviz_") for name in headers):
         fail("invalid-columns", "Headers must be non-empty, unique and not reserved.")
     return headers, row_field, [TableBlock(label=name, columns=columns) for name, columns in blocks]
+
+
+def group_of(label: str, given: str | None) -> str:
+    """The name of a group: in a table of means without the word for its mean."""
+    return (_MEAN.sub("", label) if given else label) or label
+
+
+def beside_mean(name: str, label: str) -> str | None:
+    """What the header of a column says it is beside the mean of ``name``: a word for an error or
+    an n, "" where it says nothing, None where it names something else."""
+    if label in ("", name, f"{name} (2)", f"{name} (3)"):
+        return ""
+    word = label
+    if label.casefold().startswith(name.casefold()):
+        word = label[len(name) :].strip(" _-.")
+        if word[:1] in ("(", "（") and word[-1:] in (")", "）"):
+            word = word[1:-1].strip()
+    words = (*ERROR_WORDS.values(), _ERROR, _COUNT)
+    return word if any(pattern.fullmatch(word) for pattern in words) else None
+
+
+def given_error(header: Sequence[str]) -> ErrorKind | None:
+    """The kind of error that stands beside the means of a table, where its headers say so."""
+    found = {
+        kind
+        for name, label in itertools.pairwise(cell.strip() for cell in header)
+        if name and (word := beside_mean(group_of(name, "mean"), label))
+        for kind, pattern in ERROR_WORDS.items()
+        if pattern.fullmatch(word)
+    }
+    return next(kind for kind in ERROR_KINDS if kind in found) if len(found) == 1 else None
 
 
 def struck_values(

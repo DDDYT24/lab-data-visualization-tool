@@ -1,12 +1,13 @@
 """Summaries of observations or declared unit means."""
 
 from collections import defaultdict
+from collections.abc import Iterable
 from statistics import mean
 from typing import Any
 
 from ...refusals import PreparationError
 from . import SUMMARIES
-from .summaries import quartiles
+from .summaries import convert_error, quartiles
 
 
 def _declared_repeats(members: list[dict[str, Any]]) -> bool:
@@ -42,6 +43,40 @@ def counted_repeats(items: list[dict[str, Any]], n: int) -> dict[str, int] | Non
     return {"observations": n, "units": len(units)} if n > len(units) else None
 
 
+def are_means(items: Iterable[dict[str, Any]]) -> bool:
+    """Whether the values are means that somebody calculated before, with their errors."""
+    return any("errorKind" in item for item in items)
+
+
+def given_summary(items: list[dict[str, Any]], choice: str) -> dict[str, Any]:
+    """The mean of the table with its own error, or with one calculated from that and its n."""
+    method = SUMMARIES[choice]
+    if method.quartiles or choice == "median":
+        raise PreparationError(
+            "given-mean-median", "A median cannot be told from means; choose a mean."
+        )
+    if len(items) > 1:
+        raise PreparationError(
+            "given-mean-several",
+            f"{len(items)} means stand at the same place; one can be drawn there.",
+            count=len(items),
+        )
+    (item,) = items
+    center, n = float(item["value"]), item.get("n")
+    summary: dict[str, Any] = {"summary": center, "summaryN": n}
+    if method.half_width and item["error"] is not None:
+        error = item["error"]
+        if choice != item["errorKind"]:
+            if n is None or n < 2:
+                raise PreparationError(
+                    "given-n-missing",
+                    "Another error can be calculated only where n is known and above 1.",
+                )
+            error = convert_error(error, item["errorKind"], choice, n)
+        summary |= {"error": error, "interval": [center - error, center + error]}
+    return summary
+
+
 def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
     if unit == "observation":
         return [float(item["value"]) for item in items]
@@ -67,6 +102,8 @@ def summary_values(items: list[dict[str, Any]], unit: str) -> list[float]:
 def summarize(items: list[dict[str, Any]], choice: str, unit: str) -> dict[str, Any]:
     if choice == "none":
         return {"summary": None, "summaryN": None}
+    if are_means(items):
+        return given_summary(items, choice)
     values = summary_values(items, unit)
     method = SUMMARIES[choice]
     center = method.compute(values)

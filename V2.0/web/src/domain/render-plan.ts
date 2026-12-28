@@ -39,7 +39,7 @@ export type RenderPlanMark =
   | (MarkBase & { kind: "errorbar"; width: number; capSize: number; opacity: number; axis: YAxisName; x: number[]; y: number[]; error: number[] })
   | (MarkBase & { kind: "segments"; width: number; opacity: number; x0: number[]; y0: number[]; x1: number[]; y1: number[]; sourceRefs: [string, string][] })
   | (MarkBase & { kind: "violin"; opacity: number; position: number; grid: number[]; halfWidths: number[]; bandwidth: number; bandwidthRule: string; scale: "equal_width" | "common_density"; n: number; sourceRefs: string[] })
-  | (MarkBase & { kind: "summary"; width: number; x0: number; x1: number; y: number; statistic: SummaryKey; summaryUnit: "observation" | "sample" | "experimental_unit"; n: number })
+  | (MarkBase & { kind: "summary"; width: number; x0: number; x1: number; y: number; statistic: SummaryKey; summaryUnit: "observation" | "sample" | "experimental_unit"; n: number | null })
   | (MarkBase & { kind: "rects"; opacity: number; width: number; shape: "stairs" | "bars"; axis: YAxisName; x0: number[]; x1: number[]; y0: number[]; y1: number[]; decimation: Decimation })
   | (MarkBase & { kind: "box"; medianColor: string; width: number; position: number; halfWidth: number; low: number; q1: number; median: number; q3: number; high: number; outliers: number[] })
   | { kind: "mesh"; id: string; group: string; layer?: number; shape: "cells" | "surface"; x: number[]; y: number[]; values: (number | null)[][]; colorDomain: [number, number]; palette: string[]; colorTitle: string; decimation: Decimation };

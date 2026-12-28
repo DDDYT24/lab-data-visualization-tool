@@ -16,6 +16,7 @@ export const roles = [
   ["state", "Measurement state", "测量状态"], ["group", "Group", "分组"],
   ["parentSample", "Parent sample", "母样本编号"], ["time", "Time point", "时间点"],
   ["batch", "Batch", "批次"], ["pair", "Pair key", "配对键"], ["limit", "Limit value", "检出／定量限"],
+  ["error", "Error of a mean", "均值的误差"], ["n", "n of a mean", "均值的 n"],
   ["reported", "Reported text", "原始报告文本"], ["measurementType", "Measurement type", "测量类型"],
   ["role", "Sample / blank / standard / control", "样本／空白／标准／对照"],
   ["notes", "Notes", "实验备注"], ["recordLink", "Local record reference", "本地实验记录引用"],

@@ -113,6 +113,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   // What the home screen was given: a Prism file still to be read, or the cells pasted there.
   const [offeredPrism, setOfferedPrism] = useState<File>();
   const [pasted, setPasted] = useState<string[][]>();
+  /** The cells of a table that was pasted before the project was open, to be read as what they seem to be. */
+  const [unread, setUnread] = useState<string[][] | null>(null);
   // The files handed over or chosen last. A step back to the files keeps these again, not the table.
   const lastFiles = useRef<File[]>([]);
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
@@ -238,9 +240,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       }
       else if (kept) {
         setTable(kept.table); setTableProblem(kept.refusal); setDirty(true);
-        if (kept.pasted) { setPasted(kept.table.cells); void proposeTable(kept.table.cells); }
+        if (kept.pasted) { setPasted(kept.table.cells); setUnread(kept.table.cells); }
       }
-      if (takePasted(projectId) && saved) void proposeTable(saved.cells);
+      if (takePasted(projectId) && saved) setUnread(saved.cells);
     }).catch((cause: unknown) => {
       if (active) setError(cause);
     }).finally(() => {
@@ -570,7 +572,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  function takeProposal({ tableType, kind }: TableProposal) {
+  function takeProposal({ tableType, kind, replicates }: TableProposal) {
+    if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
     if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });
     if (tableType !== "column") return takeWithChart({ ...table, tableType }, kind, "tableType");
     if (kind !== settings.kind) editor.change(changedKind(settings, kind), true);
@@ -591,6 +594,11 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   };
   const latest = useRef(current);
   useEffect(() => { latest.current = current; });
+  // Asked once the table is on the screen: an answer that comes before would find another one there.
+  useEffect(() => {
+    if (unread) void proposeTable(unread);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unread]);
   const readPrism = async (file: File) => {
     let found: Awaited<ReturnType<typeof researchApi.prism>> | null = null;
     await run(async () => { found = await researchApi.prism(projectId, file); });

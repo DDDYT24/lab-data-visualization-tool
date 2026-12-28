@@ -1,4 +1,4 @@
-import { layerKinds, layers, methods, summaryKeys } from "./capabilities";
+import { layerKinds, layers, methods, summaryKeys, type SummaryKey } from "./capabilities";
 import { geometryContract } from "./chart-render-contract";
 import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
@@ -157,15 +157,18 @@ export type ChartData = {
 export function chartChoices(settings: ChartSettings, { mapping, groups, levels, times = [], fitGroupCount }: ChartData, language: "en" | "zh") {
   const { kind, seed, summary, summaryUnit, bandwidth, points, test, mu, fitModel, aucEnabled, normalise, conditions } = settings;
   const layer = layers[kind];
-  const takes = (option: string) => layer.options.includes(option);
+  /** The values are means, with this error beside them: no points of their own, and nothing to test. */
+  const givenError = (mapping?.errorKind ?? null) as SummaryKey | null;
+  const takes = (option: string) => layer.options.includes(option) && !(givenError && (option === "showPoints" || option === "auc"));
   const numericX = layer.xAxis === "numeric";
   /** It counts or averages the values and draws none of them. */
   const noPoints = takes("bins") || takes("heat");
   const requiresSummary = !!layer.limits.minimumSummaries;
-  const availableSummaries = numericX ? summaryKeys.filter((key) => key.startsWith("mean")) : summaryKeys;
+  const availableSummaries = givenError ? summaryKeys.filter((key) => key === "mean" || key === givenError || (key.startsWith("mean") && !!mapping?.n))
+    : numericX ? summaryKeys.filter((key) => key.startsWith("mean")) : summaryKeys;
   // Null is the default of the kind, which is also what a summary the kind does not have becomes.
   const chosenSummary = summary === "none" ? requiresSummary ? "mean" : "none"
-    : summary !== null && availableSummaries.includes(summary) ? summary : layer.defaultSummary === "none" ? "none" : null;
+    : summary !== null && availableSummaries.includes(summary) ? summary : givenError && takes("summary") ? givenError : layer.defaultSummary === "none" ? "none" : null;
   const badBandwidth = takes("bandwidth") && bandwidth !== "" && !(Number(bandwidth) > 0);
   const badBarWidth = takes("bins") && settings.barWidth !== "" && !(Number(settings.barWidth) > 0);
   const badSeed = !numericX && !noPoints && !takes("pairTimes") && !seed;

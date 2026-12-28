@@ -57,16 +57,15 @@ def normalise(
             divisors[batch] = divisor
     factor = 100.0 if scale == "percent" else 1.0
     ids = {item["id"] for item in included}
-    normalised = [
-        {
-            **item,
-            "value": factor * item["value"] / divisors[item["batch"] if by_batch else None],
-            "unit": UNITS[scale],
-        }
-        if item["id"] in ids
-        else item
-        for item in observations
-    ]
+
+    def scaled(item: dict[str, Any]) -> dict[str, Any]:
+        divisor = divisors[item["batch"] if by_batch else None]
+        changed = {"value": factor * item["value"] / divisor, "unit": UNITS[scale]}
+        if item.get("error") is not None:
+            changed["error"] = factor * item["error"] / abs(divisor)
+        return {**item, **changed}
+
+    normalised = [scaled(item) if item["id"] in ids else item for item in observations]
     record = {
         "control": control,
         "scale": scale,

@@ -2126,6 +2126,47 @@
           "default": null,
           "title": "Limit"
         },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "errorKind": {
+          "anyOf": [
+            {
+              "enum": [
+                "mean_sd",
+                "mean_sem",
+                "mean_ci95"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorkind"
+        },
+        "n": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "N"
+        },
         "reported": {
           "anyOf": [
             {
@@ -2860,7 +2901,7 @@
     },
     "TableStep": {
       "additionalProperties": false,
-      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row. Where the rows\nare pairs, the two columns are the times of the reading and each row is its own unit.",
+      "description": "A column, grouped or XY table, read cell by cell into one row per value.\n\nColumns: one group per block, its rows the experimental units. Grouped: factor A in the\nblocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in\n``row_field``. The replicate columns of a block are separate experimental units, technical\nrepeats of one unit, or (grouped and XY) one unit each, measured in every row. Where the rows\nare pairs, the two columns are the times of the reading and each row is its own unit. In a\ntable of means a block is a mean, its error and, where it is known, its n.",
       "properties": {
         "kind": {
           "const": "table_to_long",
@@ -2903,7 +2944,10 @@
             "experimental_units",
             "technical_repeats",
             "repeated_units",
-            "paired_rows"
+            "paired_rows",
+            "mean_sd",
+            "mean_sem",
+            "mean_ci95"
           ],
           "title": "Replicates",
           "type": "string"

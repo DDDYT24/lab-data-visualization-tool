@@ -74,10 +74,12 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
   const count = useRef<HTMLButtonElement>(null);
   const shown = (drawn?.chart ?? chart)!;
   const { counts, observations, excluded } = shown;
+  // Means whose table does not say of how many values they are have neither.
+  const readings = counts?.flatMap((count) => count.readings ? [count.readings] : []) ?? [];
   const independent = counts?.flatMap(({ n }) => n ? [n] : []) ?? [];
   const n = analysis ? `n = ${perGroup(analysis.groups.map((group) => [group.n, group.n]), language)}`
-    : !counts?.length ? t("values", { count: observations })
-      : independent.length < counts.length ? t("readings", { count: perGroup(counts.map(({ readings }) => readings), language) })
+    : counts?.length && readings.length < counts.length ? "" : !counts?.length ? t("values", { count: observations })
+      : independent.length < counts.length ? t("readings", { count: perGroup(readings, language) })
         : `n = ${perGroup(independent, language)}${sameValues(counts) ? "" : ` (${t("readings", { count: observations })})`}`;
   const compares = !!spec.test || !!spec.fit?.compareEc50;
   const asked = !analysis && !failed ? spec.test : null;
@@ -112,4 +114,4 @@ export function ChartResultLine({ projectId, chart, drawn, spec, analysis, faile
 }
 
 /** Whether every reading of a chart is a unit of its own. */
-const sameValues = (counts: NonNullable<ScientificChart["counts"]>) => counts.every(({ n, readings }) => n?.[0] === readings[0] && n[1] === readings[1]);
+const sameValues = (counts: NonNullable<ScientificChart["counts"]>) => counts.every(({ n, readings }) => n?.[0] === readings?.[0] && n?.[1] === readings?.[1]);

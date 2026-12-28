@@ -62,6 +62,12 @@ named in each section. It computes no standardised effect size such as Cohen's d
 New strip, bar and violin charts show mean ± SD, or the mean alone if a group has fewer than three
 values. Box plots show no summary beside the box unless you choose one.
 
+**Tables of means.** Where the table already holds a mean with its SD, SEM or 95 % interval, and perhaps
+*n*, LabViz draws what is given and says so under the chart. A 95 % interval is given as its half width.
+With *n*, one kind of error is worked out from another by the formulas above, and a mean with *n* = 1 has
+none; without *n*, only the given kind can be shown. The single values are not known, so there are no
+tests, no points beside the mean and no violins, box plots or areas under the curve.
+
 - **Quartiles** interpolate at rank 1 + (*n* − 1)*p* (R's type 7), also in box plots. Whiskers reach the
   furthest reading within 1.5 interquartile ranges of the box.
 - **Violins** are a Gaussian kernel density of the readings. The bandwidth is SD × *n*^(−1/5) unless you

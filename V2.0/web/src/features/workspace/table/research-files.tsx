@@ -1,13 +1,13 @@
 "use client";
 
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, Chip, Stack, TextField, Typography } from "@mui/material";
+import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Button, Chip, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { InfoTip } from "@/components/common/info-tip";
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
-import { shownUnit, unspecifiedUnit } from "@/domain/research-preparation";
+import { errorKinds, shownUnit, unspecifiedUnit } from "@/domain/research-preparation";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 
 import { firstRoles, newRoles, roles, useWording } from "./research-words";
@@ -37,7 +37,7 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
     <Autocomplete key={key} data-role={key} freeSolo options={allColumns}
       inputValue={plan.mapping[key] ?? ""}
       // Another column may write day and month in the other order.
-      onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null }, ...(key === "x" && { dateOrder: undefined }) })}
+      onInputChange={(_, value) => edit({ ...plan, mapping: { ...plan.mapping, [key]: value || null, ...(key === "error" && !value && { errorKind: null, n: null }) }, ...(key === "x" && { dateOrder: undefined }) })}
       renderInput={(params) => <TextField {...params} label={text(en, cn)} size="small" />}
     />
   );
@@ -80,6 +80,10 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
         <AccordionDetails>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
             {roles.filter(([key]) => !firstRoles.has(key)).map(roleInput)}
+            {plan.mapping.error && <TextField select required size="small" label={tt("errorKind")} value={plan.mapping.errorKind ?? ""} error={!plan.mapping.errorKind}
+              onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, errorKind: event.target.value } })}>
+              {errorKinds.map((kind) => <MenuItem key={kind} value={kind}>{tt(`errorKinds.${kind}`)}</MenuItem>)}
+            </TextField>}
             {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
             {plan.dateOrder && <Chip label={tt(`dateOrder.${plan.dateOrder}`)} disabled={busy} sx={{ alignSelf: "flex-start" }}
               onDelete={() => edit({ ...plan, dateOrder: undefined })} />}

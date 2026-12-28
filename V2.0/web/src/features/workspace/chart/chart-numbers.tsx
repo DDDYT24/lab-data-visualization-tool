@@ -124,7 +124,7 @@ export function ChartNumbers({ chart, spec, language }: { chart: ScientificChart
         const interval = cell.interval?.map((end) => Number(end.toPrecision(8))).join(", ");
         const label = g.cells ? `${cell.label} · ` : "";
         return cell.summary !== null && <span key={cell.label ?? ""}>
-          {` · ${label}${summaryName}=${Number(cell.summary.toPrecision(8))}${interval ? ` [${interval}]` : ""}, n=${cell.summaryN}`}
+          {` · ${label}${summaryName}=${Number(cell.summary.toPrecision(8))}${interval ? ` [${interval}]` : ""}${cell.summaryN === null ? "" : `, n=${cell.summaryN}`}`}
         </span>;
       })}
     </Typography>)}

@@ -203,7 +203,7 @@ def grid_table(request: TableRequest, rows: list[list[str]], first_line: int) ->
         names = distinct([header[0] or request.row_header or "", *header[1:]])
     else:
         try:
-            names, _, named = canonical(kind, header, request.row_header)
+            names, _, named = canonical(kind, header, request.row_header, request.replicates)
             blocks = [block.columns for block in named]
         except PreparationError:
             names = distinct(header)

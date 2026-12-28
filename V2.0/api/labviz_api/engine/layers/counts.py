@@ -7,10 +7,39 @@ from collections.abc import Collection
 from statistics import fmean
 from typing import Any
 
+from ..stats import SUMMARIES
+from ..stats.units import are_means
+from ..text import Text
 from .base import Result
 
 #: What a unit of the summary is told by; one of readings stands on every one of them.
 UNIT_FIELDS = {"experimental_unit": "experimentalUnit", "sample": "sampleId"}
+
+
+def holds_means(result: Result) -> bool:
+    return are_means(point["observation"] for point in result["points"][:1])
+
+
+#: The errors of a table of means in the words of a figure.
+ERROR_NAMES = {
+    "mean_sd": Text("SD", "标准差"),
+    "mean_sem": Text("SEM", "标准误"),
+    "mean_ci95": Text("95% confidence interval", "95% 置信区间"),
+}
+
+
+def given_text(result: Result) -> Text | None:
+    """Where the error bars of a table of means come from; None where none are drawn."""
+    choice = result["spec"]["summary"]
+    if not holds_means(result) or choice == "none" or not SUMMARIES[choice].half_width:
+        return None
+    kind = result["points"][0]["observation"]["errorKind"]
+    if kind == choice:
+        return Text("means and errors as given in the data", "均值与误差取自数据")
+    name = ERROR_NAMES[kind]
+    return Text(
+        f"calculated from the given mean, {name.en} and n", f"由数据给出的均值、{name.zh}和 n 算出"
+    )
 
 
 def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
@@ -18,7 +47,16 @@ def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
 
     The n is of the units the summary has one value of. It is None where a value names no unit,
     and where the summary is of readings that share a declared one, which are not independent.
+    A mean of the data counts as often as they say; a group with one that says nothing has none.
     """
+    if holds_means(result):
+        given: dict[Any, list[int | None]] = defaultdict(list)
+        for point in result["points"]:
+            given[point["observation"]["group"]].append(point["observation"].get("n"))
+        return {
+            group: [] if None in found else [(n, n) for n in found if n is not None]
+            for group, found in given.items()
+        }
     field = UNIT_FIELDS.get(result["spec"]["summaryUnit"])
     level = (
         "factorB" if "factorLevels" in result else "time" if result["spec"]["pairTimes"] else None
@@ -45,11 +83,15 @@ def group_counts(result: Result) -> list[dict[str, list[int] | None]]:
     `n` is None where `unit_counts` has none for one of them.
     """
     counts = unit_counts(result)
-    found = []
+    means = holds_means(result)
+    found: list[dict[str, list[int] | None]] = []
     for group in result["groups"]:
         places = counts.get(group["label"], [(0, 0)])
         units = [n for n, _ in places if n is not None]
         readings = [count for _, count in places]
+        if means and not places:
+            found.append({"n": None, "readings": None})
+            continue
         found.append(
             {
                 "n": [min(units), max(units)] if len(units) == len(places) else None,
@@ -62,9 +104,10 @@ def group_counts(result: Result) -> list[dict[str, list[int] | None]]:
 def column_numbers(result: Result) -> list[dict[str, Any]] | None:
     """How many values of each source column the chart holds, and their mean.
 
-    None for a chart of normalised values: those are not the ones in the columns.
+    None for a chart of normalised values, which are not the ones in the columns, and for one of
+    means.
     """
-    if "normalisation" in result:
+    if "normalisation" in result or holds_means(result):
         return None
     columns: dict[str, list[float]] = defaultdict(list)
     for point in result["points"]:
@@ -79,7 +122,7 @@ def column_numbers(result: Result) -> list[dict[str, Any]] | None:
 def averages_repeats(result: Result) -> bool:
     """Whether some unit has several readings at one place, averaged before the summary."""
     field = UNIT_FIELDS.get(result["spec"]["summaryUnit"])
-    if field is None:
+    if field is None or holds_means(result):
         return False
     items = [point["observation"] for point in result["points"]]
     # A chart of groups takes every reading of a unit together; one over x those at the same x.
@@ -101,6 +144,8 @@ def span(values: Collection[int]) -> str:
 
 def count_text(counts: list[tuple[int | None, int]], locale: str) -> str:
     """ "n = 8", with the readings on a second line where they are more than the units."""
+    if not counts:
+        return ""
     readings = span([count for _, count in counts])
     units = [n for n, _ in counts if n is not None]
     zh = locale == "zh"

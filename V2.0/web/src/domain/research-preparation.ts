@@ -106,12 +106,14 @@ export const researchPageSchema = z.object({
 export type ResearchPage = z.infer<typeof researchPageSchema>;
 
 export const tableTypes = ["column", "grouped", "xy", "contingency", "survival"] as const;
-export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units", "paired_rows"] as const;
+export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units", "paired_rows", "mean_sd", "mean_sem", "mean_ci95"] as const;
 export type TableType = (typeof tableTypes)[number];
 export type TableReplicates = (typeof tableReplicates)[number];
 /** How a pasted grid seems to be meant, and its first chart; a table of counts or times has its own. */
-export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kind: layerKindSchema.nullable() });
+export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kind: layerKindSchema.nullable(), replicates: z.enum(tableReplicates).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;
+/** What an error beside a mean can be; also the readings of a table of means. */
+export const errorKinds = ["mean_sd", "mean_sem", "mean_ci95"] as const;
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
 /** What replicates mean in a table of this type: a column table has no rows to follow a unit over, the others no pairs. */
 export const fitsReplicates = (tableType: TableType, replicates: TableReplicates | "") => replicates !== (tableType === "column" ? "repeated_units" : "paired_rows");

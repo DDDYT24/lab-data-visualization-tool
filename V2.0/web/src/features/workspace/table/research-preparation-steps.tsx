@@ -83,6 +83,6 @@ export function ResearchPreparationSteps({ project: { entry, plan, edit }, detai
 export function PreviewPreparation({ project: { entry, table, plan, files, view, busy, previewPreparation }, variant }: { project: ResearchProject; variant: "contained" | "outlined" }) {
   const text = useWording();
   return <Button variant={variant} onClick={() => previewPreparation()}
-    disabled={busy || (entry === "table" ? !tableHasValues(table.cells) || !table.replicates : !plan.mapping.value || (!files.length && !view?.data))}>
+    disabled={busy || (entry === "table" ? !tableHasValues(table.cells) || !table.replicates : !plan.mapping.value || (!!plan.mapping.error && !plan.mapping.errorKind) || (!files.length && !view?.data))}>
     {text("Preview preparation", "预览数据准备")}</Button>;
 }

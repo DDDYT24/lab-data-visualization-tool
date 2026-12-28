@@ -16,7 +16,7 @@ from typing import Any, Literal, NamedTuple
 
 from .dates import means_date
 from .engine.layers import first_chart
-from .table_rules import is_number, no_value
+from .table_rules import ErrorKind, beside_mean, given_error, group_of, is_number, no_value
 
 ProposedTable = Literal["column", "xy", "grouped", "contingency", "survival"]
 
@@ -25,6 +25,8 @@ class TableProposal(NamedTuple):
     table_type: ProposedTable
     #: The kind of the first chart; None where the table has one of its own.
     kind: str | None = None
+    #: What the columns beside each other are, where the headers say so.
+    replicates: ErrorKind | None = None
 
 
 class Roles(NamedTuple):
@@ -255,10 +257,14 @@ def _series(header: list[str]) -> int:
 
 def propose_table(rows: list[list[str]]) -> TableProposal:
     """How a grid of values with a header row is read, and its first chart."""
+    if len(rows) == 2 and (error := given_error(rows[0])) and (found := _means(rows, error)):
+        return found
     if len(rows) < 3 or len(rows[0]) < 1:
         return TableProposal("column", first_chart("groups"))
     if sorted(cell.strip().lower() for cell in rows[0]) == ["event", "group", "time"]:
         return TableProposal("survival")
+    if (error := given_error(rows[0])) and (found := _means(rows, error)):
+        return found
     first, *others = _columns(rows)
     values = [column for column in others if column.said]
     if not values or not all(column.numeric for column in values):
@@ -292,6 +298,29 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     if _is_x(first, values, replicates and unique and first.rising):
         return TableProposal("xy", first_chart("curve"))
     return _groups([first, *others])
+
+
+def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:
+    """The proposal for means beside their errors: how they are read follows from the means."""
+    columns = _columns(rows)
+    names: list[Column] = []
+    for column in columns:
+        if not names or beside_mean(group_of(names[-1].header, error), column.header) is None:
+            names.append(column)
+        elif column.said and not column.numeric:
+            return None
+    first, *means = names
+    if not means or columns[1] is not means[0]:
+        # The first column is a mean itself: one row, a group for each name.
+        return TableProposal("column", first_chart("means"), error) if len(rows) == 2 else None
+    if not all(column.numeric for column in means):
+        return None
+    if first.names and not first.dated:
+        return TableProposal("grouped", first_chart("one value each"), error)
+    # Of doses that nobody named, the means tell as much as single values would.
+    return (
+        TableProposal("xy", first_chart("curve"), error) if first.numeric or first.dated else None
+    )
 
 
 def _counts(first: Column, values: list[Column]) -> bool:

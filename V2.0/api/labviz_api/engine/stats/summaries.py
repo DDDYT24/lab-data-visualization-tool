@@ -37,6 +37,19 @@ def ci95(values: list[float]) -> float:
     return float(t.ppf(0.975, len(values) - 1)) * sem(values)
 
 
+def convert_error(error: float, given: str, wanted: str, n: int) -> float:
+    """The error of a mean of n values as another kind of error."""
+    from scipy.stats import t
+
+    # Each as so many standard errors.
+    size = {
+        "mean_sem": 1.0,
+        "mean_sd": sqrt(n),
+        "mean_ci95": float(t.ppf(0.975, n - 1)),
+    }
+    return error / size[given] * size[wanted]
+
+
 def quartiles(values: list[float]) -> tuple[float, float, float]:
     import numpy as np
 

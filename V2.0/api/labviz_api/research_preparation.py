@@ -18,10 +18,13 @@ from .dates import DateOrder, date_order, date_text, either_order, means_date, r
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .table_rules import (
+    ERROR_KINDS,
+    GIVEN_FIELDS,
     LIMITS,
     MAX_BLOCKS,
     TABLE_FIELDS,
     ChartTableStep,
+    ErrorKind,
     Replicates,
     TableBlock,
     fail,
@@ -88,11 +91,21 @@ class RoleMapping(ResearchModel):
     default_unit: str = UNSPECIFIED_UNIT
     state: str | None = None
     limit: str | None = None
+    #: The values are means: the column of their errors, what these are, and that of their n.
+    error: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    error_kind: ErrorKind | None = Field(default=None, exclude_if=lambda value: value is None)
+    n: str | None = Field(default=None, exclude_if=lambda value: value is None)
     reported: str | None = None
     measurement_type: str | None = None
     role: str | None = None
     notes: str | None = None
     record_link: str | None = None
+
+    @model_validator(mode="after")
+    def check_errors(self) -> RoleMapping:
+        if (self.error is None) != (self.error_kind is None) or (self.n and not self.error):
+            raise ValueError("Name the column of the errors and say what they are.")
+        return self
 
 
 class FilterStep(ResearchModel):
@@ -151,7 +164,8 @@ class TableStep(ResearchModel):
     blocks, factor B in ``row_field``. XY: data sets in the blocks, a numeric x in
     ``row_field``. The replicate columns of a block are separate experimental units, technical
     repeats of one unit, or (grouped and XY) one unit each, measured in every row. Where the rows
-    are pairs, the two columns are the times of the reading and each row is its own unit.
+    are pairs, the two columns are the times of the reading and each row is its own unit. In a
+    table of means a block is a mean, its error and, where it is known, its n.
     """
 
     kind: Literal["table_to_long"]
@@ -586,7 +600,9 @@ def read_table(
     fields = [field for block in step.blocks for field in block.columns]
     require_fields(columns, fields + ([step.row_field] if step.row_field else []))
     remaining = [field for field in columns if field not in fields]
-    if set(TABLE_FIELDS) & set(remaining):
+    given = step.replicates in ERROR_KINDS
+    written_fields = (*TABLE_FIELDS, *(GIVEN_FIELDS if given else ()))
+    if set(written_fields) & set(remaining):
         fail("reshape-collision", "A column is named like a field the table writes.")
     # Data a template is applied to can have more columns than the table it was made from;
     # they would hold values that are never read.
@@ -608,6 +624,13 @@ def read_table(
 
     if step.replicates == "paired_rows" and not len(step.blocks) == len(fields) == 2:
         fail("table-pair-columns", "Pairs need exactly two columns, each with its own name.")
+    if given and max(len(block.columns) for block in step.blocks) not in (2, 3):
+        name = step.blocks[0].label
+        fail(
+            "table-given-columns",
+            f"{name}: its mean, its error and its n stand side by side, in this order.",
+            group=name,
+        )
 
     def readings() -> Iterator[str]:
         return (row["cells"][field] for row in rows for field in read)
@@ -654,6 +677,17 @@ def read_table(
                 )
             levels.add(level)
         for block in step.blocks:
+            if (
+                given
+                and not cells[block.columns[0]].strip()
+                and any(cells[field].strip() for field in block.columns)
+            ):
+                fail(
+                    "table-given-mean",
+                    f"Row {line}: {block.label} has an error or an n, but no mean.",
+                    row=line,
+                    group=block.label,
+                )
             for replicate, field in enumerate(block.columns, 1):
                 value = cells[field].strip()
                 if not value:
@@ -668,6 +702,9 @@ def read_table(
                         (row["cells"][field] for row in rows for field in fields),
                     )
                     refuse_cell(value, field, line, readings(), x=False)
+                if given and replicate > 1:
+                    # Read with its mean.
+                    continue
                 if step.replicates == "repeated_units":
                     unit = f"{block.label} {replicate}"
                     sample = f"{unit} / {number_in_table}"
@@ -687,6 +724,14 @@ def read_table(
                     sheet = f"{step.origin.file} / {step.origin.table}"
                     cell = [{**ref, "sheet": sheet} for ref in cell]
                 origins.update({key: cell for key in TABLE_FIELDS})
+                for key, beside in zip(GIVEN_FIELDS, block.columns[1:], strict=False):
+                    if given:
+                        written[key] = cells[beside]
+                        origins[key] = row["origins"][beside]
+                if given:
+                    # A mean is no unit, and no reading of one.
+                    written = {**dict.fromkeys(GIVEN_FIELDS, ""), **written}
+                    written |= dict.fromkeys(("sample", "unit"), "")
                 expanded.append(
                     {
                         "id": stable_id(row["id"], field),
@@ -696,7 +741,43 @@ def read_table(
                 )
     if len(expanded) > LIMITS["aggregateRows"]:
         fail("row-limit", "The table would exceed 100,000 rows.")
-    return expanded, remaining + list(TABLE_FIELDS)
+    return expanded, remaining + list(written_fields)
+
+
+def given_beside(row: dict[str, Any], mapping: RoleMapping) -> dict[str, Any]:
+    """The error of a mean and its n, for the data whose values are means."""
+    if mapping.error is None:
+        return {}
+
+    def refused(field: str) -> dict[str, Any]:
+        line = row["origins"][field][0]["row"]
+        return {"row": line, "field": field, "cell": short(row["cells"][field].strip())}
+
+    error = number(row, mapping.error)
+    if error is not None and error < 0:
+        at = refused(mapping.error)
+        fail(
+            "given-error-negative",
+            "Row {row}, {field}: {cell} is negative, and an error is not.".format(**at),
+            row=at["row"],
+            field=at["field"],
+            cell=at["cell"],
+        )
+    n = number(row, mapping.n) if mapping.n else None
+    if n is not None and (n < 1 or not n.is_integer()):
+        at = refused(str(mapping.n))
+        fail(
+            "given-n-value",
+            "Row {row}, {field}: {cell} is no number of values.".format(**at),
+            row=at["row"],
+            field=at["field"],
+            cell=at["cell"],
+        )
+    return {
+        "error": error,
+        "errorKind": mapping.error_kind,
+        **({"n": None if n is None else int(n)} if mapping.n else {}),
+    }
 
 
 def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
@@ -715,7 +796,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
     required = [
         value
         for key, value in mapped.items()
-        if key not in {"default_unit", "x_unit"} and value is not None
+        if key not in {"default_unit", "x_unit", "error_kind"} and value is not None
     ]
     absent = ", ".join(sorted(set(required) - set(columns)))
     if absent:
@@ -736,6 +817,8 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             and step.limit_field != mapping.limit
         ):
             fail("unconverted-limit", "Convert the limit field with the measurement.")
+        if isinstance(step, ConvertStep) and mapping.error:
+            fail("unconverted-error", "The errors would keep the old unit; convert both before.")
     original_rows = {}
     if rows:
         for original in raw["rows"]:
@@ -844,6 +927,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "state": state,
             "value": value,
             "limit": limit,
+            **given_beside(row, mapping),
             "reportedText": original_text(row, mapping.reported or mapping.value),
             "reportedUnit": original_text(row, mapping.unit)
             if mapping.unit
@@ -895,11 +979,13 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
         reasons.append("Mixed units: explicitly convert compatible values before summarizing.")
     if not valid:
         reasons.append("No included observed measurements.")
-    if plan.analysis_unit in {"sample", "experimental_unit"}:
+    # A mean stands for units that the data do not name.
+    by_unit = plan.analysis_unit in {"sample", "experimental_unit"} and not mapping.error
+    if by_unit:
         key = "sampleId" if plan.analysis_unit == "sample" else "experimentalUnit"
         if any(item[key] is None for item in valid):
             reasons.append("The selected analysis unit is unknown for some observations.")
-    if plan.analysis_unit in {"sample", "experimental_unit"}:
+    if by_unit:
         repeats: dict[Any, set[int | None]] = defaultdict(set)
         counts: Counter[Any] = Counter()
         paired = any(isinstance(s, TableStep) and s.replicates == "paired_rows" for s in plan.steps)
@@ -949,7 +1035,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             ordered = sorted(items, key=lambda item: all_times.index(item["time"]))
             pair_deltas.append(ordered[1]["value"] - ordered[0]["value"])
     summary_values = []
-    if not reasons:
+    if not reasons and not mapping.error:
         if plan.analysis_unit == "observation":
             summary_values = [item["value"] for item in valid]
         else:

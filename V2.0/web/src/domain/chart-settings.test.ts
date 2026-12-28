@@ -263,3 +263,17 @@ it("takes the two readings of a pair from the data, and in the order chosen", ()
   // Data of a project saved before the times were listed keep what was typed.
   expect(of(settings)).toEqual(["before", "after"]);
 });
+
+it("draws means with their own error, offers another only where n is known, and tests nothing", () => {
+  const asked = (mapping: Record<string, string>, part: Partial<ChartSettings> = {}) => chartChoices(
+    { ...newChartSettings(), kind: "xy", ...part }, { mapping: { x: "Dose", error: "error", errorKind: "mean_sem", ...mapping }, groups: ["WT"], levels: [] }, "en");
+  const known = asked({ n: "n" });
+  expect(known.chosenSummary).toBe("mean_sem");
+  expect(known.availableSummaries).toEqual(["mean", "mean_sd", "mean_sem", "mean_ci95"]);
+  expect(known.takes("showPoints")).toBe(false);
+  expect(asked({}).availableSummaries).toEqual(["mean", "mean_sem"]);
+  // Chosen for the table before: it does not hold, and the error of the table does.
+  expect(asked({}, { summary: "mean_sd" }).spec?.summary).toBe("mean_sem");
+  const test = defaultTest("pearson", { x: "Dose" });
+  expect(asked({ n: "n" }, { test }).spec?.test).toBeNull();
+});

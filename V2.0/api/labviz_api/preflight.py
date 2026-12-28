@@ -296,14 +296,14 @@ def interval_checks(
             missing.append({"mark": mark["id"], "group": mark["group"], "type": error_type})
         if error_type != "SD":
             continue
-        if summary and summary["n"] < THRESHOLDS["sd_n"]:
+        if summary and (summary["n"] or THRESHOLDS["sd_n"]) < THRESHOLDS["sd_n"]:
             small.append({"group": mark["group"], "x": mark["x"][0], "n": summary["n"]})
         elif name == "xy-error" and science:
             group = next(g for g in science["groups"] if str(g["position"]) == position)
             small.extend(
                 {"group": mark["group"], "x": place_on_x(science, cell["x"]), "n": cell["summaryN"]}
                 for cell in group["xySummaries"]
-                if cell["summaryN"] < THRESHOLDS["sd_n"]
+                if (cell["summaryN"] or THRESHOLDS["sd_n"]) < THRESHOLDS["sd_n"]
             )
         elif name == "error" and legacy_mode == "standard-deviation":
             small.extend(classic_sd_counts(mark, source))

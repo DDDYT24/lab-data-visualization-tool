@@ -38,6 +38,7 @@ def bars(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="bar_points",
+    first_for="means",
     title=Text("Bar with points", "柱状图叠加原始点"),
     short=Text("Bar with points", "柱状图叠加原始点"),
     options=("summary", "conditions", "orientation"),

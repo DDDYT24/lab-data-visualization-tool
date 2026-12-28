@@ -859,6 +859,23 @@
     "formula-without-value": [
       "cell"
     ],
+    "given-error-negative": [
+      "row",
+      "field",
+      "cell"
+    ],
+    "given-mean-kind": [],
+    "given-mean-median": [],
+    "given-mean-several": [
+      "count"
+    ],
+    "given-mean-test": [],
+    "given-n-missing": [],
+    "given-n-value": [
+      "row",
+      "field",
+      "cell"
+    ],
     "heat-one-group": [],
     "histogram-many-bins": [
       "n",
@@ -1056,6 +1073,13 @@
     "table-duplicate-block": [
       "block"
     ],
+    "table-given-columns": [
+      "group"
+    ],
+    "table-given-mean": [
+      "row",
+      "group"
+    ],
     "table-group-empty": [
       "column",
       "row",
@@ -1118,6 +1142,7 @@
     "too-many-cells": [],
     "too-many-columns": [],
     "too-many-groups": [],
+    "unconverted-error": [],
     "unconverted-limit": [],
     "uneven-rows": [],
     "unit-mapping-mismatch": [],

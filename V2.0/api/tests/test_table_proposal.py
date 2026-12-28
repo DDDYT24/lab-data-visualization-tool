@@ -87,13 +87,14 @@ def rows(text: str) -> list[list[str]]:
 )
 def test_what_a_pasted_table_seems_to_be(table: str, table_type: str, kind: str | None) -> None:
     found = propose_table(rows(table))
-    assert found == (table_type, kind or found.kind)
+    assert (found.table_type, found.replicates) == (table_type, None)
+    assert kind is None or found.kind == kind
     assert (found.kind is None) == (table_type in ("contingency", "survival"))
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:
     body = [[str(i % 37 + 0.5), str(i % 41 + 0.25)] for i in range(300)]
-    assert propose_table([["A", "B"], *body]) == ("column", "violin")
+    assert propose_table([["A", "B"], *body]) == ("column", "violin", None)
 
 
 def records(header: str, make: Any, count: int = 40) -> list[list[str]]:

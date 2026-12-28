@@ -157,7 +157,8 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
             place = place_on_x(result, point["x"])
             at: dict[str, Any] = {"kind": "summary", "group": group["label"], "level": place}
             # How many readings this mean has; its unit is the chart's, not the test's.
-            facts.append(Fact(name="n", value=point["summaryN"], **at))
+            if point["summaryN"] is not None:
+                facts.append(Fact(name="n", value=point["summaryN"], **at))
             if point["summary"] is not None:
                 lower, upper = point.get("interval") or (None, None)
                 facts.append(

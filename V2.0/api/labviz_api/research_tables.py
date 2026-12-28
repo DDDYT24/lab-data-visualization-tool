@@ -26,6 +26,7 @@ from .research_preparation import (
     WorkbookOrigin,
 )
 from .table_rules import (
+    ERROR_KINDS,
     LIMITS,
     LINE_BREAK,
     NUMERIC_HEADER,
@@ -275,11 +276,17 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
             return result | unplaced(request)
         if len(rows) < 2:
             fail("empty-input", "No measurement rows were found.")
-        headers, row_field, blocks = canonical(table_type, rows[0], request.row_header)
+        headers, row_field, blocks = canonical(
+            table_type, rows[0], request.row_header, request.replicates
+        )
     except PreparationError as error:
         return {"cells": rows, "table": None, "refusal": error.body()}
     body = rows[1:]
     reasons = excluded_cells(request, rows)
+    if request.replicates in ERROR_KINDS:
+        # What is left out is a mean, with its error; an error alone cannot be.
+        means = {headers.index(block.columns[0]) for block in blocks}
+        reasons = {at: reason for at, reason in reasons.items() if at[1] in means}
     text = tsv(headers, body)
     source = stable_id(namespace, hashlib.sha256(text.encode()).hexdigest())
     by_hand = {(item.row, item.column) for item in request.excluded}
@@ -293,13 +300,17 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         struck_reason=request.struck_reason if set(reasons) - by_hand else None,
     )
     paired, with_x = request.replicates == "paired_rows", request.table_type == "xy"
+    given = next((kind for kind in ERROR_KINDS if kind == request.replicates), None)
     mapping = RoleMapping(
         value="value",
         group=None if paired else "group",
         time="group" if paired else None,
         pair="unit" if paired else None,
-        sample="sample",
-        experimental_unit="unit",
+        sample=None if given else "sample",
+        experimental_unit=None if given else "unit",
+        error="error" if given else None,
+        error_kind=given,
+        n="n" if any(len(block.columns) == 3 for block in blocks) and given else None,
         technical_repeat="repeat" if request.replicates == "technical_repeats" else None,
         factor_b=row_field if request.table_type == "grouped" else None,
         x=row_field if with_x else None,
@@ -320,7 +331,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
             )
             for (row, column), reason in reasons.items()
         ],
-        analysis_unit="experimental_unit",
+        analysis_unit="observation" if given else "experimental_unit",
         missing_reason=request.unpaired_reason if paired else None,
         workbook=request.workbook,
     )

@@ -17,7 +17,7 @@ from pydantic import Field, model_validator
 from .dates import date_domain, date_ticks
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
-from .engine.layers.counts import averages_repeats, count_text, unit_counts
+from .engine.layers.counts import averages_repeats, count_text, given_text, holds_means, unit_counts
 from .engine.stats import SUMMARIES, SummaryKey, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -240,7 +240,8 @@ class SummaryMark(LayeredMark):
     y: float
     statistic: SummaryKey
     summary_unit: Literal["observation", "sample", "experimental_unit"]
-    n: int
+    #: None for a mean of a table that does not say of how many values.
+    n: int | None
 
 
 class RectsMark(LayeredMark):
@@ -592,6 +593,8 @@ def plain_disclosures(result: dict[str, Any]) -> list[str]:
                 if zh
                 else "; repeated readings of a unit are averaged first"
             )
+        if given := given_text(result):
+            text += ("；" if zh else "; ") + str(getattr(given, spec["locale"]))
         lines.append(text)
     if layer.plain_note:
         lines.append(getattr(layer.plain_note, spec["locale"]))
@@ -599,9 +602,12 @@ def plain_disclosures(result: dict[str, Any]) -> list[str]:
     if layer.x_axis in {"pairTimes", "numeric", "value"} and spec.get("countLabels") != "none":
         counts = [count for group in unit_counts(result).values() for count in group]
         text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
-        if len(result["groups"]) > 1:
+        if holds_means(result):
+            text = text and (f"每个均值 {text}" if zh else f"{text} for each mean")
+        elif len(result["groups"]) > 1:
             text = f"每组 {text}" if zh else f"{text} per group"
-        lines.append(text)
+        if text:
+            lines.append(text)
     if excluded := len(result["excluded"]):
         noun = "value" if excluded == 1 else "values"
         lines.append(f"已排除 {excluded} 个值" if zh else f"{excluded} {noun} excluded")
@@ -682,7 +688,8 @@ def build_research_plan(
         drawn.x_axis["domain"] = drawn.x_axis["domain"][::-1]
     plain = spec.get("wording") == "plain"
     marks, y_values = drawn.below, drawn.y_values
-    if spec["showPoints"]:
+    # A mean that is drawn as one is no reading beside it.
+    if spec["showPoints"] and not (spec["summary"] != "none" and holds_means(result)):
         field = "factorB" if "factorLevels" in result else "group"
         labels = result.get("factorLevels", [group["label"] for group in groups])
         by_label: dict[Any, list[dict[str, Any]]] = {}

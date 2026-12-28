@@ -23,7 +23,7 @@ from .engine.stats.fit_comparison import UNIT_METHOD
 from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.summaries import SD_MINIMUM
-from .engine.stats.units import summarize, summary_values
+from .engine.stats.units import are_means, summarize, summary_values
 from .plan_notes import MarksShown, widest_marks
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
@@ -290,6 +290,10 @@ def default_summary(
 ) -> SummaryChoice:
     """The kind's own summary, or as much of it as the smallest group's values allow."""
     layer = LAYERS[kind]
+    if are_means(observations):
+        # Theirs is the error to draw.
+        given: SummaryChoice = observations[0]["errorKind"]
+        return given if "summary" in layer.options else "none"
     if layer.default_summary == "none":
         return "none"
     cells: dict[Any, list[dict[str, Any]]] = defaultdict(list)
@@ -560,6 +564,11 @@ def _compute_chart(
     for item in observations:
         groups[item["group"]].append(item)
     layer = LAYERS[spec.kind]
+    if are_means(observations):
+        if layer.single_values:
+            reject("given-mean-kind", "This chart shows single values, and the data hold means.")
+        if spec.test is not None or spec.auc is not None:
+            reject("given-mean-test", "A test needs the single values, and the data hold means.")
     if layer.limits.get("minimumSummaries") and spec.summary == "none":
         reject("chart-bar-summary", "Choose a summary for the height of each bar.")
     # A "−" under a group nobody was asked about would state something nobody said.

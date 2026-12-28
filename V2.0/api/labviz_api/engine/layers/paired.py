@@ -109,6 +109,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="paired",
+    single_values=True,
     title=Text("Paired change", "配对变化图"),
     short=Text("Paired change", "配对变化图"),
     options=("pair_times",),

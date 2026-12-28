@@ -52,6 +52,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="box_points",
+    single_values=True,
     title=Text("Box with points", "箱线图叠加原始点"),
     short=Text("Box with points", "箱线图叠加原始点"),
     options=("summary", "conditions", "orientation"),

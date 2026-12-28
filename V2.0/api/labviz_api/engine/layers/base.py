@@ -74,7 +74,9 @@ def no_numbers(_: Result) -> Result:
 
 #: What there is to be seen of a new table: groups or too many values for points, a curve, groups
 #: under several conditions (with one value each), a grid of them, or one column of values.
-FirstOf = Literal["groups", "crowded", "curve", "conditions", "one value each", "matrix", "values"]
+FirstOf = Literal[
+    "groups", "crowded", "curve", "conditions", "one value each", "matrix", "values", "means"
+]
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,8 @@ class Layer:
     default_summary: str = "none"
     # Whether its values can be compared by a test.
     tests: bool = True
+    # Whether it shows how single values lie, which their mean cannot tell.
+    single_values: bool = False
     # Whether its values can be drawn as points.
     points: bool = True
     # Further rules of the spec; raises PreparationError.

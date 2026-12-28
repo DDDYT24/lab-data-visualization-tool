@@ -1536,6 +1536,14 @@ describe("a table nobody has said anything of yet", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  it("is read as means with their errors where its headers say so", async () => {
+    vi.spyOn(researchApi, "proposal").mockResolvedValue({ ...curve, replicates: "mean_sem" });
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("Time\tWT\tSEM\n0\t1\t0.1\n2\t3\t0.2");
+    await vi.waitFor(() => expect(type()).toContain("XY · Mean, SEM, n"));
+  });
+
   it("keeps what was chosen before the answer came", async () => {
     let answer!: (found: typeof curve) => void;
     vi.spyOn(researchApi, "proposal").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -1562,11 +1570,8 @@ describe("a table nobody has said anything of yet", () => {
   });
 
   it("is asked about once in a project made from a paste on the home screen", async () => {
-    const ask = vi.spyOn(researchApi, "proposal").mockImplementation(async () => {
-      // An answer from the server never comes before the table is on the screen.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      return { tableType: "column", kind: "violin" };
-    });
+    // A server on the same computer answers before the next picture is on the screen.
+    const ask = vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin" });
     const saved: ResearchView = { ...emptyView, revisionId: "r1", data: {
       schemaVersion: 1, revisionId: "r1", supported: true, sources: [{ id: "t", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 9 }], columns: ["WT"],
       plan: { mapping: { value: "value" }, steps: [], exclusions: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },

@@ -1,0 +1,241 @@
+"""Tables that hold means already: read with their errors and n, drawn as given, never tested."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import pytest
+
+from labviz_api.engine.stats.summaries import convert_error
+from labviz_api.refusals import PreparationError
+from labviz_api.render_plan import build_research_plan
+from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
+from labviz_api.research_outputs import chart_caption
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_tables import TableRequest, read_pasted, saved_table
+from labviz_api.table_proposal import propose_table
+
+
+def rows(text: str) -> list[list[str]]:
+    return [line.replace("_", " ").split("|") for line in text.split()]
+
+
+def read(table_type: str, text: str, replicates: str = "mean_sd", **more: Any) -> dict[str, Any]:
+    request = {"tableType": table_type, "cells": rows(text), "replicates": replicates, **more}
+    return read_pasted(TableRequest.model_validate(request), "p")
+
+
+def data(table_type: str, text: str, replicates: str = "mean_sd", **more: Any) -> dict[str, Any]:
+    found = read(table_type, text, replicates, **more)
+    assert found["refusal"] is None, found["refusal"]
+    plan = PreparationPlan.model_validate(found["table"]["plan"])
+    raw = parse_sources("p", [(found["table"]["name"], found["table"]["text"].encode())])
+    return prepare(raw, plan)
+
+
+def chart(prepared: dict[str, Any], kind: str, **options: Any) -> dict[str, Any]:
+    spec = ScientificChartSpec.model_validate({"kind": kind, "title": "", **options})
+    return compute_chart(prepared, new_chart_spec(prepared, spec))
+
+
+def refused(code: str, act: Any) -> None:
+    with pytest.raises(PreparationError) as raised:
+        act()
+    assert raised.value.code == code
+
+
+CURVE = "Dose|WT|SD|n|KO|SD|n 1|10|1|4|12|2|3 2|20|2|4|25|3|3 4|40|4|5|51||3"
+BARS = "Group|Mean|SEM|n Control|10|1|4 Drug|20|2|9"
+
+
+def test_a_curve_of_means_has_the_bars_of_its_table() -> None:
+    result = chart(data("xy", CURVE), "xy")
+    assert result["spec"]["summary"] == "mean_sd"
+    wt, ko = result["groups"]
+    assert [(c["x"], c["summary"], c["error"], c["summaryN"]) for c in wt["xySummaries"]] == [
+        (1, 10, 1, 4),
+        (2, 20, 2, 4),
+        (4, 40, 4, 5),
+    ]
+    # A mean whose error is left blank has no bar, and keeps its place in the line.
+    assert "error" not in ko["xySummaries"][2]
+    plan = build_research_plan(result)
+    marks = {mark["id"]: mark for mark in plan["panels"][0]["marks"]}
+    assert marks["xy-mean:1"]["y"] == [12, 25, 51]
+    assert marks["xy-error:1"]["x"] == [1, 2]
+    assert not any(mark["kind"] == "points" for mark in plan["panels"][0]["marks"])
+    assert "n = 3–5 for each mean" in plan["disclosures"]
+
+
+def test_means_are_no_problem_of_the_data() -> None:
+    found = read("xy", CURVE)
+    plan = PreparationPlan.model_validate(found["table"]["plan"])
+    raw = parse_sources("p", [(found["table"]["name"], found["table"]["text"].encode())])
+    # The page asks for units of every table it saves.
+    summary = prepare(raw, plan.model_copy(update={"analysis_unit": "experimental_unit"}))[
+        "summary"
+    ]
+    assert summary["withheldReasons"] == [] and summary["mean"] is None
+
+
+def test_the_headers_keep_the_words_of_the_table_and_read_the_same_again() -> None:
+    header = read("xy", CURVE)["cells"][0]
+    assert header == ["Dose", "WT", "WT (SD)", "WT (n)", "KO", "KO (SD)", "KO (n)"]
+    text = CURVE.split()
+    again = read("xy", " ".join(["|".join(header).replace(" ", "_"), *text[1:]]))
+    assert again["cells"][0] == header
+    blank = read("xy", "Dose|WT|||KO|| 1|1|1|3|2|1|3")["cells"][0]
+    assert blank == header
+    named = read("xy", "Dose|WT_mean|WT_SD|KO_mean|KO_SD 1|1|1|3|2")
+    assert named["cells"][0] == ["Dose", "WT mean", "WT SD", "KO mean", "KO SD"]
+    step = named["table"]["plan"]["steps"][0]
+    assert [block["label"] for block in step["blocks"]] == ["WT", "KO"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "error"),
+    # Standard errors by hand: 1 of 4 values, 2 of 9 values; t(0.975) of 3 and 8 df from R's qt.
+    [
+        ("mean_sem", [1, 2]),
+        ("mean_sd", [2, 6]),
+        ("mean_ci95", [3.182446305283708, 2 * 2.306004135204166]),
+    ],
+)
+def test_another_error_follows_from_the_given_one_and_n(kind: str, error: list[float]) -> None:
+    result = chart(data("grouped", BARS, "mean_sem"), "factor_bar", summary=kind)
+    cells = {cell["label"]: cell for cell in result["groups"][0]["cells"]}
+    assert [cells[name]["error"] for name in ("Control", "Drug")] == pytest.approx(error, rel=1e-9)
+    for given in ("mean_sd", "mean_sem", "mean_ci95"):
+        there = convert_error(1.7, given, kind, 6)
+        assert convert_error(there, kind, given, 6) == pytest.approx(1.7, rel=1e-12)
+
+
+def test_the_words_under_the_chart_say_where_the_errors_come_from() -> None:
+    prepared = data("grouped", BARS, "mean_sem")
+    given = build_research_plan(chart(prepared, "factor_bar"))
+    assert "Mean ± SEM; means and errors as given in the data" in given["disclosures"]
+    result = chart(prepared, "factor_bar", summary="mean_sd", locale="zh")
+    assert any(
+        "由数据给出的均值、标准误和 n 算出" in line
+        for line in build_research_plan(result)["disclosures"]
+    )
+    saved = {"kind": "factor_bar", "title": "", "unit": "unspecified", "scientific": result}
+    caption = chart_caption(saved, "en")
+    assert "n = 4–9 for each mean" in caption and "readings" not in caption
+    assert "calculated from the given mean, SEM and n" in caption
+
+
+def test_without_n_none_is_told_and_no_other_error_is_drawn() -> None:
+    prepared = data("grouped", "Group|Mean|SD Control|10|1 Drug|20|2")
+    result = chart(prepared, "factor_bar")
+    assert {cell["summaryN"] for cell in result["groups"][0]["cells"]} == {None}
+    plan = build_research_plan(result)
+    assert not any("n =" in line or "reading" in line for line in plan["disclosures"])
+    assert "n =" not in str([tick["label"] for tick in plan["panels"][0]["axes"]["x"]["ticks"]])
+    refused("given-n-missing", lambda: chart(prepared, "factor_bar", summary="mean_sem"))
+    # Without any error the mean alone needs no n.
+    assert chart(prepared, "factor_bar", summary="mean")["groups"][0]["cells"][0]["summary"] == 10
+
+
+def test_one_row_of_means_is_a_chart_of_bars() -> None:
+    result = chart(data("column", "WT|SD|n|KO|SD|n 10|1|3|14|2|5"), "bar_points")
+    assert [(g["summary"], g["error"], g["summaryN"]) for g in result["groups"]] == [
+        (10, 1, 3),
+        (14, 2, 5),
+    ]
+    labels = [
+        tick["label"] for tick in build_research_plan(result)["panels"][0]["axes"]["x"]["ticks"]
+    ]
+    assert labels == ["WT\nn = 3", "KO\nn = 5"]
+
+
+def test_means_are_no_values_for_a_test_or_a_distribution() -> None:
+    prepared = data("column", "WT|SD|n|KO|SD|n 10|1|3|14|2|5")
+    test = {"method": "welch_t", "groups": ["WT", "KO"], "unit": "observation"}
+    refused("given-mean-test", lambda: chart(prepared, "bar_points", test=test))
+    for kind in ("violin", "box_points", "frequency"):
+        refused("given-mean-kind", lambda kind=kind: chart(prepared, kind))
+    refused("given-mean-median", lambda: chart(prepared, "bar_points", summary="median"))
+    twice = data("column", "WT|SD|KO|SD 10|1|14|2 11|1|15|2")
+    refused("given-mean-several", lambda: chart(twice, "bar_points"))
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("Dose|WT|SD|n 1|10|-1|3 2|11|1|3", "given-error-negative"),
+        ("Dose|WT|SD|n 1|10|1|2.5 2|11|1|3", "given-n-value"),
+        ("Dose|WT|SD|n 1|10|1|0 2|11|1|3", "given-n-value"),
+        ("Dose|WT|SD|n 1||1|3 2|11|1|3", "table-given-mean"),
+    ],
+)
+def test_a_value_that_is_no_error_or_no_n_is_named(text: str, code: str) -> None:
+    refused(code, lambda: data("xy", text))
+
+
+@pytest.mark.parametrize(
+    "header", ["Dose|WT|n|SD", "Dose|WT|SD|SD", "Dose|WT|SD|n|n", "Dose|WT|KO"]
+)
+def test_columns_in_another_order_are_refused(header: str) -> None:
+    line = "|".join("1" * (header.count("|") + 1))
+    found = read("xy", f"{header} {line}")
+    if found["refusal"] is None:
+        refused("table-given-columns", lambda: data("xy", f"{header} {line}"))
+    else:
+        assert found["refusal"]["code"] == "table-given-columns"
+
+
+def test_a_control_scales_the_errors_with_the_means() -> None:
+    prepared = data("grouped", "Group|Control|SD|Drug|SD a|10|1|30|6 b|10|2|20|4")
+    normalise = {"control": "Control", "scale": "percent"}
+    result = chart(prepared, "factor_bar", normalise=normalise)
+    drug = result["groups"][1]["cells"]
+    assert [(cell["summary"], cell["error"]) for cell in drug] == [(300, 60), (200, 40)]
+
+
+def test_a_mean_is_left_out_with_its_error() -> None:
+    out = [{"row": 2, "column": 1, "reason": "spilt"}, {"row": 3, "column": 2, "reason": "?"}]
+    found = read("xy", CURVE, excluded=out)
+    assert len(found["table"]["plan"]["exclusions"]) == 1
+    assert found["exclusionNotice"]["cells"] == [[3, 2]]
+    result = chart(data("xy", CURVE, excluded=out), "xy")
+    assert [cell["x"] for cell in result["groups"][0]["xySummaries"]] == [1, 4]
+
+
+def test_a_curve_is_fitted_through_the_means() -> None:
+    result = chart(data("xy", CURVE), "xy", fit={"model": "linear"})
+    slope = result["fits"]["curves"][0]["parameters"][0]
+    assert slope["estimate"] == pytest.approx(10) and math.isfinite(slope["se"])
+
+
+def test_the_table_comes_back_as_it_was_typed() -> None:
+    found = read("xy", CURVE)
+    raw = parse_sources("p", [(found["table"]["name"], found["table"]["text"].encode())])
+    again = saved_table(raw, found["table"]["plan"])
+    assert again is not None
+    assert again["replicates"] == "mean_sd" and again["cells"] == found["cells"]
+
+
+@pytest.mark.parametrize(
+    ("text", "proposal"),
+    [
+        (CURVE, ("xy", "xy", "mean_sd")),
+        (BARS, ("grouped", "factor_bar", "mean_sem")),
+        ("WT|SD|n|KO|SD|n 10|1|3|14|2|5", ("column", "bar_points", "mean_sd")),
+        ("时间|对照|标准误|例数 1|10|1|4 2|12|1|4", ("xy", "xy", "mean_sem")),
+        ("Time|WT_mean|WT_95%_CI|KO_mean|KO_95%_CI 0|1|1|2|1 1|3|1|4|1", ("xy", "xy", "mean_ci95")),
+        # Two kinds of error say nothing of all of them.
+        ("Dose|WT|SD|KO|SEM 1|1|1|2|1 2|3|1|4|1", ("xy", "xy", None)),
+        # A gene and a patient by such a name are no error.
+        ("Time|SD|WT 0|1|1 1|3|1 2|3|1", ("xy", "xy", None)),
+    ],
+)
+def test_headers_that_say_so_propose_a_table_of_means(text: str, proposal: tuple[Any, ...]) -> None:
+    assert propose_table(rows(text)) == proposal
+
+
+def test_other_data_carry_nothing_of_it() -> None:
+    prepared = data("xy", "Dose|WT|WT 1|10|11 2|20|22", "experimental_units")
+    assert not {"error", "errorKind", "n"} & prepared["observations"][0].keys()
+    assert not {"error", "errorKind", "n"} & prepared["plan"]["mapping"].keys()

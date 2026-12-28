@@ -133,7 +133,7 @@ export const scientificChartSchema = chartHeader.extend({
   chosenStyles: z.array(z.object({ group: z.string().nullable(), color: z.string(), marker: z.enum(["o", "s", "^", "D", "v"]) })),
   resultSha256: z.string(), observations: z.number(), excluded: z.number(), totalRows: z.number(),
   /** What the values of each group count as, from the least to the most of its places; `n` is null where they are no independent units. Charts saved before 2.7 have none. */
-  counts: z.array(z.object({ n: z.tuple([z.number(), z.number()]).nullable(), readings: z.tuple([z.number(), z.number()]) })).optional(),
+  counts: z.array(z.object({ n: z.tuple([z.number(), z.number()]).nullable(), readings: z.tuple([z.number(), z.number()]).nullable() })).optional(),
   /** By source column, how many of its values the chart holds and their mean; null for normalised ones, absent before 2.7. */
   columnNumbers: z.array(z.object({ column: z.string(), n: z.number(), mean: z.number() })).nullish(),
   offset: z.number(), pairCount: z.number(), hasPlan: z.boolean(),

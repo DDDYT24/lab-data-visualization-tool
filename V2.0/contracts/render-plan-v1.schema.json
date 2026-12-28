@@ -1735,8 +1735,15 @@
           "type": "string"
         },
         "n": {
-          "title": "N",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "N"
         }
       },
       "required": [

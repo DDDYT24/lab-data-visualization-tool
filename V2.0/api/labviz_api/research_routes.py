@@ -298,8 +298,13 @@ def register_research_routes(
         """How a pasted grid seems to be meant, and its first chart; nothing is stored."""
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
-        table_type, kind = propose_table(grid(TableRequest(table_type="column", cells=body.cells)))
-        return {"tableType": table_type, "kind": kind}
+        found = propose_table(grid(TableRequest(table_type="column", cells=body.cells)))
+        return {
+            "tableType": found.table_type,
+            "kind": found.kind,
+            # Only where the headers say what stands beside a value.
+            **({"replicates": found.replicates} if found.replicates else {}),
+        }
 
     @app.post("/api/v1/projects/{project_id}/research/prism")
     def read_prism_file(

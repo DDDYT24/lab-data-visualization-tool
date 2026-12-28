@@ -331,7 +331,8 @@ def plan(context: PlanContext) -> LayerPlan:
                 means["breaks"] = [1]
             built.above.append(means)
             built.y_values.extend(y)
-            if "error" in cells[0]:
+            barred = [cell for cell in cells if "error" in cell]
+            if barred:
                 built.above.append(
                     {
                         "kind": "errorbar",
@@ -342,12 +343,12 @@ def plan(context: PlanContext) -> LayerPlan:
                         "capSize": 3,
                         "opacity": 1.0,
                         "axis": "y",
-                        "x": x,
-                        "y": y,
-                        "error": [cell["error"] for cell in cells],
+                        "x": [cell["x"] for cell in barred],
+                        "y": [cell["summary"] for cell in barred],
+                        "error": [cell["error"] for cell in barred],
                     }
                 )
-                built.y_values.extend(bound for cell in cells for bound in cell["interval"])
+                built.y_values.extend(bound for cell in barred for bound in cell["interval"])
         if (
             fits is None
             and (cells or result["spec"]["showPoints"])

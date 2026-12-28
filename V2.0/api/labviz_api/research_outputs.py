@@ -18,6 +18,7 @@ from pydantic import Field
 from . import saved_work
 from .dates import date_text
 from .engine.layers import LAYERS, xy
+from .engine.layers.counts import count_text, given_text, holds_means, unit_counts
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -294,8 +295,11 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             for group in plotted
             for cell in group.get("cells", [group])
         ]
+        means = holds_means(science)
         # Per-time summaries have no single summaryN for the whole group.
-        if (
+        if means:
+            unit, groups = "observation", []
+        elif (
             layer
             and not layer.readings
             and layer.x_axis == "numeric"
@@ -315,19 +319,28 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
         else:
             unit = "observation"
             groups = [{"group": group["label"], "n": group["observations"]} for group in plotted]
-        point_counts = group_sizes(groups, locale)
-        unit_name = getattr(UNIT_NAMES[unit], locale)
-        description += (
-            f". {point_counts}, counted as {unit_name}"
-            if locale == "en"
-            else (f"。{point_counts}，按{unit_name}计")
-        )
+        if means:
+            given_n = [count for group in unit_counts(science).values() for count in group]
+            if of_each := count_text(given_n, locale):
+                description += (
+                    f". {of_each} for each mean" if locale == "en" else f"。每个均值 {of_each}"
+                )
+        else:
+            point_counts = group_sizes(groups, locale)
+            unit_name = getattr(UNIT_NAMES[unit], locale)
+            description += (
+                f". {point_counts}, counted as {unit_name}"
+                if locale == "en"
+                else (f"。{point_counts}，按{unit_name}计")
+            )
         if layer and (method := layer.method(science, locale == "zh")):
             description += f". {method}" if locale == "en" else f"。{method}"
         for notice in xy.notices(science, locale == "zh"):
             description += f". {notice[:-1]}" if locale == "en" else f"。{notice[:-1]}"
         if summary := SUMMARIES.get(spec["summary"]):
             description += f". {summary.label.en}" if locale == "en" else f"。{summary.label.zh}"
+            if given := given_text(science):
+                description += f" ({given.en})" if locale == "en" else f"（{given.zh}）"
         if named_unit(chart["unit"]):
             description += (
                 f". Values shown in {chart['unit']}"
