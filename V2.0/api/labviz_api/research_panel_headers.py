@@ -25,7 +25,7 @@ def scientific_header(result: dict[str, Any], revision: str) -> dict[str, Any]:
         "independentUnits": None if None in units else len(units),
         "resultSha256": result["resultSha256"],
         "xSignature": LAYERS[kind].x_signature(result),
-        "ySignature": ["numeric", observations[0]["measurementType"], result["unit"]],
+        "ySignature": LAYERS[kind].y_signature(result),
     }
 
 

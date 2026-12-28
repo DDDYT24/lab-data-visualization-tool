@@ -59,6 +59,10 @@ def nothing(*_: Any) -> None:
     return None
 
 
+def no_numbers(_: Result) -> Result:
+    return {}
+
+
 @dataclass(frozen=True)
 class Layer:
     kind: str
@@ -84,12 +88,23 @@ class Layer:
     check: Callable[[ScientificChartSpec], None] = nothing
     # Adds the kind's own numbers to the shared result.
     compute: Callable[[Result, Groups, ScientificChartSpec], None] = nothing
+    # The kind's own numbers in the words of the figure, for the view of a saved chart.
+    told: Callable[[Result], Result] = no_numbers
+    # The method that gave them, in Chinese or not, without a full stop at the end.
+    method: Callable[[Result, bool], str | None] = nothing
+    # Whether its values are readings along one curve, so that they are never counted as units.
+    readings: bool = False
     # Method disclosures: on the chart, under a figure panel, in an output's methods text.
     plan_note: str | None = None
     # What its shapes show, under a chart worded for a paper.
     plain_note: Text | None = None
     footer_note: str | None = None
     output_note: Text | None = None
+
+    def y_signature(self, result: Result) -> list[Any]:
+        """Charts can share a y axis when these are equal."""
+        measured = result["points"][0]["observation"]["measurementType"]
+        return ["numeric", measured, result["unit"]]
 
     def x_signature(self, result: Result) -> list[Any]:
         """Charts can share an x axis when these are equal."""

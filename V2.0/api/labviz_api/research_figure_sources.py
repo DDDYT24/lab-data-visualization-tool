@@ -279,7 +279,7 @@ def scientific_source(result: dict[str, Any], revision: str) -> dict[str, Any]:
         "resultSha256": result["resultSha256"],
         "sampled": len(targets) < len(rows) and result["spec"]["showPoints"],
         "xSignature": LAYERS[kind].x_signature(result),
-        "ySignature": ["numeric", rows[0]["measurementType"], result["unit"]],
+        "ySignature": LAYERS[kind].y_signature(result),
     }
 
 

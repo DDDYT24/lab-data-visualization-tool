@@ -289,4 +289,7 @@ LAYER = Layer(
     check=check,
     compute=compute,
     plan=plan,
+    told=lambda result: {"peakFit": told(result["peakFit"])},
+    method=lambda result, zh: caption(result["peakFit"], zh),
+    readings=True,
 )

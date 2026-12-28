@@ -17,7 +17,7 @@ from pydantic import Field
 
 from . import saved_work
 from .dates import date_text
-from .engine.layers import LAYERS, peaks, xy
+from .engine.layers import LAYERS, xy
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -294,12 +294,10 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             for group in plotted
             for cell in group.get("cells", [group])
         ]
-        fitted = science.get("peakFit")
-        # Per-time summaries have no single summaryN for the whole group. The readings along one
-        # curve are not units.
+        # Per-time summaries have no single summaryN for the whole group.
         if (
             layer
-            and not fitted
+            and not layer.readings
             and layer.x_axis == "numeric"
             and spec["summaryUnit"] == "experimental_unit"
             and all(group["independentUnits"] is not None for group in plotted)
@@ -324,8 +322,7 @@ def chart_caption(chart: dict[str, Any], locale: str) -> str:
             if locale == "en"
             else (f"。{point_counts}，按{unit_name}计")
         )
-        if fitted:
-            method = peaks.caption(fitted, locale == "zh")
+        if layer and (method := layer.method(science, locale == "zh")):
             description += f". {method}" if locale == "en" else f"。{method}"
         for notice in xy.notices(science, locale == "zh"):
             description += f". {notice[:-1]}" if locale == "en" else f"。{notice[:-1]}"
@@ -713,9 +710,10 @@ def materialize(
                         filename,
                     ]
                 )
-            if fitted := layer_science.get("peakFit"):
-                test_methods_en.append(peaks.caption(fitted, False) + ".")
-                test_methods_zh.append(peaks.caption(fitted, True) + "。")
+            told = LAYERS[layer_science["spec"]["kind"]].method
+            if words := told(layer_science, False):
+                test_methods_en.append(f"{words}.")
+                test_methods_zh.append(f"{told(layer_science, True)}。")
             test_methods_en += xy.notices(layer_science, False)
             test_methods_zh += xy.notices(layer_science, True)
         sheet = workbook.create_sheet(tab_name)
