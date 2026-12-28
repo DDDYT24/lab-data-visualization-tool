@@ -191,6 +191,13 @@ def test_a_figure_holds_the_chart_and_its_caption_names_the_fit() -> None:
     assert method({"shape": "pseudo_voigt", "degree": 3}, True).startswith(
         "伪 Voigt 峰与 3 次多项式基线"
     )
+    # A curve was asked for, and the data show a line: both are said, and results stored without
+    # the mark keep their words.
+    straight = {"shape": "gaussian", "degree": 1}
+    assert "a straight baseline" in method(straight, False)
+    assert "a curved baseline, which these data show to be straight" in method(
+        {**straight, "straightCurve": True}, False
+    )
     assert draw_plan(marked_plan(result), formats=("svg",))["svg"]
 
 

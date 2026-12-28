@@ -334,6 +334,9 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
                 saved = bundle.stored(result_name(index))
                 if isinstance(saved, dict) and "valueField" not in saved:
                     computed.pop("valueField", None)
+                # Nor did 2.8 store that a curved baseline came out straight.
+                if isinstance(saved, dict) and "straightCurve" not in (saved.get("peakFit") or {}):
+                    (computed.get("peakFit") or {}).pop("straightCurve", None)
                 loaded[chart.id] = scientific_source(computed, revision.id)
         except PreparationError as error:
             comparison.differences.append(f"could not be computed: {error}")

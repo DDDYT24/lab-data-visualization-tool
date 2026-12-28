@@ -63,6 +63,8 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         "shape": request.shape,
         "baseline": request.baseline,
         "degree": fit.degree,
+        # Results stored before 2.9 lack it and keep their words.
+        **({"straightCurve": True} if request.baseline == "curve" and fit.degree == 1 else {}),
         "n": fit.n,
         "df": fit.df,
         "rss": canonical(fit.rss),
@@ -148,11 +150,15 @@ def method(fitted: Result, zh: bool) -> str:
     degree = fitted["degree"]
     if zh:
         under = {0: "水平基线", 1: "直线基线"}.get(degree, f"{degree} 次多项式基线")
+        if fitted.get("straightCurve"):
+            under = "曲线基线（数据只支持直线）"
         join = " " if under[0].isascii() else ""
         return f"{named(fitted, zh)}与{join}{under}一起用最小二乘法拟合"
     under = {0: "a level baseline", 1: "a straight baseline"}.get(
         degree, f"a polynomial baseline of degree {degree}"
     )
+    if fitted.get("straightCurve"):
+        under = "a curved baseline, which these data show to be straight"
     return f"{named(fitted, zh)} and {under}, fitted together by least squares"
 
 
