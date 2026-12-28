@@ -3,7 +3,6 @@
 import { Alert, Box, Button, LinearProgress, Paper, Typography } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -18,7 +17,6 @@ import { researchHref } from "@/lib/research-navigation";
 import { MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
-import { useWorkspaceStore } from "@/lib/workspace-store";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 
 import { type Drawn, ExampleCards } from "./example-cards";
@@ -28,7 +26,7 @@ import { emptyStart, StartTable, usedCells } from "./start-table";
 
 const TABLE_FILES = /\.(csv|tsv|txt|xlsx|xlsm|xls)$/i;
 const PRISM_FILES = /\.(pzfx|pzf|prism)$/i;
-const CHOSEN = `${RESEARCH_FILES},.pzfx,.json`;
+const CHOSEN = `${RESEARCH_FILES},.pzfx`;
 const MOST_FILES = 5;
 /** A project's title is shorter than the longest name Windows gives a file. */
 const LONGEST_TITLE = 200;
@@ -42,7 +40,6 @@ export function HomeScreen() {
   const refusalText = useRefusalText();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const selectFile = useWorkspaceStore((state) => state.selectFile);
   const projects = useRecentProjects();
   const chooser = useRef<HTMLInputElement>(null);
   const gone = useRef<AbortController>(null);
@@ -91,18 +88,10 @@ export function HomeScreen() {
     const [first] = files;
     const empty = files.find((file) => !file.size);
     const large = files.find((file) => file.size > WEB_FILE_LIMIT_BYTES);
-    const json = files.length === 1 && /\.json$/i.test(first.name);
     if (files.length > MOST_FILES) return refuse("file-count-limit");
-    if (!json && !(files.length === 1 && PRISM_FILES.test(first.name)) && !files.every((file) => TABLE_FILES.test(file.name))) return refuse("unsupported-research-format");
+    if (!(files.length === 1 && PRISM_FILES.test(first.name)) && !files.every((file) => TABLE_FILES.test(file.name))) return refuse("unsupported-research-format");
     if (empty) return setError({ of: "table", text: t("emptyFile", { file: empty.name }) });
     if (large) return refuse("single-file-limit", { file: large.name });
-    if (json) {
-      // Only the quick plot reads JSON.
-      setOpening(true);
-      selectFile({ name: first.name, size: first.size, type: first.type, isSample: false, sourceFile: first });
-      router.push("/workspace/new");
-      return;
-    }
     void start(async () => {
       const { projectId } = await labvizApi.createTableProject({
         locale, table: null, title: [...(first.name.replace(/\.[^.]+$/, "") || first.name)].slice(0, LONGEST_TITLE).join(""), fileName: first.name,
@@ -242,7 +231,6 @@ export function HomeScreen() {
           <Button variant="outlined" disabled={busy} sx={typed ? plain : strong} onClick={() => chooser.current?.click()}>{t("openFile")}</Button>
           <Button variant="outlined" disabled={busy} sx={typed ? strong : plain} onClick={() => openTable(usedCells(cells))}>{t(typed ? "useTable" : "emptyTable")}</Button>
           <Typography component="span" sx={{ color: "text.secondary", display: { xs: "none", sm: "inline" }, fontSize: 13, wordSpacing: 6 }}>.xlsx .csv .tsv .txt .pzfx</Typography>
-          <Button component={Link} href="/?workspace=quick" prefetch={false} size="small" sx={{ ml: "auto", color: "text.secondary" }}>{t("quickPlot")}</Button>
           <input ref={chooser} type="file" hidden multiple accept={CHOSEN} aria-label={t("fileInput")} onChange={(event) => {
             const files = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = "";

@@ -86,7 +86,7 @@ test("an example says how far its drawing is, and why it stopped", async ({ page
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("only the quick plot reads JSON, and a dropped JSON file opens there", async ({ page }) => {
+test("a dropped JSON file is refused by name, and nothing leads to the quick plot", async ({ page }) => {
   await installMockApi(page);
   await page.goto("/");
   await expect(page.getByTestId("examples")).toBeVisible();
@@ -98,8 +98,9 @@ test("only the quick plot reads JSON, and a dropped JSON file opens there", asyn
   await drop("dragover");
   await expect(page.getByTestId("home-dropzone")).not.toHaveCSS("transform", "none");
   await drop("drop");
-  await expect(page).toHaveURL(/\/workspace\/project-e2e$/);
-  await expect(page.getByRole("heading", { name: "Confirm your data" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "CSV, TSV or TXT" })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('a[href*="workspace=quick"]')).toHaveCount(0);
 });
 
 test("typed cells are still there after another project was opened", async ({ page }) => {

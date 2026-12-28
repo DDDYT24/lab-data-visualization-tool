@@ -290,7 +290,7 @@ export function HelpScreen() {
             </Typography>
             <Button
               component={Link}
-              href="/?workspace=quick&examples=1"
+              href="/"
               sx={{ alignSelf: "flex-start" }}
               variant="outlined"
             >
