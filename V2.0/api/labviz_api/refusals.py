@@ -320,7 +320,8 @@ PARAMS: dict[RefusalCode, tuple[str, ...]] = {
     "table-duplicate-block": ("block",),
     "table-invalid-number": ("row", "column"),
     "table-invalid-x": ("row",),
-    "missing-values": ("count", "row"),
+    # `x` of the values are there without their X.
+    "missing-values": ("count", "x", "file", "files", "row"),
     "table-names-first": ("column", "cell"),
     "table-no-value": ("row", "column", "cell", "count"),
     "table-signs": ("row", "column", "cell"),
@@ -409,15 +410,3 @@ def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tup
 #: Values a refusal carries for the button beside its text, which uses none of them: the cell that
 #: is shown as the example, and what it is with a decimal point and with a decimal comma.
 OFFERS: dict[RefusalCode, tuple[str, ...]] = {"table-signs": ("example", "point", "comma")}
-
-
-def refuse_missing(observations: list[dict[str, Any]]) -> None:
-    """Refuse observations without a value, or without an X, once for all of them."""
-    if observations:
-        row = observations[0]["lineage"][0]["row"]
-        raise PreparationError(
-            "missing-values",
-            f"{len(observations)} values are missing, the first in row {row}.",
-            count=len(observations),
-            row=row,
-        )

@@ -122,7 +122,8 @@ describe("empty cells among the values", () => {
     ["column", [["A", "B"], ["1", ""], ["", "2"], ["4", " "]], 2],
     ["grouped", [["", "A", "B"], ["x", "1", ""], ["y", "3", "4"], ["", "", ""]], 1],
     // A column that holds nothing at all is no measurement that went missing.
-    ["xy", [["X", "A", "B"], ["1", "2", ""], ["2", "", ""]], 0],
+    ["xy", [["X", "A", "B"], ["1", "2", ""], ["2", "", ""]], 1],
+    ["xy", [["X", "A"], ["1", "2"], ["2", ""], ["", ""], ["3", "4"]], 1],
     ["column", [], 0],
   ] as const)("%s %#", (type, cells, count) => {
     expect(emptyAmong(cells.map((row) => [...row]), type)).toBe(count);

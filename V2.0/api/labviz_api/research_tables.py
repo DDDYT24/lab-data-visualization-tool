@@ -84,10 +84,10 @@ class TableRequest(ResearchModel):
     )
     origin: PrismOrigin | None = None
     workbook: WorkbookOrigin | None = None
+    #: Asked for by the user: empty the cells that hold a word for "no value".
+    clear_words: bool = False
     #: Asked for by the user: take currency, percent and thousands out of the numbers, which
     #: have this decimal sign. The cells that come back are plain, and the grid shows them.
-    #: Empties the cells that hold a word for "no value".
-    clear_words: bool = False
     decimal_sign: DecimalSign | None = None
 
     @model_validator(mode="after")

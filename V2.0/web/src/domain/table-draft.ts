@@ -225,8 +225,8 @@ export const numericFirstRow = (cells: string[][]) => cells[0].every(
 
 /**
  * How many cells for values stand empty among filled ones, and are left out of the chart. A column of
- * a column table ends where its group does; in the other tables a row holds one level, so an empty
- * cell beside a value counts.
+ * a column table ends where its group does; in the other tables a row holds one level, so every
+ * empty cell of a row in use counts.
  */
 export function emptyAmong(cells: string[][], tableType: TableType): number {
   const [header = [], ...rows] = cells;
@@ -234,6 +234,6 @@ export function emptyAmong(cells: string[][], tableType: TableType): number {
   const used = header.map((_, at) => at).slice(tableType === "column" ? 0 : 1).filter((at) => rows.some((row) => filled(row, at)));
   return used.flatMap((at) => {
     const last = rows.findLastIndex((row) => filled(row, at));
-    return rows.filter((row, line) => !filled(row, at) && (tableType === "column" ? line < last : used.some((other) => filled(row, other))));
+    return rows.filter((row, line) => !filled(row, at) && (tableType === "column" ? line < last : row.some((cell) => cell.trim())));
   }).length;
 }

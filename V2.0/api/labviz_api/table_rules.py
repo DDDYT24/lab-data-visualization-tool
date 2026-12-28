@@ -172,6 +172,19 @@ def _means_number(text: str) -> bool:
     return shown_number(text, ".") is not None or shown_number(text, ",") is not None
 
 
+def refuse_no_value(cell: str, column: str, row: int, values: Iterable[str]) -> None:
+    """Refuse a cell that holds a word for "no value", with how many of the values do."""
+    if no_value(cell):
+        fail(
+            "table-no-value",
+            f"Row {row}, {column}: {cell} stands for no value.",
+            row=row,
+            column=column,
+            cell=cell,
+            count=sum(map(no_value, values)),
+        )
+
+
 def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: bool) -> None:
     """Refuse a cell that is no number, with the numbers it may mean when it only looks like one.
 
@@ -179,15 +192,6 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
     them or in none, so one cell can settle what another leaves open.
     """
     cell = text.strip()
-    if no_value(cell) and not x:
-        fail(
-            "table-no-value",
-            f"Row {row}, {column}: {cell} stands for no value.",
-            row=row,
-            column=column,
-            cell=cell,
-            count=sum(map(no_value, others)),
-        )
     signed = (shown_number(cell, "."), shown_number(cell, ","))
     if signed == (None, None):
         if x:
@@ -247,7 +251,7 @@ def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> No
             "table-names-first",
             f"Row {line}: {fields[0]} holds names, not numbers.",
             column=fields[0],
-            cell=short(names[0] or named[0]),
+            cell=short(named[0]),
         )
 
 

@@ -28,6 +28,7 @@ from .table_rules import (
     plain_number,
     refuse_cell,
     refuse_names,
+    refuse_no_value,
     short,
     stable_id,
     validate_chart_source,
@@ -196,10 +197,10 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
-    #: Leaves out every observation without a value, or without the X it is mapped to, for this
-    #: reason. A rule and not a list, so it holds for other data and after a filter too.
-    missing_reason: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
-        default=None, exclude_if=lambda value: value is None
+    #: Leaves out every observation without a value for this reason, and from a chart that needs
+    #: an X those without one. A rule and not a list, so it holds after a filter too.
+    missing_reason: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")] | None = (
+        Field(default=None, exclude_if=lambda value: value is None)
     )
     #: Where the data come from when they follow a workbook.
     workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -590,6 +591,12 @@ def read_table(
                 if not is_number(value):
                     if step.table_type == "column" and field == fields[0]:
                         refuse_names(rows, fields, line)
+                    refuse_no_value(
+                        value,
+                        field,
+                        line,
+                        (row["cells"][field] for row in rows for field in fields),
+                    )
                     refuse_cell(value, field, line, readings(), x=False)
                 if step.replicates == "repeated_units":
                     unit = f"{block.label} {replicate}"
@@ -774,11 +781,7 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "recordLink": get("record_link"),
             "lineage": row["origins"][mapping.value],
             "exclusionReason": exclusion_map.get(row["id"])
-            or (
-                plan.missing_reason
-                if state == "missing" or (mapping.x and x["xValue"] is None)
-                else None
-            ),
+            or (plan.missing_reason if state == "missing" else None),
         }
         observations.append(observation)
         states[state] += 1

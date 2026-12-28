@@ -336,13 +336,15 @@ def test_missing_values_are_refused_once_and_left_out_by_one_rule() -> None:
     assert seen["summary"]["states"] == {"observed": 4, "missing": 2}
     assert [item["reportedText"] for item in seen["observations"]][1:3] == ["NA", ""]
     assert seen["summary"]["excluded"] == 0 and "missingReason" not in seen["plan"]
-    for spec in (strip, xy):
+    at = {"file": "air.csv", "files": 1, "row": 3}
+    # A value without its X is missing only where the chart places it by X.
+    for spec, count, x in ((strip, 2, 0), (xy, 3, 1)):
         with pytest.raises(PreparationError) as refused:
             compute_chart(seen, spec)
-        params = {"count": 2, "row": 3}
+        params = {"count": count, "x": x, **at}
         assert (refused.value.code, refused.value.params) == ("missing-values", params)
 
-    # One rule leaves them out, and an X that is not there too; the reason given by hand stays.
+    # One rule leaves out as many as were counted; the reason given by hand stays.
     decision = {"observationId": seen["observations"][1]["id"], "reason": "Broken tube"}
     kept = prepare(
         raw,
@@ -351,18 +353,51 @@ def test_missing_values_are_refused_once_and_left_out_by_one_rule() -> None:
         ),
     )
     reasons = [item["exclusionReason"] for item in kept["observations"]]
-    assert reasons == [None, "Broken tube", "No value", "No value", None, None]
-    assert kept["summary"]["excluded"] == 3 and kept["summary"]["withheldReasons"] == []
-    for spec in (strip, xy):
+    assert reasons == [None, "Broken tube", "No value", None, None, None]
+    assert kept["summary"]["excluded"] == 2 and kept["summary"]["withheldReasons"] == []
+    for spec, excluded in ((strip, 2), (xy, 3)):
         result = compute_chart(kept, spec)
-        assert len(result["points"]) == 3 and len(result["excluded"]) == 3
+        assert len(result["points"]) == 6 - excluded and len(result["excluded"]) == excluded
+        assert {item["exclusionReason"] for item in result["excluded"]} == {
+            "Broken tube",
+            "No value",
+        }
+    assert [item["exclusionReason"] for item in kept["observations"]] == reasons
+
+
+def test_missing_values_are_told_before_the_control_and_by_file() -> None:
+    files = [("a.csv", b"v,group,batch\n1,A,1\n2,B,1\n"), ("b.csv", b"v,group,batch\nNA,C,1\n")]
+    data = prepare(
+        parse_sources("project", files),
+        PreparationPlan.model_validate({"mapping": {"value": "v", "group": "group"}}),
+    )
+    normal = {"control": "C", "scale": "fold"}
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(data, ScientificChartSpec(kind="grouped_strip", normalise=normal))
+    params = {"count": 1, "x": 0, "file": "b.csv", "files": 2, "row": 2}
+    assert (refused.value.code, refused.value.params) == ("missing-values", params)
+
+
+@pytest.mark.parametrize("kind", ["grouped_strip", "xy"])
+def test_the_rule_never_leaves_out_a_declared_state(kind: str) -> None:
+    body = b"v,state,x\n1,observed,1\n2,observed,2\n,failed,\n,saturated,3\n"
+    mapping = {"value": "v", "state": "state", "x": "x"}
+    plan = PreparationPlan.model_validate({"mapping": mapping, "missingReason": "No value"})
+    data = prepare(parse_sources("project", [("s.csv", body)]), plan)
+    assert data["summary"]["excluded"] == 0
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(data, ScientificChartSpec(kind=kind, summary="none"))
+    assert refused.value.code == "strip-non-observed"
 
 
 def test_only_an_x_is_missing() -> None:
     data = prepared_csv("v,dose\n1,1\n2,\n3,3\n", value="v", x="dose")
     with pytest.raises(PreparationError) as refused:
         compute_chart(data, ScientificChartSpec(kind="xy", summary="none"))
-    assert (refused.value.code, refused.value.params) == ("missing-values", {"count": 1, "row": 3})
+    assert (refused.value.code, refused.value.params) == (
+        "missing-values",
+        {"count": 1, "x": 1, "file": "test.csv", "files": 1, "row": 3},
+    )
 
 
 def test_a_declared_state_still_needs_its_own_decision() -> None:

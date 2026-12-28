@@ -74,7 +74,6 @@ def test_exclusions_and_unknown_units_are_disclosed() -> None:
     ("change", "code"),
     [
         ("state", "strip-non-observed"),
-        ("missing", "missing-values"),
         ("unit", "strip-mixed-units"),
         ("id", "strip-duplicate-id"),
         ("value", "strip-invalid-value"),
@@ -89,11 +88,9 @@ def test_invalid_input_never_silently_drops_or_aggregates(change: str, code: str
     elif change == "empty":
         for item in source["observations"]:
             item["exclusionReason"] = "reviewed"
-    elif change == "missing":
-        source["observations"][0]["state"] = "missing"
     else:
         source["observations"][0][change] = {
-            "state": "saturated",
+            "state": "missing",
             "unit": "V",
             "id": source["observations"][1]["id"],
             "value": float("nan"),

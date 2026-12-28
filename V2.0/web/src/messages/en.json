@@ -1006,7 +1006,7 @@
     "later-version": "This was saved by a later version of LabViz. Open it with that version.",
     "limit-required": "A reading below detection or quantification needs the numeric limit.",
     "missing-field": "Missing fields: {fields}",
-    "missing-values": "{count, plural, one {A value is missing, in row {row}.} other {# values are missing, the first in row {row}.}}",
+    "missing-values": "{files, plural, =1 {Row {row}} other {{file}, row {row}}}: {count, plural, one {a value is missing} other {the first of # missing values}}{x, plural, =0 {} other { (X: #)}}.",
     "missing-pivot-key": "A group lacks a measurement; nothing is filled in.",
     "no-redo": "There is nothing to redo.",
     "no-undo": "There is nothing to undo.",

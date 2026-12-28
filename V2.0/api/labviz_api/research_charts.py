@@ -325,6 +325,55 @@ def comparison_follows(spec: ScientificChartSpec) -> bool:
     return spec.fit is not None and spec.fit.compare_ec50
 
 
+def without_missing(prepared: dict[str, Any], spec: ScientificChartSpec) -> dict[str, Any]:
+    """The data without the values that are missing, or a refusal that counts them.
+
+    A value without its X is missing only from a chart that places it by X; elsewhere it counts.
+    A value with a declared state, such as below detection, is never missing.
+    """
+    observations = prepared["observations"]
+    by_x = LAYERS[spec.kind].x_axis == "numeric" and any(
+        item.get("xValue") is not None for item in observations
+    )
+    # The preparation has left out those without a value where the plan says so.
+    reason = prepared.get("plan", {}).get("missingReason")
+    without_x = {
+        item["id"]
+        for item in observations
+        if by_x
+        and item["exclusionReason"] is None
+        and item["state"] == "observed"
+        and item["xValue"] is None
+    }
+    if reason:
+        if not without_x:
+            return prepared
+        kept = [
+            {**item, "exclusionReason": reason} if item["id"] in without_x else item
+            for item in observations
+        ]
+        return {**prepared, "observations": kept}
+    missing = [
+        item
+        for item in observations
+        if item["id"] in without_x
+        or (item["exclusionReason"] is None and item["state"] == "missing")
+    ]
+    if missing:
+        first = missing[0]["lineage"][0]
+        files = {source["id"]: source["name"] for source in prepared["sources"]}
+        raise PreparationError(
+            "missing-values",
+            f"{len(missing)} values are missing, the first in row {first['row']}.",
+            count=len(missing),
+            x=len(without_x),
+            file=files.get(first["sourceId"], ""),
+            files=len(files),
+            row=first["row"],
+        )
+    return prepared
+
+
 def _compute_chart(
     prepared: dict[str, Any],
     spec: ScientificChartSpec,
@@ -352,6 +401,7 @@ def _compute_chart(
         table = table_groups(prepared.get("plan", {}), list(found))
         first = spec.group_order if isinstance(spec.group_order, list) else []
         order = list(dict.fromkeys([*first, *table]))
+    prepared = without_missing(prepared, spec)
     normalisation = None
     if spec.normalise is not None:
         observations, normalisation = normalise(

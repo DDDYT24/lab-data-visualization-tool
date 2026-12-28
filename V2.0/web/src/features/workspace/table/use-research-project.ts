@@ -182,8 +182,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
       setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
-      // Files chosen by hand are not the version of the linked workbook.
-      setPlan((now) => ({ ...now, workbook: undefined }));
+      // Files chosen by hand are not the version of the linked workbook, and what they miss was not looked at.
+      setPlan((now) => ({ ...now, workbook: undefined, missingReason: undefined }));
     });
   }
 

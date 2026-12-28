@@ -841,6 +841,9 @@
     "missing-pivot-key": [],
     "missing-values": [
       "count",
+      "x",
+      "file",
+      "files",
       "row"
     ],
     "nested-values": [
