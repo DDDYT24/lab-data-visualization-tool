@@ -380,20 +380,22 @@ def are_records(rows: list[list[str]]) -> bool:
         return False
     first, *others = _columns(rows)
     xs = [column for column in others if column.x]
-    if (
-        len(xs) != 1
-        or first.x
-        or not all(c.numeric and "" not in c.cells for c in (first, *others))
-    ):
+    if len(xs) != 1 or first.x or not all(column.numeric for column in (first, *others)):
         return False
     times, count = xs[0], len(first.cells)
-    return times.levels >= 3 and any(
-        subject.whole
-        and subject.levels >= 3
-        and times.levels * subject.levels <= 2 * count
-        and len(set(zip(times.cells, subject.cells, strict=True))) == count
-        for subject in (first, *others)
-        if subject is not times
+    return (
+        "" not in times.cells
+        and times.levels >= 3
+        and any(
+            subject.whole
+            and "" not in subject.cells
+            and subject.levels >= 3
+            # Some subjects can lack some of the times; scores of a few steps cross by chance.
+            and 2 * times.levels * subject.levels <= 3 * count
+            and len(set(zip(times.cells, subject.cells, strict=True))) == count
+            for subject in (first, *others)
+            if subject is not times
+        )
     )
 
 

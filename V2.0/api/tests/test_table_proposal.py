@@ -165,6 +165,7 @@ def test_rows_of_subjects_at_their_times_are_records() -> None:
     header = ["weight", "Time", "Chick", "Diet"]
     assert are_records([header, *body])
     assert are_records([header, *body[:-3]])
+    assert are_records([header, ["", *body[0][1:]], *body[1:]])
     # No word for a time, a time in front, words among them, or two of a name.
     assert not are_records([["weight", "Trial", "Chick", "Diet"], *body])
     assert not are_records([["Time", "weight", "Chick", "Diet"], *body])
