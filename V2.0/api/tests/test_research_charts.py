@@ -321,3 +321,53 @@ def test_native_frozen_decode_keeps_full_values_and_fingerprint() -> None:
     from labviz_api.research_charts import result_fingerprint
 
     assert result_fingerprint(native) == result["resultSha256"]
+
+
+def test_missing_values_are_refused_once_and_left_out_by_one_rule() -> None:
+    raw = parse_sources(
+        "project",
+        [("air.csv", b"ozone,month,temp\n41,5,67\nNA,5,72\n,5,74\n12,6,\n18,6,62\n20,6,66\n")],
+    )
+    plan = {"mapping": {"value": "ozone", "group": "month", "x": "temp"}}
+    strip = ScientificChartSpec(kind="grouped_strip", summary="none")
+    xy = ScientificChartSpec(kind="xy", summary="none")
+
+    seen = prepare(raw, PreparationPlan.model_validate(plan))
+    assert seen["summary"]["states"] == {"observed": 4, "missing": 2}
+    assert [item["reportedText"] for item in seen["observations"]][1:3] == ["NA", ""]
+    assert seen["summary"]["excluded"] == 0 and "missingReason" not in seen["plan"]
+    for spec in (strip, xy):
+        with pytest.raises(PreparationError) as refused:
+            compute_chart(seen, spec)
+        params = {"count": 2, "row": 3}
+        assert (refused.value.code, refused.value.params) == ("missing-values", params)
+
+    # One rule leaves them out, and an X that is not there too; the reason given by hand stays.
+    decision = {"observationId": seen["observations"][1]["id"], "reason": "Broken tube"}
+    kept = prepare(
+        raw,
+        PreparationPlan.model_validate(
+            plan | {"missingReason": "No value", "exclusions": [decision]}
+        ),
+    )
+    reasons = [item["exclusionReason"] for item in kept["observations"]]
+    assert reasons == [None, "Broken tube", "No value", "No value", None, None]
+    assert kept["summary"]["excluded"] == 3 and kept["summary"]["withheldReasons"] == []
+    for spec in (strip, xy):
+        result = compute_chart(kept, spec)
+        assert len(result["points"]) == 3 and len(result["excluded"]) == 3
+
+
+def test_only_an_x_is_missing() -> None:
+    data = prepared_csv("v,dose\n1,1\n2,\n3,3\n", value="v", x="dose")
+    with pytest.raises(PreparationError) as refused:
+        compute_chart(data, ScientificChartSpec(kind="xy", summary="none"))
+    assert (refused.value.code, refused.value.params) == ("missing-values", {"count": 1, "row": 3})
+
+
+def test_a_declared_state_still_needs_its_own_decision() -> None:
+    raw = parse_sources("project", [("s.csv", b"v,state\nNA,below_detection\n2,observed\n")])
+    plan = {"mapping": {"value": "v", "state": "state", "limit": None}, "missingReason": "No value"}
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(plan))
+    assert refused.value.code == "limit-required"

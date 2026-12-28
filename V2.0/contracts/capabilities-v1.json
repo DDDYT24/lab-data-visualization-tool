@@ -839,6 +839,10 @@
       "fields"
     ],
     "missing-pivot-key": [],
+    "missing-values": [
+      "count",
+      "row"
+    ],
     "nested-values": [
       "column"
     ],
@@ -985,6 +989,12 @@
     "table-names-first": [
       "column",
       "cell"
+    ],
+    "table-no-value": [
+      "row",
+      "column",
+      "cell",
+      "count"
     ],
     "table-repeated-level": [
       "file",

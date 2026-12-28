@@ -110,6 +110,17 @@ def is_number(text: str) -> bool:
         return False
 
 
+#: What people and programs write where there is no value. Words that can mean a result ("none",
+#: "nd") and Excel's other errors are not among them.
+NO_VALUE = frozenset(
+    {"na", "n/a", "n.a.", "#n/a", "nan", "null", "missing", *"-.\u2013\u2014", "--"}
+)
+
+
+def no_value(text: str) -> bool:
+    return text.strip().casefold() in NO_VALUE
+
+
 DecimalSign = Literal[".", ","]
 #: What spreadsheets put between thousands, beside a point or a comma.
 SPACES = " \u00a0\u2009\u202f'\u2019"
@@ -168,6 +179,15 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
     them or in none, so one cell can settle what another leaves open.
     """
     cell = text.strip()
+    if no_value(cell) and not x:
+        fail(
+            "table-no-value",
+            f"Row {row}, {column}: {cell} stands for no value.",
+            row=row,
+            column=column,
+            cell=cell,
+            count=sum(map(no_value, others)),
+        )
     signed = (shown_number(cell, "."), shown_number(cell, ","))
     if signed == (None, None):
         if x:
@@ -213,13 +233,15 @@ def refuse_cell(text: str, column: str, row: int, others: Iterable[str], *, x: b
 def refuse_names(rows: list[dict[str, Any]], fields: list[str], line: int) -> None:
     """Refuse a first column that names the rows, each once, beside columns of numbers."""
     names, *others = ([row["cells"][field].strip() for row in rows] for field in fields)
-    named = [name for name in names if name]
+    named = [name for name in names if name and not no_value(name)]
     if (
         others
         and len(set(named)) == len(named) > 1
         and not any(map(_means_number, named))
         and any(cell for column in others for cell in column)
-        and all(_means_number(cell) for column in others for cell in column if cell)
+        and all(
+            _means_number(cell) or no_value(cell) for column in others for cell in column if cell
+        )
     ):
         fail(
             "table-names-first",

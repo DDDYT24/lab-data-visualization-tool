@@ -186,8 +186,11 @@ def test_each_file_has_its_own_decimal_sign() -> None:
         # The signs of the values are asked about next.
         ([["Region", "Sales"], ["North", "$4"], ["South", "$5"]], "table-names-first"),
         # A repeated or single name is a slip, and so are words among the numbers.
-        ([["Region", "Sales"], ["n/a", "4"], ["n/a", "5"]], "table-invalid-number"),
-        ([["WT", "KO"], ["n/a", "4"], ["3", "5"]], "table-invalid-number"),
+        ([["Region", "Sales"], ["North", "4"], ["North", "5"]], "table-invalid-number"),
+        ([["WT", "KO"], ["high", "4"], ["3", "5"]], "table-invalid-number"),
+        # A word for "no value" is neither a name nor a slip.
+        ([["Region", "Sales"], ["North", "4"], ["South", "n/a"]], "table-names-first"),
+        ([["WT", "KO"], ["n/a", "4"], ["3", "5"]], "table-no-value"),
         ([["WT", "KO"], ["high", "low"], ["mid", "5"]], "table-invalid-number"),
         ([["WT"], ["high"], ["low"]], "table-invalid-number"),
         ([["WT", "KO"], ["high", ""], ["low", ""]], "table-invalid-number"),
@@ -199,3 +202,21 @@ def test_names_in_the_first_column_are_told_from_slips(cells: list[list[str]], c
     with pytest.raises(PreparationError) as refused:
         prepare(raw, PreparationPlan.model_validate(table["plan"]))
     assert refused.value.code == code
+
+
+def test_words_for_no_value_are_counted_and_emptied_on_request() -> None:
+    cells = [["WT", "NA"], ["1", "NA"], ["n/a", "\u2013"], ["-2", "."], ["none", "0"]]
+    table = cleaned("column", cells, None)["table"]
+    raw = parse_sources("project", [(table["name"], table["text"].encode())])
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    assert (refused.value.code, refused.value.params) == (
+        "table-no-value",
+        {"row": 2, "column": "NA", "cell": "NA", "count": 4},
+    )
+    read = read_pasted(TableRequest(table_type="column", cells=cells, clear_words=True))
+    # The names of columns stay, and "none" may well be a result.
+    assert read["cells"] == [["WT", "NA"], ["1", ""], ["", ""], ["-2", ""], ["none", "0"]]
+    rows = [["Dose", "A"], ["NA", "NA"], ["1", "2"]]
+    read = read_pasted(TableRequest(table_type="grouped", cells=rows, clear_words=True))
+    assert read["cells"][1] == ["NA", ""]

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from .refusals import PreparationError
+from .refusals import PreparationError, refuse_missing
 from .render_contract import GEOMETRY
 from .research_contract import ResearchModel
 
@@ -117,6 +117,7 @@ def build_strip(
     included = [item for item in observations if item["exclusionReason"] is None]
     if not included:
         raise PreparationError("strip-empty", "No included observations to plot.")
+    refuse_missing([item for item in included if item["state"] == "missing"])
     if any(item["state"] != "observed" for item in included):
         raise PreparationError(
             "strip-non-observed", "Review non-observed measurements and explicit exclusions."

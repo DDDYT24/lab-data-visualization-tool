@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from ...refusals import PreparationError
+from ...refusals import PreparationError, refuse_missing
 from ..fit.nonlinear import LOGISTIC, METHOD, fit_model
 from ..stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -30,6 +30,10 @@ X_POOLING_FAMILIES = {"two_groups", "groups", "two_factor", "one_sample"}
 
 def observed_x(result: Result) -> list[float]:
     x_values = [point["observation"].get("xValue") for point in result["points"]]
+    if any(x is not None for x in x_values):
+        refuse_missing(
+            [p["observation"] for p in result["points"] if p["observation"]["xValue"] is None]
+        )
     if any(x is None or not math.isfinite(x) for x in x_values):
         raise PreparationError("chart-xy-x-missing", "Map finite numeric X for every observation.")
     return x_values

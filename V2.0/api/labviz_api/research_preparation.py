@@ -23,6 +23,7 @@ from .table_rules import (
     TableBlock,
     fail,
     is_number,
+    no_value,
     numbered,
     plain_number,
     refuse_cell,
@@ -195,6 +196,11 @@ class PreparationPlan(ResearchModel):
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)
+    #: Leaves out every observation without a value, or without the X it is mapped to, for this
+    #: reason. A rule and not a list, so it holds for other data and after a filter too.
+    missing_reason: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: Where the data come from when they follow a workbook.
     workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -341,9 +347,12 @@ def parse_sources(
 
 
 def number(row: dict[str, Any], field: str, text: str | None = None) -> float | None:
-    """The number of a field of a row, or ``text`` in its place; a refusal names its line."""
+    """The number of a field of a row, or ``text`` in its place; a refusal names its line.
+
+    None for a blank cell and for a word that says there is no value.
+    """
     value = row["cells"][field] if text is None else text
-    if value.strip() == "":
+    if value.strip() == "" or (text is None and no_value(value)):
         return None
     if not is_number(value):
         # A field that a step wrote comes from no cell of its own.
@@ -406,8 +415,7 @@ def transform(
                 scale = Decimal(UNITS[source_unit][1]) / Decimal(target_scale)
                 for field in [step.value_field] + ([step.limit_field] if step.limit_field else []):
                     value = cells[field]
-                    if value.strip():
-                        number(row, field)
+                    if number(row, field) is not None:
                         try:
                             converted = Decimal(value) * scale
                         except InvalidOperation:
@@ -765,7 +773,12 @@ def prepare(raw: dict[str, Any], plan: PreparationPlan) -> dict[str, Any]:
             "notes": get("notes"),
             "recordLink": get("record_link"),
             "lineage": row["origins"][mapping.value],
-            "exclusionReason": exclusion_map.get(row["id"]),
+            "exclusionReason": exclusion_map.get(row["id"])
+            or (
+                plan.missing_reason
+                if state == "missing" or (mapping.x and x["xValue"] is None)
+                else None
+            ),
         }
         observations.append(observation)
         states[state] += 1

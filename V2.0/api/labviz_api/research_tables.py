@@ -36,6 +36,7 @@ from .table_rules import (
     canonical,
     chart_columns,
     fail,
+    no_value,
     read_chart_grid,
     source_cells,
     stable_id,
@@ -85,6 +86,8 @@ class TableRequest(ResearchModel):
     workbook: WorkbookOrigin | None = None
     #: Asked for by the user: take currency, percent and thousands out of the numbers, which
     #: have this decimal sign. The cells that come back are plain, and the grid shows them.
+    #: Empties the cells that hold a word for "no value".
+    clear_words: bool = False
     decimal_sign: DecimalSign | None = None
 
     @model_validator(mode="after")
@@ -135,6 +138,12 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    if request.clear_words and request.table_type not in CHART_TABLES:
+        start = int(request.table_type != "column")
+        rows[1:] = [
+            [*row[:start], *("" if no_value(cell) else cell for cell in row[start:])]
+            for row in rows[1:]
+        ]
     units = {}
     if request.decimal_sign and len(rows) > 1 and request.table_type not in CHART_TABLES:
         rows, percent = without_signs(
