@@ -83,7 +83,7 @@ async function openXY(page: Page, csv: string, rowCount: number) {
   await expect(research.getByText(new RegExp(`${rowCount} source rows`))).toBeVisible();
   await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
-    ["Independent experimental unit", "sample"], ["Numeric X", "dose"]]) {
+    ["Independent experimental unit", "sample"], ["X, a number or date", "dose"]]) {
     const control = research.getByRole("combobox", { name: label, exact: true });
     await control.fill(field);
     await control.press("Tab");

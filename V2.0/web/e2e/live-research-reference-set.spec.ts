@@ -51,7 +51,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   const mapping = [
     [t("Measurement value", "测量值"), reference.y],
     [t("Sample ID", "样本编号"), reference.sample],
-    [t("Numeric X", "数值 X"), reference.x],
+    [t("X, a number or date", "X（数字或日期）"), reference.x],
   ];
   if ("group" in reference) mapping.push([t("Group", "分组"), reference.group]);
   // R13 is read both ways: without units its curves are not compared.

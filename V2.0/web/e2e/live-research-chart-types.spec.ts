@@ -140,7 +140,7 @@ test("a type is taken by a press during which the first figure comes", async ({ 
   await unlock(page);
   const research = await openFiles(page, resolve("../contracts/fixtures/v25", "R14_enzyme_kinetics.csv"));
   await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
-  for (const [name, column] of [["Measurement value", "rate"], ["Sample ID", "replicate"], ["Numeric X", "substrate_uM"]]) {
+  for (const [name, column] of [["Measurement value", "rate"], ["Sample ID", "replicate"], ["X, a number or date", "substrate_uM"]]) {
     const field = research.getByRole("combobox", { name, exact: true });
     await field.fill(column!);
     await field.press("Tab");
