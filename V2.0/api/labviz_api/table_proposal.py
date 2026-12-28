@@ -317,6 +317,21 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     return _groups([first, *others])
 
 
+def names_and_values(rows: list[list[str]]) -> dict[str, str] | None:
+    """The two columns of a table that holds nothing but the name of a group and a value in each
+    row: parted into its groups it loses nothing."""
+    if len(rows) < 3:
+        return None
+    columns = [column for column in _columns(rows) if column.header or column.said]
+    names = [column for column in columns if column.names and not column.dated]
+    values = [column for column in columns if column.numeric]
+    if len(columns) != 2 or len(names) != 1 or len(values) != 1:
+        return None
+    group, value = names[0], values[0]
+    again = 1 < group.levels <= GROUPS and 2 * group.levels <= len(group.said)
+    return {"group": group.header, "value": value.header} if again else None
+
+
 def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:
     """The proposal for means beside their errors: how they are read follows from the means."""
     columns = _columns(rows)

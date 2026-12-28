@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from labviz_api.engine.layers import LAYERS, first_chart
 from labviz_api.engine.layers.base import FirstOf
 from labviz_api.main import create_app
-from labviz_api.table_proposal import propose_roles, propose_table
+from labviz_api.table_proposal import names_and_values, propose_roles, propose_table
 
 
 def rows(text: str) -> list[list[str]]:
@@ -103,6 +103,21 @@ def test_replicates_are_known_however_their_name_comes_again(again: str) -> None
     named = ["Tension", "Wool A", "Wool A (2)", "Wool B", "Wool B (2)"]
     body = [["L", "26", "30", "27", "14"], ["M", "18", "21", "42", "26"]]
     assert propose_table([named, *body]) == ("grouped", "factor_strip", None)
+
+
+@pytest.mark.parametrize(
+    ("table", "long"),
+    [
+        ("Treatment|Value A|1.1 A|1.2 B|2.1 B|2.2", {"group": "Treatment", "value": "Value"}),
+        ("长度|品种 1.4|甲 1.3|甲 4.5|乙 4.1|乙", {"group": "品种", "value": "长度"}),
+        # Another column would be lost, and a name in each row is no group.
+        ("Treatment|Dose|Value A|1|1.1 A|2|1.2 B|1|2.1 B|2|2.2", None),
+        ("Gene|Value Actb|1.1 Tp53|1.2 Myc|2.1 Gapdh|2.2", None),
+        ("WT|KO 1.5|2.5 1.6|2.4 1.4|2.2 1.5|2.1", None),
+    ],
+)
+def test_names_and_values_alone_are_parted(table: str, long: dict[str, str] | None) -> None:
+    assert names_and_values(rows(table)) == long
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:

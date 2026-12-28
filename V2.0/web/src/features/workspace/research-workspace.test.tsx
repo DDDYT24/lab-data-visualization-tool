@@ -1544,6 +1544,24 @@ describe("a table nobody has said anything of yet", () => {
     await vi.waitFor(() => expect(type()).toContain("XY · Mean, SEM, n"));
   });
 
+  it("is parted into its groups where it holds names and values alone, once", async () => {
+    const long = { group: "supp", value: "len" };
+    const ask = vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "grouped_strip", long });
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, input, given) =>
+      ({ cells: input.long ? [["VC", "OJ"], ["1", "2"], ["3", "4"]] : given, refusal: null, table: null }) as never);
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("supp\tlen\nVC\t1\nOJ\t2\nVC\t3\nOJ\t4");
+    await vi.waitFor(async () => { await act(async () => {}); expect(grid()).not.toContain("supp"); });
+    expect(read.mock.calls.find(([, input]) => input.long)![1]).toMatchObject({ long });
+    // Undo gives the table as it was pasted, and it is not parted again.
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!.click());
+    await act(async () => {});
+    expect(grid()).toContain("supp");
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
   it("keeps what was chosen before the answer came", async () => {
     let answer!: (found: typeof curve) => void;
     vi.spyOn(researchApi, "proposal").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
