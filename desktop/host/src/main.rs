@@ -88,6 +88,8 @@ struct State {
     entry_utc_seconds: f64,
     entry_instant: Instant,
     downloads: Mutex<downloads::Downloads>,
+    /// The daily copies offered in place of damaged work, until one is chosen.
+    choice: Mutex<Option<Value>>,
 }
 
 fn now() -> f64 {
@@ -374,33 +376,47 @@ fn send(app: &AppHandle, message: Value) {
         }
     };
 }
-/// The chosen path goes to the local controller only: not to the page and not to a log.
 fn choose_workbook(app: &AppHandle, request: &Value) {
-    let app = app.clone();
-    let identifier = request["requestId"].clone();
     let extensions: Vec<String> = request["extensions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|value| value.as_str().map(str::to_string))
         .collect();
+    choose(app, request, "workbook-chosen", move |dialog| {
+        dialog
+            .set_title("Link a workbook / 链接工作簿")
+            .add_filter("Excel, CSV, TSV, TXT", &extensions)
+            .pick_file()
+    });
+}
+fn choose_folder(app: &AppHandle, request: &Value) {
+    choose(app, request, "folder-chosen", |dialog| {
+        dialog
+            .set_title("Folder for the daily backups / 每日备份的文件夹")
+            .pick_folder()
+    });
+}
+/// The chosen path goes to the local controller only: not to the page and not to a log.
+fn choose(
+    app: &AppHandle,
+    request: &Value,
+    answer: &'static str,
+    pick: impl FnOnce(rfd::FileDialog) -> Option<PathBuf> + Send + 'static,
+) {
+    let app = app.clone();
+    let identifier = request["requestId"].clone();
     // On its own thread, so that status messages and the window behind the dialog keep running.
     std::thread::spawn(move || {
         let window = app
             .get_webview_window("main")
             .filter(|_| get_state(&app).visible.load(Ordering::SeqCst));
-        let selected = window.and_then(|window| {
-            rfd::FileDialog::new()
-                .set_title("Link a workbook / 链接工作簿")
-                .add_filter("Excel, CSV, TSV, TXT", &extensions)
-                .set_parent(&window)
-                .pick_file()
-        });
+        let selected = window.and_then(|window| pick(rfd::FileDialog::new().set_parent(&window)));
         // A name Windows cannot express as text is sent empty and refused by the controller.
         let path = selected.map(|path| path.to_str().unwrap_or_default().to_string());
         send(
             &app,
-            json!({"action":"workbook-chosen","requestId":identifier,"path":path}),
+            json!({"action":answer,"requestId":identifier,"path":path}),
         );
     });
 }
@@ -442,6 +458,7 @@ fn build_startup(app: &AppHandle) -> Result<(), String> {
                 // Return from WebView2's navigation callback before running
                 // desktop actions or a modal message loop on the UI thread.
                 let action = url.host_str().unwrap_or_default().to_string();
+                let detail = url.path().trim_start_matches('/').to_string();
                 let handle = action_app.clone();
                 std::thread::spawn(move || {
                     let next = handle.clone();
@@ -449,12 +466,19 @@ fn build_startup(app: &AppHandle) -> Result<(), String> {
                         "retry" => begin(&next),
                         "logs" => open_logs(&next),
                         "exit" => quit(&next, false),
+                        "copy" => send(&next, json!({"action":"copy-chosen","id":detail})),
                         _ => {}
                     });
                 });
                 false
             } else {
                 url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+            }
+        })
+        // A window that was opened for the choice has nothing to show it with before.
+        .on_page_load(|window, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Finished {
+                offer_copies(window.app_handle());
             }
         })
         .build()
@@ -545,7 +569,9 @@ fn quit(app: &AppHandle, confirmed: bool) {
     if state.exiting.load(Ordering::SeqCst) {
         return;
     }
-    if !confirmed {
+    // While a copy is chosen nothing is open that could be lost.
+    let choosing = state.choice.lock().unwrap().is_some();
+    if !confirmed && !choosing {
         let running = state
             .child
             .lock()
@@ -600,10 +626,19 @@ fn quit(app: &AppHandle, confirmed: bool) {
         app.exit(0);
     });
 }
+fn offer_copies(app: &AppHandle) {
+    if let (Some(choice), Some(window)) = (
+        &*get_state(app).choice.lock().unwrap(),
+        app.get_webview_window("startup"),
+    ) {
+        let _ = window.eval(format!("offer({choice})"));
+    }
+}
 fn startup_message(app: &AppHandle, message: &str, failed: bool) {
+    *get_state(app).choice.lock().unwrap() = None;
     if let Some(window) = app.get_webview_window("startup") {
         let encoded = serde_json::to_string(message).unwrap();
-        let _=window.eval(format!("document.getElementById('message').textContent={encoded};document.getElementById('retry').hidden={};",if failed{"false"}else{"true"}));
+        let _ = window.eval(format!("tell({encoded},{failed})"));
     }
 }
 fn failed(app: &AppHandle, details: String) {
@@ -856,6 +891,8 @@ fn begin(app: &AppHandle) {
             if spec.workbook_dialog {
                 content["workbookDialog"] = json!(true);
             }
+            // A runtime from before the daily copies does not read this.
+            content["dailyCopies"] = json!(true);
             fs::write(&session, content.to_string()).map_err(|e| e.to_string())?;
             let mut child = Command::new(spec.payload.join("runtime/python/python.exe"))
                 .args(["-B", "-X", "utf8"])
@@ -1006,6 +1043,16 @@ fn begin(app: &AppHandle) {
                         });
                     }
                     Some("choose-workbook") => choose_workbook(&app, &value),
+                    Some("choose-folder") => choose_folder(&app, &value),
+                    Some("choose-copy") => {
+                        let next = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            *get_state(&next).choice.lock().unwrap() = Some(value);
+                            let _ = build_startup(&next);
+                            offer_copies(&next);
+                            event(&get_state(&next), "copies-offered");
+                        });
+                    }
                     Some("exit-waiting") => event(&state, "exit-waiting-for-active-work"),
                     Some("suspended") => {
                         let next = app.clone();
@@ -1124,6 +1171,7 @@ fn main() {
         entry_utc_seconds,
         entry_instant,
         downloads: Mutex::new(downloads::Downloads::default()),
+        choice: Mutex::new(None),
     });
     let app_state = state.clone();
     std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");

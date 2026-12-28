@@ -14,6 +14,13 @@
   "readiness": ["loopback-url", "candidate-id", "profile-id", "owned-launcher-pid", "existing-api-instance-identity-check"],
   "adapter": {"metadata": "window.labvizDesktop", "apiBase": "current-origin/api/v1", "nativeAuthority": "no-application-invoke-commands", "externalSchemes": ["http", "https", "mailto"], "internalNewWindow": "navigate-existing-window"},
   "preferences": {"storage": "profileRoot/preferences.json", "write": "atomic-replace-and-fsync", "transport": "loopback-exact-origin-with-random-token", "allowedKeys": ["labviz:user-preferences:v1", "labviz:v23:interface-mode:v1"], "locales": ["en", "zh"], "draftsIncluded": false},
+  "dailyCopies": {
+    "since": "optional: absent from the session before V2.9",
+    "sessionField": "dailyCopies",
+    "folderDialog": {"controllerToHost": "choose-folder: requestId", "hostToController": "folder-chosen: requestId, path or null"},
+    "damagedWork": {"controllerToHost": "choose-copy: copies (id, createdUtcSeconds), failed", "hostToController": "copy-chosen: id"},
+    "routes": ["GET /maintenance/daily", "POST /maintenance/daily-folder", "POST /maintenance/submit go-back"]
+  },
   "workbookLinks": {
     "since": "optional: absent from the runtime manifest, the session and the transport before V2.7",
     "manifestField": "workbookLinksSha256",
