@@ -304,6 +304,22 @@ line and mentioned in the result.
 **Normalisation to a control.** Every value is divided by the mean of the control in its batch if
 batches are declared, otherwise by the mean of all control values, as fold change or percent.
 
+## Histograms and heat maps
+
+**Histogram.** All groups share the same bins, at multiples of the width. A value on a limit counts in the
+bin above it. The width is yours, or 1, 2 or 5 times a power of ten: the one nearest to the median, over
+the groups, of the smaller of the Sturges and Freedman-Diaconis widths. It is never so small that more
+than about 100 bins result, and at least 1 for whole numbers, which stand in the middle of bins 1 wide.
+A histogram counts readings, not units, and shows their number or their percentage of the group.
+
+**Heat map of a table.** Each cell is the mean of its readings; the repeated readings of a unit are averaged
+first. The scale runs from the smallest to the largest cell, or evenly to both sides of 0 where there are
+values below and above it. Cells without a value are crossed.
+
+**Heat map of correlations.** Pearson's r or Spearman's rho of each pair of columns, over the rows where both
+have a value; the note gives the range of these n. If a cell has several readings, their mean enters. The
+scale always runs from −1 to 1. No p-values are given, as many pairs are looked at together.
+
 ## Charts made from an imported file
 
 These have fits and error bars, but no tests. Rows with a missing value in a column that is needed
@@ -353,6 +369,8 @@ The tests compare LabViz with numbers computed by R 4.6.2 from synthetic data. T
 | Michaelis-Menten, one-phase | `nls` | 2e-3 |
 | Peaks | `nls` with exact derivatives | 1e-6; residual sum of squares 1e-9 |
 | Area under the curve | trapezoids written out in R | 1e-12 |
+| Histogram | `hist`; the widths written out with `IQR` | counts equal; widths 1e-12; percentages 1e-9 |
+| Heat map | `tapply`, `cor` with `pairwise.complete.obs` | 1e-9 |
 
 The peaks are also checked against the certified values of NIST for
 [Gauss1, Gauss2 and Gauss3](https://www.itl.nist.gov/div898/strd/nls/nls_main.shtml), to 1e-6.
