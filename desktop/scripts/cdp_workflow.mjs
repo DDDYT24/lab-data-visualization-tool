@@ -222,7 +222,9 @@ try {
       await reuse.getByRole('button', { name: 'Create figure from new data', exact: true }).click();
       await expect(templates.getByRole('status')).toHaveText('New figure saved. The old one is unchanged.', { timeout: 180000 });
       const boards = (await api(await get(base + '/figure-boards'))).boards;
-      await select(reuse, 'Saved figure for template / output', new RegExp(boards[0].id.slice(0, 8)));
+      // Both figures can have one title and one minute; the value of the option tells them apart.
+      await reuse.getByRole('combobox', { name: 'Saved figure for template / output', exact: true }).click();
+      await page.locator(`[role="option"][data-value="${boards[0].id}"]`).click();
       await reuse.getByRole('button', { name: 'Preview included output files', exact: true }).click();
       await expect(reuse.getByTestId('output-preview')).toContainText('panels/A-source.csv');
       await reuse.getByRole('textbox', { name: 'Figure legend (Chinese)', exact: true }).fill('桌面验证图注');
