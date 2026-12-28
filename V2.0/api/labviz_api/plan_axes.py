@@ -112,6 +112,8 @@ def apply_axis_controls(
             if zero and wanted.get("scale", "log10") != "log10":
                 # These scales have a 0 of their own.
                 move_x(panel["marks"], zero["at"], 0.0)
+                for mark in panel["marks"]:
+                    mark.pop("breaks", None)
                 axis = {key: value for key, value in axis.items() if key != "zero"}
                 xs = [x for mark in panel["marks"] for x in mark_values(mark, "x")]
                 axis["domain"] = list(nice_axis(min(xs), max(xs))[0])

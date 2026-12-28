@@ -237,7 +237,7 @@ type PlanAxis = RenderPlan["panels"][number]["axes"]["x"];
 /** Starting values for a new annotation, placed on round values of the source chart's axes. */
 export function noteDefaults(kind: Exclude<FigureAnnotation["kind"], "bound_bracket">, axes: { x: PlanAxis; y: PlanAxis } | null, scales: PanelDraft["axes"]): FigureAnnotation {
   const values = (axis: PlanAxis | undefined, scale: AxisDraft) => {
-    const ticks = (axis?.ticks ?? []).map((tick) => tick.value).filter((value) => scale.scale !== "log10" || value > 0);
+    const ticks = (axis?.ticks ?? []).map((tick) => tick.value).filter((value) => (scale.scale !== "log10" || value > 0) && value > (axis?.zero?.breakAt ?? -Infinity));
     return ticks.length ? ticks : scale.scale === "log10" ? [1, 10] : [0, 1];
   };
   const xs = values(axes?.x, scales.x), ys = values(axes?.y, scales.y);

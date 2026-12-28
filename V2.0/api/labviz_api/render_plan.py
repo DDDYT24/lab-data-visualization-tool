@@ -515,7 +515,7 @@ def merge_layers(plans: list[dict[str, Any]]) -> dict[str, Any]:
             )
         for name in ("x", "y"):
             axis, more = panel["axes"][name], other["axes"][name]
-            if axis["scale"] != more["scale"] or (
+            if (axis["scale"], axis.get("zero")) != (more["scale"], more.get("zero")) or (
                 axis["scale"] == "category" and categories(axis) != categories(more)
             ):
                 raise PreparationError(

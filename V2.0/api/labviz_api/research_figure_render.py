@@ -82,7 +82,7 @@ from .render_plan import (
     plan_bytes,
     plan_hash,
 )
-from .render_plan_draw import NOTE, NOTE_LABEL, draw_notes, layer_lift
+from .render_plan_draw import NOTE, NOTE_LABEL, draw_break, draw_notes, layer_lift
 from .research_chart_render import (
     COLORS,
     VECTOR_TEXT,
@@ -472,8 +472,8 @@ def check_shared(spec: FigureBoardSpec | FigureSpec, charts: list[dict[str, Any]
             )
 
 
-def check_zero_doses(panels: list[dict[str, Any]]) -> None:
-    """On a shared log axis a dose of 0 has one place, left of every dose of every panel."""
+def shared_zero(panels: list[dict[str, Any]]) -> dict[str, float] | None:
+    """The one place of a dose of 0 on a shared log axis, left of every dose of every panel."""
     zeros = [zero for panel in panels if (zero := panel["axes"]["x"].get("zero"))]
     if zeros and (
         any(zero != zeros[0] for zero in zeros)
@@ -489,6 +489,7 @@ def check_zero_doses(panels: list[dict[str, Any]]) -> None:
             "figure-zero-dose",
             "Panels with a dose of 0 share X only where their lowest dose above 0 is the same.",
         )
+    return zeros[0] if zeros else None
 
 
 def is_lying(plan: dict[str, Any] | None) -> bool:
@@ -1282,8 +1283,14 @@ def share_axes(drawing: Drawing) -> None:
         getter = "get_" + side + "lim"
         setter = "set_" + side + "lim"
         limits = [getattr(ax, getter)() for ax in drawing.axes]
-        if dimension == "x":
-            check_zero_doses([plan["panels"][0] for plan in drawing.plans if plan is not None])
+        if dimension == "x" and (
+            zero := shared_zero([plan["panels"][0] for plan in drawing.plans if plan is not None])
+        ):
+            for ax, plan in zip(drawing.axes, drawing.plans, strict=True):
+                if plan is not None and "zero" not in plan["panels"][0]["axes"]["x"]:
+                    # A panel without a dose of 0 shows the same axis.
+                    plan["panels"][0]["axes"]["x"]["zero"] = zero
+                    draw_break(ax, plan["panels"][0]["axes"]["x"])
         # Heatmaps use reversed y limits; preserve orientation as well as the domain.
         low, high = min(min(v) for v in limits), max(max(v) for v in limits)
         reverse = limits[0][0] > limits[0][1]

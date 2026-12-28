@@ -254,6 +254,9 @@ describe("figure draft", () => {
     const linear = { scale: "linear" as const, domain: null, ticks: null };
     expect(noteDefaults("bracket", axes, { x: linear, y: linear })).toEqual({ kind: "bracket", x: [0, 1], y: 10, label: "" });
     expect(noteDefaults("hline", axes, { x: linear, y: { ...linear, scale: "log10" } })).toEqual({ kind: "hline", value: 10, label: "" });
+    // The place a dose of 0 is drawn at is no value of the axis.
+    const dosed = { ...axes, x: { ...axis("linear", [0.2, 1, 10]), scale: "log10" as const, zero: { at: 0.2, breakAt: 0.45 } } };
+    expect(JSON.stringify(noteDefaults("vline", dosed, { x: linear, y: linear }))).not.toContain("0.2");
     expect(noteDefaults("rect", null, { x: linear, y: linear })).toEqual({ kind: "rect", x: [0, 1], y: [0, 1], label: "" });
   });
 });

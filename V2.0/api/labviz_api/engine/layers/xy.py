@@ -306,7 +306,9 @@ def plan(context: PlanContext) -> LayerPlan:
             built.legend.append(
                 {"label": name, "color": color, "symbol": "line" if cells else "marker"}
             )
-    if regression := result.get("xyRegression"):
+    regression = result.get("xyRegression")
+    # On a log axis a line that begins at a dose of 0 has no place to begin.
+    if regression and not (result.get("xScale") == "log10" and regression["x"][0] == 0):
         analysis = result["analysis"]
         estimate = analysis["result"]["estimate"]
         label = f"Pearson r = {estimate['value']:.4g}"

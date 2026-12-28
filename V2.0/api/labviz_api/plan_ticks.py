@@ -180,6 +180,15 @@ def move_x(marks: list[dict[str, Any]], old: float, new: float) -> None:
             mark["x"] = [new if x == old else x for x in mark["x"]]
 
 
+def zero_dose_words(zero: dict[str, float]) -> tuple[str, str]:
+    """Both places in three digits, rounded so that a limit or tick typed from them is taken."""
+    words = []
+    for key, whole in (("at", math.floor), ("breakAt", math.ceil)):
+        digits = 2 - math.floor(math.log10(zero[key]))
+        words.append(scale_label(whole(zero[key] * 10.0**digits) / 10.0**digits))
+    return words[0], words[1]
+
+
 def controlled_axis(
     axis: dict[str, Any], control: dict[str, Any], values: list[float]
 ) -> dict[str, Any]:
@@ -200,7 +209,10 @@ def controlled_axis(
         )
     if axis["scale"] == "category":
         raise PreparationError("axis-control-category", "A category axis has no scale or limits.")
-    scale = control["scale"]
+    scale, zero = control["scale"], axis.get("zero")
+    if zero:
+        # Its place belongs to the axis, also where only the curve is drawn.
+        values = [zero["at"], *values]
     if axis.get("dates") and scale != "linear":
         raise PreparationError("axis-date-scale", "An axis of dates keeps its even scale.")
     if scale == "log10" and any(value <= 0 for value in values):
@@ -221,20 +233,19 @@ def controlled_axis(
     # The same bound the built axes keep: a span that is not a finite, positive float has no ticks.
     if not sys.float_info.min <= high - low < math.inf:
         raise PreparationError("chart-axis-range", "These values are too extreme to plot.")
-    if scale == "log10" and low <= 0:
-        raise PreparationError("axis-log-nonpositive", "A log axis needs limits above zero.")
-    zero = axis.get("zero")
     if zero:
         # 0 is always told, so it may stand among the chosen ticks.
         chosen_ticks = chosen_ticks and [value for value in chosen_ticks if value != 0]
-        if low > zero["at"] or min([high, *(chosen_ticks or [])]) <= zero["breakAt"]:
-            at, break_at = (scale_label(float(f"{zero[key]:.3g}")) for key in ("at", "breakAt"))
+        if not 0 < low <= zero["at"] or min([high, *(chosen_ticks or [])]) <= zero["breakAt"]:
+            at, break_at = zero_dose_words(zero)
             raise PreparationError(
                 "axis-zero-dose",
-                f"The dose 0 stands at {at}, left of the break at {break_at}.",
+                "Limits and ticks must leave the dose 0 and its break in sight.",
                 at=at,
                 breakAt=break_at,
             )
+    elif scale == "log10" and low <= 0:
+        raise PreparationError("axis-log-nonpositive", "A log axis needs limits above zero.")
     if chosen_ticks is not None:
         chosen = [float(value) for value in chosen_ticks]
         if any(not low <= value <= high for value in chosen):
