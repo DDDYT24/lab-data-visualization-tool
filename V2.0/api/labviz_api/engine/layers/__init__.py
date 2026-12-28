@@ -18,7 +18,7 @@ from . import (
     violin,
     xy,
 )
-from .base import Layer
+from .base import FirstOf, Layer
 
 
 class Layers(dict[str, Layer]):
@@ -43,6 +43,12 @@ LAYERS: dict[str, Layer] = Layers(
         heat_grid,
     )
 )
+
+
+def first_chart(shows: FirstOf) -> str:
+    """The kind that a new table is first drawn as, by what is to be seen of it."""
+    return next(layer.kind for layer in LAYERS.values() if layer.first_for == shows)
+
 
 # The literal type of the contracts is the registry's own keys.
 if TYPE_CHECKING:

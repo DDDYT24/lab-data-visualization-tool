@@ -90,7 +90,7 @@ test("a refused paste is still there after leaving, until it is saved or discard
 
 test("a file that was opened and not applied is offered again", async ({ page }) => {
   await unlock(page);
-  const research = await openFiles(page, { name: "again.csv", mimeType: "text/csv", buffer: Buffer.from("group,value\nA,1\nB,2\n") });
+  const research = await openFiles(page, { name: "again.csv", mimeType: "text/csv", buffer: Buffer.from("group,note\nA,late\nB,early\n") });
   await expect(research.getByText("again.csv · 2 source rows")).toBeVisible();
   const own = recent(page, projectOf(page));
   await page.goBack();

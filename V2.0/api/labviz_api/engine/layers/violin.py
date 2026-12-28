@@ -130,6 +130,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="violin",
+    first_for="crowded",
     title=Text("Violin distribution", "小提琴分布图"),
     short=Text("Violin", "小提琴图"),
     options=("summary", "bandwidth", "show_points", "conditions", "orientation"),

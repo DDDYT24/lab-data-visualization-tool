@@ -12,7 +12,7 @@ import { refusals } from "@/domain/capabilities";
 import type { ResearchTable } from "@/domain/research-preparation";
 import { WEB_FILE_LIMIT_BYTES } from "@/lib/file-policy";
 import { forgetDesktopDraft, useDesktopDraft } from "@/components/layout/desktop-session";
-import { handOver, keepStartCells, useStartCells } from "@/lib/handoff";
+import { handOver, keepStartCells, markPasted, useStartCells } from "@/lib/handoff";
 import { pastedCells } from "@/lib/pasted-cells";
 import { researchHref } from "@/lib/research-navigation";
 import { MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
@@ -131,6 +131,7 @@ export function HomeScreen() {
         const { tableType, replicates, unit, xUnit, batchLabel } = draft;
         try {
           const { projectId } = await labvizApi.createTableProject({ locale, table: { tableType, replicates, unit, xUnit, cells: given, rowHeader: tt("templateFactorB") }, batchLabel });
+          markPasted(projectId);
           used();
           return open(projectId, "data");
         } catch (cause) {

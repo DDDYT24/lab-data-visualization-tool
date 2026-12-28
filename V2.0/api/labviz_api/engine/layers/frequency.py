@@ -196,6 +196,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="frequency",
+    first_for="values",
     title=Text("Histogram", "直方图"),
     short=Text("Histogram", "直方图"),
     options=("bins",),

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { preflightReportSchema } from "@/domain/preflight-report";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
-  preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema,
+  preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema, tableProposalSchema,
   researchViewSchema, savedTableSchema, workbookOriginSchema, workbookSchema, type PreparationPlan, type TableInput,
 } from "@/domain/research-preparation";
 import type { NewChartSpec } from "@/domain/research-charts";
@@ -100,6 +100,12 @@ export const researchApi = {
     const body = new FormData();
     files.forEach((file) => body.append("files", file));
     return request(path(id) + "/inspect" + (replicates ? "?replicates=true" : ""), researchSourcesSchema, { method: "POST", body });
+  },
+  /** How cells that were just pasted seem to be meant; their first rows show it. */
+  proposal(id: string, cells: string[][]) {
+    return request(path(id) + "/table/proposal", tableProposalSchema, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: cells.slice(0, 5001) }),
+    });
   },
   /** Canonical headers and the plan for the cells of the table grid. */
   table(id: string, options: TableInput, cells: string[][]) {

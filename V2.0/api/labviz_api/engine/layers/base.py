@@ -72,6 +72,11 @@ def no_numbers(_: Result) -> Result:
     return {}
 
 
+#: What there is to be seen of a new table: groups or too many values for points, a curve, groups
+#: under several conditions (with one value each), a grid of them, or one column of values.
+FirstOf = Literal["groups", "crowded", "curve", "conditions", "one value each", "matrix", "values"]
+
+
 @dataclass(frozen=True)
 class Layer:
     kind: str
@@ -83,6 +88,8 @@ class Layer:
     # kind accepts and only some use (the jitter, the density scale) is not listed.
     options: tuple[str, ...]
     plan: Callable[[PlanContext], LayerPlan]
+    # What of a new table it is the first chart for, before anybody chose one.
+    first_for: FirstOf | None = None
     # Column roles the data must map.
     roles: tuple[str, ...] = ()
     x_axis: Literal["group", "pairTimes", "groupFactorB", "numeric", "value"] = "group"

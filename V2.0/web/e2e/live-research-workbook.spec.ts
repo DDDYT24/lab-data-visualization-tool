@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { openEmptyTable, openFiles, unlock } from "./support/live";
+import { openEmptyTable, openFiles, status, unlock } from "./support/live";
 
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires the real local API and launcher bootstrap.");
 
@@ -67,6 +67,8 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await expect(notice).toContainText("A5:A8, A9:A12");
     await expect(notice).toContainText(t("3 rows hidden in Excel are in the table: 7, 10–11", "3 个在 Excel 中隐藏的行：7, 10–11"));
     if (shots) { await notice.scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/header-row-${width}-2.png` }); }
+    // It is saved and drawn as it was opened; what Excel hides is still said.
+    await expect(status(page)).toHaveText(t("Saved state", "已保存状态"));
     // Another row can be chosen without choosing the file again; the keyboard is enough.
     await research.getByRole("button", { name: t("Column names are in another row", "列名在其他行") }).press("Enter");
     // Row 3 names two columns of a table of four. The table read before stays until a row is right.

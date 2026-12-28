@@ -253,6 +253,7 @@ def told(result: Result) -> Result:
 
 LAYER = Layer(
     kind="heat_grid",
+    first_for="matrix",
     title=Text("Heat map", "热图"),
     short=Text("Heat map", "热图"),
     options=("heat",),

@@ -327,7 +327,7 @@ it("takes a long table over into the files, with its plan, and shows it as a pre
   vi.mocked(researchApi.get).mockResolvedValue({ ...view, data: { ...view.data!, plan, sources: [{ id: "s", name: "assay.xlsx [Data].tsv", sha256: shas.read, bytes: 9 }] } } as never);
   const next = { ...plan, exclusions: [{ observationId: "o2", reason: "Spilled" }], workbook: origin(shas.saved) };
   compare.mockImplementation(async () => changed(shas.saved, "40", { data: null, next: { name: "assay.xlsx [Data].tsv", text: "group\tvalue\nWT\t40", plan: next, groups: {} } }));
-  vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["group", "value"], sources: [], rows: 1 });
+  vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["group", "value"], sources: [], rows: 1, proposal: null });
   const preview = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: "saved", data: view.data! });
   await open();
   await save(shas.saved);

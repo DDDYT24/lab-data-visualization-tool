@@ -6,7 +6,7 @@ import { openFiles, QUICK_PLOT, unlock, status, openDetails, previewPreparation,
 test.skip(!process.env.LABVIZ_E2E_LOCAL_ACCESS_KEY, "Requires isolated local API.");
 test("cancelled preview and failed apply preserve the preparation draft", async ({ page, expectConsoleError }) => {
   await unlock(page);
-  const source = { name: "phase5.csv", mimeType: "text/csv", buffer: Buffer.from("v\n1\n2\n3\n") };
+  const source = { name: "phase5.csv", mimeType: "text/csv", buffer: Buffer.from("v,w\n1,3\n2,1\n3,2\n") };
   const research = await openFiles(page, source);
   await expect(research.getByText(/3 source rows/)).toBeVisible();
   const value = research.getByRole("combobox", { name: "Measurement value", exact: true });

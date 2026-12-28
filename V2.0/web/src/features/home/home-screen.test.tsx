@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { DesktopSession } from "@/components/layout/desktop-session";
-import { forgetHandoff, forgetUnsaved, handedOver } from "@/lib/handoff";
+import { forgetHandoff, forgetUnsaved, handedOver, takePasted } from "@/lib/handoff";
 import en from "@/messages/en.json";
 
 import { HomeScreen } from "./home-screen";
@@ -110,6 +110,8 @@ it("keeps typed cells when the screen is left, and asks before they are lost", a
 
   await click(button("Use this table"));
   expect(api.createTableProject.mock.lastCall![0].table.cells).toEqual([["WT"], ["1.5"]]);
+  // Saved at once, the project still asks once what the table seems to be.
+  expect([takePasted("p1"), takePasted("p1")]).toEqual([true, false]);
   // They are in a project now, and stay in sight until it opens.
   expect(cell("1-0").value).toBe("1.5");
   await elsewhere();

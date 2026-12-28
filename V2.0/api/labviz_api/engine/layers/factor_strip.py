@@ -55,6 +55,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="factor_strip",
+    first_for="conditions",
     title=Text("Grouped strip", "双因素分组散点图"),
     short=Text("Grouped strip", "双因素分组散点图"),
     options=("summary", "conditions", "orientation"),

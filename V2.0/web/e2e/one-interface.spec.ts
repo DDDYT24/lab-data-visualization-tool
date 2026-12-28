@@ -264,7 +264,8 @@ test("drafts, real counts, saved figures and exports are kept from task to task"
   await expect(download).toBeVisible();
   await editorToggle.click();
   expect(writes.filter((path) => path === "/api/v1/projects")).toHaveLength(1);
-  expect(writes.filter((path) => path.endsWith("/research/apply"))).toHaveLength(1);
+  // Once when the file was opened, once for the columns chosen by hand.
+  expect(writes.filter((path) => path.endsWith("/research/apply"))).toHaveLength(2);
   for (const width of [1440, 1280, 1024, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await expectFitsPage(page, width);

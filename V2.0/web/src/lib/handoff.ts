@@ -36,6 +36,12 @@ export function updateHandoff(projectId: string, given: Handoff) {
   if (waiting.has(projectId)) waiting.set(projectId, given);
 }
 
+// Projects made from a table that was pasted just now, so nobody has said yet what it is.
+const pasted = new Set<string>();
+export const markPasted = (projectId: string) => { pasted.add(projectId); };
+/** Whether the project was made so; said once. */
+export const takePasted = (projectId: string) => pasted.delete(projectId);
+
 /** It is saved or discarded, or its project is deleted. */
 export function forgetHandoff(projectId: string) {
   waiting.delete(projectId);

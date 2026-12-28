@@ -144,6 +144,7 @@ def walk(
     ask("GET", "/research/page", params=of_revision)
     ask("GET", "/research/table", params=of_revision)
     source = ask("POST", "/research/table", json=COLUMN)["table"]
+    ask("POST", "/research/table/proposal", json={"cells": COLUMN["cells"]})
     files = {"files": (source["name"], source["text"], "text/tab-separated-values")}
     ask("POST", "/research/inspect", files=files)
     ask("POST", "/research/prism", files={"file": ("a.pzfx", b"no prism file")})

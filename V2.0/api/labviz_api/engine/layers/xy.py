@@ -336,6 +336,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="xy",
+    first_for="curve",
     title=Text("XY", "XY 图"),
     short=Text("XY", "XY 图"),
     options=("summary", "show_points", "fit", "auc"),

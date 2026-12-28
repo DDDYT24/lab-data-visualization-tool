@@ -12,6 +12,7 @@ def plan(context: PlanContext) -> LayerPlan:
 
 LAYER = Layer(
     kind="factor_bar",
+    first_for="one value each",
     title=Text("Grouped bar", "双因素分组柱状图"),
     short=Text("Grouped bar", "双因素分组柱状图"),
     options=("summary", "conditions", "orientation"),

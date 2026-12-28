@@ -19,7 +19,8 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
   const text = useWording();
   const tt = useTranslations("researchTable");
   const importedFile = useWorkspaceStore((state) => state.selectedFile?.sourceFile);
-  const { busy, data, plan, columns, files, sourceRows, workbooks, edit, inspectSources, sourceName } = project;
+  const { busy, data, plan, columns, files, openedFiles, sourceRows, workbooks, edit, inspectSources, sourceName } = project;
+  const read = files.length ? files : openedFiles;
   const allColumns = [...new Set([...columns, ...(data?.columns ?? []), ...plan.steps.flatMap((step) =>
     step.kind === "wide_to_long" ? [String(step.nameField), String(step.valueField)] : [])])];
   const fields = useRef<HTMLDivElement>(null);
@@ -62,7 +63,7 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
         "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV/TXT 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</InfoTip>
       </Stack>
       {workbooks.picker}
-      {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
+      {workbooks.readFrom(read).length > 0 && <Button disabled={busy} sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(read, true)}>
         {tt("workbookOtherRow")}
       </Button>}
       <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
@@ -70,7 +71,7 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
           : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
         {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
       </Typography>
-      {workbooks.notices(files)}
+      {workbooks.notices(read)}
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
         {roles.filter(([key]) => firstRoles.has(key)).map(roleInput)}
       </Box>

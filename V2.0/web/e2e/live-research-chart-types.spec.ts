@@ -1,16 +1,16 @@
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { applyPreparation, chooseTest, openEmptyTable, openFiles, openSetup, previewPreparation, unlock } from "./support/live";
+import { applyPreparation, chooseTest, openEmptyTable, openFiles, openSetup, previewPreparation, status, unlock } from "./support/live";
 
 test.skip(process.env.LABVIZ_E2E_LIVE !== "1", "Requires the local API and built web app.");
 test.use({ permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1440, height: 900 } });
 
 const TABLE = "Vehicle\tDrug 1\tDrug 10\n797\t703\t341\n866\t632\t290\n800\t646\t403\n792\t540\t288\n736\t889\t365\n801\t610\t313\n920\t655\t275\n858\t571\t351\n";
 
-async function paste(page: Page) {
+async function paste(page: Page, table = TABLE) {
   await unlock(page);
-  await page.evaluate((text) => navigator.clipboard.writeText(text), TABLE);
+  await page.evaluate((text) => navigator.clipboard.writeText(text), table);
   await page.keyboard.press("ControlOrMeta+V");
   const charts = page.getByTestId("research-charts");
   await expect(charts.getByTestId("render-plan-chart").locator("canvas").first()).toBeVisible();
@@ -178,6 +178,28 @@ test("a press takes its type wherever the strip moves, also as the first act aft
   await expect(page.getByTestId("chart-state")).toHaveText("Not saved");
 });
 
+test("a file is drawn at once as what it seems to hold", async ({ page }) => {
+  await unlock(page);
+  const lines = Array.from({ length: 24 }, (_, i) => `${i + 1},${["Placebo", "Low", "High"][i % 3]},${50 + (i * 7) % 11}.5`);
+  const research = await openFiles(page, { name: "trial.csv", mimeType: "text/csv", buffer: Buffer.from(["id,arm,weight", ...lines].join("\n")) });
+  const charts = page.getByTestId("research-charts");
+  await expect(figure(charts)).toBeVisible();
+  await expect(tile(charts, "Raw points")).toHaveAttribute("aria-pressed", "true");
+  await expect(charts.getByTestId("chart-result")).toContainText("n = 8, 8, 8");
+  await expect(research.getByRole("combobox", { name: "Measurement value", exact: true })).toHaveValue("weight");
+  await expect(research.getByRole("combobox", { name: "Group", exact: true })).toHaveValue("arm");
+  await expect(status(page)).toHaveText("Saved state");
+});
+
+test("a pasted curve is read as XY and drawn so; undo makes it a table of groups again", async ({ page }) => {
+  const charts = await paste(page, "Time (h)\tControl\tDrug\n0\t1.0\t0.9\n2\t1.6\t2.4\n4\t2.2\t4.9\n8\t2.9\t7.7\n");
+  await expect(tile(charts, "XY")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("table-setup")).toContainText("XY");
+  await page.getByRole("button", { name: "Undo: table type", exact: true }).click();
+  await expect(page.getByTestId("table-setup")).toContainText("Column");
+  await expect(tile(charts, "Raw points")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("files say in the place of the figure which column a type needs, and lead to its field", async ({ page }) => {
   await unlock(page);
   await openEmptyTable(page);
@@ -185,7 +207,7 @@ test("files say in the place of the figure which column a type needs, and lead t
   await page.getByRole("button", { name: "Files", exact: true }).click();
   const charts = page.getByTestId("research-charts");
   // Without a named measurement nothing fits.
-  await page.getByLabel("Research source files", { exact: true }).setInputFiles({ name: "assay.csv", mimeType: "text/csv", buffer: Buffer.from("reading,arm,day\n1.2,A,1\n1.4,A,2\n1.9,A,1\n2.2,B,1\n2.4,B,2\n2.9,B,2\n") });
+  await page.getByLabel("Research source files", { exact: true }).setInputFiles({ name: "assay.csv", mimeType: "text/csv", buffer: Buffer.from("reading,other\n1.9,2.4\n1.4,1.1\n1.2,2.2\n2.9,1.7\n2.4,1.2\n2.2,2.9\n") });
   await expect(charts.getByTestId("chart-missing")).toContainText("measurement");
   await expect(strip(charts).locator("[data-fits=true]")).toHaveCount(0);
   await charts.getByRole("button", { name: "Choose the column", exact: true }).click();

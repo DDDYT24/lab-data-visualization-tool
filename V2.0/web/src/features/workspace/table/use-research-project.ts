@@ -9,15 +9,15 @@ import { alongXKind, pairedKind } from "@/domain/capabilities";
 import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView } from "@/domain/research-preparation";
-import { letter, newTableDraft, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal } from "@/domain/research-preparation";
+import { letter, newTableDraft, numericFirstRow, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
 import { useEditHistory } from "@/features/workspace/shared/use-edit-history";
 import type { TableReading } from "@/features/workspace/shared/table-offer";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchApi, type WorkbookComparison } from "@/lib/api/research-api";
-import { forgetHandoff, handedOver, updateHandoff } from "@/lib/handoff";
+import { forgetHandoff, handedOver, takePasted, updateHandoff } from "@/lib/handoff";
 import { startOf } from "@/lib/workspace-store";
 
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
@@ -93,6 +93,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const [files, setFiles] = useState<File[]>([]);
   const workbooks = useWorkbooks(projectId);
   const [columns, setColumns] = useState<string[]>([]);
+  // The files that were saved as they were opened: what was found in them is still told.
+  const [openedFiles, setOpenedFiles] = useState<File[]>([]);
   const [sourceRows, setSourceRows] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   // Until then it is not known whether the project begins with a table or with files.
@@ -182,9 +184,24 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (!tables) return;
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
-      setFiles(tables); setColumns(inspected.columns); setSourceRows(inspected.rows);
+      setFiles(tables); setOpenedFiles([]); setColumns(inspected.columns); setSourceRows(inspected.rows);
       // Files chosen by hand are not the version of the linked workbook, and what they miss was not looked at.
-      setPlan((now) => ({ ...now, workbook: undefined, missingReason: undefined, dateOrder: undefined }));
+      const next = { ...latest.current.plan, workbook: undefined, missingReason: undefined, dateOrder: undefined };
+      setPlan(next);
+      // Columns that the files do not have were chosen for other ones, unless a step makes them.
+      if (!inspected.proposal || next.steps.length || inspected.columns.includes(next.mapping.value ?? "")) return;
+      const { kind, ...roles } = inspected.proposal, { settings: charted } = latest.current;
+      const proposed = { ...next, mapping: { defaultUnit: next.mapping.defaultUnit ?? null, ...roles } };
+      setPlan(proposed);
+      // The first files of a project are saved and drawn at once as what they seem to hold, as a
+      // pasted table is. What cannot be prepared so waits with its columns named, to be put right.
+      if (latest.current.view?.revisionId) return;
+      if (sameValue(charted, newChartSettings())) setSettings({ ...charted, ...changedKind(charted, kind) });
+      setOperation("computing");
+      const result = await prepare(proposed, tables);
+      if (!result) return;
+      await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
+      setSourceRows(inspected.rows); setOpenedFiles(tables);
     });
   }
 
@@ -219,8 +236,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       }
       else if (kept) {
         setTable(kept.table); setTableProblem(kept.refusal); setDirty(true);
-        if (kept.pasted) setPasted(kept.table.cells);
+        if (kept.pasted) { setPasted(kept.table.cells); void proposeTable(kept.table.cells); }
       }
+      if (takePasted(projectId) && saved) void proposeTable(saved.cells);
     }).catch((cause: unknown) => {
       if (active) setError(cause);
     }).finally(() => {
@@ -505,7 +523,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setCancelled(false);
     setFiles([]); setDirty(false); onAccept();
     setParked(null); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
-    setTableNotice(undefined); setSourceRows(null);
+    setTableNotice(undefined); setSourceRows(null); setOpenedFiles([]);
     const nextEntry = saved ? "table" : next.data ? "files" : entry;
     const nextPlan = (nextBeside ? undefined : next.data?.plan as PreparationPlan | undefined) ?? (nextEntry === "table" ? tablePlan : emptyPlan);
     const nextTable = saved ?? newTableDraft(tt);
@@ -550,8 +568,22 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  const latest = useRef({ table, editTable });
-  useEffect(() => { latest.current = { table, editTable }; });
+  function takeProposal({ tableType, kind }: TableProposal) {
+    if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });
+    if (tableType !== "column") return takeWithChart({ ...table, tableType }, kind, "tableType");
+    if (kind !== settings.kind) editor.change(changedKind(settings, kind), true);
+  }
+  /** Reads a table that was just pasted as what it seems to be, as one step that undo takes back. */
+  async function proposeTable(cells: string[][]) {
+    if (!tableHasValues(cells) || numericFirstRow(cells)) return;
+    // Without an answer it stays the plain table that it is.
+    const found = await researchApi.proposal(projectId, cells).catch(() => null);
+    const now = latest.current;
+    // Whoever has edited the table or chosen something meanwhile has said what it is.
+    if (found && now.table.cells === cells && now.table.tableType === "column" && sameValue(now.settings, settings)) now.takeProposal(found);
+  }
+  const latest = useRef({ table, plan, view, settings, editTable, takeProposal });
+  useEffect(() => { latest.current = { table, plan, view, settings, editTable, takeProposal }; });
   const readPrism = async (file: File) => {
     let found: Awaited<ReturnType<typeof researchApi.prism>> | null = null;
     await run(async () => { found = await researchApi.prism(projectId, file); });
@@ -565,9 +597,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     ...(view?.tables ?? []).map(({ tableType, revisionId }) => ({ name: tableType, revisionId })),
   ];
   return {
-    projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
+    projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, openedFiles, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, chooseUnit, editTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, proposeTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

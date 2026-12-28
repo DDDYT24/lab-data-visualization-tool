@@ -38,7 +38,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
   const text = useWording();
   const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
-  const { opened, view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted,
+  const { opened, view, preview, beside, holdings, entry, table, struck, plan, chartTableEntry, dirty, busy, tableProblem, exclusionsDropped, prismOpened, offeredPrism, pasted, proposeTable,
     editor, run, chooseUnit, editTable, readTableAs, chooseEntry, openPrism, readPrism, openSaved, saveTable } = project;
   const survivalEntry = entry === "table" && table.tableType === "survival";
   const steps = plan.steps.filter((step) => !isGridStep(step)).length;
@@ -80,7 +80,7 @@ export function ResearchTablePanel({ project, details, figure, trace, onLeave, o
         measured={editor.settings.valueTitle ?? ""}
         measurement={<TextField size="small" label={tt("measurement")} value={editor.settings.valueTitle ?? ""} slotProps={{ htmlInput: { maxLength: 160 } }}
           onChange={(event) => editor.change({ valueTitle: event.target.value || null })} />}
-        onChange={editTable} />
+        onChange={editTable} onPasted={(cells) => void proposeTable(cells)} />
       {!preview && <ExclusionsDropped count={exclusionsDropped} />}
       {tableProblem && <Alert severity="error" data-testid="research-table-problem" action={tableOffer(tableProblem, readTableAs, busy)}>{refusalText(tableProblem)}</Alert>}
       {chartTableEntry && struck && <Alert severity="info" data-testid="research-struck-left-out">

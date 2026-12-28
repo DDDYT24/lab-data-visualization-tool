@@ -37,7 +37,9 @@ const inEditor = (target: EventTarget) => (target as HTMLElement).closest("input
  * spreadsheet does; a paste on an untouched template replaces it from A1. The API reads the
  * cells at preview.
  */
-export function ResearchTableEntry({ value, onChange, disabled = false, pasted, measurement, measured, source, more, folded, figure, trace, foot = false }: {
+export function ResearchTableEntry({ value, onChange, onPasted, disabled = false, pasted, measurement, measured, source, more, folded, figure, trace, foot = false }: {
+  /** Told the cells of a table that was pasted in the place of the empty one. */
+  onPasted?: (cells: string[][]) => void;
   /** Cells pasted on the home screen: told as if they had been pasted here. */
   pasted?: string[][];
   /** The field that names what was measured, which is the chart's, and what it holds. */
@@ -147,6 +149,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     if (count > 1 && untouched) setSetupChosen(false);
     if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader, dropped });
     set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
+    if (count > 1 && untouched) onPasted?.(next);
   }
   const latest = useRef(write);
   useEffect(() => { latest.current = write; });

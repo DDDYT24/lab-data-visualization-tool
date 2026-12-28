@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { layerKinds } from "@/domain/capabilities";
 import generatedPlan from "../../../contracts/preparation-plan-v1.schema.json";
 
+const layerKindSchema = z.enum(layerKinds);
 export const preparationPlanSchema = z.fromJSONSchema(
   generatedPlan as Parameters<typeof z.fromJSONSchema>[0],
 );
@@ -80,6 +82,8 @@ export const researchPreviewSchema = z.object({
 });
 export const researchSourcesSchema = z.object({
   columns: z.array(z.string()), sources: z.array(source), rows: z.number(),
+  // Which columns seem to be what, and the first chart of them; null where nothing says so.
+  proposal: z.object({ value: z.string(), kind: layerKindSchema, group: z.string().optional(), x: z.string().optional() }).nullable(),
 });
 export type ResearchView = z.infer<typeof researchViewSchema>;
 export type ResearchPreview = z.infer<typeof researchPreviewSchema>;
@@ -105,6 +109,9 @@ export const tableTypes = ["column", "grouped", "xy", "contingency", "survival"]
 export const tableReplicates = ["experimental_units", "technical_repeats", "repeated_units", "paired_rows"] as const;
 export type TableType = (typeof tableTypes)[number];
 export type TableReplicates = (typeof tableReplicates)[number];
+/** How a pasted grid seems to be meant, and its first chart; a table of counts or times has its own. */
+export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kind: layerKindSchema.nullable() });
+export type TableProposal = z.infer<typeof tableProposalSchema>;
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
 /** What replicates mean in a table of this type: a column table has no rows to follow a unit over, the others no pairs. */
 export const fitsReplicates = (tableType: TableType, replicates: TableReplicates | "") => replicates !== (tableType === "column" ? "repeated_units" : "paired_rows");

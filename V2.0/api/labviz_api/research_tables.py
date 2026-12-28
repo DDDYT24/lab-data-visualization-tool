@@ -72,6 +72,12 @@ class LongColumns(ResearchModel):
     value: str
 
 
+class TableCells(ResearchModel):
+    """A grid nobody has said anything of yet."""
+
+    cells: GridCells
+
+
 class TableRequest(ResearchModel):
     table_type: Literal["column", "grouped", "xy", "contingency", "survival"]
     cells: GridCells

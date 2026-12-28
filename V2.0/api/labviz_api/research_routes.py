@@ -26,10 +26,19 @@ from .research_figure_routes import register_figure_routes
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_reuse_routes import register_reuse_routes
 from .research_store import ResearchStore, current_view, present
-from .research_tables import TableRequest, from_table, is_chart_table, read_pasted, saved_table
+from .research_tables import (
+    TableCells,
+    TableRequest,
+    from_table,
+    grid,
+    is_chart_table,
+    read_pasted,
+    saved_table,
+)
 from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
+from .table_proposal import propose_table, proposed_roles
 from .table_rules import LIMITS, PASTED_NAME
 from .workbook_files import read_workbook
 from .workbook_routes import register_workbook_routes
@@ -193,6 +202,7 @@ def register_research_routes(
                     "columns": raw["columns"],
                     "sources": raw["sources"],
                     "rows": len(raw["rows"]),
+                    "proposal": proposed_roles(raw),
                 }
         finally:
             slots.release()
@@ -276,6 +286,20 @@ def register_research_routes(
         require_access(repository, project_id, user, guest_token, ready=True)
         available()
         return read_pasted(body, project_id)
+
+    @app.post("/api/v1/projects/{project_id}/research/table/proposal")
+    def propose_reading(
+        project_id: str,
+        body: TableCells,
+        user: Any = user_dep,
+        guest_token: str | None = Cookie(default=None, alias=guest_cookie),
+        repository: Any = repository_dep,
+    ) -> dict[str, Any]:
+        """How a pasted grid seems to be meant, and its first chart; nothing is stored."""
+        require_access(repository, project_id, user, guest_token, ready=True)
+        available()
+        table_type, kind = propose_table(grid(TableRequest(table_type="column", cells=body.cells)))
+        return {"tableType": table_type, "kind": kind}
 
     @app.post("/api/v1/projects/{project_id}/research/prism")
     def read_prism_file(

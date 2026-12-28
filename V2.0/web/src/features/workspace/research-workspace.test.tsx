@@ -5,13 +5,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DesktopSession } from "@/components/layout/desktop-session";
+import { DesktopSession, forgetDesktopProject } from "@/components/layout/desktop-session";
 import type { EditLabel } from "@/domain/edit-history";
 import { PASTED_TABLE, researchTableSchema, sourceCell, type PreparationPlan, type PrismTable, type ResearchView, type TableOptions } from "@/domain/research-preparation";
 import { researchApi } from "@/lib/api/research-api";
 import { labvizApi, LabVizApiError } from "@/lib/api/labviz-api";
 import { researchChartApi } from "@/lib/api/research-chart-api";
-import { forgetHandoff, handedOver, handOver } from "@/lib/handoff";
+import { forgetHandoff, handedOver, handOver, markPasted } from "@/lib/handoff";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { WithBar } from "./shared/bar-fixture";
@@ -386,6 +386,7 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   workspaceQueries?.clear(); workspaceQueries = undefined;
   root = undefined; container?.remove();
+  forgetDesktopProject("empty-project");
   vi.restoreAllMocks();
 });
 
@@ -1512,5 +1513,94 @@ describe("a Prism file", () => {
     expect(struckCells(value)).toEqual([{ row: 1, column: 0, text: "1" }]);
     expect(sourceCell({ row: 3, column: "A", sheet: "study.pzfx / Raw" }, "Pasted table")).toBe("study.pzfx / Raw: 2, A");
     expect(sourceCell({ row: 3, column: "A", sheet: null }, "Pasted table")).toBe("Pasted table: 3, A");
+  });
+});
+
+describe("a table nobody has said anything of yet", () => {
+  const curve = { tableType: "xy", kind: "xy" } as const;
+  const type = () => container.querySelector('[data-testid="table-setup"]')!.textContent;
+  const cells = "Time\tWT\n0\t1\n2\t3";
+
+  it("is read as what it seems to be, as one step that undo takes back", async () => {
+    const ask = vi.spyOn(researchApi, "proposal").mockResolvedValue(curve);
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste(cells);
+    await vi.waitFor(() => expect(type()).toContain("XY"));
+    expect(ask).toHaveBeenCalledExactlyOnceWith("empty-project", [["Time", "WT"], ["0", "1"], ["2", "3"]]);
+    await act(async () => button("Undo: table type")!.click());
+    expect(type()).toContain("Column");
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("Time");
+    // What is pasted into a table that is there says nothing new of it.
+    await paste("5\t6", { row: 1, field: "c0" });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what was chosen before the answer came", async () => {
+    let answer!: (found: typeof curve) => void;
+    vi.spyOn(researchApi, "proposal").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste(cells);
+    await openSetup();
+    await act(async () => button("Grouped").click());
+    await act(async () => answer(curve));
+    expect(type()).toContain("Grouped");
+  });
+
+  it("stays a plain table when no answer comes, and is not asked about without names", async () => {
+    const ask = vi.spyOn(researchApi, "proposal").mockRejectedValue(new Error("offline"));
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("1\t2\n3\t4");
+    expect(ask).not.toHaveBeenCalled();
+    await act(async () => button("Undo: paste at A1")!.click());
+    await paste(cells);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(type()).toContain("Column");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("is asked about once in a project made from a paste on the home screen", async () => {
+    const ask = vi.spyOn(researchApi, "proposal").mockImplementation(async () => {
+      // An answer from the server never comes before the table is on the screen.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { tableType: "column", kind: "violin" };
+    });
+    const saved: ResearchView = { ...emptyView, revisionId: "r1", data: {
+      schemaVersion: 1, revisionId: "r1", supported: true, sources: [{ id: "t", name: PASTED_TABLE, sha256: "a".repeat(64), bytes: 9 }], columns: ["WT"],
+      plan: { mapping: { value: "value" }, steps: [], exclusions: [], analysisUnit: "experimental_unit", validatePairs: false, pairTimes: [] },
+      observations: [], samples: [], history: [], displayedObservations: 0, displayedSamples: 0, previewSampled: false,
+      summary: { independentUnits: 1, knownIndependentUnits: 1, samples: 1, observations: 1, states: { observed: 1 }, excluded: 0, includedObserved: 1, unknownIdentity: 0,
+        analysisUnit: "experimental_unit", withheldReasons: [], mean: 1, analysisN: 1, pairDeltas: [], pairDirection: [] },
+    } };
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["WT"], ["1"]]) } as never);
+    markPasted("empty-project");
+    await renderWorkspace("en", saved);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledExactlyOnceWith("empty-project", [["WT"], ["1"]]));
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Undo: chart type")).toBeDefined(); }, 5_000);
+    // Only the chart was chosen: the saved table is as it was.
+    expect(unsaved()).toBe(false);
+    await act(async () => root!.unmount()); container.remove();
+    await renderWorkspace("en", saved);
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
+  it("shows files at once as what they seem to hold, and leaves chosen columns alone", async () => {
+    const inspected = { columns: ["id", "arm", "weight"], sources: [], rows: 2, proposal: { value: "weight", group: "arm", kind: "violin" as const } };
+    vi.spyOn(researchApi, "inspect").mockResolvedValue(inspected);
+    const preview = vi.spyOn(researchApi, "preview").mockRejectedValue(new LabVizApiError("Not a number.", 422, "invalid-number"));
+    handOver("empty-project", { files: [new File(["id,arm,weight\n1,a,x\n"], "study.csv")] });
+    try {
+      await renderWorkspace("en");
+      await vi.waitFor(async () => { await act(async () => {}); expect(preview).toHaveBeenCalledOnce(); }, 5_000);
+      expect(preview.mock.lastCall![1].mapping).toMatchObject({ value: "weight", group: "arm" });
+      // What the preview refuses leaves the columns as proposed, to be put right there.
+      const source = container.querySelector<HTMLInputElement>('input[accept^=".csv,.tsv"]')!;
+      Object.defineProperty(source, "files", { configurable: true, value: [new File(["id,arm,weight\n2,b,3\n"], "other.csv")] });
+      await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(container.textContent).toContain("other.csv"));
+      expect(preview).toHaveBeenCalledOnce();
+    } finally { forgetHandoff("empty-project"); }
   });
 });
