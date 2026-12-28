@@ -32,6 +32,7 @@ import {
 } from "@/lib/user-preferences";
 import { UpdateError, useUpdates } from "@/lib/updates";
 
+import { DailyCopiesSetting } from "./daily-copies-setting";
 import { SettingsRow } from "./settings-row";
 import { SpaceSetting } from "./space-setting";
 
@@ -281,6 +282,7 @@ export function SettingsScreen() {
           title={t("retentionTitle")}
         />
         <UpdateSetting />
+        <DailyCopiesSetting />
         <SpaceSetting />
       </Paper>
 
