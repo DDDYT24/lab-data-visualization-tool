@@ -23,7 +23,14 @@ def rows(text: str) -> list[list[str]]:
         # Two groups of unequal size, and groups named by numbers of a dose.
         ("WT|KO 1.2|2.1 1.4|2.6 1.1|", "column", "grouped_strip"),
         ("Control|Drug|Drug+X 5.1|6.2|7.7 5.4|6.0|7.9 4.9|6.6|8.1", "column", "grouped_strip"),
-        # A curve by its header, by its unit, and by a first column that only rises.
+        # Neither sorted values nor a strong effect make a group an axis; units and numbers in
+        # brackets that both share do not either.
+        ("WT|KO 4.9|6.2 5.0|6.0 5.1|6.6 5.4|7.1 5.9|6.8", "column", "grouped_strip"),
+        ("Control|Low|High 1.1|2.0|3.3 1.2|2.2|3.1 1.4|2.1|3.9 1.9|2.6|3.0", "column", None),
+        ("siCtrl|siTP53 100|12 96|14 103|11", "column", "grouped_strip"),
+        ("Control(mg)|Drug(mg) 1.02|8.4 0.95|7.9 1.10|9.1", "column", "grouped_strip"),
+        ("WT(n=3)|KO(n=4) 1.02|1.4 0.95|1.9 1.10|1.1", "column", "grouped_strip"),
+        # A curve by its header, by its unit, and by a first column that rises evenly.
         ("Time|Control|Drug 0|1.0|1.1 2|1.5|2.4 4|2.2|4.9", "xy", "xy"),
         ("浓度(µM)|吸光度 0.1|0.11 1|0.35 10|0.92", "xy", "xy"),
         ("s|a|b 1|3.1|3.0 2|3.4|3.9 4|3.9|5.2 8|4.4|7.1 16|4.6|8.8", "xy", "xy"),
@@ -41,13 +48,25 @@ def rows(text: str) -> list[list[str]]:
         # The number of the subject is no axis.
         ("Subject|Before|After 1|5.5|6.1 2|4.9|6.0 3|5.2|5.9", "grouped", "grouped_strip"),
         ("Outcome|Smoker|Never Cancer|12|3 Healthy|40|55", "contingency", None),
+        ("Eye|Black|Brown|Red Brown|68|119|26 Blue|20|84|17", "contingency", None),
+        # Whole numbers that were measured, and no cases.
+        ("Treatment|Rep1|Rep2|Rep3 Vehicle|120|130|125 Drug|60|55|70", "grouped", "factor_strip"),
+        ("Mouse|Day1|Day2 M1|120|230 M2|110|40", "grouped", "factor_strip"),
+        ("Line|WT|KO A|120|230 B|110|40", "grouped", "factor_strip"),
+        ("Item|Rater_A|Rater_B Q1|3|4 Q2|5|1", "grouped", "factor_strip"),
+        # The number of a mouse is no axis, and a name in each row waits for the offer to part it.
+        ("Mouse|Tumor 1|120.5 2|130.2 3|118.1 4|140.4", "grouped", "grouped_strip"),
+        ("小鼠|肿瘤 1|120.5 2|130.2 3|118.1 4|140.4", "grouped", "grouped_strip"),
+        ("Treatment|Value A|1.1 A|1.2 B|2.1 B|2.2", "column", "grouped_strip"),
         ("Time|Event|Group 5|1|A 8|0|A 3|1|B", "survival", None),
         # Nothing to go by.
         ("WT 1.5", "column", "grouped_strip"),
     ],
 )
 def test_what_a_pasted_table_seems_to_be(table: str, table_type: str, kind: str | None) -> None:
-    assert propose_table(rows(table)) == (table_type, kind)
+    found = propose_table(rows(table))
+    assert found == (table_type, kind or found.kind)
+    assert (found.kind is None) == (table_type in ("contingency", "survival"))
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:
@@ -57,6 +76,32 @@ def test_too_many_values_for_points_show_their_shape() -> None:
 
 def records(header: str, make: Any, count: int = 40) -> list[list[str]]:
     return [header.split("|"), *([str(cell) for cell in make(i)] for i in range(count))]
+
+
+@pytest.mark.parametrize(
+    ("name", "number"),
+    [
+        *((name, lambda i: i + 1) for name in ("mouse", "tree", "specimen", "a", "小鼠", "sample")),
+        ("MRN", lambda i: 700000 + 37 * i),
+        ("patientid", lambda i: 1003 + 3 * i),
+        ("学号", lambda i: 20230001 + i),
+        ("tag", lambda i: 4000 + 3 * i),
+        # Each subject has several rows.
+        ("animal", lambda i: i // 2 + 1),
+    ],
+)
+def test_what_tells_records_apart_is_on_no_axis(name: str, number: Any) -> None:
+    file = records(f"{name}|arm|weight", lambda i: (number(i), "ab"[i % 2], 20.5 + i % 7))
+    assert propose_roles(file) == ("weight", first_chart("groups"), "arm", None)
+    # Wherever it stands, and beside a column that would be its curve.
+    file = records("income|tel", lambda i: (50000 + (i * 77) % 901, 13900000000 + 7123 * i))
+    assert propose_roles(file) == ("income", first_chart("values"), None, None)
+
+
+@pytest.mark.parametrize("header", ["id|sex|died", "time|event|arm", "months|status|arm"])
+def test_an_answer_of_yes_or_no_is_not_drawn_as_a_measurement(header: str) -> None:
+    first = [i + 1 if header.startswith("id") else (i * 7) % 23 + 1 for i in range(40)]
+    assert propose_roles(records(header, lambda i: (first[i], i % 2, i // 3 % 2))) is None
 
 
 @pytest.mark.parametrize(

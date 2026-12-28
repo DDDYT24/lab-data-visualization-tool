@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Literal, NamedTuple
@@ -36,7 +37,7 @@ class Roles(NamedTuple):
 
 
 #: Rows that are looked at: what a table is shows in its first ones.
-ROWS = 5000
+ROWS = 2000
 #: More groups than this are subjects or labels, not groups of a first chart.
 GROUPS = 12
 #: A curve needs so many places on its X axis.
@@ -50,15 +51,15 @@ FEW = 20
 
 #: Headers of what is set or passes by itself, not measured: the X of a chart.
 _X = re.compile(
-    r"\b(x|time|times|hours?|hrs?|h|minutes?|mins?|seconds?|secs?|days?|weeks?|months?|years?|yrs"
+    r"\b(x|time|times|timestamps?|hours?|hrs?|h|minutes?|mins?|seconds?|secs?|days?|weeks?|months?|years?|yrs"
     r"|dates?|ages?|dose|doses|dosage|conc|concs|concentrations?|dilutions?|temperatures?|temp"
-    r"|wavelength|frequency|voltage|cycles?|speed|latitude|longitude|lat|long|lon)\b"
-    r"|时间|日期|天数|小时|分钟|年份|年龄|剂量|浓度|温度|波长|频率|电压|循环",
+    r"|wavelength|frequency|voltage|cycles?|passages?|generations?|speed|latitude|longitude|lat"
+    r"|long|lon)\b|时间|日期|天数|小时|分钟|年份|年龄|剂量|浓度|温度|波长|频率|电压|循环|代数",
     re.IGNORECASE,
 )
 #: Of these, what runs on by itself: a chart follows it, however many places it has.
 _TIME = re.compile(
-    r"\b(time|times|hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|weeks?|dates?)\b"
+    r"\b(time|times|timestamps?|hours?|hrs?|minutes?|mins?|seconds?|secs?|days?|weeks?|dates?)\b"
     r"|时间|日期|天数|小时|分钟",
     re.IGNORECASE,
 )
@@ -70,19 +71,39 @@ _ID = re.compile(
     r"|编号|序号|样本|样品|病人|患者|受试者",
     re.IGNORECASE,
 )
+#: Headers of what is numbered where there are many of them, and may be the lines of a curve where
+#: there are few.
+_SUBJECT = re.compile(
+    r"\b(mouse|mice|rats?|trees?|students?|respondents?|persons?|donors?|specimens?|users?"
+    r"|genes?|proteins?|clones?|items?|members?|employees?|customers?|accounts?|orders?|invoices?|mrn|ssn|tel|telephone|mobile"
+    r"|postal|(patient|subject|sample|animal|mouse|student|user|customer|case|record|donor)ids?)\b"
+    r"|小鼠|大鼠|动物|学生|个体|电话|手机|邮编|身份证|号$",
+    re.IGNORECASE,
+)
 #: Headers of the number or name of a reading among its like.
 _REPEAT = re.compile(r"\b(replicates?|reps?|repeats?|repetition)\b|重复|平行", re.IGNORECASE)
 #: Headers of measured quantities: two of them side by side are no two groups.
 _QUANTITY = re.compile(
     r"\b(length|width|height|weight|mass|area|volume|perimeter|girth|size|rooms|income|price|cost"
     r"|sales|gdp|salinity|pressure|density|yield|count|rate|ratio|score|concentration|absorbance"
-    r"|intensity|activity|energy|power|flow|discharge|ph|od|osmolarity|growth|level)\b"
-    r"|长度|宽度|高度|重量|质量|面积|体积|压力|密度|产量|收入|价格|强度|活性|吸光度",
+    r"|intensity|activity|energy|power|flow|discharge|ph|od|osmolarity|growth|level|salary"
+    r"|population)\b|长度|宽度|高度|重量|质量|面积|体积|压力|密度|产量|收入|价格|强度|活性|吸光度|工资|人口",
+    re.IGNORECASE,
+)
+#: Headers of what was measured in several ways or on several things: no kinds of cases.
+_MEASURED = re.compile(
+    r"\b(wt|ko|wild ?type|knock ?outs?|mutants?|ctrl|controls?|vehicle|treated|untreated|drug"
+    r"|before|after|pre|post|baseline|raters?|readers?|observers?|judges?|operators?|readings?"
+    r"|measurements?|trials?|tests?|wells?)\b|对照|处理前|处理后|测量|读数",
     re.IGNORECASE,
 )
 #: A unit in brackets at the end of a header.
 _UNIT = re.compile(r"[(\[（]([^()\[\]（）]+)[)\]）]\s*$")
 _WORDS = re.compile(r"[_.\s]+|(?<=[a-z])(?=[A-Z])")
+
+
+#: The number at the end of a name in a row of them: Rep1, Day 7.
+_NUMBERED = re.compile(r"[\s_.-]*\d+$")
 
 
 def _says(pattern: re.Pattern[str], header: str) -> bool:
@@ -126,13 +147,43 @@ class Column:
     @property
     def unit(self) -> str | None:
         found = _UNIT.search(self.header)
-        return found[1].strip().casefold() if found else None
+        # "WT (n = 5)" and "Plate (2)" name no unit.
+        named = found and "=" not in found[1] and not is_number(found[1].strip())
+        return found[1].strip().casefold() if found and named else None
 
     @cached_property
-    def counts_rows(self) -> bool:
-        """1, 2, 3 ... : the number of the row."""
-        numbers = self.numbers if self.whole else []
-        return len(numbers) > 2 and numbers == [numbers[0] + at for at in range(len(numbers))]
+    def numbered(self) -> bool:
+        """1, 2, 3 ..., in any order, each as often as the others: the numbers of something."""
+        if not self.whole or self.levels < 3:
+            return False
+        often = Counter(self.numbers)
+        first = min(often)
+        in_turn = all(first + at in often for at in range(len(often)))
+        return first in (0, 1) and in_turn and len(set(often.values())) == 1
+
+    @cached_property
+    def spaced(self) -> bool:
+        """Rises by the same step or the same factor, as only what was set does."""
+        numbers = self.numbers if self.numeric else []
+        if len(numbers) <= PLACES or not all(a < b for a, b in itertools.pairwise(numbers)):
+            return False
+        steps = [b - a for a, b in itertools.pairwise(numbers)]
+        # A dilution begins at 0 now and then.
+        above = [number for number in numbers if number > 0]
+        factors = [b / a for a, b in itertools.pairwise(above)]
+        # Any sorted values lie near a factor of 1.
+        diluted = numbers[0] >= 0 and len(factors) > 2 and min(factors) >= 1.5
+        return _alike(steps) or (diluted and _alike(factors))
+
+    @cached_property
+    def tells_apart(self) -> bool:
+        """Whole numbers that never come twice and no word calls a quantity: a telephone number."""
+        return (
+            self.whole
+            and len(self.said) > PLACES
+            and self.levels == len(self.said)
+            and not (self.unit or _says(_X, self.header) or _says(_QUANTITY, self.header))
+        )
 
     @cached_property
     def identifies(self) -> bool:
@@ -144,7 +195,10 @@ class Column:
         if self.names:
             alone = self.levels == len(self.said) and _says(_ID, self.header)
             return alone or self.levels > max(GROUPS, len(self.said) / 2)
-        return (self.whole and _says(_ID, self.header)) or (self.counts_rows and not self.header)
+        many = self.levels > GROUPS or self.levels == len(self.said)
+        return self.whole and (
+            _says(_ID, self.header) or (many and (self.numbered or _says(_SUBJECT, self.header)))
+        )
 
     @cached_property
     def codes(self) -> bool:
@@ -158,6 +212,10 @@ class Column:
     @cached_property
     def dated(self) -> bool:
         return self.names and all(map(means_date, self.said[:20]))
+
+
+def _alike(numbers: list[float]) -> bool:
+    return max(numbers) <= 1.25 * min(numbers)
 
 
 def _columns(rows: list[list[str]]) -> list[Column]:
@@ -187,16 +245,12 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     replicates = _series(header) < len(others)
     unique = first.levels == len(first.cells)
     if first.names and not first.dated:
-        if (
-            unique
-            and not replicates
-            and not _says(_X, first.header)
-            and len(values) > 1
-            and len(first.cells) <= OUTCOMES
-            and all(c.whole and min(c.numbers) >= 0 and len(c.said) == len(c.cells) for c in values)
-        ):
+        if unique and not replicates and _counts(first, values):
             return TableProposal("contingency")
-        if len(values) < 2 and unique:
+        if len(values) < 2:
+            if not unique:
+                # A name and a value in each row: the plain table offers to part them into groups.
+                return _groups(values)
             return TableProposal("grouped", first_chart("one value each"))
         cells = first.levels * _series(header)
         single = sum(len(column.said) for column in values) <= cells
@@ -217,6 +271,22 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     return _groups([first, *others])
 
 
+def _counts(first: Column, values: list[Column]) -> bool:
+    """Whether cases were counted: whole numbers alone may be cells or beats as well."""
+    names = [_NUMBERED.sub("", column.header) for column in values]
+    if (
+        len(values) < 2
+        or len(first.cells) > OUTCOMES
+        or not all(c.whole and min(c.numbers) >= 0 and len(c.said) == len(c.cells) for c in values)
+        or any(_says(pattern, first.header) for pattern in (_X, _REPEAT, _ID, _SUBJECT))
+        or any(_says(pattern, name) for pattern in (_X, _REPEAT, _MEASURED) for name in names)
+    ):
+        return False
+    rows = zip(*(column.numbers for column in values), strict=True)
+    # Readings of the same thing lie close together in every row.
+    return any(max(row) > 1.5 * min(row) for row in rows)
+
+
 def _is_x(first: Column, values: list[Column], replicates: bool) -> bool:
     """Whether the first column is where the others were read, and not a group beside them."""
     if replicates or first.x:
@@ -227,15 +297,18 @@ def _is_x(first: Column, values: list[Column], replicates: bool) -> bool:
     units = {column.unit for column in values}
     if first.unit and units != {first.unit}:
         return True
-    if first.rising and first.levels > PLACES and (first.levels == len(first.cells)):
+    # A strong effect, or values that somebody sorted, make no group an axis.
+    if first.spaced:
         return True
     if len(values) > 1:
         return False
     other = values[0]
-    if other.unit or (_says(_QUANTITY, first.header) or _says(_QUANTITY, other.header)):
-        return True
-    low, high = sorted((_middle(first), _middle(other)))
-    return other.rising and other.levels > PLACES or (low > 0 and high / low > 5)
+    return other.unit != first.unit or _quantities(first) != _quantities(other)
+
+
+def _quantities(column: Column) -> set[str]:
+    words = " ".join(_WORDS.split(_UNIT.sub("", column.header)))
+    return {found[0].casefold() for found in _QUANTITY.finditer(words)}
 
 
 def _follows(column: Column, subject: Column) -> bool:
@@ -245,11 +318,6 @@ def _follows(column: Column, subject: Column) -> bool:
         told.setdefault(name, cell) == cell
         for name, cell in zip(subject.cells, column.cells, strict=True)
     )
-
-
-def _middle(column: Column) -> float:
-    ordered = sorted(map(abs, column.numbers))
-    return ordered[len(ordered) // 2]
 
 
 def _groups(columns: list[Column]) -> TableProposal:
@@ -263,6 +331,12 @@ def propose_roles(rows: list[list[str]]) -> Roles | None:
     use = [column for column in columns if column.said and not column.identifies]
     # A letter among numbers is told where it stands; the column is still one of numbers.
     numeric = [c for c in use if c.numeric]
+    plain = [c for c in numeric if not (c.tells_apart or (c.codes and c.whole) or c.x)]
+    if plain:
+        # Beside a measurement, numbers that only tell records apart are none: the first column,
+        # and long ones anywhere.
+        apart = [c for c in numeric if c.tells_apart and (c is columns[0] or min(c.numbers) > 9999)]
+        numeric = [c for c in numeric if c not in apart]
     named = [c for c in use if c.names and not c.dated and 2 <= c.levels <= GROUPS]
     codes = [c for c in numeric if c.codes]
     xs = [c for c in use if c.x and c.levels >= PLACES]
@@ -272,12 +346,13 @@ def propose_roles(rows: list[list[str]]) -> Roles | None:
     fixed = [c for c in numeric if any(_follows(c, subject) for subject in subjects)]
     xs = [c for c in xs if c not in fixed]
     free = [c for c in numeric if c not in fixed and c not in xs[:1]]
-    # Where all of them were set or scored, the one with the most steps says most.
+    # Where all of them were set or scored, the one with the most steps says most. Two steps are
+    # an answer, yes or no, and no measurement.
     measured = [c for c in free if c not in codes and not c.x] or sorted(
-        free, key=lambda column: -column.levels
+        (c for c in free if c.levels > 2), key=lambda column: -column.levels
     )
     if not measured:
-        return Roles(numeric[0].header, first_chart("values")) if numeric else None
+        return Roles(numeric[0].header, first_chart("values")) if len(numeric) == 1 else None
     value = measured[0]
     x = next((c for c in xs if c is not value), None)
     # The weight of a subject is no group; its treatment, a whole number, is one.

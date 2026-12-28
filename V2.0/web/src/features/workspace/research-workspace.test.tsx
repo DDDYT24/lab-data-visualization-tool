@@ -1603,4 +1603,38 @@ describe("a table nobody has said anything of yet", () => {
       expect(preview).toHaveBeenCalledOnce();
     } finally { forgetHandoff("empty-project"); }
   });
+
+  const inspected = { columns: ["id", "arm", "site", "weight"], sources: [], rows: 2, proposal: { value: "weight", group: "arm", kind: "violin" as const } };
+  const choose = async () => {
+    const source = container.querySelector<HTMLInputElement>('input[accept^=".csv,.tsv"]')!;
+    Object.defineProperty(source, "files", { configurable: true, value: [new File(["id,arm,site,weight\n1,a,b,3\n"], "study.csv")] });
+    await act(async () => { source.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(async () => { await act(async () => {}); expect(container.textContent).toContain("study.csv"); }, 5_000);
+  };
+
+  it("saves the first file, but not over a table that was typed and is not saved", async () => {
+    vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "grouped_strip" });
+    vi.spyOn(researchApi, "inspect").mockResolvedValue(inspected);
+    vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: null, data: measured().data! });
+    const apply = vi.spyOn(researchApi, "apply").mockResolvedValue(measured());
+    await renderWorkspace("en");
+    await act(async () => button("Files")!.click());
+    await choose();
+    await vi.waitFor(async () => { await act(async () => {}); expect(apply).toHaveBeenCalledOnce(); }, 5_000);
+
+    await act(async () => root!.unmount()); container.remove(); forgetHandoff("empty-project"); forgetDesktopProject("empty-project");
+    await renderWorkspace("en");
+    await act(async () => button("Table")!.click());
+    await paste("WT\tKO\n77.7\t2\n3\t4");
+    await act(async () => button("Files")!.click());
+    await choose();
+    const role = (name: string) => container.querySelector<HTMLInputElement>(`[data-role="${name}"] input`)!.value;
+    // The columns are filled in, and nothing is saved until it is asked for.
+    await vi.waitFor(async () => { await act(async () => {}); expect(role("value")).toBe("weight"); }, 5_000);
+    expect(role("group")).toBe("arm");
+    expect(apply).toHaveBeenCalledOnce();
+    await act(async () => button("Table")!.click());
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("77.7");
+    forgetHandoff("empty-project");
+  });
 });

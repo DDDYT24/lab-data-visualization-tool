@@ -188,14 +188,16 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       // Files chosen by hand are not the version of the linked workbook, and what they miss was not looked at.
       const next = { ...latest.current.plan, workbook: undefined, missingReason: undefined, dateOrder: undefined };
       setPlan(next);
-      // Columns that the files do not have were chosen for other ones, unless a step makes them.
-      if (!inspected.proposal || next.steps.length || inspected.columns.includes(next.mapping.value ?? "")) return;
+      const { defaultUnit = null, xUnit, ...named } = next.mapping;
+      // Whoever chose a column that these files have knows them; others were chosen for other files.
+      if (!inspected.proposal || next.steps.length || Object.values(named).some((name) => name && inspected.columns.includes(name))) return;
       const { kind, ...roles } = inspected.proposal, { settings: charted } = latest.current;
-      const proposed = { ...next, mapping: { defaultUnit: next.mapping.defaultUnit ?? null, ...roles } };
+      const proposed = { ...next, mapping: { defaultUnit, ...(xUnit && { xUnit }), ...roles } };
       setPlan(proposed);
       // The first files of a project are saved and drawn at once as what they seem to hold, as a
-      // pasted table is. What cannot be prepared so waits with its columns named, to be put right.
-      if (latest.current.view?.revisionId) return;
+      // pasted table is. What cannot be prepared so waits with its columns named, to be put right,
+      // and so do files beside a table that was worked on: saving would take its place.
+      if (latest.current.view?.revisionId || latest.current.worked) return;
       if (sameValue(charted, newChartSettings())) setSettings({ ...charted, ...changedKind(charted, kind) });
       setOperation("computing");
       const result = await prepare(proposed, tables);
@@ -579,11 +581,16 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     // Without an answer it stays the plain table that it is.
     const found = await researchApi.proposal(projectId, cells).catch(() => null);
     const now = latest.current;
+    if (now.entry !== "table" || now.saving) return;
     // Whoever has edited the table or chosen something meanwhile has said what it is.
     if (found && now.table.cells === cells && now.table.tableType === "column" && sameValue(now.settings, settings)) now.takeProposal(found);
   }
-  const latest = useRef({ table, plan, view, settings, editTable, takeProposal });
-  useEffect(() => { latest.current = { table, plan, view, settings, editTable, takeProposal }; });
+  const current = {
+    table, plan, view, settings, entry, editTable, takeProposal, saving: busy && operation === "saving",
+    worked: tableHasValues(table.cells) || edits.stack.undo.length + edits.stack.redo.length > 0,
+  };
+  const latest = useRef(current);
+  useEffect(() => { latest.current = current; });
   const readPrism = async (file: File) => {
     let found: Awaited<ReturnType<typeof researchApi.prism>> | null = null;
     await run(async () => { found = await researchApi.prism(projectId, file); });

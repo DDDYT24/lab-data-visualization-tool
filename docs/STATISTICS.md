@@ -308,16 +308,17 @@ batches are declared, otherwise by the mean of all control values, as fold chang
 
 **Histogram.** All groups share the same bins, at multiples of the width. A value on a limit counts in the
 bin above it. The width is yours, or 1, 2 or 5 times a power of ten: the one nearest to the median, over
-the groups, of the smaller of the Sturges and Freedman-Diaconis widths. It is never so small that more
-than about 100 bins result, and at least 1 for whole numbers, which stand in the middle of bins 1 wide.
+the groups, of the smaller of the Sturges and Freedman-Diaconis widths. A width chosen so gives at most
+about 150 bins and is at least 1 for whole numbers, which stand in the middle of bins 1 wide.
 A histogram counts readings, not units, and shows their number or their percentage of the group.
 
-**Heat map of a table.** Each cell is the mean of its readings; the repeated readings of a unit are averaged
-first. The scale runs from the smallest to the largest cell, or evenly to both sides of 0 where there are
+**Heat map of a table.** Each cell is the mean of its readings; where units are summarised, the repeated
+readings of a unit are averaged first. The scale runs from the smallest to the largest cell, or evenly to both sides of 0 where there are
 values below and above it. Cells without a value are crossed.
 
 **Heat map of correlations.** Pearson's r or Spearman's rho of each pair of columns, over the rows where both
-have a value; the note gives the range of these n. If a cell has several readings, their mean enters. The
+have a value, at least three of them; the note gives the range of these n. A column whose values are all
+the same has no correlation, and its cells are crossed. If a cell has several readings, their mean enters. The
 scale always runs from −1 to 1. No p-values are given, as many pairs are looked at together.
 
 ## Charts made from an imported file
