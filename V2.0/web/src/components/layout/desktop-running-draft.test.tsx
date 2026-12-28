@@ -138,6 +138,17 @@ it("lets go of projects left with nothing unsaved but the last ones, and never o
     .toEqual(["research:b", "research:c", "research:d", "research:earlier", "research:typed"]);
 });
 
+it.each([[false, "Saved", false], [true, "Saved", true]])("of an older revision with unsaved = %s asks the user only for unsaved work", async (unsaved, shown, asks) => {
+  const older = stored("Old");
+  Object.assign(older.entries[KEY]!.value, { unsaved });
+  await open(<Editor research="r2" />, { initial: older }); await wait(300);
+  expect(title()).toBe(shown);
+  expect(container.querySelector('[data-testid="desktop-recovery-warning"]') !== null).toBe(asks);
+  await click("type"); await wait(400);
+  // What the user has still to choose about is what is kept.
+  expect(last()).toMatchObject(asks ? { base: { research: "r1" }, value: { title: "Old" } } : { base: { research: "r2" }, value: { title: "Saved!" } });
+});
+
 it("does not write over a draft that could not be read before the user lets go of it", async () => {
   const broken = stored("Old");
   Object.assign(broken.entries[KEY]!.value, { file: { __labvizFile: "a".repeat(64), name: "a.csv", size: 4, type: "", lastModified: 0 } });

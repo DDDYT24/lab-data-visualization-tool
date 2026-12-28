@@ -78,6 +78,18 @@ class SessionTests(unittest.TestCase):
                 self.session.commit(self.draft('b'))
             self.assertEqual(self.session.path.read_bytes(), before)
 
+    def test_a_draft_with_nothing_unsaved_never_blocks_a_checkpoint(self):
+        value = self.draft()
+        project = next(e['projectId'] for e in value['entries'].values())
+        value['entries'] = {'chart:p1': {'version': 1, 'projectId': project, 'base': {'research': None}, 'value': {'unsaved': False}}}
+        self.save(value)
+        self.bases['p1'] = None
+        self.save(value)
+        for held in ({'unsaved': True}, {}):
+            value['entries']['chart:p1']['value'] = held
+            with self.assertRaisesRegex(ValueError, 'revision changed'):
+                self.save(value)
+
     def test_corrupt_checkpoint_is_retained_and_never_restored(self):
         self.session.path.write_bytes(b'{broken original')
         restarted = module.Session(self.root, 'profile', lambda _: self.bases)

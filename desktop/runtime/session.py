@@ -264,6 +264,11 @@ class Session:
             actual = self.bases(sorted(projects))
             for entry in entries.values():
                 project = entry["projectId"]
+                # A page left while its own save was under way keeps the revision before. Where
+                # nothing in it is unsaved, there is nothing to resolve.
+                held = entry["value"]
+                if isinstance(held, dict) and held.get("unsaved") is False:
+                    continue
                 if project and (
                     actual.get(project) is None
                     or any(

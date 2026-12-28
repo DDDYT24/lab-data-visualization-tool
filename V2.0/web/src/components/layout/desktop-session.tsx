@@ -99,10 +99,9 @@ function filesIn(value: unknown, found = new Set<File>()) {
   return found;
 }
 
-/**
- * A screen says in its draft with `unsaved` whether something in it is not saved. A project that was
- * left with nothing unsaved needs its drafts for undo only, so those of the last few are enough.
- */
+/** A screen says in its draft with `unsaved` whether something in it is not saved. Those from before 2.7 do not. */
+const settledEntry = (entry: Entry) => (entry.value as { unsaved?: boolean } | null)?.unsaved === false;
+/** A project that was left with nothing unsaved needs its drafts for undo only, so those of the last few are enough. */
 const SETTLED_KEPT = 3;
 
 function letGoOfSettled() {
@@ -110,7 +109,7 @@ function letGoOfSettled() {
   for (const [key, { projectId }] of pending) if (projectId) left.set(projectId, [...left.get(projectId) ?? [], key]);
   for (const { entry } of records.values()) if (entry.projectId) left.delete(entry.projectId);
   // A draft that does not say so, as those from before 2.7, may hold unsaved work.
-  const settled = [...left.values()].filter((keys) => keys.every((key) => !issues.has(key) && (pending.get(key)!.value as { unsaved?: boolean } | null)?.unsaved === false));
+  const settled = [...left.values()].filter((keys) => keys.every((key) => !issues.has(key) && settledEntry(pending.get(key)!)));
   const recent = settled.slice(-SETTLED_KEPT);
   for (const keys of settled) {
     // The project has its files already; here they would only take the room of others.
@@ -233,6 +232,8 @@ export function useDesktopDraft<T>(key: string, projectId: string | null, base: 
       restored.current = key;
       if (saved.projectId !== projectId || Object.keys(saved.base).length !== Object.keys(base).length || Object.entries(saved.base).some(([scope, revision]) => base[scope as keyof Base] !== revision)) {
         remember(key, { entry: { version: 1, projectId, base, value }, ready, busy });
+        // Its screen was left while its own save was under way: nothing in it is lost.
+        if (settledEntry(saved)) { pending.delete(key); notify(); return; }
         issues.set(key, "A saved revision changed or the project is unavailable. The previous draft is retained; it has not been applied. Until you choose, new edits are not kept as a draft: save them.");
         notify();
         return;
