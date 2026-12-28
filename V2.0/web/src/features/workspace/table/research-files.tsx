@@ -5,11 +5,12 @@ import { Accordion, AccordionDetails, AccordionSummary, Autocomplete, Box, Butto
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import { InfoTip } from "@/components/common/info-tip";
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
 import { shownUnit, unspecifiedUnit } from "@/domain/research-preparation";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 
-import { newRoles, roles, useWording } from "./research-words";
+import { firstRoles, newRoles, roles, useWording } from "./research-words";
 import type { ResearchDetails } from "./use-research-details";
 import type { ResearchProject } from "./use-research-project";
 
@@ -22,11 +23,12 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
   const allColumns = [...new Set([...columns, ...(data?.columns ?? []), ...plan.steps.flatMap((step) =>
     step.kind === "wide_to_long" ? [String(step.nameField), String(step.valueField)] : [])])];
   const fields = useRef<HTMLDivElement>(null);
+  const named = [...roles, ...newRoles].filter(([key]) => !firstRoles.has(key) && plan.mapping[key]).length;
   const open = form.expandedSections.metadata ?? false;
   // A field in the fold takes the focus when the fold has opened.
   const [unfolded, setUnfolded] = useState(open);
   useEffect(() => {
-    const field = wanted && unfolded && fields.current?.querySelector<HTMLInputElement>(`[data-role="${wanted}"] input`);
+    const field = wanted && (unfolded || firstRoles.has(wanted)) && fields.current?.querySelector<HTMLInputElement>(`[data-role="${wanted}"] input`);
     if (!field) return;
     field.focus(); lookFor(null);
   }, [wanted, unfolded, lookFor]);
@@ -39,23 +41,25 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
   );
 
   return <Stack ref={fields} spacing={2}>
-      <Typography variant="body2">{text(
-        "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV/TXT files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
-        "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV/TXT 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</Typography>
       {importedFile && /\.(csv|tsv|txt|xlsx|xlsm)$/i.test(importedFile.name) && <Button variant="outlined" disabled={busy} onClick={() => inspectSources([importedFile])}>
         {text("Use the file just imported", "使用刚导入的文件")}: {importedFile.name}
       </Button>}
-      <Button component="label" variant="outlined">
-        {text("Choose research files", "选择研究数据文件")}
-        <input hidden multiple type="file" accept={RESEARCH_FILES}
-          aria-label={text("Research source files", "研究数据文件")}
-          onChange={(event) => {
-            const chosen = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            if (!chosen.length) return;
-            inspectSources(chosen);
-          }} />
-      </Button>
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+        <Button component="label" variant="outlined" fullWidth>
+          {text("Choose research files", "选择研究数据文件")}
+          <input hidden multiple type="file" accept={RESEARCH_FILES}
+            aria-label={text("Research source files", "研究数据文件")}
+            onChange={(event) => {
+              const chosen = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              if (!chosen.length) return;
+              inspectSources(chosen);
+            }} />
+        </Button>
+        <InfoTip label={text("What files can hold", "文件要求")}>{text(
+        "Choose 1–5 Excel (.xlsx) or UTF-8 CSV/TSV/TXT files with identical headers. Maximum: 50 MiB each, 100 MiB and 100,000 rows combined. Blank identity fields remain unknown.",
+        "选择 1–5 个表头一致的 Excel (.xlsx) 或 UTF-8 CSV/TSV/TXT 文件；单文件不超过 50 MiB，总计不超过 100 MiB、10 万行。未指定的样本身份保持未知。")}</InfoTip>
+      </Stack>
       {workbooks.picker}
       {workbooks.readFrom(files).length > 0 && <Button sx={{ alignSelf: "flex-start" }} onClick={() => inspectSources(files, true)}>
         {tt("workbookOtherRow")}
@@ -67,13 +71,13 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
       </Typography>
       {workbooks.notices(files)}
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
-        {roles.slice(0, 6).map(roleInput)}
+        {roles.filter(([key]) => firstRoles.has(key)).map(roleInput)}
       </Box>
       <Accordion expanded={open} slotProps={{ transition: { onEntered: () => setUnfolded(true), onExit: () => setUnfolded(false) } }} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, metadata: value } })}>
-        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{text("More metadata, limits and experimental records", "分组、配对、检出限与实验记录")}</AccordionSummary>
+        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{named ? tt("moreColumnsNamed", { count: named }) : tt("moreColumns")}</AccordionSummary>
         <AccordionDetails>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
-            {roles.slice(6).map(roleInput)}
+            {roles.filter(([key]) => !firstRoles.has(key)).map(roleInput)}
             {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
             <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}
               value={shownUnit(plan.mapping.defaultUnit)}

@@ -139,7 +139,7 @@ test("a type is taken by a press during which the first figure comes", async ({ 
   await page.route("**/research/chart-drafts?**", async (route) => { await asked; await route.continue(); });
   await unlock(page);
   const research = await openFiles(page, resolve("../contracts/fixtures/v25", "R14_enzyme_kinetics.csv"));
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [name, column] of [["Measurement value", "rate"], ["Sample ID", "replicate"], ["Numeric X", "substrate_uM"]]) {
     const field = research.getByRole("combobox", { name, exact: true });
     await field.fill(column!);

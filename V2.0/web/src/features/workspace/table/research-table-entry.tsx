@@ -10,7 +10,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
-import { clipboardText, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { clipboardText, emptyAmong, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
 import { holds, movedCells, type TraceStore } from "@/features/workspace/shared/trace";
 import { pastedCells } from "@/lib/pasted-cells";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -126,6 +126,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
   // Shown until the cells change again.
   const shown = status?.after === cells ? status : null;
+  const gaps = measurementTable && shown?.kind === "pasted" ? emptyAmong(cells, value.tableType) : 0;
 
   // A range pasted on the placeholders is the user's table, header row included.
   const isUntouched = () => JSON.stringify(cells) === JSON.stringify(templateTable(value.tableType, t));
@@ -298,6 +299,7 @@ export function ResearchTableEntry({ value, onChange, disabled = false, pasted, 
         : shown.kind === "changed" ? <Alert severity="warning">{t("pasteChanged")}</Alert>
         : <Alert severity={shown.dropped ? "warning" : "info"} role="status" data-testid="research-table-status">
           {shown.kind === "pasted" ? t("pasted", { count: shown.count }) : t("cleared")}
+          {shown.kind === "pasted" && gaps > 0 && ` ${t("pastedGaps", { count: gaps })}`}
           {shown.numericHeader && ` ${t("numericHeader")}`}
           {!!shown.dropped && ` ${t("exclusionsDropped", { count: shown.dropped })}`}
         </Alert>)}

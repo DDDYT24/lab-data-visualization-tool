@@ -5,27 +5,36 @@ import { useTranslations } from "next-intl";
 
 import type { DecimalSign } from "@/domain/research-preparation";
 
-/** How a refused table can be read after all: its numbers without their signs, or its first column as the names of the rows. */
-export type TableReading = DecimalSign | "grouped";
+/**
+ * How refused data can be read after all: numbers without their signs, the first column as the names
+ * of the rows, words for "no value" as empty cells, or without the observations that have no value.
+ */
+export type TableReading = DecimalSign | "grouped" | "cleared" | "leftOut";
 
-/** The buttons that read a refused table as what it seems to mean. Null for any other refusal. */
+type Refused = { code: string; params: Record<string, string | number> };
+/** For a code, its readings, each with the text of its button and what the text needs, and the hint they share. */
+const offers: Record<string, { hint: string; readings: (params: Refused["params"]) => [TableReading, string, Refused["params"]?][] }> = {
+  "table-signs": { hint: "signsHint", readings: ({ example, point, comma }) => ([[".", point], [",", comma]] as const)
+    .filter(([, number]) => number).map(([sign, number]) => [sign, "signsRead", { cell: example, number }]) },
+  "table-names-first": { hint: "namesHint", readings: () => [["grouped", "namesInRows"]] },
+  "table-no-value": { hint: "wordsHint", readings: ({ count }) => [["cleared", "wordsClear", { count }]] },
+  "missing-values": { hint: "missingHint", readings: ({ count }) => [["leftOut", "missingLeaveOut", { count }]] },
+};
+
+/** The buttons that read refused data as what they seem to mean. Null for any other refusal. */
 export function tableOffer(refusal: unknown, onRead: (reading: TableReading) => void, disabled = false) {
-  const { code, params } = (refusal ?? {}) as { code?: string; params?: Record<string, string | number> };
-  if (code === "table-names-first") return <TableOffer onRead={onRead} disabled={disabled} />;
-  if (code !== "table-signs" || !params || !(params.point || params.comma)) return null;
-  return <TableOffer signs={{ cell: String(params.example), ".": String(params.point), ",": String(params.comma) }} onRead={onRead} disabled={disabled} />;
+  const { code = "", params } = (refusal ?? {}) as Partial<Refused>;
+  return params && offers[code]?.readings(params).length ? <TableOffer code={code} params={params} onRead={onRead} disabled={disabled} /> : null;
 }
 
-function TableOffer({ signs, onRead, disabled }: { signs?: Record<"cell" | DecimalSign, string>; onRead: (reading: TableReading) => void; disabled: boolean }) {
+function TableOffer({ code, params, onRead, disabled }: Refused & { onRead: (reading: TableReading) => void; disabled: boolean }) {
   const t = useTranslations("researchTable");
-  const offers: [TableReading, string][] = signs
-    ? ([".", ","] as const).filter((sign) => signs[sign]).map((sign) => [sign, t("signsRead", { cell: signs.cell, number: signs[sign] })])
-    : [["grouped", t("namesInRows")]];
+  const { hint, readings } = offers[code]!;
   return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 0.5 }}>
-    {offers.map(([reading, label]) =>
-      <Tooltip key={reading} describeChild title={t(signs ? "signsHint" : "namesHint")}>
+    {readings(params).map(([reading, label, values]) =>
+      <Tooltip key={reading} describeChild title={t(hint)}>
         <Button color="inherit" variant="outlined" size="small" disabled={disabled} onClick={() => onRead(reading)} sx={{ whiteSpace: "nowrap", textTransform: "none" }}>
-          {label}</Button>
+          {t(label, values)}</Button>
       </Tooltip>)}
   </Stack>;
 }

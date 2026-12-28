@@ -11,7 +11,7 @@ test("cancelled preview and failed apply preserve the preparation draft", async 
   await expect(research.getByText(/3 source rows/)).toBeVisible();
   const value = research.getByRole("combobox", { name: "Measurement value", exact: true });
   await value.fill("v"); await value.press("Tab");
-  await research.getByRole("button", { name: "More metadata, limits and experimental records", exact: true }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns", exact: true }).click();
   const unit = research.getByRole("textbox", { name: "Unit when no unit column is mapped", exact: true });
   await unit.fill("mV");
   await page.getByRole("tab", { name: "Outputs", exact: true }).click();

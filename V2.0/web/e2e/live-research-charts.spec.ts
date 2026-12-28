@@ -81,7 +81,7 @@ async function openXY(page: Page, csv: string, rowCount: number) {
   };
   const research = await openFiles(page, source);
   await expect(research.getByText(new RegExp(`${rowCount} source rows`))).toBeVisible();
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
     ["Independent experimental unit", "sample"], ["Numeric X", "dose"]]) {
     const control = research.getByRole("combobox", { name: label, exact: true });
@@ -156,7 +156,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
     buffer: await readFile("../contracts/fixtures/v25/R09_two_factor.csv") };
   const research = await openFiles(page, source);
   await expect(research.getByText(/\d+ source rows/)).toBeVisible();
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "animal"],
     ["Independent experimental unit", "animal"], ["Group", "genotype"], ["Factor B", "treatment"]]) {
     const control = research.getByRole("combobox", { name: label, exact: true });
@@ -238,7 +238,7 @@ test("three scientific charts persist and export the same saved data", async ({ 
   const source = { name: "paired-chart.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
   const research = await openFiles(page, source);
   await expect(research.getByText(/12 source rows/)).toBeVisible();
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [
     ["Measurement value", "value"], ["Sample ID", "sample"],
     ["Independent experimental unit", "sample"], ["Unit column", "unit"],

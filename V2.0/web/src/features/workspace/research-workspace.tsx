@@ -25,7 +25,7 @@ import { ResearchCountChart } from "./chart/research-count-chart";
 import { ResearchDetailsDrawer } from "./table/research-details-drawer";
 import { ResearchSurvivalChart } from "./chart/research-survival-chart";
 import { ResearchTablePanel } from "./table/research-table-panel";
-import { useWording } from "./table/research-words";
+import { firstRoles, useWording } from "./table/research-words";
 import { tableFigureStore } from "./table/table-foot";
 import { EditHistoryButtons } from "./shared/use-edit-history";
 import { useLinkedWorkbook } from "./table/use-linked-workbook";
@@ -189,7 +189,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
       {openedTasks.has("data") && view && <Box hidden={chartTableEntry} sx={{ minWidth: 0 }}>
         <ResearchChartWorkspace active={active && task === "data" && !chartTableEntry} refreshKey={reuseGeneration} projectId={projectId} editor={editor}
           revisionId={appliedChartTable ? null : view.revisionId} table={draftTable} values={chartValues} saveTable={project.saveTable}
-          place={entry} onNameColumn={(role) => { details.change({ expandedSections: { ...details.form.expandedSections, metadata: true } }); details.lookFor(role); }}
+          place={entry} onNameColumn={(role) => { if (!firstRoles.has(role)) details.change({ expandedSections: { ...details.form.expandedSections, metadata: true } }); details.lookFor(role); }}
           // Files say what their columns hold as soon as it is named, also before they are applied.
           mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={chartGroups} levels={chartLevels} fitGroupCount={fitGroupCount}
           // While another revision takes over, a chart of the one before would be refused as out of date.

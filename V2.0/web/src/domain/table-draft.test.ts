@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import cases from "../../../contracts/fixtures/table-reading-cases.json";
-import { clipboardCells, clipboardText, groupColumns, numericFirstRow, renamedGroup, withHeldNumbers, type TableDraft } from "./table-draft";
+import { emptyAmong, clipboardCells, clipboardText, groupColumns, numericFirstRow, renamedGroup, withHeldNumbers, type TableDraft } from "./table-draft";
 
 const table = (header: string[], rows = [["1", "2", "3", "4"]], tableType: TableDraft["tableType"] = "column") => (
   { tableType, cells: [header, ...rows] } as TableDraft);
@@ -113,4 +113,18 @@ it("sees no rename where the values or the shape changed with the header", () =>
   expect(renamedGroup(before, table(["KO", "B"], [["1", "2"], ["3", "4"]]))).toBeNull();
   expect(renamedGroup(before, table(["A", "B", "C"], [["1", "2", ""]]))).toBeNull();
   expect(renamedGroup(before, { ...table(["KO", "B"], [["1", "2"]]), tableType: "xy" })).toBeNull();
+});
+
+describe("empty cells among the values", () => {
+  it.each([
+    // Groups of different size have no gap at their end.
+    ["column", [["A", "B"], ["1", "2"], ["3", ""], ["4", ""]], 0],
+    ["column", [["A", "B"], ["1", ""], ["", "2"], ["4", " "]], 2],
+    ["grouped", [["", "A", "B"], ["x", "1", ""], ["y", "3", "4"], ["", "", ""]], 1],
+    // A column that holds nothing at all is no measurement that went missing.
+    ["xy", [["X", "A", "B"], ["1", "2", ""], ["2", "", ""]], 0],
+    ["column", [], 0],
+  ] as const)("%s %#", (type, cells, count) => {
+    expect(emptyAmong(cells.map((row) => [...row]), type)).toBe(count);
+  });
 });

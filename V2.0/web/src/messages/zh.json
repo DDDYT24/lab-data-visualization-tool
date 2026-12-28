@@ -1446,6 +1446,14 @@
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
   "researchTable": {
+    "wordsClear": "清空这 {count} 格",
+    "wordsHint": "空单元格不计入图表",
+    "missingLeaveOut": "{count, plural, =0 {排除缺失值} other {排除 # 个缺失值}}",
+    "missingHint": "文件不变；图上会写明排除了多少个值",
+    "missingReason": "没有数值",
+    "pastedGaps": "数据中有 {count} 个空单元格，不计入图表。",
+    "moreColumns": "样本、单位、X 等其他列",
+    "moreColumnsNamed": "样本、单位、X 等其他列（已指定 {count} 项）",
     "namesInRows": "作为行名称",
     "namesHint": "表格改为分组表，第一列是各行的名称",
     "signsRead": "{cell} → {number}",

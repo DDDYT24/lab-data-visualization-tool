@@ -20,6 +20,8 @@ export type PreparationPlan = {
   validatePairs: boolean;
   pairTimes: string[];
   workbook?: WorkbookOrigin;
+  /** Every observation without a value, or without the X it is mapped to, is left out for this reason. */
+  missingReason?: string;
 };
 /** The unit the API stores when nobody named one. */
 export const unspecifiedUnit = "unspecified";
@@ -114,6 +116,8 @@ export type TableInput = TableOptions & {
   workbook?: WorkbookOrigin;
   /** Asks for the cells without currency, percent and thousands, their numbers having this decimal sign. */
   decimalSign?: DecimalSign;
+  /** Asks for the cells with those that hold a word for "no value" emptied. */
+  clearWords?: boolean;
 };
 export type DecimalSign = "." | ",";
 

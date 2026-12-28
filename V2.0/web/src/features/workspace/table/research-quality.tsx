@@ -2,7 +2,8 @@
 
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, FormControlLabel, Paper,
+  Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -22,7 +23,7 @@ export function ResearchQuality({ project, details }: { project: ResearchProject
   const zh = useLocale().startsWith("zh");
   const text = useWording();
   const tt = useTranslations("researchTable");
-  const { view, preview, data, busy, exclusionsDropped, excludeRefused, tableNotice, exclude, sourceName } = project;
+  const { view, preview, data, busy, exclusionsDropped, excludeRefused, tableNotice, exclude, leaveOutMissing, entry, plan, sourceName } = project;
   const { form, change, pages, turn } = details;
   const { rawValues, rowSearch, selected, reason } = form;
   const pageKey = preview?.token ?? view?.revisionId ?? "";
@@ -73,6 +74,9 @@ export function ResearchQuality({ project, details }: { project: ResearchProject
             {Object.entries(data.summary.states).map(([state, count]) => <Chip key={state}
               label={`${states[state]?.[zh ? 1 : 0] ?? state}: ${count}`} />)}
           </Stack>
+          {entry === "files" && !!(data.summary.states.missing || plan.missingReason) && <FormControlLabel
+            control={<Switch checked={Boolean(plan.missingReason)} disabled={busy} onChange={(_, on) => leaveOutMissing(on)} />}
+            label={tt("missingLeaveOut", { count: data.summary.states.missing ?? 0 })} />}
           {data.summary.withheldReasons.length ? <Alert severity="warning">
             {text("Summary withheld: ", "暂不计算汇总：")}{data.summary.withheldReasons.join(" ")}
           </Alert> : <Typography data-testid="research-mean">

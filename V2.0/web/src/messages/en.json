@@ -1446,6 +1446,14 @@
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
   "researchTable": {
+    "wordsClear": "{count, plural, one {Empty this cell} other {Empty these # cells}}",
+    "wordsHint": "Empty cells are left out of the chart",
+    "missingLeaveOut": "{count, plural, =0 {Leave out missing values} one {Leave out the missing value} other {Leave out # missing values}}",
+    "missingHint": "The file stays as it is; the figure says how many values are left out",
+    "missingReason": "No value",
+    "pastedGaps": "{count, plural, one {# empty cell among the values is left out.} other {# empty cells among the values are left out.}}",
+    "moreColumns": "Sample, unit, X and other columns",
+    "moreColumnsNamed": "Sample, unit, X and other columns ({count} named)",
     "namesInRows": "Use it as row names",
     "namesHint": "The table becomes a Grouped table: its first column names the rows",
     "signsRead": "{cell} → {number}",

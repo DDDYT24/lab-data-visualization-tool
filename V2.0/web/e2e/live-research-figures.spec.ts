@@ -23,7 +23,7 @@ test("figure layouts preserve saved panels and recover drafts", async ({ page, e
   const research = page.getByTestId("research-workspace");
   await research.getByRole("button", { name: `Use the file just imported: ${source.name}`, exact: true }).click();
   await expect(research.getByText(/12 source rows/)).toBeVisible();
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [
     ["Measurement value", "value"], ["Sample ID", "sample"],
     ["Independent experimental unit", "sample"], ["Unit column", "unit"],

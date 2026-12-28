@@ -17,7 +17,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     const source = { name: "blot.csv", mimeType: "text/csv", buffer: Buffer.from(["sample,group,value", ...rows].join("\n") + "\n") };
     const research = await openFiles(page, source);
     await expect(research.getByText(/16 source rows/)).toBeVisible();
-    await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+    await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
     for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"],
       ["Independent experimental unit", "sample"], ["Group", "group"]] as const) {
       const control = research.getByRole("combobox", { name: label, exact: true });

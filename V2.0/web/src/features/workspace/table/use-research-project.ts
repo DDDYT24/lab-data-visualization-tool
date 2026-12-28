@@ -330,8 +330,10 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   /** Reads a refused grid as what it seems to mean, as one step that undo takes back. */
   function readTableAs(reading: TableReading) {
     if (reading === "grouped") return editTable({ ...table, tableType: "grouped" }, { key: "tableType" });
+    if (reading === "leftOut") return leaveOutMissing(true);
+    const asked = reading === "cleared" ? { clearWords: true } : { decimalSign: reading };
     void run(async () => {
-      const read = await researchApi.table(projectId, { ...tableInput, decimalSign: reading }, table.cells);
+      const read = await researchApi.table(projectId, { ...tableInput, ...asked }, table.cells);
       if (!read.cells.length) return setTableProblem(read.refusal);
       // The chart may have been set meanwhile: its settings and steps stay. Another table is not this answer's.
       const now = latest.current;
@@ -420,6 +422,18 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       revision = next.revisionId;
     }, "saving");
     return revision;
+  }
+  /**
+   * Leave out every observation without a value, or keep them all again. What is applied already
+   * becomes a revision at once; a draft gets its preview.
+   */
+  function leaveOutMissing(on: boolean) {
+    const next = { ...plan, missingReason: on ? tt("missingReason") : undefined };
+    void run(async () => {
+      if (dirty || preview) return showPreview({ plan: next, files });
+      const result = await prepare(next, files);
+      if (result) await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
+    }, "saving");
   }
   const sourceName = (name: string) => name === PASTED_TABLE ? tt("pastedTable") : name;
 
@@ -525,7 +539,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
-    edits, editor, run, edit, chooseUnit, editTable, readTableAs, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

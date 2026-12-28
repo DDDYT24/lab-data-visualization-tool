@@ -20,7 +20,7 @@ test("a chart carries a test: picker, stored results, methods sentence and copy"
   const source = { name: "two-groups.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
   const research = await openFiles(page, source);
   await expect(research.getByText(/16 source rows/)).toBeVisible();
-  await research.getByRole("button", { name: "More metadata, limits and experimental records" }).click();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [
     ["Measurement value", "value"], ["Sample ID", "animal"], ["Independent experimental unit", "animal"], ["Group", "group"],
   ]) {

@@ -222,3 +222,18 @@ export function twoByTwo(cells: string[][], struck: number[][] | undefined): boo
 /** Whether a pasted table seems to have no row of names. */
 export const numericFirstRow = (cells: string[][]) => cells[0].every(
   (cell) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cell.trim()));
+
+/**
+ * How many cells for values stand empty among filled ones, and are left out of the chart. A column of
+ * a column table ends where its group does; in the other tables a row holds one level, so an empty
+ * cell beside a value counts.
+ */
+export function emptyAmong(cells: string[][], tableType: TableType): number {
+  const [header = [], ...rows] = cells;
+  const filled = (row: string[], at: number) => Boolean(row[at]?.trim());
+  const used = header.map((_, at) => at).slice(tableType === "column" ? 0 : 1).filter((at) => rows.some((row) => filled(row, at)));
+  return used.flatMap((at) => {
+    const last = rows.findLastIndex((row) => filled(row, at));
+    return rows.filter((row, line) => !filled(row, at) && (tableType === "column" ? line < last : used.some((other) => filled(row, other))));
+  }).length;
+}

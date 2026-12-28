@@ -103,6 +103,7 @@ test("drafts, real counts, saved figures and exports are kept from task to task"
   await expect(research.getByText(/3 source rows/)).toBeVisible();
   const projectPath = new URL(page.url()).pathname;
   expect(projectPath).not.toBe("/workspace/new");
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "sample"], ["Independent experimental unit", "sample"], ["Unit column", "unit"]]) {
     await research.getByRole("combobox", { name: label, exact: true }).fill(field);
     await research.getByRole("combobox", { name: label, exact: true }).press("Tab");

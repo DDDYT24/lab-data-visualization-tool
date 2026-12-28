@@ -839,6 +839,37 @@ describe("a Prism file", () => {
     expect(button("Horizontal")!.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("empties the words for no value, in the whole table", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft([["WT", "KO"], ["1", "n/a"]]) } as never);
+    const read = vi.spyOn(researchApi, "table").mockImplementation(async (_, { clearWords }, given) => tableRead(clearWords ? [["WT", "KO"], ["1", ""]] : given));
+    vi.spyOn(researchApi, "preview").mockRejectedValue({ code: "table-no-value", message: "No value", params: { row: 2, column: "KO", cell: "n/a", count: 1 } });
+    await renderWorkspace("en", savedView);
+    await openDetails();
+    await act(async () => button("Preview preparation")!.click());
+    await closeDetails();
+    await act(async () => button("Empty this cell")!.click());
+    expect(read.mock.lastCall![1].clearWords).toBe(true);
+    expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).not.toContain("n/a");
+  });
+
+  it("leaves out what a file has no value for, and takes it back", async () => {
+    const data = { ...savedView.data!, summary: { ...savedView.data!.summary, states: { observed: 2, missing: 3 } } };
+    const view = { ...savedView, data };
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
+    const preview = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: view.revisionId, data } as never);
+    const apply = vi.spyOn(researchApi, "apply").mockImplementation(async () => ({ ...view, data: { ...data, plan: { ...(data.plan as object), missingReason: "No value" } } }) as never);
+    await renderWorkspace("en", view as never);
+    await openDetails();
+    const leaveOut = () => [...document.querySelectorAll("label")].find((item) => item.textContent === "Leave out 3 missing values")!.querySelector("input")!;
+    expect(leaveOut().checked).toBe(false);
+    await act(async () => leaveOut().click());
+    expect((preview.mock.lastCall![1] as { missingReason?: string }).missingReason).toBe("No value");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(leaveOut().checked).toBe(true);
+    await act(async () => leaveOut().click());
+    expect((preview.mock.lastCall![1] as { missingReason?: string }).missingReason).toBeUndefined();
+  });
+
   it("reads names in the first column as the names of the rows", async () => {
     const cells = [["Region", "Sales"], ["North", "4"], ["South", "5"]];
     vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: draft(cells) } as never);

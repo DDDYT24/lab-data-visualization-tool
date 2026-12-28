@@ -47,7 +47,7 @@ async function openReference(page: Page, reference: Reference, zh: boolean, t: T
   }
 
   await expect(research.getByText(new RegExp(t("\\d+ source rows", "\\d+ 原始行")))).toBeVisible();
-  await research.getByRole("button", { name: t("More metadata, limits and experimental records", "分组、配对、检出限与实验记录") }).click();
+  await research.getByRole("button", { name: t("Sample, unit, X and other columns", "样本、单位、X 等其他列") }).click();
   const mapping = [
     [t("Measurement value", "测量值"), reference.y],
     [t("Sample ID", "样本编号"), reference.sample],

@@ -13,6 +13,7 @@ test("research preview, sample counts, exclusions and revision history survive r
   const source = { name: "research-repeat.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n") + "\n") };
   const research = await openFiles(page, source);
   await expect(research.getByText(/18 source rows/)).toBeVisible();
+  await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [
     ["Measurement value", "value"], ["Sample ID", "sample"],
     ["Independent experimental unit", "unitId"], ["Technical repeat", "repeat"], ["Unit column", "unit"],
