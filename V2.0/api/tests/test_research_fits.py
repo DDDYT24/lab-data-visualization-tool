@@ -547,7 +547,7 @@ def test_jacobian_standard_errors_and_wald_interval_match_an_analytic_jacobian()
         ("one_phase_decay", "1,3\n2,2\n3,1", "fit-too-few"),
         ("one_phase_growth", "0,1\n1,1\n2,1\n3,1", "fit-parameter-boundary"),
         ("one_phase_decay", "-1,5\n0,3\n1,2\n4,1", "fit-x-negative"),
-        ("four_parameter_logistic", "0,5\n1,4\n2,3\n3,2\n4,1", "axis-log-nonpositive"),
+        ("four_parameter_logistic", "-1,5\n1,4\n2,3\n3,2\n4,1", "fit-x-negative"),
     ],
 )
 def test_fit_refusals(model: nonlinear.Model, rows: str, code: str) -> None:

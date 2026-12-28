@@ -433,13 +433,19 @@ def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
     sheet.append(row)
 
 
-def plot_rows(marks: list[dict[str, Any]], dates: bool = False) -> Iterator[tuple[Any, ...]]:
-    """The numbers that are drawn; on an axis of dates X is written as one."""
+def plot_rows(
+    marks: list[dict[str, Any]], x_axis: dict[str, Any] | None = None
+) -> Iterator[tuple[Any, ...]]:
+    """The numbers that are drawn; X as its axis tells it, a date or a dose of 0."""
+    dates, zero = ((x_axis or {}).get(key) for key in ("dates", "zero"))
+
+    def place(x: float) -> float | str:
+        return date_text(x) if dates else 0 if zero and x == zero["at"] else x
 
     def told(key: str, value: Any) -> Any:
-        if not dates or not key.startswith("x") or value is None:
+        if not (dates or zero) or not key.startswith("x") or value is None:
             return value
-        return [date_text(each) for each in value] if isinstance(value, list) else date_text(value)
+        return [place(each) for each in value] if isinstance(value, list) else place(value)
 
     for mark in marks:
         columns = {key: told(key, mark.get(key)) for key in PLOT_COLUMNS}
@@ -743,8 +749,7 @@ def materialize(
                     layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
                 ]
             ]
-        dates = bool(plan and plan["panels"][0]["axes"]["x"].get("dates"))
-        for values in plot_rows(marks, dates):
+        for values in plot_rows(marks, plan and plan["panels"][0]["axes"]["x"]):
             xlsx_row(sheet, values)
         if at_risk := plan and plan["panels"][0].get("riskTable"):
             ticks = plan["panels"][0]["axes"]["x"]["ticks"]

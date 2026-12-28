@@ -83,10 +83,6 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
         )
     if request.model == LOGISTIC:
         result["xScale"] = "log10"
-        if any(point["x"] <= 0 for point in result["points"]):
-            raise PreparationError(
-                "axis-log-nonpositive", "A log dose-response chart requires doses above zero."
-            )
     frozen = []
     for group in result["groups"]:
         label = group["label"]
@@ -279,7 +275,11 @@ def plan(context: PlanContext) -> LayerPlan:
         if cells:
             x = [cell["x"] for cell in cells]
             y = [cell["summary"] for cell in cells]
-            built.above.append(line(f"xy-mean:{group['position']}", name, color, x, y))
+            means = line(f"xy-mean:{group['position']}", name, color, x, y)
+            if result.get("xScale") == "log10" and x[0] == 0 and len(x) > 1:
+                # A dose of 0 stands apart on a log axis.
+                means["breaks"] = [1]
+            built.above.append(means)
             built.y_values.extend(y)
             if "error" in cells[0]:
                 built.above.append(

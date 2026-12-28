@@ -65,6 +65,16 @@
             }
           ],
           "title": "Dates"
+        },
+        "zero": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ZeroDose"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1892,6 +1902,26 @@
         "sourceRefs"
       ],
       "title": "ViolinMark",
+      "type": "object"
+    },
+    "ZeroDose": {
+      "additionalProperties": false,
+      "description": "Where the marks of a dose of 0 stand on a log axis, and where the axis is broken.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "number"
+        },
+        "breakAt": {
+          "title": "Breakat",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "breakAt"
+      ],
+      "title": "ZeroDose",
       "type": "object"
     }
   },

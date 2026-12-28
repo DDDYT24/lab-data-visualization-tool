@@ -333,6 +333,27 @@ def set_scale(ax: Any, name: str, scale: str) -> None:
     getattr(ax, f"set_{name}scale")("function", functions=(forward, inverse))
 
 
+def draw_break(ax: Any, x_axis: dict[str, Any]) -> None:
+    """The break between a dose of 0 and the log axis; it keeps its place when limits change."""
+    if zero := x_axis.get("zero"):
+        from matplotlib.path import Path
+
+        strokes = [(-0.6, -1), (0, 1), (0, -1), (0.6, 1)]
+        ax.plot(
+            [zero["breakAt"]],
+            [0],
+            transform=ax.get_xaxis_transform(),
+            marker=Path(strokes, [Path.MOVETO, Path.LINETO] * 2),
+            markersize=9,
+            markeredgewidth=0.8,
+            color="black",
+            linestyle="none",
+            clip_on=False,
+            zorder=5,
+            label="_break",
+        )
+
+
 def draw_y_axis(ax: Any, axis: dict[str, Any]) -> None:
     set_scale(ax, "y", axis["scale"])
     ax.set_yticks([t["value"] for t in axis["ticks"]], [t["label"] for t in axis["ticks"]])

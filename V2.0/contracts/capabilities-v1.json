@@ -664,6 +664,10 @@
     "axis-log-nonpositive": [],
     "axis-residuals-linear": [],
     "axis-ticks-outside": [],
+    "axis-zero-dose": [
+      "at",
+      "breakAt"
+    ],
     "bracket-chart": [],
     "bracket-method": [],
     "bracket-no-analysis": [],
@@ -792,6 +796,7 @@
     "figure-source-changed": [],
     "figure-too-large": [],
     "figure-type": [],
+    "figure-zero-dose": [],
     "file-count-limit": [],
     "file-too-large": [
       "limit"

@@ -32,6 +32,7 @@ RefusalCode = Literal[
     "axis-log-nonpositive",
     "axis-residuals-linear",
     "axis-ticks-outside",
+    "axis-zero-dose",
     "bundle-classic",
     "bundle-size",
     "chart-ambiguous-repeat",
@@ -97,6 +98,7 @@ RefusalCode = Literal[
     "figure-chart-unavailable",
     "figure-files-missing",
     "figure-incompatible-axis",
+    "figure-zero-dose",
     "figure-layer-axis",
     "figure-layer-conditions",
     "figure-layer-repeated",
@@ -294,6 +296,7 @@ RefusalCode = Literal[
 
 # Values a text needs, by the name it uses for them. The other codes carry none.
 PARAMS: dict[RefusalCode, tuple[str, ...]] = {
+    "axis-zero-dose": ("at", "breakAt"),
     "chart-comparison-order": ("groups",),
     "chart-conditions-groups": ("groups",),
     "chart-many-levels": ("limit",),

@@ -235,6 +235,23 @@ describe("render plan adapter", () => {
     expect(xAxis.axisLabel.formatter(20514.5)).toBe("2026-03-02 12:00");
   });
 
+  it("breaks a log axis beside a dose of 0, as long as it is on screen", () => {
+    const [panel] = plan.panels;
+    const zero = { at: 0.2, breakAt: 0.45 };
+    const x = { ...panel!.axes.y, scale: "log10" as const, niceRule: null, zero, domain: [0.1, 100] as [number, number], ticks: [{ value: 0.2, label: "0" }, { value: 1, label: "1" }, { value: 10, label: "10" }] };
+    const points = { kind: "points" as const, id: "p", group: "g", color: "#1768ac", marker: "o" as const, size: 4, opacity: 1, axis: "y" as const, x: [0.2, 1], y: [1, 2], sourceRefs: ["a", "b"], decimation: null };
+    const dosed = { ...plan, panels: [{ ...panel!, marks: [points], axes: { ...panel!.axes, x } }] };
+    const { xAxis: [xAxis], series: all } = buildPlanOption({ plan: dosed, text }) as Series;
+    expect(xAxis.axisLabel.customValues.map(xAxis.axisLabel.formatter)).toEqual(["0", "1", "10"]);
+    const strokes = all.find((item: { id: string }) => item.id.startsWith("break-"));
+    const frame = { coordSys: { x: 0, y: 0, width: 100, height: 50 } };
+    const drawn = strokes.renderItem(frame, { coord: ([place]: number[]) => [50 + 100 * place!, 50] });
+    expect(drawn.children.map((line: { shape: { x1: number } }) => line.shape.x1)).toEqual([-3, 0].map((left) => 50 + 100 * Math.log10(0.45) + left));
+    expect(strokes.renderItem(frame, { coord: () => [-5, 50] })).toBeNull();
+    expect(planAxisTooltip(dosed)([{ seriesName: "g", seriesIndex: 0, value: [Math.log10(0.2), 1] }])).toBe("0<br/>g: 1");
+    expect(JSON.stringify((buildPlanOption({ plan, text }) as Series).series)).not.toContain("break-");
+  });
+
   it("draws a violin as the outline of its grid and half widths", () => {
     const violin = series(0);
     expect(violin.type).toBe("custom");

@@ -106,11 +106,6 @@ def _problem(model: Model, x: list[float], y: list[float]) -> Problem:
             "fit-too-few", "The fit needs more observations and distinct x values."
         )
     raw_x = np.asarray(x, dtype=float)
-    if model == LOGISTIC and min(x) <= 0:
-        raise PreparationError(
-            "axis-log-nonpositive",
-            "The dose-response log axis requires strictly positive doses, including controls.",
-        )
     if min(x) < 0:
         raise PreparationError("fit-x-negative", "Use non-negative time or concentration values.")
     y_scale = max(map(abs, y)) or 1.0
@@ -119,18 +114,22 @@ def _problem(model: Model, x: list[float], y: list[float]) -> Problem:
     if high - low <= POSITIVE_BOUND:
         raise PreparationError("fit-parameter-boundary", "The response is effectively constant.")
     x_scale = 1.0 if model == LOGISTIC else max(x)
-    values = np.log(raw_x) if model == LOGISTIC else raw_x / x_scale
     if model == LOGISTIC:
+        # A dose of 0 stays as it is: the curve has a value there, the plateau it tends to.
+        dosed = raw_x > 0
+        values = np.log(raw_x, where=dosed, out=np.full(len(raw_x), -np.inf))
         # Estimate direction from the OLS endpoints and midpoint from the observed response range.
-        _, ends = regression_line(values.tolist(), response.tolist())
-        center = float(np.median(values))
+        _, ends = regression_line(values[dosed].tolist(), response[dosed].tolist())
+        center = float(np.median(values[dosed]))
         start = [low, high - low, center, 1.0 if ends[0] >= ends[1] else -1.0]
         lower = [-np.inf, 0, -np.inf, -np.inf]
         upper = [np.inf] * 4
     elif model == "michaelis_menten":
+        values = raw_x / x_scale
         start = [max(high, 0.1), float(np.median(values[values > 0]))]
         lower, upper = [0, 0], [np.inf] * 2
     else:
+        values = raw_x / x_scale
         plateau = float(np.mean(response[values == max(values)]))
         start = [plateau, high - low, math.log(2) / float(np.ptp(values))]
         lower, upper = [-np.inf, 0, 0], [np.inf] * 3
@@ -257,9 +256,10 @@ def fit_model(model: Model, x: list[float], y: list[float], confidence: float) -
     undetermined = set(_undetermined(rows, df))
     if model in ("one_phase_decay", "one_phase_growth"):
         undetermined.update(_no_upper_rate(problem, scaled_rss, df))
-    grid = np.linspace(min(problem.x), max(problem.x), CURVE_POINTS)
+    drawn = np.isfinite(problem.x)
+    grid = np.linspace(min(problem.x[drawn]), max(problem.x[drawn]), CURVE_POINTS)
     curve_x = np.exp(grid) if model == LOGISTIC else grid * problem.x_scale
-    curve_x[[0, -1]] = [min(problem.raw_x), max(problem.raw_x)]
+    curve_x[[0, -1]] = [min(problem.raw_x[drawn]), max(problem.raw_x[drawn])]
     curve_y = _predict(model, grid, p) * problem.y_scale
     return Fit(
         rows,

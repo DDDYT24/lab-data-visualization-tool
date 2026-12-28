@@ -164,6 +164,22 @@ def decade_ticks(scale: str, low: float, high: float) -> list[float]:
     return thinned([value for value in candidates if low <= value <= high])
 
 
+#: A dose of 0 has no place on a log axis. It stands this many times below the lowest dose, and
+#: the break of the axis halfway between. Only that dose counts, so panels of the same doses agree.
+ZERO_DOSE_BELOW = 5.0
+
+
+def zero_dose(lowest: float) -> dict[str, float]:
+    return {"at": lowest / ZERO_DOSE_BELOW, "breakAt": lowest / math.sqrt(ZERO_DOSE_BELOW)}
+
+
+def move_x(marks: list[dict[str, Any]], old: float, new: float) -> None:
+    """Put what stands at one X at another: a dose of 0 has its place on a log axis only."""
+    for mark in marks:
+        if isinstance(mark.get("x"), list):
+            mark["x"] = [new if x == old else x for x in mark["x"]]
+
+
 def controlled_axis(
     axis: dict[str, Any], control: dict[str, Any], values: list[float]
 ) -> dict[str, Any]:
@@ -207,8 +223,20 @@ def controlled_axis(
         raise PreparationError("chart-axis-range", "These values are too extreme to plot.")
     if scale == "log10" and low <= 0:
         raise PreparationError("axis-log-nonpositive", "A log axis needs limits above zero.")
-    if control["ticks"] is not None:
-        chosen = [float(value) for value in control["ticks"]]
+    zero = axis.get("zero")
+    if zero:
+        # 0 is always told, so it may stand among the chosen ticks.
+        chosen_ticks = chosen_ticks and [value for value in chosen_ticks if value != 0]
+        if low > zero["at"] or min([high, *(chosen_ticks or [])]) <= zero["breakAt"]:
+            at, break_at = (scale_label(float(f"{zero[key]:.3g}")) for key in ("at", "breakAt"))
+            raise PreparationError(
+                "axis-zero-dose",
+                f"The dose 0 stands at {at}, left of the break at {break_at}.",
+                at=at,
+                breakAt=break_at,
+            )
+    if chosen_ticks is not None:
+        chosen = [float(value) for value in chosen_ticks]
         if any(not low <= value <= high for value in chosen):
             raise PreparationError("axis-ticks-outside", "Every tick must lie inside the axis.")
         if axis.get("dates"):
@@ -225,12 +253,15 @@ def controlled_axis(
         # The rule names how the whole axis was framed; a manual domain was not framed by it.
         ticks, rule = axis_ticks(low, high), AXIS_NICE_RULE if control["domain"] is None else None
     else:
-        decades = decade_ticks(scale, low, high)
+        start = zero["breakAt"] if zero else low
+        decades = decade_ticks(scale, start, high)
         # A domain that holds under two round values gets evenly spaced ticks instead.
         ticks = (
             [{"value": value, "label": scale_label(value)} for value in decades]
             if len(decades) >= 2
-            else axis_ticks(low, high)
+            else axis_ticks(start, high)
         )
         rule = None
+    if zero:
+        ticks = [{"value": zero["at"], "label": "0"}, *ticks]
     return {**axis, "scale": scale, "domain": [low, high], "ticks": ticks, "niceRule": rule}

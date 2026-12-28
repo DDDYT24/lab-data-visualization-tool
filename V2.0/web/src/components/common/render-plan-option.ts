@@ -135,8 +135,8 @@ export function planAxisTooltip(plan: RenderPlan) {
   return (params: { seriesName: string; seriesIndex?: number; value: [number, number] }[]) => {
     const [first] = params;
     if (!first) return "";
-    const x = real(first)[0], dated = drawn[first.seriesIndex ?? 0]?.panel.axes.x.dates;
-    return [dated ? dateText(x) : names.get(x) ?? shown(x), ...params.map((item) => `${item.seriesName}: ${shown(real(item)[1])}`)]
+    const x = real(first)[0], { dates, zero } = (drawn[first.seriesIndex ?? 0]?.panel ?? plan.panels[0]!).axes.x;
+    return [dates ? dateText(x) : zero && x < zero.breakAt ? "0" : names.get(x) ?? shown(x), ...params.map((item) => `${item.seriesName}: ${shown(real(item)[1])}`)]
       .map(tooltipLabel).join("<br/>");
   };
 }
@@ -547,6 +547,22 @@ function conditionNames(panel: RenderPlanPanel, { color, fontFamily }: NoteStyle
   }] : [];
 }
 
+/** The two strokes of the break between a dose of 0 and the log axis, as the export draws them. */
+function axisBreak({ id, axes: { x, y } }: RenderPlanPanel, color: string) {
+  const { zero } = x;
+  return zero ? [{
+    id: `break-${id}`, type: "custom", coordinateSystem: "cartesian2d", clip: false, silent: true, tooltip: { show: false }, z: 10,
+    data: [[zero.breakAt, y.domain[0]]],
+    renderItem: ({ coordSys }: { coordSys: Frame }, api: RenderApi) => {
+      const [at] = api.coord([zero.breakAt, y.domain[0]]) as [number, number];
+      const foot = coordSys.y + coordSys.height;
+      // Zoomed past it, the break is not on screen.
+      return at < coordSys.x || at > coordSys.x + coordSys.width ? null : { type: "group", children: [-3, 0].map((left) => (
+        { type: "line", shape: { x1: at + left, y1: foot + 5, x2: at + left + 3, y2: foot - 5 }, style: { stroke: color, lineWidth: 1 } })) };
+    },
+  }] : [];
+}
+
 const cellMesh = (panel: RenderPlanPanel) =>
   panel.marks.find((mark): mark is MeshMark => mark.kind === "mesh" && mark.shape === "cells");
 
@@ -785,7 +801,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       // After every mark, so a mark's series index is still its place in the plan.
       ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
       ...panels.flatMap((item, index) => [
-        ...noteSeries(item, { color: colors.text, fontFamily }, countChart, zoomed), ...conditionNames(item, { color: colors.text, fontFamily }),
+        ...noteSeries(item, { color: colors.text, fontFamily }, countChart, zoomed), ...conditionNames(item, { color: colors.text, fontFamily }), ...axisBreak(item, colors.text),
       ].map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),

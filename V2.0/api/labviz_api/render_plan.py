@@ -27,7 +27,15 @@ from .engine.stats.fit_comparison import (
     pooling_notice,
     ratio_text,
 )
-from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain, controlled_axis, nice_axis
+from .plan_ticks import (
+    AXIS_NICE_RULE,
+    axis_ticks,
+    bar_domain,
+    controlled_axis,
+    move_x,
+    nice_axis,
+    zero_dose,
+)
 from .refusals import PreparationError
 from .render_contract import GEOMETRY, GRAYSCALE_PALETTE
 from .research_contract import Digest, ResearchModel
@@ -40,6 +48,10 @@ LAYERS_MAX = GEOMETRY["layers"]["max"]
 LAYER_STEP = GEOMETRY["layers"]["step"]
 # Room above the values for a result written across the plot, as a share of their range.
 RESULT_ROOM = 0.2
+ZERO_DOSE_NOTE = (
+    "A dose of 0 enters the fit as the plateau the curve tends to; it is drawn left of the break.",
+    "剂量 0 以曲线趋近的平台值参与拟合，画在断轴的左侧。",
+)
 
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 Marker = Literal["o", "s", "^", "D", "v", "|"]
@@ -74,6 +86,13 @@ def absent_when_unset(schema: dict[str, Any]) -> None:
     schema.pop("default", None)
 
 
+class ZeroDose(ResearchModel):
+    """Where the marks of a dose of 0 stand on a log axis, and where the axis is broken."""
+
+    at: float
+    break_at: float
+
+
 class Axis(ResearchModel):
     # A log10 or symlog axis places values with plan_ticks.axis_position; marks stay in data units.
     scale: Literal["linear", "category", "log10", "symlog"]
@@ -84,6 +103,10 @@ class Axis(ResearchModel):
     grid: bool
     #: Values are dates, the days since 1970-01-01; absent on every other axis.
     dates: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
+    )
+    #: Absent on every axis but a log one that shows a dose of 0.
+    zero: ZeroDose | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
     )
 
@@ -636,6 +659,10 @@ def build_research_plan(
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
     elif drawn.x_axis["scale"] == "log10":
+        lowest, highest = drawn.x_axis["domain"]
+        if lowest == 0:
+            place = zero_dose(min(p["x"] for p in result["points"] if p["x"] > 0))
+            drawn.x_axis.update(zero=place, domain=(place["at"], highest))
         try:
             drawn.x_axis = controlled_axis(
                 drawn.x_axis, {"scale": "log10"}, list(drawn.x_axis["domain"])
@@ -677,6 +704,9 @@ def build_research_plan(
             )
             y_values += [float(p["y"]) for p in points]
     marks += drawn.above
+    zero: dict[str, float] | None = drawn.x_axis.get("zero")
+    if zero:
+        move_x(marks, 0.0, zero["at"])
     if any(mark.get("shape") == "bars" for mark in drawn.below):
         domain = bar_domain(min(y_values), max(y_values))
         y_ticks = axis_ticks(*domain)
@@ -735,7 +765,9 @@ def build_research_plan(
                 disclosures.append(f"{label}. {notice}")
     if drawn.x_axis["scale"] == "log10":
         disclosures.append(
-            "对数剂量轴要求所有纳入剂量大于零。"
+            ZERO_DOSE_NOTE[zh]
+            if zero
+            else "对数剂量轴要求所有纳入剂量大于零。"
             if zh
             else "The log dose axis requires every included dose to be positive."
         )

@@ -9,7 +9,7 @@ import copy
 from typing import Any
 
 from .engine.layers.base import RESIDUALS
-from .plan_ticks import PLAIN_CONTROL, controlled_axis
+from .plan_ticks import PLAIN_CONTROL, controlled_axis, move_x, nice_axis
 from .refusals import PreparationError
 from .render_plan import plan_hash
 
@@ -108,6 +108,13 @@ def apply_axis_controls(
                 raise PreparationError(
                     "axis-residuals-linear", "The residuals under the peaks need a linear axis."
                 )
+            zero = axis.get("zero")
+            if zero and wanted.get("scale", "log10") != "log10":
+                # These scales have a 0 of their own.
+                move_x(panel["marks"], zero["at"], 0.0)
+                axis = {key: value for key, value in axis.items() if key != "zero"}
+                xs = [x for mark in panel["marks"] for x in mark_values(mark, "x")]
+                axis["domain"] = list(nice_axis(min(xs), max(xs))[0])
             values = [
                 value
                 for mark in panel["marks"]

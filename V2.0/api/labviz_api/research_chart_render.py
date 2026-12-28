@@ -32,7 +32,7 @@ from .plan_notes import marked_plan
 from .refusals import PreparationError
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
 from .render_plan import rasterize_points as rasterize_points
-from .render_plan_draw import NOTE, draw_mark, draw_notes, layer_lift, set_scale
+from .render_plan_draw import NOTE, draw_break, draw_mark, draw_notes, layer_lift, set_scale
 from .research_styles import COLORS as COLORS
 from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
 from .table_charts import shows_counts
@@ -465,6 +465,7 @@ def draw_plan(
         if conditions := panel.get("conditions"):
             draw_condition_names(ax, conditions)
         on.set_xlim(*x_axis["domain"])
+        draw_break(ax, x_axis)
         if panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
             if shows_counts(plan):

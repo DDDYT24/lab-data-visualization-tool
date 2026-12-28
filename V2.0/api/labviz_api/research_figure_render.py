@@ -54,7 +54,7 @@ from .panel_texts import (
     thin_y_ticks,
     wrap_results,
 )
-from .plan_axes import apply_axis_controls
+from .plan_axes import apply_axis_controls, mark_values
 from .plan_classic import SERIES_KINDS, build_classic_plan
 from .plan_names import LAYOUT, runs_em
 from .plan_notes import (
@@ -470,6 +470,25 @@ def check_shared(spec: FigureBoardSpec | FigureSpec, charts: list[dict[str, Any]
                 "and charts drawn the same way round.",
                 axis=axis,
             )
+
+
+def check_zero_doses(panels: list[dict[str, Any]]) -> None:
+    """On a shared log axis a dose of 0 has one place, left of every dose of every panel."""
+    zeros = [zero for panel in panels if (zero := panel["axes"]["x"].get("zero"))]
+    if zeros and (
+        any(zero != zeros[0] for zero in zeros)
+        or any(
+            x <= zeros[0]["breakAt"]
+            for panel in panels
+            if not panel["axes"]["x"].get("zero")
+            for mark in panel["marks"]
+            for x in mark_values(mark, "x")
+        )
+    ):
+        raise PreparationError(
+            "figure-zero-dose",
+            "Panels with a dose of 0 share X only where their lowest dose above 0 is the same.",
+        )
 
 
 def is_lying(plan: dict[str, Any] | None) -> bool:
@@ -1263,6 +1282,8 @@ def share_axes(drawing: Drawing) -> None:
         getter = "get_" + side + "lim"
         setter = "set_" + side + "lim"
         limits = [getattr(ax, getter)() for ax in drawing.axes]
+        if dimension == "x":
+            check_zero_doses([plan["panels"][0] for plan in drawing.plans if plan is not None])
         # Heatmaps use reversed y limits; preserve orientation as well as the domain.
         low, high = min(min(v) for v in limits), max(max(v) for v in limits)
         reverse = limits[0][0] > limits[0][1]
