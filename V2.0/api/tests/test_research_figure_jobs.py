@@ -501,6 +501,7 @@ def test_a_figure_cancelled_and_queued_again_before_it_is_begun_is_drawn(
     """The first attempt still waits for the write lock while the user cancels and tries again."""
     original = claim_job
     asked = []
+    queued_again = threading.Event()
 
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
@@ -513,11 +514,14 @@ def test_a_figure_cancelled_and_queued_again_before_it_is_begun_is_drawn(
             if len(asked) == 1:
                 assert worker.cancel(identifier, board) == "cancelled"
                 worker.retry(identifier, board)
+                queued_again.set()
             return original(store, board, *args, **kwargs)
 
         monkeypatch.setattr(jobs, "claim_job", waited)
         base = f"/api/v1/projects/{identifier}/research/figure-boards"
         saved = client.post(base + "?deferArtifacts=true", json={"panelChartIds": [chart]})
         assert saved.status_code == 202, saved.text
+        # Between the two the figure is "failed", as it should be.
+        assert queued_again.wait(30)
         assert wait_state(client, f"{base}/{saved.json()['id']}")["composed"]
         assert len(asked) == 2
