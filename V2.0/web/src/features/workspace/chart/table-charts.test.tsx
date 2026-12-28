@@ -88,7 +88,7 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
     const label = [...container.querySelectorAll("label")].find((item) => item.textContent === name)!;
     await act(async () => label.querySelector("input")!.click());
   };
-  await act(async () => button("Preview chart").click());
+  // A table that holds something is drawn when it opens.
   expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: true });
   expect([...container.querySelectorAll("tbody td")].map((cell) => cell.textContent)).toEqual(["10", "6"]);
   // The words of the server, as the figure has them.
@@ -191,7 +191,7 @@ it.each([
       <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="project" cells={cells} disabled={false} /></QueryClientProvider>
     </NextIntlClientProvider>,
   ));
-  await act(async () => button(previewLabel).click());
+  expect(button(previewLabel).disabled).toBe(false);
   const table = container.querySelector(`table[aria-label="${median}"]`);
   expect(table?.textContent).toContain(ci);
   expect(table?.querySelector("tbody tr:first-child")?.textContent).toContain(`2, ${notReached}`);

@@ -12,6 +12,7 @@ import { countChartStyles, researchApi, type CountChart, type CountChartInput, t
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { twoByTwo } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
+import { useFirstDrawing } from "./use-first-drawing";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
@@ -39,6 +40,7 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
   const shown = preview && current(preview.input) ? preview : undefined;
   const analysis = shown?.chart.analysis;
   const locked = disabled || pending !== null;
+  const filled = cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()));
 
   async function createPreview() {
     const input: CountChartInput = { cells, style, locale, ...(method && { method }), ...(struck && { struck }) };
@@ -53,6 +55,8 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
       setPending(null);
     }
   }
+
+  useFirstDrawing(!locked, filled, createPreview);
 
   async function capture(input: CountChartInput, planHash: string) {
     setPending("capture");
@@ -97,7 +101,7 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         <MenuItem value="chi_square">{t("countChiSquare")}</MenuItem>
         <MenuItem value="fisher_exact">{t("countFisher")}</MenuItem>
       </TextField>}
-      <Button variant="contained" disabled={locked || !cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()))}
+      <Button variant="contained" disabled={locked || !filled}
         onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
     </Stack>
     {problem && current(problem.input) && <Alert severity="error">{refusalText(problem.error)}</Alert>}

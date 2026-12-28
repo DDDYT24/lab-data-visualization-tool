@@ -81,6 +81,8 @@ def rows(text: str) -> list[list[str]]:
         ("小鼠|肿瘤 1|120.5 2|130.2 3|118.1 4|140.4", "grouped", "grouped_strip"),
         ("Treatment|Value A|1.1 A|1.2 B|2.1 B|2.2", "column", "grouped_strip"),
         ("Time|Event|Group 5|1|A 8|0|A 3|1|B", "survival", None),
+        # Runs beside each other: none of them names the rows.
+        ("Run_1|Run_2|Run_3 850|960|880 740|940|880 900|960|880 850|930|890", "column", None),
         # Nothing to go by.
         ("WT 1.5", "column", "grouped_strip"),
     ],
@@ -90,6 +92,17 @@ def test_what_a_pasted_table_seems_to_be(table: str, table_type: str, kind: str 
     assert (found.table_type, found.replicates) == (table_type, None)
     assert kind is None or found.kind == kind
     assert (found.kind is None) == (table_type in ("contingency", "survival"))
+
+
+@pytest.mark.parametrize("again", ["Length", "", "Length ({})"])
+def test_replicates_are_known_however_their_name_comes_again(again: str) -> None:
+    # A paste numbers the names that come again: "Length (2)".
+    header = ["Ferulic acid (mM)", "Length", again.format(2), again.format(3)]
+    body = [["0", "7.6", "8", "8.3"], ["0.94", "8.4", "6.9", ""], ["7.5", "1.2", "0.9", "1.1"]]
+    assert propose_table([header, *body]) == ("xy", "xy", None)
+    named = ["Tension", "Wool A", "Wool A (2)", "Wool B", "Wool B (2)"]
+    body = [["L", "26", "30", "27", "14"], ["M", "18", "21", "42", "26"]]
+    assert propose_table([named, *body]) == ("grouped", "factor_strip", None)
 
 
 def test_too_many_values_for_points_show_their_shape() -> None:

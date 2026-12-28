@@ -16,6 +16,7 @@ import { researchApi, type SurvivalChart, type SurvivalChartInput } from "@/lib/
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
+import { useFirstDrawing } from "./use-first-drawing";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
@@ -52,6 +53,8 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
       setPending(null);
     }
   }
+
+  useFirstDrawing(!locked, tableHasValues(cells), createPreview);
 
   async function capture(input: SurvivalChartInput, planHash: string) {
     setPending("capture");

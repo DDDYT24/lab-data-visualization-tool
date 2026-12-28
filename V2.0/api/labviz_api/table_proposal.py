@@ -129,6 +129,8 @@ _WORDS = re.compile(r"[_.\s]+|(?<=[a-z])(?=[A-Z])")
 
 #: The number at the end of a name in a row of them: Rep1, Day 7.
 _NUMBERED = re.compile(r"[\s_.-]*\d+$")
+#: A name that stands above several columns, as the grid shows it from the second on.
+_AGAIN = re.compile(r"(.+) \(\d+\)")
 
 
 def _says(pattern: re.Pattern[str], header: str) -> bool:
@@ -250,6 +252,15 @@ def _columns(rows: list[list[str]]) -> list[Column]:
     ]
 
 
+def _as_pasted(header: list[str]) -> list[str]:
+    """The names without the numbers the grid gives to those that come again."""
+    names: list[str] = []
+    for label in map(str.strip, header):
+        again = _AGAIN.fullmatch(label)
+        names.append(again[1] if again and names and names[-1] == again[1] else label)
+    return names
+
+
 def _series(header: list[str]) -> int:
     """How many names stand above the columns; replicates repeat theirs or leave it blank."""
     return len({name for name in header if name})
@@ -257,6 +268,8 @@ def _series(header: list[str]) -> int:
 
 def propose_table(rows: list[list[str]]) -> TableProposal:
     """How a grid of values with a header row is read, and its first chart."""
+    if rows:
+        rows = [_as_pasted(rows[0]), *rows[1:]]
     if len(rows) == 2 and (error := given_error(rows[0])) and (found := _means(rows, error)):
         return found
     if len(rows) < 3 or len(rows[0]) < 1:
@@ -288,6 +301,10 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     if first.dated:
         return TableProposal("xy", first_chart("curve"))
     if not first.numeric or len(first.said) < len(first.cells):
+        return _groups([first, *others])
+    stems = {_NUMBERED.sub("", column.header) for column in (first, *others)}
+    if len(stems) == 1 and stems != {""} and stems != {first.header}:
+        # Run 1, Run 2, Run 3: the first is one of them.
         return _groups([first, *others])
     if first.whole and not first.x and replicates and unique and first.levels < PLACES:
         # A few treatments by number.
