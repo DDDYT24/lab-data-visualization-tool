@@ -78,6 +78,12 @@ export function withCount(draft: FigureDraft, count: number): FigureDraft {
   return { ...draft, count, layout: fits ? draft.layout : ARRANGEMENTS[count]![0]! };
 }
 
+/** A saved figure in a list: two of one title are told apart by when they were saved. */
+export function savedFigureName({ spec, createdAt }: { spec: FigureBoardSpec | FigureSpec; createdAt: string }, language: "en" | "zh") {
+  const when = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(createdAt));
+  return `${figureOf(spec).title || (language === "zh" ? "未命名布局" : "Untitled layout")} · ${when}`;
+}
+
 export function figureOf(spec: FigureBoardSpec | FigureSpec): FigureSpec {
   return spec.schemaVersion === 1 ? upgradeBoard(spec) : spec;
 }

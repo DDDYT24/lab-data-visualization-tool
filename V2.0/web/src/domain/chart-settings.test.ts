@@ -297,3 +297,11 @@ it("draws means with their own error, offers another only where n is known, and 
   const test = defaultTest("pearson", { x: "Dose" });
   expect(asked({ n: "n" }, { test }).spec?.test).toBeNull();
 });
+
+it("leaves the y title of a single series to the next drawing, and keeps one that was typed", () => {
+  const title = (valueTitle: string, groups: string[], kind = "xy") => settingsOfChart(saved({ ...v25, kind, valueTitle }, [], groups)).valueTitle;
+  expect(title("Signal", ["Signal"])).toBeNull();
+  expect(title("Voltage", ["Signal"])).toBe("Voltage");
+  expect(title("Signal", ["Signal", "Noise"])).toBe("Signal");
+  expect(title("Signal", ["Signal"], "bar_points")).toBe("Signal");
+});

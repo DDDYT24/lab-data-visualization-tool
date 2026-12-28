@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from test_dates import pasted
 from test_group_order import GROUPS, TUMOUR, drawn, new_chart, prepared, tumour
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
@@ -127,3 +128,14 @@ def test_an_output_leaves_a_unit_nobody_named_blank(tmp_path: Path) -> None:
         rows = list(csv.DictReader(io.StringIO(source)))
         assert len(rows) == 24
         assert {(row["unit"], row["reportedUnit"]) for row in rows} == {("", "")}
+
+
+@pytest.mark.parametrize(
+    ("names", "title"),
+    [(["Signal"], "Signal"), (["Signal", "Noise"], ""), (["S" * 161], "")],
+)
+def test_the_one_series_of_an_xy_table_names_the_y_axis(names: list[str], title: str) -> None:
+    data = pasted([["Time", *names]] + [[str(i)] * (len(names) + 1) for i in range(4)])
+    assert y_title(new_chart(data, kind="xy")) == title
+    assert y_title(new_chart(data, kind="xy", valueTitle="Voltage")) == "Voltage"
+    assert y_title(new_chart(data, kind="grouped_strip")) == ""

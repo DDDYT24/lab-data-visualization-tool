@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import { useDesktopDraft } from "@/components/layout/desktop-session";
-import type { FigureBoardSpec } from "@/domain/figure-board-spec";
+import { savedFigureName } from "@/domain/figure-draft";
 import type { FigureBoardHistory } from "@/domain/research-figure-board";
 import { LaterWork } from "@/features/workspace/shared/later-work";
 import { defaultTiffDpi, TiffDpiField, validTiffDpi } from "@/features/workspace/shared/tiff-download";
@@ -58,7 +58,7 @@ export function ResearchReuseWorkspace({ projectId, revision, pending, refreshKe
     <TextField select label={t("Saved figure for template / output", "用于模板／输出的已保存组合图")} value={board} disabled={busy}
       onChange={(e) => { setBoard(e.target.value); setOutputCheck(null); setNotes(null); setReviewed(false); }}>
       <MenuItem value="">{t("Choose a saved figure", "选择已保存组合图")}</MenuItem>
-      {boards.map((b) => <MenuItem key={b.id} value={b.id}>{(b.spec as FigureBoardSpec).title || t("Untitled", "未命名")} · {b.id.slice(0, 8)}</MenuItem>)}
+      {boards.map((b) => <MenuItem key={b.id} value={b.id}>{savedFigureName(b, zh ? "zh" : "en")}</MenuItem>)}
     </TextField>
     <LaterWork of="figures" count={later} />
     <ResearchTemplates projectId={projectId} board={board} revision={revision} pending={pending} onApplied={async () => {

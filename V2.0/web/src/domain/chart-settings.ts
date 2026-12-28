@@ -86,6 +86,8 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
 /** The settings a saved chart was made with, to go on from it; its schema lets a field at its default be left out. */
 export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" | "chosenStyles">): ChartSettings {
   const spec = chart.spec as ScientificChartSpec;
+  // The name LabViz gave: the next drawing gives it again, after the series was renamed too.
+  const own = layers[spec.kind].xAxis === "numeric" && chart.groups.length === 1 && spec.valueTitle === chart.groups[0].label;
   const order = (given: string | string[] | undefined) => (Array.isArray(given) ? given : []);
   return storedChartSettings({
     kind: spec.kind, title: spec.title, pointRendering: spec.pointRendering, seed: spec.jitterSeed,
@@ -95,7 +97,7 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     test: spec.test ?? null, normalise: spec.normalise ?? null,
     fitModel: spec.fit?.model ?? null, compareEc50: spec.fit?.compareEc50 ?? false, fitBand: spec.fit?.band ?? null, fitEquation: spec.fit?.equation ?? false, fitWeights: spec.fit?.weights === "error", joinMeans: spec.joinMeans ?? (spec.fit ? true : null), aucEnabled: !!spec.auc,
     groupOrder: order(spec.groupOrder), levelOrder: order(spec.levelOrder), conditions: spec.conditions,
-    valueTitle: spec.valueTitle ?? null, styles: chart.chosenStyles,
+    valueTitle: own ? null : spec.valueTitle ?? null, styles: chart.chosenStyles,
     marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation,
     legendPlace: spec.legend, lineScale: spec.lineScale, markerScale: spec.markerScale, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null },
     barWidth: spec.bins?.width ? String(spec.bins.width) : "", barHeight: spec.bins?.height, cells: spec.heat?.show, control: spec.marks?.control,

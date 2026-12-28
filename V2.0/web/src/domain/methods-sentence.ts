@@ -43,10 +43,12 @@ export function formatInterval(lower: number | null, upper: number | null, level
 
 /** What an analysis found, for a line of text: "F(2, 21) = 90.8, p < 0.0001", one for each effect it tested. */
 export function resultTexts(analysis: Analysis, names: FactorNames, language: Language): { term: string | null; text: string }[] {
-  const { statistic, p, pText, df, effects } = analysis.result;
+  const { statistic, p, pText, df, effects, estimate } = analysis.result;
+  // How strong a correlation is stands before the test of it, as in the exported text.
+  const strength = estimate && ["r", "rho"].includes(estimate.name) ? `${estimate.name} = ${formatNumber(estimate.value)}${language === "zh" ? "，" : ", "}` : "";
   const text = (of: { name: string; value: number }, freedom: typeof df, found: { p: number; pText?: string }) =>
     `${of.name}${freedom === null ? "" : `(${formatDf(freedom)})`} = ${formatNumber(of.value)}${language === "zh" ? "，" : ", "}${pWords(found)}`;
-  if (statistic && p !== null) return [{ term: null, text: text(statistic, df, { p, pText }) }];
+  if (statistic && p !== null) return [{ term: null, text: strength + text(statistic, df, { p, pText }) }];
   return (effects ?? []).map((effect) => ({ term: termName(effect.term, analysis, names, language), text: text(effect.statistic, effect.df, effect) }));
 }
 

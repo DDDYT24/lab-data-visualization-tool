@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Drawer, FormControlLabel, MenuItem, useMediaQuery, Paper, Stack, Switch, Tab, Tabs, TextField, Typography,
@@ -13,7 +13,7 @@ import { figureFilesReady, figureWorkspaceState } from "./figure-workspace-state
 import { ResearchFigureInspector } from "./research-figure-inspector";
 import { LegendField, ResearchFigurePanelEditor } from "./research-figure-panel-editor";
 import {
-  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, shares, specFromDraft, samePlace, storedDraft, withChart, withCount, withMove,
+  chartIdsOf, draftFromSpec, draftProblems, duplicatePanel, emptyDraft, figureEdit, figureOf, MAX_PANELS, movePanel, PANEL_LABELS, panelLayers, sameDraft, savedFigureName, shares, specFromDraft, samePlace, storedDraft, withChart, withCount, withMove,
   type DraftProblem, type FigureDraft, type PanelDraft,
 } from "@/domain/figure-draft";
 import { layerKinds, layers } from "@/domain/capabilities";
@@ -171,6 +171,13 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [projectId, loadAttempt]);
+  const refreshed = useEffectEvent((result: FigureBoardHistory) => {
+    const newest = result.boards[0]?.id;
+    const made = newest && !loading && !history.boards.some(({ id }) => id === newest) && newest !== saved?.id;
+    setHistory(result);
+    // A figure made elsewhere, from new data, is the one looked for; an edited layout is not left for it.
+    if (made && !dirty && !busy) void run(async () => accept(await researchFigureApi.get(projectId, newest), { key: "openLayout" }));
+  });
   useEffect(() => {
     const previous = historyRefresh.current;
     historyRefresh.current = { projectId, refreshKey };
@@ -178,7 +185,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
     // after a chart/template operation must not reset an edited layout.
     if (previous.projectId !== projectId || previous.refreshKey === refreshKey) return;
     let active = true;
-    researchFigureApi.list(projectId).then((result) => { if (active) setHistory(result); })
+    researchFigureApi.list(projectId).then((result) => { if (active) refreshed(result); })
       .catch((cause: unknown) => { if (active) setError(cause); });
     return () => { active = false; };
   }, [projectId, refreshKey]);
@@ -537,7 +544,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
         onChange={(e) => void run(async () => accept(await researchFigureApi.get(projectId, e.target.value), { key: "openLayout" }))}>
         {!saved && <MenuItem value="">{t("New layout", "新布局")}</MenuItem>}
         {history.boards.map((board) => <MenuItem key={board.id} value={board.id}>
-          {figureOf(board.spec).title || t("Untitled layout", "未命名布局")} · {board.id.slice(0, 8)}
+          {savedFigureName(board, language)}
         </MenuItem>)}
       </TextField>
       <ResearchLabelField data-figure-field="title" label={t("Figure title", "组合图标题")} value={title} disabled={blocked}

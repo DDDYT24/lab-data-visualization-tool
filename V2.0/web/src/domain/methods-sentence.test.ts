@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { methodKeys, methods } from "./capabilities";
-import { formatNumber, formatP, methodsSentence, termName } from "./methods-sentence";
+import { formatNumber, formatP, methodsSentence, resultTexts, termName } from "./methods-sentence";
 import { analysisSchema, defaultTest, methodsFor, type Analysis } from "./research-analysis";
 
 // As the API stores them (research_tests.run_test), trimmed to what the words read.
@@ -18,6 +18,15 @@ function analysis(change: Partial<Analysis> & { method: string }): Analysis {
   });
 }
 const spec = { pairTimes: [] };
+
+it("says how strong a correlation is before the test of it", () => {
+  const line = (method: string, name: string, statistic: string, language: "en" | "zh") => resultTexts(analysis({ method, result: {
+    statistic: { name: statistic, value: 5.02 }, df: name === "r" ? 8 : null, p: 0.001, exact: null, estimate: { name, value: 0.8712, lower: null, upper: null, level: 0.95 },
+  } }), { group: "group" }, language)[0]!.text;
+  expect(line("pearson", "r", "t", "en")).toBe("r = 0.8712, t(8) = 5.02, p = 0.0010");
+  expect(line("spearman", "rho", "S", "zh")).toBe("rho = 0.8712，S = 5.02，p = 0.0010");
+  expect(resultTexts(analysis({ method: "welch_t" }), { group: "group" }, "en")[0]!.text).toBe("t(13.6) = −3.61, p = 0.0031");
+});
 
 describe("the numbers as text", () => {
   it("keeps four significant digits and names small p-values by their bound", () => {

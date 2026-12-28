@@ -19,7 +19,7 @@ vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => n
 const chartId = "a".repeat(32);
 const part = (kind: FigurePart["kind"], panel: string | null = "A", index: number | null = null, reach: FigurePart["reach"] = null): FigurePart => ({ kind, panel, index, box: [0.1, 0.1, 0.5, 0.01], reach });
 const parts = [part("title", null), part("panel"), part("panelTitle"), part("panelLabel"), part("xAxis"), part("yAxis"), part("legend"), part("note", "A", 0), part("note", "A", 1)];
-const board = { id: "board", createdAt: "", composed: true, panels: [], artifactState: "ready" as const, spec: {
+const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [], artifactState: "ready" as const, spec: {
   schemaVersion: 2, title: "Saved", fontSize: 10, gridVisible: true, axisMode: "independent", pointRendering: "auto", fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false,
   canvas: { sizePreset: "double_column", width: null, height: null, unit: "mm" }, palette: { categorical: "blue_teal", sequential: "viridis", diverging: "RdBu_r" },
   layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.1, labelStyle: "upper" },
@@ -38,7 +38,7 @@ beforeEach(async () => {
   pending.length = 0;
   vi.spyOn(researchFigureApi, "list").mockResolvedValue({ boards: [board, { ...board, id: "other" }] } as never);
   vi.spyOn(researchFigureApi, "get").mockResolvedValue(board as never);
-  vi.spyOn(researchFigureApi, "sources").mockResolvedValue({ later: 0, charts: [{ id: chartId, revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+  vi.spyOn(researchFigureApi, "sources").mockResolvedValue({ later: 0, charts: [{ id: chartId, revisionId: "r", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy", title: "" } }] });
   vi.spyOn(researchChartApi, "plan").mockRejectedValue(new Error("no plan"));
   vi.spyOn(researchFigureApi, "draft").mockImplementation((_, __, sequence, spec, signal) => new Promise((done, fail) => {
     pending.push({ sequence, spec: JSON.parse(spec), signal: signal!, done: done as never, fail });

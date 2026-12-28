@@ -43,6 +43,7 @@ from .research_tests import (
 )
 
 MAX_GROUPS = 100
+MAX_VALUE_TITLE = 160
 SummaryUnit = Literal["observation", "sample", "experimental_unit"]
 # The spec fields that only some kinds take.
 KIND_OPTIONS = sorted({option for layer in LAYERS.values() for option in layer.options})
@@ -199,7 +200,7 @@ class ScientificChartSpec(ResearchModel):
     #: What was measured, the y axis title, with the unit behind it; charts without it show the
     #: unit, or the name of the column where there is none.
     value_title: str | None = Field(
-        default=None, max_length=160, exclude_if=lambda value: value is None
+        default=None, max_length=MAX_VALUE_TITLE, exclude_if=lambda value: value is None
     )
     #: Where a composed figure, which leaves the footer out, names the kind of error bar; figures
     #: of charts without it do not name it.
@@ -363,7 +364,11 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])
     if any(step["kind"] == "table_to_long" for step in steps):
-        defaults["value_title"] = ""
+        # The name of the one series over a measured x says what the y axis holds.
+        numeric = LAYERS[spec.kind].x_axis == "numeric"
+        series = {item["group"] for item in observations} if numeric else set()
+        name = series.pop() if len(series) == 1 else None
+        defaults["value_title"] = name if name and len(name) <= MAX_VALUE_TITLE else ""
     left = {name: value for name, value in defaults.items() if name not in spec.model_fields_set}
     return spec.model_copy(update=left)
 

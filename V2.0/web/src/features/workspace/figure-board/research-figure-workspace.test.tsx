@@ -24,11 +24,11 @@ it("loads the chart axes when the appearance tab opens and reuses them", async (
     matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
   })));
   const spec = { schemaVersion: 1, axisMode: "independent", title: "Saved figure", panelChartIds: ["chart"] } as const;
-  const board = { id: "board", createdAt: "", spec: { ...spec, panelChartIds: [...spec.panelChartIds] } };
+  const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", spec: { ...spec, panelChartIds: [...spec.panelChartIds] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
   vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, composed: true, panels: [] });
   vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
-    { id: "chart", revisionId: "revision", createdAt: "", legacy: false, spec: { kind: "grouped_strip", title: "Raw" } },
+    { id: "chart", revisionId: "revision", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "grouped_strip", title: "Raw" } },
   ] });
   const axis: RenderPlan["panels"][number]["axes"]["x"] = {
     scale: "linear", domain: [0, 1], ticks: [], title: "Frozen axis", niceRule: null, grid: false,
@@ -70,12 +70,12 @@ it("keeps the undo steps of a figure when it is saved", async () => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({
     matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
   })));
-  const board = { id: "board", createdAt: "", composed: true, panels: [], artifactState: "ready" as const,
+  const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [], artifactState: "ready" as const,
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
   vi.mocked(researchFigureApi.get).mockResolvedValue(board);
   vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
-    { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+    { id: "chart", revisionId: "r", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy", title: "" } }] });
   vi.mocked(researchFigureApi.save).mockImplementation(async (_, spec) => ({ ...board, id: "next", spec }));
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -105,12 +105,12 @@ it("goes back to the layout that was open, which then is the saved one again", a
   vi.stubGlobal("matchMedia", vi.fn(() => ({
     matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
   })));
-  const board = (id: string) => ({ id, createdAt: "", composed: true, panels: [], artifactState: "ready" as const,
+  const board = (id: string) => ({ id, createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [], artifactState: "ready" as const,
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: id, panelChartIds: ["chart"] } });
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board("first"), board("second")], later: 0 });
   vi.mocked(researchFigureApi.get).mockImplementation(async (_, id) => board(id));
   vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
-    { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "" } }] });
+    { id: "chart", revisionId: "r", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy", title: "" } }] });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const click = (name: string) => act(async () => Array.from(container.querySelectorAll("button")).find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!.click());
@@ -134,12 +134,52 @@ it("goes back to the layout that was open, which then is the saved one again", a
   }
 });
 
+it.each([[false, "new"], [true, "old"]])("shows a figure made from new data, but leaves no edited layout for it (edited: %s)", async (edited, expected) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  const board = (id: string, hour: number) => ({ id, createdAt: `2026-12-28T0${hour}:00:00+00:00`, composed: true, panels: [], artifactState: "ready" as const,
+    spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Dose", panelChartIds: ["chart"] } });
+  const old = board("old", 8), made = board("new", 9);
+  vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [old], later: 0 });
+  vi.mocked(researchFigureApi.get).mockImplementation(async (_, id) => id === "new" ? made : old);
+  vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
+    { id: "chart", revisionId: "r", createdAt: old.createdAt, legacy: false, spec: { kind: "xy", title: "" } }] });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const show = (refreshKey: number) => act(async () => root.render(<WithBar><ResearchFigureWorkspace projectId="project" currentRevision="r" refreshKey={refreshKey} /></WithBar>));
+  const layouts = () => Array.from(container.querySelectorAll<HTMLElement>('[role="combobox"]')).find((item) => document.getElementById(item.getAttribute("aria-labelledby")!.split(" ")[0]!)?.textContent === "Saved layouts")!;
+  try {
+    await show(0);
+    if (edited) {
+      const title = container.querySelector<HTMLInputElement>('[data-figure-field="title"] input')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Dose 2");
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    const before = layouts().textContent;
+    vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [made, old], later: 0 });
+    await show(1);
+    expect(layouts().textContent !== before).toBe(expected === "new");
+    if (!edited) {
+      await act(async () => layouts().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+      const names = Array.from(document.querySelectorAll('[role="option"]')).map((item) => item.textContent);
+      expect(new Set(names).size).toBe(2);
+      expect(names.every((name) => name!.startsWith("Dose · Dec 28, 2026"))).toBe(true);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("opens a cancelled figure with a focused action that becomes Cancel generation after retry", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", vi.fn(() => ({
     matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
   })));
-  const board = { id: "board", createdAt: "", composed: false, panels: [],
+  const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: false, panels: [],
     spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
   vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [] });
@@ -171,11 +211,11 @@ it.each([[{ model: "four_parameter_logistic" }, true], [null, false]] as const)(
     vi.stubGlobal("matchMedia", vi.fn(() => ({
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     })));
-    const board = { id: "board", createdAt: "", composed: true, panels: [],
+    const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [],
       spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "", panelChartIds: ["chart"] } };
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
     vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
-      { id: "chart", revisionId: "r", createdAt: "", legacy: false, spec: { kind: "xy", title: "", fit } }] });
+      { id: "chart", revisionId: "r", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy", title: "", fit } }] });
     vi.mocked(researchFigureApi.get).mockResolvedValue({ ...board, artifactState: "ready" });
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
@@ -194,12 +234,12 @@ it.each([["contingency", "counts:1", false], ["survival", "survival:1", false], 
   "tells a saved %s panel apart from one of an earlier research revision", async (kind, revisionId, historical) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    const board = { id: "board", createdAt: "", composed: true, panels: [],
+    const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [],
       spec: { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["chart"] } };
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
     vi.mocked(researchFigureApi.get).mockResolvedValue(board);
     vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 0, charts: [
-      { id: "chart", revisionId, createdAt: "", legacy: kind !== "xy", spec: { kind, title: "Counts" } },
+      { id: "chart", revisionId, createdAt: "2026-12-28T09:00:00+00:00", legacy: kind !== "xy", spec: { kind, title: "Counts" } },
     ] });
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
@@ -220,11 +260,11 @@ it.each([["the applied data", false], ["a changed table, saved first", true]] as
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const spec = { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Saved figure", panelChartIds: ["old", "other"] };
-    const board = { id: "board", createdAt: "", composed: true, panels: [], spec };
+    const board = { id: "board", createdAt: "2026-12-28T09:00:00+00:00", composed: true, panels: [], spec };
     vi.mocked(researchFigureApi.save).mockClear();
     vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 0 });
     vi.mocked(researchFigureApi.get).mockResolvedValue(board);
-    const chart = (id: string, revisionId: string, title: string) => ({ id, revisionId, createdAt: "", legacy: false, spec: { kind: "xy" as const, title } });
+    const chart = (id: string, revisionId: string, title: string) => ({ id, revisionId, createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy" as const, title } });
     const old = [chart("old", changedTable ? "now" : "before", "First"), chart("other", "elsewhere", "Second")];
     vi.mocked(researchFigureApi.sources).mockResolvedValueOnce({ later: 0, charts: old }).mockResolvedValue({ later: 0, charts: [...old, chart("new", "next", "First")] });
     vi.mocked(researchFigureApi.redraw).mockReset().mockResolvedValue({ figure: { ...spec, panelChartIds: ["new", "other"] },
@@ -258,11 +298,11 @@ it.each([false, true])("opens its own figure where a later version's was open la
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   const spec = { schemaVersion: 1 as const, axisMode: "independent" as const, title: "Own figure", panelChartIds: ["chart"] };
-  const board = { id: "own", createdAt: "", spec, composed: true, panels: [] };
+  const board = { id: "own", createdAt: "2026-12-28T09:00:00+00:00", spec, composed: true, panels: [] };
   vi.mocked(researchFigureApi.list).mockResolvedValue({ boards: [board], later: 1 });
   vi.mocked(researchFigureApi.get).mockClear().mockResolvedValue(board);
   vi.mocked(researchFigureApi.sources).mockResolvedValue({ later: 2, charts: [
-    { id: "chart", revisionId: "revision", createdAt: "", legacy: false, spec: { kind: "xy", title: "Raw" } },
+    { id: "chart", revisionId: "revision", createdAt: "2026-12-28T09:00:00+00:00", legacy: false, spec: { kind: "xy", title: "Raw" } },
   ] });
   // A profile's drafts are read once.
   const profileId = crypto.randomUUID();
