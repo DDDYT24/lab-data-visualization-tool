@@ -11,7 +11,8 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
@@ -27,6 +28,7 @@ from labviz_api.daily_backup import DailyBackup
 from labviz_api.daily_copies import list_copies
 from labviz_api.installed_lifecycle import (
     backup_profile,
+    go_back_to_copy,
     import_legacy,
     recover_profile,
     remove_profile,
@@ -392,6 +394,62 @@ def test_the_running_program_makes_the_copy_of_the_day(
             time.sleep(0.02)
     (copy,) = list_copies(profile.root / "daily")
     assert (copy["profileId"], copy["dataEpoch"]) == (profile.identifier, DATA_EPOCH)
+
+
+def test_going_back_to_a_copy_brings_its_work_and_keeps_what_it_replaces(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def ask(client: TestClient, method: str, path: str, **more: Any) -> Any:
+        answer = client.request(method, f"/api/v1/projects{path}", **more)
+        assert answer.status_code < 300, answer.text
+        return answer
+
+    @contextmanager
+    def opened() -> Iterator[TestClient]:
+        with TestClient(installed_app(profile, monkeypatch)) as client:
+            client.post("/api/v1/local/session", headers={"X-LabViz-Local-Key": "k" * 43})
+            yield client
+
+    cells = [["A", "B"], ["1", "4"], ["2", "5"], ["3", "7"]]
+    with opened() as client:
+        project = ask(client, "POST", "/table", json={"table": None}).json()["projectId"]
+        body = {"tableType": "column", "unit": "mV", "cells": cells}
+        table = ask(client, "POST", f"/{project}/research/table", json=body).json()["table"]
+        token = ask(
+            client,
+            "POST",
+            f"/{project}/research/preview",
+            data={"plan": json.dumps(table["plan"])},
+            files={"files": (table["name"], table["text"], "text/tab-separated-values")},
+        ).json()["token"]
+        ask(client, "POST", f"/{project}/research/apply", json={"token": token})
+        revision = ask(client, "GET", f"/{project}/research").json()["revisionId"]
+        chart = ask(
+            client,
+            "POST",
+            f"/{project}/research/charts",
+            json={"revisionId": revision, "spec": {}},
+        ).json()["id"]
+        before = {
+            kind: ask(client, "GET", f"/{project}/research/charts/{chart}/artifact/{kind}").content
+            for kind in ("svg", "png", "pdf")
+        }
+    DailyBackup(profile).run()
+    with opened() as client:
+        ask(client, "DELETE", f"/{project}")
+        assert client.get(f"/api/v1/projects/{project}/research").status_code == 404
+
+    (copy,) = list_copies(profile.root / "daily")
+    retained = go_back_to_copy(profile, profile.root / "daily", copy["number"])
+
+    with opened() as client:
+        for kind, content in before.items():
+            path = f"/{project}/research/charts/{chart}/artifact/{kind}"
+            assert ask(client, "GET", path).content == content
+    assert (retained / "labviz.db").is_file()
+    assert not list(profile.root.glob("copy-staging-*"))
+    with pytest.raises(ValueError, match="does not belong"):
+        go_back_to_copy(profile, profile.root / "daily", copy["number"] + 1)
 
 
 def test_a_copy_that_fails_is_told_and_not_tried_every_minute(

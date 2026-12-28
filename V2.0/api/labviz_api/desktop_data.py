@@ -11,8 +11,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .daily_copies import list_copies
 from .installed_lifecycle import (
     copy_data,
+    go_back_to_copy,
     readonly_source_guard,
     recover_profile,
     replace_active,
@@ -27,6 +29,8 @@ __all__ = [
     "DATA_EPOCH",
     "InstalledProfile",
     "backed_up",
+    "go_back_to_copy",
+    "list_copies",
     "recover_profile",
     "replace_active",
     "restore_new",

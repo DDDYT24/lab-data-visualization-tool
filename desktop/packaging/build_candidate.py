@@ -16,7 +16,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
 # What Setup carries of the service: desktop_data and all it imports.
-SETUP_MODULES=('__init__.py','desktop_data.py','installed_lifecycle.py','installed_profile.py','source_data.py')
+SETUP_MODULES=('__init__.py','daily_copies.py','desktop_data.py','installed_lifecycle.py','installed_profile.py','persistence_types.py','source_data.py')
 sys.path.insert(0,str(ROOT/'desktop/runtime'))
 sys.path.insert(0,str(ROOT/'desktop/packaging'))
 from session import encoded, unlinked

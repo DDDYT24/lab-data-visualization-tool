@@ -103,6 +103,27 @@ def make_copy(
     return {**record, "number": number}
 
 
+def unpack_copy(folder: Path, record: dict[str, Any], destination: Path) -> None:
+    """The database and the files of a copy, laid out as the data of a profile."""
+    database = folder / "copies" / f"{record['number']:08d}" / "labviz.db"
+    present = [
+        (digest, path)
+        for digest in record["objects"]
+        if (path := _object(folder / "objects", digest)).is_file()
+    ]
+    needed = database.stat().st_size + sum(path.stat().st_size for _, path in present)
+    # Once here, and once more where the exchange prepares it.
+    require_room(destination.parent, 2 * needed)
+    destination.mkdir()
+    shutil.copy2(database, destination / "labviz.db")
+    if file_sha(destination / "labviz.db") != record["databaseSha256"]:
+        raise ValueError("This copy is damaged.")
+    for digest, path in present:
+        target = destination / "objects/artifacts" / digest[:2] / digest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+
+
 def _copy_database(source: Path, target: Path) -> None:
     with closing(sqlite3.connect(source, timeout=30)) as connection:
         pages = connection.execute("PRAGMA page_count").fetchone()[0]

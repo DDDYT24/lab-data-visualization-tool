@@ -150,7 +150,11 @@ def backup_data(data: Path, destination: Path) -> dict[str, Any]:
         target = destination / "objects" / file.relative_to(data / "objects")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file, target)
-    check_database(destination / "labviz.db")
+    return write_manifest(destination, data)
+
+
+def write_manifest(destination: Path, data: Path) -> dict[str, Any]:
+    """Make a folder with a database and its objects a backup, and check it."""
     manifest = {
         "format": "labviz-v23-source-backup",
         "schemaVersion": 1,
