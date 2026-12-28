@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import zlib
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -192,7 +193,7 @@ class ResearchStore:
             ).fetchone()
         if row is None:
             raise PreparationError("preview-expired", "This preview has expired. Preview again.")
-        return str(row["prepared_json"])
+        return zlib.decompress(row["prepared_json"]).decode()
 
     def page(
         self, project_id: str, revision_id: str | None, kind: str, offset: int, limit: int
@@ -275,7 +276,11 @@ class ResearchStore:
     def stage(
         self, project_id: str, expected: str | None, raw: dict[str, Any], prepared: dict[str, Any]
     ) -> str:
+        """Keep a preview until it is applied; its snapshot is packed already as a revision's is."""
         token = uuid4().hex
+        sources = json.dumps(raw, allow_nan=False, separators=(",", ":"))
+        packed = pack(snapshot(prepared))
+        view = json.dumps(present(prepared), allow_nan=False)
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self.check_head(connection, project_id, expected)
@@ -293,17 +298,11 @@ class ResearchStore:
                 expected_revision=excluded.expected_revision,raw_json=excluded.raw_json,
                 prepared_json=excluded.prepared_json
             """,
-                (
-                    project_id,
-                    token,
-                    expected,
-                    json.dumps(raw, allow_nan=False, separators=(",", ":")),
-                    snapshot(prepared),
-                ),
+                (project_id, token, expected, sources, packed),
             )
             connection.execute(
                 "INSERT INTO research_public_views (id,project_id,data_json) VALUES (?,?,?)",
-                (token, project_id, json.dumps(present(prepared), allow_nan=False)),
+                (token, project_id, view),
             )
         return token
 
@@ -339,13 +338,15 @@ class ResearchStore:
         # A token names one staged draft, so its sources can be encoded before locking.
         with self.connect() as connection:
             staged = connection.execute(
-                "SELECT raw_json,prepared_json FROM research_drafts WHERE project_id=? AND token=?",
+                "SELECT d.raw_json,d.prepared_json,json_extract(v.data_json,'$.plan') AS plan "
+                "FROM research_drafts d JOIN research_public_views v ON v.id=d.token "
+                "WHERE d.project_id=? AND d.token=?",
                 (project_id, token),
             ).fetchone()
         raw = json.loads(staged["raw_json"]) if staged else None
         dataset = encode_raw(raw) if raw else None
-        plan = json.loads(staged["prepared_json"])["plan"] if staged else {}
-        packed = pack(staged["prepared_json"]) if staged else None
+        plan = json.loads(staged["plan"]) if staged else {}
+        packed = staged["prepared_json"] if staged else None
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self.check_head(connection, project_id, expected)
