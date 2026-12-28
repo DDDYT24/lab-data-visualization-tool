@@ -25,7 +25,14 @@ from fastapi.testclient import TestClient
 
 from labviz_api.config import Settings
 from labviz_api.daily_backup import DailyBackup
-from labviz_api.daily_copies import list_copies
+from labviz_api.daily_copies import (
+    DatabaseDamagedError,
+    check_opens,
+    choose_folder,
+    copies_of,
+    list_copies,
+    problem_of,
+)
 from labviz_api.installed_lifecycle import (
     backup_profile,
     go_back_to_copy,
@@ -439,8 +446,8 @@ def test_going_back_to_a_copy_brings_its_work_and_keeps_what_it_replaces(
         ask(client, "DELETE", f"/{project}")
         assert client.get(f"/api/v1/projects/{project}/research").status_code == 404
 
-    (copy,) = list_copies(profile.root / "daily")
-    retained = go_back_to_copy(profile, profile.root / "daily", copy["number"])
+    (copy,) = copies_of(profile)
+    retained = go_back_to_copy(profile, copy["id"])
 
     with opened() as client:
         for kind, content in before.items():
@@ -448,8 +455,56 @@ def test_going_back_to_a_copy_brings_its_work_and_keeps_what_it_replaces(
             assert ask(client, "GET", path).content == content
     assert (retained / "labviz.db").is_file()
     assert not list(profile.root.glob("copy-staging-*"))
-    with pytest.raises(ValueError, match="does not belong"):
-        go_back_to_copy(profile, profile.root / "daily", copy["number"] + 1)
+    with pytest.raises(ValueError, match="not there"):
+        go_back_to_copy(profile, "own-2")
+
+
+def test_going_back_works_from_a_damaged_database_and_leaves_no_half_exchange(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(installed_app(profile, monkeypatch)):
+        pass
+    DailyBackup(profile).run()
+    check_opens(profile.data / "labviz.db")
+    (profile.data / "labviz.db").write_bytes(b"not a database" * 1000)
+    with pytest.raises(DatabaseDamagedError):
+        check_opens(profile.data / "labviz.db")
+    for name in ("copy-staging-", "restore-staging-"):
+        (profile.root / (name + uuid4().hex)).mkdir()
+
+    retained = go_back_to_copy(profile, "own-1")
+
+    check_opens(profile.data / "labviz.db")
+    assert (retained / "labviz.db").read_bytes().startswith(b"not a database")
+    recover_profile(profile)
+    assert not list(profile.root.glob("*-staging-*"))
+
+
+def test_the_copies_go_to_the_chosen_folder_and_a_missing_one_is_told(
+    profile: InstalledProfile, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    installed_app(profile, monkeypatch)
+    backup = DailyBackup(profile)
+    backup.run()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    (disk / "mine.txt").write_text("mine")
+    with pytest.raises(ValueError, match="outside"):
+        choose_folder(profile, profile.root / "logs")
+    choose_folder(profile, disk)
+    backup.run()
+    assert [copy["id"] for copy in copies_of(profile)] == ["chosen-1", "own-1"]
+
+    disk.rename(tmp_path / "away")
+    backup.run()
+    assert problem_of(profile) == "folder-missing"
+    assert [copy["id"] for copy in copies_of(profile)] == ["own-1"]
+    assert not disk.exists()
+
+    choose_folder(profile, None)
+    backup.run()
+    assert problem_of(profile) is None
+    assert (tmp_path / "away/mine.txt").read_text() == "mine"
 
 
 def test_a_copy_that_fails_is_told_and_not_tried_every_minute(
@@ -466,7 +521,7 @@ def test_a_copy_that_fails_is_told_and_not_tried_every_minute(
     backup = DailyBackup(profile)
     backup.run()
     backup.run()
-    assert (backup.problem, len(tried)) == ("storage-full", 1)
+    assert (problem_of(profile), len(tried)) == ("storage-full", 1)
     backup.close()
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -115,8 +116,10 @@ def test_a_lost_file_is_told_and_pushes_no_whole_copy_out(data: Path, tmp_path: 
     (objects / lost[:2] / lost).unlink()
     (objects / damaged[:2] / damaged).write_bytes(b"damaged")
     change(data, "Later")
-    # The copies still have both.
+    # The copies still have both, and the lost one is put back.
     assert copy(data, folder)["missing"] == []
+    assert hashlib.sha256((objects / lost[:2] / lost).read_bytes()).hexdigest() == lost
+    (objects / lost[:2] / lost).unlink()
 
     shutil.rmtree(folder / "objects")
     for day in range(9):

@@ -255,7 +255,7 @@ class Watch:
 
 
 class Dialog:
-    """Ask the native window for a file. The page can ask for the dialog, never for a path."""
+    """Ask the native window for a file or folder. The page can ask for the dialog, never for a path."""
 
     def __init__(self, emit):
         self.emit = emit
@@ -265,12 +265,18 @@ class Dialog:
         self.path = None
 
     def ask(self):
+        return self.show("choose-workbook", extensions=list(EXTENSIONS))
+
+    def ask_folder(self):
+        return self.show("choose-folder")
+
+    def show(self, kind, **fields):
         if not self.asking.acquire(blocking=False):
             raise Refusal("workbook-dialog-open")
         try:
             self.answered.clear()
             self.path, self.identifier = None, uuid.uuid4().hex
-            self.emit("choose-workbook", requestId=self.identifier, extensions=list(EXTENSIONS))
+            self.emit(kind, requestId=self.identifier, **fields)
             self.answered.wait()
             return self.path
         finally:

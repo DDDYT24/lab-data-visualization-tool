@@ -11,7 +11,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from .daily_copies import list_copies
+from .daily_copies import (
+    DatabaseDamagedError,
+    check_opens,
+    choose_folder,
+    chosen_folder,
+    copies_of,
+    own_folder,
+    problem_of,
+    tell_problem,
+)
 from .installed_lifecycle import (
     copy_data,
     go_back_to_copy,
@@ -30,7 +39,14 @@ __all__ = [
     "InstalledProfile",
     "backed_up",
     "go_back_to_copy",
-    "list_copies",
+    "DatabaseDamagedError",
+    "check_opens",
+    "choose_folder",
+    "chosen_folder",
+    "copies_of",
+    "own_folder",
+    "problem_of",
+    "tell_problem",
     "recover_profile",
     "replace_active",
     "restore_new",

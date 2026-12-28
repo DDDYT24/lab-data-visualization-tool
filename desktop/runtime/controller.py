@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preferences import Preferences
 from process_job import OwnedJob
 from session import Session, log_file
-from maintenance import DATA_EPOCH, Maintenance, start_seconds
+from maintenance import DATA_EPOCH, Maintenance, is_damaged, start_seconds
 from updates import UpdateCheck
 from workbook_links import Dialog, WorkbookLinks
 
@@ -254,6 +254,30 @@ def stop_services(child, ready, profile, job, logs, reason):
     return receipt
 
 
+def choose_copy(maintenance, requests):
+    """Let the user choose the daily copy that takes the place of damaged work; False to exit.
+
+    Nothing is changed until one is chosen, and the damaged work is set aside, not deleted.
+    """
+    refused = set()
+    while True:
+        copies = [copy for copy in maintenance.daily()["copies"] if copy["id"] not in refused]
+        emit("choose-copy", copies=copies, failed=bool(refused))
+        while True:
+            action = requests.get()
+            # Nothing is open yet that could be lost: the window exits without asking.
+            if action == "stop":
+                return False
+            chosen = action.removeprefix("copy-chosen:")
+            if chosen in {copy["id"] for copy in copies}:
+                break
+        emit("progress", message="Going back to the copy you chose")
+        maintenance.submit({"action": "go-back", "copy": chosen})
+        if maintenance.execute()["state"] == "completed":
+            return True
+        refused.add(chosen)
+
+
 def program_version(payload: Path) -> str:
     source = (payload / "V2.0/api/labviz_api/__init__.py").read_text(encoding="utf-8")
     return re.search(r'^__version__ = "([^"]+)"', source, re.M).group(1)
@@ -387,14 +411,20 @@ def main() -> None:
     # A window from before the workbook link stops at a message it does not know, so only one
     # that says it can show the dialog is asked for it.
     dialog = Dialog(emit) if config.get("workbookDialog") is True else None
+    # The same for the folder of the daily copies, and for going back to one before the start.
+    knows_copies = config.get("dailyCopies") is True
+    maintenance.dialog = dialog if knows_copies else None
 
     def input_reader() -> None:
         for line in sys.stdin:
             try:
                 value = json.loads(line)
-                if value["action"] == "workbook-chosen":
+                if value["action"] in ("workbook-chosen", "folder-chosen"):
                     if dialog:
                         dialog.answer(value)
+                    continue
+                if value["action"] == "copy-chosen":
+                    requests.put("copy-chosen:" + str(value["id"]))
                     continue
                 requests.put(str(value["action"]))
             except (ValueError, KeyError, TypeError):
@@ -417,6 +447,11 @@ def main() -> None:
             if cycle > 1
             else "Starting local services",
         )
+        if is_damaged(owner, payload):
+            if not knows_copies:
+                raise RuntimeError("The saved work is damaged. This window cannot offer a daily copy.")
+            if not choose_copy(maintenance, requests):
+                break
         ready, preferences, failure, job, links = None, None, None, None, None
         suspended = False
         with log_file(logs / "services.log") as log:

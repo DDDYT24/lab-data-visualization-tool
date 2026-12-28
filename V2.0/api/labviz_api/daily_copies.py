@@ -21,17 +21,89 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from .installed_profile import atomic_json, unlinked
+from .installed_profile import DATA_EPOCH, InstalledProfile, atomic_json, unlinked
 from .persistence_types import require_room
 from .source_data import check_database, file_sha
 
 FORMAT = "labviz-daily-copy-v1"
+#: In the folder of the profile: where the copies go, and what kept the last one from being made.
+CHOSEN = "daily-folder.json"
+PROBLEM = "daily-problem.json"
 KEPT = 7
 DAY = 24 * 60 * 60
 
 
 class DatabaseDamagedError(Exception):
     """The database fails SQLite's own check. No copy of it is kept; the older ones are."""
+
+
+class FolderMissingError(Exception):
+    """The folder chosen for the copies is not there, such as a disk that is not connected."""
+
+
+def _told(path: Path, key: str) -> str | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    value = value.get(key) if isinstance(value, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def chosen_folder(profile: InstalledProfile) -> Path | None:
+    """The folder the user chose for the copies; None for the one inside the profile."""
+    chosen = _told(profile.root / CHOSEN, "folder")
+    return Path(chosen) if chosen else None
+
+
+def own_folder(profile: InstalledProfile) -> Path:
+    return profile.root / "daily"
+
+
+def choose_folder(profile: InstalledProfile, parent: Path | None) -> None:
+    """Keep the next copies below another folder, in one of their own that nobody else uses."""
+    if parent is None:
+        (profile.root / CHOSEN).unlink(missing_ok=True)
+        return
+    parent = unlinked(parent)
+    if not parent.is_dir() or parent.is_relative_to(profile.root):
+        raise ValueError("Choose a folder outside the data of LabViz.")
+    folder = parent / "LabViz copies" / profile.identifier
+    folder.mkdir(parents=True, exist_ok=True)
+    atomic_json(profile.root / CHOSEN, {"folder": str(folder)})
+
+
+def problem_of(profile: InstalledProfile) -> str | None:
+    return _told(profile.root / PROBLEM, "problem")
+
+
+def tell_problem(profile: InstalledProfile, problem: str | None) -> None:
+    if problem is None:
+        (profile.root / PROBLEM).unlink(missing_ok=True)
+    else:
+        atomic_json(profile.root / PROBLEM, {"problem": problem})
+
+
+def copies_of(profile: InstalledProfile) -> list[dict[str, Any]]:
+    """The copies of a profile, newest first; those of the chosen folder before the others."""
+    chosen = chosen_folder(profile)
+    folders = [("chosen", chosen)] if chosen else []
+    return [
+        {**copy, "id": f"{place}-{copy['number']}", "folder": folder}
+        for place, folder in [*folders, ("own", own_folder(profile))]
+        for copy in list_copies(folder)
+        if copy["profileId"] == profile.identifier and copy["dataEpoch"] <= DATA_EPOCH
+    ]
+
+
+def check_opens(database: Path) -> None:
+    """Raise DatabaseDamagedError when the content is damaged, not when it cannot be read now."""
+    try:
+        check_database(database)
+    except sqlite3.OperationalError:
+        raise  # A full disk or a busy file says nothing about the content.
+    except (sqlite3.DatabaseError, ValueError) as error:
+        raise DatabaseDamagedError(str(error)) from error
 
 
 def list_copies(folder: Path) -> list[dict[str, Any]]:
@@ -135,11 +207,11 @@ def _copy_database(source: Path, target: Path) -> None:
                 # anew whenever somebody writes in between.
                 connection.backup(copy)
                 copy.execute("PRAGMA journal_mode = DELETE")
-            check_database(target)
-        except (sqlite3.DatabaseError, ValueError) as error:
-            if isinstance(error, sqlite3.OperationalError):
-                raise  # A full disk or a busy file says nothing about the content.
+        except sqlite3.OperationalError:
+            raise
+        except sqlite3.DatabaseError as error:
             raise DatabaseDamagedError(str(error)) from error
+        check_opens(target)
 
 
 def _named(database: Path, references: Iterable[tuple[str, str]]) -> list[str]:
@@ -167,9 +239,16 @@ def _copy_objects(
     for digest in named:
         if stopped():
             return None
+        kept, own = _object(objects, digest), source / "artifacts" / digest[:2] / digest
         # Hashed each day: a file that the disk of the copies damaged is copied again.
-        if not _is_whole(_object(objects, digest), digest):
-            wanted.append((digest, source / "artifacts" / digest[:2] / digest))
+        if not _is_whole(kept, digest):
+            wanted.append((digest, own))
+        elif not own.is_file():
+            # Lost from the saved work, which nobody can have wanted: the copy gives it back.
+            own.parent.mkdir(parents=True, exist_ok=True)
+            unfinished = own.with_name(f".labviz-upload-{digest}")
+            shutil.copy2(kept, unfinished)
+            os.replace(unfinished, own)
     present = [(digest, path) for digest, path in wanted if path.is_file()]
     require_room(objects, sum(path.stat().st_size for _, path in present))
     missing = {digest for digest, _ in wanted}

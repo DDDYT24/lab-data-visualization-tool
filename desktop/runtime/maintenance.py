@@ -18,6 +18,10 @@ DESKTOP_ID = 'org.labviz.desktop.preview'
 # Keep in step with DATA_EPOCH in V2.0/api/labviz_api/installed_profile.py.
 DATA_EPOCH = 5
 HEX = re.compile(r'^[a-f0-9]{32}$')
+DAILY = re.compile(r'^(own|chosen)-[0-9]{1,12}$')
+OWN_DAILY = 'appdata/LabVizV23/daily'
+#: The page asks from several threads, and the environment belongs to all of them.
+ENVIRONMENT = threading.RLock()
 COPIES = {'backups/*': 'backup', 'appdata/LabVizV23/data.retained-*': 'set-aside', 'desktop.retained-*': 'set-aside'}
 
 
@@ -65,15 +69,16 @@ def backend(owner, payload):
     if source not in sys.path:
         sys.path.insert(0, source)
     from labviz_api.desktop_data import InstalledProfile
-    previous = os.environ.get('LOCALAPPDATA')
-    os.environ['LOCALAPPDATA'] = str(owner / 'appdata')
-    try:
-        yield InstalledProfile.open(owner / 'appdata/LabVizV23')
-    finally:
-        if previous is None:
-            os.environ.pop('LOCALAPPDATA', None)
-        else:
-            os.environ['LOCALAPPDATA'] = previous
+    with ENVIRONMENT:
+        previous = os.environ.get('LOCALAPPDATA')
+        os.environ['LOCALAPPDATA'] = str(owner / 'appdata')
+        try:
+            yield InstalledProfile.open(owner / 'appdata/LabVizV23')
+        finally:
+            if previous is None:
+                os.environ.pop('LOCALAPPDATA', None)
+            else:
+                os.environ['LOCALAPPDATA'] = previous
 
 
 def files(root):
@@ -217,8 +222,11 @@ def size(path):
     return total
 
 
-def saved_copies(owner):
-    """The copies of the work that can be deleted: backups, and what going back has set aside."""
+def saved_copies(owner, other_folder=False):
+    """The copies of the work that can be deleted: backups, and what going back has set aside.
+
+    The daily copies inside the profile too, once they are made in another folder.
+    """
     copies = []
     for pattern, kind in COPIES.items():
         for path in sorted(owner.glob(pattern)):
@@ -235,17 +243,74 @@ def saved_copies(owner):
                 reason = kind
             copies.append({'id': path.relative_to(owner).as_posix(), 'reason': reason,
                            'createdUtcSeconds': made, 'bytes': size(path)})
+    if other_folder and (owner / OWN_DAILY).is_dir():
+        copies.append({'id': OWN_DAILY, 'reason': 'daily', 'bytes': size(owner / OWN_DAILY),
+                       'createdUtcSeconds': (owner / OWN_DAILY / 'copies').stat().st_mtime})
     return sorted(copies, key=lambda copy: copy['createdUtcSeconds'], reverse=True)
 
 
-def delete_copy(owner, identifier):
-    if identifier not in {copy['id'] for copy in saved_copies(owner)}:
+def delete_copy(owner, identifier, other_folder=False):
+    if identifier not in {copy['id'] for copy in saved_copies(owner, other_folder)}:
         raise ValueError('This copy is not there any more')
     path = unlinked(owner / identifier)
     files(path)
     # Its record first: what a kill leaves is then no backup, and can be deleted again.
     io_path(path / 'desktop-backup.json').unlink(missing_ok=True)
     shutil.rmtree(io_path(path))
+
+
+def daily(owner, payload):
+    """The daily copies of the saved work, where they are made, and what kept the last one away."""
+    with backend(owner, payload) as profile:
+        from labviz_api.desktop_data import chosen_folder, copies_of, problem_of
+        chosen = chosen_folder(profile)
+        return {
+            # The folder the user chose; the two levels below it are ours.
+            'folder': str(chosen.parents[1]) if chosen else None,
+            'problem': problem_of(profile),
+            'copies': [{'id': copy['id'], 'createdUtcSeconds': copy['createdUtcSeconds'],
+                        'checkedUtcSeconds': copy['checkedUtcSeconds']} for copy in copies_of(profile)],
+        }
+
+
+def go_back(owner, payload, identifier):
+    """Put a daily copy in the place of the saved work, with the writer stopped."""
+    with backend(owner, payload) as profile:
+        from labviz_api.desktop_data import go_back_to_copy, tell_problem
+        retained = go_back_to_copy(profile, identifier)
+        tell_problem(profile, None)
+        return {'copy': identifier, 'setAside': 'appdata/LabVizV23/' + retained.name}
+
+
+def is_damaged(owner, payload):
+    """Whether the saved work is damaged and a daily copy could take its place.
+
+    Asked before the services open it, and only when there is a reason: the last end was not a
+    normal one, the daily copy found damage, or the database is gone.
+    """
+    root = owner / 'appdata/LabVizV23'
+    if not (root / 'profile.json').is_file():
+        return False
+    with backend(owner, payload) as profile:
+        from labviz_api.desktop_data import DatabaseDamagedError, check_opens, copies_of, problem_of, recover_profile
+        receipt = unlinked(root / 'logs/desktop-service-exit.json')
+        try:
+            normal = read(receipt).get('normal') is True
+        except (OSError, ValueError, AttributeError):
+            normal = False
+        # Written at a normal end only for that run: a kill leaves none.
+        receipt.unlink(missing_ok=True)
+        recover_profile(profile)
+        database = profile.data / 'labviz.db'
+        if (normal and problem_of(profile) != 'database-damaged' and database.is_file()) or not copies_of(profile):
+            return False
+        try:
+            check_opens(database)
+        except DatabaseDamagedError:
+            return True
+        except OSError:
+            return False
+        return False
 
 
 def clear_cache(owner, payload):
@@ -279,6 +344,7 @@ class Maintenance:
         self.pending = None
         self.exit_pending = False
         self.suspension_pending = False
+        self.dialog = None  # Asks the native window for a folder, when that window can.
         self.status_path = owner / 'maintenance.json'
         self.result = read(self.status_path) if self.status_path.exists() else None
         if self.result and self.result.get('state') == 'waiting':
@@ -344,21 +410,45 @@ class Maintenance:
                     'appId': DESKTOP_ID, 'copyId': copy_id}))
             return {'selected': True, 'nextCopyId': copy_id}
 
+    def other_folder(self):
+        return self.daily()['folder'] is not None
+
     def space(self):
-        return {'totalBytes': size(self.owner), 'copies': saved_copies(self.owner)}
+        return {'totalBytes': size(self.owner), 'copies': saved_copies(self.owner, self.other_folder())}
+
+    def daily(self):
+        return {**daily(self.owner, self.payload), 'canChoose': self.dialog is not None}
+
+    def choose_daily_folder(self, own):
+        """The page asks for the dialog or for the folder of the profile, never for a path."""
+        path = None
+        if not own:
+            if self.dialog is None:
+                raise ValueError('This window cannot choose a folder')
+            path = self.dialog.ask_folder()
+            if path is None:
+                return self.daily()
+            if unlinked(Path(path)).resolve().is_relative_to(self.base.resolve()):
+                raise ValueError('Choose a folder outside the data of LabViz')
+        with self.lock, backend(self.owner, self.payload) as profile:
+            from labviz_api.desktop_data import choose_folder
+            choose_folder(profile, None if own else Path(path))
+        return self.daily()
 
     def delete_copy(self, identifier):
         with self.lock:
             if self.pending or self.exit_pending or self.suspension_pending:
                 raise ValueError('Wait for the current data operation or exit to finish before deleting a copy')
-            delete_copy(self.owner, identifier)
+            delete_copy(self.owner, identifier, self.other_folder())
             return self.space()
 
     def submit(self, value):
-        if not isinstance(value, dict) or not set(value) <= {'action', 'backupId', 'requestId'} or value.get('action') not in {'backup', 'verify', 'restore', 'prepare-update', 'clear-cache'}:
+        if not isinstance(value, dict) or not set(value) <= {'action', 'backupId', 'copy', 'requestId'} or value.get('action') not in {'backup', 'verify', 'restore', 'prepare-update', 'clear-cache', 'go-back'}:
             raise ValueError('Unknown desktop maintenance operation')
         if value['action'] in {'verify', 'restore'} and not HEX.fullmatch(value.get('backupId', '')):
             raise ValueError('Choose an owned backup')
+        if value['action'] == 'go-back' and not DAILY.fullmatch(str(value.get('copy'))):
+            raise ValueError('Choose a daily copy')
         with self.lock:
             if self.exit_pending:
                 raise ValueError('Exit is pending. Cancel exit before starting data maintenance.')
@@ -417,6 +507,8 @@ class Maintenance:
                 result = backup(self.owner, self.payload)
             elif job['action'] == 'clear-cache':
                 result = clear_cache(self.owner, self.payload)
+            elif job['action'] == 'go-back':
+                result = go_back(self.owner, self.payload, job['copy'])
             else:
                 directory = unlinked(self.owner / 'backups' / job['backupId'])
                 if job['action'] == 'verify':
@@ -439,6 +531,8 @@ class Maintenance:
         try:
             if handler.command == 'GET' and handler.path == '/maintenance/space':
                 handler.respond(200, self.space())
+            elif handler.command == 'GET' and handler.path == '/maintenance/daily':
+                handler.respond(200, self.daily())
             elif handler.command == 'GET' and handler.path == '/maintenance/status':
                 entries = []
                 parent = unlinked(self.owner / 'backups')
@@ -462,6 +556,10 @@ class Maintenance:
                     if set(value) != {'id'} or not isinstance(value['id'], str):
                         raise ValueError('Choose a copy')
                     handler.respond(200, self.delete_copy(value['id']))
+                elif handler.path == '/maintenance/daily-folder':
+                    if set(value) != {'own'} or type(value['own']) is not bool:
+                        raise ValueError('Choose a folder')
+                    handler.respond(200, self.choose_daily_folder(value['own']))
                 elif handler.path == '/maintenance/submit':
                     handler.respond(202, self.submit(value))
                 else:

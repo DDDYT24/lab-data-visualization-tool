@@ -5,10 +5,20 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from .artifacts import FILES_IN_USE, REFERENCES
-from .daily_copies import DatabaseDamagedError, is_due, make_copy
+from .daily_copies import (
+    DatabaseDamagedError,
+    FolderMissingError,
+    chosen_folder,
+    is_due,
+    make_copy,
+    own_folder,
+    problem_of,
+    tell_problem,
+)
 from .installed_profile import InstalledProfile
 from .persistence_types import storage_full
 
@@ -20,24 +30,27 @@ RETRY_SECONDS = 60 * 60
 class DailyBackup:
     def __init__(self, profile: InstalledProfile) -> None:
         self.profile = profile
-        self.problem: str | None = None
-        self._again_at = 0.0
+        self._failed: tuple[Path | None, float] | None = None
         self._stop = threading.Event()
-
-    @property
-    def folder(self) -> Path:
-        return self.profile.root / "daily"
 
     def run(self) -> None:
         """Make the copy of the day when it is due. A failure is kept to be shown, not raised."""
-        if self._stop.is_set() or time.monotonic() < self._again_at:
+        if self._stop.is_set():
             return
+        chosen = chosen_folder(self.profile)
+        # Another folder is tried at once.
+        if self._failed and self._failed[0] == chosen and time.monotonic() < self._failed[1]:
+            return
+        folder = chosen or own_folder(self.profile)
+        problem = None
         try:
-            if is_due(self.folder):
+            if chosen and not chosen.is_dir():
+                raise FolderMissingError(str(chosen))
+            if is_due(folder):
                 with FILES_IN_USE:
                     make_copy(
                         self.profile.data,
-                        self.folder,
+                        folder,
                         identity={
                             "profileId": self.profile.identifier,
                             "dataEpoch": self.profile.epoch(),
@@ -45,17 +58,23 @@ class DailyBackup:
                         references=REFERENCES,
                         stopped=self._stop.is_set,
                     )
-            self.problem = None
+            self._failed = None
         except Exception as error:
-            self._again_at = time.monotonic() + RETRY_SECONDS
-            self.problem = (
+            self._failed = (chosen, time.monotonic() + RETRY_SECONDS)
+            problem = (
                 "database-damaged"
                 if isinstance(error, DatabaseDamagedError)
+                else "folder-missing"
+                if isinstance(error, FolderMissingError)
                 else "storage-full"
                 if storage_full(error)
                 else "backup-failed"
             )
             LOGGER.exception("The daily copy was not made")
+        # For the desktop, which shows it. On a full disk it may not be written either.
+        with suppress(OSError):
+            if problem != problem_of(self.profile):
+                tell_problem(self.profile, problem)
 
     def close(self) -> None:
         """Ask a copy in progress to stop, and wait until it has."""

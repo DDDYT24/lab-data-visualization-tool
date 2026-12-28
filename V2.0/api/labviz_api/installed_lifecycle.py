@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .daily_copies import list_copies, unpack_copy
+from .daily_copies import copies_of, unpack_copy
 from .installed_profile import APP_ID, DATA_EPOCH, InstalledProfile, atomic_json, unlinked
 from .source_data import (
     backup_data,
@@ -200,6 +200,10 @@ def _recover(profile: InstalledProfile) -> None:
 def recover_profile(profile: InstalledProfile) -> None:
     with profile.lock():
         _recover(profile)
+        # Without a journal nothing refers to what an exchange was cut off while preparing.
+        for pattern in ("copy-staging-*", "restore-staging-*"):
+            for path in profile.root.glob(pattern):
+                shutil.rmtree(unlinked(path))
 
 
 def replace_active(profile: InstalledProfile, backup: Path) -> Path:
@@ -230,17 +234,15 @@ def replace_active(profile: InstalledProfile, backup: Path) -> Path:
         return retained
 
 
-def go_back_to_copy(profile: InstalledProfile, folder: Path, number: int) -> Path:
+def go_back_to_copy(profile: InstalledProfile, identifier: str) -> Path:
     """Put a daily copy in the place of the saved work; returns where that work is kept."""
-    record = next((copy for copy in list_copies(folder) if copy["number"] == number), None)
-    if record is None or record["profileId"] != profile.identifier:
-        raise ValueError("This copy does not belong to this profile.")
-    if record["dataEpoch"] > DATA_EPOCH:
-        raise ValueError("A compatible runtime is required for this copy.")
+    record = next((copy for copy in copies_of(profile) if copy["id"] == identifier), None)
+    if record is None:
+        raise ValueError("This copy is not there any more.")
     staging = unlinked(profile.root / ("copy-staging-" + uuid4().hex))
     try:
-        unpack_copy(folder, record, staging)
-        _identify(profile, staging, write_manifest(staging, folder), record["dataEpoch"])
+        unpack_copy(record["folder"], record, staging)
+        _identify(profile, staging, write_manifest(staging, record["folder"]), record["dataEpoch"])
         return replace_active(profile, staging)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
