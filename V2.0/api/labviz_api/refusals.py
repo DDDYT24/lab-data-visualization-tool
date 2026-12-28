@@ -129,6 +129,8 @@ RefusalCode = Literal[
     "fit-nonconvergent",
     "fit-parameter-boundary",
     "fit-too-few",
+    "fit-weight-error",
+    "fit-weights-none",
     "fit-x-negative",
     "fit-x-positive",
     "heat-one-group",

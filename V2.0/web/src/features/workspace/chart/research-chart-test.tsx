@@ -136,12 +136,13 @@ export function ChartTestOptions(props: ChartTestProps) {
   </Stack>;
 }
 
-export function ChartXYSettings({ model, onModel, groupCount, testSelected, compareEc50, onCompareEc50, auc, canEnableAuc, onAuc, band, onBand, equation, onEquation }: {
+export function ChartXYSettings({ model, onModel, groupCount, testSelected, compareEc50, onCompareEc50, auc, canEnableAuc, onAuc, band, onBand, equation, onEquation, hasErrors, weights, onWeights }: {
   model: FitModel | null; onModel: (model: FitModel | null) => void;
   groupCount: number | undefined; testSelected: boolean;
   compareEc50: boolean; onCompareEc50: (value: boolean) => void;
   auc: boolean; canEnableAuc: boolean; onAuc: (value: boolean) => void;
   band: FitBand | null; onBand: (value: FitBand | null) => void; equation: boolean; onEquation: (value: boolean) => void;
+  hasErrors: boolean; weights: boolean; onWeights: (value: boolean) => void;
 }) {
   const t = useTranslations("researchChart");
   return <Stack spacing={1}>
@@ -158,11 +159,15 @@ export function ChartXYSettings({ model, onModel, groupCount, testSelected, comp
     {isLine(model) && <Stack spacing={1} sx={{ pt: 1 }}>
       <TextField size="small" select label={t("band")} value={band ?? "none"}
         onChange={(event) => onBand(event.target.value === "none" ? null : event.target.value as FitBand)}>
-        {(["none", "mean", "prediction"] as const).map((key) => <MenuItem key={key} value={key}>{t(`bands.${key}`)}</MenuItem>)}
+        {(["none", "mean", "prediction"] as const).map((key) =>
+          <MenuItem key={key} value={key} disabled={key === "prediction" && hasErrors && weights}>{t(`bands.${key}`)}</MenuItem>)}
       </TextField>
       <Stack direction="row">
         <FormControlLabel label={t("equation")} control={<Checkbox checked={equation} onChange={(_, checked) => onEquation(checked)} />} />
       </Stack>
+      {hasErrors && <Stack direction="row">
+        <FormControlLabel label={t("weights")} control={<Checkbox checked={weights} onChange={(_, checked) => onWeights(checked)} />} />
+      </Stack>}
     </Stack>}
     {model === "four_parameter_logistic" && groupCount === 2 && <Stack direction="row" sx={{ alignItems: "center" }}>
       <FormControlLabel label={t("compareEc50")} disabled={testSelected}

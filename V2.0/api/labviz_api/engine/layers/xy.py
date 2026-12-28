@@ -18,9 +18,10 @@ from ..stats.fit_comparison import (
     undetermined_mark,
 )
 from ..stats.methods import METHODS
-from ..stats.units import fit_values, summarize
+from ..stats.units import fit_values, given_errors, kind_of_weights, summarize
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
+from .counts import weight_text
 
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
@@ -97,12 +98,16 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
     if request.model == LOGISTIC:
         result["xScale"] = "log10"
     frozen = []
+    weighed = kind_of_weights(groups) if request.weights else None
     for group in result["groups"]:
         label = group["label"]
         members = groups[label]
         x, y = fit_values(members)
         if request.model in lines.LINE_MODELS:
-            fit = asdict(lines.fit_line(request.model, x, y, request.confidence, request.band))
+            errors = given_errors(members, weighed) if weighed else None
+            fit = asdict(
+                lines.fit_line(request.model, x, y, request.confidence, request.band, errors)
+            )
             if request.band is None:
                 del fit["lower"], fit["upper"]
         else:
@@ -120,6 +125,7 @@ def fit_curves(result: Result, groups: Groups, spec: ScientificChartSpec) -> Non
     result["fits"] = {
         "method": lines.METHOD if request.model in lines.LINE_MODELS else METHOD,
         **request.model_dump(),
+        **({"weightedBy": weighed} if weighed else {}),
         "curves": frozen,
     }
     if request.compare_ec50:
@@ -411,7 +417,12 @@ def method(result: Result, zh: bool) -> str | None:
     if not fits or fits["method"] != lines.METHOD:
         return None
     name = getattr(UNNAMED[fits["model"]], "zh" if zh else "en")
-    fitted = f"{name}（最小二乘）" if zh else f"{name} by least squares"
+    weights = weight_text(fits, zh)
+    fitted = (
+        f"{name}（最小二乘{f'，{weights}' if weights else ''}）"
+        if zh
+        else f"{name} by least squares{f', {weights}' if weights else ''}"
+    )
     return ("。" if zh else ". ").join(filter(None, (fitted, band_text(fits, zh))))
 
 

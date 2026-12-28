@@ -84,6 +84,7 @@ def _drawn(model: LineModel, values: list[float], x: Vector) -> Vector:
 @dataclass(frozen=True)
 class Line:
     parameters: list[Parameter]
+    #: Of the squares as they were weighed.
     rss: float
     n: int
     df: int
@@ -106,14 +107,14 @@ class Solved:
     change: Vector
 
 
-def _polynomial(degree: int, x: Vector, y: Vector) -> Solved:
+def _polynomial(degree: int, x: Vector, y: Vector, pull: Vector) -> Solved:
     centre = float(np.mean(x))
     reach = float(np.max(np.abs(x - centre)))
 
     def gradient(at: Vector) -> Vector:
         return np.vander((at - centre) / reach, degree + 1, increasing=True)
 
-    found = np.linalg.lstsq(gradient(x), y, rcond=None)[0]
+    found = np.linalg.lstsq(gradient(x) * pull[:, None], y * pull, rcond=None)[0]
     # ((x - centre) / reach)^k multiplied out, in powers of x.
     change = np.zeros((degree + 1, degree + 1))
     for power in range(degree + 1):
@@ -124,7 +125,7 @@ def _polynomial(degree: int, x: Vector, y: Vector) -> Solved:
     return Solved(lambda at: gradient(at) @ found, gradient, change @ found, change)
 
 
-def _power(x: Vector, y: Vector) -> Solved:
+def _power(x: Vector, y: Vector, pull: Vector) -> Solved:
     middle = math.exp(float(np.mean(np.log(x))))
     ratio = np.log(x / middle)
     side = 1.0 if float(np.sum(y)) >= 0 else -1.0
@@ -141,7 +142,7 @@ def _power(x: Vector, y: Vector) -> Solved:
 
     unbounded = np.full(2, np.inf)
     with np.errstate(over="ignore", invalid="ignore"):
-        found, _, _ = solve(lambda p: values(p, x) - y, start, -unbounded, unbounded)
+        found, _, _ = solve(lambda p: (values(p, x) - y) * pull, start, -unbounded, unbounded)
         a = found[0] * middle ** -found[1]
     if not math.isfinite(a):
         raise PreparationError("fit-nonconvergent", "The nonlinear fit did not converge.")
@@ -156,8 +157,17 @@ def _power(x: Vector, y: Vector) -> Solved:
 
 
 def fit_line(
-    model: LineModel, x: list[float], y: list[float], confidence: float, band: Band | None
+    model: LineModel,
+    x: list[float],
+    y: list[float],
+    confidence: float,
+    band: Band | None,
+    errors: list[float] | None = None,
 ) -> Line:
+    """The curve through the points, each weighed by 1 / error² where errors are given.
+
+    Only the ratios of the errors count: the scatter around the curve says how large they are.
+    """
     checkpoint()
     require_finite_pairs(x, y)
     names = NAMES[model]
@@ -171,22 +181,34 @@ def fit_line(
         raise PreparationError("fit-x-positive", "Use x values above zero for this model.")
     y_scale = max(map(abs, y)) or 1.0
     response = np.asarray(y, dtype=np.float64) / y_scale
+    # The root of the weight of each point, 1 for the most certain one.
+    pull, unit = np.ones(n), y_scale
+    if errors is not None:
+        least = min(errors)
+        if least <= y_scale * 1e-150:
+            raise PreparationError(
+                "fit-weight-error", "Weights need an error above zero for every mean."
+            )
+        pull, unit = least / np.asarray(errors, dtype=np.float64), y_scale / least
     carried = np.log(given) if model == "logarithmic" else given
     solved = (
-        _power(carried, response)
+        _power(carried, response, pull)
         if model == "power"
-        else _polynomial(DEGREES.get(model, 1), carried, response)
+        else _polynomial(DEGREES.get(model, 1), carried, response, pull)
     )
-    left, singular, right = np.linalg.svd(solved.gradient(carried), full_matrices=False)
+    left, singular, right = np.linalg.svd(
+        solved.gradient(carried) * pull[:, None], full_matrices=False
+    )
     if singular[-1] <= singular[0] * n * np.finfo(float).eps:
         raise PreparationError("fit-parameter-boundary", "The fit parameters cannot be identified.")
-    residuals = response - solved.values(carried)
+    residuals = (response - solved.values(carried)) * pull
     scaled_rss = float(residuals @ residuals)
-    spread = float(np.sum((response - response.mean()) ** 2))
+    middle = np.average(response, weights=pull**2)
+    spread = float(np.sum(((response - middle) * pull) ** 2))
     deviation = math.sqrt(scaled_rss / df)
     critical = float(stats.t.ppf((1 + confidence) / 2, df))
 
-    def errors(gradient: Vector) -> Vector:
+    def spreads(gradient: Vector) -> Vector:
         return np.asarray(np.linalg.norm(gradient @ right.T / singular, axis=1) * deviation)
 
     # The exponent of a power curve has no unit of y.
@@ -200,7 +222,7 @@ def fit_line(
             upper=float(estimate + critical * se),
         )
         for name, estimate, se in zip(
-            names, solved.reported * units, errors(solved.change) * units, strict=True
+            names, solved.reported * units, spreads(solved.change) * units, strict=True
         )
     ]
     grid = np.linspace(given.min(), given.max(), CURVE_POINTS)
@@ -211,13 +233,13 @@ def fit_line(
     curve = solved.values(at)
     lower = upper = np.empty(0)
     if band is not None:
-        half = errors(solved.gradient(at))
+        half = spreads(solved.gradient(at))
         if band == "prediction":
             half = np.hypot(half, deviation)
         lower, upper = (curve - critical * half) * y_scale, (curve + critical * half) * y_scale
     return Line(
         rows[::-1] if model == "linear" else rows,
-        (math.sqrt(scaled_rss) * y_scale) ** 2,
+        (math.sqrt(scaled_rss) * unit) ** 2,
         n,
         df,
         1 - scaled_rss / spread if spread > 0 else None,

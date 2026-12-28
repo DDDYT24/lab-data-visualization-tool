@@ -48,6 +48,36 @@ def are_means(items: Iterable[dict[str, Any]]) -> bool:
     return any("errorKind" in item for item in items)
 
 
+def kind_of_weights(groups: dict[Any, list[dict[str, Any]]]) -> str:
+    """The error that weighs the means of all groups in a fit.
+
+    The standard error where n is known for every mean, because means of more values are more
+    certain; else the kind the table gives.
+    """
+    items = [item for members in groups.values() for item in members]
+    if not are_means(items):
+        raise PreparationError(
+            "fit-weights-none", "Only a table that gives the error of each mean has weights."
+        )
+    if all((item.get("n") or 0) > 1 for item in items):
+        return "mean_sem"
+    return str(items[0]["errorKind"])
+
+
+def given_errors(items: list[dict[str, Any]], kind: str) -> list[float]:
+    """The errors of the means as this kind, one for each."""
+    if any(item["error"] is None for item in items):
+        raise PreparationError(
+            "fit-weight-error", "Weights need an error above zero for every mean."
+        )
+    return [
+        item["error"]
+        if kind == item["errorKind"]
+        else convert_error(item["error"], item["errorKind"], kind, item["n"])
+        for item in items
+    ]
+
+
 def given_summary(items: list[dict[str, Any]], choice: str) -> dict[str, Any]:
     """The mean of the table with its own error, or with one calculated from that and its n."""
     method = SUMMARIES[choice]

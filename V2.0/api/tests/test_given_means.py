@@ -6,7 +6,9 @@ import math
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from labviz_api.engine.fit.lines import fit_line
 from labviz_api.engine.stats.summaries import convert_error
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
@@ -207,6 +209,63 @@ def test_a_curve_is_fitted_through_the_means() -> None:
     result = chart(data("xy", CURVE), "xy", fit={"model": "linear"})
     slope = result["fits"]["curves"][0]["parameters"][0]
     assert slope["estimate"] == pytest.approx(10) and math.isfinite(slope["se"])
+
+
+DOSES = "Dose|WT|SD|n 1|2.0|0.2|4 2|3.9|0.6|9 4|8.3|0.5|4 8|15.6|1.6|16"
+
+
+def test_a_fit_weighs_each_mean_by_its_standard_error() -> None:
+    fit = {"model": "linear", "weights": "error", "band": "mean"}
+    fits = chart(data("xy", DOSES), "xy", fit=fit)["fits"]
+    x, y = [1.0, 2, 4, 8], [2.0, 3.9, 8.3, 15.6]
+    errors = [0.2 / 2, 0.6 / 3, 0.5 / 2, 1.6 / 4]
+    expected = fit_line("linear", x, y, 0.95, "mean", errors)
+    assert (fits["weights"], fits["weightedBy"]) == ("error", "mean_sem")
+    assert fits["curves"][0]["parameters"] == expected.parameters
+    assert fits["curves"][0]["rss"] == pytest.approx(expected.rss)
+    # Without n the errors weigh as they are given.
+    plain = " ".join(line.rpartition("|")[0] for line in DOSES.split())
+    fits = chart(data("xy", plain), "xy", fit=fit)["fits"]
+    expected = fit_line("linear", x, y, 0.95, "mean", [0.2, 0.6, 0.5, 1.6])
+    assert fits["weightedBy"] == "mean_sd"
+    assert fits["curves"][0]["parameters"] == expected.parameters
+
+
+@pytest.mark.parametrize(
+    ("locale", "text"),
+    [("en", "weighted by 1/error² (SEM)"), ("zh", "按 1/误差² 加权，误差为标准误")],
+)
+def test_the_weights_are_told_under_the_chart_and_in_the_caption(locale: str, text: str) -> None:
+    result = chart(
+        data("xy", DOSES), "xy", fit={"model": "linear", "weights": "error"}, locale=locale
+    )
+    told = build_research_plan(result)["disclosures"]
+    assert sum(text in line for line in told) == 1
+    saved = {"kind": "xy", "title": "", "unit": "unspecified", "scientific": result}
+    assert text in chart_caption(saved, locale)
+    assert "weightedBy" not in chart(data("xy", DOSES), "xy", fit={"model": "linear"})["fits"]
+
+
+@pytest.mark.parametrize("error", ["", "0"])
+def test_weights_need_an_error_of_every_mean(error: str) -> None:
+    given = data("xy", DOSES.replace("0.6", error))
+    fit = {"model": "linear", "weights": "error"}
+    refused("fit-weight-error", lambda: chart(given, "xy", fit=fit))
+    assert chart(given, "xy", fit={"model": "linear"})["fits"]["curves"][0]["n"] == 4
+
+
+def test_single_values_have_no_weights() -> None:
+    given = data("xy", "Dose|WT 1|2 2|4 3|7", "experimental_units")
+    fit = {"model": "linear", "weights": "error"}
+    refused("fit-weights-none", lambda: chart(given, "xy", fit=fit))
+
+
+@pytest.mark.parametrize(
+    "fit", [{"model": "one_phase_decay"}, {"model": "linear", "band": "prediction"}]
+)
+def test_weights_belong_to_a_line_without_a_band_for_new_values(fit: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ScientificChartSpec.model_validate({"kind": "xy", "fit": {**fit, "weights": "error"}})
 
 
 def test_the_table_comes_back_as_it_was_typed() -> None:

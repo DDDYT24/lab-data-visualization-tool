@@ -100,14 +100,18 @@ class NonlinearFitSpec(ResearchModel):
     band: Band | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The equation and R² beside the name of each curve.
     equation: bool = Field(default=False, exclude_if=lambda value: not value)
+    #: What each point weighs: 1 / error², where the table gives the errors of its means.
+    weights: Literal["error"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_line(self) -> NonlinearFitSpec:
-        if (self.band or self.equation) and self.model not in LINE_MODELS:
+        if (self.band or self.equation or self.weights) and self.model not in LINE_MODELS:
             raise ValueError(
                 "Only straight lines, polynomials, logarithmic and power curves "
-                "have a band or an equation."
+                "have a band, an equation or weights."
             )
+        if self.weights and self.band == "prediction":
+            raise ValueError("What a new value would weigh is not known, so it has no band.")
         return self
 
 

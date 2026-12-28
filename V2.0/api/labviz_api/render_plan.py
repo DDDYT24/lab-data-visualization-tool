@@ -17,7 +17,14 @@ from pydantic import Field, model_validator
 from .dates import date_domain, date_ticks
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
-from .engine.layers.counts import averages_repeats, count_text, given_text, holds_means, unit_counts
+from .engine.layers.counts import (
+    averages_repeats,
+    count_text,
+    given_text,
+    holds_means,
+    unit_counts,
+    weight_text,
+)
 from .engine.stats import SUMMARIES, SummaryKey, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -755,14 +762,20 @@ def build_research_plan(
     if fits := result.get("fits"):
         averaged = fits["method"] != "nonlinear-least-squares-v1"
         curved = fits["method"].startswith("nonlinear")
-        if zh:
+        weights = weight_text(fits, zh)
+        if holds_means(result):
+            inputs = (
+                "曲线由表中的均值拟合。"
+                if zh
+                else "The curve is fitted to the means of the table. "
+            )
+        elif zh:
             inputs = (
                 ("非线性最小二乘拟合" if curved else "最小二乘拟合")
                 + "先对同一样本和 X 值下声明的技术重复取平均。"
                 if averaged
                 else "非线性最小二乘拟合使用观测值，"
             )
-            assumptions = "Wald 区间假定残差独立且方差相同。"
         else:
             inputs = (
                 ("Nonlinear least squares" if curved else "Least squares")
@@ -770,7 +783,19 @@ def build_research_plan(
                 if averaged
                 else "Nonlinear least squares uses observations. "
             )
-            assumptions = "Wald intervals assume independent residuals with common variance."
+        if zh:
+            assumptions = (
+                f"拟合{weights}；区间假定残差独立，方差与误差²成正比。"
+                if weights
+                else "Wald 区间假定残差独立且方差相同。"
+            )
+        else:
+            assumptions = (
+                f"The fit is {weights}; its intervals assume independent residuals whose "
+                "variance goes with error²."
+                if weights
+                else "Wald intervals assume independent residuals with common variance."
+            )
         disclosures.append(inputs + assumptions)
         analysis = result.get("analysis")
         locale = spec["locale"]

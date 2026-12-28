@@ -185,7 +185,8 @@ out is left out from the start.
 
 ## Curve fits
 
-Least squares on the measured scale, every point with the same weight.
+Least squares on the measured scale, every point with the same weight unless you weigh a line by the
+errors of a table of means (below).
 
 | Model | Equation | Parameters reported |
 | --- | --- | --- |
@@ -232,6 +233,13 @@ is a finding. For these five models LabViz can also show
   for the whole line at once;
 - the **equation** beside the curve, with four digits, or with more where four would not draw the same
   curve to within 1 % of its height.
+
+**Weights.** Where the table gives each mean with its error, these five lines can weigh every mean by
+1/error². The error is the SEM if *n* is given for every mean, else the error as the table gives it. Only
+the ratios of the errors count: the scatter around the line still sets the standard errors, as in R's
+`lm(weights = )` and `nls(weights = )`. R² is then 1 − Σ*w*(y − ŷ)² / Σ*w*(y − ȳ)², with the weighted mean ȳ.
+A mean without an error, or with an error of zero, is refused, and there is no band for one new value,
+because its weight is not known.
 
 The power curve is fitted as it is, not as a straight line through logarithms, which would weigh small
 values more. LabViz does not choose the order of a polynomial and does not compare two slopes.

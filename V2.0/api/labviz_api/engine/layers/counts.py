@@ -42,6 +42,14 @@ def given_text(result: Result) -> Text | None:
     )
 
 
+def weight_text(fits: Result, zh: bool) -> str | None:
+    """What each mean weighs in the fit, without a full stop."""
+    if "weightedBy" not in fits:
+        return None
+    error = ERROR_NAMES[fits["weightedBy"]]
+    return f"按 1/误差² 加权，误差为{error.zh}" if zh else f"weighted by 1/error² ({error.en})"
+
+
 def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
     """By group, for each level drawn beside the others: its n and its readings.
 

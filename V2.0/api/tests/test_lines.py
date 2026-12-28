@@ -22,12 +22,18 @@ FIXTURE = Path(__file__).resolve().parents[2] / "contracts/fixtures/v29-line-fit
 CASES: list[dict[str, Any]] = json.loads(KEY.read_text(encoding="utf-8"))["cases"]
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda case: f"{case['case']}, {case['model']}")
-@pytest.mark.parametrize("band", ["mean", "prediction"])
+@pytest.mark.parametrize(
+    ("case", "band"),
+    [
+        pytest.param(case, band, id=f"{case['case']}, {case['model']}, {band}")
+        for case in CASES
+        for band in case["bands"]
+    ],
+)
 def test_a_curve_and_its_band_equal_r(case: dict[str, Any], band: lines.Band) -> None:
     # nls() itself stops at 1e-8.
     close = 1e-6 if case["model"] == "power" else 1e-9
-    fit = fit_line(case["model"], case["x"], case["y"], case["confidence"], band)
+    fit = fit_line(case["model"], case["x"], case["y"], case["confidence"], band, case.get("error"))
     assert [row["name"] for row in fit.parameters] == [row["name"] for row in case["parameters"]]
     for ours, theirs in zip(fit.parameters, case["parameters"], strict=True):
         for name in ("estimate", "se", "lower", "upper"):
@@ -197,7 +203,7 @@ def test_a_correlation_draws_no_second_line_over_the_fitted_one() -> None:
 
 @pytest.mark.parametrize("asked", [{"band": "mean"}, {"equation": True}])
 def test_the_other_curves_have_no_band_and_no_equation(asked: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError, match="have a band or an equation"):
+    with pytest.raises(ValidationError, match="have a band, an equation"):
         ScientificChartSpec.model_validate(
             {"kind": "xy", "fit": {"model": "michaelis_menten", **asked}}
         )

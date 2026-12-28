@@ -44,7 +44,7 @@ export type ScientificChartSpec = {
   pointRendering?: "auto" | "vector" | "raster";
   bandwidth: number | null; densityScale: "equal_width" | "common_density";
   test?: TestSpec | null; normalise?: { control: string; scale: "fold" | "percent" } | null;
-  fit?: { model: FitModel; confidence?: number; compareEc50?: boolean; band?: FitBand; equation?: boolean } | null;
+  fit?: { model: FitModel; confidence?: number; compareEc50?: boolean; band?: FitBand; equation?: boolean; weights?: "error" } | null;
   /** Absent: the means along x are joined by a line. */
   joinMeans?: boolean;
   auc?: { baseline?: "zero" | "first" | "value"; value?: number | null } | null;

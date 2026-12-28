@@ -80,6 +80,7 @@
   "pointRendering": "auto",
   "test": null,
   "normalise": null,
+  "joinMeans": true,
   "auc": {
    "baseline": "first",
    "value": null
@@ -115,6 +116,7 @@
    "model": "four_parameter_logistic",
    "compareEc50": true
   },
+  "joinMeans": true,
   "groupOrder": null,
   "levelOrder": null,
   "valueTitle": null,

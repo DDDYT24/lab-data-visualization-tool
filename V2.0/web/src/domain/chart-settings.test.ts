@@ -101,6 +101,17 @@ it("joins the means as the saved chart does, and leaves it to the server in a ne
   expect(asked({ ...both, kind: "violin" }).spec).not.toHaveProperty("joinMeans");
 });
 
+it("weighs a line only where the table gives errors, and then has no band for a new value", () => {
+  const data = (errorKind?: "mean_sd") => ({ mapping: { x: "dose", ...(errorKind && { error: "sd", errorKind }) }, groups: ["Drug"], levels: [] });
+  const settings = { ...newChartSettings(), kind: "xy", fitModel: "linear", fitWeights: true, fitBand: "prediction" } as const;
+  expect(chartChoices(settings, data("mean_sd"), "en").spec?.fit).toMatchObject({ weights: "error", band: "mean" });
+  const plain = chartChoices(settings, data(), "en").spec?.fit;
+  expect(plain).toMatchObject({ band: "prediction" });
+  expect(plain).not.toHaveProperty("weights");
+  expect(chartChoices({ ...settings, fitModel: "one_phase_decay" }, data("mean_sd"), "en").spec?.fit).not.toHaveProperty("weights");
+  expect(settingsOfChart(saved({ ...v25, kind: "xy", fit: { model: "linear", weights: "error" } })).fitWeights).toBe(true);
+});
+
 it("keeps the band and the equation of a line, and leaves them out for a curve that has none", () => {
   const data = { mapping: { x: "dose" }, groups: ["Drug"], levels: [] };
   const fit = { model: "linear", confidence: 0.9, compareEc50: false, band: "prediction", equation: true };

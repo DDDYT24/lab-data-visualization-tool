@@ -231,6 +231,19 @@
           "default": false,
           "title": "Equation",
           "type": "boolean"
+        },
+        "weights": {
+          "anyOf": [
+            {
+              "const": "error",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Weights"
         }
       },
       "required": [
