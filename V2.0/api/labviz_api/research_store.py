@@ -307,8 +307,35 @@ class ResearchStore:
             )
         return token
 
+    def save(
+        self, project_id: str, expected: str | None, raw: dict[str, Any], prepared: dict[str, Any]
+    ) -> str:
+        """What `stage` and `apply` do together, for data that nobody looks at in between.
+
+        Nothing is written as a draft, which of a large table is many times its stored size.
+        """
+        dataset, packed = encode_raw(raw), pack(snapshot(prepared))
+        view = json.dumps(present(prepared), allow_nan=False)
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self.check_head(connection, project_id, expected)
+            revision = self._advance(
+                connection, project_id, expected, raw, dataset, prepared["plan"], packed
+            )
+            # A preview that was looked at was of the data before.
+            connection.execute(
+                "DELETE FROM research_public_views WHERE id IN "
+                "(SELECT token FROM research_drafts WHERE project_id=?)",
+                (project_id,),
+            )
+            connection.execute("DELETE FROM research_drafts WHERE project_id=?", (project_id,))
+            connection.execute(
+                "INSERT INTO research_public_views (id,project_id,data_json) VALUES (?,?,?)",
+                (revision, project_id, view),
+            )
+        return revision
+
     def apply(self, project_id: str, token: str, expected: str | None) -> str:
-        revision = uuid4().hex
         # A token names one staged draft, so its sources can be encoded before locking.
         with self.connect() as connection:
             staged = connection.execute(
@@ -336,39 +363,7 @@ class ResearchStore:
                 raise PreparationError(
                     "preview-expired", "Preview this plan again before applying."
                 )
-            # A counts or survival table is kept beside the measurements, which stay the head.
-            beside = is_chart_table(plan)
-            data = (
-                self.measurements(connection, project_id, expected) if expected and beside else None
-            )
-            self.insert_revision(
-                connection,
-                revision_id=revision,
-                project_id=project_id,
-                parent_id=data or expected,
-                raw=raw,
-                dataset=dataset,
-                plan=plan,
-                packed=packed,
-                created_at=datetime.now(UTC).isoformat(),
-            )
-            if data is None:
-                # With the measurements undone the table is the head, and they can be redone still.
-                future = (
-                    self.undone_measurements(connection, project_id) if expected and beside else []
-                )
-                connection.execute(
-                    """
-                    INSERT INTO research_heads (project_id,revision_id,future_json)
-                    VALUES (?,?,?)
-                    ON CONFLICT(project_id) DO UPDATE
-                    SET revision_id=excluded.revision_id,future_json=excluded.future_json
-                """,
-                    (project_id, revision, json.dumps(future)),
-                )
-            elif expected and data != expected:
-                # Before 2.7 such a table took the head. It gives it back, as undoing it does.
-                self.set_head(connection, project_id, data, [expected])
+            revision = self._advance(connection, project_id, expected, raw, dataset, plan, packed)
             connection.execute(
                 "INSERT INTO research_public_views (id,project_id,data_json) "
                 "SELECT ?,project_id,data_json "
@@ -377,6 +372,49 @@ class ResearchStore:
             )
             connection.execute("DELETE FROM research_public_views WHERE id=?", (token,))
             connection.execute("DELETE FROM research_drafts WHERE project_id=?", (project_id,))
+        return revision
+
+    def _advance(
+        self,
+        connection: sqlite3.Connection,
+        project_id: str,
+        expected: str | None,
+        raw: dict[str, Any],
+        dataset: ParquetArtifact,
+        plan: dict[str, Any],
+        packed: bytes,
+    ) -> str:
+        """Record new data after the current revision and make them the current ones."""
+        revision = uuid4().hex
+        # A counts or survival table is kept beside the measurements, which stay the head.
+        beside = is_chart_table(plan)
+        data = self.measurements(connection, project_id, expected) if expected and beside else None
+        self.insert_revision(
+            connection,
+            revision_id=revision,
+            project_id=project_id,
+            parent_id=data or expected,
+            raw=raw,
+            dataset=dataset,
+            plan=plan,
+            packed=packed,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+        if data is None:
+            # With the measurements undone the table is the head, and they can be redone still.
+            future = self.undone_measurements(connection, project_id) if expected and beside else []
+            connection.execute(
+                """
+                INSERT INTO research_heads (project_id,revision_id,future_json)
+                VALUES (?,?,?)
+                ON CONFLICT(project_id) DO UPDATE
+                SET revision_id=excluded.revision_id,future_json=excluded.future_json
+            """,
+                (project_id, revision, json.dumps(future)),
+            )
+        elif expected and data != expected:
+            # Before 2.7 such a table took the head. It gives it back, as undoing it does.
+            self.set_head(connection, project_id, data, [expected])
         return revision
 
     def move(self, project_id: str, expected: str, direction: str) -> None:

@@ -69,7 +69,7 @@ def save_table(
     """Prepare and apply a read table: the research preview and apply in one step."""
     raw = parse_sources(project_id, [(source["name"], source["text"].encode())], batch=batch)
     prepared = prepare(raw, PreparationPlan.model_validate_json(json.dumps(source["plan"])))
-    return store.apply(project_id, store.stage(project_id, expected, raw, prepared), expected)
+    return store.save(project_id, expected, raw, prepared)
 
 
 @cache

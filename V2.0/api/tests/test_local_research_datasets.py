@@ -151,6 +151,44 @@ def test_applying_a_preview_of_the_same_sources_reuses_their_version(tmp_path: P
     assert tuple(head) == ("r2", json.dumps([applied]))
 
 
+def test_data_saved_without_a_preview_are_stored_as_applied_ones(tmp_path: Path) -> None:
+    database = tmp_path / "labviz.db"
+    legacy_profile(database)
+    prepare_local_database(database)
+    store = ResearchStore(database)
+    raw = sources(("new.csv", "sample,unit,v\nA,µM,1.5\nB,µM,\nC,µM,-0.0\n".encode()))
+    prepared = prepare(raw, plan(analysisUnit="observation"))
+
+    def stored(revision: str) -> list[Any]:
+        with store.connect() as connection:
+            return [
+                tuple(connection.execute(query, (revision,)).fetchone())
+                for query in (
+                    "SELECT project_id,parent_id,dataset_version_id,plan_json "
+                    "FROM research_revisions WHERE id=?",
+                    "SELECT packed_sha256 FROM research_prepared WHERE revision_id=?",
+                    "SELECT project_id,data_json FROM research_public_views WHERE id=?",
+                )
+            ] + [store.raw(connection, "p", revision)]
+
+    applied = store.apply("p", store.stage("p", "r2", raw, prepared), "r2")
+    store.move("p", applied, "undo")
+    waiting = store.stage("p", "r2", raw, prepared)
+    saved = store.save("p", "r2", raw, prepared)
+
+    assert stored(saved) == stored(applied)
+    assert store.head("p") == saved
+    with store.connect() as connection:
+        (future,) = connection.execute("SELECT future_json FROM research_heads").fetchone()
+        assert json.loads(future) == []
+        assert not connection.execute("SELECT 1 FROM research_drafts").fetchall()
+        left = "SELECT 1 FROM research_public_views WHERE id=?"
+        assert not connection.execute(left, (waiting,)).fetchall()
+    with pytest.raises(PreparationError, match="revision changed"):
+        store.save("p", "r2", raw, prepared)
+    assert store.head("p") == saved
+
+
 def test_a_copied_project_keeps_its_research_history(tmp_path: Path) -> None:
     database = tmp_path / "labviz.db"
     chain = legacy_profile(database)
