@@ -12,7 +12,9 @@ import { ResearchFigureWorkspace } from "./research-figure-workspace";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
 vi.mock("@/lib/api/research-chart-api", () => ({ researchChartApi: { plan: vi.fn(), artifact: vi.fn(() => "") } }));
-vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn(), redraw: vi.fn() } }));
+vi.mock("@/lib/api/research-figure-api", () => ({ researchFigureApi: { list: vi.fn(), get: vi.fn(), sources: vi.fn(), retry: vi.fn(), save: vi.fn(), redraw: vi.fn(),
+  // A draft is asked for after a pause, which a slow computer reaches within a test.
+  draft: vi.fn(() => new Promise(() => undefined)) } }));
 vi.mock("./research-figure-inspector", () => ({ ResearchFigureInspector: () => null }));
 vi.mock("./research-figure-panel-editor", () => ({
   ResearchFigurePanelEditor: ({ axes }: { axes: RenderPlan["panels"][number]["axes"] | null }) => <div>{axes?.x.title}</div>,
