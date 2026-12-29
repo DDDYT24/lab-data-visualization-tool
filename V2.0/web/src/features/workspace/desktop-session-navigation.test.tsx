@@ -99,7 +99,7 @@ it('reloads saved chart pagination from the service instead of serializing resul
  expect(captured.entries[key].value).toHaveProperty('selectedChartOffset',100);
 });
 
-it('places the saved chart preflight above downloads and leaves them enabled while it loads', async () => {
+it('places the saved chart preflight under the downloads, so that it moves none of them when it comes', async () => {
   const chartId = "chart-preflight";
   apiState.list.mockResolvedValue({ charts: [{
     id: chartId, revisionId: "r1", createdAt: "", spec: { kind: "grouped_strip", title: "Saved chart" },
@@ -131,7 +131,7 @@ it('places the saved chart preflight above downloads and leaves them enabled whi
   await vi.waitFor(() => expect(container.querySelector('section[aria-label="Figure preflight"]')).not.toBeNull());
   const panel = container.querySelector('section[aria-label="Figure preflight"]')!;
   expect(panel.textContent).toContain("Some SD bars use very small samples.");
-  expect(panel.compareDocumentPosition(png) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.compareDocumentPosition(png) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(tiff.disabled).toBe(false);
   const click = vi.fn((event: Event) => event.preventDefault());
   png.addEventListener("click", click);

@@ -41,7 +41,7 @@ const survivalChartSchema = z.object({
   logRank: z.object({ statistic: z.object({ value: z.number() }), df: z.number(), p: z.number(), pText: z.string() }).nullable(),
   logRankRefusal: researchTableSchema.shape.refusal.unwrap().optional(),
 });
-export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh"; struck?: number[][] };
+export type SurvivalChartInput = { cells: string[][]; confidenceBand: boolean; locale: "en" | "zh"; timeUnit?: string; struck?: number[][] };
 export type SurvivalChart = z.infer<typeof survivalChartSchema>;
 const listed = <T extends z.ZodType>(item: T) => z.object({ total: z.number(), items: z.array(item) });
 const refusalSchema = researchTableSchema.shape.refusal;

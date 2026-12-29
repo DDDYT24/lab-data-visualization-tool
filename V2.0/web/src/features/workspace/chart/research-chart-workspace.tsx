@@ -1,5 +1,6 @@
 "use client";
 
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Box, Button, Chip, Collapse, MenuItem, Paper, Skeleton, Stack, TextField, Tooltip, Typography } from "@mui/material";
@@ -62,6 +63,7 @@ type Opened = {
 const sameChart = (a: ChartSettings, b: ChartSettings) => sameValue(...[a, b].map((one) => ({ ...one, showFitParameters: null,
   control: one.marks || !one.base || one.base.spec.marks ? one.control : null })) as [object, object]);
 const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observations <= densePointThreshold;
+const UNFOLD_MS = 220;
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
 export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
@@ -104,6 +106,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const [part, setPart] = useState<ChartPart | null>(null);
   const [hovered, setHovered] = useState<ChartPart | null>(null);
   const [resultsOpen, setResultsOpen] = useState(false);
+  /** The files were asked for: their buttons are to be shown once the chart is saved. */
+  const [filesAsked, setFilesAsked] = useState(false);
+  const files = useRef<HTMLDivElement>(null);
   /** The place of a new peak is being chosen in the figure of this chart, table and fit, and of no other. */
   const [placingIn, setPlacingIn] = useState<{ chart?: string; source: ChartDraftSource | null; kind: string; fit: PeakFit } | null>(null);
   /** How the peaks would be fitted by the option that is pointed at. */
@@ -241,6 +246,21 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       draft.clear(); onSaved?.();
     });
   }
+  /** Files are of a saved chart: it is saved first, then its files are shown. */
+  function askFiles() {
+    setFilesAsked(true); setResultsOpen(true);
+    if (!unchanged) setSaveAsked(true);
+  }
+  useEffect(() => {
+    if (!filesAsked || saveAsked) return;
+    // Once the results are unfolded. A chart that could not be saved has no files, and says why.
+    const timer = setTimeout(() => {
+      setFilesAsked(false);
+      files.current?.scrollIntoView({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      files.current?.querySelector("a")?.focus({ preventScroll: true });
+    }, UNFOLD_MS + 20);
+    return () => clearTimeout(timer);
+  }, [filesAsked, saveAsked]);
   // A click between a change and its figure saves once that is there with its comparison: what is
   // saved was seen, and a comparison that is refused does not leave a saved table without its chart.
   const saveNow = saveAsked && !draft.drawing && !draft.pending;
@@ -347,6 +367,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     {/* Stays while another tab is shown: a copy that is on its way is not given up. */}
     <InBar place="actions"><CopyFigure projectId={projectId} source={unchanged ? { chart: chart!.id } : input && !draft.error && (live || draft.current) ? { draft: input } : null} away={!active} /></InBar>
     {active && <InBar place="actions">
+      <Button size="small" variant="outlined" startIcon={<FileDownloadOutlinedIcon />} sx={{ "& .MuiButton-startIcon": { display: { xs: "none", sm: "inherit" } } }} disabled={saveAsked || !(canSave || unchanged)} onClick={askFiles}>{text("download")}</Button>
       <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{saveAsked ? text("saving") : text("saveChart")}</Button>
     </InBar>}
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
@@ -414,10 +435,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
         {active && <Box sx={{ mb: -1 }}><ChartTypeStrip {...types.strip} pairable={pairable} disabled={busy} /></Box>}
         {shownChart && shownSpec && !blank && <>
           {analysis && <Stack spacing={1} sx={{ "&:not(:empty)": { pt: 2 } }}><TestNotices analysis={analysis} language={language} /></Stack>}
-          <Collapse id={resultsId} in={resultsOpen} timeout={220} unmountOnExit role="region" aria-label={text("results")}
+          <Collapse id={resultsId} in={resultsOpen} timeout={UNFOLD_MS} unmountOnExit role="region" aria-label={text("results")}
             sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
             <Stack spacing={2} sx={{ pt: 3, minWidth: 0 }}>
-              {unchanged && <SavedChartExports projectId={projectId} chart={chart!} active={active} />}
+              {unchanged && <Box ref={files}><SavedChartExports projectId={projectId} chart={chart!} active={active} /></Box>}
               <Stack spacing={1} sx={{ minWidth: 0, ...(outdated && { visibility: "hidden" }) }}>
                 <Typography variant="body2" data-testid="chart-counts">
                   {t("Observations", "观测")}: {shownChart.observations} · {t("Excluded", "已排除")}: {shownChart.excluded}

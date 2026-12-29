@@ -1,8 +1,8 @@
 "use client";
 
 import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
-import Brightness4RoundedIcon from "@mui/icons-material/Brightness4Rounded";
-import Brightness7RoundedIcon from "@mui/icons-material/Brightness7Rounded";
+import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
 import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
@@ -75,7 +75,7 @@ export function AppHeader({ children, menu }: {
     authQuery.error.code === "local-session-required"
   );
   const themeLabel = t(dark ? "switchToLightTheme" : "switchToDarkTheme");
-  const themeIcon = dark ? <Brightness7RoundedIcon fontSize="small" /> : <Brightness4RoundedIcon fontSize="small" />;
+  const themeIcon = dark ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />;
   const toggleTheme = () => saveUserPreferences({ ...loadUserPreferences(), appearance: dark ? "light" : "dark" });
   const own = children !== undefined;
   const { status: updates } = useUpdates();

@@ -33,6 +33,8 @@ class SurvivalChartRequest(ResearchModel):
     confidence: float = Field(default=0.95, ge=0.5, le=0.999)
     confidence_band: bool = True
     locale: Literal["en", "zh"] = "en"
+    #: The unit named on the time axis, in the user's words.
+    time_unit: str = Field(default="", max_length=32, exclude_if=lambda value: not value)
     #: Requests stored before 2.7 have none and are drawn with `COLORS`.
     palette: PaletteName | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -226,7 +228,8 @@ def survival_chart(request: SurvivalChartRequest) -> dict[str, Any]:
                         "scale": "linear",
                         "domain": x_domain,
                         "ticks": x_ticks,
-                        "title": "时间" if zh else "Time",
+                        "title": ("时间" if zh else "Time")
+                        + (f" ({request.time_unit})" if request.time_unit else ""),
                         "niceRule": AXIS_NICE_RULE,
                         "grid": False,
                     },

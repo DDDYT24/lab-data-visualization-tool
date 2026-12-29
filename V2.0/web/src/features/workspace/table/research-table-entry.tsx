@@ -282,6 +282,10 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
           getRowClassName={(params) => params.id === 0 ? "labviz-table-header" : ""}
           // Left to the grid, Ctrl+V opens the cell's editor and the whole range lands in that cell.
           onCellKeyDown={(params, event) => { if (params.cellMode === "view" && (pasteShortcut(event) || clearRange(event) || onCellKey(event))) event.defaultMuiPrevented = true; }}
+          // A double click chooses the old value, so that what is typed replaces it; Enter and F2 go on in it.
+          onCellEditStart={({ id, field, reason }) => {
+            if (reason === "cellDoubleClick") requestAnimationFrame(() => api.current?.getCellElement(id, field)?.querySelector("input")?.select());
+          }}
           processRowUpdate={(row: GridValidRowModel) => {
             const next = cells.map((line, index) => index === row.id
               ? Array.from({ length: width }, (_, column) => String(row[`c${column}`] ?? ""))

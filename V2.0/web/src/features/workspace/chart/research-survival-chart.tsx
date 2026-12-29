@@ -4,7 +4,7 @@ import { ChartPreflight } from "./chart-preflight";
 
 import { LabelMarkup } from "@/components/common/label-markup";
 
-import { Alert, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -32,17 +32,19 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
   const refusalText = useRefusalText();
   const [confidenceBand, setConfidenceBand] = useState(true);
   const [showRisk, setShowRisk] = useState(true);
+  const [timeUnit, setTimeUnit] = useState("");
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
   const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
   const [problem, setProblem] = useState<{ input: SurvivalChartInput; error: unknown }>();
   const current = (input: SurvivalChartInput) =>
-    input.cells === cells && input.struck === struck && input.confidenceBand === confidenceBand && input.locale === locale;
+    input.cells === cells && input.struck === struck && input.confidenceBand === confidenceBand && input.locale === locale
+    && (input.timeUnit ?? "") === timeUnit;
   const shown = preview && current(preview.input) ? preview : undefined;
   const locked = disabled || pending !== null;
 
-  async function createPreview(asked = true) {
-    const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(struck && { struck }) };
+  async function createPreview(asked = true, unit = timeUnit) {
+    const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(unit && { timeUnit: unit }), ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
     setPreview(undefined);
@@ -57,6 +59,13 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
   }
 
   useFirstDrawing(!locked, tableHasValues(cells), () => void createPreview(false));
+
+  function nameUnit(typed: string) {
+    const unit = typed.trim();
+    if (unit === timeUnit) return;
+    setTimeUnit(unit);
+    if (!locked && tableHasValues(cells)) void createPreview(true, unit);
+  }
 
   async function capture(input: SurvivalChartInput, planHash: string) {
     setPending("capture");
@@ -100,6 +109,9 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
       <InfoTip label={t("survivalMethod")}>{t("survivalMethodNote")}</InfoTip>
       <FormControlLabel label={t("survivalRiskPreview")} disabled={disabled}
         control={<Switch checked={showRisk} onChange={(_, checked) => setShowRisk(checked)} />} />
+      <TextField size="small" label={t("survivalTimeUnit")} defaultValue="" disabled={disabled} sx={{ width: 130 }}
+        slotProps={{ htmlInput: { maxLength: 32 } }} onBlur={(event) => nameUnit(event.target.value)}
+        onKeyDown={(event) => { if (event.key === "Enter") nameUnit((event.target as HTMLInputElement).value); }} />
       <Button variant="contained" disabled={locked || !tableHasValues(cells)}
         onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
     </Stack>

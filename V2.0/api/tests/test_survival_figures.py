@@ -72,6 +72,18 @@ def test_a_panel_draws_what_its_own_chart_draws(band: bool, locale: Any) -> None
         assert {key: kept.get(key) for key in keys} == {key: first.get(key) for key in keys}
 
 
+@pytest.mark.parametrize(("locale", "title"), [("en", "Time (weeks)"), ("zh", "时间 (weeks)")])
+def test_the_time_axis_names_its_unit(locale: Any, title: str) -> None:
+    plain = request(locale=locale)
+    named = request(locale=locale, time_unit="weeks")
+    assert "timeUnit" not in plain.model_dump(by_alias=True)
+    axes = survival_chart(named)["plan"]["panels"][0]["axes"]
+    before = survival_chart(plain)["plan"]["panels"][0]["axes"]
+    assert axes["x"].pop("title") == title
+    assert before["x"].pop("title") == title.split(" ")[0]
+    assert axes == before
+
+
 def test_only_a_chart_made_now_writes_its_log_rank_result() -> None:
     old = SurvivalChartRequest(table_type="survival", cells=CELLS)
     stored, new = survival_chart(old), survival_chart(old.new())

@@ -120,6 +120,32 @@ test("a refused clipboard offers the same picture as a file", async ({ page, con
   expect((await download).suggestedFilename()).toBe("figure.png");
 });
 
+test("a double click replaces a value, and Download saves the figure and shows its files", async ({ page }, testInfo) => {
+  const charts = await paste(page);
+  const cell = page.locator('[role=row][data-id="1"] [data-field="c0"]');
+  await cell.dblclick();
+  await expect(cell.getByRole("textbox")).toBeFocused();
+  await page.waitForTimeout(100);
+  await page.keyboard.type("777");
+  await page.keyboard.press("Enter");
+  await expect(cell).toHaveText("777");
+  const files = page.getByRole("button", { name: "Download…", exact: true });
+  await files.click();
+  const png = charts.getByRole("link", { name: "Download PNG", exact: true });
+  await expect(png).toBeFocused();
+  await expect(png).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("chart-state")).toHaveText("Saved");
+  const place = await png.boundingBox();
+  await page.waitForLoadState("networkidle");
+  expect(await png.boundingBox()).toEqual(place);
+  await testInfo.attach("files", { body: await page.screenshot({ path: testInfo.outputPath("files.png") }), contentType: "image/png" });
+  // Asked for again, the saved chart is not saved twice.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await files.click();
+  await expect(png).toBeInViewport({ ratio: 1 });
+  expect((await (await page.request.get(`${api(page)}/charts`)).json()).charts).toHaveLength(1);
+});
+
 test("steps of the table and of the settings are undone in their order, also after a save", async ({ page }) => {
   const charts = await paste(page);
   await type(page, 1, 0, "777");

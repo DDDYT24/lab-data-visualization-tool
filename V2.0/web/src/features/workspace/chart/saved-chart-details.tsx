@@ -15,18 +15,18 @@ function useWords() {
   return (en: string, cn: string) => zh ? cn : en;
 }
 
-/** The checks of a saved chart's files, and the files. */
+/** The files of a saved chart, and under them their checks: what comes later moves no button. */
 export function SavedChartExports({ projectId, chart: { id }, active }: { projectId: string; chart: ScientificChart; active: boolean }) {
   const t = useWords();
   return <Stack spacing={1.5}>
-    {active && <ChartPreflight queryKey={[projectId, id]} load={(signal) => researchChartApi.preflight(projectId, id, signal)} />}
     <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
-      <TiffDownload key={id} filename={`research-${id}.tiff`} load={(dpi) => researchChartApi.tiff(projectId, id, dpi)} />
-      <DesktopPdfPreview href={researchChartApi.artifact(projectId, id, "pdf", false)} />
       {(["png", "svg", "pdf", "json"] as const).map((format) => <Button component="a" key={format}
         href={researchChartApi.artifact(projectId, id, format, true)} download>
         {t("Download", "下载")} {format.toUpperCase()}</Button>)}
+      <DesktopPdfPreview href={researchChartApi.artifact(projectId, id, "pdf", false)} />
+      <TiffDownload key={id} filename={`research-${id}.tiff`} load={(dpi) => researchChartApi.tiff(projectId, id, dpi)} />
     </Stack>
+    {active && <ChartPreflight queryKey={[projectId, id]} load={(signal) => researchChartApi.preflight(projectId, id, signal)} />}
   </Stack>;
 }
 
