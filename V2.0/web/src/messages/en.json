@@ -196,6 +196,7 @@
     "fileMissing": "Not drawn by this version and left out: {missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other {, …}}."
   },
   "projectFile": {
+    "workbook": "The link to {file}",
     "leftOut": "These stay out of the file",
     "unsaved": "Changes that are not saved yet",
     "quickPlot": "The quick plot of the imported file",

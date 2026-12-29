@@ -237,6 +237,7 @@ def test_what_cannot_travel_is_said_before(here: TestClient) -> None:
         "panels": 0,
         "figures": 0,
         "outputs": 1,
+        "workbook": None,
     }
     # An imported file with a captured quick plot in a figure of its own.
     imported = Research(here, project(here))
@@ -251,6 +252,7 @@ def test_what_cannot_travel_is_said_before(here: TestClient) -> None:
         "panels": 1,
         "figures": 1,
         "outputs": 0,
+        "workbook": None,
     }
     copy, job = opened(here, saved(here, root.split("/")[-1]))
     assert (job["stage"], job["errorCode"]) == ("ready", None), job
@@ -406,3 +408,14 @@ def test_a_file_saved_by_2_9_opens_with_its_numbers(here: TestClient) -> None:
         del told[key], before[key]
     assert told == before
     assert len(hashes(here, copy)["panels"]) == 3
+
+
+def test_a_linked_workbook_is_named_and_its_version_travels(here: TestClient) -> None:
+    research = Research(here, table_project(here, None, title="Linked"))
+    origin = {"file": "Dose.xlsx", "sheet": "Data", "headerRow": 1, "sha256": "a" * 64}
+    research.save("column", MEASUREMENTS, workbook=origin)
+    root = research.url.removesuffix("/research")
+    assert here.get(f"{root}/file/left-out").json()["workbook"] == "Dose.xlsx"
+    copy, _ = opened(here, saved(here, root.split("/")[-1]))
+    there = Research(here, copy)
+    assert there.table(there.view()["revisionId"])["workbook"] == origin

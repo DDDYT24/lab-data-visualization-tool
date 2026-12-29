@@ -38,7 +38,7 @@ export function useSaveProjectFile() {
     setSaving({ ...project, leftOut: null, writing: true });
     try {
       const leftOut = await labvizApi.projectFileLeftOut(project.id);
-      if (!project.unsaved && !leftOut.quickPlot && !leftOut.panels && !leftOut.outputs) return await write(project);
+      if (!project.unsaved && !leftOut.quickPlot && !leftOut.panels && !leftOut.outputs && !leftOut.workbook) return await write(project);
       const question = { ...project, leftOut, writing: false };
       setAsked(question);
       setSaving(question);
@@ -57,6 +57,7 @@ export function useSaveProjectFile() {
           {asked?.unsaved && <li>{t("unsaved")}</li>}
           {leftOut?.quickPlot && <li>{t("quickPlot")}</li>}
           {!!leftOut?.panels && <li>{t("panels", { panels: leftOut.panels, figures: leftOut.figures })}</li>}
+          {leftOut?.workbook && <li>{t("workbook", { file: leftOut.workbook })}</li>}
           {!!leftOut?.outputs && <li>{t("outputs", { count: leftOut.outputs })}</li>}
         </Box>
       </DialogContent>

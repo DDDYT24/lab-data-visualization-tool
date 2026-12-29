@@ -196,6 +196,7 @@
     "fileMissing": "这个版本画不出，已略过：{missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。"
   },
   "projectFile": {
+    "workbook": "与 {file} 的链接",
     "leftOut": "以下内容不在文件里",
     "unsaved": "还没有保存的修改",
     "quickPlot": "导入文件的快速出图",

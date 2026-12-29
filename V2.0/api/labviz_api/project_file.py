@@ -135,6 +135,8 @@ class LeftOut(ResearchModel):
     figures: Count = 0
     #: Frozen packages and reproduction bundles.
     outputs: Count = 0
+    #: The workbook the current data are linked to: its place on this computer is not told.
+    workbook: str | None = None
 
 
 class ProjectContents(ResearchModel):
@@ -243,6 +245,8 @@ def selected(store: ResearchStore, rows: ProjectRows) -> Selected:
         else:
             captured.add(row["id"])
     stacks = [layer_ids(saved_work.figure(row["spec_json"])) for row in rows.figures]
+    plans = [saved_work.table_plan(r["plan_json"]) for r in rows.revisions if r["id"] == rows.head]
+    workbook = plans[0].workbook if plans else None
     figures = [
         row
         for row, stack in zip(rows.figures, stacks, strict=True)
@@ -256,6 +260,7 @@ def selected(store: ResearchStore, rows: ProjectRows) -> Selected:
             panels=len(captured),
             figures=len(rows.figures) - len(figures),
             outputs=rows.outputs,
+            workbook=workbook.file if workbook else None,
         ),
     )
 

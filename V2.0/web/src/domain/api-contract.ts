@@ -258,6 +258,7 @@ export const projectFileLeftOutSchema = z.object({
   panels: z.number().int().min(0),
   figures: z.number().int().min(0),
   outputs: z.number().int().min(0),
+  workbook: z.string().nullable(),
 });
 
 export const exampleProjectListSchema = z.object({

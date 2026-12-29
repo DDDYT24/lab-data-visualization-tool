@@ -15,7 +15,7 @@ vi.mock("@/lib/save-blob", () => ({ saveBlob: vi.fn() }));
 vi.mock("@/lib/api/labviz-api", async (original) => ({ ...await original<object>(), labvizApi: api }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const none = { quickPlot: false, panels: 0, figures: 0, outputs: 0 };
+const none = { quickPlot: false, panels: 0, figures: 0, outputs: 0, workbook: null };
 const blob = new Blob(["PK"]);
 
 function Program({ unsaved }: { unsaved: boolean }) {
@@ -41,12 +41,13 @@ it("saves at once when all of the project is in the file", async () => {
 });
 
 it("names what stays out first, and saves nothing when that is not wanted", async () => {
-  api.projectFileLeftOut.mockResolvedValue({ quickPlot: true, panels: 2, figures: 1, outputs: 3 });
+  api.projectFileLeftOut.mockResolvedValue({ quickPlot: true, panels: 2, figures: 1, outputs: 3, workbook: "Dose.xlsx" });
   await start(true);
   expect([...document.querySelectorAll('[role="dialog"] li')].map((item) => item.textContent)).toEqual([
     "Changes that are not saved yet",
     "The quick plot of the imported file",
     "2 captured quick plots, and the figure with them",
+    "The link to Dose.xlsx",
     "3 output packages",
   ]);
   await click("Cancel");
