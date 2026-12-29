@@ -31,6 +31,7 @@ import {
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   TextField,
   Typography,
@@ -50,6 +51,7 @@ import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { formatBytes } from "@/lib/format-bytes";
+import { DeletedProjects, useRestoreProject } from "./deleted-projects";
 
 export function HistoryScreen() {
   const locale = useLocale();
@@ -65,6 +67,8 @@ export function HistoryScreen() {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
+  const [justDeleted, setJustDeleted] = useState<{ id: string; title: string } | null>(null);
+  const undoDelete = useRestoreProject();
   const [selectedHistoryProjectId, setSelectedHistoryProjectId] = useState<string | null>(null);
   const [deleteFigureId, setDeleteFigureId] = useState<string | null>(null);
   const [fullPreviewFigureId, setFullPreviewFigureId] = useState<string | null>(null);
@@ -121,10 +125,14 @@ export function HistoryScreen() {
       forgetDesktopProject(projectId);
       forgetHandoff(projectId);
       setDeleteProjectId(null);
+      setJustDeleted({ id: projectId, title: allProjects.find(({ id }) => id === projectId)?.title ?? "" });
       setSearch("");
       setChartType("all");
       setUpdatedWithin("all");
-      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["deleted-projects"] }),
+      ]);
     },
   });
   const selectedHistoryProject = allProjects.find(
@@ -446,6 +454,18 @@ export function HistoryScreen() {
           ))}
         </Box>
       )}
+
+      <DeletedProjects />
+      <Snackbar
+        action={<Button color="inherit" size="small" onClick={() => {
+          if (justDeleted) undoDelete.mutate(justDeleted.id);
+          setJustDeleted(null);
+        }}>{t("undoDelete")}</Button>}
+        autoHideDuration={10_000}
+        message={t("deletedNotice", { title: justDeleted?.title ?? "" })}
+        onClose={(_, reason) => { if (reason !== "clickaway") setJustDeleted(null); }}
+        open={Boolean(justDeleted)}
+      />
 
       <Menu anchorEl={menuAnchor} onClose={closeMenu} open={Boolean(menuAnchor)}>
         {activeProject ? (

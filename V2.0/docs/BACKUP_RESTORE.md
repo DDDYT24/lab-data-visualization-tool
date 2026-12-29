@@ -31,7 +31,7 @@ if ($LASTEXITCODE -gt 7) { throw 'LabViz backup failed' }
 开始菜单 **Import old data / 迁移旧数据** 是将兼容旧 `.labviz` 复制到空安装版目录的维护入口，
 它保留源目录和完整性校验备份；旧 guest/邮箱记录不会静默改归本地用户。
 自动升级备份在 `%LOCALAPPDATA%\LabViz\backups`，不代替你单独保存的离线备份。
-删除项目或卸载时选择“删除数据”属于永久删除；先备份后再决定。
+删除的项目 30 天内可以在项目列表的“最近删除”里恢复；“立即删除”和卸载时选择“删除数据”属于永久删除，先备份后再决定。
 
 ## Historical source-checkout guidance
 

@@ -819,7 +819,7 @@ class PostgresProjectStore:
         while metadata.run_once() > 0:
             pass
 
-    def _purge_project(self, project_id: UUID, *, force_temporary: bool = False) -> bool:
+    def _purge_project(self, project_id: UUID, *, early: bool = False) -> bool:
         object_ids: list[UUID] = []
         with self._uow() as uow:
             assert uow.session is not None
@@ -833,11 +833,11 @@ class PostgresProjectStore:
             eligible = (
                 project.storage_mode == "temporary-cloud"
                 and project.expires_at is not None
-                and (force_temporary or project.expires_at <= now)
+                and (early or project.expires_at <= now)
             ) or (
                 project.deleted_at is not None
                 and project.purge_after is not None
-                and project.purge_after <= now
+                and (early or project.purge_after <= now)
             )
             if not eligible:
                 uow.commit()
@@ -2206,7 +2206,11 @@ class PostgresProjectStore:
                         .order_by(Project.deleted_at.desc())
                     )
                 )
-                return [self._project_row(uow.projects, project) for project in projects]
+                return [
+                    self._project_row(uow.projects, project)
+                    | {"purge_after": iso_at(project.purge_after) if project.purge_after else None}
+                    for project in projects
+                ]
         except Exception as exc:
             raise _translate_database_error(exc) from exc
 
@@ -3355,12 +3359,12 @@ class PostgresProjectStore:
                     immediate_purge_id = project.id
                 uow.commit()
             if immediate_purge_id is not None:
-                return self._purge_project(immediate_purge_id, force_temporary=True)
+                return self._purge_project(immediate_purge_id, early=True)
             return True
         except Exception as exc:
             raise _translate_database_error(exc) from exc
 
-    def restore_deleted_project(self, project_id: str, owner_user_id: str | None = None) -> str:
+    def restore_deleted_project(self, project_id: str, owner_user_id: str) -> str:
         now = _now()
         try:
             with self._uow() as uow:
@@ -3370,7 +3374,7 @@ class PostgresProjectStore:
                 )
                 if project is None or project.deleted_at is None or project.purge_after is None:
                     raise PersistenceNotFound("Deleted project does not exist.")
-                if owner_user_id is not None and project.owner_user_id != _uuid(owner_user_id):
+                if project.owner_user_id != _uuid(owner_user_id):
                     raise PersistenceNotFound("Deleted project does not exist.")
                 if project.storage_mode != "saved-cloud" or project.purge_after <= now:
                     raise PersistenceNotFound("The project recovery window has expired.")
@@ -3392,6 +3396,14 @@ class PostgresProjectStore:
                 )
                 uow.commit()
             return iso_at(now)
+        except Exception as exc:
+            raise _translate_database_error(exc) from exc
+
+    def purge_deleted_project(self, project_id: str, owner_user_id: str) -> None:
+        if project_id not in {row["id"] for row in self.list_deleted_projects(owner_user_id)}:
+            raise PersistenceNotFound("Deleted project does not exist.")
+        try:
+            self._purge_project(_uuid(project_id), early=True)
         except Exception as exc:
             raise _translate_database_error(exc) from exc
 

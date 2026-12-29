@@ -479,9 +479,9 @@ def test_restore_service_enforces_time_window_beyond_database_equality_constrain
     with postgres_database.session() as session:
         session.add_all([recoverable, expired])
     assert store.get_project(recoverable.id.hex, touch=False) is None
-    assert store.restore_deleted_project(recoverable.id.hex).endswith("Z")
+    assert store.restore_deleted_project(recoverable.id.hex, owner.id.hex).endswith("Z")
     with pytest.raises(PersistenceNotFound, match="expired"):
-        store.restore_deleted_project(expired.id.hex)
+        store.restore_deleted_project(expired.id.hex, owner.id.hex)
 
 
 def test_database_rejects_a_saved_project_recovery_window_other_than_24_hours(

@@ -32,6 +32,7 @@ import {
 } from "@/lib/user-preferences";
 import { UpdateError, useUpdates } from "@/lib/updates";
 
+import { BackupSetting } from "./backup-setting";
 import { DailyCopiesSetting } from "./daily-copies-setting";
 import { SettingsRow } from "./settings-row";
 import { SpaceSetting } from "./space-setting";
@@ -283,6 +284,7 @@ export function SettingsScreen() {
         />
         <UpdateSetting />
         <DailyCopiesSetting />
+        <BackupSetting />
         <SpaceSetting />
       </Paper>
 

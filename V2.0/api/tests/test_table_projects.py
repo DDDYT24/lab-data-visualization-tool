@@ -294,7 +294,7 @@ CHANGES = {
     ("POST", "/research/template-apply"),
     ("POST", "/research/outputs"),
     ("POST", "/research/outputs/bundle"),
-    ("DELETE", ""),
+    ("POST", "/restore"),
 }
 CHANGES_OF_A_FILE = {
     ("PUT", "/quality-rules"),
@@ -578,10 +578,10 @@ def test_copy_delete_history_backup_and_restore(tmp_path: Path) -> None:
         artifact = f"{base}/charts/{copied['id']}/artifact/svg"
         drawn = client.get(artifact).content
         empty = table_project(client, None)
-    # A V2.5 server lists the modes it knows; this one it leaves alone.
+    # A V2.5 server lists the modes it knows; these it leaves alone.
     with sqlite3.connect(original / "labviz.db") as connection:
         modes = {row[0] for row in connection.execute("SELECT storage_mode FROM projects")}
-    assert modes == {"saved-table"}
+    assert modes == {"saved-table", "deleted:saved-table"}
 
     backup_data(original, backup)
     restore_copy(backup, restored)

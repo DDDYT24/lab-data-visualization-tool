@@ -317,6 +317,13 @@ def list_projects(
     )
 
 
+@router.delete(f"{API_PREFIX}/recovery/projects/{{project_id}}", status_code=204)
+def purge_deleted_project(project_id: str, user: RequiredUser, repository: Store) -> Response:
+    """Remove a deleted project for good before its time."""
+    repository.purge_deleted_project(project_id, user["id"])
+    return Response(status_code=204)
+
+
 @router.get(f"{API_PREFIX}/recovery/projects", response_model=ProjectList)
 def list_deleted_projects(
     user: RequiredUser,
@@ -324,17 +331,23 @@ def list_deleted_projects(
 ) -> ProjectList:
     projects = []
     for row in repository.list_deleted_projects(user["id"]):
-        chart = ChartSpec.model_validate_json(row["chart_json"])
         source = SourceFile.model_validate_json(row["source_json"])
         projects.append(
             ProjectSummary(
                 id=row["id"],
                 title=row["title"],
                 source_name=source.name,
-                chart_type=chart.type,
+                source_kind=source.kind,
+                chart_type=(
+                    ChartSpec.model_validate_json(row["chart_json"]).type
+                    if source.kind == "file"
+                    else None
+                ),
                 updated_at=row["updated_at"],
-                storage_mode=row["storage_mode"],
-                thumbnail_url=None,
+                storage_mode=(
+                    "saved-local" if getattr(repository, "local_profile", False) else "saved-cloud"
+                ),
+                purge_after=row["purge_after"],
                 experiment=(
                     ExperimentContext.model_validate(row["experiment"])
                     if row.get("experiment")

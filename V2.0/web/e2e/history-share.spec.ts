@@ -51,6 +51,8 @@ test("filters and deletes a saved project with explicit confirmation", async ({
 
   await expect(page.getByText("No saved projects yet")).toBeVisible();
   expect(observations.deletedProjects).toEqual(["project-e2e"]);
+  await expect(page.getByTestId("deleted-projects")).toContainText("Thermal response30 days left");
+  await expect(page.getByText("“Thermal response” was deleted.")).toBeVisible();
 });
 
 test("views historical processed data and figure snapshots, downloads and deletes a figure", async ({

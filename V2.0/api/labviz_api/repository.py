@@ -44,6 +44,9 @@ def expires_in(seconds: int) -> str:
 #: The storage mode of a saved project that has no imported file. V2.5 and V2.6 do not know it:
 #: their project list leaves such a project out, where one without a quick plot would fail it.
 TABLE_MODE = "saved-table"
+#: Before the mode of a project that was deleted and can still be restored; `expires_at` is its end.
+DELETED = "deleted:"
+RESTORABLE = timedelta(days=30)
 
 
 def saved_mode(source_json: str, mode: str) -> str:
@@ -90,11 +93,11 @@ class ProjectRepository:
             expired_projects = connection.execute(
                 """
                 DELETE FROM projects
-                WHERE storage_mode = 'temporary-cloud'
+                WHERE (storage_mode = 'temporary-cloud' OR storage_mode LIKE ?)
                   AND expires_at IS NOT NULL
                   AND expires_at < ?
                 """,
-                (now,),
+                (f"{DELETED}%", now),
             ).rowcount
             connection.execute(
                 """
@@ -166,8 +169,8 @@ class ProjectRepository:
                         )
                     else:
                         project = connection.execute(
-                            "SELECT id FROM projects WHERE id = ?",
-                            (existing["project_id"],),
+                            "SELECT id FROM projects WHERE id = ? AND storage_mode NOT LIKE ?",
+                            (existing["project_id"], f"{DELETED}%"),
                         ).fetchone()
                         job = connection.execute(
                             "SELECT id FROM jobs WHERE id = ? AND project_id = ?",
@@ -586,7 +589,8 @@ class ProjectRepository:
         )
 
     def get_project(self, project_id: str, *, touch: bool = True) -> dict[str, Any] | None:
-        """The project's row. With ``touch`` a temporary project lives on for its full time."""
+        """The project's row, unless it was deleted. With ``touch`` a temporary project lives on
+        for its full time."""
         self.cleanup_expired(collect_orphans=False)
         with connect(self.database_path) as connection:
             row = connection.execute(
@@ -597,7 +601,7 @@ class ProjectRepository:
                 row = connection.execute(
                     "SELECT * FROM projects WHERE id = ?", (project_id,)
                 ).fetchone()
-        return dict(row) if row else None
+        return dict(row) if row and not row["storage_mode"].startswith(DELETED) else None
 
     def get_experiment_context(self, project_id: str) -> dict[str, Any] | None:
         with connect(self.database_path) as connection:
@@ -1365,6 +1369,42 @@ class ProjectRepository:
                     ),
                 )
 
+    def set_aside(self, project_id: str) -> bool:
+        """Delete a saved project so that it can be restored for a while; whether it was one."""
+        with connect(self.database_path) as connection:
+            cursor = connection.execute(
+                """
+                UPDATE projects SET storage_mode = ? || storage_mode, expires_at = ?
+                WHERE id = ? AND storage_mode IN ('saved-cloud', 'local', 'saved-table')
+                  AND EXISTS (SELECT 1 FROM jobs WHERE project_id = projects.id AND stage = 'ready')
+                """,
+                (DELETED, iso_at(utc_now() + RESTORABLE), project_id),
+            )
+        return cursor.rowcount == 1
+
+    def deleted_projects(self, owner_user_id: str) -> list[dict[str, Any]]:
+        """The projects that can be restored, the last one deleted first."""
+        self.cleanup_expired(collect_orphans=False)
+        with connect(self.database_path) as connection:
+            rows = connection.execute(
+                "SELECT * FROM projects WHERE owner_user_id = ? AND storage_mode LIKE ? "
+                "ORDER BY expires_at DESC, id",
+                (owner_user_id, f"{DELETED}%"),
+            ).fetchall()
+        return [dict(row) | {"storage_mode": row["storage_mode"][len(DELETED) :]} for row in rows]
+
+    def restore_project(self, project_id: str, owner_user_id: str) -> str | None:
+        """Take a deleted project back as it was, to the front of the list."""
+        self.cleanup_expired(collect_orphans=False)
+        now = iso_now()
+        with connect(self.database_path) as connection:
+            cursor = connection.execute(
+                "UPDATE projects SET storage_mode = substr(storage_mode, ?), expires_at = NULL, "
+                "updated_at = ? WHERE id = ? AND owner_user_id = ? AND storage_mode LIKE ?",
+                (len(DELETED) + 1, now, project_id, owner_user_id, f"{DELETED}%"),
+            )
+        return now if cursor.rowcount == 1 else None
+
     def delete_project(self, project_id: str) -> bool:
         with connect(self.database_path) as connection:
             run = connection.execute(
@@ -1434,7 +1474,9 @@ class ProjectRepository:
         self.cleanup_expired(collect_orphans=False)
         with connect(self.database_path) as connection:
             row = connection.execute(
-                "SELECT * FROM shares WHERE token = ? AND disabled = 0", (token,)
+                "SELECT s.* FROM shares s JOIN projects p ON p.id = s.project_id "
+                "WHERE s.token = ? AND s.disabled = 0 AND p.storage_mode NOT LIKE ?",
+                (token, f"{DELETED}%"),
             ).fetchone()
         return dict(row) if row else None
 

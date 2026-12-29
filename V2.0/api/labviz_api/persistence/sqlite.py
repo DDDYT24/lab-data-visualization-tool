@@ -401,11 +401,19 @@ class SqliteProjectStore:
         guest_token_digest: str | None,
     ) -> bool:
         del owner_user_id, guest_token_digest
-        return self.repository.delete_project(project_id)
+        return self.repository.set_aside(project_id) or self.repository.delete_project(project_id)
 
-    def restore_deleted_project(self, project_id: str, owner_user_id: str | None = None) -> str:
-        del project_id, owner_user_id
-        raise PersistenceNotFound("The SQLite reference repository has no recovery area.")
+    def restore_deleted_project(self, project_id: str, owner_user_id: str) -> str:
+        restored = self.repository.restore_project(project_id, owner_user_id)
+        if restored is None:
+            raise PersistenceNotFound("Deleted project does not exist.")
+        return restored
+
+    def purge_deleted_project(self, project_id: str, owner_user_id: str) -> None:
+        deleted = self.repository.deleted_projects(owner_user_id)
+        if project_id not in {project["id"] for project in deleted}:
+            raise PersistenceNotFound("Deleted project does not exist.")
+        self.repository.delete_project(project_id)
 
     def restore_project_revision(
         self,
@@ -428,8 +436,8 @@ class SqliteProjectStore:
         return projects
 
     def list_deleted_projects(self, owner_user_id: str) -> list[dict[str, Any]]:
-        del owner_user_id
-        return []
+        projects = self.repository.deleted_projects(owner_user_id)
+        return [project | {"purge_after": project["expires_at"]} for project in projects]
 
     def get_workspace(self, project_id: str) -> dict[str, Any]:
         project = self.repository.get_project(project_id, touch=False)

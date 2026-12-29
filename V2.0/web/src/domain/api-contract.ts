@@ -242,6 +242,8 @@ export const projectSummarySchema = z.object({
   figureSnapshotCount: z.number().int().nonnegative().default(0),
   figureStorageBytes: z.number().int().nonnegative().default(0),
   experiment: experimentContextSchema.nullable().default(null),
+  /** When a deleted project goes for good. */
+  purgeAfter: z.string().datetime().nullable().default(null),
 });
 
 export const projectListSchema = z.object({

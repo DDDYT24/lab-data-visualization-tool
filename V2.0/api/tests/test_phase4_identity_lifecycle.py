@@ -497,6 +497,9 @@ def test_soft_delete_restore_purge_and_gc_respect_shared_foreign_keys(
     assert [item["id"] for item in store.list_deleted_projects(owner_id.hex)] == [source_id]
     store.restore_deleted_project(source_id, owner_id.hex)
     assert store.get_project(source_id, touch=False) is not None
+    # Only a deleted project can be removed before its time.
+    with pytest.raises(PersistenceNotFound):
+        store.purge_deleted_project(source_id, owner_id.hex)
 
     store.delete_project(source_id, owner_user_id=owner_id.hex, guest_token_digest=None)
     expired_deleted_at = datetime.now(UTC) - timedelta(hours=25)

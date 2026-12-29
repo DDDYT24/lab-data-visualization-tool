@@ -1151,9 +1151,10 @@ export async function installMockApi(
       });
     }
 
-    if (method === "GET" && path === "/projects") {
+    if (method === "GET" && (path === "/projects" || path === "/recovery/projects")) {
+      const deleted = path === "/recovery/projects";
       const projects =
-        !historyProjectVisible
+        (deleted ? historyProjectVisible || !observations.deletedProjects.length : !historyProjectVisible)
           ? []
           : [
               {
@@ -1162,6 +1163,7 @@ export async function installMockApi(
                 sourceName: "experiment.csv",
                 chartType: "line",
                 updatedAt: UPDATED_AT,
+                purgeAfter: deleted ? new Date(Date.now() + 30 * 86_400_000).toISOString() : null,
                 storageMode: "saved-cloud",
                 // This fixture uses a 1×1 sentinel PNG for byte-level routes; do not stretch it
                 // into a misleading full-card chart thumbnail in visual regression captures.

@@ -425,6 +425,8 @@ class ProjectSummary(ContractModel):
     figure_snapshot_count: int = Field(default=0, ge=0)
     figure_storage_bytes: int = Field(default=0, ge=0)
     experiment: ExperimentContext | None = None
+    #: When a deleted project goes for good; null for the others.
+    purge_after: str | None = None
 
 
 class ProjectList(VersionedModel):

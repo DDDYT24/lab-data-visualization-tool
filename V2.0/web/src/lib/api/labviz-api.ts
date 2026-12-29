@@ -385,6 +385,19 @@ export const labvizApi = {
     );
   },
 
+  listDeletedProjects(signal?: AbortSignal) {
+    return request("/recovery/projects", projectListSchema, { signal });
+  },
+
+  restoreProject(projectId: string) {
+    return request(`/projects/${encodeURIComponent(projectId)}/restore`, projectSessionSchema, { method: "POST" });
+  },
+
+  /** Removes a deleted project for good. */
+  purgeProject(projectId: string) {
+    return request(`/recovery/projects/${encodeURIComponent(projectId)}`, emptyResponseSchema, { method: "DELETE" });
+  },
+
   deleteProject(projectId: string, signal?: AbortSignal) {
     return request(
       `/projects/${encodeURIComponent(projectId)}`,

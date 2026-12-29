@@ -142,9 +142,9 @@ def test_local_chart_cleaning_export_and_delete_survive_restart(tmp_path: Path) 
         assert "1," not in cleaned.text
         assert restarted.delete(f"/api/v1/projects/{project_id}").status_code == 204
         assert restarted.get("/api/v1/projects").json()["projects"] == []
-        # The SQLite local profile has permanent deletion, not a soft-delete API.
-        # Recovery is through an offline snapshot of the entire profile.
-        assert restarted.post(f"/api/v1/projects/{project_id}/restore").status_code == 404
+        assert restarted.post(f"/api/v1/projects/{project_id}/restore").status_code == 200
+        reopened = restarted.get(f"/api/v1/projects/{project_id}/workspace").json()
+        assert reopened["chart"]["title"] == "Retained local figure"
 
 
 def test_local_figure_gallery_keeps_exact_exports_and_enforces_local_access(tmp_path: Path) -> None:
