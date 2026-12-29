@@ -68,6 +68,8 @@ async function checkImageExports(page: Page, charts: Locator, testInfo: TestInfo
 }
 
 async function checkAccessibility(page: Page, scope: string) {
+  // The ring of the last click still fades, and darkens what is read under it.
+  await expect(page.locator(".MuiTouchRipple-childLeaving")).toHaveCount(0);
   const scan = await new AxeBuilder({ page }).include(scope).analyze();
   expect(scan.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
 }

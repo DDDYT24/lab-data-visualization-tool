@@ -18,6 +18,7 @@ from local_profiles import keep_text, packed_text
 from test_chart_tables_beside_data import MEASUREMENTS, Research
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
+from test_research_figure_jobs import wait_state
 
 from labviz_api.main import create_app
 from labviz_api.research_figure_store import REPEATABLE, refusal
@@ -91,6 +92,7 @@ def work(tmp_path: Path) -> tuple[Store, str, dict[str, str]]:
         chart = research.send("POST", "/charts", json={"revisionId": revision, "spec": spec})["id"]
         boards = f"{research.url}/figure-boards?deferArtifacts=true"
         board = client.post(boards, json=figure([chart], "A")).json()["id"]
+        wait_state(client, f"{research.url}/figure-boards/{board}")
         body = {"boardId": board, "name": "Mine"}
         template = research.send("POST", "/templates", json=body)["id"]
     store = Store(config.database_path)
