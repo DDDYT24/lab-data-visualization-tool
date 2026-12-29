@@ -12,7 +12,7 @@ from ...refusals import PreparationError
 from ...render_contract import GEOMETRY, HISTOGRAM_FILL_OPACITY
 from ..precision import canonical
 from ..text import Text
-from .base import OUTLINE, Groups, Layer, LayerPlan, PlanContext, Result
+from .base import BINS, OUTLINE, Groups, Layer, LayerPlan, PlanContext, Result
 
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
@@ -159,7 +159,7 @@ def plan(context: PlanContext) -> LayerPlan:
         built.below.append(
             {
                 "kind": "rects",
-                "id": f"bins:{index}",
+                "id": f"{BINS}{index}",
                 "group": name,
                 "color": color,
                 "opacity": BEHIND_OUTLINE if several else HISTOGRAM_FILL_OPACITY,

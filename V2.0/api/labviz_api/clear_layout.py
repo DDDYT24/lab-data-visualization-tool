@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 from typing import Any, NamedTuple
 
+from .engine.layers.base import BINS
 from .label_markup import clean_label, prepare_label
 from .panel_texts import (
     CONDITION_NAMES,
@@ -85,9 +86,14 @@ def without_numbers(axis: dict[str, Any]) -> bool:
 
 def makes_room_for_numbers(panel: dict[str, Any]) -> bool:
     """Whether the numbers of a small plot give way to each other: in the charts that came with
-    2.9. A TIFF of a saved figure is drawn again, and the others were saved without this."""
+    2.9: dates as X, curves above each other and the histogram. A TIFF of a saved figure is drawn
+    again, and the others were saved without this."""
     axes = panel["axes"]
-    return bool(axes["x"].get("dates")) or without_numbers(axes["y"])
+    return (
+        bool(axes["x"].get("dates"))
+        or without_numbers(axes["y"])
+        or any(mark["id"].startswith(BINS) for mark in panel["marks"])
+    )
 
 
 def write_value_title(ax: Any, panel: dict[str, Any], size: float, point: float) -> None:

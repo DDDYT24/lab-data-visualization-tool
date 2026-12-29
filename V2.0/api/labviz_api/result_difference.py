@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from .dates import place_on_x
+from .engine.stats.units import are_means
 from .research_contract import ResearchModel
 
 #: A longer result keeps the first facts. The test and the fits come first and always fit, so only
@@ -112,8 +113,22 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
     """The facts of a scientific chart's result."""
     analysis = result.get("analysis")
     facts = []
+    given = [point["observation"] for point in result.get("points", [])]
     if analysis:
         facts += _analysis_facts(analysis)
+    elif given and are_means(given):
+        # Means that came with their errors: how many values each stands for, where it is known.
+        facts += [
+            Fact(
+                kind="n",
+                name="n",
+                group=item["group"],
+                level=item.get("factorB") or item.get("x"),
+                value=item["n"],
+            )
+            for item in given
+            if item.get("n") is not None
+        ]
     else:
         facts += [
             Fact(kind="n", name="n", group=group["label"], value=group["observations"])

@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Literal, NamedTuple
@@ -354,6 +355,46 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
     return _groups([first, *others])
 
 
+def _repeats(cells: list[str]) -> list[tuple[str, str]] | None:
+    """The series and the number of each name where all of them only number repeats: WT rep1 is
+    the first of WT, and rep1 alone of no series that it names. None where one says more."""
+    found = [_REPEATED.fullmatch(cell) for cell in cells]
+    series = [
+        (match["series"] or match["named"] or "").rstrip(" ,;，；") for match in found if match
+    ]
+    if len(series) < len(cells):
+        return None
+    numbers = [_NUMBERED.search(cell)[0].strip(" _-.#") for cell in cells]  # type: ignore[index]
+    # Repeats are counted from one on: CAG repeat 20, 45 and 72 are three lengths.
+    if any(int(number) > 2 * len(cells) for number in numbers):
+        return None
+    return list(zip(series, numbers, strict=True))
+
+
+def _one_series(names: list[str], told: list[Any]) -> bool:
+    """Whether columns that get one name are repeats of one sample: they stand side by side, and
+    nothing said of them comes twice, as rep1 does where a second sample begins."""
+    blocks = [name for name, _ in itertools.groupby(names)]
+    if len(blocks) != len(set(blocks)):
+        return False
+    return all(told[a] != told[b] for a, b in _of_one_name(names))
+
+
+def _of_one_name(names: list[str]) -> Iterator[tuple[int, int]]:
+    return (
+        (a, b)
+        for a, b in itertools.combinations(range(len(names)), 2)
+        if names[a] and names[a] == names[b]
+    )
+
+
+def _series_of(names: list[str], found: list[tuple[str, str]]) -> list[str]:
+    """What the repeats are called together: WT for WT rep1, and rep for rep1."""
+    return [
+        series or _NUMBERED.sub("", name) for (series, _), name in zip(found, names, strict=True)
+    ]
+
+
 def one_name_each(rows: list[list[str]]) -> list[str] | None:
     """The header with the same name above all repeats of a series, where the names only number
     them: rep1, rep2, rep3, or WT rep1, WT rep2, KO rep1. As they stand, each would be a group.
@@ -363,19 +404,16 @@ def one_name_each(rows: list[list[str]]) -> list[str] | None:
     """
     if len(rows) < 3 or len(rows[0]) < 3:
         return None
-    first, *others = rows[0]
-    if _REPEATED.fullmatch(first.strip()) or (_columns(rows)[0].names and len(rows) - 1 > GROUPS):
+    first, *others = map(str.strip, rows[0])
+    if _REPEATED.fullmatch(first) or (_columns(rows)[0].names and len(rows) - 1 > GROUPS):
         return None
-    names = []
-    for header in map(str.strip, others):
-        if (found := _REPEATED.fullmatch(header)) is None:
-            return None
-        names.append(found["series"] or found["named"] or found["word"] or found["said"])
-    blocks = [name for name, _ in itertools.groupby(names)]
-    # A series in two places cannot be read as one, and one reading each repeats nothing.
-    if len(blocks) != len(set(blocks)) or len(blocks) == len(names):
+    if (found := _repeats(others)) is None:
         return None
-    return [first, *names]
+    names = _series_of(others, found)
+    # One reading each repeats nothing.
+    if len(set(names)) == len(names) or not _one_series(names, found):
+        return None
+    return [rows[0][0], *names]
 
 
 def _letters(row: list[str]) -> bool:
@@ -385,44 +423,81 @@ def _letters(row: list[str]) -> bool:
     return not row[0] and len(said) > 1 and all(len(cell) == 1 and cell.isupper() for cell in said)
 
 
-def _without_numbers(cells: list[str]) -> list[str]:
-    """What labels say besides the number of a repeat: "" for rep1, WT for WT rep1. As they are
-    where one of them is no repeat."""
-    found = [_REPEATED.fullmatch(cell) for cell in cells if cell]
-    if not all(found):
-        return cells
-    said = iter([(match["series"] or match["named"] or "") for match in found if match])
-    return [next(said) if cell else "" for cell in cells]
+def _without_numbers(row: list[str], found: list[tuple[str, str]] | None) -> list[str]:
+    """What labels say besides the numbers of repeats."""
+    series = iter(found or ())
+    return [next(series)[0] if cell else "" for cell in row] if found else row
 
 
-def _told_apart(names: list[str], rows: list[list[str]]) -> list[str]:
-    """Names that stand above several columns, by what the rows of labels say of each. Origin has
-    one long name above all samples and tells them apart in the comments, which then are the
+def _split(names: list[str], units: list[str], said: list[bool]) -> list[tuple[str, str]]:
+    """Each name without its unit, and the unit in brackets. A long name stands once above the
+    columns it belongs to; one without a name that a row of labels says something of is one of
+    them. One of which nothing is said stays blank and repeats the column before it."""
+    found: list[tuple[str, str]] = []
+    for at, (name, unit) in enumerate(zip(names, units, strict=True)):
+        own = f" ({unit})" if unit else ""
+        if name and (inside := _UNIT.search(name)):
+            found.append((name[: inside.start()].rstrip(), f" {inside[0].strip()}"))
+        elif name:
+            # The unit of a long name can stand once above its columns as well.
+            same = at > 1 and found[-1][0] == name
+            found.append((name, own or (found[-1][1] if same else "")))
+        elif said[at] and at and found[-1][0] and (at > 1 or (said[0] and found[0][1] == own)):
+            # The first column is one of them only where the labels speak of it as well.
+            found.append((found[-1][0], own or found[-1][1]))
+        else:
+            found.append(("", own))
+    return found
+
+
+def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str] | None:
+    """One name for each column, by its long name and what the rows of labels say of it. Origin
+    has one long name above all samples and tells them apart in the comments, which then are the
     names. Where there are several long names each keeps its own, or two groups would become one.
+
+    None where the labels leave open which columns are repeats of one sample: a mean over two
+    samples would look like any other.
     """
+    names = [plain + unit for plain, unit in heads]
     means = [0]
     for index, name in enumerate(names[1:], 1):
         # An error is found by its own name beside the mean it belongs to.
-        if not beside_mean(names[means[-1]], name):
+        if not beside_mean(group_of(names[means[-1]], "mean"), name):
             means.append(index)
-    several = len({names[index] for index in means[1:]} - {""}) > 1
+    if len(means) > 1 and heads[0][0] != heads[means[1]][0]:
+        # The X of the others.
+        del means[0]
+    units = [heads[at][1] for at in means]
+    said = [[row[at] for at in means] for row in ([plain for plain, _ in heads], *rows)]
+    numbers = [_repeats([cell for cell in row if cell]) for row in said]
 
     def told(rows: list[list[str]]) -> list[str]:
-        result = list(names)
-        for name in dict.fromkeys(filter(None, names)):
-            at = [index for index in means if names[index] == name]
-            unit = _UNIT.search(name)
-            plain, end = (name[: unit.start()].rstrip(), f" {unit[0]}") if unit else (name, "")
-            said = [row for row in rows if len({row[index] for index in at}) > 1]
-            for index in at:
-                if words := [row[index] for row in said if row[index]]:
-                    result[index] = ", ".join([plain, *words] if several else words) + end
+        whole = [name + unit for name, unit in zip(rows[0], units, strict=True)]
+        several = len(set(whole) - {""}) > 1
+        result = []
+        for column, name in enumerate(whole):
+            same = [index for index, other in enumerate(whole) if other == name]
+            words = [row[column] for row in rows[1:] if len({row[at] for at in same}) > 1]
+            if several or not any(words):
+                words.insert(0, rows[0][column])
+            word = ", ".join(filter(None, words))
+            # A unit alone is the name of a column that has no other.
+            result.append(word + units[column] if word else units[column].strip(" ()"))
         return result
 
-    # Repeats of a sample share its name, unless another sample stands between them.
-    shared = told([_without_numbers(row) for row in rows])
-    blocks = [name for name, _ in itertools.groupby(shared) if name]
-    return shared if len(blocks) == len(set(blocks)) or shared == names else told(rows)
+    shared = [_without_numbers(row, found) for row, found in zip(said, numbers, strict=True)]
+    if (found := numbers[0]) and all(said[0]):
+        shared[0] = _series_of(said[0], found)
+    result = told(shared)
+    if any(numbers):
+        columns = list(zip(*said, strict=True))
+        if not _one_series(result, columns):
+            result = told(said)
+            if any(columns[a] == columns[b] for a, b in _of_one_name(result)):
+                return None
+    for at, name in zip(means, result, strict=True):
+        names[at] = name
+    return names
 
 
 def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
@@ -448,11 +523,15 @@ def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     )
     if units is None or _letters(units):
         return None
-    names = [
-        f"{name} ({unit})" if name and unit and not _UNIT.search(name) else name or unit
-        for name, unit in zip(map(str.strip, rows[0]), units, strict=True)
-    ]
-    return _told_apart(names, [row for row in labels if row is not units]), len(labels)
+    # The words for a mean and its error end a name: "WT, Mean" beside "WT, SD".
+    others = sorted(
+        (row for row in labels if row is not units),
+        key=lambda row: any(group_of(f"x {cell}", "mean") == "x" for cell in row if cell),
+    )
+    said = [bool(cells) and any(cells) for cells in zip(units, *others, strict=True)]
+    heads = _split([cell.strip() for cell in rows[0]], units, said)
+    names = _told_apart(heads, others)
+    return (names, len(labels)) if names else None
 
 
 def _parted(columns: list[Column]) -> tuple[Column, Column] | None:

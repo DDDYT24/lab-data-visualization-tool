@@ -429,28 +429,85 @@ def test_samples_under_one_long_name_are_told_apart_by_their_comments(
 
 
 @pytest.mark.parametrize(
-    ("names", "labels", "groups"),
+    ("names", "units", "labels", "groups"),
     [
-        (["WT", "WT", "KO", "KO"], [["rep1", "rep2"] * 2], {"WT (mV)": 2, "KO (mV)": 2}),
-        (["V"] * 4, [["A", "A", "B", "B"], ["rep1", "rep2"] * 2], {"A (mV)": 2, "B (mV)": 2}),
-        (["Mean", "SD"] * 2, [["wt", "wt", "ko", "ko"]], {"wt (mV)": 2, "ko (mV)": 2}),
-        (["Mean", "SD"] * 2, [["wt", "", "ko", ""]], {"wt (mV)": 2, "ko (mV)": 2}),
+        # A long name stands above each column, or once above those it belongs to.
+        ("WT|WT|KO|KO", "mV|mV|mV|mV", ["rep1|rep2|rep1|rep2"], "WT (mV) 2|KO (mV) 2"),
+        ("WT||KO|", "mV|mV|mV|mV", ["rep1|rep2|rep1|rep2"], "WT (mV) 2|KO (mV) 2"),
+        ("WT||KO|", "mV||mV|", ["rep1|rep2|rep1|rep2"], "WT (mV) 2|KO (mV) 2"),
+        ("WT||KO|", "mV||mV|", [], "WT (mV) 2|KO (mV) 2"),
+        ("V|||", "mV|||", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
+        ("|||", "mV|mV|mV|mV", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
+        (
+            "WT||KO|",
+            "mV||mV|",
+            ["0 uM|5 uM|0 uM|5 uM"],
+            "WT, 0 uM (mV) 1|WT, 5 uM (mV) 1|KO, 0 uM (mV) 1|KO, 5 uM (mV) 1",
+        ),
+        ("V|V|V|V", "mV|||", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
+        ("V|V|V|V", "mV|mV|%|%", ["rep1|rep2|rep1|rep2"], "V (mV) 2|V (%) 2"),
+        # Which columns repeat each other can stand in any row.
+        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "rep1|rep2|rep1|rep2"], "A (mV) 2|B (mV) 2"),
+        ("rep1|rep2|rep1|rep2", "mV|mV|mV|mV", ["A|A|B|B"], "A (mV) 2|B (mV) 2"),
+        ("rep1|rep2|rep3|rep4", "mV|mV|mV|mV", [], "rep (mV) 4"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A, rep1|A, rep2|B, rep1|B, rep2"], "A (mV) 2|B (mV) 2"),
+        # A mean and its error, named in either row.
+        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A|A|B|B"], "A (mV) 2|B (mV) 2"),
+        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A||B|"], "A (mV) 2|B (mV) 2"),
+        ("A||B|", "mV||mV|", ["Mean|SD|Mean|SD"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "Mean|SD|Mean|SD"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["Mean|SD|Mean|SD", "A|A|B|B"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A mean|A SD|B mean|B SD"], "A (mV) 2|B (mV) 2"),
+        ("A Mean|A SD|B Mean|B SD", "mV|mV|mV|mV", [], "A (mV) 2|B (mV) 2"),
+        # A number that comes twice begins a second sample, and nothing says which.
+        ("V|V|V|V", "mV|mV|mV|mV", ["rep1|rep2|rep1|rep2"], None),
+        ("V|V|V|V", "mV|mV|mV|mV", ["rep1|rep1|rep2|rep2"], None),
+        ("V|V|V|V", "mV|mV|mV|mV", ["rep1|rep1|rep1|rep1"], None),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A rep1|A rep2|A rep1|A rep2"], None),
+        # Lengths and elements are no repeats and no errors.
+        (
+            "V|V|V|V",
+            "mV|mV|mV|mV",
+            ["CAG repeat 20|CAG repeat 45|CAG repeat 72|CAG repeat 90"],
+            "CAG repeat 20 (mV) 1|CAG repeat 45 (mV) 1|CAG repeat 72 (mV) 1|CAG repeat 90 (mV) 1",
+        ),
+        ("As|Se|Pb|Cd", "mV|mV|mV|mV", [], "As (mV) 1|Se (mV) 1|Pb (mV) 1|Cd (mV) 1"),
     ],
 )
-def test_labels_never_join_two_groups(
-    names: list[str], labels: list[list[str]], groups: dict[str, int]
+def test_labels_never_join_two_samples(
+    names: str, units: str, labels: list[str], groups: str | None
 ) -> None:
     """The whole way of a paste, to the groups that are saved."""
-    rows = [["Time", *names], UNITS, *([""] + row for row in labels), *CURVES]
-    found = labels_below(rows)
-    assert found is not None
-    read = [found[0], *rows[1 + found[1] :]]
-    read[0] = one_name_each(read) or read[0]
-    proposal = propose_table(read)
+    head = [["Time", *names.split("|")[:4]], ["h", *units.split("|")]]
+    found = labels_below([*head, *(["", *row.split("|")] for row in labels), *CURVES])
+    if groups is None:
+        assert found is None
+        return
+    assert found is not None and found[1] == 1 + len(labels)
+    header = one_name_each([found[0], *CURVES]) or found[0]
+    proposal = propose_table([header, *CURVES])
     given = proposal.replicates or "experimental_units"
-    assert proposal.replicates == ("mean_sd" if "SD" in names else None)
-    blocks = canonical(proposal.table_type, read[0], replicates=given)[2]
-    assert {block.label: len(block.columns) for block in blocks} == groups
+    said = any("SD" in row for row in (names, *labels))
+    assert proposal.replicates == ("mean_sd" if said else None)
+    blocks = canonical(proposal.table_type, header, replicates=given)[2]
+    assert "|".join(f"{block.label} {len(block.columns)}" for block in blocks) == groups
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        ("rep1|rep2|rep3", "rep|rep|rep"),
+        ("WT rep1|WT rep2|KO rep1|KO rep2", "WT|WT|KO|KO"),
+        ("rep1|rep2|rep1|rep2", None),
+        ("WT rep1|WT rep2|WT rep1|WT rep2", None),
+        ("rep1|rep1|rep2|rep2", None),
+        ("CAG repeat 20|CAG repeat 45|CAG repeat 72", None),
+    ],
+)
+def test_repeats_that_begin_again_keep_their_names(names: str, expected: str | None) -> None:
+    header = names.split("|")
+    rows = [["Dose", *header], *([str(at), *["1"] * len(header)] for at in range(1, 5))]
+    assert one_name_each(rows) == (["Dose", *expected.split("|")] if expected else None)
 
 
 def test_two_letters_below_the_names_are_no_units() -> None:

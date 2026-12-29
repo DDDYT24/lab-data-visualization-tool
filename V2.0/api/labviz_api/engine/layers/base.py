@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 RESIDUALS = "fit:residuals"
 #: The line around the bins of one group; it stands on the axis as they do.
 OUTLINE = "bins-outline"
+#: The bins of one group in a histogram.
+BINS = "bins:"
 Mark = dict[str, Any]
 Result = dict[str, Any]
 # Included observations by group label.

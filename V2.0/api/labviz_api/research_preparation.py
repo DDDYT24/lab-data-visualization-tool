@@ -272,7 +272,7 @@ def named_columns(header: list[str]) -> list[str]:
 
     R (``write.csv``) and pandas (``to_csv``) write the names of the rows so.
     """
-    if not header or header[0].strip() or len(header) == 1:
+    if header[0].strip() or len(header) == 1:
         return header
     names = ("Row", *(f"Row ({count})" for count in range(2, len(header) + 2)))
     return [next(name for name in names if name not in header), *header[1:]]

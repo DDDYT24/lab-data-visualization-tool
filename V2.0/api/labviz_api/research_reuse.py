@@ -411,7 +411,7 @@ def names_for(source: TemplateSource) -> Callable[[list[str]], list[str]]:
             try:
                 return canonical(table.table_type, header, table.row_field, table.replicates)[0]
             except PreparationError:
-                pass  # Its columns are chosen by hand then.
+                pass  # The person says which column is which, where the names are their own.
         return numbered(named_columns(header))
 
     return names

@@ -79,7 +79,9 @@ ERROR_WORDS = {
         r"±?\s*(s\.?d\.?|std?\.?\s*dev\.?|standard deviation|标准差)", re.IGNORECASE
     ),
     "mean_sem": re.compile(
-        r"±?\s*(s\.?e\.?(m\.?)?|std?\.?\s*err(or)?\.?|standard error( of the mean)?|标准误差?)",
+        # Se beside As is selenium.
+        r"(?!(?-i:Se)$)±?\s*"
+        r"(s\.?e\.?(m\.?)?|std?\.?\s*err(or)?\.?|standard error( of the mean)?|标准误差?)",
         re.IGNORECASE,
     ),
     "mean_ci95": re.compile(r"±?\s*(95\s*%\s*)?(c\.?i\.?|置信区间)", re.IGNORECASE),
@@ -641,7 +643,14 @@ def canonical(
 
 def group_of(label: str, given: str | None) -> str:
     """The name of a group: in a table of means without the word for its mean."""
-    return (_MEAN.sub("", label) if given else label) or label
+    if not given:
+        return label
+    unit = found[0] if (found := _BRACKETS.search(label)) else ""
+    if unit and not _MEAN.search(label):
+        # Of "WT mean (mV)" the unit stays.
+        name = label[: -len(unit)].rstrip()
+        return f"{_MEAN.sub('', name).rstrip(',;，；')} {unit}" if _MEAN.search(name) else label
+    return _MEAN.sub("", label).rstrip(",;，；") or label
 
 
 #: What stands in brackets at the end of a header.
@@ -658,7 +667,7 @@ def beside_mean(name: str, label: str) -> str | None:
         name, label = name[: unit.start()].rstrip(), label[: -len(unit[0])].rstrip()
     word = label
     if label.casefold().startswith(name.casefold()):
-        word = label[len(name) :].strip(" _-.")
+        word = label[len(name) :].strip(" _-.,;，；")
         if word[:1] in ("(", "（") and word[-1:] in (")", "）"):
             word = word[1:-1].strip()
     words = (*ERROR_WORDS.values(), _ERROR, _COUNT)

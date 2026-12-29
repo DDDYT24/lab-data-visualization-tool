@@ -518,6 +518,12 @@ def test_a_template_takes_the_table_it_was_made_from(
     assert columns_of(lab, template["id"], again) == template["sources"][0]["columns"]
     [panel] = checked(lab.preview(template["id"], [again]))["panels"]
     assert all(row["before"] == row["after"] for row in panel["difference"]["rows"])
+    if cells is MEANS:
+        counts = rows_of(panel["difference"], "n")
+        assert [(row["group"], row["after"]["value"]) for row in counts] == [
+            ("Ctrl", 6),
+            ("Drug", 5),
+        ]
     # Excel writes an empty first column of a table that begins at B.
     if kind == "column":
         checked(lab.preview(template["id"], [again.replace(b"\n", b"\n,").join([b",", b""])]))

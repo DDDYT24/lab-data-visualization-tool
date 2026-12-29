@@ -77,12 +77,11 @@ def test_only_charts_new_in_2_9_give_the_numbers_of_a_small_plot_room() -> None:
     ]
     dated = "\n".join(f"2026-03-{x + 1:02d},{x}" for x in range(5))
     new = compute_chart(prepared_csv(f"x,v\n{dated}", x="x"), ScientificChartSpec(kind="xy"))
-    assert [makes_room_for_numbers(panel(result)) for result in (*old, new, chart())] == [
-        False,
-        False,
-        True,
-        True,
-    ]
+    binned = ScientificChartSpec(kind="frequency")
+    counted = compute_chart(prepared_csv(f"v\n{'1 2 2 3 3 3 4 4 5'.replace(' ', chr(10))}"), binned)
+    later = [new, counted, chart()]
+    assert not any(makes_room_for_numbers(panel(result)) for result in old)
+    assert all(makes_room_for_numbers(panel(result)) for result in later)
 
 
 def test_each_curve_is_its_readings_and_a_step_higher_than_the_one_below() -> None:
