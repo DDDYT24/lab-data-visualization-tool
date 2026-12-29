@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Box, Button, ButtonBase, IconButton, Stack, Table, TableBody, TableCell, TableRow, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, IconButton, Stack, Table, TableBody, TableCell, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import type { EChartsType } from "echarts";
@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { focusRing, moves, spring, still } from "@/components/common/styles";
 import type { ChartEditor } from "@/features/workspace/shared/chart-editor";
 import type { RenderPlan } from "@/domain/render-plan";
-import { peakBaselines, peakShapes, type FittedPeak, type PeakFit, type ScientificChartSpec } from "@/domain/research-charts";
+import { askedPeakFit, peakBaselines, peakShapes, type FittedPeak, type PeakFit, type ScientificChartSpec } from "@/domain/research-charts";
 import { paperAccent } from "@/theme/theme";
 import { samePart, type ChartPart } from "./chart-parts";
 
@@ -18,6 +18,8 @@ import { samePart, type ChartPart } from "./chart-parts";
 export type DrawnPeak = FittedPeak & { name: string; color?: string };
 
 export type PeakProps = {
+  /** Where the data begin and end on the x axis. */
+  span?: [number, number];
   /** The fitted peaks of the figure on the screen, and what the workspace does with them. */
   peaks?: DrawnPeak[]; placing?: boolean; onPlacing?: (placing: boolean) => void;
   /** An option of the fit that is pointed at, to show what it would draw. */
@@ -29,6 +31,13 @@ export function drawnPeaks(fitted: FittedPeak[] | undefined, plan: RenderPlan | 
     const mark = plan?.panels[0]?.marks.find(({ id }) => id === `peak:${index}`);
     return { ...peak, name: String(index + 1), color: mark && "color" in mark ? mark.color : undefined };
   });
+}
+
+/** Where the readings that are drawn begin and end. */
+export function dataEnds(plan: RenderPlan | null | undefined): [number, number] | undefined {
+  const mark = plan?.panels[0]?.marks.find(({ kind }) => kind === "points");
+  if (mark?.kind !== "points" || !mark.x.length) return undefined;
+  return [mark.x.reduce((a, b) => Math.min(a, b)), mark.x.reduce((a, b) => Math.max(a, b))];
 }
 
 /** The server gives a place back with ten digits. */
@@ -43,11 +52,28 @@ export function withoutPeak(fit: PeakFit, found: DrawnPeak[], place: number): Pe
   return { ...fit, positions: places.filter((_, index) => index !== nearest) };
 }
 
+/** An end that was cleared is gone from the settings, as in a chart that never had one. */
+const ranged = (fit: PeakFit): PeakFit => ({ ...askedPeakFit(fit), positions: fit.positions });
+
 const toggle = { textTransform: "none", px: 0.5, minHeight: 36, flex: "1 1 auto", width: "auto", whiteSpace: "nowrap" };
 const row = { display: "flex", alignItems: "center", height: 40, borderRadius: 1, transition: "background-color 150ms", ...still };
 
+/** One end of the part that is fitted: taken when it is left or with Enter, as half a number would be another fit. */
+function RangeEnd({ label, value, placeholder, fits, onTake }: { label: string; value: number | undefined | null; placeholder?: string; fits: (value: number) => boolean; onTake: (value: number | null) => void }) {
+  const t = useTranslations("chartSettings");
+  const written = value == null ? "" : String(value);
+  const [text, setText] = useState(written), [last, setLast] = useState(written);
+  if (written !== last) { setLast(written); setText(written); }
+  const typed = text.trim() === "" ? null : Number(text);
+  const wrong = typed !== null && !(Number.isFinite(typed) && fits(typed));
+  const take = () => { if (!wrong && typed !== (value ?? null)) onTake(typed); };
+  return <TextField size="small" fullWidth label={label} value={text} placeholder={placeholder} error={wrong} helperText={wrong ? t("peak.badRange") : undefined}
+    onChange={(event) => setText(event.target.value)} onBlur={take} onKeyDown={(event) => { if (event.key === "Enter") take(); }}
+    slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }} />;
+}
+
 /** How the peaks are fitted, and which. An option that is pointed at is shown in the figure before it is taken. */
-export function ChartPeaks({ editor: { settings, change }, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
+export function ChartPeaks({ editor: { settings, change }, span, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
   editor: ChartEditor;
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
 }) {
@@ -73,6 +99,13 @@ export function ChartPeaks({ editor: { settings, change }, peaks, placing = fals
   return <Stack spacing={1.5} data-testid="chart-peaks">
     {choice(t("peak.shape"), peakShapes, fit.shape, (key) => t(`peak.shapes.${key}`), (shape) => ({ ...fit, shape }))}
     {choice(t("peak.baseline"), peakBaselines, fit.baseline, (key) => t(`peak.baselines.${key}`), (baseline) => ({ ...fit, baseline }))}
+    <Box role="group" aria-label={t("peak.range")}>
+      {heading(t("peak.range"))}
+      <Stack direction="row" spacing={1} sx={{ pt: 0.75 }}>
+        <RangeEnd label={t("peak.low")} value={fit.low} placeholder={span && String(span[0])} fits={(low) => low < (fit.high ?? Infinity)} onTake={(low) => change({ peakFit: ranged({ ...fit, low }) }, true)} />
+        <RangeEnd label={t("peak.high")} value={fit.high} placeholder={span && String(span[1])} fits={(high) => high > (fit.low ?? -Infinity)} onTake={(high) => change({ peakFit: ranged({ ...fit, high }) }, true)} />
+      </Stack>
+    </Box>
     <Box>
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {heading(t("peak.list"))}

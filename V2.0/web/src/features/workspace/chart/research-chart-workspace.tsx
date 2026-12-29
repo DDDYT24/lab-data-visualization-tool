@@ -15,6 +15,7 @@ import { sameValue, type EditStack } from "@/domain/edit-history";
 import type { RenderPlan } from "@/domain/render-plan";
 import { hasInexactIntervals } from "@/domain/research-analysis";
 import type { ChartDraftInput, ChartDraftSource, ChartHistory, ChartOrigin, DraftTable, DrawnChart, PeakFit, ScientificChart, ScientificChartSpec } from "@/domain/research-charts";
+import { askedPeakFit } from "@/domain/research-charts";
 import { shownUnit, sourceCell } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { InBar } from "@/features/workspace/shared/bar-places";
@@ -31,7 +32,7 @@ import { ChartComparisons, hasComparisons } from "./chart-comparisons";
 import { ChartPartLayer } from "./chart-part-layer";
 import type { ChartPart, Drawn } from "./chart-parts";
 import { ChartResultLine, RESULT_LINE_HEIGHT } from "./chart-result-line";
-import { drawnPeaks, PeakPlacer, withoutPeak, withPeak } from "./chart-peaks";
+import { dataEnds, drawnPeaks, PeakPlacer, withoutPeak, withPeak } from "./chart-peaks";
 import { ChartTypePreview, ChartTypeStrip, useLackText } from "./chart-type-strip";
 import { missingRoles } from "./chart-types";
 import { CopyFigure } from "./copy-figure";
@@ -292,7 +293,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     idle: active && (!pending || older !== null) && !busy && !saveAsked && !computing, shown: upToDate ? plan ?? null : null, kept: unchanged, settled: upToDate || !!draft.error || blank,
     onTake: (kind) => { if (pairable && kind === pairedKind) onPairRows!(); else if (kind !== settings.kind) editor.change(changedKind(settings, kind), true); } });
   const peaks = useMemo(() => drawnPeaks(shownChart?.peakFit?.components, plan), [shownChart, plan]);
-  const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: { shape: peek.shape, baseline: peek.baseline, ...(peek.positions && { positions: peek.positions }) } }, ...source }) : null;
+  const span = useMemo(() => dataEnds(plan), [plan]);
+  const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: askedPeakFit(peek) }, ...source }) : null;
   const peeked = useTypePictures({ projectId, wanted: peekInput ? { [settings.kind]: peekInput } : {}, order: [settings.kind], idle: active && !busy && !computing && size <= LIVE_VALUES, drawn: null })[settings.kind];
   // One that was taken stays until its figure is drawn.
   const peekPlan = peekInput && peeked?.of === peekInput && !(upToDate && sameValue(peek, settings.peakFit)) ? peeked.plan : null;
@@ -471,7 +473,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
         </TextField>}
         <ResearchChartSettings disabled={busy} editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} barWidth={shownChart?.bins?.width} legend={!!plan?.panels[0]?.legend.length} rows={shownSpec?.heat?.show === "mean" ? shownChart?.heat?.rows : undefined} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} span={span} barWidth={shownChart?.bins?.width} legend={!!plan?.panels[0]?.legend.length} rows={shownSpec?.heat?.show === "mean" ? shownChart?.heat?.rows : undefined} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
           numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}

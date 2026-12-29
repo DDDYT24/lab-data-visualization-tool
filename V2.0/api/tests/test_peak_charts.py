@@ -97,6 +97,47 @@ def test_the_plan_draws_what_the_result_states() -> None:
     assert len(panel["parameterTables"][0]["rows"]) == 2
 
 
+def test_a_range_gives_the_numbers_of_the_data_in_it_alone() -> None:
+    head, *lines = table().split("\n")
+    part = [line for line in lines if 5 <= float(line.split(",")[0]) <= 20]
+    alone = chart("\n".join([head, *part]))["peakFit"]
+    ranged = chart(peakFit={**GAUSSIAN, "low": 5, "high": 20})
+    fitted = dict(ranged["peakFit"])
+    assert fitted.pop("range") == {"low": 5, "high": 20}
+    assert fitted == alone and len(fitted["components"]) == 1
+    # Everything is drawn, the curves only over the part that was fitted.
+    (panel,) = marked_plan(ranged)["panels"]
+    marks = {mark["id"]: mark for mark in panel["marks"]}
+    assert len(ranged["points"]) == 81 and panel["axes"]["x"]["domain"] == [-2, 42]
+    for name in ("fit:total", "fit:baseline", "fit:residuals", "fit:zero"):
+        assert (marks[name]["x"][0], marks[name]["x"][-1]) == (5, 20)
+    assert "to the 31 readings with X from 5 to 20." in " ".join(panel["disclosures"])
+    assert "31 个读数" in chart_caption(source_of(ranged), "zh")
+
+
+@pytest.mark.parametrize(
+    ("limits", "n", "words"), [({"low": 18}, 45, "from 18 on"), ({"high": 18}, 37, "up to 18")]
+)
+def test_a_range_may_have_one_end(limits: dict[str, float], n: int, words: str) -> None:
+    fitted = chart(peakFit={**GAUSSIAN, **limits})["peakFit"]
+    assert (fitted["n"], len(fitted["components"])) == (n, 1)
+    assert method(fitted, False).endswith(f"to the {n} readings with X {words}")
+
+
+def test_a_range_without_enough_data_or_a_peak_outside_it_is_refused() -> None:
+    for request, code in (
+        ({"low": 50}, "fit-too-few"),
+        ({"low": 1, "high": 2}, "fit-too-few"),
+        ({"low": 5, "high": 20, "positions": [26.0]}, "peaks-outside"),
+    ):
+        with pytest.raises(PreparationError) as error:
+            chart(peakFit={**GAUSSIAN, **request})
+        assert error.value.code == code
+    with pytest.raises(ValueError, match="begins before it ends"):
+        chart(peakFit={**GAUSSIAN, "low": 20, "high": 5})
+    assert "low" not in ScientificChartSpec(kind="peaks").model_dump(mode="json")["peakFit"]
+
+
 def test_a_chart_says_what_was_fitted_and_when_it_does_not_suit_the_data() -> None:
     good = marked_plan(chart())["disclosures"]
     assert any("Gaussian peaks and a straight baseline" in line for line in good)

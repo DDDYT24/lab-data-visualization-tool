@@ -83,6 +83,29 @@ describe("the list of peaks", () => {
     expect(onPlacing).toHaveBeenCalledWith(true);
   });
 
+  it("takes a range when its field is left, and never one that ends before it begins", async () => {
+    const field = (index: number) => container.querySelectorAll("input")[index]!;
+    const write = (index: number, text: string) => act(async () => {
+      field(index).focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(index), text);
+      field(index).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const leave = (index: number) => act(async () => field(index).blur());
+    await list();
+    await write(0, "10");
+    expect(change).not.toHaveBeenCalled();
+    await leave(0);
+    expect(change).toHaveBeenCalledExactlyOnceWith({ peakFit: { ...defaultPeakFit, low: 10 } }, true);
+    await list({ ...defaultPeakFit, low: 10, high: 30 });
+    for (const wrong of ["5", "10", "x"]) {
+      await write(1, wrong); await leave(1);
+      expect(container.textContent).toContain(en.chartSettings.peak.badRange);
+    }
+    expect(change).not.toHaveBeenCalled();
+    await write(1, ""); await leave(1);
+    expect(change).toHaveBeenCalledExactlyOnceWith({ peakFit: { ...defaultPeakFit, low: 10 } }, true);
+  });
+
   it("shows an option that is pointed at and takes the one that is pressed", async () => {
     await list();
     await act(async () => button("Gaussian")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));

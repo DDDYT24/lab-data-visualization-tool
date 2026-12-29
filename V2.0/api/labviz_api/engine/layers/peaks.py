@@ -51,6 +51,11 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
     place_points(result, observed_x(result))
     x, y = fit_values(next(iter(groups.values())))
     request = spec.peak_fit
+    limits = {end: at for end in ("low", "high") if (at := getattr(request, end)) is not None}
+    if limits:
+        low, high = limits.get("low", -math.inf), limits.get("high", math.inf)
+        inside = [(a, b) for a, b in zip(x, y, strict=True) if low <= a <= high]
+        x, y = [a for a, _ in inside], [b for _, b in inside]
     fit = fit_peaks(x, y, request.shape, request.baseline, request.positions)
     total = sum(peak.area.value for peak in fit.peaks)
 
@@ -63,6 +68,8 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         "shape": request.shape,
         "baseline": request.baseline,
         "degree": fit.degree,
+        # Absent where all of the curve is fitted, as in results stored before 2.9.
+        **({"range": limits} if limits else {}),
         # Results stored before 2.9 lack it and keep their words.
         **({"straightCurve": True} if request.baseline == "curve" and fit.degree == 1 else {}),
         "n": fit.n,
@@ -145,6 +152,21 @@ def table(fitted: Result, zh: bool) -> Result:
     }
 
 
+def fitted_range(fitted: Result, zh: bool) -> str:
+    """The part of the x axis that was fitted, and how many readings lie in it."""
+    if not (limits := fitted.get("range")):
+        return ""
+    low, high = (f"{limits[end]:.10g}" if end in limits else None for end in ("low", "high"))
+    n = fitted["n"]
+    if zh:
+        where = f"{low} 至 {high}" if low and high else f"{low} 及以上" if low else f"{high} 及以下"
+        return f"，只用 X 为 {where}的 {n} 个读数"
+    where = (
+        f"from {low} to {high}" if low and high else f"from {low} on" if low else f"up to {high}"
+    )
+    return f", to the {n} readings with X {where}"
+
+
 def method(fitted: Result, zh: bool) -> str:
     """What was fitted, as a caption and the lines under the chart say it."""
     degree = fitted["degree"]
@@ -153,13 +175,14 @@ def method(fitted: Result, zh: bool) -> str:
         if fitted.get("straightCurve"):
             under = "曲线基线（数据只支持直线）"
         join = " " if under[0].isascii() else ""
-        return f"{named(fitted, zh)}与{join}{under}一起用最小二乘法拟合"
+        return f"{named(fitted, zh)}与{join}{under}一起用最小二乘法拟合{fitted_range(fitted, zh)}"
     under = {0: "a level baseline", 1: "a straight baseline"}.get(
         degree, f"a polynomial baseline of degree {degree}"
     )
     if fitted.get("straightCurve"):
         under = "a curved baseline, which these data show to be straight"
-    return f"{named(fitted, zh)} and {under}, fitted together by least squares"
+    how = f"fitted together by least squares{fitted_range(fitted, zh)}"
+    return f"{named(fitted, zh)} and {under}, {how}"
 
 
 def disclosures(fitted: Result, zh: bool) -> list[str]:
@@ -213,12 +236,15 @@ def plan(context: PlanContext) -> LayerPlan:
     x, baseline, curves = fitted["x"], fitted["baselineCurve"], fitted["curves"]
     total = [sum(values) for values in zip(baseline, *curves, strict=True)]
     values = [point["y"] for point in result["points"]]
+    # The readings beyond a chosen range are drawn as well.
+    places = [point["x"] for point in result["points"]] if "range" in fitted else []
+    first, last = min([x[0], *places]), max([x[-1], *places])
     low, high = min([*values, *total]), max([*values, *total])
     reach = high - low
     built = LayerPlan(
         x_axis={
             "scale": "linear",
-            "domain": (x[0], x[-1]),
+            "domain": (first, last),
             "title": result.get("xField", "X"),
             "grid": True,
         },
@@ -259,7 +285,7 @@ def plan(context: PlanContext) -> LayerPlan:
     built.above.append(line(RESIDUALS, name, FIT_COLOR, residuals["x"], moved) | {"width": 0.8})
     if curves:
         built.parameter_tables.append(table(fitted, zh))
-    across = x[-1] - x[0]
+    across = last - first
     points = [(point["x"], point["y"]) for point in result["points"]] + list(
         zip(x, total, strict=True)
     )

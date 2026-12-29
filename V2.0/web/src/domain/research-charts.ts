@@ -18,8 +18,11 @@ export type PeakBaseline = "constant" | "line" | "curve";
 const peakFields = specJson.$defs.PeakFitSpec.properties;
 export const peakShapes = peakFields.shape.enum as PeakShape[];
 export const peakBaselines = peakFields.baseline.enum as PeakBaseline[];
-/** Without positions the server finds the peaks. */
-export type PeakFit = { shape: PeakShape; baseline: PeakBaseline; positions?: number[] | null };
+/** Without positions the server finds the peaks; without an end of the range the fit goes as far as the data. */
+export type PeakFit = { shape: PeakShape; baseline: PeakBaseline; positions?: number[] | null; low?: number | null; high?: number | null };
+/** What a chart is asked for: an option that nobody chose is left out. */
+export const askedPeakFit = ({ shape, baseline, positions, low, high }: PeakFit): PeakFit =>
+  ({ shape, baseline, ...(positions && { positions }), ...(low != null && { low }), ...(high != null && { high }) });
 export const defaultPeakFit: PeakFit = { shape: peakFields.shape.default as PeakShape, baseline: peakFields.baseline.default as PeakBaseline, positions: null };
 
 /** The bins of a histogram; without a width the server chooses one. */

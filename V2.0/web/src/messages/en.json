@@ -1526,6 +1526,10 @@
       "newPeak": "Place of the new peak",
       "remove": "Remove peak {name}",
       "find": "Find automatically",
+      "badRange": "A number, with From below To",
+      "range": "Range of X to fit",
+      "low": "From",
+      "high": "To",
       "centre": "Centre",
       "width": "FWHM",
       "height": "Height",
@@ -1849,6 +1853,7 @@
       "barHeight": "height of the bars",
       "peakShape": "peak shape",
       "peakBaseline": "baseline",
+      "peakRange": "fitted range",
       "peakPositions": "peaks"
     }
   },

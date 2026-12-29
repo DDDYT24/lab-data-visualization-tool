@@ -3,7 +3,7 @@ import { geometryContract } from "./chart-render-contract";
 import { sameValue, type EditLabel } from "./edit-history";
 import { methodsFor, type TestSpec } from "./research-analysis";
 import {
-  barHeights, cellShows, defaultPeakFit, fitModels, isLine, peakBaselines, peakShapes, type BarHeight, type CategoryStyle, type CellShow, type ConditionTable, type FitBand, type FitModel, type NewChartSpec, type PeakFit, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
+  askedPeakFit, barHeights, cellShows, defaultPeakFit, fitModels, isLine, peakBaselines, peakShapes, type BarHeight, type CategoryStyle, type CellShow, type ConditionTable, type FitBand, type FitModel, type NewChartSpec, type PeakFit, type ScientificChart, type ScientificChartSpec, type SignificanceMarks,
 } from "./research-charts";
 
 export type Normalise = { control: string; scale: "fold" | "percent" };
@@ -78,7 +78,8 @@ export function chartSettingsEdit(before: ChartSettings, after: ChartSettings): 
   if (before.test !== after.test || before.mu !== after.mu) return { key: "testOptions" };
   if (!sameValue(before.peakFit, after.peakFit)) {
     if (before.peakFit.shape !== after.peakFit.shape) return { key: "peakShape" };
-    return { key: before.peakFit.baseline !== after.peakFit.baseline ? "peakBaseline" : "peakPositions" };
+    if (before.peakFit.baseline !== after.peakFit.baseline) return { key: "peakBaseline" };
+    return { key: before.peakFit.low !== after.peakFit.low || before.peakFit.high !== after.peakFit.high ? "peakRange" : "peakPositions" };
   }
   const key = (Object.keys(after) as (keyof ChartSettings)[]).find((name) => JSON.stringify(before[name]) !== JSON.stringify(after[name]));
   return { key: key === "first" || key === "second" ? "pairTimes" : key ?? "kind" };
@@ -256,7 +257,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(takes("orientation") && settings.orientation && { orientation: settings.orientation }),
     ...(settings.legendPlace && { legend: settings.legendPlace }), ...(settings.lineScale && { lineScale: settings.lineScale }),
     ...(settings.markerScale && { markerScale: settings.markerScale }),
-    ...(takes("peakFit") && { peakFit: { shape: settings.peakFit.shape, baseline: settings.peakFit.baseline, ...(settings.peakFit.positions && { positions: settings.peakFit.positions }) } }),
+    ...(takes("peakFit") && { peakFit: askedPeakFit(settings.peakFit) }),
     ...(takes("bins") && { bins: { height: settings.barHeight, ...(settings.barWidth && { width: Number(settings.barWidth) }) } }),
     ...(takes("heat") && { heat: { show: cells } }),
     ...(settings.styles.length && { categoryStyles: settings.styles }),

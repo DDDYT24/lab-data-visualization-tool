@@ -134,6 +134,19 @@ class PeakFitSpec(ResearchModel):
     positions: list[Annotated[float, Field(allow_inf_nan=False)]] | None = Field(
         default=None, max_length=1000, exclude_if=lambda value: value is None
     )
+    #: The part of the x axis that is fitted, with its ends; without one, all up to there.
+    low: float | None = Field(
+        default=None, allow_inf_nan=False, exclude_if=lambda value: value is None
+    )
+    high: float | None = Field(
+        default=None, allow_inf_nan=False, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_range(self) -> PeakFitSpec:
+        if self.low is not None and self.high is not None and self.low >= self.high:
+            raise ValueError("The range of a fit begins before it ends.")
+        return self
 
 
 class BinSpec(ResearchModel):

@@ -1526,6 +1526,10 @@
       "newPeak": "新峰的位置",
       "remove": "删除峰 {name}",
       "find": "自动寻峰",
+      "badRange": "请填数字，起点小于终点",
+      "range": "拟合的 X 范围",
+      "low": "从",
+      "high": "到",
       "centre": "中心",
       "width": "半高全宽",
       "height": "峰高",
@@ -1849,6 +1853,7 @@
       "barHeight": "柱高",
       "peakShape": "峰形",
       "peakBaseline": "基线",
+      "peakRange": "拟合范围",
       "peakPositions": "峰"
     }
   },
