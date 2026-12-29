@@ -12,6 +12,7 @@ from labviz_api.engine.layers.base import FirstOf
 from labviz_api.main import create_app
 from labviz_api.table_proposal import (
     are_records,
+    labels_below,
     names_and_values,
     one_name_each,
     propose_roles,
@@ -364,3 +365,44 @@ def test_the_routes_propose_and_store_nothing(tmp_path: Any, monkeypatch: Any) -
         read = client.post(f"{base}/inspect", files={"files": ("a.csv", file)}).json()
         assert read["proposal"] == {"value": "weight", "kind": "grouped_strip", "group": "arm"}
         assert client.get(base).json()["revisionId"] is None
+
+
+CURVES = [["0", "1.0", "0.2", "2.0", "0.3"], ["5", "3.1", "0.2", "4.4", "0.1"]] * 2
+UNITS = ["h", "mV", "mV", "mV", "mV"]
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([UNITS], 1),
+        ([UNITS, ["", "batch 2", "", "batch 3", ""]], 2),
+        ([["", "batch 2", "", "batch 3", ""], UNITS], 2),
+        ([["", "mV", "mV", "mV", "mV"]], 1),
+        # Words that are no units may be values that are missing.
+        ([["", "n.d.", "", "n.d.", ""]], None),
+        ([["low", "failed", "", "", ""]], None),
+        ([], None),
+        ([UNITS] * 4, None),
+    ],
+)
+def test_units_below_the_names_join_them(labels: list[list[str]], expected: int | None) -> None:
+    found = labels_below([["Time", "Control", "SD", "Drug (V)", "SD"], *labels, *CURVES])
+    assert (found and found[1]) == expected
+    if found:
+        first = "Time (h)" if UNITS in labels else "Time"
+        assert found[0] == [first, "Control (mV)", "SD (mV)", "Drug (V)", "SD (mV)"]
+
+
+def test_labels_are_only_looked_for_above_numbers() -> None:
+    names = [["wt", "1", "2"], ["ko", "3", "4"], ["het", "5", "6"]]
+    assert labels_below([["Strain", "Mass", "Width"], ["", "g", "mm"], *names]) is None
+    assert labels_below([["Time", "Mass"], ["h", "g"], ["1", "2"]]) is None
+
+
+@pytest.mark.parametrize("unit", ["mV", "a.u.", "ng/mL"])
+def test_an_error_that_repeats_the_unit_stands_beside_its_mean(unit: str) -> None:
+    header = ["Time (h)", f"Control ({unit})", f"SD ({unit})", f"Drug ({unit})", f"SD ({unit})"]
+    assert propose_table([header, *CURVES]) == ("xy", "xy", "mean_sd")
+    # Another unit than the mean has is no error of it.
+    header[2] = "SD (%)"
+    assert propose_table([header, *CURVES]).replicates is None

@@ -115,6 +115,8 @@ export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kin
   long: z.object({ group: z.string(), value: z.string() }).optional(),
   /** The names above the columns where they only number the repeats of a series: one name for each series. */
   header: z.array(z.string()).optional(),
+  /** Rows below the header that `header` has taken in: units, comments. */
+  labelRows: z.number().int().positive().optional(),
   /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
   records: z.literal(true).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;

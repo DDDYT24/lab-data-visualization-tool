@@ -1640,6 +1640,20 @@ describe("a table nobody has said anything of yet", () => {
     expect(grid()).toContain("rep1");
   });
 
+  it("takes units from a row of their own into its names, as one step that undo takes back", async () => {
+    vi.spyOn(researchApi, "proposal").mockResolvedValue({ ...curve, replicates: "mean_sd", header: ["Time (h)", "WT (mV)", "SD (mV)"], labelRows: 2 });
+    const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("Time\tWT\tSD\nh\tmV\tmV\n\tbatch 2\t\n0\t1\t0.1\n2\t3\t0.2");
+    await vi.waitFor(() => expect(type()).toContain("XY · Mean, SD, n"));
+    expect(grid()).toContain("WT (mV)");
+    expect(grid()).not.toContain("batch 2");
+    await act(async () => button("Undo: table type")!.click());
+    expect(type()).toContain("Column");
+    expect(grid()).toContain("batch 2");
+  });
+
   it("is read as a file and drawn where its rows are records, and stays as a table", async () => {
     vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin", records: true });
     const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["weight", "Time", "Chick"], sources: [], rows: 2, proposal: { value: "weight", x: "Time", kind: "xy" } });

@@ -57,6 +57,8 @@ PLACES = 4
 CROWDED = 200
 #: The rows of a table of counts; longer ones are measurements that happen to be whole.
 OUTCOMES = 20
+#: Rows of labels below the names: units, comments and one more.
+LABEL_ROWS = 3
 #: One column of fewer values is shown as points, not as a distribution.
 FEW = 20
 
@@ -374,6 +376,36 @@ def one_name_each(rows: list[list[str]]) -> list[str] | None:
     if len(blocks) != len(set(blocks)) or len(blocks) == len(names):
         return None
     return [first, *names]
+
+
+def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
+    """The header with the units that stand in a row of their own below it, and how many rows of
+    labels there are: Origin copies long names, units and comments below each other.
+
+    Only above columns of nothing but numbers, and only where one of the rows says units: a word
+    above numbers may as well be a value that is missing.
+    """
+    filled = [any(cell.strip() for cell in column) for column in zip(*rows, strict=True)]
+    texts = itertools.takewhile(
+        lambda row: any(map(str.strip, row)) and not any(map(is_number, row)), rows[1:]
+    )
+    labels = [list(map(str.strip, row)) for row in itertools.islice(texts, LABEL_ROWS + 1)]
+    body = rows[1 + len(labels) :]
+    if not 1 <= len(labels) <= LABEL_ROWS or len(body) < 3 or sum(filled) < 2:
+        return None
+    columns = _columns([rows[0], *body])
+    if not all(column.numeric for column, some in zip(columns, filled, strict=True) if some):
+        return None
+    units = next(
+        (row for row in labels if all(_KNOWN.fullmatch(cell) for cell in row if cell)), None
+    )
+    if units is None:
+        return None
+    names = [
+        f"{name} ({unit})" if name and unit and not _UNIT.search(name) else name or unit
+        for name, unit in zip(map(str.strip, rows[0]), units, strict=True)
+    ]
+    return names, len(labels)
 
 
 def _parted(columns: list[Column]) -> tuple[Column, Column] | None:

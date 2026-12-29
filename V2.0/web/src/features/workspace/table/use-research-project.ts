@@ -596,11 +596,11 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  function takeProposal({ tableType, kind, replicates, header, long, records }: TableProposal) {
+  function takeProposal({ tableType, kind, replicates, header, labelRows = 0, long, records }: TableProposal) {
     if (records) return readTableAs("records");
-    // The repeats of a series under the one name they share, as the grid knows them.
-    if (header) return takeWithChart({ ...table, tableType, cells: [[...header, ...table.cells[0]!.slice(header.length)], ...table.cells.slice(1)],
-      origin: undefined, workbook: table.workbook && { ...table.workbook, edited: true } }, kind ?? settings.kind, "tableType");
+    // The repeats of a series under the one name they share, or units from rows of their own, as the grid knows them.
+    if (header) return takeWithChart({ ...table, tableType, cells: [[...header, ...table.cells[0]!.slice(header.length)], ...table.cells.slice(1 + labelRows)],
+      ...(replicates ? { replicates } : {}), origin: undefined, workbook: table.workbook && { ...table.workbook, edited: true } }, kind ?? settings.kind, "tableType");
     if (long) return readTableAs(long, kind ?? undefined);
     if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
     if (!kind) return editTable({ ...table, tableType }, { key: "tableType" });

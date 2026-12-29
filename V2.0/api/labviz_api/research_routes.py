@@ -36,6 +36,7 @@ from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
 from .table_proposal import (
     are_records,
+    labels_below,
     names_and_values,
     one_name_each,
     propose_table,
@@ -259,8 +260,11 @@ def propose_reading(
     require_project_access(repository, project_id, user, guest_token, ready=True)
     work.available()
     rows = grid(TableRequest(table_type="column", cells=body.cells))
-    header = one_name_each(rows)
+    header, labels = labels_below(rows) or (None, 0)
     if header:
+        rows = [header, *rows[1 + labels :]]
+    if repeats := one_name_each(rows):
+        header = repeats
         rows = [header, *rows[1:]]
     found, long = propose_table(rows), names_and_values(rows)
     return {
@@ -269,6 +273,8 @@ def propose_reading(
         # Only where the headers say what stands beside a value.
         **({"replicates": found.replicates} if found.replicates else {}),
         **({"header": header} if header else {}),
+        # Rows below the header that belong to it and are no values.
+        **({"labelRows": labels} if labels else {}),
         **({"long": long} if long else {}),
         **({"records": True} if found.table_type == "column" and are_records(rows) else {}),
     }

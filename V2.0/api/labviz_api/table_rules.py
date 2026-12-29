@@ -644,11 +644,18 @@ def group_of(label: str, given: str | None) -> str:
     return (_MEAN.sub("", label) if given else label) or label
 
 
+#: What stands in brackets at the end of a header.
+_BRACKETS = re.compile(r"[(（][^()（）]+[)）]$")
+
+
 def beside_mean(name: str, label: str) -> str | None:
     """What the header of a column says it is beside the mean of ``name``: a word for an error or
     an n, "" where it says nothing, None where it names something else."""
     if label in ("", name, f"{name} (2)", f"{name} (3)"):
         return ""
+    if (unit := _BRACKETS.search(name)) and label.endswith(unit[0]):
+        # The unit of the mean said again: "Control (mV)", "SD (mV)".
+        name, label = name[: unit.start()].rstrip(), label[: -len(unit[0])].rstrip()
     word = label
     if label.casefold().startswith(name.casefold()):
         word = label[len(name) :].strip(" _-.")
