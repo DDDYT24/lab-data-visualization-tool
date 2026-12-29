@@ -660,6 +660,7 @@
     "deleteTitle": "删除这个已保存项目？",
     "deleteDescription": "“{title}”会放到“最近删除”，30 天内可以恢复。",
     "deleteFallback": "此项目会放到“最近删除”，30 天内可以恢复。",
+    "deleteUnsaved": "其中没保存的内容，只在关闭 LabViz 之前能一起恢复。",
     "deletedNotice": "已删除“{title}”。",
     "undoDelete": "撤销",
     "deletedProjects": "最近删除",

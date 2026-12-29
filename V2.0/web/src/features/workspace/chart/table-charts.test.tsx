@@ -107,6 +107,27 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: false });
 });
 
+it("draws again when the unit of time was named while a drawing ran", async () => {
+  let finish = () => {};
+  const chart = { plan: survivalPlan(), logRank: null };
+  const preview = vi.spyOn(researchApi, "survivalChart")
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(chart); })).mockResolvedValue(chart);
+  const cells = [["time", "event", "group"], ["1", "1", "Drug"]];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  await act(async () => root!.render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="p" cells={cells} disabled={false} /></QueryClientProvider>
+    </NextIntlClientProvider>,
+  ));
+  const unit = container.querySelector<HTMLInputElement>('input[maxlength="32"]')!;
+  await act(async () => { unit.focus(); unit.value = "days"; unit.blur(); });
+  expect(preview).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(preview).toHaveBeenLastCalledWith("p", { cells, locale: "en", confidenceBand: true, timeUnit: "days" });
+  expect(button("Download SVG")).toBeDefined();
+});
+
 it("says what is wrong with an unfinished table only when its chart is asked for", async () => {
   const preview = vi.spyOn(researchApi, "survivalChart").mockRejectedValue(new LabVizApiError("Not a number", 422, "table-invalid-number", { row: 2, column: "event" }));
   const cells = [["time", "event", "group"], ["1", "", ""]];

@@ -1,6 +1,6 @@
 "use client";
 
-import { forgetHandoff } from "@/lib/handoff";
+import { handedOver, setAsideHandoff } from "@/lib/handoff";
 
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import AutoGraphRoundedIcon from "@mui/icons-material/AutoGraphRounded";
@@ -46,7 +46,7 @@ import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
-import { forgetDesktopProject } from "@/components/layout/desktop-session";
+import { hasUnsavedDrafts, setAsideDesktopProject } from "@/components/layout/desktop-session";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -122,8 +122,8 @@ export function HistoryScreen() {
   const deleteMutation = useMutation({
     mutationFn: (projectId: string) => labvizApi.deleteProject(projectId),
     onSuccess: async (_result, projectId) => {
-      forgetDesktopProject(projectId);
-      forgetHandoff(projectId);
+      setAsideDesktopProject(projectId);
+      setAsideHandoff(projectId);
       setDeleteProjectId(null);
       setJustDeleted({ id: projectId, title: allProjects.find(({ id }) => id === projectId)?.title ?? "" });
       setSearch("");
@@ -466,6 +466,9 @@ export function HistoryScreen() {
         onClose={(_, reason) => { if (reason !== "clickaway") setJustDeleted(null); }}
         open={Boolean(justDeleted)}
       />
+      <Snackbar open={undoDelete.isError} onClose={(_, reason) => { if (reason !== "clickaway") undoDelete.reset(); }}>
+        <Alert onClose={() => undoDelete.reset()} severity="error" variant="filled">{refusalText(undoDelete.error)}</Alert>
+      </Snackbar>
 
       <Menu anchorEl={menuAnchor} onClose={closeMenu} open={Boolean(menuAnchor)}>
         {activeProject ? (
@@ -684,6 +687,8 @@ export function HistoryScreen() {
             {deleteProject
               ? t("deleteDescription", { title: deleteProject.title })
               : t("deleteFallback")}
+            {deleteProjectId && (handedOver(deleteProjectId) || hasUnsavedDrafts(deleteProjectId))
+              ? ` ${t("deleteUnsaved")}` : null}
           </DialogContentText>
           {deleteMutation.error ? (
             <ApiStatePanel

@@ -15,6 +15,7 @@ from test_table_projects import table_project
 from test_template_difference import Lab, lab, source
 
 from labviz_api.artifacts import local_artifact_store, sweep
+from labviz_api.research_brought_charts import bring_chart
 
 __all__ = ["lab"]
 
@@ -74,7 +75,9 @@ def test_charts_of_three_projects_make_one_figure_that_stays(lab: Lab, tmp_path:
     frozen = {"token": checked["token"], "notes": checked["notes"], "reviewedIncludedData": True}
     made = lab.post("/outputs", frozen)["id"]
     package = lab.client.get(f"{lab.base}/outputs/{made}/download").content
-    assert zipfile.ZipFile(BytesIO(package)).testzip() is None
+    with zipfile.ZipFile(BytesIO(package)) as content:
+        held = "".join(content.read(name).decode("utf8", "replace") for name in content.namelist())
+    assert all(revision in held for revision in {listed[key]["revisionId"] for key in brought})
     lab.template(board)
     # A copy of the project keeps them, and where they come from.
     copy = lab.client.post(f"{API}/projects/{lab.project}/duplicate").json()["projectId"]
@@ -97,6 +100,9 @@ def test_a_chart_is_brought_once_and_charts_of_one_table_fit_in_one_panel(lab: L
     further = other(lab, "Further")
     assert catalog(further) == {}
     assert catalog_origin(further, bring(further, lab, one)) == "Other"
+    # Brought back to where it was made, it is the chart that is there.
+    assert bring(there, lab, one) == first["id"]
+    assert set(catalog(there)) == {first["id"], violin["id"]}
 
 
 def catalog_origin(lab: Lab, chart: str) -> str:
@@ -122,6 +128,24 @@ def test_a_count_chart_is_brought_with_its_cells(lab: Lab) -> None:
     assert catalog(lab)[key]["spec"]["title"] == "Alive / Dead (Control, Drug)"
     there.client.delete(f"{API}/projects/{there.project}")
     lab.board([{"id": key}])
+
+
+def test_a_project_deleted_in_the_middle_gives_no_chart(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = other(lab, "Other")
+    chart = there.chart("R01", source("R01"))["id"]
+    real = bring_chart
+
+    def late(*args: Any) -> str:
+        assert lab.client.delete(f"{API}/projects/{there.project}").status_code == 204
+        return real(*args)
+
+    monkeypatch.setattr("labviz_api.research_figure_routes.bring_chart", late)
+    body = {"projectId": there.project, "chartId": chart}
+    refused = lab.client.post(lab.base + "/figure-sources/project", json=body)
+    assert refused.json()["code"] == "chart-not-found"
+    assert catalog(lab) == {}
 
 
 @pytest.mark.parametrize("missing", ["chart", "project"])

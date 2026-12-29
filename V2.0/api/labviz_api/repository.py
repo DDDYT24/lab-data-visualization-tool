@@ -47,6 +47,12 @@ TABLE_MODE = "saved-table"
 #: Before the mode of a project that was deleted and can still be restored; `expires_at` is its end.
 DELETED = "deleted:"
 RESTORABLE = timedelta(days=30)
+#: What is set aside when it is deleted: a project that is listed.
+_LISTED = (
+    "(storage_mode IN ('saved-cloud', 'local', 'saved-table') AND EXISTS "
+    "(SELECT 1 FROM jobs WHERE project_id = projects.id AND stage = 'ready'))"
+)
+_SET_ASIDE = f"storage_mode LIKE '{DELETED}%'"
 
 
 def saved_mode(source_json: str, mode: str) -> str:
@@ -916,7 +922,8 @@ class ProjectRepository:
         with connect(self.database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT description, current_revision_id, source_json FROM projects WHERE id = ?",
+                "SELECT description, current_revision_id, source_json FROM projects "
+                f"WHERE id = ? AND NOT {_SET_ASIDE}",
                 (project_id,),
             ).fetchone()
             if row is None:
@@ -972,11 +979,11 @@ class ProjectRepository:
     def save_project(self, project_id: str, owner_user_id: str) -> str:
         updated_at = iso_now()
         with connect(self.database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
             project = connection.execute(
-                """
-                SELECT description, current_revision_id, source_json FROM projects
-                WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
-                """,
+                "SELECT description, current_revision_id, source_json FROM projects "
+                "WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?) "
+                f"AND NOT {_SET_ASIDE}",
                 (project_id, owner_user_id),
             ).fetchone()
             revision_id: str | None
@@ -993,15 +1000,13 @@ class ProjectRepository:
             else:
                 revision_id = project["current_revision_id"] if project is not None else None
             connection.execute(
-                """
-                UPDATE projects
-                SET storage_mode = ?, owner_user_id = ?,
-                    guest_token_digest = NULL, expires_at = NULL, updated_at = ?,
-                    current_revision_id = COALESCE(current_revision_id, ?)
-                WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?)
-                """,
+                "UPDATE projects SET storage_mode = ?, owner_user_id = ?, "
+                "guest_token_digest = NULL, expires_at = NULL, updated_at = ?, "
+                "current_revision_id = COALESCE(current_revision_id, ?) "
+                "WHERE id = ? AND (owner_user_id IS NULL OR owner_user_id = ?) "
+                f"AND NOT {_SET_ASIDE}",
                 (
-                    # Another owner's project is not selected, and not updated either.
+                    # A project of somebody else, or deleted, is neither selected nor updated.
                     saved_mode(project["source_json"], "saved-cloud") if project else "",
                     owner_user_id,
                     updated_at,
@@ -1373,11 +1378,8 @@ class ProjectRepository:
         """Delete a saved project so that it can be restored for a while; whether it was one."""
         with connect(self.database_path) as connection:
             cursor = connection.execute(
-                """
-                UPDATE projects SET storage_mode = ? || storage_mode, expires_at = ?
-                WHERE id = ? AND storage_mode IN ('saved-cloud', 'local', 'saved-table')
-                  AND EXISTS (SELECT 1 FROM jobs WHERE project_id = projects.id AND stage = 'ready')
-                """,
+                "UPDATE projects SET storage_mode = ? || storage_mode, expires_at = ? "
+                f"WHERE id = ? AND {_LISTED}",
                 (DELETED, iso_at(utc_now() + RESTORABLE), project_id),
             )
         return cursor.rowcount == 1
@@ -1405,13 +1407,25 @@ class ProjectRepository:
             )
         return now if cursor.rowcount == 1 else None
 
-    def delete_project(self, project_id: str) -> bool:
+    def discard(self, project_id: str) -> bool:
+        """Remove a project for good that was never listed; one that can be restored stays."""
+        return self.delete_project(project_id, f"NOT ({_LISTED} OR {_SET_ASIDE})")
+
+    def purge(self, project_id: str, owner_user_id: str) -> bool:
+        """Remove a deleted project before its time, unless it was restored meanwhile."""
+        return self.delete_project(project_id, f"{_SET_ASIDE} AND owner_user_id = ?", owner_user_id)
+
+    def delete_project(self, project_id: str, only: str = "1", *values: str) -> bool:
+        """Remove a project for good, if it is one of ``only`` in the moment it goes."""
         with connect(self.database_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
             run = connection.execute(
                 "SELECT experiment_run_id FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
-            cursor = connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-            if run is not None and run["experiment_run_id"] is not None:
+            cursor = connection.execute(
+                f"DELETE FROM projects WHERE id = ? AND {only}", (project_id, *values)
+            )
+            if cursor.rowcount and run is not None and run["experiment_run_id"] is not None:
                 run_id = run["experiment_run_id"]
                 remaining = connection.execute(
                     "SELECT 1 FROM projects WHERE experiment_run_id = ? LIMIT 1", (run_id,)
@@ -1451,12 +1465,9 @@ class ProjectRepository:
         created_at = iso_now()
         with connect(self.database_path) as connection:
             connection.execute(
-                """
-                UPDATE projects
-                SET storage_mode = 'saved-cloud', owner_user_id = ?,
-                    guest_token_digest = NULL, expires_at = NULL, updated_at = ?
-                WHERE id = ?
-                """,
+                "UPDATE projects SET storage_mode = 'saved-cloud', owner_user_id = ?, "
+                "guest_token_digest = NULL, expires_at = NULL, updated_at = ? "
+                f"WHERE id = ? AND NOT {_SET_ASIDE}",
                 (owner_user_id, created_at, project_id),
             )
             connection.execute(

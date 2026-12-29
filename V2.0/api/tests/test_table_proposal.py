@@ -216,6 +216,36 @@ def test_a_column_that_names_the_groups_makes_records_of_the_rows() -> None:
     assert not are_records([["supp", "len"], *([row[1], row[3]] for row in body)])
 
 
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        # Groups beside each other, with a word about each row: a person says which it is.
+        ("Control|Drug A|Drug B|Operator", False),
+        ("WT|KO|Sex", False),
+        ("Sample|Control|Drug|Sex", False),
+        ("Low|High|Sex", False),
+        ("Vehicle|High dose|Sex", False),
+        # One reading in each row, or quantities of one thing.
+        ("Weight|Length|Sex", True),
+        ("Mouse|Ear|Tail|Sex", True),
+    ],
+)
+def test_groups_beside_a_column_of_names_stay_groups(header: str, expected: bool) -> None:
+    names = header.split("|")
+    body = [
+        [
+            *(
+                str(i + 1) if name in {"Sample", "Mouse"} else f"{i % 5}.{at + 1}"
+                for at, name in rest
+            ),
+            "Ann" if i % 2 else "Bob",
+        ]
+        for i in range(8)
+        for rest in [list(enumerate(names[:-1]))]
+    ]
+    assert are_records([names, *body]) is expected
+
+
 def test_too_many_values_for_points_show_their_shape() -> None:
     body = [[str(i % 37 + 0.5), str(i % 41 + 0.25)] for i in range(300)]
     assert propose_table([["A", "B"], *body]) == ("column", "violin", None)

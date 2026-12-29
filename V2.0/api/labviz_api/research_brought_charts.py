@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 from uuid import uuid4
 
 from .refusals import PreparationError
+from .repository import DELETED
 from .research_dataset import copy_version
 from .research_panel_headers import remember_header, scientific_header, source_header
 from .research_store import ResearchStore
@@ -51,7 +52,8 @@ def bring_chart(store: ResearchStore, project_id: str, other: str, chart_id: str
         titles = {
             row["id"]: row["title"]
             for row in connection.execute(
-                "SELECT id,title FROM projects WHERE id IN (?,?)", (project_id, other)
+                "SELECT id,title FROM projects WHERE id IN (?,?) AND storage_mode NOT LIKE ?",
+                (project_id, other, f"{DELETED}%"),
             )
         }
         table = "research_charts"
@@ -74,6 +76,13 @@ def bring_chart(store: ResearchStore, project_id: str, other: str, chart_id: str
         origin = Origin(
             *(header or {}).get("origin", (other, chart_id, chart["revision_id"], titles[other]))
         )
+        if origin.project_id == project_id and any(
+            connection.execute(
+                f"SELECT 1 FROM {own} WHERE id=? AND project_id=?", (origin.chart_id, project_id)
+            ).fetchone()
+            for own in ("research_charts", "research_figure_sources")
+        ):
+            return origin.chart_id  # It was made here, and is still there.
         known = origins(connection, project_id)
         for identifier, there in known.items():
             if there[:2] == origin[:2]:

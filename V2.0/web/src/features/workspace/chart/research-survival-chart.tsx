@@ -6,7 +6,7 @@ import { LabelMarkup } from "@/components/common/label-markup";
 
 import { Alert, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { InfoTip } from "@/components/common/info-tip";
@@ -33,6 +33,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
   const [confidenceBand, setConfidenceBand] = useState(true);
   const [showRisk, setShowRisk] = useState(true);
   const [timeUnit, setTimeUnit] = useState("");
+  const named = useRef("");
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
   const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
@@ -42,6 +43,12 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     && (input.timeUnit ?? "") === timeUnit;
   const shown = preview && current(preview.input) ? preview : undefined;
   const locked = disabled || pending !== null;
+
+  /** A unit that was named meanwhile is on no picture yet. */
+  function settle(input: SurvivalChartInput) {
+    setPending(null);
+    if (named.current !== (input.timeUnit ?? "")) void createPreview(true, named.current);
+  }
 
   async function createPreview(asked = true, unit = timeUnit) {
     const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(unit && { timeUnit: unit }), ...(struck && { struck }) };
@@ -54,7 +61,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
       // A table that is not finished is told so when its chart is asked for.
       if (asked || !isRefusal(error)) setProblem({ input, error });
     } finally {
-      setPending(null);
+      settle(input);
     }
   }
 
@@ -64,6 +71,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     const unit = typed.trim();
     if (unit === timeUnit) return;
     setTimeUnit(unit);
+    named.current = unit;
     if (!locked && tableHasValues(cells)) void createPreview(true, unit);
   }
 
@@ -77,7 +85,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     } catch (error) {
       setProblem({ input, error });
     } finally {
-      setPending(null);
+      settle(input);
     }
   }
 
@@ -95,7 +103,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     } catch (error) {
       setProblem({ input, error });
     } finally {
-      setPending(null);
+      settle(input);
     }
   }
 

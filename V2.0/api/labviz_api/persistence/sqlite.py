@@ -401,7 +401,11 @@ class SqliteProjectStore:
         guest_token_digest: str | None,
     ) -> bool:
         del owner_user_id, guest_token_digest
-        return self.repository.set_aside(project_id) or self.repository.delete_project(project_id)
+        store = self.repository
+        # The last step is for a project that was filled between the first two.
+        return (
+            store.set_aside(project_id) or store.discard(project_id) or store.set_aside(project_id)
+        )
 
     def restore_deleted_project(self, project_id: str, owner_user_id: str) -> str:
         restored = self.repository.restore_project(project_id, owner_user_id)
@@ -410,10 +414,8 @@ class SqliteProjectStore:
         return restored
 
     def purge_deleted_project(self, project_id: str, owner_user_id: str) -> None:
-        deleted = self.repository.deleted_projects(owner_user_id)
-        if project_id not in {project["id"] for project in deleted}:
+        if not self.repository.purge(project_id, owner_user_id):
             raise PersistenceNotFound("Deleted project does not exist.")
-        self.repository.delete_project(project_id)
 
     def restore_project_revision(
         self,

@@ -532,6 +532,15 @@ def _snapshot_labels(
     return tuple(_labels(store.read_shown(project_id, revision_id)["observations"], field))
 
 
+def _table_levels(observations: list[dict[str, Any]]) -> list[Any]:
+    return ordered_levels(table_levels(observations), "table")
+
+
+@lru_cache(maxsize=32)
+def _snapshot_levels(store: ResearchStore, project_id: str, revision_id: str) -> tuple[Any, ...]:
+    return tuple(_table_levels(store.read_shown(project_id, revision_id)["observations"]))
+
+
 def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
     """The groups of a stored view in the order of the table; 2.6 stored them sorted."""
     if "groups" not in data:  # 2.5 did not list them.
@@ -548,6 +557,16 @@ def _listed_groups(store: ResearchStore, project_id: str, data: dict[str, Any]) 
     return table_groups(data["plan"], list(found))
 
 
+def _listed_levels(store: ResearchStore, project_id: str, data: dict[str, Any]) -> list[Any]:
+    """The levels of factor B in the order of the table; before 2.9 they were stored sorted."""
+    levels: list[Any] = data.get("levels", [])
+    if "levels" in data and (len(levels) < 2 or levels != sorted(levels)):  # 2.5 had no list.
+        return levels
+    if data["previewSampled"]:
+        return list(_snapshot_levels(store, project_id, data["revisionId"]))
+    return _table_levels(data["observations"])
+
+
 def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
     """The groups in the order of the table, the levels of factor B and the times of the readings,
     which a chart can name."""
@@ -560,7 +579,7 @@ def listed_labels(prepared: dict[str, Any]) -> dict[str, list[Any]]:
             prepared["plan"],
             list(_labels(observations, "time" if paired_table(prepared) else "group")),
         ),
-        "levels": ordered_levels(table_levels(observations), "table"),
+        "levels": _table_levels(observations),
     }
 
 
@@ -612,8 +631,7 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
         data = json.loads(compact["data_json"])
         data["revisionId"] = compact["id"]
         data["groups"] = _listed_groups(store, project_id, data)
-        if "levels" not in data:  # Nor did 2.5 list these.
-            data["levels"] = sorted(_snapshot_labels(store, project_id, compact["id"], "factorB"))
+        data["levels"] = _listed_levels(store, project_id, data)
         return {
             "schemaVersion": 1,
             "supported": True,

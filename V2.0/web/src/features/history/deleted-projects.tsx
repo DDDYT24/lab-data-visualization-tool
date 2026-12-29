@@ -5,8 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { forgetDesktopProject, takeBackDesktopProject } from "@/components/layout/desktop-session";
 import type { ProjectSummary } from "@/domain/api-contract";
 import { labvizApi } from "@/lib/api/labviz-api";
+import { forgetHandoff, takeBackHandoff } from "@/lib/handoff";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 /** Takes a deleted project back, and brings both lists up to date. */
@@ -14,6 +16,7 @@ export function useRestoreProject() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (projectId: string) => labvizApi.restoreProject(projectId),
+    onSuccess: (_result, projectId) => { takeBackDesktopProject(projectId); takeBackHandoff(projectId); },
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: ["projects"] }), client.invalidateQueries({ queryKey: ["deleted-projects"] }),
     ]),
@@ -32,7 +35,12 @@ export function DeletedProjects() {
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const remove = useMutation({
     mutationFn: (projectId: string) => labvizApi.purgeProject(projectId),
-    onSuccess: () => { setRemoving(null); return client.invalidateQueries({ queryKey: ["deleted-projects"] }); },
+    onSuccess: (_result, projectId) => {
+      forgetDesktopProject(projectId);
+      forgetHandoff(projectId);
+      setRemoving(null);
+      return client.invalidateQueries({ queryKey: ["deleted-projects"] });
+    },
   });
   if (error) return <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => void refetch()}>{t("retry")}</Button>}>{t("deletedUnavailable")}</Alert>;
   if (!data?.projects.length) return null;

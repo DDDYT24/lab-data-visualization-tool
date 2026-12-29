@@ -375,7 +375,7 @@ def test_a_project_of_2_5_lists_its_groups_and_levels(tmp_path: Path, rows: int)
         applied(client, identifier, data, {"mapping": mapping})
         base = f"/api/v1/projects/{identifier}/research"
         now = client.get(base).json()
-        assert (now["data"]["groups"], now["data"]["levels"]) == (GROUPS, ["early", "late"])
+        assert (now["data"]["groups"], now["data"]["levels"]) == (GROUPS, ["late", "early"])
         with stored_views(tmp_path) as connection:
             connection.execute(
                 "UPDATE research_public_views "

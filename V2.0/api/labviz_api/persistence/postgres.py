@@ -3403,9 +3403,11 @@ class PostgresProjectStore:
         if project_id not in {row["id"] for row in self.list_deleted_projects(owner_user_id)}:
             raise PersistenceNotFound("Deleted project does not exist.")
         try:
-            self._purge_project(_uuid(project_id), early=True)
+            purged = self._purge_project(_uuid(project_id), early=True)
         except Exception as exc:
             raise _translate_database_error(exc) from exc
+        if not purged:
+            raise PersistenceNotFound("Deleted project does not exist.")
 
     def complete_project(
         self,

@@ -12,6 +12,8 @@ export type Handoff =
 // Files and unsaved cells cannot travel in an address. They wait here, in memory only, until they
 // are saved or discarded, so that leaving a screen and coming back does not lose them.
 const waiting = new Map<string, Handoff>();
+/** Of deleted projects, which can be restored. */
+const setAside = new Map<string, Handoff>();
 /** The cells typed on the home screen and not used yet. */
 export const useStartCells = create<{ cells: string[][] | null }>(() => ({ cells: null }));
 
@@ -42,10 +44,25 @@ export const markPasted = (projectId: string) => { pasted.add(projectId); };
 /** Whether the project was made so; said once. */
 export const takePasted = (projectId: string) => pasted.delete(projectId);
 
-/** It is saved or discarded, or its project is deleted. */
+/** It is saved or discarded, or its project is gone for good. */
 export function forgetHandoff(projectId: string) {
   waiting.delete(projectId);
+  setAside.delete(projectId);
   changed();
+}
+
+/** Its project was deleted and can be restored. */
+export function setAsideHandoff(projectId: string) {
+  const given = waiting.get(projectId);
+  forgetHandoff(projectId);
+  if (given) setAside.set(projectId, given);
+}
+
+/** Its project was restored. */
+export function takeBackHandoff(projectId: string) {
+  const given = setAside.get(projectId);
+  setAside.delete(projectId);
+  if (given) handOver(projectId, given);
 }
 
 export function keepStartCells(cells: string[][] | null) {
@@ -56,5 +73,6 @@ export function keepStartCells(cells: string[][] | null) {
 /** Nothing unsaved stays for the next account. */
 export function forgetUnsaved() {
   waiting.clear();
+  setAside.clear();
   keepStartCells(null);
 }

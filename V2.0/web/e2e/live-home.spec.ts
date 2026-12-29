@@ -55,6 +55,26 @@ test("a pasted table that cannot be saved yet arrives whole, with the reason", a
   expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
 });
 
+test("a table that was never saved comes back with its deleted project", async ({ page, expectConsoleError }) => {
+  expectConsoleError(/422/);
+  await unlock(page);
+  await expect(page.getByTestId("examples")).toBeVisible();
+  await paste(page, "WT\tKO\nhigh\t2\n3\t4");
+  await expect(page.getByTestId("research-workspace").getByRole("alert").first()).toBeVisible();
+  const project = projectOf(page);
+  await page.getByRole("link", { name: "LabViz" }).first().click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  const card = page.locator(".MuiPaper-root").filter({ has: page.locator(`a[href*="${project}"]`) }).last();
+  await card.getByRole("button", { name: /^Actions for / }).click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
+  await expect(page.getByRole("dialog")).toContainText("until LabViz is closed");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.locator(`a[href*="${project}"]`).first().click();
+  await expect(page.getByTestId("research-table-grid")).toBeVisible();
+  expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+});
+
 test("a refused paste is still there after leaving, until it is saved or discarded", async ({ page, expectConsoleError }) => {
   expectConsoleError(/422/);
   await unlock(page);

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import threading
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -15,6 +17,7 @@ from test_table_projects import API, COLUMN, table_project
 
 from labviz_api import repository
 from labviz_api.main import create_app
+from labviz_api.persistence.sqlite import SqliteProjectStore
 
 
 @pytest.fixture
@@ -103,6 +106,72 @@ def test_it_goes_for_good_when_asked_or_after_its_time(
     assert deleted(client) == [] and listed(client) == [kept]
     assert client.post(f"{API}/projects/{second}/restore").status_code == 404
     assert files(tmp_path) == few
+
+
+def test_two_deletions_at_once_do_not_remove_a_project_for_good(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identifier, chart = with_chart(client, "Twice")
+    before = client.get(chart).json()
+    both, real = threading.Barrier(2, timeout=30), SqliteProjectStore.delete_project
+
+    def together(*args: Any, **named: Any) -> bool:
+        both.wait()  # Each has found the project before either deletes it.
+        return real(*args, **named)
+
+    monkeypatch.setattr(SqliteProjectStore, "delete_project", together)
+    codes: list[int] = []
+
+    def erase() -> None:
+        codes.append(client.delete(f"{API}/projects/{identifier}").status_code)
+
+    threads = [threading.Thread(target=erase) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert codes == [204, 204]
+    assert client.post(f"{API}/projects/{identifier}/restore").status_code == 200
+    assert client.get(chart).json() == before
+
+
+def test_a_project_restored_meanwhile_is_not_removed(client: TestClient) -> None:
+    identifier, _ = with_chart(client, "Back")
+    client.delete(f"{API}/projects/{identifier}")
+    store = client.app.state.repository  # type: ignore[attr-defined]
+    with sqlite3.connect(store.database_path) as connection:
+        ((owner,),) = connection.execute("SELECT owner_user_id FROM projects")
+    client.post(f"{API}/projects/{identifier}/restore")
+    assert store.purge(identifier, owner) is False
+    assert store.discard(identifier) is False
+    assert listed(client) == [identifier]
+
+
+def test_what_is_saved_after_the_deletion_does_not_undo_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identifier, _ = with_chart(client, "Saved late")
+    real = SqliteProjectStore.save_project
+
+    def late(*args: Any, **named: Any) -> Any:
+        assert client.delete(f"{API}/projects/{identifier}").status_code == 204
+        return real(*args, **named)
+
+    monkeypatch.setattr(SqliteProjectStore, "save_project", late)
+    client.post(f"{API}/projects/{identifier}/save")
+    assert listed(client) == [] and [item["id"] for item in deleted(client)] == [identifier]
+
+
+def test_levels_stored_sorted_are_listed_as_the_table_has_them(client: TestClient) -> None:
+    rows = [["Dose", "A", "A"], ["Vehicle", "1", "2"], ["Low", "2", "3"], ["High", "3", "5"]]
+    identifier = table_project(client, {"tableType": "grouped", "cells": rows})
+    base = f"{API}/projects/{identifier}/research"
+    with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
+        connection.execute(
+            "UPDATE research_public_views SET data_json=json_set(data_json,'$.levels',json(?))",
+            (json.dumps(["High", "Low", "Vehicle"]),),
+        )
+    assert client.get(base).json()["data"]["levels"] == ["Vehicle", "Low", "High"]
 
 
 def test_a_project_that_never_opened_goes_at_once(client: TestClient) -> None:

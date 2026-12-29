@@ -58,8 +58,33 @@ export function moveDesktopDrafts(projectId: string, from: string | null, to: st
   }
 }
 
-/** Called only after the user-confirmed server deletion succeeds. */
+// What a deleted project had, in memory only: a stored draft would outlive the project and then
+// stand in the way of every pause.
+const setAside = new Map<string, Map<string, Entry>>();
+const draftsOf = (projectId: string) => new Map([
+  ...[...records].map(([key, { entry }]) => [key, entry] as const), ...pending,
+].filter(([, entry]) => entry.projectId === projectId));
+
+/** Whether a screen of the project holds something that is not saved. */
+export const hasUnsavedDrafts = (projectId: string) => [...draftsOf(projectId).values()].some((entry) => !settledEntry(entry));
+
+/** The project was deleted and can be restored. */
+export function setAsideDesktopProject(projectId: string) {
+  const drafts = draftsOf(projectId);
+  forgetDesktopProject(projectId);
+  if (drafts.size) setAside.set(projectId, drafts);
+}
+
+/** The project was restored. */
+export function takeBackDesktopProject(projectId: string) {
+  for (const [key, entry] of setAside.get(projectId) ?? []) pending.set(key, entry);
+  setAside.delete(projectId);
+  notify(); keepSoon();
+}
+
+/** The project was removed for good. */
 export function forgetDesktopProject(projectId: string) {
+  setAside.delete(projectId);
   for (const key of new Set([...records.keys(), ...pending.keys()])) {
     if (records.get(key)?.entry.projectId === projectId || pending.get(key)?.projectId === projectId) {
       records.delete(key); pending.delete(key); conditions.delete(key); issues.delete(key);
@@ -300,7 +325,7 @@ export function DesktopSession({ children, localRuntime = false }: { children: R
       const profile = window.labvizDesktop!.profileId;
       try {
         if (activeProfile !== profile) {
-          records.clear(); pending.clear(); conditions.clear(); issues.clear();
+          records.clear(); pending.clear(); conditions.clear(); issues.clear(); setAside.clear();
           restoringUntil = 0;
           activeProfile = profile; loadedProfile = null;
           keptText = ""; keepFailure = null; keepDelay = KEEP_DELAY; unread = false;

@@ -4,7 +4,7 @@ import {createRoot, type Root} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {DesktopSession, useDesktopDraft, forgetDesktopProject} from '@/components/layout/desktop-session';
+import {DesktopSession, useDesktopDraft, forgetDesktopProject, hasUnsavedDrafts, setAsideDesktopProject, takeBackDesktopProject} from '@/components/layout/desktop-session';
 import type { ChartHistory } from '@/domain/research-charts';
 import type { PreflightReport } from '@/domain/preflight-report';
 import en from '@/messages/en.json';
@@ -85,6 +85,16 @@ it('forgets only the explicitly deleted project and allows later checkpointing',
  await setup();await click('#edit');await click('#switch');await click('#navigate');
  await act(async()=>forgetDesktopProject('p1'));await save();
  expect(captured.entries['chart:p1']).toBeUndefined();expect(captured.entries['chart:p2']).toBeDefined();
+});
+it('keeps the unsaved work of a deleted project out of the checkpoint, and gives it back with the project',async()=>{
+ await setup();await click('#edit');await click('#switch');await click('#navigate');
+ expect(hasUnsavedDrafts('p1')).toBe(true);
+ await act(async()=>setAsideDesktopProject('p1'));await save();
+ expect(captured.entries['chart:p1']).toBeUndefined();expect(hasUnsavedDrafts('p1')).toBe(false);
+ await act(async()=>takeBackDesktopProject('p1'));await save();
+ expect(captured.entries['chart:p1'].value.title).toBe('UNSAVED title');
+ await act(async()=>{setAsideDesktopProject('p1');forgetDesktopProject('p1');takeBackDesktopProject('p1');});await save();
+ expect(captured.entries['chart:p1']).toBeUndefined();
 });
 it('reloads saved chart pagination from the service instead of serializing result rows',async()=>{
  const chartId='chart-offset';
