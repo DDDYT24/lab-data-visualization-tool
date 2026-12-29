@@ -71,6 +71,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "table_rules",
         "workbook_archive",
         "workbook_files",
+        "workbook_rows",
         "workflow_template",
     ),
     # From a plan to a file, and what is measured on the drawing.
