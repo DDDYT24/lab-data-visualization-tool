@@ -284,7 +284,7 @@ class ResearchStore:
         token = uuid4().hex
         sources = json.dumps(raw, allow_nan=False, separators=(",", ":"))
         packed = pack(snapshot(prepared))
-        view = json.dumps(present(prepared), allow_nan=False)
+        view = stored_view(prepared)
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self.check_head(connection, project_id, expected)
@@ -318,7 +318,7 @@ class ResearchStore:
         Nothing is written as a draft, which of a large table is many times its stored size.
         """
         dataset, packed = encode_raw(raw), pack(snapshot(prepared))
-        view = json.dumps(present(prepared), allow_nan=False)
+        view = stored_view(prepared)
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self.check_head(connection, project_id, expected)
@@ -532,6 +532,10 @@ def _snapshot_labels(
     return tuple(_labels(store.read_shown(project_id, revision_id)["observations"], field))
 
 
+#: In a stored view: its levels have the order of the table.
+LEVELS_OF_TABLE = "levelsOfTable"
+
+
 def _table_levels(observations: list[dict[str, Any]]) -> list[Any]:
     return ordered_levels(table_levels(observations), "table")
 
@@ -618,6 +622,11 @@ def current_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
         )
 
 
+def stored_view(prepared: dict[str, Any]) -> str:
+    """What `data_view` reads, marked: before 2.9.5 the levels were stored sorted."""
+    return json.dumps(present(prepared) | {LEVELS_OF_TABLE: True}, allow_nan=False)
+
+
 def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
     with store.connect() as connection:
         compact = connection.execute(
@@ -631,7 +640,8 @@ def data_view(store: ResearchStore, project_id: str) -> dict[str, Any]:
         data = json.loads(compact["data_json"])
         data["revisionId"] = compact["id"]
         data["groups"] = _listed_groups(store, project_id, data)
-        data["levels"] = _listed_levels(store, project_id, data)
+        if not data.pop(LEVELS_OF_TABLE, False):
+            data["levels"] = _listed_levels(store, project_id, data)
         return {
             "schemaVersion": 1,
             "supported": True,

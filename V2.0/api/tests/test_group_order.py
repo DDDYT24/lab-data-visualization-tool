@@ -379,7 +379,7 @@ def test_a_project_of_2_5_lists_its_groups_and_levels(tmp_path: Path, rows: int)
         with stored_views(tmp_path) as connection:
             connection.execute(
                 "UPDATE research_public_views "
-                "SET data_json=json_remove(data_json,'$.groups','$.levels')"
+                "SET data_json=json_remove(data_json,'$.groups','$.levels','$.levelsOfTable')"
             )
         reply = client.get(base)
         assert reply.status_code == 200, reply.text

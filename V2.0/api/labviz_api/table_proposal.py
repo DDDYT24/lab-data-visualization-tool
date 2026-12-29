@@ -74,8 +74,8 @@ _TIME = re.compile(
     r"|时间|日期|天数|小时|分钟",
     re.IGNORECASE,
 )
-#: Of a dose or a time, which one of a few it is: "High dose" names a group and no axis.
-_DEGREE = re.compile(r"\b(low|mid|middle|medium|high)\b|[低中高]", re.IGNORECASE)
+#: Of a dose or a time, which one it is: "High dose" and "Day 7" name a group and no axis.
+_DEGREE = re.compile(r"\b(low|mid|middle|medium|high)\b|[低中高]|\d", re.IGNORECASE)
 #: Headers of numbers that only tell records apart.
 _ID = re.compile(
     r"\b(ids?|pid|uid|geoid|nr|number|index|idx|rows?|obs|observation|case|record|serial|sample"
@@ -415,19 +415,19 @@ def are_records(rows: list[list[str]]) -> bool:
         return False
     roles = propose_roles(rows) if len(rows) > 2 else None
     if roles and any(c.header == roles.group and c.names for c in _columns(rows)):
-        # Several columns of numbers beside a column of names can be groups of their own, with
-        # who read each row; only their headers tell.
+        # Of several columns of numbers beside one of names, each can be a group of its own, with
+        # a word about each row. No header tells for certain, so the person says what they are.
         measured = [
             c
             for c in _columns(rows)
             if c.numeric
             and not c.identifies
-            and (_says(_DEGREE, c.header) or not (c.header == roles.x or (c.x and c.codes)))
+            and (
+                _DEGREE.search(_UNIT.sub("", c.header))
+                or not (c.header == roles.x or (c.x and c.codes))
+            )
         ]
-        return len(measured) == 1 or (
-            any(c.identifies or _says(_QUANTITY, c.header) for c in _columns(rows))
-            and not any(_says(_MEASURED, c.header) for c in measured)
-        )
+        return len(measured) == 1
     if len(rows) < 13:
         return False
     first, *others = _columns(rows)

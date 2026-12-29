@@ -473,6 +473,8 @@ class SqliteProjectStore:
             owner_user_id=owner_user_id,
             downloads_enabled=downloads_enabled,
         )
+        if created_at is None:
+            raise PersistenceNotFound("Project does not exist.")
         return {
             "token": token,
             "downloads_enabled": downloads_enabled,

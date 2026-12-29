@@ -660,7 +660,7 @@
     "deleteTitle": "Delete this saved project?",
     "deleteDescription": "“{title}” can be restored for 30 days under “Recently deleted”.",
     "deleteFallback": "This project can be restored for 30 days under “Recently deleted”.",
-    "deleteUnsaved": "Its unsaved changes can be restored only until LabViz is closed.",
+    "deleteUnsaved": "Any unsaved changes can be restored only until LabViz is closed.",
     "deletedNotice": "“{title}” was deleted.",
     "undoDelete": "Undo",
     "deletedProjects": "Recently deleted",

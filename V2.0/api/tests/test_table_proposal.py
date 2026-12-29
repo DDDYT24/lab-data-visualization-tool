@@ -223,11 +223,16 @@ def test_a_column_that_names_the_groups_makes_records_of_the_rows() -> None:
         ("Control|Drug A|Drug B|Operator", False),
         ("WT|KO|Sex", False),
         ("Sample|Control|Drug|Sex", False),
-        ("Low|High|Sex", False),
         ("Vehicle|High dose|Sex", False),
-        # One reading in each row, or quantities of one thing.
-        ("Weight|Length|Sex", True),
-        ("Mouse|Ear|Tail|Sex", True),
+        ("Mouse|Placebo|Metformin|Sex", False),
+        ("Mouse|Day 1|Day 7|Sex", False),
+        ("ID|0 h|24 h|Sex", False),
+        ("编号|低剂量|高剂量|性别", False),
+        ("Weight Sham|Weight MCAO|Sex", False),
+        ("Weight|Length|Sex", False),
+        # One reading in each row, and at most the dose or time it was read at.
+        ("Mouse|Weight|Sex", True),
+        ("ID|Dose (mg/m2)|Weight|Sex", True),
     ],
 )
 def test_groups_beside_a_column_of_names_stay_groups(header: str, expected: bool) -> None:
@@ -235,7 +240,7 @@ def test_groups_beside_a_column_of_names_stay_groups(header: str, expected: bool
     body = [
         [
             *(
-                str(i + 1) if name in {"Sample", "Mouse"} else f"{i % 5}.{at + 1}"
+                str(i + 1) if name in {"Sample", "Mouse", "ID", "编号"} else f"{i % 5}.{at + 1}"
                 for at, name in rest
             ),
             "Ann" if i % 2 else "Bob",

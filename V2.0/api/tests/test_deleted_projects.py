@@ -17,6 +17,7 @@ from test_table_projects import API, COLUMN, table_project
 
 from labviz_api import repository
 from labviz_api.main import create_app
+from labviz_api.persistence.exceptions import PersistenceNotFound
 from labviz_api.persistence.sqlite import SqliteProjectStore
 
 
@@ -160,6 +161,10 @@ def test_what_is_saved_after_the_deletion_does_not_undo_it(
     monkeypatch.setattr(SqliteProjectStore, "save_project", late)
     client.post(f"{API}/projects/{identifier}/save")
     assert listed(client) == [] and [item["id"] for item in deleted(client)] == [identifier]
+    # Nor is a link made that would come alive with the project.
+    store = client.app.state.project_store  # type: ignore[attr-defined]
+    with pytest.raises(PersistenceNotFound):
+        store.create_share(project_id=identifier, owner_user_id="owner", downloads_enabled=True)
 
 
 def test_levels_stored_sorted_are_listed_as_the_table_has_them(client: TestClient) -> None:
@@ -168,7 +173,8 @@ def test_levels_stored_sorted_are_listed_as_the_table_has_them(client: TestClien
     base = f"{API}/projects/{identifier}/research"
     with sqlite3.connect(client.app.state.settings.database_path) as connection:  # type: ignore[attr-defined]
         connection.execute(
-            "UPDATE research_public_views SET data_json=json_set(data_json,'$.levels',json(?))",
+            "UPDATE research_public_views SET data_json=json_set(json_remove(data_json,"
+            "'$.levelsOfTable'),'$.levels',json(?))",
             (json.dumps(["High", "Low", "Vehicle"]),),
         )
     assert client.get(base).json()["data"]["levels"] == ["Vehicle", "Low", "High"]

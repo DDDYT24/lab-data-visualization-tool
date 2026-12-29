@@ -9,7 +9,7 @@ import secrets
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 import pandas as pd
@@ -819,7 +819,10 @@ class PostgresProjectStore:
         while metadata.run_once() > 0:
             pass
 
-    def _purge_project(self, project_id: UUID, *, early: bool = False) -> bool:
+    def _purge_project(
+        self, project_id: UUID, *, early: Literal["temporary", "deleted"] | None = None
+    ) -> bool:
+        """Remove a project whose time is over, or before it one that is still what was meant."""
         object_ids: list[UUID] = []
         with self._uow() as uow:
             assert uow.session is not None
@@ -833,11 +836,11 @@ class PostgresProjectStore:
             eligible = (
                 project.storage_mode == "temporary-cloud"
                 and project.expires_at is not None
-                and (early or project.expires_at <= now)
+                and (early == "temporary" or project.expires_at <= now)
             ) or (
                 project.deleted_at is not None
                 and project.purge_after is not None
-                and (early or project.purge_after <= now)
+                and (early == "deleted" or project.purge_after <= now)
             )
             if not eligible:
                 uow.commit()
@@ -3359,7 +3362,7 @@ class PostgresProjectStore:
                     immediate_purge_id = project.id
                 uow.commit()
             if immediate_purge_id is not None:
-                return self._purge_project(immediate_purge_id, early=True)
+                return self._purge_project(immediate_purge_id, early="temporary")
             return True
         except Exception as exc:
             raise _translate_database_error(exc) from exc
@@ -3403,7 +3406,7 @@ class PostgresProjectStore:
         if project_id not in {row["id"] for row in self.list_deleted_projects(owner_user_id)}:
             raise PersistenceNotFound("Deleted project does not exist.")
         try:
-            purged = self._purge_project(_uuid(project_id), early=True)
+            purged = self._purge_project(_uuid(project_id), early="deleted")
         except Exception as exc:
             raise _translate_database_error(exc) from exc
         if not purged:

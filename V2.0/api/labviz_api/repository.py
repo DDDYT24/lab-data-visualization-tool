@@ -1461,7 +1461,8 @@ class ProjectRepository:
         project_id: str,
         owner_user_id: str,
         downloads_enabled: bool,
-    ) -> str:
+    ) -> str | None:
+        """When the link was made; None for a project that is gone or deleted."""
         created_at = iso_now()
         with connect(self.database_path) as connection:
             connection.execute(
@@ -1470,16 +1471,14 @@ class ProjectRepository:
                 f"WHERE id = ? AND NOT {_SET_ASIDE}",
                 (owner_user_id, created_at, project_id),
             )
-            connection.execute(
-                """
-                INSERT INTO shares (
-                    token, project_id, downloads_enabled, created_at, description_snapshot
-                )
-                SELECT ?, id, ?, ?, description FROM projects WHERE id = ?
-                """,
+            made = connection.execute(
+                "INSERT INTO shares "
+                "(token, project_id, downloads_enabled, created_at, description_snapshot) "
+                "SELECT ?, id, ?, ?, description FROM projects "
+                f"WHERE id = ? AND NOT {_SET_ASIDE}",
                 (token, int(downloads_enabled), created_at, project_id),
             )
-        return created_at
+        return created_at if made.rowcount else None
 
     def get_share(self, token: str) -> dict[str, Any] | None:
         self.cleanup_expired(collect_orphans=False)
