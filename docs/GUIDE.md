@@ -2,7 +2,7 @@
 
 [English](GUIDE.md) · [简体中文](GUIDE.zh-CN.md)
 
-Six recipes, each with a small made-up table to copy. Every recipe ends with the numbers LabViz
+Seven recipes, each with a small made-up table to copy. Every recipe ends with the numbers LabViz
 shows, so you can check that you got the same.
 
 - [Install and first start](#install-and-first-start)
@@ -12,6 +12,7 @@ shows, so you can check that you got the same.
 - [4. Keep typing in Excel](#4-keep-typing-in-excel)
 - [5. A figure of two panels, then again on new data](#5-a-figure-of-two-panels-then-again-on-new-data)
 - [6. Peaks of a spectrum](#6-peaks-of-a-spectrum)
+- [7. Several spectra above each other](#7-several-spectra-above-each-other)
 - [Your data and backups](#your-data-and-backups)
 - [When LabViz refuses](#when-labviz-refuses)
 - [Report a problem](#report-a-problem)
@@ -108,10 +109,8 @@ Dose	Drug A	Drug A	Drug A
 100	96	99	97
 ```
 
-1. Press Ctrl+V on the start screen. LabViz takes the first column for a group, so tell it that it is
-   the dose: click the line above the table and choose **XY**.
-2. In the row of chart types under the figure, click **XY**.
-3. On the right, open **Curve** and set **Fit model** to **4-parameter logistic (4PL)**. The dose axis
+1. Press Ctrl+V on the start screen. The doses stand on the X axis, each experiment as a point.
+2. On the right, open **Curve** and set **Fit model** to **4-parameter logistic (4PL)**. The dose axis
    becomes logarithmic.
 
 ![The dose-response curve with its table of fit parameters](guide/dose-response.en.png)
@@ -127,6 +126,8 @@ Dose	Drug A	Drug A	Drug A
   ([details](STATISTICS.md#where-results-differ-from-graphpad-prism)).
 - If your three columns are wells of one plate, set **Replicate columns** to **Technical repeats of one
   unit**, as in recipe 2.
+- A table that opens as groups when it is a curve is turned with the line above it: click it and choose
+  **XY**.
 
 ## 4. Keep typing in Excel
 
@@ -250,11 +251,11 @@ Wavelength	Absorbance
 700	9.8
 ```
 
-1. Press Ctrl+V on the start screen, click the line above the table and choose **XY**, as in recipe 3.
+1. Press Ctrl+V on the start screen. The readings are drawn along the wavelength.
 2. In the row of chart types, click **Peaks**. LabViz finds the peaks and fits them together with the
    baseline under them.
 3. Choose the **Peak shape** and the **Baseline** below. To add a peak that was not found, click **Add a
-   peak on the figure** and then its place.
+   peak on the figure** and then its place. **Range of X to fit** leaves out what lies beside it.
 
 ![Two filled peaks on their baseline, with the residuals under them](guide/peaks.en.png)
 
@@ -265,15 +266,77 @@ Wavelength	Absorbance
 
 State the peak shape with every area. [How peaks are fitted, and when their errors hold](STATISTICS.md#peaks).
 
+## 7. Several spectra above each other
+
+One column for each spectrum, all over the same X. This is one sample at three times.
+
+```text
+Raman shift	Untreated	1 h	24 h
+1200	6.8	6.4	5.6
+1220	6.6	5.5	5.4
+1240	6.5	7.0	7.2
+1260	8.7	9.4	10.0
+1280	14.3	15.3	19.3
+1300	23.9	29.8	34.8
+1320	36.9	45.9	55.9
+1340	46.4	59.6	71.6
+1360	46.0	59.5	71.0
+1380	36.7	46.5	56.3
+1400	23.7	29.9	35.4
+1420	13.1	15.7	18.6
+1440	8.0	8.8	9.8
+1460	6.8	6.7	7.4
+1480	6.3	6.0	6.6
+1500	6.8	6.9	8.1
+1520	10.6	12.8	16.7
+1540	25.5	29.9	36.0
+1560	53.9	56.8	58.8
+1580	81.6	76.1	65.3
+1600	81.4	67.2	48.7
+1620	54.7	40.1	24.7
+1640	25.2	18.6	11.2
+1660	10.5	8.4	8.4
+1680	6.6	6.1	6.3
+1700	5.8	6.5	5.9
+1720	5.7	5.6	6.1
+```
+
+1. Press Ctrl+V on the start screen.
+2. In the row of chart types, click **Offset curves**. Each curve stands above the one before, at a step at
+   which none touches the next. The step is written beside the axis; **Step between curves** changes it.
+3. Tick **Peaks**. Each curve is fitted by itself, as in recipe 6, and the centres stand over its peaks.
+4. Open **Results** for the widths, the areas and the errors.
+
+![Three spectra above each other, named at their ends, with the centre of each peak](guide/spectra.en.png)
+
+| Spectrum | First peak, centre ± SE | Second peak, centre ± SE |
+| --- | --- | --- |
+| Untreated | 1349.71 ± 0.23 | 1590.13 ± 0.10 |
+| 1 h | 1350.18 ± 0.23 | 1584.11 ± 0.16 |
+| 24 h | 1349.96 ± 0.21 | 1575.05 ± 0.20 |
+
+The first peak stays where it is; the second moves down by 15 in a day.
+
 ## Your data and backups
 
 Everything is kept on this computer, in `%LOCALAPPDATA%\LabVizDesktopPreview`. Uninstalling leaves it
 there.
 
-To make a backup, open a project, click the **Project details** icon at the top and then **Back up data
-and drafts**. LabViz restarts its services for a moment and then shows the folder of the backup. Copy that
-folder to another drive. Linked workbooks are not in it, but the places where they lie are: keep that
-in mind before you give a backup to somebody else.
+**Every day.** While LabViz is open it copies your saved work once a day and keeps the last seven copies.
+To go back to one, open **Settings**, and under **Daily backup** click **Go back…**. What you have now is set
+aside, not deleted. **Change…** puts the copies on another drive, where they also survive a broken disk.
+Drafts are not in them.
+
+**By hand.** Open **Settings**, **Back up and restore everything**, and click **Back up data and drafts**.
+LabViz restarts its services for a moment and then shows the folder of the backup. Copy that folder to
+another drive. Linked workbooks are not in it, but the places where they lie are: keep that in mind before
+you give a backup to somebody else.
+
+**One project.** **Save as file** in the menu at the top right writes a project as one `.labviz` file, with its
+tables, their history, the charts and the figures. **Open file** on the start screen makes a project of it, on this
+computer or another. LabViz computes everything again and says so if a number comes out differently.
+
+**Deleted by mistake.** A deleted project waits for 30 days under **Projects**, **Recently deleted**.
 
 Work saved in an older LabViz opens in a newer one, but not always the other way round. Make a backup
 before you go back to an older version. What it cannot open stays as it is and opens again in the newer one.
@@ -282,9 +345,10 @@ before you go back to an older version. What it cannot open stays as it is and o
 
 The message says where and why, and what to do. For example, with `n/a` in a cell:
 
-> Row 3, Treated: enter a number or leave the cell blank.
+> Row 3, Treated: “n/a” stands for no value. It is the only such cell.
 
-Leave a missing value blank and do not type 0. LabViz then counts one value less: n = 6, 5.
+**Empty this cell** beside it does that. Never type 0 for a missing value. LabViz then counts one value
+less: n = 6, 5.
 
 ## Report a problem
 

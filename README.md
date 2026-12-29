@@ -39,7 +39,7 @@ Hi, I'm LabViz. Paste a table from Excel and the figure is there, every value as
 
 **3. Compose, check, export.** Put the charts on one figure at journal width. The window and the exported PNG, SVG or PDF draw from the same plan, so the preview and the file agree down to the tick marks.
 
-The [guide](docs/GUIDE.md) has six recipes with tables you can copy: two groups, repeat readings, dose response, a linked workbook, a figure done again on new data, and the peaks of a spectrum.
+The [guide](docs/GUIDE.md) has seven recipes with tables you can copy: two groups, repeat readings, dose response, a linked workbook, a figure done again on new data, the peaks of a spectrum, and several spectra above each other.
 
 ## Three things to try on me
 
@@ -70,11 +70,11 @@ Control	Treated
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/hidden-shape.en.webp" alt="Recording: a shapeless cloud of 111 points turns into the outline of a laboratory flask when the XY chart is chosen"></td>
+    <td width="50%"><img src="docs/readme/hidden-shape.en.webp" alt="Recording: a table of 111 rows is pasted and its points form the outline of a laboratory flask; Pearson correlation gives r = 0.00009 and p = 0.9992"></td>
     <td width="50%"><img src="docs/readme/find-peaks.en.webp" alt="Recording: a curve with five peaks, two pairs of them overlapping; choosing Peaks fits and colours each one and lists centre, width and area"></td>
   </tr>
   <tr>
-    <td><b>2. Look before you test.</b> 111 rows, and a correlation of 0.0001. Nothing to see? Draw them as XY.</td>
+    <td><b>2. Look before you test.</b> 111 rows, and a correlation of 0.0001. Nothing to see? Paste them.</td>
     <td><b>3. Count the peaks.</b> This curve was made with peaks at 2.1, 3, 4.7, 5.5 and 7.4 minutes. One click, and I tell you where I think they are.</td>
   </tr>
 </table>
@@ -82,7 +82,7 @@ Control	Treated
 <details>
 <summary>Copy the 111 rows</summary>
 
-Paste them on the start screen, click the line above the table and choose **XY**, then click **XY** in the row of charts. For the correlation, choose **Pearson correlation**.
+Paste them on the start screen. For the correlation, choose **Pearson correlation**.
 
 ```text
 X	Y
@@ -214,27 +214,26 @@ Every figure below is a real export, made by LabViz from synthetic data.
 
 <table>
   <tr>
-    <td><img src="docs/readme/chart-fit.png" alt="Scatter plot with a linear fit, its equation and R squared"></td>
-    <td><img src="docs/readme/chart-surface.png" alt="3D response surface"></td>
-    <td><img src="docs/readme/chart-heatmap.png" alt="Correlation heatmap"></td>
+    <td><img src="docs/readme/chart-histogram.png" alt="Two histograms over each other, with bins that both groups share"></td>
+    <td><img src="docs/readme/chart-heatmap.png" alt="Heat map of the correlations between six blood proteins"></td>
+    <td><img src="docs/readme/chart-spectra.png" alt="Four spectra above each other, named at their ends, with the centre of each peak"></td>
   </tr>
   <tr>
-    <td align="center">Fits that show their equation</td>
-    <td align="center">3D surfaces</td>
-    <td align="center">Correlation matrices</td>
+    <td align="center">Histograms on shared bins</td>
+    <td align="center">Heat maps of means or correlations</td>
+    <td align="center">Spectra above each other</td>
   </tr>
 </table>
 
-The three small ones come from **Quick plot**, my simpler path from a file to a chart.
-
 ## What I do
 
-- **Read** what you paste or type, CSV, TSV, TXT and XLSX files and the data tables of Prism `.pzfx` files; Quick plot also reads JSON. A linked workbook stays in Excel.
-- **Check** the cells: one that should hold a number and doesn't is named by row and column. Quick plot also flags missing values, duplicates, type conflicts and outliers. Every exclusion keeps its reason, and you can undo it.
-- **Draw** line, scatter, bar, histogram, box, heatmap and 3D surface charts, plus, for research data, grouped raw points, paired change, violin, bar and box with points, XY with fits, spectra and chromatograms with fitted peaks, Kaplan-Meier and count charts.
+- **Read** what you paste or type, CSV, TSV, TXT and XLSX files and the data tables of Prism `.pzfx` files. Dates can stand on the X axis, and a table that holds only means, errors and n can be drawn too. A linked workbook stays in Excel.
+- **Check** the cells: one that should hold a number and doesn't is named by row and column, and signs for no value, such as `n/a`, are emptied in one step that says how many there were. You can undo it.
+- **Draw** raw points by group, bars, boxes and violins with their points, paired change, histograms, heat maps, XY with fitted lines and curves, spectra and chromatograms with fitted peaks, several spectra above each other, Kaplan-Meier curves and counts. I suggest the first figure from the shape of your table; the test is always your choice.
 - **Test** with the table in a grid: paste or type your data, pick the test, and read the result beside the chart. The statistics are computed per experimental unit and checked against R, and a significance bracket on the figure is tied to its stored result. [How each number is computed](docs/STATISTICS.md), and where it differs from Prism.
 - **Compose** figures of up to six panels in a grid or a mosaic, with log axes, manual ranges and ticks, and annotations. Drag legends, notes, brackets and panel edges on the figure itself.
 - **Redo** last week's figure on this week's data from a template, and see which n, estimates and p-values changed.
+- **Keep** a copy of your saved work every day, a deleted project for 30 days, and any project as one file that opens on another computer.
 - **Export** PNG, SVG, PDF and TIFF, with text that stays text and the font you choose, a check at the final journal size, and a Source Data workbook. Freeze a figure together with each panel's source data, parameters and revision history, or save a bundle that others can compute again with Python and this source.
 
 Everything runs locally. No account, database server or online service is needed.
@@ -251,7 +250,7 @@ I bring my own Python, Node.js, scientific libraries and fonts, and open in my o
 
 Installing over V2.7.0 or V2.5.0 keeps that version and a snapshot of your data from before the upgrade. The [V2.8 notes](V2.0/RELEASE_NOTES_V2.8.md) give the steps back.
 
-See [install, backup and recovery](V2.0/docs/INSTALL_V2.3.md).
+[Where your data lie, and how to back them up](docs/GUIDE.md#your-data-and-backups).
 
 ## Run from source
 

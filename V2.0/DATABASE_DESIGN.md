@@ -302,6 +302,20 @@ the sweep deletes any object none of them names. Project deletion commits before
 If an open file prevents cleanup, the API reports the project as deleted and logs the error.
 The next maintenance sweep retries cleanup.
 
+**A deleted project can be restored for 30 days** (`local_projects/rows.py`, `RESTORABLE`; the 24 hours of
+section 2.3 are the hosted design). Its `storage_mode` gets the prefix `deleted:` and `expires_at` becomes the
+end of the 30 days, so no column was added and every reader of listed projects passes it over. After that
+date, or with "Delete now", rows and files go as above.
+
+**Daily copies** (`daily_copies.py`). Once a day while the program is open the database is copied by SQLite's
+online backup and checked; the last seven copies are kept, in the folder of the profile or one the person
+chose. The files of `objects/` lie beside them once for all copies, under their digest, so a day costs only what
+changed. A copy counts when its `copy.json`, written last, is there. Drafts are not in it. Going back sets the
+present work aside and needs only the standard library, so it works when the service does not start.
+
+**A project as one file** (ending `.labviz`, see `TECH_STACK_AUDIT.md`) holds no rows of this database and
+nothing drawn, so the schema can change without it. The file carries its own version, `schemaVersion`.
+
 A profile records the data epoch of the newest release that opened it. A release refuses a
 profile with a higher epoch before touching it, and the way back is the backup taken before an
 upgrade.

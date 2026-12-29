@@ -250,7 +250,9 @@ The line drawn with a Pearson correlation is the ordinary least-squares line.
 ## Peaks
 
 One curve at a time, up to 20,000 points and 20 peaks. All peaks and the baseline under them are fitted
-together by least squares, every point with the same weight.
+together by least squares, every point with the same weight. A chosen range of X leaves the points outside it
+out of the fit; they are still drawn, and the caption states the range. In a chart of offset curves each curve
+is fitted by itself, with the same numbers as alone; the offset moves only the drawing.
 
 | Shape | Height *h*, centre *c*, full width at half maximum *w*, u = (x − c)/w | Area |
 | --- | --- | --- |

@@ -1,5 +1,7 @@
 # Install and manage the V2.3 Windows RC
 
+> This describes V2.3. For the desktop program of today see the [guide](../../docs/GUIDE.md#your-data-and-backups).
+
 V2.3.0-rc.2 is an unsigned preview for Windows 10 or later on compatible 64-bit systems. Use synthetic data or copies while evaluating it. Actual clean-machine, physical offline, screen-reader, phone, and researcher-pilot acceptance remain open.
 
 ## Install and start
