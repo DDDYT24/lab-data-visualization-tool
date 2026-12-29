@@ -7,7 +7,6 @@ import { Alert, Box, Button, Collapse, MenuItem, Paper, Stack, TextField, Typogr
 import { InfoTip } from "@/components/common/info-tip";
 import { RESEARCH_FILES, useWorkbooks } from "@/components/common/use-workbooks";
 import { useDesktopDraft } from "@/components/layout/desktop-session";
-import { researchApi } from "@/lib/api/research-api";
 import { researchReuseApi as api, type ReplacementPreview, type TemplateRecord } from "@/lib/api/research-reuse-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { LaterWork } from "@/features/workspace/shared/later-work";
@@ -100,7 +99,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       {inputs.map((source, index) => <TableChoice key={`${template}-${index}`} source={source} table={tables[index] ?? null} disabled={blocked}
         onFile={(chosen) => void run(async () => {
           const file = (await workbooks.asTables([chosen]))?.[0];
-          if (file) setTable(index, { file, columns: (await researchApi.inspect(projectId, [file], true)).columns, fields: {} });
+          if (file) setTable(index, { file, columns: await api.columns(projectId, template, index, file), fields: {} });
         })}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
       {workbooks.notices(chosen.map((table) => table.file))}
@@ -151,7 +150,7 @@ function TableChoice({ source, table, disabled, onFile, onFields }: {
     {fields.map((field) => <TextField key={field} select size="small" label={t("column", { field })} value={columnOf(table!, field)} disabled={disabled}
       onChange={(event) => onFields({ ...table!.fields, [field]: event.target.value })}>
       <MenuItem value="">{t("noColumn")}</MenuItem>
-      {table!.columns.filter((column) => !column.startsWith("__labviz_")).map((column) => <MenuItem key={column} value={column}>{column}</MenuItem>)}
+      {table!.columns.map((column) => <MenuItem key={column} value={column}>{column}</MenuItem>)}
     </TextField>)}
   </Box>;
   return <Paper variant="outlined" role="group" aria-label={t("data", { panels })} sx={{ p: 1.5 }}>

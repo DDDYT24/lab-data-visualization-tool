@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from semantic_figures import figure_content
+from test_chart_tables_beside_data import Research
 from test_figure_layout import MOSAIC, figure
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
@@ -469,6 +470,59 @@ def test_a_small_picture_keeps_the_colours_of_the_marks() -> None:
     assert np.abs(shown - orange).max() <= 8
 
 
+def columns_of(lab: Lab, template: str, content: bytes) -> list[str]:
+    response = lab.client.post(
+        f"{lab.base}/templates/{template}/columns", files={"file": ("new.csv", content)}
+    )
+    assert response.status_code == 200, response.text
+    return list(response.json()["columns"])
+
+
+MEANS = [["Ctrl", "SD", "n", "Drug", "SD", "n"], ["10", "1.5", "6", "14", "2", "5"]]
+CORNER = [["", "WT", "WT", "KO", "KO"], ["d1", "1", "2", "3", "4"], ["d2", "2", "3", "5", "6"]]
+
+
+@pytest.mark.parametrize(
+    ("kind", "read_as", "cells", "spec"),
+    [
+        ("column", "mean_sd", MEANS, {"kind": "bar_points", "summary": "mean_sd"}),
+        (
+            "grouped",
+            "mean_sem",
+            [["", "Ctrl", "SEM", "Drug", "SEM"], ["d1", "10", "1", "14", "2"]],
+            {"kind": "factor_bar", "summary": "mean_sem"},
+        ),
+        (
+            "xy",
+            "mean_sd",
+            [["Time", "Ctrl", "SD"], *([str(i), str(3 * i), "0.5"] for i in range(1, 5))],
+            {"kind": "xy", "summary": "mean_sd"},
+        ),
+        ("grouped", "experimental_units", CORNER, {"kind": "factor_bar", "summary": "mean_sem"}),
+        (
+            "column",
+            "experimental_units",
+            [["WT", "KO"], ["1", "3"], ["2", "4"], ["3", "6"]],
+            {"kind": "grouped_strip", "summary": "mean_sd"},
+        ),
+    ],
+    ids=["means", "grouped-means", "xy-means", "blank-corner", "columns"],
+)
+def test_a_template_takes_the_table_it_was_made_from(
+    lab: Lab, kind: str, read_as: str, cells: list[list[str]], spec: dict[str, Any]
+) -> None:
+    saved = Research(lab.client, lab.project).save(kind, cells, replicates=read_as)
+    chart = lab.post("/charts", {"revisionId": saved["revisionId"], "spec": spec})
+    template = lab.template(lab.board([chart]))
+    again = "\n".join(map(",".join, cells)).encode()
+    assert columns_of(lab, template["id"], again) == template["sources"][0]["columns"]
+    [panel] = checked(lab.preview(template["id"], [again]))["panels"]
+    assert all(row["before"] == row["after"] for row in panel["difference"]["rows"])
+    # Excel writes an empty first column of a table that begins at B.
+    if kind == "column":
+        checked(lab.preview(template["id"], [again.replace(b"\n", b"\n,").join([b",", b""])]))
+
+
 def with_repeats(content: bytes, names: str) -> bytes:
     first, *rows = content.decode().splitlines()
     return "\n".join([f"{first},{names}", *(f"{row},1,2" for row in rows)]).encode()
@@ -480,8 +534,7 @@ def test_new_data_may_repeat_a_column_name_as_a_pasted_table_may(lab: Lab) -> No
     # The page asks for the columns first, to offer them for those of the template.
     given = with_repeats(second_batch("R01"), "Dye,Dye")
     inspect = f"{lab.base}/inspect"
-    named = lab.client.post(inspect + "?replicates=true", files={"files": ("new.csv", given)})
-    assert {"Dye", "Dye (2)"} <= set(named.json()["columns"])
+    assert {"Dye", "Dye (2)"} <= set(columns_of(lab, template, given))
     assert lab.client.post(inspect, files={"files": ("new.csv", given)}).status_code == 422
     checked(lab.preview(template, [given]))
     apart = lab.preview(template, [with_repeats(second_batch("R01"), "Dye,value")])

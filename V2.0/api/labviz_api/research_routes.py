@@ -146,7 +146,6 @@ def inspect_sources(
     repository: ProjectRows,
     work: Work,
     files: list[UploadFile] = UPLOADS,
-    replicates: bool = Query(default=False),
     guest_token: GuestCookie = None,
 ) -> dict[str, Any]:
     require_project_access(repository, project_id, user, guest_token, ready=True)
@@ -162,7 +161,7 @@ def inspect_sources(
             if total > LIMITS["aggregateBytes"]:
                 raise PreparationError("aggregate-byte-limit", "Combined inputs exceed 100 MiB.")
             inputs.append((file.filename or "data.csv", payload))
-        raw = parse_sources(project_id, inputs, replicates=replicates)
+        raw = parse_sources(project_id, inputs)
         return {
             "columns": raw["columns"],
             "sources": raw["sources"],

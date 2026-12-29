@@ -17,6 +17,7 @@ else:
 import copy
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, NoReturn
@@ -44,7 +45,13 @@ from .research_dataset import encode_raw
 from .research_figure_render import render_board
 from .research_figure_sources import digest, legacy_snapshot, scientific_source, source
 from .research_figure_store import artifact_row, board_row
-from .research_preparation import PreparationPlan, TableStep, paired_table, prepare
+from .research_preparation import (
+    PreparationPlan,
+    TableStep,
+    named_columns,
+    paired_table,
+    prepare,
+)
 from .research_store import ResearchStore
 from .research_template_store import (
     NewBoard,
@@ -58,6 +65,7 @@ from .research_template_store import (
 from .result_difference import difference, result_facts
 from .saved_work import chart_spec, table_plan
 from .table_charts import table_chart
+from .table_rules import canonical, numbered
 from .workflow_template import (
     StoredTemplate,
     TemplateChart,
@@ -390,6 +398,23 @@ class NewTable:
 
     raw: dict[str, Any]
     mapping: dict[str, str]
+
+
+def names_for(source: TemplateSource) -> Callable[[list[str]], list[str]]:
+    """How the columns of a new file are named for one of a template's tables: as the table entry
+    named the old ones, where the new header can be read as that kind of table."""
+    steps = source.plan.steps if source.plan else []
+    table = next((step for step in steps if isinstance(step, TableStep)), None)
+
+    def names(header: list[str]) -> list[str]:
+        if table is not None:
+            try:
+                return canonical(table.table_type, header, table.row_field, table.replicates)[0]
+            except PreparationError:
+                pass  # Its columns are chosen by hand then.
+        return numbered(named_columns(header))
+
+    return names
 
 
 #: What a bracket's test refuses when the new data no longer has the comparison it marks.

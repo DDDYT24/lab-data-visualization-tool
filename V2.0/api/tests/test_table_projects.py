@@ -212,6 +212,7 @@ def walk(
         data={"expectedRevision": current},
         files=replacement,
     )
+    ask("POST", "/research/templates/{template_id}/columns", files=replacement)
     ask(
         "POST",
         "/research/template-apply",

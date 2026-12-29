@@ -18,6 +18,7 @@ from labviz_api.table_proposal import (
     propose_roles,
     propose_table,
 )
+from labviz_api.table_rules import canonical
 
 
 def rows(text: str) -> list[list[str]]:
@@ -398,20 +399,58 @@ def test_units_below_the_names_join_them(labels: list[list[str]], expected: int 
     [
         # One long name above all samples, as an instrument writes it.
         (["Intensity"] * 4, ["0 h", "1 h", "4 h", "8 h"], ["0 h", "1 h", "4 h", "8 h"]),
+        # Numbers of repeats are no names, alone or behind the name of a sample.
+        (["Intensity"] * 4, ["rep1", "rep2", "rep3", "rep4"], ["Intensity"] * 4),
+        (
+            ["Intensity"] * 4,
+            ["wt 重复1", "wt 重复2", "ko 重复1", "ko 重复2"],
+            ["wt", "wt", "ko", "ko"],
+        ),
+        # Between other samples a repeat keeps its number: its name is taken.
+        (["Intensity"] * 4, ["wt rep1", "ko rep1", "wt rep2", "ko rep2"], None),
+        # Several long names are the groups, and what tells their columns apart joins them.
+        (["WT", "WT", "KO", "KO"], ["rep1", "rep2"] * 2, ["WT", "WT", "KO", "KO"]),
+        (["A", "A", "B", "B"], ["1 uM", "5 uM"] * 2, ["A, 1 uM", "A, 5 uM", "B, 1 uM", "B, 5 uM"]),
         # Repeats of two samples stay repeats of each.
         (["Intensity"] * 4, ["wt", "wt", "ko", "ko"], ["wt", "wt", "ko", "ko"]),
-        (["Intensity"] * 4, ["", "1 h", "4 h", "8 h"], ["Intensity (a.u.)", "1 h", "4 h", "8 h"]),
-        (["Intensity"] * 4, ["same"] * 4, ["Intensity (a.u.)"] * 4),
-        (["A", "B", "C", "D"], ["1 h"] * 4, [f"{name} (a.u.)" for name in "ABCD"]),
+        (["Intensity"] * 4, ["", "1 h", "4 h", "8 h"], ["Intensity", "1 h", "4 h", "8 h"]),
+        (["Intensity"] * 4, ["same"] * 4, ["Intensity"] * 4),
+        (["A", "B", "C", "D"], ["1 h"] * 4, ["A", "B", "C", "D"]),
         # An error keeps the name it is known by.
-        (["Mean", "SD"] * 2, ["wt", "wt", "ko", "ko"], ["wt", "SD (a.u.)", "ko", "SD (a.u.)"]),
+        (["Mean", "SD"] * 2, ["wt", "wt", "ko", "ko"], ["wt", "SD", "ko", "SD"]),
     ],
 )
 def test_samples_under_one_long_name_are_told_apart_by_their_comments(
-    names: list[str], comments: list[str], expected: list[str]
+    names: list[str], comments: list[str], expected: list[str] | None
 ) -> None:
     rows = [["Shift", *names], ["cm-1", *["a.u."] * 4], ["", *comments], *CURVES]
-    assert labels_below(rows) == (["Shift (cm-1)", *expected], 2)
+    found = [f"{name} (a.u.)" for name in expected or comments]
+    assert labels_below(rows) == (["Shift (cm-1)", *found], 2)
+
+
+@pytest.mark.parametrize(
+    ("names", "labels", "groups"),
+    [
+        (["WT", "WT", "KO", "KO"], [["rep1", "rep2"] * 2], {"WT (mV)": 2, "KO (mV)": 2}),
+        (["V"] * 4, [["A", "A", "B", "B"], ["rep1", "rep2"] * 2], {"A (mV)": 2, "B (mV)": 2}),
+        (["Mean", "SD"] * 2, [["wt", "wt", "ko", "ko"]], {"wt (mV)": 2, "ko (mV)": 2}),
+        (["Mean", "SD"] * 2, [["wt", "", "ko", ""]], {"wt (mV)": 2, "ko (mV)": 2}),
+    ],
+)
+def test_labels_never_join_two_groups(
+    names: list[str], labels: list[list[str]], groups: dict[str, int]
+) -> None:
+    """The whole way of a paste, to the groups that are saved."""
+    rows = [["Time", *names], UNITS, *([""] + row for row in labels), *CURVES]
+    found = labels_below(rows)
+    assert found is not None
+    read = [found[0], *rows[1 + found[1] :]]
+    read[0] = one_name_each(read) or read[0]
+    proposal = propose_table(read)
+    given = proposal.replicates or "experimental_units"
+    assert proposal.replicates == ("mean_sd" if "SD" in names else None)
+    blocks = canonical(proposal.table_type, read[0], replicates=given)[2]
+    assert {block.label: len(block.columns) for block in blocks} == groups
 
 
 def test_two_letters_below_the_names_are_no_units() -> None:

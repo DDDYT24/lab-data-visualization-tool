@@ -78,11 +78,23 @@ def cut_name(name: str, points: float, size: float, lines: int | None) -> str:
     return whole
 
 
+def without_numbers(axis: dict[str, Any]) -> bool:
+    """Whether an axis is drawn without numbers, as that of curves above each other."""
+    return axis["scale"] == "linear" and not axis["ticks"]
+
+
+def makes_room_for_numbers(panel: dict[str, Any]) -> bool:
+    """Whether the numbers of a small plot give way to each other: in the charts that came with
+    2.9. A TIFF of a saved figure is drawn again, and the others were saved without this."""
+    axes = panel["axes"]
+    return bool(axes["x"].get("dates")) or without_numbers(axes["y"])
+
+
 def write_value_title(ax: Any, panel: dict[str, Any], size: float, point: float) -> None:
     """Break the title of a y axis that has no numbers: their room is free for further lines, and
     a long title would take the height of the plot."""
     axis = panel["axes"]["y"]
-    if axis["scale"] == "linear" and not axis["ticks"] and axis["title"]:
+    if without_numbers(axis) and axis["title"]:
         relabel(ax.yaxis.label, wrapped(axis["title"], ax.bbox.height / point, size))
 
 
@@ -468,8 +480,10 @@ def fit_notes(
     ]
     # Its digits are three quarters of its size high, and stand `labelGap` above the line.
     at_data = size
-    while at_data > SMALLEST_NOTE_POINTS and not numbers_are_clear(
-        panel, ax.bbox.width / point, ax.bbox.height / point, at_data
+    while (
+        makes_room_for_numbers(panel)
+        and at_data > SMALLEST_NOTE_POINTS
+        and not numbers_are_clear(panel, ax.bbox.width / point, ax.bbox.height / point, at_data)
     ):
         at_data = max(SMALLEST_NOTE_POINTS, at_data - 0.5)
     under = min([size, *(max(SMALLEST_NOTE_POINTS, room - NOTE["labelGap"] - 1) for room in rooms)])
@@ -754,7 +768,6 @@ def lay_out_board(
             thin_y_ticks(panel.ax, renderer)
         if panel.plan is not None:
             drawn = panel.plan["panels"][0]
-            # The numbers at risk stand under the ticks, and names have a rule of their own.
-            if drawn["axes"]["x"]["scale"] != "category" and not drawn.get("riskTable"):
+            if makes_room_for_numbers(drawn) and drawn["axes"]["x"]["scale"] != "category":
                 thin_x_ticks(panel.ax, renderer)
             wrap_results(panel.ax, drawn, renderer)

@@ -16,7 +16,7 @@ from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 from test_template_difference import Lab, checked, lab, plan_of, second_batch, source
 
-from labviz_api.clear_layout import spread
+from labviz_api.clear_layout import makes_room_for_numbers, spread
 from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.layers.offset_lines import found_step, round_number
 from labviz_api.figure_spec import FigureSpec
@@ -66,6 +66,23 @@ def test_the_plan_is_the_one_that_the_preview_is_tested_with() -> None:
     plan = marked_plan(chart(title="Offset"))
     assert plan == json.loads(FIXTURE.read_text(encoding="utf-8"))
     RenderPlan.model_validate_json(json.dumps(plan))
+
+
+def test_only_charts_new_in_2_9_give_the_numbers_of_a_small_plot_room() -> None:
+    """The TIFF of a saved figure is drawn again: older charts keep the look of their PNG."""
+    rows = "\n".join(f"{x},{y}" for x, y in zip(X, CURVES["1 h"], strict=True))
+    old = [
+        compute_chart(prepared_csv(f"x,v\n{rows}", x="x"), ScientificChartSpec.model_validate(spec))
+        for spec in ({"kind": "xy"}, {"kind": "peaks"})
+    ]
+    dated = "\n".join(f"2026-03-{x + 1:02d},{x}" for x in range(5))
+    new = compute_chart(prepared_csv(f"x,v\n{dated}", x="x"), ScientificChartSpec(kind="xy"))
+    assert [makes_room_for_numbers(panel(result)) for result in (*old, new, chart())] == [
+        False,
+        False,
+        True,
+        True,
+    ]
 
 
 def test_each_curve_is_its_readings_and_a_step_higher_than_the_one_below() -> None:

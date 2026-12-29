@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import Field, TypeAdapter, ValidationError
 
@@ -25,6 +25,7 @@ from .research_preparation import parse_sources
 from .research_reuse import (
     NewTable,
     apply_template,
+    names_for,
     preview_template,
     save_template,
     template_from_board,
@@ -197,7 +198,12 @@ def preview(
                 raise PreparationError(
                     "aggregate-byte-limit", "The combined input exceeds 100 MiB."
                 )
-        raws = [parse_sources(project_id, [file], replicates=True) for file in payloads]
+        # One file is one table, also where it fills several.
+        filled = {choice.file: at for at, choice in reversed(list(enumerate(choices)))}
+        raws = [
+            parse_sources(project_id, [file], names=names_for(spec.sources[filled[index]]))
+            for index, file in enumerate(payloads)
+        ]
         return preview_template(
             active,
             project_id,
@@ -205,6 +211,28 @@ def preview(
             [NewTable(raws[choice.file], choice.fields) for choice in choices],
             expected_revision,
         )
+
+
+@router.post("/templates/{template_id}/columns")
+def template_columns(
+    project_id: str,
+    template_id: str,
+    work: Work,
+    file: UploadFile,
+    table: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """What the columns of a new file are called as one of the template's tables."""
+    with work.turn():
+        spec = saved_work.template(template_text(work.available(), project_id, template_id))
+        if table >= len(spec.sources):
+            raise PreparationError("template-mapping", "The template has no such table.")
+        payload = file.file.read(LIMITS["singleFileBytes"] + 1)
+        raw = parse_sources(
+            project_id,
+            [(file.filename or "replacement.csv", payload)],
+            names=names_for(spec.sources[table]),
+        )
+        return {"columns": [name for name in raw["columns"] if not name.startswith("__labviz_")]}
 
 
 @router.post("/template-apply")

@@ -6,7 +6,7 @@ import csv
 import hashlib
 import io
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from statistics import mean
@@ -32,7 +32,6 @@ from .table_rules import (
     fail,
     is_number,
     no_value,
-    numbered,
     plain_number,
     refuse_cell,
     refuse_names,
@@ -273,7 +272,7 @@ def named_columns(header: list[str]) -> list[str]:
 
     R (``write.csv``) and pandas (``to_csv``) write the names of the rows so.
     """
-    if header[0].strip() or len(header) == 1:
+    if not header or header[0].strip() or len(header) == 1:
         return header
     names = ("Row", *(f"Row ({count})" for count in range(2, len(header) + 2)))
     return [next(name for name in names if name not in header), *header[1:]]
@@ -284,11 +283,11 @@ def parse_sources(
     files: list[tuple[str, bytes]],
     *,
     batch: str | None = None,
-    replicates: bool = False,
+    names: Callable[[list[str]], list[str]] = named_columns,
 ) -> dict[str, Any]:
     """Stack the files. Each file is its batch unless ``batch`` names one (a pasted table).
 
-    With ``replicates``, columns of one name side by side are read as the table entry reads them.
+    ``names`` gives the columns of a file their names from its header.
     """
     if not 1 <= len(files) <= LIMITS["filesPerImport"]:
         fail("file-count-limit", "Choose between one and five CSV/TSV files.")
@@ -311,24 +310,7 @@ def parse_sources(
             header = next(reader)
             while not "".join(header).strip():
                 header = next(reader)
-            header = named_columns(header)
-            # Excel also writes columns that were only formatted: no name and no value.
-            unnamed = [at for at, field in enumerate(header) if not field.strip()]
-            columns = [field for field in header if field.strip()]
-            if replicates:
-                columns = numbered(columns)
-            if len(set(columns)) != len(columns) or any(
-                field.startswith("__labviz_") for field in columns
-            ):
-                fail("invalid-columns", "Headers must be unique and not reserved.")
-            if len(columns) > LIMITS["columnsPerFile"]:
-                fail("column-limit", "A file has more than 128 columns.")
-            if expected is not None and columns != expected:
-                fail("schema-mismatch", "Stacked files must have identical headers and order.")
-            expected = columns
-            source_id = stable_id(namespace, digest)
-            sources.append({"id": source_id, "name": name, "sha256": digest, "bytes": len(payload)})
-            first_row = len(rows)
+            lines: list[tuple[int, list[str]]] = []
             while True:
                 physical_row = reader.line_num + 1
                 values = next(reader, None)
@@ -343,17 +325,39 @@ def parse_sources(
                         file=name,
                         row=physical_row,
                     )
-                if unnamed:
-                    for at in unnamed:
-                        if values[at].strip():
-                            fail(
-                                "unnamed-column",
-                                f"{name}: column {letter(at)} holds values but has no name.",
-                                file=name,
-                                column=letter(at),
-                            )
-                    values = [value for at, value in enumerate(values) if at not in unnamed]
-                cells = dict(zip(columns, values, strict=True))
+                lines.append((physical_row, values))
+                if len(rows) + len(lines) > LIMITS["aggregateRows"]:
+                    fail("row-limit", "The combined input exceeds 100,000 rows.")
+            # Excel also writes columns that were only formatted: no name and no value.
+            empty = {
+                at
+                for at, field in enumerate(header)
+                if not field.strip() and not any(values[at].strip() for _, values in lines)
+            }
+            kept = [at for at in range(len(header)) if at not in empty]
+            columns = names([header[at] for at in kept])
+            for at, field in zip(kept, columns, strict=True):
+                if not field.strip():
+                    fail(
+                        "unnamed-column",
+                        f"{name}: column {letter(at)} holds values but has no name.",
+                        file=name,
+                        column=letter(at),
+                    )
+            if len(set(columns)) != len(columns) or any(
+                field.startswith("__labviz_") for field in columns
+            ):
+                fail("invalid-columns", "Headers must be unique and not reserved.")
+            if len(columns) > LIMITS["columnsPerFile"]:
+                fail("column-limit", "A file has more than 128 columns.")
+            if expected is not None and columns != expected:
+                fail("schema-mismatch", "Stacked files must have identical headers and order.")
+            expected = columns
+            source_id = stable_id(namespace, digest)
+            sources.append({"id": source_id, "name": name, "sha256": digest, "bytes": len(payload)})
+            first_row = len(rows)
+            for physical_row, values in lines:
+                cells = dict(zip(columns, (values[at] for at in kept), strict=True))
                 cells["__labviz_source"] = name
                 cells["__labviz_batch"] = batch or name
                 rows.append(
@@ -373,8 +377,6 @@ def parse_sources(
                         },
                     }
                 )
-                if len(rows) > LIMITS["aggregateRows"]:
-                    fail("row-limit", "The combined input exceeds 100,000 rows.")
             if reader.dialect.delimiter == ";":
                 own = rows[first_row:]
                 table = with_points([[row["cells"][field] for field in columns] for row in own])

@@ -385,20 +385,44 @@ def _letters(row: list[str]) -> bool:
     return not row[0] and len(said) > 1 and all(len(cell) == 1 and cell.isupper() for cell in said)
 
 
+def _without_numbers(cells: list[str]) -> list[str]:
+    """What labels say besides the number of a repeat: "" for rep1, WT for WT rep1. As they are
+    where one of them is no repeat."""
+    found = [_REPEATED.fullmatch(cell) for cell in cells if cell]
+    if not all(found):
+        return cells
+    said = iter([(match["series"] or match["named"] or "") for match in found if match])
+    return [next(said) if cell else "" for cell in cells]
+
+
 def _told_apart(names: list[str], rows: list[list[str]]) -> list[str]:
-    """Names that stand above several columns, by what the rows of labels say of each: Origin has
-    one long name above all samples and tells them apart in the comments."""
-    told, means = list(names), [0]
+    """Names that stand above several columns, by what the rows of labels say of each. Origin has
+    one long name above all samples and tells them apart in the comments, which then are the
+    names. Where there are several long names each keeps its own, or two groups would become one.
+    """
+    means = [0]
     for index, name in enumerate(names[1:], 1):
         # An error is found by its own name beside the mean it belongs to.
         if not beside_mean(names[means[-1]], name):
             means.append(index)
-    for name in dict.fromkeys(filter(None, names)):
-        at = [index for index in means if names[index] == name]
-        said = [row for row in rows if len({row[index] for index in at}) > 1]
-        for index in at:
-            told[index] = ", ".join(row[index] for row in said if row[index]) or name
-    return told
+    several = len({names[index] for index in means[1:]} - {""}) > 1
+
+    def told(rows: list[list[str]]) -> list[str]:
+        result = list(names)
+        for name in dict.fromkeys(filter(None, names)):
+            at = [index for index in means if names[index] == name]
+            unit = _UNIT.search(name)
+            plain, end = (name[: unit.start()].rstrip(), f" {unit[0]}") if unit else (name, "")
+            said = [row for row in rows if len({row[index] for index in at}) > 1]
+            for index in at:
+                if words := [row[index] for row in said if row[index]]:
+                    result[index] = ", ".join([plain, *words] if several else words) + end
+        return result
+
+    # Repeats of a sample share its name, unless another sample stands between them.
+    shared = told([_without_numbers(row) for row in rows])
+    blocks = [name for name, _ in itertools.groupby(shared) if name]
+    return shared if len(blocks) == len(set(blocks)) or shared == names else told(rows)
 
 
 def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:

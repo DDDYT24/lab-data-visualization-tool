@@ -95,11 +95,10 @@ export const researchApi = {
     return request(path(id) + "/page?" + query.toString(), researchPageSchema);
   },
   get(id: string) { return request(path(id), researchViewSchema); },
-  /** With `replicates`, columns of one name side by side are named as the table entry names them. */
-  inspect(id: string, files: File[], replicates = false) {
+  inspect(id: string, files: File[]) {
     const body = new FormData();
     files.forEach((file) => body.append("files", file));
-    return request(path(id) + "/inspect" + (replicates ? "?replicates=true" : ""), researchSourcesSchema, { method: "POST", body });
+    return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** How cells that were just pasted seem to be meant; their first rows show it. */
   proposal(id: string, cells: string[][]) {

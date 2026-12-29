@@ -35,6 +35,11 @@ export const researchReuseApi = {
   /** The server reads the file: its size and its recipe are checked there. */
   import(id: string, file: File) { return request(path(id) + "/templates/import", templateRecord, { method: "POST", headers: { "Content-Type": "application/json" }, body: file }); },
   templateUrl(id: string, template: string) { return `/api/v1${path(id)}/templates/${encodeURIComponent(template)}`; },
+  /** What the columns of a new file are called as one of the template's tables. */
+  async columns(id: string, template: string, table: number, file: File) {
+    const body = new FormData(); body.append("file", file);
+    return (await request(path(id) + `/templates/${encodeURIComponent(template)}/columns?table=${table}`, z.object({ columns: z.array(z.string()) }), { method: "POST", body })).columns;
+  },
   /** `tables` gives each of the template's tables one of the files and its column names. */
   preview(id: string, template: string, files: File[], tables: { file: number; fields: Record<string, string> }[], revision: string | null) {
     const body = new FormData(); files.forEach((file) => body.append("file", file)); body.append("tables", JSON.stringify(tables));
