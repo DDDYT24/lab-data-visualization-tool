@@ -50,7 +50,8 @@ MAX_ENTRIES = 200
 #: What decides a computed or drawn number besides LabViz itself.
 PACKAGES = ("numpy", "scipy", "pandas", "matplotlib", "fonttools", "pillow")
 
-Count = Annotated[int, Field(ge=0)]
+#: As far as a whole number is exact in every program that reads the file.
+Count = Annotated[int, Field(ge=0, le=2**53)]
 
 
 class BundleError(ValueError):
@@ -83,6 +84,7 @@ class BundleTable(ResearchModel):
             or len(set(self.columns)) != len(self.columns)
             or len(self.columns) > LIMITS["columnsPerFile"] + len(LABELS)
             or {len(self.source_ids), len(self.source_rows), len(self.cells)} != {rows}
+            or len(set(self.ids)) != rows
             or any(len(row) != len(self.columns) for row in self.cells)
             or not known.issuperset(self.source_ids)
         ):

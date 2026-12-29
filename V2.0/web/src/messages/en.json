@@ -190,13 +190,11 @@
     "retry": "Retry",
     "notTable": "The pasted text is not a table. Copy the rows together with their column names.",
     "emptyFile": "{file} is empty.",
-    "drawing": "Drawing {title}",
-    "openProject": "Open project",
-    "fileChanged": "{changed, plural, one {# chart has} other {# charts have}} other numbers here than in the file: {changedNames}{changed, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other {, …}}.",
-    "fileMissing": "Not drawn by this version and left out: {missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other {, …}}."
+    "drawing": "Drawing {title}"
   },
   "projectFile": {
     "workbook": "The link to {file}",
+    "templates": "The earlier results of {count, plural, one {# template} other {# templates}}",
     "leftOut": "These stay out of the file",
     "unsaved": "Changes that are not saved yet",
     "quickPlot": "The quick plot of the imported file",
@@ -207,6 +205,8 @@
     "cancel": "Cancel"
   },
   "workspace": {
+    "fileChanged": "{changed, plural, one {# chart has} other {# charts have}} other numbers here than in the file: {changedNames}{changed, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other {, …}}.",
+    "fileMissing": "Not drawn by this version and left out: {missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other {, …}}.",
     "saveAsFile": "Save as file",
     "backToQuickPlot": "Back to quick plot",
     "researchWorkspace": "Research workspace",

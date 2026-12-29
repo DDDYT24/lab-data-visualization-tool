@@ -7,12 +7,11 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
-from .artifacts import pack
 from .research_brought_charts import Origin, origins
 from .research_chart_store import packed_result, record_chart
 from .research_figure_store import insert_artifacts, insert_board, insert_source
 from .research_panel_headers import remember_header, source_header
-from .research_store import ResearchStore, snapshot, stored_view
+from .research_store import ResearchStore
 
 
 @dataclass
@@ -111,10 +110,11 @@ class OpenedProject:
         parent: str | None,
         raw: dict[str, Any],
         dataset: Any,
-        prepared: dict[str, Any],
+        plan: dict[str, Any],
+        packed: bytes,
         created_at: str,
     ) -> None:
-        packed = pack(snapshot(prepared))
+        """`raw` needs no rows: they are in `dataset`."""
         with self.store.connect() as connection:
             self.store.insert_revision(
                 connection,
@@ -123,12 +123,12 @@ class OpenedProject:
                 parent_id=parent,
                 raw=raw,
                 dataset=dataset,
-                plan=prepared["plan"],
+                plan=plan,
                 packed=packed,
                 created_at=created_at,
             )
 
-    def head(self, revision: str, future: list[str], prepared: dict[str, Any]) -> None:
+    def head(self, revision: str, future: list[str], view: str) -> None:
         with self.store.connect() as connection:
             connection.execute(
                 "INSERT INTO research_heads (project_id,revision_id,future_json) VALUES (?,?,?)",
@@ -136,7 +136,7 @@ class OpenedProject:
             )
             connection.execute(
                 "INSERT INTO research_public_views (id,project_id,data_json) VALUES (?,?,?)",
-                (revision, self.project_id, stored_view(prepared)),
+                (revision, self.project_id, view),
             )
 
     def chart(

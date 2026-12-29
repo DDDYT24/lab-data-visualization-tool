@@ -51,8 +51,6 @@ export function HomeScreen() {
   const [opening, setOpening] = useState(false);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  // An opened project that is not all as in its file.
-  const [differs, setDiffers] = useState<{ project: Parameters<typeof projectHref>[0]; params: Record<string, string | number> } | null>(null);
   const [error, setError] = useState<{ of: "table" | "examples"; text: string } | null>(null);
   const busy = opening || drawn !== null;
   const typed = cells.some((row) => row.some((cell) => cell.trim()));
@@ -119,22 +117,16 @@ export function HomeScreen() {
       job = await labvizApi.getJob(job.id, signal);
       tell(job.progress);
     }
-    return job;
   }
 
   async function openProjectFile(file: File) {
     const signal = gone.current?.signal;
-    setDiffers(null);
     try {
       const { projectId, job: queued } = await labvizApi.openProjectFile(file, signal);
-      const job = await filled(queued, setProgress, signal);
+      await filled(queued, setProgress, signal);
       // Asked anew: the list on screen may be from before the project.
       const project = (await labvizApi.listProjects(signal)).projects.find(({ id }) => id === projectId) ?? { id: projectId, view: "data" as const };
-      if (job?.errorCode) {
-        void queryClient.invalidateQueries({ queryKey: ["projects"] });
-        setDiffers({ project, params: job.errorParams ?? {} });
-        setOpening(false);
-      } else go(projectHref(project));
+      go(projectHref(project));
     } catch (cause) {
       if (!signal?.aborted) throw cause;
     } finally {
@@ -275,11 +267,6 @@ export function HomeScreen() {
       </Paper>
       <Box role="status" sx={unseen}>{opening ? t("opening") : ""}</Box>
       {error?.of === "table" && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setError(null)}>{error.text}</Alert>}
-      {differs && <Alert severity="warning" sx={{ mt: 1.5 }} onClose={() => setDiffers(null)}
-        action={<Button color="inherit" size="small" onClick={() => router.push(projectHref(differs.project))}>{t("openProject")}</Button>}>
-        {!!differs.params.changed && <div>{t("fileChanged", differs.params)}</div>}
-        {!!differs.params.missing && <div>{t("fileMissing", differs.params)}</div>}
-      </Alert>}
     </Box>
     {!alone && <RecentProjects {...projects} />}
     <ExampleCards drawn={drawn} disabled={busy} error={error?.of === "examples" ? error.text : null} onOpen={(example) => void openExample(example)} />

@@ -27,6 +27,8 @@ class ResearchWork:
         self.store = store
         self.slots = threading.BoundedSemaphore(2)
         self.execution = WorkTurn()
+        #: Files are opened as projects one after another, beside the two places.
+        self.openings = threading.Lock()
         self.exports = ExportProcess()
         self.chart_drafts = ChartDrafts(store, self.execution) if store else None
         self.figures = (

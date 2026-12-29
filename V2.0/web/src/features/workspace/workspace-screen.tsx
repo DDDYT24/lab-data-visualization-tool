@@ -25,6 +25,7 @@ import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } 
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { type WorkflowStep, useWorkspaceStore } from "@/lib/workspace-store";
 
+import { FileDifferences } from "./file-differences";
 import { BarPlaces } from "./shared/bar-places";
 import { ProjectTitle } from "./project-title";
 import { useWorkspaceProject } from "./use-workspace-project";
@@ -236,6 +237,7 @@ export function WorkspaceScreen({
         <WorkflowStepper activeStep={currentStep} onChange={goToStep} />
       </Box>
       <Box sx={{ minWidth: 0, ...(researchMode ? { px: { xs: 1.5, sm: 2 }, pt: 0.5, pb: 1.5 } : { p: { xs: 2, md: 3 } }) }}>
+        {loadStatus === "ready" && job && <FileDifferences key={job.id} job={job} />}
         {quickPlotOpened && !withoutFile && <Box hidden={researchMode}>{workspaceContent}</Box>}
         {/* Research routes answer 409 until the upload job ends; mount after it. */}
         {(researchOpened || withoutFile) && projectId && (!job || ["ready", "failed"].includes(job.stage)) && <Box hidden={!researchMode}>

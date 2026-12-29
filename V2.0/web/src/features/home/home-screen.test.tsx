@@ -264,17 +264,13 @@ it("opens a project file where its work is", async () => {
   expect(api.createTableProject).not.toHaveBeenCalled();
 });
 
-it("stays to say what is not as in the project file, and then opens it", async () => {
-  const params = { changed: 1, changedNames: "Growth", missing: 7, missingNames: "A, B, C, D, E" };
-  api.openProjectFile.mockResolvedValueOnce({ projectId: "p9", job: job("ready", "project-file-differs", params) });
+it("opens a project that is not all as in its file: the project says so", async () => {
+  api.push.mockClear();
+  api.openProjectFile.mockResolvedValueOnce({ projectId: "p9", job: job("ready", "project-file-differs", { changed: 1 }) });
   api.listProjects.mockResolvedValue({ projects: [{ id: "p9", title: "Dose", view: null, updatedAt: "2026-12-01T00:00:00Z" }] });
   await start();
   await choose(saved());
-  await vi.waitFor(() => expect(document.body.textContent).toContain("1 chart has other numbers here than in the file: Growth."));
-  expect(document.body.textContent).toContain("left out: A, B, C, D, E, ….");
-  expect(api.push).not.toHaveBeenCalled();
-  await click(button("Open project"));
-  expect(api.push).toHaveBeenCalledWith("/workspace/p9");
+  await vi.waitFor(() => expect(api.push).toHaveBeenCalledWith("/workspace/p9"));
 });
 
 it("says why a project file does not open, and takes only one", async () => {

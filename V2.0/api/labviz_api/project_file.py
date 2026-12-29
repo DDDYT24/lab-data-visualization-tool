@@ -16,7 +16,8 @@ import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from pydantic_core import from_json, to_json
 
 from . import __version__, saved_work
+from .artifacts import pack
 from .figure_spec import AnyFigure, chart_ids, layer_ids, renamed_charts
 from .models import MAX_PROJECT_DESCRIPTION_UTF8_BYTES
 from .plan_notes import marked_plan
@@ -53,8 +55,8 @@ from .research_dataset import encode_raw
 from .research_figure_board import panel_metadata
 from .research_figure_jobs import draw_files
 from .research_figure_sources import scientific_source
-from .research_preparation import prepare
-from .research_store import ResearchStore, snapshot
+from .research_preparation import PreparationPlan, prepare
+from .research_store import ResearchStore, snapshot, stored_view
 from .research_template_store import insert_template
 from .table_charts import requested, table_chart
 from .workflow_template import AnyTemplate
@@ -66,10 +68,18 @@ MOST_ENTRIES = 4000
 ANY_TEMPLATE: TypeAdapter[AnyTemplate] = TypeAdapter(AnyTemplate)
 
 
+#: More charts than these are more entries than a file has.
+MOST_REVISIONS, MOST_FIGURES = 4000, 1000
+
+
 def _time(value: str) -> str:
-    if len(value) > 40 or datetime.fromisoformat(value).tzinfo is None:
+    if len(value) > 40 or (time := datetime.fromisoformat(value)).tzinfo is None:
         raise ValueError("A time needs its zone.")
-    return value
+    try:
+        # In the one form that LabViz writes: browsers read few of the others.
+        return time.astimezone(UTC).isoformat()
+    except OverflowError as error:
+        raise ValueError("This time is out of range.") from error
 
 
 def _description(value: str) -> str:
@@ -135,6 +145,8 @@ class LeftOut(ResearchModel):
     figures: Count = 0
     #: Frozen packages and reproduction bundles.
     outputs: Count = 0
+    #: The templates that are saved without the results they were made with.
+    templates: Count = 0
     #: The workbook the current data are linked to: its place on this computer is not told.
     workbook: str | None = None
 
@@ -148,13 +160,13 @@ class ProjectContents(ResearchModel):
     title: Annotated[str, Field(max_length=1000)]
     description: Annotated[str, AfterValidator(_description)]
     tables: Count
-    revisions: list[FileRevision]
+    revisions: list[FileRevision] = Field(max_length=MOST_REVISIONS)
     #: The current revision, and those that can be redone, by their places.
     head: Count | None
     future: list[Count]
     charts: list[FileChart]
-    figures: list[FileFigure]
-    templates: list[FileTemplate]
+    figures: list[FileFigure] = Field(max_length=MOST_FIGURES)
+    templates: list[FileTemplate] = Field(max_length=MOST_FIGURES)
 
     @model_validator(mode="after")
     def check_references(self) -> ProjectContents:
@@ -164,6 +176,8 @@ class ProjectContents(ResearchModel):
             len(charts) != len(self.charts)
             or len({revision.id for revision in self.revisions}) != revisions
             or any(r.parent is not None and r.parent >= at for at, r in enumerate(self.revisions))
+            # Before anything is made as long as this number of the file says.
+            or self.tables > revisions
             or {revision.table for revision in self.revisions} != set(range(self.tables))
             or any(place >= revisions for place in current)
             or (self.head is None and self.future)
@@ -195,9 +209,6 @@ class ProjectFile:
 
     contents: ProjectContents
     entries: dict[str, bytes]
-
-    def table(self, index: int) -> dict[str, Any]:
-        return _strict(BundleTable, self.entries[table_name(index)]).raw()
 
     def result(self, index: int) -> Any:
         """A stored result. It is compared with, and never taken over."""
@@ -233,14 +244,17 @@ class Selected:
     left_out: LeftOut
 
 
-def selected(store: ResearchStore, rows: ProjectRows) -> Selected:
+def selected(store: ResearchStore, rows: ProjectRows, results: bool = True) -> Selected:
+    """`results` False leaves the results of the charts unread, which are most of a project."""
     charts = []
     captured: set[str] = set()
     for row in rows.charts:
-        text = store.text(row["packed_sha256"])
         if row["revision_id"] is not None:
-            charts.append((row, saved_work.chart_result(text)))
-        elif table_chart(panel := saved_work.captured_panel(text)):
+            if results:
+                charts.append((row, saved_work.chart_result(store.text(row["packed_sha256"]))))
+            continue
+        text = store.text(row["packed_sha256"])
+        if table_chart(panel := saved_work.captured_panel(text)):
             charts.append((row, panel))
         else:
             captured.add(row["id"])
@@ -260,13 +274,16 @@ def selected(store: ResearchStore, rows: ProjectRows) -> Selected:
             panels=len(captured),
             figures=len(rows.figures) - len(figures),
             outputs=rows.outputs,
+            templates=sum(
+                saved_work.template(row["spec_json"]).snapshot is not None for row in rows.templates
+            ),
             workbook=workbook.file if workbook else None,
         ),
     )
 
 
 def left_out(store: ResearchStore, project_id: str) -> LeftOut:
-    return selected(store, project_rows(store, project_id)).left_out
+    return selected(store, project_rows(store, project_id), results=False).left_out
 
 
 def write_project(store: ResearchStore, project_id: str) -> tuple[str, bytes]:
@@ -349,6 +366,8 @@ def write_project(store: ResearchStore, project_id: str) -> tuple[str, bytes]:
     if (
         len(payload) > MAX_FILE
         or len(entries) > MOST_ENTRIES
+        or len(contents.revisions) > MOST_REVISIONS
+        or max(len(contents.figures), len(contents.templates)) > MOST_FIGURES
         or sum(map(len, entries.values())) > MAX_CONTENT
         or any(map(too_many_values, entries.values()))
     ):
@@ -424,6 +443,46 @@ class Differences:
     missing: list[str] = field(default_factory=list)
 
 
+@dataclass
+class Prepared:
+    """A revision as it is stored, made where drawings are made."""
+
+    plan: dict[str, Any]
+    packed: bytes
+    #: The table without its rows, and as the store keeps it where it was not told before.
+    raw: dict[str, Any]
+    dataset: Any
+    #: What a chart is computed from, and what is shown of the current revision, where asked for.
+    text: str | None
+    view: str | None
+
+
+@lru_cache(maxsize=1)
+def _raw(table: bytes) -> dict[str, Any]:
+    return _strict(BundleTable, table).raw()
+
+
+def prepare_revision(
+    table: bytes, plan: PreparationPlan, dataset: bool, text: bool, view: bool
+) -> Prepared:
+    """Read, prepare and pack one revision; the parts that are not asked for are left out."""
+    try:
+        raw = _raw(table)
+        encoded = encode_raw(raw) if dataset else None
+    except (ValueError, OverflowError) as error:
+        raise unreadable() from error
+    prepared = prepare(raw, plan)
+    whole = snapshot(prepared)
+    return Prepared(
+        plan=prepared["plan"],
+        packed=pack(whole),
+        raw={name: raw[name] for name in ("namespace", "sources")},
+        dataset=encoded,
+        text=whole if text else None,
+        view=stored_view(from_json(whole)) if view else None,
+    )
+
+
 def open_project(
     store: ResearchStore,
     project_id: str,
@@ -432,8 +491,9 @@ def open_project(
     execution: AbstractContextManager[Any],
     draw: Callable[..., Any],
 ) -> Differences:
-    """Fill a new project. Holds `execution` for each calculation anew; `draw` runs a drawing
-    function where drawings are made."""
+    """Fill a new project. Holds `execution` for the calculation of each chart; `draw` runs a
+    function where drawings are made, and there the tables are prepared too, so that a long history
+    keeps nobody from working."""
     contents, found = file.contents, Differences()
     into = OpenedProject(store, project_id)
     into.describe(contents.description)
@@ -452,21 +512,27 @@ def open_project(
     for place, chart in enumerate(contents.charts):
         if chart.revision is not None:
             of_revision.setdefault(chart.revision, []).append(place)
-    table = -1
-    raw: dict[str, Any] = {}
-    dataset: Any = None
+    table, dataset = -1, None
     for at, revision in enumerate(contents.revisions):
-        with execution:
-            if revision.table != table:
-                table, raw = revision.table, file.table(revision.table)
-                dataset = encode_raw(raw)
-            # As it is read from the store, where charts are computed from it.
-            prepared = from_json(snapshot(prepare(raw, revision.plan)), cache_strings="all")
-            parent = None if revision.parent is None else revisions[revision.parent]
-            into.revision(revisions[at], parent, raw, dataset, prepared, revision.created_at)
-            if at == contents.head:
-                into.head(revisions[at], [revisions[key] for key in contents.future], prepared)
+        made = draw(
+            prepare_revision,
+            file.entries[table_name(revision.table)],
+            revision.plan,
+            dataset=revision.table != table,
+            text=at in of_revision,
+            view=at == contents.head,
+        )
+        if revision.table != table:
+            table, dataset = revision.table, made.dataset
+        parent = None if revision.parent is None else revisions[revision.parent]
+        into.revision(
+            revisions[at], parent, made.raw, dataset, made.plan, made.packed, revision.created_at
+        )
+        if made.view is not None:
+            into.head(revisions[at], [revisions[key] for key in contents.future], made.view)
         step()
+        # As it is read from the store, where charts are computed from it.
+        prepared = from_json(made.text, cache_strings="all") if made.text else {}
         for place in of_revision.get(at, []):
             chart = contents.charts[place]
             assert chart.spec is not None
@@ -494,17 +560,17 @@ def open_project(
             step()
     for place, chart in enumerate(contents.charts):
         if asked := chart.counts or chart.survival:
-            made = requested(asked)
+            table_kind = requested(asked)
             try:
                 with execution:
-                    panel = made.capture(asked)
+                    panel = table_kind.capture(asked)
             except PreparationError:
                 found.missing.append(_named(chart))
             else:
                 names[chart.id] = uuid4().hex
                 into.panel(names[chart.id], panel, chart.created_at, _origin(chart))
                 sources[chart.id] = panel
-                _compare(file, place, as_stored(panel[made.key]), found)
+                _compare(file, place, as_stored(panel[table_kind.key]), found)
             step()
     for item in contents.figures:
         if not _figure(into, item, names, sources, draw):
@@ -530,8 +596,14 @@ def _origin(chart: FileChart) -> dict[str, Any]:
 def _compare(file: ProjectFile, place: int, computed: dict[str, Any], found: Differences) -> None:
     """Whether the numbers are those of the file; `computed` is a copy that may be changed."""
     chart, saved = file.contents.charts[place], file.result(place)
-    without_later_fields(saved, computed)
-    if compared("", chart, saved, computed).differences:
+    try:
+        without_later_fields(saved, computed)
+        comparison = compared("", chart, saved, computed)
+    except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as error:
+        # The result of the file is no result.
+        raise unreadable() from error
+    # Numbers that an older version told in another way are others too.
+    if comparison.differences or comparison.retired:
         found.changed.append(_named(chart))
 
 

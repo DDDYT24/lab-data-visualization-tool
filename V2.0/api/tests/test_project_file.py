@@ -7,6 +7,7 @@ import json
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -237,6 +238,7 @@ def test_what_cannot_travel_is_said_before(here: TestClient) -> None:
         "panels": 0,
         "figures": 0,
         "outputs": 1,
+        "templates": 1,
         "workbook": None,
     }
     # An imported file with a captured quick plot in a figure of its own.
@@ -252,6 +254,7 @@ def test_what_cannot_travel_is_said_before(here: TestClient) -> None:
         "panels": 1,
         "figures": 1,
         "outputs": 0,
+        "templates": 0,
         "workbook": None,
     }
     copy, job = opened(here, saved(here, root.split("/")[-1]))
@@ -283,6 +286,28 @@ def test_numbers_that_differ_are_computed_here_and_named(here: TestClient) -> No
     assert unzipped(saved(here, copy))["results/1.json"] == unzipped(file)["results/1.json"]
 
 
+def test_numbers_that_an_older_version_told_otherwise_are_named(here: TestClient) -> None:
+    research = Research(here, table_project(here, None, title="Dunnett"))
+    cells = [["Control", "Low", "High"], *([str(n), str(n + 2), str(2 * n)] for n in range(3, 8))]
+    revision = research.save("column", cells)["revisionId"]
+    test = {"method": "one_way_anova", "comparisons": "dunnett", "control": "Control"}
+    spec = {"kind": "bar_points", "title": "Doses", "test": test}
+    research.send("POST", "/charts", json={"revisionId": revision, "spec": spec})
+    entries = unzipped(saved(here, research.url.split("/")[4]))
+
+    def of_2_6(result: Any) -> None:
+        # Its Dunnett was integrated at random: near, and set aside when a bundle is compared.
+        result["analysis"]["seed"] = 20261129
+        result["analysis"]["result"]["comparisons"]["rows"][0]["p"] += 5e-4
+
+    entries["results/1.json"] = changed(entries["results/1.json"], of_2_6)
+    _, job = opened(here, zipped(entries))
+    assert (job["errorCode"], job["errorParams"]["changedNames"]) == (
+        "project-file-differs",
+        "Doses",
+    )
+
+
 def test_a_chart_that_cannot_be_drawn_here_is_left_out_by_name(here: TestClient) -> None:
     research, _ = small(here)
 
@@ -302,6 +327,14 @@ HOSTILE: dict[str, Callable[[Any], None]] = {
     "its own parent": lambda told: told["revisions"][1].update(parent=1),
     "no such table": lambda told: told["revisions"][0].update(table=9),
     "more tables": lambda told: told.update(tables=1000000),
+    # Counting to it would take all of the memory.
+    "tables without end": lambda told: told.update(tables=2**50),
+    "a number without end": lambda told: told.update(tables=10**400),
+    "too many revisions": lambda told: told.update(revisions=told["revisions"] * 4000),
+    "too many figures": lambda told: told.update(figures=told["figures"] * 1001),
+    "a time beyond the calendar": lambda told: told["charts"][0].update(
+        createdAt="0001-01-01T00:00:00+14:00"
+    ),
     "no such head": lambda told: told.update(head=77),
     "a negative place": lambda told: told.update(future=[-1]),
     "a chart twice": lambda told: told["charts"].append(told["charts"][0]),
@@ -368,15 +401,33 @@ def test_what_is_no_project_file_is_refused(
     assert listed(here) == before
 
 
-def test_a_damaged_table_leaves_no_project(here: TestClient) -> None:
+DAMAGED: dict[str, tuple[str, Callable[[Any], None]]] = {
+    "a row without cells": ("tables/2.json", lambda table: table["cells"].pop()),
+    "a row twice": (
+        "tables/2.json",
+        lambda table: table["ids"].__setitem__(1, table["ids"][0]),
+    ),
+    "a name of LabViz's own": (
+        "tables/2.json",
+        lambda table: table["columns"].__setitem__(0, "__labviz_row_id"),
+    ),
+    "a line without end": (
+        "tables/2.json",
+        lambda table: table["source_rows" if "source_rows" in table else "sourceRows"].__setitem__(
+            0, 2**70
+        ),
+    ),
+    "a result that is none": ("results/1.json", lambda result: result.update(peakFit=3)),
+}
+
+
+@pytest.mark.parametrize("name", DAMAGED)
+def test_a_damaged_part_leaves_no_project(here: TestClient, name: str) -> None:
     research, _ = small(here)
     before = listed(here)
     entries = unzipped(saved(here, research.url.split("/")[4]))
-
-    def shorten(table: Any) -> None:
-        table["cells"].pop()
-
-    entries["tables/2.json"] = changed(entries["tables/2.json"], shorten)
+    part, damage = DAMAGED[name]
+    entries[part] = changed(entries[part], damage)
     copy, job = opened(here, zipped(entries))
     assert (job["stage"], job["errorCode"]) == ("failed", "project-file-unreadable")
     assert listed(here) == before
@@ -419,3 +470,32 @@ def test_a_linked_workbook_is_named_and_its_version_travels(here: TestClient) ->
     copy, _ = opened(here, saved(here, root.split("/")[-1]))
     there = Research(here, copy)
     assert there.table(there.view()["revisionId"])["workbook"] == origin
+
+
+def test_times_and_titles_are_kept_as_labviz_writes_them(here: TestClient) -> None:
+    research, _ = small(here)
+
+    def write_oddly(told: Any) -> None:
+        told.update(title="  A\x00 long\n" + "x" * 400)
+        told["figures"][0].update(createdAt="2026-W01-1T02:00:00+0200")
+
+    file = with_contents(saved(here, research.url.split("/")[4]), write_oddly)
+    copy, job = opened(here, file)
+    assert job["stage"] == "ready", job
+    (project,) = [
+        item for item in here.get(f"{API}/projects").json()["projects"] if item["id"] == copy
+    ]
+    assert project["title"].startswith("A long x") and len(project["title"]) == 200
+    times = [item["createdAt"] for item in contents(saved(here, copy))["figures"]]
+    assert times[0] == "2025-12-29T00:00:00+00:00"
+
+
+def test_files_are_opened_one_after_another_beside_other_work(here: TestClient) -> None:
+    research, _ = small(here)
+    file = saved(here, research.url.split("/")[4])
+    work = here.app.state.research  # type: ignore[attr-defined]
+    answers: list[Any] = []
+    # Both places are taken: an opening asks for none.
+    with work.place(), work.place(), ThreadPoolExecutor(3) as pool:
+        answers += pool.map(lambda _: opened(here, file), range(3))
+    assert [job["stage"] for _, job in answers] == ["ready"] * 3

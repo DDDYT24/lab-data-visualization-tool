@@ -190,13 +190,11 @@
     "retry": "重试",
     "notTable": "粘贴的内容不是表格。请连同列名一起复制几行数据。",
     "emptyFile": "{file} 是空文件。",
-    "drawing": "正在绘制：{title}",
-    "openProject": "打开项目",
-    "fileChanged": "{changed} 张图在这里算出的数字与文件里不同：{changedNames}{changed, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。",
-    "fileMissing": "这个版本画不出，已略过：{missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。"
+    "drawing": "正在绘制：{title}"
   },
   "projectFile": {
     "workbook": "与 {file} 的链接",
+    "templates": "{count} 个模板里先前的结果",
     "leftOut": "以下内容不在文件里",
     "unsaved": "还没有保存的修改",
     "quickPlot": "导入文件的快速出图",
@@ -207,6 +205,8 @@
     "cancel": "取消"
   },
   "workspace": {
+    "fileChanged": "{changed} 张图在这里算出的数字与文件里不同：{changedNames}{changed, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。",
+    "fileMissing": "这个版本画不出，已略过：{missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。",
     "saveAsFile": "存成文件",
     "backToQuickPlot": "返回快速出图",
     "researchWorkspace": "研究工作台",
