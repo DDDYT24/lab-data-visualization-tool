@@ -318,9 +318,13 @@ def list_projects(
 
 
 @router.delete(f"{API_PREFIX}/recovery/projects/{{project_id}}", status_code=204)
-def purge_deleted_project(project_id: str, user: RequiredUser, repository: Store) -> Response:
+def purge_deleted_project(
+    project_id: str, user: RequiredUser, repository: Store, work: Work
+) -> Response:
     """Remove a deleted project for good before its time."""
     repository.purge_deleted_project(project_id, user["id"])
+    if work.figures is not None:
+        work.figures.clear_project(project_id)
     return Response(status_code=204)
 
 

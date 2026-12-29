@@ -689,11 +689,23 @@ def test_postgresql_api_identity_history_duplicate_delete_restore_workspace_clos
         assert deleted.status_code == 204
         recovery = client.get("/api/v1/recovery/projects")
         assert recovery.status_code == 200
-        assert [item["id"] for item in recovery.json()["projects"]] == [duplicate_id]
+        [listed] = recovery.json()["projects"]
+        assert listed["id"] == duplicate_id
+        assert listed["purgeAfter"] > listed["updatedAt"]
+        assert listed["storageMode"] == "saved-cloud"
         restored = client.post(f"/api/v1/projects/{duplicate_id}/restore")
         assert restored.status_code == 200
         assert restored.json()["projectId"] == duplicate_id
         assert client.get(f"/api/v1/projects/{duplicate_id}/workspace").status_code == 200
+        assert client.get("/api/v1/recovery/projects").json()["projects"] == []
+
+        # Only a deleted project goes before its time, and then it is gone.
+        purge = f"/api/v1/recovery/projects/{duplicate_id}"
+        assert client.delete(purge).status_code == 404
+        assert client.delete(f"/api/v1/projects/{duplicate_id}").status_code == 204
+        assert client.delete(purge).status_code == 204
+        assert client.get("/api/v1/recovery/projects").json()["projects"] == []
+        assert client.post(f"/api/v1/projects/{duplicate_id}/restore").status_code == 404
 
     with sqlite3.connect(settings.database_path) as connection:
         assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []

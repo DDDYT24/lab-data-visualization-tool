@@ -127,6 +127,7 @@ def test_saved_chart_exports_restart_copy_delete_and_stale_revision(tmp_path: Pa
         unlock(client)
         assert client.get(f"{url}/{ids[0]}").json()["resultSha256"] == hashes[0]
         assert client.delete(f"/api/v1/projects/{identifier}").status_code == 204
+        assert client.delete(f"/api/v1/recovery/projects/{identifier}").status_code == 204
         assert client.get(copied_url).status_code == 200
         assert client.get(f"{copied_url}/{copied_chart['id']}/artifact/pdf").status_code == 200
     with sqlite3.connect(config.database_path) as connection:

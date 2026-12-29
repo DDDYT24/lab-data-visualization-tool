@@ -294,6 +294,7 @@ def test_deleted_project_is_not_cached_by_a_late_warm_up(tmp_path: Path) -> None
         try:
             assert entered.wait(10)
             assert client.delete(f"/api/v1/projects/{identifier}").status_code == 204
+            assert client.delete(f"/api/v1/recovery/projects/{identifier}").status_code == 204
         finally:
             release.set()
     assert not any(key[0] == identifier for key in previews._cache)

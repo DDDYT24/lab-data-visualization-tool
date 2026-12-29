@@ -148,6 +148,11 @@ def test_multi_file_replicates_share_experiment_and_export_provenance(
 
     deleted = client.delete(f"/api/v1/projects/{project_ids[0]}")
     assert deleted.status_code == 204
+    # The run stays with a project that can still be restored.
+    with connect(repository.database_path) as connection:
+        assert connection.execute("SELECT count(*) FROM experiment_runs").fetchone()[0] == 2
+    purged = client.delete(f"/api/v1/recovery/projects/{project_ids[0]}")
+    assert purged.status_code == 204
     with connect(repository.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM experiments").fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM experiment_runs").fetchone()[0] == 1

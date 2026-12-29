@@ -214,6 +214,7 @@ def test_preview_apply_conflict_restart_undo_redo_and_access(tmp_path: Path) -> 
         assert reopened["revisionId"] == second
         assert reopened["data"]["summary"]["mean"] == 0.004
         assert restarted.delete(f"/api/v1/projects/{identifier}").status_code == 204
+        assert restarted.delete(f"/api/v1/recovery/projects/{identifier}").status_code == 204
     with sqlite3.connect(config.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM research_revisions").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM research_heads").fetchone() == (0,)

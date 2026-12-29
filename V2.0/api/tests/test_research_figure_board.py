@@ -136,6 +136,7 @@ def test_copy_remaps_board_bindings_and_delete_preserves_copy(tmp_path: Path) ->
                 ).content
             )
         assert client.delete(f"/api/v1/projects/{identifier}").status_code == 204
+        assert client.delete(f"/api/v1/recovery/projects/{identifier}").status_code == 204
         assert client.get(copied_base + "/" + copied_id).json() == copied
         for index, p in enumerate(copied["panels"]):
             assert (
@@ -145,6 +146,7 @@ def test_copy_remaps_board_bindings_and_delete_preserves_copy(tmp_path: Path) ->
                 == before[index]
             )
         assert client.delete(f"/api/v1/projects/{duplicate}").status_code == 204
+        assert client.delete(f"/api/v1/recovery/projects/{duplicate}").status_code == 204
     with sqlite3.connect(config.database_path) as connection:
         assert connection.execute("SELECT count(*) FROM research_figure_boards").fetchone() == (0,)
 
