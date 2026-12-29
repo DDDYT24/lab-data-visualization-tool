@@ -300,6 +300,28 @@ def _one_of_them(first: Column, header: list[str]) -> bool:
     return len(stems) == 1 and stems != {""} and stems != {names[0]}
 
 
+def _curve(error: ErrorKind | None = None) -> TableProposal:
+    return TableProposal("xy", first_chart("curve"), error)
+
+
+def _above_x(rows: list[list[str]]) -> TableProposal | None:
+    """The proposal for a table whose first rows have numbers and nothing in the first column:
+    doses below the names, as a comment that is a number. Read as groups they would be measured
+    values. Such a table is read as it would be without them, which refuses a row without X."""
+    above = itertools.takewhile(lambda row: not row[0].strip() or no_value(row[0]), rows[1:])
+    if not (count := len(list(above))) or len(rows) - count < 2:
+        return None
+    rest = [rows[0], *rows[1 + count :]]
+    found = propose_table(rest)
+    if found.table_type != "column":
+        return found
+    first, *others = _columns(rest)
+    header = [column.header for column in others]
+    # A first group may lack a value itself, but columns of one name would become one with doses.
+    joined = first.numeric and _series(header) < len(header) and not _one_of_them(first, header)
+    return _curve() if joined else None
+
+
 def propose_table(rows: list[list[str]]) -> TableProposal:
     """How a grid of values with a header row is read, and its first chart."""
     if rows:
@@ -312,6 +334,8 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         return TableProposal("survival")
     if (error := given_error(rows[0])) and (found := _means(rows, error)):
         return found
+    if above := _above_x(rows):
+        return above
     if parted := _parted(_columns(rows, None)):
         group, value = parted
         named: dict[str, list[str]] = {}
@@ -339,7 +363,7 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
             "grouped", first_chart("matrix" if single and first.levels > 6 else "conditions")
         )
     if first.dated:
-        return TableProposal("xy", first_chart("curve"))
+        return _curve()
     if not first.numeric or len(first.said) < len(first.cells):
         return _groups([first, *others])
     if _one_of_them(first, header):
@@ -351,7 +375,7 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         # 1, 2, 3 under the name of a group may be its values.
         return TableProposal("grouped", first_chart("groups"))
     if _is_x(first, values, replicates and unique and first.rising):
-        return TableProposal("xy", first_chart("curve"))
+        return _curve()
     return _groups([first, *others])
 
 
@@ -635,9 +659,7 @@ def _means(rows: list[list[str]], error: ErrorKind) -> TableProposal | None:
     if first.names and not first.dated:
         return TableProposal("grouped", first_chart("one value each"), error)
     # Of doses that nobody named, the means tell as much as single values would.
-    return (
-        TableProposal("xy", first_chart("curve"), error) if first.numeric or first.dated else None
-    )
+    return _curve(error) if first.numeric or first.dated else None
 
 
 def _counts(first: Column, values: list[Column]) -> bool:

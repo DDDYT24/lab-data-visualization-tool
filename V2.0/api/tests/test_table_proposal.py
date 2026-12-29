@@ -10,6 +10,9 @@ from fastapi.testclient import TestClient
 from labviz_api.engine.layers import LAYERS, first_chart
 from labviz_api.engine.layers.base import FirstOf
 from labviz_api.main import create_app
+from labviz_api.refusals import PreparationError
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
+from labviz_api.research_tables import TableRequest, read_pasted
 from labviz_api.table_proposal import (
     are_records,
     labels_below,
@@ -508,6 +511,66 @@ def test_repeats_that_begin_again_keep_their_names(names: str, expected: str | N
     header = names.split("|")
     rows = [["Dose", *header], *([str(at), *["1"] * len(header)] for at in range(1, 5))]
     assert one_name_each(rows) == (["Dose", *expected.split("|")] if expected else None)
+
+
+DOSES = ["", "5", "5", "10", "10"]
+SIGNALS = ["V", "V", "V", "V"]
+
+
+@pytest.mark.parametrize(
+    ("head", "body", "expected", "row"),
+    [
+        # Doses in a row of their own are no readings, with and without the units above them.
+        ([["Time", *SIGNALS], UNITS, DOSES], CURVES, "table-invalid-x", 2),
+        ([["Time", *SIGNALS], DOSES], CURVES, "table-invalid-x", 2),
+        ([["Time", "A", "B", "C", "D"], UNITS, DOSES], CURVES, "table-invalid-x", 2),
+        (
+            [["Time", *SIGNALS], UNITS, ["", "a", "a", "b", "b"], DOSES],
+            CURVES,
+            "table-invalid-x",
+            2,
+        ),
+        ([["Time", *SIGNALS], ["-", *DOSES[1:]]], CURVES, "table-invalid-x", 2),
+        ([["Time", *SIGNALS], DOSES, ["", "1", "2", "1", "2"]], CURVES, "table-invalid-x", 2),
+        ([["Time", *SIGNALS], DOSES], CURVES[:1], "table-invalid-x", 2),
+        # A spectrum can fall, and its name need not be one that is known.
+        (
+            [["Width", *SIGNALS], DOSES],
+            [[str(at), *CURVES[0][1:]] for at in (40, 20, 10, 5, 0)],
+            "table-invalid-x",
+            2,
+        ),
+        (
+            [["Strain", *SIGNALS], DOSES],
+            [["WT", *CURVES[0][1:]], ["KO", *CURVES[1][1:]]],
+            "table-row-label",
+            2,
+        ),
+        # A group may lack its first value.
+        ([["WT", "WT", "KO", "KO", "KO"], DOSES], CURVES, None, None),
+        ([["WT", "", "KO", "", ""], DOSES], CURVES, None, None),
+        ([["A", "B", "C", "D", "E"], ["mV"] * 5, DOSES], CURVES[::-1], None, None),
+    ],
+)
+def test_a_row_of_numbers_without_x_is_no_reading(
+    head: list[list[str]], body: list[list[str]], expected: str | None, row: int | None
+) -> None:
+    rows = [*head, *body]
+    header, labels = labels_below(rows) or (rows[0], 0)
+    rows = [header, *rows[1 + labels :]]
+    found = propose_table(rows)
+    read = read_pasted(TableRequest(table_type=found.table_type, cells=rows))["table"]
+    raw = parse_sources("a" * 32, [("table.tsv", read["text"].encode())])
+    plan = PreparationPlan.model_validate(read["plan"])
+    if expected is None:
+        assert found.table_type == "column"
+        assert len(prepare(raw, plan)["observations"]) == sum(
+            bool(cell) for line in rows[1:] for cell in line
+        )
+        return
+    with pytest.raises(PreparationError) as refused:
+        prepare(raw, plan)
+    assert (refused.value.code, refused.value.params) == (expected, {"row": row})
 
 
 def test_two_letters_below_the_names_are_no_units() -> None:

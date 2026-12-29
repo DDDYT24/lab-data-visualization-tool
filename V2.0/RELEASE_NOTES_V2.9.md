@@ -64,7 +64,7 @@ Tables:
 - Groups that are plain numbers (month 5, 6, 7) in a pasted long table are read as values. As a file they work.
 - Two columns of numbers without a word that tells X, such as `carb` and `optden`, open as two groups. Choose the XY table.
 - Copying from Origin follows its documentation; the program itself was not available for a test.
-- Rows of units and comments below the names are read when they are clear. Repeats are recognised as rep, replicate or repeat with a number; under several names, other words such as m1 and m2 give each column a curve of its own. Where the labels leave open which columns belong together, the table is refused rather than averaged.
+- Rows of units and comments below the names are read when they are clear. Repeats are recognised as rep, replicate or repeat with a number; under several names, other words such as m1 and m2 give each column a curve of its own. Where the labels leave open which columns belong together, the table is refused rather than averaged. So is a table whose first row has numbers and no X, such as doses in a row of their own; write them with their unit (5 uM) or in the names. Where neither the units nor the name of the first column tell that it is X, such a row cannot be told from values: check the kind of table after pasting.
 - Pasting takes the full numbers only in the desktop program and while Excel is open. Otherwise the numbers have the digits shown.
 - A text file whose columns repeat a name is refused, although the same cells can be pasted.
 - One linked workbook per project is shown. After a backup is restored on another computer, a workbook on a network share has to be linked again.

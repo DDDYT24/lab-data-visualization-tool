@@ -241,7 +241,7 @@ OTHER_MEANINGS = {
     "web/src/domain/render-plan.ts": 1,  # the violin mark
     "web/src/components/common/render-plan-option.ts": 2,
     "api/labviz_api/research_charts.py": 1,  # the default kind of a spec
-    "api/labviz_api/table_proposal.py": 4,  # the type of a table
+    "api/labviz_api/table_proposal.py": 2,  # the type of a table
     "api/labviz_api/research_strip.py": 2,  # the spec of the point geometry, not of a chart
 }
 
