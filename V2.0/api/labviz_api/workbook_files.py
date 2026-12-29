@@ -261,8 +261,8 @@ def read_workbook(
             raise PreparationError("workbook-unsafe", str(error)) from error
         raise PreparationError("workbook-unreadable", str(error)) from error
     # openpyxl reports a damaged or foreign file with whatever its parsing meets.
-    except (BadZipFile, KeyError, ValueError, TypeError, AttributeError, IndexError, OSError,
-            SyntaxError, OverflowError, ExpatError) as error:  # fmt: skip
+    except (BadZipFile, ValueError, TypeError, AttributeError, OSError,
+            SyntaxError, OverflowError, LookupError, ExpatError) as error:  # fmt: skip
         raise PreparationError(
             "workbook-unreadable", "This file cannot be read as an Excel workbook."
         ) from error

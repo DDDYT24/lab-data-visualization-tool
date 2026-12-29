@@ -52,7 +52,8 @@ def rows_of(sheet: Any) -> Iterator[list[Any]]:
             if formula and kind != "str":
                 return UnsavedFormula()
             # One whose result is an empty text has the type of a text and no value.
-            return "" if formula or kind == "inlineStr" else None
+            # An empty text in the cell itself is what some programs write for no value.
+            return "" if formula else None
         value = text[0] if len(text) == 1 else "".join(text)
         if kind == "s":
             return shared[int(value)]
@@ -77,7 +78,7 @@ def rows_of(sheet: Any) -> Iterator[list[Any]]:
             cell, formula = attributes, False
             text.clear()
         elif tag == value_tag:
-            # The first one counts, should there be two.
+            # The first one with a text counts, should there be two.
             parser.CharacterDataHandler = None if text else text.append
         elif tag == formula_tag:
             formula = True
@@ -91,16 +92,21 @@ def rows_of(sheet: Any) -> Iterator[list[Any]]:
         elif tag == text_tag and not sound:
             # The runs of a text in the cell itself; how it is said aloud is none of it.
             parser.CharacterDataHandler = text.append
+        else:
+            parser.CharacterDataHandler = None
 
     def ended(tag: str) -> None:
         nonlocal column, sound
         if tag in (value_tag, text_tag):
             parser.CharacterDataHandler = None
         elif tag == cell_tag:
+            before = column
             if place := cell.get("r"):
                 letters = place.rstrip("0123456789")
                 column = places.get(letters) or column_index_from_string(letters)
                 places[letters] = column
+                if column <= before:
+                    raise ValueError("The cells of a row are not in their order.")
             else:
                 column += 1
             if column <= WIDTH + 1 and (value := value_of()) is not None:
@@ -116,7 +122,12 @@ def rows_of(sheet: Any) -> Iterator[list[Any]]:
     given = 0
     with sheet._get_source() as source:
         while chunk := source.read(CHUNK):
-            parser.Parse(chunk, False)
+            broken: Exception | None = None
+            try:
+                parser.Parse(chunk, False)
+            except Exception as error:
+                # The rows before it come first: they may be all that is asked for.
+                broken = error
             for at, values in ready:
                 # Blank rows count too: a few bytes can state a row number in the millions.
                 while given < at:
@@ -125,4 +136,6 @@ def rows_of(sheet: Any) -> Iterator[list[Any]]:
                         fail("row-limit", "The sheet exceeds 100,000 rows.")
                     yield values if given == at else []
             ready.clear()
+            if broken is not None:
+                raise broken
         parser.Parse(b"", True)
