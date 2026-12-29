@@ -35,6 +35,19 @@ def atomic(path: Path, value):
         temporary.unlink(missing_ok=True)
 
 
+def remove_left(path: Path, seconds=5.0):
+    """Remove what a session that was killed has left. A virus scanner or an index can hold the
+    file for a moment; the program must start all the same."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return path.unlink(missing_ok=True)
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.1)
+
+
 class Mutex:
     def __init__(self, name, acquire=True):
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -302,8 +315,7 @@ def main():
                 "A newer data schema requires a compatible desktop runtime"
             )
         for state in (running, stop):
-            if unlinked(state).exists():
-                state.unlink()
+            remove_left(unlinked(state))
         for _ in range(2):
             listener = socket.socket()
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)

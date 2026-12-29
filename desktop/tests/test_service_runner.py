@@ -33,6 +33,19 @@ class ServiceRunnerTests(unittest.TestCase):
                     module.main()
             self.assertFalse((root/'backend').exists());self.assertEqual((program/'keep.txt').read_bytes(),b'foreign data')
 
+    def test_what_a_killed_session_left_is_removed_once_another_program_lets_go_of_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            left=Path(folder)/'running.json';left.write_text('{}')
+            # Opened without the right to delete, as a virus scanner does.
+            held=open(left)
+            threading.Timer(0.4,held.close).start()
+            module.remove_left(left)
+            self.assertFalse(left.exists())
+            module.remove_left(left)
+            left.write_text('{}')
+            with open(left),self.assertRaises(PermissionError):
+                module.remove_left(left,seconds=0.2)
+
     def test_only_the_actual_loopback_listener_is_owned(self):
         with socket.socket() as listener:
             listener.bind(('127.0.0.1',0));listener.listen()
