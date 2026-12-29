@@ -626,7 +626,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     if (found.labels && found.header && latest.current.table === of) setLabelQuestion({ cells: of.cells, found: { ...found, header: found.header, labels: found.labels } });
   }
   /** How the table is read with what the user says of its rows and names. */
-  async function askLabels(cells: string[][], roles: LabelRole[], names: string[] | null) {
+  async function askLabels(cells: string[][], roles: (LabelRole | null)[], names: string[] | null) {
     const found = await researchApi.proposal(projectId, cells, { roles, ...(names && { names }) });
     return { ...found, header: found.header!, labels: found.labels! };
   }

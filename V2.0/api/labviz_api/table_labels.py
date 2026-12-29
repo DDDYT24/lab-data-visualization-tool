@@ -54,8 +54,9 @@ _POWER = re.compile(r"[x×*\s]*10\s*(?:\^\s*-?\d+|[⁰¹²³⁴-⁹⁻]+)")
 
 
 class Reading(NamedTuple):
-    #: What each row directly below the names is; the last one is the first row of data.
-    roles: list[LabelRole]
+    #: What each row directly below the names is; the last one is the first row of data. None
+    #: where numbers can be either: only the user knows it, and a guess would lose or add values.
+    roles: list[LabelRole | None]
     #: The name of each column, by these roles or as the user wrote them.
     names: list[str]
     #: The columns of each group, by their places.
@@ -90,11 +91,12 @@ def _names(cells: Iterable[str]) -> bool:
 
 def _says_what_was_set(cell: str) -> bool:
     """Whether a name is that of a dose, a time or a repeat, as in front of a row of labels."""
-    if _REPEAT.fullmatch(cell):
+    if cell == "#" or _REPEAT.fullmatch(cell):
         return True
     # One letter is the name of a sample: x, h.
     few = len(cell) > 1 and len(_BRACKETS.sub("", cell).split()) <= 2
-    return few and says_quantity(cell) and not _FOUND.search(cell)
+    # Not taken apart at its capitals: pH names no hours.
+    return few and says_quantity(cell.casefold()) and not _FOUND.search(cell)
 
 
 def _may_be_label(row: list[str], numeric: list[bool], named: bool, filled: bool) -> bool:
@@ -106,7 +108,7 @@ def _may_be_label(row: list[str], numeric: list[bool], named: bool, filled: bool
         if named:
             return _says_what_was_set(first)
         # Above an X; "0 h" is one itself.
-        said = numeric[0] and _word(first) and not first[0].isdigit()
+        said = numeric[0] and not is_value(first) and not first[0].isdigit()
         return said and not _UNTREATED.fullmatch(_NUMBERED.sub("", first))
     words = any(number and _word(cell) for cell, number in zip(row, numeric, strict=True))
     return words and not (first and is_value(first))
@@ -188,27 +190,22 @@ def refuse_labels(raw: dict[str, Any], data_rows: list[list[str]] | None) -> Non
         )
 
 
-def _guess(rows: list[list[str]], count: int) -> list[LabelRole]:
+def _guess(rows: list[list[str]], count: int) -> list[LabelRole | None]:
     found = labels_below(rows)
     known = found[1] if found else 0
     body = [rows[0], *rows[1 + count :]]
     with_x = propose_table(body).table_type != "column"
-    named = _names([row[0] for row in body[1 : 1 + KNOWN_BY]])
-    roles: list[LabelRole] = []
+    roles: list[LabelRole | None] = []
     for at, row in enumerate(rows[1 : 1 + count], 1):
         if "unit" not in roles and known_units(row):
             roles.append("unit")
         elif at <= known or not any(map(_number, row)):
             roles.append("comment")
         elif _blank(row[0]):
-            roles.append("comment" if with_x else "data")
+            # No value can stand there without its X or its name.
+            roles.append("comment" if with_x else None)
         else:
-            # A row with a name of its own holds data, unless it says what was set. Among rows
-            # with names that is sure only where repeats have the same.
-            values = [cell for cell in row[1:] if not _blank(cell)]
-            sure = with_x and _says_what_was_set(row[0])
-            again = len(set(values)) < len(values)
-            roles.append("comment" if sure and (again or not named) else "data")
+            roles.append(None)
     return roles
 
 
@@ -225,7 +222,9 @@ def _told_apart(names: list[str], units: list[list[str]], others: list[list[str]
 
 
 def read_labels(
-    rows: list[list[str]], roles: list[LabelRole] | None = None, names: list[str] | None = None
+    rows: list[list[str]],
+    roles: list[LabelRole | None] | None = None,
+    names: list[str] | None = None,
 ) -> Reading | None:
     """How a table with labels below its names is read: by the program's guess, or by what the
     user says of the rows and the names. None for an ordinary table."""
@@ -239,7 +238,7 @@ def read_labels(
     below = rows[1 : 1 + len(roles)]
     others = [row for row, role in zip(below, roles, strict=True) if role == "comment"]
     units = [row for row, role in zip(below, roles, strict=True) if role == "unit"]
-    data = [row for row, role in zip(below, roles, strict=True) if role == "data"]
+    data = [row for row, role in zip(below, roles, strict=True) if role in ("data", None)]
     body = [*data, *rows[1 + len(roles) :]]
     clear = True
     if names is None or len(names) != len(rows[0]):

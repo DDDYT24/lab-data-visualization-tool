@@ -83,7 +83,8 @@ class TableCells(ResearchModel):
 
     cells: GridCells
     #: What the user says of the rows directly below the names, and the names as written.
-    roles: Annotated[list[LabelRole], Field(max_length=MAX_LABELS + 1)] | None = None
+    #: None for a row that the user has not said anything of yet.
+    roles: Annotated[list[LabelRole | None], Field(max_length=MAX_LABELS + 1)] | None = None
     names: LabelCells | None = None
     #: Rows that the user has said are data, so that they are not asked about.
     data_rows: Annotated[list[LabelCells], Field(max_length=MAX_DATA_ROWS)] = Field(

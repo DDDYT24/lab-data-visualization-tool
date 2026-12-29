@@ -62,6 +62,7 @@ def test_rows_that_may_be_labels_are_asked_about(rows: list[list[str]]) -> None:
         "Time|WT/0 h|1/|2",
         "Group|A|B/x|10|20/y|11|21",
         "Time|WT/0 h|1/2|2/4|3/6|4",
+        "Parameter|A|B|C/pH|7.4|7.4|7.1/Nitrate|1.2|2.3|3.1/Oxygen|8.1|7.9|8.4",
         "ion|v/K|1/Na|2/K|3/Na|4",
         "Dose|Viability/vehicle|100/vehicle|98/1|90/1|91/10|60/10|58",
         "Dose|WT|KO/control|1.2|1.3/1|2|2.1/3|4|5/10|6|7",
@@ -82,20 +83,22 @@ def test_an_ordinary_table_has_no_step_more(text: str) -> None:
         ("Dose|WT|KO/|%|%/1|60|3/2|50|4/3|40|5", ["unit", "data"]),
         ("Time|A|B/h|mV|mV/0,5|1,1|1,2/1,5|2,1|2,2/2,5|3,1|3,2/3,5|3,3|3,4", ["unit", "data"]),
         ("Day|A|B/|10^6|10^6/1|2|3/2|3|4/3|4|5", ["comment", "data"]),
-        # A row with a name of its own is taken out only where it says what was set.
-        ("Dose|WT|KO/lowest|1.2|1.3/1|2|2.1/3|4|5/10|6|7", ["data", "data"]),
-        ("Strain|A|A|B|B/Dose|5|5|10|10/s1|1|2|3|4/s2|2|3|4|5", ["comment", "data"]),
-        ("Strain|A|B/Time|5|10/s1|1|2/s2|2|3/s3|3|4", ["data", "data"]),
-        ("Strain|A|A|B|B/Rep|1|2|1|2/s1|1|2|3|4/s2|2|3|4|5", None),
+        # A row of numbers with a name of its own can be either: the user has to say it.
+        ("Dose|WT|KO/lowest|1.2|1.3/1|2|2.1/3|4|5/10|6|7", [None, "data"]),
+        ("Strain|A|A|B|B/Dose|5|5|10|10/s1|1|2|3|4/s2|2|3|4|5", [None, "data"]),
+        ("Time|V|V|V|V/Mouse|1|2|3|4/0|1|2|3|4/5|2|3|4|5/9|3|4|5|6", [None, "data"]),
+        ("Time|V|V|V|V/#|5|5|10|10/0|1|2|3|4/5|2|3|4|5/9|3|4|5|6", [None, "data"]),
+        ("Strain|A|B/Time|5|10/s1|1|2/s2|2|3/s3|3|4", [None, "data"]),
+        ("Strain|A|A|B|B/Rep|1|2|1|2/s1|1|2|3|4/s2|2|3|4|5", [None, "data"]),
     ],
 )
-def test_what_such_rows_are_taken_for(text: str, roles: list[str] | None) -> None:
+def test_what_such_rows_are_taken_for(text: str, roles: list[str | None]) -> None:
     cells = [line.split("|") for line in text.split("/")]
     reading = read_labels(cells)
-    assert reading and (roles is None or reading.roles == roles)
+    assert reading and reading.roles == roles
     assert refusal(cells) == "table-labels-open"
     # Data keep their row, whatever was taken out.
-    kept = [cells[at] for at, role in enumerate(reading.roles, 1) if role == "data"]
+    kept = [cells[at] for at, role in enumerate(reading.roles, 1) if role in ("data", None)]
     assert cells[len(reading.roles)] in kept
 
 

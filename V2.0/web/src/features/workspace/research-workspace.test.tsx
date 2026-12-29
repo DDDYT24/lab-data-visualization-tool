@@ -1641,7 +1641,7 @@ describe("a table nobody has said anything of yet", () => {
   });
 
   it("takes units from a row of their own into its names once the user has said so, as one step that undo takes back", async () => {
-    const labelled = (header: string[], groups: { label: string; columns: number[] }[], roles: ("unit" | "comment" | "data")[] = ["unit", "comment", "data"]) =>
+    const labelled = (header: string[], groups: { label: string; columns: number[] }[], roles: ("unit" | "comment" | "data" | null)[] = ["unit", null, "data"]) =>
       ({ ...curve, header, labels: { roles, groups, clear: true, refusal: null } });
     const ask = vi.spyOn(researchApi, "proposal").mockImplementation(async (_, __, said) => said?.roles?.[1] === "data"
       ? labelled(["Time (h)", "V (mV)", "V (mV)"], [{ label: "V (mV)", columns: [1, 2] }], said.roles)
@@ -1658,10 +1658,13 @@ describe("a table nobody has said anything of yet", () => {
     expect(type()).toContain("Column");
     expect(grid()).toContain("mV");
     expect(question()!.textContent).toContain("5 (mV)");
-    // The row of numbers is said to be data.
+    // Only the user knows what the row of numbers is.
+    expect(question()!.querySelector('[aria-label="Row 3"]')!.textContent).toBe("Choose");
+    expect(inside("Read it this way").disabled).toBe(true);
     await act(async () => { question()!.querySelector('[aria-label="Row 3"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "Data")!.click());
     await vi.waitFor(() => expect(question()!.textContent).toContain("V (mV) × 2"));
+    expect(inside("Read it this way").disabled).toBe(false);
     await act(async () => inside("Read it this way").click());
     await vi.waitFor(() => expect(type()).toContain("XY"));
     expect(ask.mock.lastCall![2]).toMatchObject({ roles: ["unit", "data", "data"] });

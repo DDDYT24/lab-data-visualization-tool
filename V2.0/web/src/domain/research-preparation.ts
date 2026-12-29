@@ -127,10 +127,10 @@ export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kin
   /** The names above the columns where they only number the repeats of a series: one name for each series. */
   header: z.array(z.string()).optional(),
   /**
-   * What the rows below the names seem to be, the first row of data last, and the columns of each group under
+   * What the rows below the names seem to be, the first row of data last and null where only the user knows it, and the columns of each group under
    * the names in `header`. The user confirms or corrects it. `clear` is false where every column got a name of its own.
    */
-  labels: z.object({ roles: z.array(labelRoleSchema), groups: z.array(z.object({ label: z.string(), columns: z.array(z.number()) })), clear: z.boolean(),
+  labels: z.object({ roles: z.array(labelRoleSchema.nullable()), groups: z.array(z.object({ label: z.string(), columns: z.array(z.number()) })), clear: z.boolean(),
     refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable() }).optional(),
   /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
   records: z.literal(true).optional() });

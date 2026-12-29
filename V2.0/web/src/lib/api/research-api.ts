@@ -101,7 +101,7 @@ export const researchApi = {
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** How cells that were just pasted seem to be meant; their first rows show it. */
-  proposal(id: string, cells: string[][], said: { roles?: LabelRole[]; names?: string[]; dataRows?: string[][] } = {}) {
+  proposal(id: string, cells: string[][], said: { roles?: (LabelRole | null)[]; names?: string[]; dataRows?: string[][] } = {}) {
     return request(path(id) + "/table/proposal", tableProposalSchema, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: cells.slice(0, 5001), ...said }),
     });

@@ -49,7 +49,7 @@ function Question({ question: { cells, found: first }, project }: { question: La
   useEffect(() => () => { asked.current += 1; clearTimeout(later.current); }, []);
 
   /** How the table is read with these roles and names; null when another question came after, or there is no answer. */
-  async function ask(nextRoles: LabelRole[], nextNames: string[] | null) {
+  async function ask(nextRoles: (LabelRole | null)[], nextNames: string[] | null) {
     clearTimeout(later.current);
     const turn = asked.current += 1;
     try {
@@ -73,10 +73,14 @@ function Question({ question: { cells, found: first }, project }: { question: La
     setNames(next); asked.current += 1; clearTimeout(later.current);
     later.current = setTimeout(() => void ask(roles, next), 300);
   }
+  /** Every row's role, once the user has said those that only they know. */
+  const said = roles.filter((role) => role !== null);
+  const open = said.length < roles.length;
   async function confirm() {
+    if (open) return;
     setTaking(true);
     const last = await ask(roles, names);
-    if (last) project.takeLabels(cells, last, roles); else setTaking(false);
+    if (last) project.takeLabels(cells, last, said); else setTaking(false);
   }
   const shown = names ?? found.header;
   const cell = { px: 1, py: 0.5, textAlign: "left", fontWeight: 400, whiteSpace: "nowrap", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", fontVariantNumeric: "tabular-nums" } as const;
@@ -103,8 +107,9 @@ function Question({ question: { cells, found: first }, project }: { question: La
           <tbody>
             {roles.map((role, row) => <tr key={row}>
               <Box component="th" scope="row" sx={side}>
-                <TextField select size="small" fullWidth value={role} disabled={taking} onChange={(event) => choose(row, event.target.value as LabelRole)}
-                  slotProps={{ select: { SelectDisplayProps: { "aria-label": t("row", { row: row + 2 }) } } }}>
+                <TextField select size="small" fullWidth value={role ?? ""} autoFocus={role === null && roles.indexOf(null) === row} disabled={taking} onChange={(event) => choose(row, event.target.value as LabelRole)}
+                  slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { "aria-label": t("row", { row: row + 2 }) },
+                    ...(role === null && { renderValue: () => <Box component="span" sx={{ color: "warning.main", fontWeight: 600 }}>{t("choose")}</Box> }) } }}>
                   {labelRoles.map((item) => <MenuItem key={item} value={item}>{t(item)}</MenuItem>)}
                 </TextField>
               </Box>
@@ -114,13 +119,13 @@ function Question({ question: { cells, found: first }, project }: { question: La
           </tbody>
         </Box>
       </Box>
-      {!clear && <Alert severity="warning">{t("unclear")}</Alert>}
+      {!clear && !open && <Alert severity="warning">{t("unclear")}</Alert>}
       {!!found.labels.refusal && <Alert severity="error">{refusalText(found.labels.refusal)}</Alert>}
       {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
     </DialogContent>
     <DialogActions>
       <Button disabled={taking} onClick={project.leaveLabels}>{t("later")}</Button>
-      <Button variant="contained" disabled={taking} onClick={() => void confirm()}>{t("confirm")}</Button>
+      <Button variant="contained" disabled={taking || open} onClick={() => void confirm()}>{t("confirm")}</Button>
     </DialogActions>
   </>;
 }
