@@ -45,6 +45,15 @@ PASTED_NAME = "pasted-table.tsv"
 ROW_HEADERS = {"grouped": "Factor B", "xy": "X"}
 
 
+#: What a row directly below the names of a table is.
+LabelRole = Literal["unit", "comment", "data"]
+#: How far below the names labels are looked for.
+MAX_LABELS = 12
+#: How many of them the user can say are data, in the files of one import.
+MAX_DATA_ROWS = LIMITS["filesPerImport"] * (MAX_LABELS + 1)
+LabelCells = Annotated[
+    list[Annotated[str, Field(max_length=2000)]], Field(max_length=LIMITS["columnsPerFile"])
+]
 #: What ``table_to_long`` writes for each value, in this order.
 TABLE_FIELDS = ("group", "sample", "unit", "repeat", "value")
 #: Those a table of means adds.

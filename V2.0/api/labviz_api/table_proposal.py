@@ -614,15 +614,33 @@ def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     # Of two rows of units neither is a comment.
     if units is None or any(row[0] and row != units for row in known):
         return None
+    names = named_by(rows[0], [units], [row for row in labels if row is not units])
+    return (names, len(labels)) if names else None
+
+
+def known_units(row: list[str]) -> bool:
+    return any(row) and all(_KNOWN.fullmatch(cell) for cell in row if cell) and not _letters(row)
+
+
+def says_quantity(cell: str) -> bool:
+    """Whether a cell names a quantity that is set, such as a dose or a time."""
+    return _says(_X, cell)
+
+
+def named_by(
+    header: list[str], units: list[list[str]], comments: list[list[str]]
+) -> list[str] | None:
+    """The names of the columns with the labels below them, or None where these leave open which
+    columns are repeats of one sample. Units of a second row are read as a comment."""
+    comments = [*units[1:], *comments]
+    unit = units[0] if units else [""] * len(header)
     # The words for a mean and its error end a name: "WT, Mean" beside "WT, SD".
     others = sorted(
-        (row for row in labels if row is not units),
+        comments,
         key=lambda row: any(group_of(f"x {cell}", "mean") == "x" for cell in row if cell),
     )
-    said = [bool(cells) and any(cells) for cells in zip(units, *others, strict=True)]
-    heads = _split([cell.strip() for cell in rows[0]], units, said)
-    names = _told_apart(heads, others)
-    return (names, len(labels)) if names else None
+    said = [any(cells) for cells in zip(unit, *others, strict=True)]
+    return _told_apart(_split([cell.strip() for cell in header], unit, said), others)
 
 
 def _parted(columns: list[Column]) -> tuple[Column, Column] | None:

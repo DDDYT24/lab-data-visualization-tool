@@ -34,6 +34,7 @@ from .research_reuse import (
 from .research_template_store import template_rows, template_text
 from .research_tiff import tiff_resolution
 from .research_work import ProjectRows, Work, research_access
+from .table_labels import refuse_labels
 from .table_rules import LIMITS
 from .workflow_template import AnyTemplate
 
@@ -44,6 +45,7 @@ UPLOADS = File(..., alias="file")
 MAPPING_FORM = Form("{}")
 TABLES_FORM = Form(None)
 REVISION_FORM = Form(None, alias="expectedRevision")
+DATA_FORM = Form(False, alias="labelsAreData")
 
 
 #: The largest template file read; a recipe without data is far smaller.
@@ -155,6 +157,7 @@ def preview(
     mapping: str = MAPPING_FORM,
     tables: str | None = TABLES_FORM,
     expected_revision: str | None = REVISION_FORM,
+    labels_are_data: bool = DATA_FORM,
 ) -> dict[str, Any]:
     """Draw a template from new data.
 
@@ -204,6 +207,9 @@ def preview(
             parse_sources(project_id, [file], names=names_for(spec.sources[filled[index]]))
             for index, file in enumerate(payloads)
         ]
+        for raw in raws:
+            if not labels_are_data:
+                refuse_labels(raw, None)
         return preview_template(
             active,
             project_id,

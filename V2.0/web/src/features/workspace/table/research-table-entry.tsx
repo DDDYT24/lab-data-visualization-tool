@@ -148,7 +148,8 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
     // The table is there: from now on the room is for it.
     if (count > 1 && untouched) setSetupChosen(false);
     if (count > 1 || untouched || numericHeader) setStatus({ kind: "pasted", after: next, count, numericHeader, dropped });
-    set({ cells: next, ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
+    // What was said of rows holds under the names they stood under.
+    set({ cells: next, ...((untouched || row === 0) && { dataRows: undefined }), ...(dropped && { excluded: orNone(excluded), struck: orNone(struckLeft) }) }, { key: "paste", on: untouched ? "A1" : `${letter(column)}${row + 1}` });
     if (count > 1 && untouched) onPasted?.(next);
   }
   const latest = useRef(write);

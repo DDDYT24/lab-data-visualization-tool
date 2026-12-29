@@ -24,9 +24,13 @@ from .table_rules import (
     GIVEN_FIELDS,
     LIMITS,
     MAX_BLOCKS,
+    MAX_DATA_ROWS,
+    MAX_LABELS,
     TABLE_FIELDS,
     ChartTableStep,
     ErrorKind,
+    LabelCells,
+    LabelRole,
     Replicates,
     TableBlock,
     fail,
@@ -145,6 +149,21 @@ class PrismOrigin(ResearchModel):
     table: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class LabelReading(ResearchModel):
+    """The names of a workbook and the rows below them, as they stood when the user confirmed what
+    each row is and how the columns are named. It holds for these very cells only."""
+
+    rows: Annotated[list[LabelCells], Field(min_length=2, max_length=MAX_LABELS + 2)]
+    roles: Annotated[list[LabelRole], Field(min_length=1, max_length=MAX_LABELS + 1)]
+    names: LabelCells
+
+    @model_validator(mode="after")
+    def one_role_each(self) -> LabelReading:
+        if len(self.rows) != len(self.roles) + 1:
+            raise ValueError("Each row below the names has one role.")
+        return self
+
+
 class WorkbookOrigin(ResearchModel):
     """The version of a linked workbook that the data were read from: a name, never a path."""
 
@@ -156,6 +175,8 @@ class WorkbookOrigin(ResearchModel):
     sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     #: Cells were changed in LabViz since they were read.
     edited: bool = Field(default=False, exclude_if=lambda value: not value)
+    #: How the user has said its names and the rows below them are read.
+    labels: LabelReading | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TableStep(ResearchModel):
@@ -227,6 +248,10 @@ class PreparationPlan(ResearchModel):
     date_order: DateOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: Where the data come from when they follow a workbook.
     workbook: WorkbookOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Rows near the names that look like units or comments, and that the user has said are data.
+    data_rows: Annotated[list[LabelCells], Field(max_length=MAX_DATA_ROWS)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def chart_table_is_standalone(self) -> PreparationPlan:

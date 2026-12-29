@@ -233,6 +233,7 @@ RefusalCode = Literal[
     "table-invalid-x",
     "table-names-first",
     "table-dates-first",
+    "table-labels-open",
     "table-long",
     "table-group-empty",
     "table-pair-columns",
@@ -466,6 +467,7 @@ def readable[Row, Item](rows: Iterable[Row], read: Callable[[Row], Item]) -> tup
 #: is shown as the example, and what it is with a decimal point and with a decimal comma.
 OFFERS: dict[RefusalCode, tuple[str, ...]] = {
     "table-signs": ("example", "point", "comma"),
+    "table-labels-open": ("files",),
     "table-long": ("more", "value1", "value2", "value3", "value4"),
     "table-dates-first": ("names", "value1", "value2", "value3", "value4"),
     "date-order": ("dmy", "mdy"),

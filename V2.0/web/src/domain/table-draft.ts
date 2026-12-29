@@ -13,6 +13,8 @@ export type TableDraft = Omit<TableOptions, "replicates"> & {
   origin?: PrismOrigin;
   /** The version of the linked workbook its cells were read from. */
   workbook?: WorkbookOrigin;
+  /** Rows that look like units or comments, and that the user has said are data. */
+  dataRows?: string[][];
 };
 /** The words of a new table, in the language of the screen. */
 type Words = (key: "templateFactorB" | "templateX" | "templateOutcome" | "templateGroupA" | "templateGroupB" | "defaultBatch") => string;

@@ -34,9 +34,9 @@ from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
 from .research_work import ProjectRows, Work
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
+from .table_labels import labels_in_files, read_labels, refuse_labels, unread_labels
 from .table_proposal import (
     are_records,
-    labels_below,
     names_and_values,
     one_name_each,
     propose_table,
@@ -162,11 +162,21 @@ def inspect_sources(
                 raise PreparationError("aggregate-byte-limit", "Combined inputs exceed 100 MiB.")
             inputs.append((file.filename or "data.csv", payload))
         raw = parse_sources(project_id, inputs)
+        labelled = labels_in_files(raw, None)
+        names = [name for name in raw["columns"] if not name.startswith("__labviz_")]
         return {
             "columns": raw["columns"],
             "sources": raw["sources"],
             "rows": len(raw["rows"]),
             "proposal": proposed_roles(raw),
+            # Files with rows below their names that may be labels. One alone is read as a table,
+            # where the user says what they are.
+            **({"labelled": labelled} if labelled else {}),
+            **(
+                {"cells": [names, *([row["cells"][name] for name in names] for row in raw["rows"])]}
+                if labelled and len(inputs) == 1
+                else {}
+            ),
         }
 
 
@@ -206,6 +216,9 @@ def preview_research(
                     )
                 inputs.append((file.filename or "data.csv", payload))
             raw = parse_sources(project_id, inputs, batch=(batch_label or "").strip() or None)
+            # Of a table from the grid it was asked there.
+            if not from_table(plan.model_dump(mode="json", by_alias=True)):
+                refuse_labels(raw, plan.data_rows)
         else:
             head = active_store.head(project_id)
             if head is None:
@@ -259,9 +272,23 @@ def propose_reading(
     require_project_access(repository, project_id, user, guest_token, ready=True)
     work.available()
     rows = grid(TableRequest(table_type="column", cells=body.cells))
-    header, labels = labels_below(rows) or (None, 0)
-    if header:
-        rows = [header, *rows[1 + labels :]]
+    asked = body.roles is not None or unread_labels(rows, body.data_rows)
+    if asked and (reading := read_labels(rows, body.roles, body.names)):
+        found = reading.proposal
+        return {
+            "tableType": found.table_type,
+            "kind": found.kind,
+            **({"replicates": found.replicates} if found.replicates else {}),
+            "header": reading.names,
+            # Shown to be confirmed: nothing is drawn of the table before.
+            "labels": {
+                "roles": reading.roles,
+                "groups": [{"label": label, "columns": at} for label, at in reading.groups],
+                "clear": reading.clear,
+                "refusal": reading.refusal,
+            },
+        }
+    header = None
     if repeats := one_name_each(rows):
         header = repeats
         rows = [header, *rows[1:]]
@@ -272,8 +299,6 @@ def propose_reading(
         # Only where the headers say what stands beside a value.
         **({"replicates": found.replicates} if found.replicates else {}),
         **({"header": header} if header else {}),
-        # Rows below the header that belong to it and are no values.
-        **({"labelRows": labels} if labels else {}),
         **({"long": long} if long else {}),
         **({"records": True} if found.table_type == "column" and are_records(rows) else {}),
     }

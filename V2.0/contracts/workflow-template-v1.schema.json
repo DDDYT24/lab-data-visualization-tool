@@ -872,6 +872,56 @@
       "title": "HeatSpec",
       "type": "object"
     },
+    "LabelReading": {
+      "additionalProperties": false,
+      "description": "The names of a workbook and the rows below them, as they stood when the user confirmed what\neach row is and how the columns are named. It holds for these very cells only.",
+      "properties": {
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "maxItems": 14,
+          "minItems": 2,
+          "title": "Rows",
+          "type": "array"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "unit",
+              "comment",
+              "data"
+            ],
+            "type": "string"
+          },
+          "maxItems": 13,
+          "minItems": 1,
+          "title": "Roles",
+          "type": "array"
+        },
+        "names": {
+          "items": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rows",
+        "roles",
+        "names"
+      ],
+      "title": "LabelReading",
+      "type": "object"
+    },
     "LongStep": {
       "additionalProperties": false,
       "properties": {
@@ -1222,6 +1272,27 @@
             }
           ],
           "default": null
+        },
+        "dataRows": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                "maxItems": 128,
+                "type": "array"
+              },
+              "maxItems": 65,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Datarows"
         }
       },
       "required": [
@@ -2576,6 +2647,17 @@
           "default": false,
           "title": "Edited",
           "type": "boolean"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LabelReading"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

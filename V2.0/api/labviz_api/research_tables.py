@@ -25,15 +25,20 @@ from .research_preparation import (
     TableStep,
     WorkbookOrigin,
 )
+from .table_labels import unread_labels
 from .table_rules import (
     ERROR_KINDS,
     LIMITS,
     LINE_BREAK,
+    MAX_DATA_ROWS,
+    MAX_LABELS,
     NUMERIC_HEADER,
     PASTED_NAME,
     ChartTableStep,
     ChartTableType,
     DecimalSign,
+    LabelCells,
+    LabelRole,
     Replicates,
     StruckCells,
     by_group,
@@ -77,6 +82,13 @@ class TableCells(ResearchModel):
     """A grid nobody has said anything of yet."""
 
     cells: GridCells
+    #: What the user says of the rows directly below the names, and the names as written.
+    roles: Annotated[list[LabelRole], Field(max_length=MAX_LABELS + 1)] | None = None
+    names: LabelCells | None = None
+    #: Rows that the user has said are data, so that they are not asked about.
+    data_rows: Annotated[list[LabelCells], Field(max_length=MAX_DATA_ROWS)] = Field(
+        default_factory=list
+    )
 
 
 class TableRequest(ResearchModel):
@@ -101,6 +113,10 @@ class TableRequest(ResearchModel):
     workbook: WorkbookOrigin | None = None
     #: Asked for by the user: empty the cells that hold a word for "no value".
     clear_words: bool = False
+    #: Rows below the names that look like labels, and that the user has said are data.
+    data_rows: Annotated[list[LabelCells], Field(max_length=MAX_DATA_ROWS)] = Field(
+        default_factory=list
+    )
     #: Asked for by the user: a long table as one column per group, by these headers.
     long: LongColumns | None = None
     #: Asked for by the user: take currency, percent and thousands out of the numbers, which
@@ -151,6 +167,16 @@ def tsv(headers: list[str], body: list[list[str]]) -> str:
     return output.getvalue()
 
 
+def labels_open(request: TableRequest, rows: list[list[str]]) -> bool:
+    """Whether rows below the names may be labels and nobody has said how they are read.
+    Prism keeps names and units apart from its values, so its tables have no such rows."""
+    return (
+        request.table_type not in CHART_TABLES
+        and request.origin is None
+        and unread_labels(rows, request.data_rows)
+    )
+
+
 def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
     """The table's cells and, once its headers can be named, its TSV and the plan that reads it.
 
@@ -161,6 +187,11 @@ def read_pasted(request: TableRequest, namespace: str = "") -> dict[str, Any]:
         rows = grid(request)
     except PreparationError as error:
         return {"cells": [], "table": None, "refusal": error.body()}
+    if labels_open(request, rows):
+        unread = PreparationError(
+            "table-labels-open", "Say what the rows below the names are.", files=0
+        )
+        return {"cells": rows, "table": None, "refusal": unread.body()}
     marks: dict[str, Any] = {}
     if request.long:
         rows, request = read_long(request, rows, request.long)
@@ -334,6 +365,7 @@ def read_rows(request: TableRequest, rows: list[list[str]], namespace: str) -> d
         analysis_unit="observation" if given else "experimental_unit",
         missing_reason=request.unpaired_reason if paired else None,
         workbook=request.workbook,
+        data_rows=request.data_rows or None,
     )
     return {
         "cells": [headers, *body],
@@ -393,6 +425,7 @@ def saved_table(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any] | N
         name: value
         for name, value in (
             ("origin", steps[0].get("origin")),
+            ("dataRows", plan.get("dataRows")),
             ("workbook", plan.get("workbook")),
             ("struck", struck),
             ("struckReason", reason if struck else None),

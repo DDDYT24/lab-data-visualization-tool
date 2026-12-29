@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
@@ -32,9 +32,10 @@ from .research_preparation import (
 from .research_reuse import Renames, map_plan, renamed_chart
 from .research_store import ResearchStore, listed_labels
 from .research_survival_chart import SurvivalChartRequest, survival_chart
-from .research_tables import TableRequest, excluded_cells, grid
+from .research_tables import TableRequest, excluded_cells, grid, labels_open
 from .result_difference import count_facts, difference, result_facts, survival_facts
 from .table_changes import LISTED, Changes, Table, compare_tables, place_cells, plain
+from .table_labels import labels_in_files
 from .table_rules import LIMITS, canonical, struck_values, with_points
 from .workbook_files import read_workbook
 from .workflow_template import TemplateChart
@@ -92,6 +93,8 @@ class NewVersion:
     rows: list[list[str]]
     #: The merged cells and hidden rows, which the text does not show.
     marks: dict[str, Any]
+    #: The rows of units and comments that are no longer among `rows`.
+    labels: int = 0
 
 
 #: The longest file name Windows keeps, and that the data record.
@@ -460,6 +463,7 @@ def compare_workbook(
 ) -> dict[str, Any]:
     version = read_version(name, payload, request.sheet, request.header_row)
     if request.table is not None:
+        version = read_as_before(version, request.table)
         answer = compare_grid(project_id, request, request.table, version)
     else:
         answer = compare_files(store, project_id, request, version, files)
@@ -481,21 +485,47 @@ def nothing_before(answer: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def read_as_before(version: NewVersion, table: TableRequest) -> NewVersion:
+    """The new version with its names and label rows read as the user has confirmed them for the
+    one before. Where one of these cells is another, the reading does not hold."""
+    labels = table.workbook.labels if table.workbook else None
+    if labels is None:
+        return version
+    width = max(len(labels.names), *map(len, (*labels.rows, *version.rows)))
+    rows = [[*row, *[""] * (width - len(row))] for row in version.rows]
+    held = [[*row, *[""] * (width - len(row))] for row in labels.rows]
+    if [list(map(str.strip, row)) for row in rows[: len(held)]] != held:
+        return version
+    below = zip(rows[1 : len(held)], labels.roles, strict=True)
+    data = [row for row, role in below if role == "data"]
+    return replace(
+        version,
+        origin=version.origin.model_copy(update={"labels": labels}),
+        rows=[[*labels.names, *[""] * (width - len(labels.names))], *data, *rows[len(held) :]],
+        labels=len(labels.roles) - len(data),
+    )
+
+
 def compare_grid(
     project_id: str, request: WorkbookRequest, table: TableRequest, version: NewVersion
 ) -> dict[str, Any]:
     changed = {"cells": version.rows, "excluded": [], "struck": [], "origin": None}
     new = table.model_copy(update=changed | {"workbook": version.origin})
-    read_or_refuse(new, project_id)
     new_rows = grid(new)
+    # It can be taken over all the same; the user is asked there, and until then has no result.
+    unread = labels_open(new, new_rows)
+    if not unread:
+        read_or_refuse(new, project_id)
     rows = grid(table)
     chart_table = table.table_type in {"contingency", "survival"}
     steps: list[Any] = list(table.steps) if isinstance(table, DraftTable) else []
     if len(rows) < 2:
         return nothing_before(grid_answer(new_rows, {}, steps, None, chart_table=chart_table))
     old_line = table.workbook.header_row if table.workbook else 1
+    if table.workbook and (labels := table.workbook.labels):
+        old_line += sum(role != "data" for role in labels.roles)
     before = grid_table(table, rows, old_line)
-    after = grid_table(new, new_rows, version.origin.header_row)
+    after = grid_table(new, new_rows, version.origin.header_row + version.labels)
     if chart_table:
         marks = {(row - 1, column): "" for row, column in struck_values(rows, table.struck, 0)}
     else:
@@ -520,12 +550,13 @@ def compare_grid(
                 ],
             }
         )
-        names = new_names(before, after, changes)
+        # What the columns are called now is not known before the user has read the labels.
+        names = {} if unread else new_names(before, after, changes)
         steps = renamed_plan(plan, before, names).steps[1:]
         renames = Renames(plan, names)
     answer = grid_answer(new_rows, placed, steps, renames, chart_table=chart_table)
     result = None
-    if not questions and not changes.nothing:
+    if not questions and not changes.nothing and not unread:
         result = grid_result(project_id, request, table, new, answer, renames)
     return {
         "first": False,
@@ -674,7 +705,8 @@ def compare_files(
         ]
     spec = request.spec
     result = None
-    if questions or changes.nothing or not plan.mapping.value:
+    unread = labels_in_files(new_raw, plan.data_rows)
+    if questions or changes.nothing or not plan.mapping.value or unread:
         pass
     elif spec is None:
         result = readable(lambda: prepare(new_raw, mapped))

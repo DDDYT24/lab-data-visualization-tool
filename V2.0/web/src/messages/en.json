@@ -1132,6 +1132,7 @@
     "table-invalid-x": "Row {row}: X must be a number or a date.",
     "table-dates-first": "{column} holds dates such as “{cell}”.",
     "table-group-empty": "{count, plural, =1 {Row {row} has} other {Row {row} and others, # in all, have}} a value but no {column}. Fill it in or delete the rows.",
+    "table-labels-open": "Rows below the names may hold units or comments. Nothing is drawn before you say what they are.",
     "table-long": "{column} repeats group names such as “{cell}”.",
     "table-names-first": "{column} holds names such as “{cell}”, not numbers.",
     "table-no-value": "Row {row}, {column}: “{cell}” stands for no value. {count, plural, one {It is the only such cell.} other {There are # such cells.}}",
@@ -1552,7 +1553,23 @@
     "formattingHelp": "Label formatting for {field}",
     "formattingExamples": "Use {subscript} for a subscript, {superscript} for a superscript, or {italics} for italics."
   },
+  "tableLabels": {
+    "title": "What are the rows below the names?",
+    "names": "Names",
+    "name": "Name of column {column}",
+    "row": "Row {row}",
+    "unit": "Units",
+    "comment": "Comment",
+    "data": "Data",
+    "unclear": "The labels do not tell which columns are repeats, so each is its own group. Columns with the same name become one.",
+    "later": "Not now",
+    "confirm": "Read it this way"
+  },
   "researchTable": {
+    "labelsAsk": "Say what they are",
+    "labelsHint": "Units, comments or data",
+    "labelsAsData": "They are data",
+    "labelsAsDataHint": "Reads these rows as values. Open a file with units or comments by itself.",
     "wordsClear": "{count, plural, one {Empty this cell} other {Empty these # cells}}",
     "wordsHint": "Empty cells are left out of the chart",
     "missingLeaveOut": "{count, plural, =0 {Leave out missing entries} one {Leave out the missing entry} other {Leave out # missing entries}}",

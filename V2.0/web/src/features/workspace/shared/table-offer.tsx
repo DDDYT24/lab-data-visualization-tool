@@ -10,7 +10,7 @@ import type { DateOrder, DecimalSign, LongColumns } from "@/domain/research-prep
  * of the rows or as dates to place by, words for "no value" as empty cells, a long table as one column
  * per group or as records with all their columns, dates in one order of day and month, or without the observations that have no value.
  */
-export type TableReading = DecimalSign | "records" | "grouped" | "cleared" | "leftOut" | "datesAsX" | LongColumns | { dateOrder: DateOrder };
+export type TableReading = DecimalSign | "records" | "grouped" | "cleared" | "leftOut" | "datesAsX" | "labels" | "labelsAsData" | LongColumns | { dateOrder: DateOrder };
 
 type Refused = { code: string; params: Record<string, string | number> };
 const longReadings = ({ column, value1, value2, value3, value4 }: Refused["params"]): [TableReading, string, Refused["params"]][] =>
@@ -18,6 +18,8 @@ const longReadings = ({ column, value1, value2, value3, value4 }: Refused["param
     .map((value) => [{ group: `${column}`, value: `${value}` }, "longRead", { group: `${column}`, value: `${value}` }]);
 /** For a code, its readings, each with the text of its button and what the text needs, and the hint they share. */
 const offers: Record<string, { hint: string; readings: (params: Refused["params"]) => [TableReading, string, Refused["params"]?][] }> = {
+  // Of several files none can be opened as a table; one with real labels is opened by itself.
+  "table-labels-open": { hint: "labelsHint", readings: ({ files }) => [Number(files) > 1 ? ["labelsAsData", "labelsAsData"] : ["labels", "labelsAsk"]] },
   "table-signs": { hint: "signsHint", readings: ({ example, point, comma }) => ([[".", point], [",", comma]] as const)
     .filter(([, number]) => number).map(([sign, number]) => [sign, "signsRead", { cell: example, number }]) },
   "table-names-first": { hint: "namesHint", readings: () => [["grouped", "namesInRows"]] },
@@ -44,7 +46,7 @@ function TableOffer({ code, params, onRead, disabled }: Refused & { onRead: (rea
   const { hint, readings } = offers[code]!;
   return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 0.5 }}>
     {readings(params).map(([reading, label, values], index) =>
-      <Tooltip key={index} describeChild title={t(reading === "records" ? "recordsHint" : hint)}>
+      <Tooltip key={index} describeChild title={t(reading === "records" ? "recordsHint" : reading === "labelsAsData" ? "labelsAsDataHint" : hint)}>
         <Button color="inherit" variant="outlined" size="small" disabled={disabled} onClick={() => onRead(reading)} sx={{ whiteSpace: "nowrap", textTransform: "none" }}>
           {t(label, values)}</Button>
       </Tooltip>)}

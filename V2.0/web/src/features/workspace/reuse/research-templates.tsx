@@ -22,6 +22,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
   projectId: string; board: string; revision: string | null; pending: boolean; onApplied: () => Promise<void>;
 }) {
   const t = useTranslations("researchTemplates");
+  const tt = useTranslations("researchTable");
   const refusalText = useRefusalText();
   const workbooks = useWorkbooks(projectId);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
@@ -44,6 +45,14 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
     return () => { active = false; };
   }, [projectId]);
 
+  /** Draws the template from the chosen files. */
+  const compare = (labelsAreData = false) => run(async () => {
+    setCheck(null);
+    setCheck(await api.preview(projectId, template, chosen.map((table) => table.file), sources.map((source, index) => {
+      const file = selected?.oneFile ? 0 : index;
+      return { file, fields: Object.fromEntries(source.columns.map((field) => [field, columnOf(chosen[file]!, field)]).filter(([, column]) => column)) };
+    }), revision, labelsAreData));
+  });
   async function run(action: () => Promise<void>) {
     setBusy(true); setError(null); setMessage(null);
     try { await action(); } catch (cause) { setError(cause); } finally { setBusy(false); }
@@ -103,13 +112,7 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
         })}
         onFields={(fields) => setTable(index, { ...tables[index]!, fields })} />)}
       {workbooks.notices(chosen.map((table) => table.file))}
-      <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < inputs.length} onClick={() => void run(async () => {
-        setCheck(null);
-        setCheck(await api.preview(projectId, template, chosen.map((table) => table.file), sources.map((source, index) => {
-          const file = selected.oneFile ? 0 : index;
-          return { file, fields: Object.fromEntries(source.columns.map((field) => [field, columnOf(chosen[file]!, field)]).filter(([, column]) => column)) };
-        }), revision));
-      })}>{t("compare")}</Button></Box>
+      <Box><Button variant={check ? "outlined" : "contained"} disabled={blocked || chosen.length < inputs.length} onClick={() => void compare()}>{t("compare")}</Button></Box>
     </>}
     {check && <Stack spacing={2} data-testid="replacement-preview">
       {!selected?.hasResults && <Alert severity="info">{t("noResults")}</Alert>}
@@ -131,7 +134,8 @@ export function ResearchTemplates({ projectId, board, revision, pending, onAppli
       })}>{check.figureReady ? t("apply") : t("applyReady", { ready: check.readyCount, total: check.panels.length })}</Button></Box>}
     </Stack>}
     {workbooks.picker}
-    {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
+    {!!error && <Alert severity="error" action={(error as { code?: string }).code === "table-labels-open"
+      && <Button color="inherit" variant="outlined" size="small" disabled={blocked || chosen.length < inputs.length} onClick={() => void compare(true)}>{tt("labelsAsData")}</Button>}>{refusalText(error)}</Alert>}
     <Typography role="status" variant="body2" color="text.secondary">{busy ? t("working") : message ? t(message) : ""}</Typography>
   </Stack>;
 }

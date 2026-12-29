@@ -25,6 +25,7 @@ import { TableChartTypes } from "./chart/chart-type-strip";
 import { ResearchCountChart } from "./chart/research-count-chart";
 import { ResearchDetailsDrawer } from "./table/research-details-drawer";
 import { ResearchSurvivalChart } from "./chart/research-survival-chart";
+import { TableLabels } from "./table/table-labels";
 import { ResearchTablePanel } from "./table/research-table-panel";
 import { firstRoles, useWording } from "./table/research-words";
 import { tableFigureStore } from "./table/table-foot";
@@ -157,6 +158,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
         action={cancelled ? undefined : <Button color="inherit" size="small" onClick={() => setDetailsOpen(true)}>{tt("openDetails")}</Button>}>
         {cancelled ? text("No data revision was applied. Server processing may finish its discarded preview.", "未应用数据版本。服务端可能继续完成已放弃的预览计算。")
           : preview ? text("Preview — not applied", "预览：尚未应用") : tt("withheld", { count: withheld })}</Alert>}
+      <TableLabels project={project} active={active && task === "data"} />
       <ResearchDetailsDrawer project={project} details={details} open={active && detailsOpen} chart={savedChart} onClose={() => setDetailsOpen(false)} onDiscard={discard} />
       <Dialog open={discardOpen} onClose={() => setDiscardOpen(false)} aria-labelledby="discard-research-title"
         aria-describedby="discard-research-loss">

@@ -41,9 +41,10 @@ export const researchReuseApi = {
     return (await request(path(id) + `/templates/${encodeURIComponent(template)}/columns?table=${table}`, z.object({ columns: z.array(z.string()) }), { method: "POST", body })).columns;
   },
   /** `tables` gives each of the template's tables one of the files and its column names. */
-  preview(id: string, template: string, files: File[], tables: { file: number; fields: Record<string, string> }[], revision: string | null) {
+  preview(id: string, template: string, files: File[], tables: { file: number; fields: Record<string, string> }[], revision: string | null, labelsAreData = false) {
     const body = new FormData(); files.forEach((file) => body.append("file", file)); body.append("tables", JSON.stringify(tables));
     if (revision) body.append("expectedRevision", revision);
+    if (labelsAreData) body.append("labelsAreData", "true");
     return request(path(id) + `/templates/${encodeURIComponent(template)}/preview`, replacementSchema, { method: "POST", body });
   },
   apply(id: string, token: string, expectedRevision: string | null) { return request(path(id) + "/template-apply", z.object({ boardId: z.string().nullable(), revisionId: z.string().nullable(), chartIds: z.array(z.string()) }), json({ token, expectedRevision })); },

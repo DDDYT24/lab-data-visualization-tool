@@ -3,7 +3,7 @@ import { preflightReportSchema } from "@/domain/preflight-report";
 import { renderPlanSchema } from "@/domain/render-plan";
 import {
   preparationPlanSchema, prismFileSchema, researchPageSchema, researchPreviewSchema, researchSourcesSchema, researchTableSchema, tableProposalSchema,
-  researchViewSchema, savedTableSchema, workbookOriginSchema, workbookSchema, type PreparationPlan, type TableInput,
+  researchViewSchema, savedTableSchema, workbookOriginSchema, workbookSchema, type LabelRole, type PreparationPlan, type TableInput,
 } from "@/domain/research-preparation";
 import type { NewChartSpec } from "@/domain/research-charts";
 import { request, requestBlob } from "./labviz-api";
@@ -101,9 +101,9 @@ export const researchApi = {
     return request(path(id) + "/inspect", researchSourcesSchema, { method: "POST", body });
   },
   /** How cells that were just pasted seem to be meant; their first rows show it. */
-  proposal(id: string, cells: string[][]) {
+  proposal(id: string, cells: string[][], said: { roles?: LabelRole[]; names?: string[]; dataRows?: string[][] } = {}) {
     return request(path(id) + "/table/proposal", tableProposalSchema, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: cells.slice(0, 5001) }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells: cells.slice(0, 5001), ...said }),
     });
   },
   /** Canonical headers and the plan for the cells of the table grid. */

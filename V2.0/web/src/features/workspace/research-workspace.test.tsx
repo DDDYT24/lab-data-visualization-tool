@@ -1640,18 +1640,38 @@ describe("a table nobody has said anything of yet", () => {
     expect(grid()).toContain("rep1");
   });
 
-  it("takes units from a row of their own into its names, as one step that undo takes back", async () => {
-    vi.spyOn(researchApi, "proposal").mockResolvedValue({ ...curve, replicates: "mean_sd", header: ["Time (h)", "WT (mV)", "SD (mV)"], labelRows: 2 });
+  it("takes units from a row of their own into its names once the user has said so, as one step that undo takes back", async () => {
+    const labelled = (header: string[], groups: { label: string; columns: number[] }[], roles: ("unit" | "comment" | "data")[] = ["unit", "comment", "data"]) =>
+      ({ ...curve, header, labels: { roles, groups, clear: true, refusal: null } });
+    const ask = vi.spyOn(researchApi, "proposal").mockImplementation(async (_, __, said) => said?.roles?.[1] === "data"
+      ? labelled(["Time (h)", "V (mV)", "V (mV)"], [{ label: "V (mV)", columns: [1, 2] }], said.roles)
+      : labelled(["Time (h)", "5 (mV)", "10 (mV)"], [{ label: "5 (mV)", columns: [1] }, { label: "10 (mV)", columns: [2] }]));
     const grid = () => container.querySelector('[data-testid="research-table-grid"]')!.textContent;
+    const question = () => document.querySelector('[data-testid="table-labels"]');
+    const inside = (name: string) => [...question()!.querySelectorAll("button")].find((item) => item.textContent === name)!;
+    const drawn = vi.spyOn(researchChartApi, "draft");
     await renderWorkspace("en");
     await act(async () => button("Table").click());
-    await paste("Time\tWT\tSD\nh\tmV\tmV\n\tbatch 2\t\n0\t1\t0.1\n2\t3\t0.2");
-    await vi.waitFor(() => expect(type()).toContain("XY · Mean, SD, n"));
-    expect(grid()).toContain("WT (mV)");
-    expect(grid()).not.toContain("batch 2");
+    await paste("Time\tV\tV\nh\tmV\tmV\n\t5\t10\n0\t1\t2\n2\t3\t4");
+    await vi.waitFor(() => expect(question()).not.toBeNull());
+    // Nothing of the reading is in the table before it is confirmed.
+    expect(type()).toContain("Column");
+    expect(grid()).toContain("mV");
+    expect(question()!.textContent).toContain("5 (mV)");
+    // The row of numbers is said to be data.
+    await act(async () => { question()!.querySelector('[aria-label="Row 3"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "Data")!.click());
+    await vi.waitFor(() => expect(question()!.textContent).toContain("V (mV) × 2"));
+    await act(async () => inside("Read it this way").click());
+    await vi.waitFor(() => expect(type()).toContain("XY"));
+    expect(ask.mock.lastCall![2]).toMatchObject({ roles: ["unit", "data", "data"] });
+    expect(grid()).toContain("V (mV)");
+    // The server is told that this row is data, so that it does not ask again.
+    await vi.waitFor(async () => { await act(async () => {}); expect(JSON.parse(drawn.mock.lastCall![4]).table).toMatchObject({ tableType: "xy", dataRows: [["", "5", "10"]],
+      cells: [["Time (h)", "V (mV)", "V (mV)"], ["", "5", "10"], ["0", "1", "2"], ["2", "3", "4"]] }); }, 5_000);
     await act(async () => button("Undo: table type")!.click());
     expect(type()).toContain("Column");
-    expect(grid()).toContain("batch 2");
+    expect(grid()).not.toContain("V (mV)");
   });
 
   it("is read as a file and drawn where its rows are records, and stays as a table", async () => {
@@ -1757,6 +1777,7 @@ describe("a table nobody has said anything of yet", () => {
     await renderWorkspace("en");
     await act(async () => button("Table")!.click());
     await paste("WT\tKO\n77.7\t2\n3\t4");
+    await openSetup();
     await act(async () => button("Files")!.click());
     await choose();
     const role = (name: string) => container.querySelector<HTMLInputElement>(`[data-role="${name}"] input`)!.value;

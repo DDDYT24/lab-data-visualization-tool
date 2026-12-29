@@ -559,7 +559,12 @@ def test_a_row_of_numbers_without_x_is_no_reading(
     header, labels = labels_below(rows) or (rows[0], 0)
     rows = [header, *rows[1 + labels :]]
     found = propose_table(rows)
-    read = read_pasted(TableRequest(table_type=found.table_type, cells=rows))["table"]
+    request = TableRequest(table_type=found.table_type, cells=rows)
+    if not rows[1][0]:
+        # Nothing is drawn before the user has said that the row is data.
+        assert read_pasted(request)["refusal"]["code"] == "table-labels-open"
+        request.data_rows = rows[1:4]
+    read = read_pasted(request)["table"]
     raw = parse_sources("a" * 32, [("table.tsv", read["text"].encode())])
     plan = PreparationPlan.model_validate(read["plan"])
     if expected is None:

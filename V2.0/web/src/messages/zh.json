@@ -1132,6 +1132,7 @@
     "table-invalid-x": "第 {row} 行：X 必须是数字或日期。",
     "table-dates-first": "{column} 里是“{cell}”等日期。",
     "table-group-empty": "{count, plural, =1 {第 {row} 行} other {第 {row} 行等 # 行}}有数值，但没有写“{column}”。请补上，或删去这些行。",
+    "table-labels-open": "列名下面的行可能是单位或注释。说明它们是什么之后才会画图。",
     "table-long": "{column} 里是“{cell}”等重复的组名。",
     "table-names-first": "{column} 里是“{cell}”这样的名称，不是数字。",
     "table-no-value": "第 {row} 行，{column}：“{cell}” 表示没有数值，这样的单元格共 {count} 个。",
@@ -1552,7 +1553,23 @@
     "formattingHelp": "{field}的标签格式",
     "formattingExamples": "用 {subscript} 写下标，{superscript} 写上标，{italics} 写斜体。"
   },
+  "tableLabels": {
+    "title": "列名下面的行是什么？",
+    "names": "列名",
+    "name": "{column} 列的名称",
+    "row": "第 {row} 行",
+    "unit": "单位",
+    "comment": "注释",
+    "data": "数据",
+    "unclear": "从这些行看不出哪些列是重复，所以每列各成一组。名称相同的列会合为一组。",
+    "later": "暂不处理",
+    "confirm": "按此读取"
+  },
   "researchTable": {
+    "labelsAsk": "说明这些行",
+    "labelsHint": "单位、注释或数据",
+    "labelsAsData": "这些是数据",
+    "labelsAsDataHint": "把这些行当作数值读取。有单位或注释的文件请单独打开。",
     "wordsClear": "清空这 {count} 格",
     "wordsHint": "空单元格不计入图表",
     "missingLeaveOut": "{count, plural, =0 {排除缺失} other {排除 # 处缺失}}",

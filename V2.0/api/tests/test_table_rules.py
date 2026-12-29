@@ -226,7 +226,10 @@ def test_each_file_has_its_own_decimal_sign() -> None:
     ],
 )
 def test_names_in_the_first_column_are_told_from_slips(cells: list[list[str]], code: str) -> None:
-    table = cleaned("column", cells, None)["table"]
+    # Whether a word above numbers is a label is asked before.
+    table = read_pasted(TableRequest(table_type="column", cells=cells, data_rows=cells[1:]))[
+        "table"
+    ]
     raw = parse_sources("project", [(table["name"], table["text"].encode())])
     with pytest.raises(PreparationError) as refused:
         prepare(raw, PreparationPlan.model_validate(table["plan"]))

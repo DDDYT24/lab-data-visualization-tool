@@ -9,7 +9,7 @@ import { alongXKind, pairedKind } from "@/domain/capabilities";
 import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal } from "@/domain/research-preparation";
+import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type LabelledTable, type LabelQuestion, type LabelRole, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal, type WorkbookOrigin } from "@/domain/research-preparation";
 import { clipboardText, letter, newTableDraft, numericFirstRow, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
@@ -117,6 +117,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const [pasted, setPasted] = useState<string[][]>();
   /** The cells of a table that was pasted before the project was open, to be read as what they seem to be. */
   const [unread, setUnread] = useState<string[][] | null>(null);
+  /** The table whose rows below the names wait for the user to say what they are. */
+  const [labelQuestion, setLabelQuestion] = useState<LabelQuestion | null>(null);
   // The files handed over or chosen last. A step back to the files keeps these again, not the table.
   const lastFiles = useRef<File[]>([]);
   const [exclusionsDropped, setExclusionsDropped] = useState(0);
@@ -191,9 +193,11 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       if (!tables) return;
       setPreview(null); setDirty(true);
       const inspected = await researchApi.inspect(projectId, tables);
+      // As a table it can be asked what the rows below its names are.
+      if (inspected.cells && !pasted) return openLabelled(inspected.cells, tables[0]);
       setFiles(tables); setOpenedFiles([]); setColumns(inspected.columns); setSourceRows(inspected.rows);
       // Files chosen by hand are not the version of the linked workbook, and what they miss was not looked at.
-      const next = { ...latest.current.plan, workbook: undefined, missingReason: undefined, dateOrder: undefined };
+      const next = { ...latest.current.plan, workbook: undefined, missingReason: undefined, dateOrder: undefined, dataRows: pasted?.dataRows };
       setPlan(next);
       const { defaultUnit = null, xUnit, ...named } = next.mapping;
       // Whoever chose a column that these files have knows them; others were chosen for other files.
@@ -245,7 +249,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
         else offered = given.files;
       }
       else if (kept) {
-        setTable(kept.table); setTableProblem(kept.refusal); setDirty(true);
+        // What the rows below the names are is asked at once, and the chart says it too.
+        setTable(kept.table); setTableProblem(kept.refusal?.code === "table-labels-open" ? null : kept.refusal); setDirty(true);
         if (kept.pasted) { setPasted(kept.table.cells); setUnread(kept.table.cells); }
       }
       if (takePasted(projectId) && saved) setUnread(saved.cells);
@@ -262,7 +267,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   }, [projectId]);
 
   function changeTable(next: TableDraft) {
-    setCancelled(false);
+    setCancelled(false); setLabelQuestion(null);
     setTable(next); setPreview(null); setDirty(true); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
     updateHandoff(projectId, { table: next, refusal: null, pasted: false });
   }
@@ -294,6 +299,18 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setParked({ plan, files });
     setFiles(restored.files); edit(restored.plan);
   }
+  /** Shows a file with rows of labels in the grid, as one step that undo takes back. */
+  function openLabelled(cells: string[][], file: File, workbook?: WorkbookOrigin) {
+    const now = latest.current.work;
+    const next: TableDraft = { ...newTableDraft(tt), cells, batchLabel: file.name.replace(/\.[^.]+$/, "").slice(0, 128), workbook };
+    const state: WorkState = { ...now, table: next, around: {
+      ...now.around, ...(now.around.entry !== "table" && { entry: "table", parked: { plan: now.around.plan, files: now.around.files }, files: now.around.parked?.files ?? [] }),
+      plan: tablePlan,
+    } };
+    edits.record(state, { key: "paste", on: "A1" });
+    showTable(state);
+    setUnread(cells);
+  }
   function openPrism(file: string, opened: PrismTable) {
     const tableType = opened.tableType!;
     const next: TableDraft = {
@@ -321,6 +338,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     origin: table.origin, ...(struck && { struck, struckReason: table.struckReason ?? tt("prismStruckReason") }),
     ...(table.replicates === "paired_rows" && { unpairedReason: tt("unpairedReason") }),
     ...(table.excluded && { excluded: table.excluded }), ...(table.workbook && { workbook: table.workbook }),
+    ...(table.dataRows && { dataRows: table.dataRows }),
   }), [table, struck, tt]);
   const batchLabel = table.batchLabel.trim() || tt("defaultBatch");
   const { analysisUnit } = plan;
@@ -378,6 +396,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       return reading === "datesAsX" ? takeWithChart(next, alongXKind, "tableType") : editTable(next, { key: "tableType" });
     }
     if (reading === "leftOut") return leaveOutMissing(true);
+    if (reading === "labels" && entry === "table") return void run(async () => askWhatLabelsAre(table, await researchApi.proposal(projectId, table.cells, { dataRows: table.dataRows })));
+    if (reading === "labels" || reading === "labelsAsData") return void run(async () => {
+      const { cells, labelled = [] } = await researchApi.inspect(projectId, files);
+      if (reading === "labels" && cells) return openLabelled(cells, files[0], plan.workbook);
+      await showPreview({ plan: { ...plan, dataRows: labelled.flatMap(({ rows }) => rows) }, files });
+    }, "computing");
     const dated = typeof reading === "object" && "dateOrder" in reading ? reading : null;
     if (dated && entry === "files") return planned({ ...plan, ...dated });
     const long = typeof reading === "object" && !("dateOrder" in reading) ? reading : null;
@@ -596,10 +620,41 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     edits.record({ ...work, table: next, settings: nextSettings }, { key });
     changeTable(next); setSettings(nextSettings);
   }
-  function takeProposal({ tableType, kind, replicates, header, labelRows = 0, long, records }: TableProposal) {
+  /** Opens the question what the rows below the names are, if the table is still the one it was asked of. */
+  function askWhatLabelsAre(of: TableDraft, found: TableProposal) {
+    if (found.labels && found.header && latest.current.table === of) setLabelQuestion({ cells: of.cells, found: { ...found, header: found.header, labels: found.labels } });
+  }
+  /** How the table is read with what the user says of its rows and names. */
+  async function askLabels(cells: string[][], roles: LabelRole[], names: string[] | null) {
+    const found = await researchApi.proposal(projectId, cells, { roles, ...(names && { names }) });
+    return { ...found, header: found.header!, labels: found.labels! };
+  }
+  /** Takes the names into the header and the rows of labels out, as one step that undo takes back to the question. */
+  function takeLabels(cells: string[][], { tableType, kind, replicates, header }: LabelledTable, roles: LabelRole[]) {
+    setLabelQuestion(null);
+    if (table.cells !== cells) return;
+    const gone = roles.flatMap((role, at) => role === "data" ? [] : [at + 1]);
+    const moved = <T extends { row: number }>(marks: T[] | undefined) => marks && orNone(marks.filter(({ row }) => !gone.includes(row))
+      .map((mark) => ({ ...mark, row: mark.row - gone.filter((row) => row < mark.row).length })));
+    const left = [[...header, ...cells[0]!.slice(header.length)], ...cells.slice(1).filter((_, at) => !gone.includes(at + 1))];
+    const said = roles.slice(0, -1).flatMap((role, at) => role === "data" ? [cells[at + 1]!] : []);
+    const near = left.slice(1, roles.length + 1);
+    const kept = replicates ?? (fitsReplicates(tableType, table.replicates) ? table.replicates : "experimental_units");
+    const { workbook } = table;
+    const next: TableDraft = { ...table, tableType, replicates: kept, cells: left, origin: undefined,
+      excluded: moved(table.excluded), struck: moved(table.struck),
+      dataRows: orNone([...(table.dataRows ?? []).filter((row) => near.some((other) => sameValue(other, row)) && !said.includes(row)), ...said]),
+      // The next version of the workbook is read in the same way while these cells stay as they are.
+      workbook: workbook && (workbook.labels ? { ...workbook, labels: undefined, edited: true }
+        : { ...workbook, labels: { rows: cells.slice(0, roles.length + 1).map((row) => row.map((cell) => cell.trim())), roles, names: left[0]! } }) };
+    takeWithChart(next, kind ?? settings.kind, "tableType");
+    // Without its labels it can be a list of names and values, or records.
+    if (tableType === "column" && !replicates) setUnread(left);
+  }
+  function takeProposal({ tableType, kind, replicates, header, long, records }: TableProposal) {
     if (records) return readTableAs("records");
-    // The repeats of a series under the one name they share, or units from rows of their own, as the grid knows them.
-    if (header) return takeWithChart({ ...table, tableType, cells: [[...header, ...table.cells[0]!.slice(header.length)], ...table.cells.slice(1 + labelRows)],
+    // The repeats of a series under the one name they share, as the grid knows them.
+    if (header) return takeWithChart({ ...table, tableType, cells: [[...header, ...table.cells[0]!.slice(header.length)], ...table.cells.slice(1)],
       ...(replicates ? { replicates } : {}), origin: undefined, workbook: table.workbook && { ...table.workbook, edited: true } }, kind ?? settings.kind, "tableType");
     if (long) return readTableAs(long, kind ?? undefined);
     if (replicates && kind) return takeWithChart({ ...table, tableType, replicates }, kind, "tableType");
@@ -611,14 +666,16 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   async function proposeTable(cells: string[][]) {
     if (!tableHasValues(cells) || numericFirstRow(cells)) return;
     // Without an answer it stays the plain table that it is.
-    const found = await researchApi.proposal(projectId, cells).catch(() => null);
+    const { dataRows } = latest.current.table;
+    const found = await (dataRows ? researchApi.proposal(projectId, cells, { dataRows }) : researchApi.proposal(projectId, cells)).catch(() => null);
     const now = latest.current;
     if (now.entry !== "table" || now.saving) return;
+    if (found?.labels) return now.table.cells === cells ? now.askWhatLabelsAre(now.table, found) : undefined;
     // Whoever has edited the table or chosen something meanwhile has said what it is.
     if (found && now.table.cells === cells && now.table.tableType === "column" && sameValue(now.settings, settings)) now.takeProposal(found);
   }
   const current = {
-    table, plan, view, settings, entry, editTable, takeWithChart, takeProposal, saving: busy && operation === "saving",
+    work, askWhatLabelsAre, table, plan, view, settings, entry, editTable, takeWithChart, takeProposal, saving: busy && operation === "saving",
     worked: tableHasValues(table.cells) || edits.stack.undo.length + edits.stack.redo.length > 0,
   };
   const latest = useRef(current);
@@ -643,6 +700,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   return {
     projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, openedFiles, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
     comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
+    labelQuestion, askLabels, takeLabels, leaveLabels: () => setLabelQuestion(null),
     edits, editor, run, edit, chooseUnit, editTable, proposeTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };

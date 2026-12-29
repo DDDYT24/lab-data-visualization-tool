@@ -6,11 +6,17 @@ const layerKindSchema = z.enum(layerKinds);
 export const preparationPlanSchema = z.fromJSONSchema(
   generatedPlan as Parameters<typeof z.fromJSONSchema>[0],
 );
+/** What a row directly below the names of a table is. */
+export const labelRoles = ["unit", "comment", "data"] as const;
+const labelRoleSchema = z.enum(labelRoles);
+export type LabelRole = z.infer<typeof labelRoleSchema>;
 /** The version of a linked workbook that data were read from; a text file has no sheet. */
 export const workbookOriginSchema = z.object({
   file: z.string(), sheet: z.string().nullable(), headerRow: z.number(), sha256: z.string(),
   // Cells were changed in LabViz since.
   edited: z.boolean().optional(),
+  // Its names and the rows below them, and how the user has said they are read.
+  labels: z.object({ rows: z.array(z.array(z.string())), roles: z.array(labelRoleSchema), names: z.array(z.string()) }).optional(),
 });
 export type WorkbookOrigin = z.infer<typeof workbookOriginSchema>;
 export type PreparationPlan = {
@@ -26,6 +32,8 @@ export type PreparationPlan = {
   missingReason?: string;
   /** How dates such as 03/04/2026 are read in the files. */
   dateOrder?: DateOrder;
+  /** Rows that look like units or comments, and that the user has said are data. */
+  dataRows?: string[][];
 };
 /** The unit the API stores when nobody named one. */
 export const unspecifiedUnit = "unspecified";
@@ -84,6 +92,9 @@ export const researchSourcesSchema = z.object({
   columns: z.array(z.string()), sources: z.array(source), rows: z.number(),
   // Which columns seem to be what, and the first chart of them; null where nothing says so.
   proposal: z.object({ value: z.string(), kind: layerKindSchema, group: z.string().optional(), x: z.string().optional() }).nullable(),
+  // The files with rows below their names that may be units or comments; one alone comes with its cells, to be read as a table.
+  labelled: z.array(z.object({ file: z.string(), rows: z.array(z.array(z.string())) })).optional(),
+  cells: z.array(z.array(z.string())).optional(),
 });
 export type ResearchView = z.infer<typeof researchViewSchema>;
 export type ResearchPreview = z.infer<typeof researchPreviewSchema>;
@@ -115,11 +126,18 @@ export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kin
   long: z.object({ group: z.string(), value: z.string() }).optional(),
   /** The names above the columns where they only number the repeats of a series: one name for each series. */
   header: z.array(z.string()).optional(),
-  /** Rows below the header that `header` has taken in: units, comments. */
-  labelRows: z.number().int().positive().optional(),
+  /**
+   * What the rows below the names seem to be, the first row of data last, and the columns of each group under
+   * the names in `header`. The user confirms or corrects it. `clear` is false where every column got a name of its own.
+   */
+  labels: z.object({ roles: z.array(labelRoleSchema), groups: z.array(z.object({ label: z.string(), columns: z.array(z.number()) })), clear: z.boolean(),
+    refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable() }).optional(),
   /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
   records: z.literal(true).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;
+export type LabelledTable = TableProposal & { header: string[]; labels: NonNullable<TableProposal["labels"]> };
+/** A table with rows below its names that may be units or comments, and how the server reads it. */
+export type LabelQuestion = { cells: string[][]; found: LabelledTable };
 /** What an error beside a mean can be; also the readings of a table of means. */
 export const errorKinds = ["mean_sd", "mean_sem", "mean_ci95"] as const;
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };
@@ -137,6 +155,8 @@ export type ExcludedCell = z.infer<typeof excludedCellSchema>;
 export type TableInput = TableOptions & {
   rowHeader: string; struck?: number[][]; struckReason?: string; excluded?: ExcludedCell[]; origin?: PrismOrigin;
   workbook?: WorkbookOrigin;
+  /** Rows that look like units or comments, and that the user has said are data. */
+  dataRows?: string[][];
   /** Asks for the cells without currency, percent and thousands, their numbers having this decimal sign. */
   decimalSign?: DecimalSign;
   /** Asks for the cells with those that hold a word for "no value" emptied. */
@@ -201,7 +221,7 @@ export const savedTableSchema = z.object({
   table: z.object({
     tableType: z.enum(tableTypes), replicates: z.enum(tableReplicates), unit: z.string(), xUnit: z.string(),
     batchLabel: z.string(), cells: z.array(z.array(z.string())), origin: originSchema.optional(),
-    workbook: workbookOriginSchema.optional(),
+    workbook: workbookOriginSchema.optional(), dataRows: z.array(z.array(z.string())).optional(),
     struck: z.array(z.tuple([z.number(), z.number()])).optional(), struckReason: z.string().optional(),
     excluded: z.array(excludedCellSchema).optional(),
   }).nullable(),

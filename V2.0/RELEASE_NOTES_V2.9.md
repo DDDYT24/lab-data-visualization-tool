@@ -10,6 +10,7 @@ No researcher outside the project has tried V2.9 (see Known issues).
 - Files, pasted cells and Excel workbooks are read by the same rules. Long tables (one column of groups, one of values), pairs in two columns, tables with row names or numbered samples, and files written by R or pandas are recognised.
 - Dates can stand on the X axis. A dose of 0 is fitted and drawn left of a break in the log axis.
 - A table that holds only means, errors and n can be drawn, with its own error bars.
+- Rows of units or comments below the names: LabViz shows how it reads them, and you confirm or correct it. No figure and no test is made before. Tables without such rows open as before.
 - Cells such as `n/a` or `-` are emptied in one step that says how many there were; `12%` and `$1,200` are read as numbers in one step.
 - A refusal names the row, the reason and what to do.
 
@@ -64,7 +65,7 @@ Tables:
 - Groups that are plain numbers (month 5, 6, 7) in a pasted long table are read as values. As a file they work.
 - Two columns of numbers without a word that tells X, such as `carb` and `optden`, open as two groups. Choose the XY table.
 - Copying from Origin follows its documentation; the program itself was not available for a test.
-- Rows of units and comments below the names are read when they are clear. Repeats are recognised as rep, replicate or repeat with a number; under several names, other words such as m1 and m2 give each column a curve of its own. Where the labels leave open which columns belong together, the table is refused rather than averaged. So is a table with a row that has numbers and no X, such as doses in a row of their own; write them with their unit (5 uM) or in the names. Where neither a unit of its own nor the name of the first column tells that it is X, or where such a row has a number or a word in the first column too, it cannot be told from values: check the kind of table after pasting.
+- Rows of units and comments are recognised by words above numbers, or by numbers with nothing or a quantity (Dose, Time) in the first column. A row of numbers directly below the names that has a number in the first column too looks like data, and LabViz does not ask about it. Where the labels do not tell which columns are repeats, every column gets a name of its own; give repeats the same name. Several files opened at once can only be said to hold data in such rows; open a file with units or comments by itself. When the labels of a linked workbook change, LabViz asks again.
 - Pasting takes the full numbers only in the desktop program and while Excel is open. Otherwise the numbers have the digits shown.
 - A text file whose columns repeat a name is refused, although the same cells can be pasted.
 - One linked workbook per project is shown. After a backup is restored on another computer, a workbook on a network share has to be linked again.

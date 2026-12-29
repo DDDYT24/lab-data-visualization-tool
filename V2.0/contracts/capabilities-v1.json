@@ -1128,6 +1128,7 @@
     "table-invalid-x": [
       "row"
     ],
+    "table-labels-open": [],
     "table-long": [
       "column",
       "cell"

@@ -687,3 +687,45 @@ def test_a_file_name_too_long_is_refused(linked: Linked) -> None:
     refused = linked.ask(workbook(COLUMN), name="x" * 300 + ".xlsx", table=table)
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "workbook-name-long"
+
+
+SIGNALS = [["0", "1", "2", "3", "4"], ["5", "2", "3", "4", "6"], ["9", "3", "4", "6", "7"]]
+LABELS = [["Time", "V", "V", "V", "V"], ["h", "mV", "mV", "mV", "mV"], ["", "5", "5", "10", "10"]]
+READ = ["Time (h)", "5 (mV)", "5 (mV)", "10 (mV)", "10 (mV)"]
+XY_SPEC = {"kind": "xy", "locale": "en"}
+
+
+def confirmed() -> dict[str, Any]:
+    """The link of a table whose label rows the user has said to be units and a comment."""
+    labels = {"rows": LABELS, "roles": ["unit", "comment"], "names": READ}
+    origin: dict[str, Any] = {
+        "file": "experiment.xlsx",
+        "sheet": "Data",
+        "headerRow": 1,
+        "sha256": "a" * 64,
+    }
+    return {"workbook": origin | {"labels": labels}}
+
+
+def test_a_confirmed_reading_holds_for_the_next_version(linked: Linked) -> None:
+    new = edited([*LABELS, *SIGNALS], r4c1="2.5")
+    table = confirmed()
+    answer = linked.grid([READ, *SIGNALS], new, (), "xy", 0, table=table, spec=XY_SPEC)
+    # Only the cell has changed, and its line is that of the workbook.
+    assert told(answer) == {"cells"}
+    assert [item["line"] for item in answer["changes"]["cells"]["items"]] == [5]
+    assert answer["next"]["cells"][0] == READ and answer["result"]["difference"]
+    assert answer["workbook"]["labels"] == table["workbook"]["labels"]
+
+
+def test_other_labels_are_asked_about_again_and_nothing_is_computed(linked: Linked) -> None:
+    new = edited([*LABELS, *SIGNALS], r2c1="7")
+    answer = linked.grid([READ, *SIGNALS], new, (), "xy", 0, table=confirmed(), spec=XY_SPEC)
+    assert answer["result"] is None and "labels" not in answer["workbook"]
+    # It can be taken over as it is; the grid then asks what the rows are.
+    assert answer["next"]["cells"][:3] == new[:3]
+
+
+def test_a_first_workbook_with_labels_can_be_taken_over(linked: Linked) -> None:
+    answer = linked.grid([["A"]], [*LABELS, *SIGNALS], (), "column", 0, spec=XY_SPEC)
+    assert answer["first"] and answer["next"]["cells"][:3] == LABELS
