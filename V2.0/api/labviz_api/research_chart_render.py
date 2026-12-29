@@ -32,7 +32,15 @@ from .plan_notes import marked_plan
 from .refusals import PreparationError
 from .render_fonts import RENDER_LOCK, _cjk_font_info, _contains_cjk, embed_svg_font
 from .render_plan import rasterize_points as rasterize_points
-from .render_plan_draw import NOTE, draw_break, draw_mark, draw_notes, layer_lift, set_scale
+from .render_plan_draw import (
+    NOTE,
+    draw_break,
+    draw_end_names,
+    draw_mark,
+    draw_notes,
+    layer_lift,
+    set_scale,
+)
 from .research_styles import COLORS as COLORS
 from .research_tiff import DEFAULT_TIFF_DPI, check_raster_size, encode_tiff
 from .table_charts import shows_counts
@@ -466,7 +474,10 @@ def draw_plan(
             draw_condition_names(ax, conditions)
         on.set_xlim(*x_axis["domain"])
         draw_break(ax, x_axis)
-        if panel["legend"] or panel.get("legendCaption"):
+        ends = any("y" in entry for entry in panel["legend"])
+        if ends:
+            draw_end_names(ax, panel["legend"], layer_lift(panel["marks"]))
+        elif panel["legend"] or panel.get("legendCaption"):
             legend_position: dict[str, Any] = {"loc": "best"}
             if shows_counts(plan):
                 # Stacks and counts fill the plot, so the legend sits below the group labels.
@@ -551,7 +562,7 @@ def draw_plan(
         footer = figure.text(
             0.1, 0.11 / height if table_rows else 0.02, "\n".join(plan["disclosures"]), fontsize=8
         )
-        widest = max(len(tick["label"]) for tick in y_axis["ticks"])
+        widest = max((len(tick["label"]) for tick in y_axis["ticks"]), default=0)
         left = (LEFT_TITLE_INCHES + widest * LEFT_DIGIT_INCHES) / figure.get_figwidth()
         left = max(LEFT_MARGIN, left)
         if risk:

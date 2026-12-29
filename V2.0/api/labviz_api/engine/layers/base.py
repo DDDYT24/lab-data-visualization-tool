@@ -42,6 +42,7 @@ class PlanContext:
 class LayerPlan:
     """The marks under and over the points, the x axis, and the y values they reach."""
 
+    #: With `edges` its domain is kept, so that what is drawn goes from side to side.
     x_axis: dict[str, Any]
     below: list[Mark] = field(default_factory=list)
     above: list[Mark] = field(default_factory=list)
@@ -54,7 +55,8 @@ class LayerPlan:
     notes: list[Mark] = field(default_factory=list)
     disclosures: list[str] = field(default_factory=list)
     # The title of a y axis that counts, from 0, and whether only whole numbers are marked on it;
-    # or a whole axis of names; without one the axis is that of the values.
+    # or a whole axis with its own domain and ticks, as of names; without one the axis is that of
+    # the values.
     y_axis: dict[str, Any] | None = None
     # How the points look where they are only the ground of what the kind draws.
     points: Mark = field(default_factory=dict)

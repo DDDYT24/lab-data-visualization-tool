@@ -1215,15 +1215,15 @@ describe("the strip of chart types", () => {
   const shownKind = () => JSON.parse(vi.mocked(researchChartApi.draft).mock.lastCall![4]).spec.kind;
   const small = () => vi.spyOn(researchChartApi, "idleDraft").mockImplementation(async (...[, , , input]) => drawnChart(input, { hash: `small:${JSON.parse(input).spec.kind}` }));
   /** All small drawings are there. */
-  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(7); });
+  const settled = () => vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(8); });
 
   it("draws the types that fit from the table, dims the others and says what they lack", async () => {
     emptyHistory(); const idle = small();
     await render(); await settled();
     expect(Array.from(strip().querySelectorAll<HTMLElement>("[data-type]"), (one) => `${one.dataset.type} ${one.dataset.fits}`).slice(0, 8))
-      .toEqual(["xy true", "peaks true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "frequency true", "paired false"]);
+      .toEqual(["xy true", "peaks true", "offset_lines true", "grouped_strip true", "violin true", "bar_points true", "box_points true", "frequency true"]);
     // The figure on the screen is not asked for twice.
-    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks", "frequency"]);
+    expect(idle.mock.calls.map(([, , , input]) => JSON.parse(input).spec.kind)).toEqual(["violin", "bar_points", "box_points", "xy", "peaks", "frequency", "offset_lines"]);
     expect(tile("paired").title).toBe("Needs two columns, each row one pair");
     expect(tile("factor_bar").title).toBe("Needs a grouped table");
     expect(tile("survival").title).toBe("Needs a survival table");
@@ -1420,12 +1420,23 @@ describe("the strip of chart types", () => {
     });
   });
 
+  it("shows nothing for a type that slides under a resting pointer until the pointer moves", async () => {
+    emptyHistory(); small();
+    await render(); await settled();
+    const event = (kind: string, key: string, clientX: number) => act(async () => { tile(key).dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerType: "mouse", clientX, clientY: 5 })); });
+    await event("pointerover", "xy", 40); await event("pointermove", "xy", 40); await leave();
+    await event("pointerover", "violin", 40); await event("pointermove", "violin", 40); await pause(120);
+    expect(preview()).toBeNull();
+    await event("pointermove", "violin", 42); await pause(120);
+    expect(preview()).toBe("small:violin");
+  });
+
   it("shows plain signs, and asks for nothing, above the size that is drawn live", async () => {
     emptyHistory(); const idle = small();
     await render("en", 2, { values: LIVE_VALUES + 1 }); await pause(600);
     expect(idle).not.toHaveBeenCalled();
     expect(strip().querySelectorAll("img")).toHaveLength(0);
-    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(13);
+    expect(strip().querySelectorAll("[data-sign]")).toHaveLength(14);
     await pointAt("violin");
     expect(preview()).toBeNull();
     await act(async () => tile("violin").click());

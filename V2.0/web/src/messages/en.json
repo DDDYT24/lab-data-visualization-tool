@@ -925,6 +925,7 @@
     "axis-control-invalid": "Axis limits and ticks must increase, with at least two ticks.",
     "axis-log-bars": "Bars start at zero, so they keep a linear axis.",
     "axis-log-nonpositive": "A log axis needs values and limits above zero.",
+    "axis-offset-linear": "Offset curves have a linear vertical axis without numbers.",
     "axis-residuals-linear": "The residuals under the peaks need a linear vertical axis.",
     "axis-ticks-outside": "Every tick must lie inside the axis.",
     "axis-zero-dose": "The dose 0 stands at {at}, left of the break at {breakAt}. Start the axis at {at} or lower, and set ticks above {breakAt}.",
@@ -1033,6 +1034,7 @@
     "figure-source-changed": "The data of a saved panel no longer match their fingerprint.",
     "figure-type": "Choose a line, scatter, box or correlation chart in the main workspace.",
     "file-count-limit": "Choose between one and five files.",
+    "offset-many-curves": "At most {limit} curves are drawn above each other; here there are {n}. Leave some groups out.",
     "heat-one-group": "A correlation needs at least two groups.",
     "histogram-many-bins": "Bins this narrow would be {n}; at most {limit} can be drawn. Make them wider.",
     "incompatible-pair": "A pair must belong to the same sample and unit.",
@@ -1390,6 +1392,10 @@
       "pearson": "Pearson r",
       "spearman": "Spearman ρ"
     },
+    "offset": {
+      "title": "Offset",
+      "step": "Step between curves"
+    },
     "bins": {
       "title": "Bins",
       "height": "Height of the bars",
@@ -1493,6 +1499,7 @@
     "points": { "title": "Points", "small": "Small", "usual": "Normal", "large": "Large" },
     "seed": "Jitter seed",
     "bandwidth": "Bandwidth (blank = Scott)",
+    "notNegative": "Enter 0 or more.",
     "positive": "Greater than zero",
     "density": "Density scale",
     "equalWidth": "Equal maximum width",
@@ -1849,6 +1856,7 @@
       "analysisUnit": "analysis unit",
       "tidy": "tidy table",
       "cells": "what the cells show",
+      "curveStep": "step between curves",
       "barWidth": "bin width",
       "barHeight": "height of the bars",
       "peakShape": "peak shape",

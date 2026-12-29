@@ -498,6 +498,45 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
   ];
 }
 
+/** The middles of labels, from low to high, moved as little as keeps one from the next; the export has the same rule. */
+export function spread(middles: number[], heights: number[]): number[] {
+  const under = heights.reduce<number[]>((sums, height, index) => [...sums, index ? sums[index - 1]! + (heights[index - 1]! + height) / 2 : 0], []);
+  const pools: { place: number; count: number }[] = [];
+  middles.forEach((middle, index) => {
+    let pool = { place: middle - under[index]!, count: 1 };
+    while (pools.length && pools.at(-1)!.place > pool.place) {
+      const other = pools.pop()!, count = pool.count + other.count;
+      pool = { place: (pool.place * pool.count + other.place * other.count) / count, count };
+    }
+    pools.push(pool);
+  });
+  return pools.flatMap(({ place, count }) => Array<number>(count).fill(place)).map((place, index) => place + under[index]!);
+}
+
+type LegendEntry = RenderPlanPanel["legend"][number];
+const atItsEnd = (entry: LegendEntry): entry is LegendEntry & { y: number } => entry.y !== undefined;
+
+/** The names of lines right of the plot, each at the height where its line ends. */
+function endNames(panel: RenderPlanPanel, written: (name: string) => string, fontFamily?: string) {
+  const entries = panel.legend.filter(atItsEnd).sort((a, b) => b.y - a.y);
+  const labels = entries.map((entry) => written(entry.label));
+  const rich = canvasLabels(labels, AXIS_FONT, fontFamily);
+  const line = AXIS_FONT * geometryContract.layout.names.lineEm;
+  const heights = labels.map((label) => label.split("\n").length * line);
+  return entries.length ? [{
+    id: `end-names-${panel.id}`, type: "custom", coordinateSystem: "cartesian2d", clip: false, silent: true, tooltip: { show: false }, z: 7 + layerLift(panel),
+    data: entries.map((entry) => [panel.axes.x.domain[1], entry.y]),
+    renderItem: ({ dataIndex, coordSys }: { dataIndex: number; coordSys: Frame }, api: RenderApi) => ({
+      type: "text",
+      style: {
+        text: rich.format(labels[dataIndex]!), ...rich.style, x: coordSys.x + coordSys.width + NOTE_GAP,
+        y: spread(entries.map((entry) => api.coord([panel.axes.x.domain[1], entry.y])[1]!), heights)[dataIndex]!,
+        fill: entries[dataIndex]!.color, fontSize: AXIS_FONT, fontWeight: "bold", fontFamily, lineHeight: line, align: "left", verticalAlign: "middle",
+      },
+    }),
+  }] : [];
+}
+
 function axisOption(
   axis: PlanAxis, zoomed: boolean, nameGap: number, gridIndex: number, colors: PlanColors, rotate?: number, lineHeight?: number, size = AXIS_FONT,
 ) {
@@ -505,8 +544,9 @@ function axisOption(
   const ticks = canvasLabels(axis.ticks.map(tick => tick.label), size);
   const title = canvasLabels([axis.title], 12);
   const names = new Map(axis.ticks.map((tick) => [at(tick.value), ticks.format(tick.label)]));
-  // Plan ticks hold for the full view. A zoomed linear axis has to label what is on screen.
-  const customValues = zoomed && axis.scale === "linear"
+  // Plan ticks hold for the full view. A zoomed linear axis has to label what is on screen, but for one without
+  // ticks: its heights are no values.
+  const customValues = zoomed && axis.scale === "linear" && axis.ticks.length
     ? undefined : axis.ticks.map((tick) => at(tick.value));
   const [start, end] = axis.domain.map(at) as [number, number];
   return {
@@ -578,7 +618,7 @@ const conditionLines = (panel: RenderPlanPanel) =>
   panel.conditions ? conditionAxis(panel).ticks[0]!.label.split("\n").length : 0;
 /** From the x axis to its title: below the names of the ticks, or below all their conditions. */
 const xTitleGap = (panel: RenderPlanPanel) => Math.max(X_TITLE_GAP, conditionLines(panel) * CONDITION_LINE + 16);
-const yAxisRoom = (panel: RenderPlanPanel) => Math.max(...panel.axes.y.ticks.map((tick) => tick.label.length)) * LABEL_PIXELS + 36;
+const yAxisRoom = (panel: RenderPlanPanel) => Math.max(0, ...panel.axes.y.ticks.map((tick) => tick.label.length)) * LABEL_PIXELS + 36;
 
 function panelGrid(panel: RenderPlanPanel, index: number, count: number) {
   // Chinese characters are as wide as the 12 px text is high.
@@ -757,6 +797,8 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
   const survivalChart = plan.source.kind === "survival";
   const panel = panels[0]!;
   const side = panel.legendAt === "right" && panels.length === 1 ? sideLegend(panel, width) : null;
+  // Zoomed in, the ends of the lines are out of sight: then the names stand as a legend in the same room.
+  const ends = side && !zoomed && panel.legend.some(atItsEnd);
   const room = side ? { ...panelGrid(panel, 0, 1), right: side.width } : panelGrid(panel, 0, 1);
   const clear = plan.geometry.layout && panels.length === 1 ? clearLayout(panel, room as Grid, width, height) : null;
   const grid = clear ? [clear.grid] : panels.map((item, index) => panelGrid(item, index, panels.length));
@@ -793,7 +835,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
     title: { text: title.format(clear?.title ?? panel.title), left: "center", textStyle: { color: colors.text, fontSize: 15, ...title.style } },
     legend: {
       // Above the plot, as in the export, so that it lies over no mark.
-      show: captions.length > 0 || panels.some((item) => item.legend.length > 0),
+      show: !ends && (captions.length > 0 || panels.some((item) => item.legend.length > 0)),
       ...(countChart ? { bottom: 6, left: "center", selectedMode: false as const } : { type: "scroll", top: 38 + (clear?.lower ?? 0), right: 16 }),
       ...(survivalChart ? { type: "scroll", top: 38 + (clear?.lower ?? 0), left: 12, right: 12, selectedMode: false as const } : {}),
       ...(side && clear ? { type: "scroll", orient: "vertical", align: "left", left: width - side.width + SIDE_GAP, right: "auto", top: clear.grid.top - LEGEND.padding, bottom: clear.grid.bottom } : {}),
@@ -833,6 +875,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       ...captions.map((name) => ({ name, type: "line", data: [], silent: true })),
       ...panels.flatMap((item, index) => [
         ...noteSeries(item, { color: colors.text, fontFamily }, countChart, zoomed), ...conditionNames(item, { color: colors.text, fontFamily }), ...axisBreak(item, colors.text),
+        ...(ends ? endNames(item, side.lines, fontFamily) : []),
       ].map((series) => ({
         ...placed(series as PlacedSeries, placement(item)), xAxisIndex: index, yAxisIndex: yAxisStart[index]!,
       }))),

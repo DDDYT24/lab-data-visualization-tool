@@ -277,6 +277,26 @@
       "title": "Normalisation",
       "type": "object"
     },
+    "OffsetSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        }
+      },
+      "title": "OffsetSpec",
+      "type": "object"
+    },
     "PeakFitSpec": {
       "additionalProperties": false,
       "properties": {
@@ -537,7 +557,8 @@
         "xy",
         "peaks",
         "frequency",
-        "heat_grid"
+        "heat_grid",
+        "offset_lines"
       ],
       "title": "Kind",
       "type": "string"
@@ -726,6 +747,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/HeatSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "offset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OffsetSpec"
         },
         {
           "type": "null"

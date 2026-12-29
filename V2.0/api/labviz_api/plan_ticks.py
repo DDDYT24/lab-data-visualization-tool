@@ -258,7 +258,10 @@ def controlled_axis(
             )
     elif scale == "log10" and low <= 0:
         raise PreparationError("axis-log-nonpositive", "A log axis needs limits above zero.")
-    if chosen_ticks is not None:
+    if axis.get("ticks") == [] and not axis.get("dates"):
+        # Its heights are no values, so no number stands at them.
+        ticks, rule = [], None
+    elif chosen_ticks is not None:
         chosen = [float(value) for value in chosen_ticks]
         if any(not low <= value <= high for value in chosen):
             raise PreparationError("axis-ticks-outside", "Every tick must lie inside the axis.")

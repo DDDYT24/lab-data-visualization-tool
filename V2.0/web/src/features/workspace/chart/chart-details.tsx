@@ -47,11 +47,13 @@ export function ChartDetails({ editor: { settings, change }, choices: { layer, t
 }) {
   const t = useTranslations("chartSettings");
   const { seed, bandwidth, scale, pointRendering } = settings;
+  // The names of curves above each other stand where their lines end.
+  const places = takes("offset") ? ["right", "none"] as const : ["above", "right", "none"] as const;
   return <Fold label={t("details")} open={badSeed || badBandwidth}>
     <Stack spacing={2} sx={{ pt: 1.5 }}>
-      {(legend || settings.legendPlace) && <TextField size="small" select label={t("legend.title")} value={settings.legendPlace ?? "above"}
-        onChange={(event) => change({ legendPlace: event.target.value === "above" ? null : event.target.value as "right" | "none" }, true)}>
-        {(["above", "right", "none"] as const).map((key) => <MenuItem key={key} value={key}>{t(`legend.${key}`)}</MenuItem>)}
+      {(legend || settings.legendPlace) && <TextField size="small" select label={t("legend.title")} value={settings.legendPlace ?? places[0]}
+        onChange={(event) => change({ legendPlace: event.target.value === places[0] ? null : event.target.value as "right" | "none" }, true)}>
+        {places.map((key) => <MenuItem key={key} value={key}>{t(`legend.${key}`)}</MenuItem>)}
       </TextField>}
       {!takes("heat") && <Scale label={t("lines.title")} names={{ thin: t("lines.thin"), usual: t("lines.usual"), thick: t("lines.thick") }} scales={LINES}
         value={settings.lineScale} onChange={(lineScale) => change({ lineScale }, true)} />}

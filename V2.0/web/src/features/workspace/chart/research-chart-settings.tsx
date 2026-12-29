@@ -94,7 +94,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
 }
 
 function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part" | "numbers" | "disabled"> & { exists: (part: ChartPart) => boolean }) {
-  const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth, rows } = props;
+  const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth, curveStep, rows } = props;
   const t = useTranslations("chartSettings");
   const xyText = useTranslations("researchChart");
   const { kind } = settings;
@@ -139,6 +139,13 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
           placeholder={barWidth === undefined ? t("automatic") : t("bins.automatic", { width: String(barWidth) })}
           slotProps={{ htmlInput: { min: 0, step: "any" }, inputLabel: { shrink: true } }} />
       </Stack>
+    </Box>}
+    {choices.takes("offset") && <Box>
+      {heading(t("offset.title"))}
+      <TextField size="small" fullWidth sx={{ mt: 0.5 }} label={t("offset.step")} type="number" value={settings.curveStep} error={choices.badCurveStep}
+        helperText={choices.badCurveStep ? t("notNegative") : undefined} onChange={(event) => change({ curveStep: event.target.value })}
+        placeholder={curveStep === undefined ? t("automatic") : t("bins.automatic", { width: String(curveStep) })}
+        slotProps={{ htmlInput: { min: 0, step: "any" }, inputLabel: { shrink: true } }} />
     </Box>}
     {choices.takes("heat") && <Box>
       {heading(t("cells.title"))}

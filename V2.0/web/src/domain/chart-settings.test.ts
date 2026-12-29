@@ -36,6 +36,16 @@ it("asks for the bins of a histogram as typed, and leaves an empty width to the 
   expect(storedChartSettings({ ...newChartSettings(), barHeight: "density" as never }).barHeight).toBe("count");
 });
 
+it("asks for the step between curves as typed, 0 too, and leaves an empty one to the server", () => {
+  const asked = (curveStep: string, kind: ChartSettings["kind"] = "offset_lines") => chartChoices({ ...newChartSettings(), kind, curveStep }, { mapping: { x: "x" }, groups: [], levels: [] }, "en");
+  expect(asked("").spec).toMatchObject({ offset: {}, summary: "none", test: null });
+  expect([asked("0").spec?.offset, asked("2.5").spec?.offset]).toEqual([{ step: 0 }, { step: 2.5 }]);
+  expect(asked("-1")).toMatchObject({ spec: null, badCurveStep: true });
+  expect(asked("-1", "xy")).toMatchObject({ badCurveStep: false });
+  expect(settingsOfChart(saved(asked("0").spec!))).toMatchObject({ kind: "offset_lines", curveStep: "0" });
+  expect(settingsOfChart(saved({ ...asked("").spec!, offset: { step: null } })).curveStep).toBe("");
+});
+
 it("leaves the rows of a heat map to the table, and the levels of the next kind too", () => {
   const data = { mapping: { group: "sample", factorB: "gene" }, groups: ["S1"], levels: ["G1", "G2"] };
   const heat: ChartSettings = { ...newChartSettings(), kind: "heat_grid", cells: "pearson" };

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import placement from "../../../../../contracts/fixtures/v24/plan-placement.json";
 import plans from "../../../../../contracts/fixtures/v25-research-plans.json";
 import heatGrid from "../../../../../contracts/fixtures/v29-heat-grid-plan.json";
+import offsetLines from "../../../../../contracts/fixtures/v29-offset-lines-plan.json";
 import lineFit from "../../../../../contracts/fixtures/v29-line-fit-plan.json";
 import counted from "../../../../../contracts/fixtures/v29-frequency-plan.json";
 import spectrum from "../../../../../contracts/fixtures/v28-peaks-plan.json";
@@ -60,6 +61,19 @@ describe("the parts of a drawn chart", () => {
     expect(under(at.plot.right + 10, 200)).toEqual({ kind: "yAxis" });
     expect(under(20, 200)).toBeUndefined();
     expect(under(at.plot.left + 10, 200)).toEqual({ kind: "group", name: "A" });
+  });
+
+  it("finds a group by its curve where curves stand above each other", () => {
+    const plan = offsetLines as unknown as RenderPlan, at = placed(plan), curve = plan.panels[0]!.marks.find(({ id }) => id === "offset:1")! as { x: number[]; y: number[] };
+    const { parts, at: under, markAt } = chartParts(plan, { groups: ["0 h", "1 h", "4 h"], levels: [] }, at);
+    expect(parts.map(({ part }) => partKey(part))).toEqual(expect.arrayContaining(["title", "yAxis", "group:0 h", "group:1 h", "group:4 h"]));
+    const [x, y] = at.pixel(curve.x[4]!, curve.y[4]!);
+    expect(under(x, y)).toEqual({ kind: "group", name: "1 h" });
+    // Between the lines, and at the number of the bar of scale, is nothing to set.
+    expect(under(...at.pixel(0, 14) as [number, number])).toBeNull();
+    expect(markAt({ kind: "group", name: "1 h" }, x, y)).toBeNull();
+    const [note] = plan.panels[0]!.notes as { x: number; y: number }[];
+    expect(under(...at.pixel(note!.x, note!.y) as [number, number])).toBeNull();
   });
 
   it("finds a group by its points, its column and its name, and the summary mark before the column", () => {

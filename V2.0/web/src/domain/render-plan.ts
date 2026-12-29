@@ -51,7 +51,8 @@ export type RenderPlanNote =
 export type RenderPlanPanel = {
   // A y domain that runs from high to low is drawn reversed, as heatmaps are.
   id: string; title: string; axes: { x: Axis; y: Axis; y2: Axis | null; z: Axis | null }; marks: RenderPlanMark[];
-  legend: { label: string; color: string; symbol: "line" | "marker" | "dashed" }[];
+  /** With `y` a name stands right of the plot at that height, where its line ends, in its colour. */
+  legend: { label: string; color: string; symbol: "line" | "marker" | "dashed"; y?: number }[];
   legendCaption?: string | null;
   // Absent on a panel without annotations.
   notes?: RenderPlanNote[];

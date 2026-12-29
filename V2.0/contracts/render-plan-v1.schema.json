@@ -503,6 +503,17 @@
           ],
           "title": "Symbol",
           "type": "string"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Y"
         }
       },
       "required": [
@@ -1053,6 +1064,7 @@
             "peaks",
             "frequency",
             "heat_grid",
+            "offset_lines",
             "histogram",
             "box",
             "bar",

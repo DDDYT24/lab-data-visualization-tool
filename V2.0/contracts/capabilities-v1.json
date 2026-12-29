@@ -250,6 +250,28 @@
       },
       "defaultSummary": "none",
       "tests": false
+    },
+    "offset_lines": {
+      "title": {
+        "en": "Offset curves",
+        "zh": "错开曲线"
+      },
+      "short": {
+        "en": "Offset curves",
+        "zh": "错开曲线"
+      },
+      "options": [
+        "offset"
+      ],
+      "roles": [
+        "x"
+      ],
+      "xAxis": "numeric",
+      "limits": {
+        "maximumCurves": 24
+      },
+      "defaultSummary": "none",
+      "tests": false
     }
   },
   "summaries": {
@@ -706,6 +728,7 @@
     "axis-date-scale": [],
     "axis-log-bars": [],
     "axis-log-nonpositive": [],
+    "axis-offset-linear": [],
     "axis-residuals-linear": [],
     "axis-ticks-outside": [],
     "axis-zero-dose": [
@@ -942,6 +965,10 @@
     "no-redo": [],
     "no-undo": [],
     "observed-requires-value": [],
+    "offset-many-curves": [
+      "limit",
+      "n"
+    ],
     "output-not-found": [],
     "output-review": [],
     "pair-key-required": [],

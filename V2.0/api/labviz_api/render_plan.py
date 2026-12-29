@@ -321,6 +321,10 @@ class LegendEntry(ResearchModel):
     label: str
     color: Color
     symbol: Literal["line", "marker", "dashed"]
+    #: The name stands right of the plot at this height, where its line ends, and in its colour.
+    y: float | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra=absent_when_unset
+    )
 
 
 class ParameterTable(ResearchModel):
@@ -688,9 +692,12 @@ def build_research_plan(
         for tick in drawn.x_axis["ticks"]:
             name, newline, count = tick["label"].partition("\n")
             tick["label"] = name[:36] + newline + count
+    edges = drawn.x_axis.pop("edges", False)
     if drawn.x_axis.get("dates"):
         x_domain = date_domain(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=date_ticks(*x_domain), niceRule=None)
+    elif edges:
+        drawn.x_axis.update(ticks=axis_ticks(*drawn.x_axis["domain"]), niceRule=None)
     elif drawn.x_axis["scale"] == "linear":
         x_domain, x_ticks = nice_axis(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=x_ticks, niceRule=AXIS_NICE_RULE)
@@ -744,14 +751,14 @@ def build_research_plan(
     resize(marks, spec.get("lineScale", 1.0), spec.get("markerScale", 1.0))
     if spec.get("legend") == "none":
         drawn.legend = []
-    beside = bool(drawn.legend) and spec.get("legend") == "right"
+    ends = any("y" in entry for entry in drawn.legend)
+    beside = bool(drawn.legend) and (spec.get("legend") == "right" or ends)
     zero: dict[str, float] | None = drawn.x_axis.get("zero")
     if zero:
         move_x(marks, 0.0, zero["at"])
-    rows = drawn.y_axis if drawn.y_axis and drawn.y_axis.get("scale") == "category" else None
-    if rows:
-        # The axis of names is whole already.
-        domain, y_ticks = rows["domain"], rows["ticks"]
+    whole = drawn.y_axis if drawn.y_axis and "domain" in drawn.y_axis else None
+    if whole:
+        domain, y_ticks = whole["domain"], whole["ticks"]
     elif drawn.y_axis:
         domain = bar_domain(0.0, max(y_values))
         y_ticks = value_ticks(drawn.y_axis, *domain)
@@ -868,7 +875,7 @@ def build_research_plan(
         geometry["jitter"] = GEOMETRY["jitter"]["positionRule"]
     # A lying chart is always a new drawing, also from a spec saved before the rule; so is one with
     # its legend at the side.
-    if plain or lying or spec.get("legend") == "right":
+    if plain or lying or beside or spec.get("legend") == "right":
         geometry["layout"] = GEOMETRY["layout"]["rule"]
     plan: dict[str, Any] = {
         "schemaVersion": 1,
@@ -893,7 +900,7 @@ def build_research_plan(
                 "title": spec["title"] or ("" if plain else getattr(layer.title, spec["locale"])),
                 "axes": {
                     "x": drawn.x_axis,
-                    "y": rows
+                    "y": whole
                     or {
                         "scale": "linear",
                         "domain": domain,

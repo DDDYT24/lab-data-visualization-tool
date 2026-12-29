@@ -1,0 +1,293 @@
+{
+ "schemaVersion": 1,
+ "contract": "render-plan-v1",
+ "source": {
+  "kind": "offset_lines",
+  "resultSha256": "e9e3d1f4ccee34c4799befb732c3500e772c6a7ae8ed96671c16520f11f72afa",
+  "algorithmVersion": "scientific-charts-v1"
+ },
+ "geometry": {
+  "contract": "chart-render-v2",
+  "axis": "nice-1-2-5-v1",
+  "jitter": null,
+  "density": null,
+  "histogram": null,
+  "quantile": null,
+  "decimation": null,
+  "layout": "clear-text-v1"
+ },
+ "rendering": {
+  "pointRendering": "auto",
+  "rasterizePoints": false
+ },
+ "panels": [
+  {
+   "id": "A",
+   "title": "Offset",
+   "axes": {
+    "x": {
+     "scale": "linear",
+     "domain": [
+      0.0,
+      45.0
+     ],
+     "title": "shift",
+     "grid": false,
+     "ticks": [
+      {
+       "value": 0.0,
+       "label": "0"
+      },
+      {
+       "value": 10.0,
+       "label": "10"
+      },
+      {
+       "value": 20.0,
+       "label": "20"
+      },
+      {
+       "value": 30.0,
+       "label": "30"
+      },
+      {
+       "value": 40.0,
+       "label": "40"
+      }
+     ],
+     "niceRule": null
+    },
+    "y": {
+     "scale": "linear",
+     "domain": [
+      -1.8675,
+      64.1175
+     ],
+     "ticks": [],
+     "title": "v, each curve 25 higher than the one below",
+     "niceRule": null,
+     "grid": false
+    },
+    "y2": null,
+    "z": null
+   },
+   "marks": [
+    {
+     "kind": "polyline",
+     "id": "offset-zero:0",
+     "group": "Zero",
+     "color": "#d9dde2",
+     "width": 0.8,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      45.0
+     ],
+     "y": [
+      0.0,
+      0.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset-zero:1",
+     "group": "Zero",
+     "color": "#d9dde2",
+     "width": 0.8,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      45.0
+     ],
+     "y": [
+      25.0,
+      25.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset-zero:2",
+     "group": "Zero",
+     "color": "#d9dde2",
+     "width": 0.8,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      45.0
+     ],
+     "y": [
+      50.0,
+      50.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset:0",
+     "group": "0 h",
+     "color": "#1768ac",
+     "width": 1.5,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0,
+      35.0,
+      40.0,
+      45.0
+     ],
+     "y": [
+      1.0,
+      1.0,
+      2.0,
+      7.0,
+      10.0,
+      7.0,
+      2.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset:1",
+     "group": "1 h",
+     "color": "#d9620f",
+     "width": 1.5,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0,
+      35.0,
+      40.0,
+      45.0
+     ],
+     "y": [
+      26.0,
+      26.0,
+      28.0,
+      38.0,
+      44.0,
+      38.0,
+      28.0,
+      26.0,
+      26.0,
+      26.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset:2",
+     "group": "4 h",
+     "color": "#23a383",
+     "width": 1.5,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0,
+      35.0,
+      40.0,
+      45.0
+     ],
+     "y": [
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0,
+      51.0
+     ],
+     "decimation": null
+    },
+    {
+     "kind": "polyline",
+     "id": "offset:scale",
+     "group": "Scale",
+     "color": "#333333",
+     "width": 1.6,
+     "lineStyle": "solid",
+     "markerSize": 0,
+     "axis": "y",
+     "x": [
+      0.9,
+      0.9
+     ],
+     "y": [
+      52.25,
+      62.25
+     ],
+     "decimation": null
+    }
+   ],
+   "legend": [
+    {
+     "label": "0 h",
+     "color": "#1768ac",
+     "symbol": "line",
+     "y": 1.0
+    },
+    {
+     "label": "1 h",
+     "color": "#d9620f",
+     "symbol": "line",
+     "y": 26.0
+    },
+    {
+     "label": "4 h",
+     "color": "#23a383",
+     "symbol": "line",
+     "y": 51.0
+    }
+   ],
+   "legendAt": "right",
+   "notes": [
+    {
+     "kind": "text",
+     "x": 2.43,
+     "y": 57.25,
+     "text": "10",
+     "at": "data"
+    }
+   ]
+  }
+ ],
+ "disclosures": [
+  "n = 10 per group"
+ ],
+ "planHash": "820c9e5c93d43520fc0c5b6f906203032b8d0b07145883b557167d174fbe4fc7"
+}

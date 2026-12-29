@@ -1,4 +1,5 @@
 import heatGrid from "../../../../contracts/fixtures/v29-heat-grid-plan.json";
+import offsetLines from "../../../../contracts/fixtures/v29-offset-lines-plan.json";
 import lineFit from "../../../../contracts/fixtures/v29-line-fit-plan.json";
 import { describe, expect, it } from "vitest";
 import { init, type EChartsOption } from "echarts";
@@ -13,7 +14,7 @@ import { apart, besideNames, categoryNames, labelEm, titleLines } from "./catego
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
-  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip,
+  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip, spread,
 } from "./render-plan-option";
 
 const text = planText(false);
@@ -391,6 +392,41 @@ describe("mesh marks", () => {
     expect((buildPlanOption({ plan: long, text }) as unknown as typeof built).grid[0]!.left).toBeGreaterThan(built.grid[0]!.left);
     expect(planTooltip(map, 0, 0, text)).toMatch(/^L \u00d7 A<br\/>v<br\/>44\./);
     expect(planTooltip(map, 1, 0, text)).toBe("No value");
+  });
+
+  it("names each curve of a stack where it ends, and in a legend once they are zoomed away", () => {
+    const plan = offsetLines as unknown as RenderPlan, panel = plan.panels[0]!;
+    type Item = { style: { text: string; x: number; y: number; fill: string; fontWeight: string } };
+    const built = (changed: RenderPlan, more = {}) => buildPlanOption({ plan: changed, text, width: 700, height: 440, ...more }) as unknown as {
+      legend: { show: boolean }; grid: { right: number; left: number }[]; yAxis: { axisLabel: { customValues?: number[] } }[]; series: { id?: string; data: unknown[]; renderItem: (at: object, api: object) => Item }[] };
+    const names = (option: ReturnType<typeof built>, of: RenderPlan) => {
+      const { domain } = of.panels[0]!.axes.y, coordSys = { x: 60, y: 40, width: 500, height: 340 };
+      const series = option.series.find(({ id }) => id === "end-names-A");
+      const coord = ([, y]: number[]) => [560, 380 - (y! - domain[0]) / (domain[1] - domain[0]) * 340];
+      return series?.data.map((_, dataIndex) => series.renderItem({ dataIndex, coordSys }, { coord }).style);
+    };
+    const apartNames = built(plan);
+    expect(apartNames.legend.show).toBe(false);
+    expect(apartNames.grid[0]!.right).toBeGreaterThan(24);
+    const drawn = names(apartNames, plan)!;
+    expect(drawn.map(({ text, fill }) => [text, fill])).toEqual([...panel.legend].reverse().map(({ label, color }) => [label, color]));
+    const place = (y: number) => 380 - (y - panel.axes.y.domain[0]) / (panel.axes.y.domain[1] - panel.axes.y.domain[0]) * 340;
+    drawn.forEach(({ x, y }, index) => { expect(x).toBeGreaterThan(560); expect(y).toBeCloseTo(place([51, 26, 1][index]!)); });
+    // Lines that end together: their names keep a line apart.
+    const together = { ...plan, panels: [{ ...panel, legend: panel.legend.map((entry) => ({ ...entry, y: 26 })) }] };
+    const ys = names(built(together), together)!.map(({ y }) => y);
+    expect(Math.min(...ys.slice(1).map((y, index) => y - ys[index]!))).toBeGreaterThanOrEqual(12);
+    expect((ys[0]! + ys.at(-1)!) / 2).toBeCloseTo(place(26));
+    const zoomed = built(plan, { zoomed: true });
+    expect(names(zoomed, plan)).toBeUndefined();
+    expect(zoomed.legend.show).toBe(true);
+    // The heights of lifted curves are no values, zoomed or not.
+    expect([apartNames, zoomed].map(({ yAxis }) => yAxis[0]!.axisLabel.customValues)).toEqual([[], []]);
+    expect(zoomed.grid[0]!.right).toBe(apartNames.grid[0]!.right);
+  });
+
+  it.each([[[0, 50], [0, 50]], [[0, 4], [-3, 7]], [[0, 0, 0, 100], [-10, 0, 10, 100]]])("moves labels as little as keeps them apart, as the export does", (middles, placed) => {
+    spread(middles, middles.map(() => 10)).forEach((place, index) => expect(place).toBeCloseTo(placed[index]!));
   });
 
   // 101 x 101 with a peak at (1, 1) that the low-cost grid leaves out.

@@ -33,7 +33,7 @@ from .plan_names import (
     words_of,
 )
 from .render_contract import GEOMETRY
-from .render_plan_draw import NOTE, NOTE_LABEL
+from .render_plan_draw import END_NAME, NOTE, NOTE_LABEL
 from .table_charts import shows_counts
 
 # Between two things stacked on each other, and between the outermost text and the page.
@@ -218,6 +218,39 @@ def legend_beside(ax: Any, page: float, renderer: Any) -> None:
     )
 
 
+def spread(centres: list[float], heights: list[float]) -> list[float]:
+    """The centres of labels, from low to high, moved as little as keeps one from the next."""
+    # Without the heights below them the places need only not fall: neighbours that would are
+    # drawn together at their mean.
+    below = [0.0, *itertools.accumulate((a + b) / 2 for a, b in itertools.pairwise(heights))]
+    pools: list[tuple[float, int]] = []
+    for centre, under in zip(centres, below, strict=True):
+        place, count = centre - under, 1
+        while pools and pools[-1][0] > place:
+            other, more = pools.pop()
+            place, count = (place * count + other * more) / (count + more), count + more
+        pools.append((place, count))
+    places = [place for place, count in pools for _ in range(count)]
+    return [place + under for place, under in zip(places, below, strict=True)]
+
+
+def place_end_names(
+    ax: Any, entries: list[dict[str, Any]], page: float, renderer: Any, size: float
+) -> None:
+    """Write the names right of the plot, each beside its line's end and clear of the others."""
+    point = renderer.points_to_pixels(1)
+    texts = [text for text in ax.texts if text.get_label() == END_NAME]
+    named = sorted(zip(texts, entries, strict=True), key=lambda pair: pair[1]["y"])
+    for text, entry in named:
+        text.set_fontsize(size)
+        relabel(text, wrapped(entry["label"], LEGEND_SHARE * page / point, size))
+        text.xyann = (GAP_POINTS, 0)
+    ends = [float(ax.transData.transform((0, entry["y"]))[1]) for _, entry in named]
+    heights = [text.get_window_extent(renderer).height for text, _ in named]
+    for (text, _), end, place in zip(named, ends, spread(ends, heights), strict=True):
+        text.xyann = (GAP_POINTS, (place - end) / point)
+
+
 def stack_above(ax: Any, legend: Any, renderer: Any, beside: Any = None) -> float:
     """Put the legend and then the title above everything that stands out of the plot.
 
@@ -264,6 +297,7 @@ def lay_out_chart(
     # The legend of counts stays below its bars, whose labels follow its order.
     beside = panel.get("legendAt") == "right" and ax.get_legend() is not None
     above = ax.get_legend() is not None and not counted and not beside
+    ends = any("y" in entry for entry in panel["legend"])
     for _ in range(2):
         figure.subplots_adjust(left=left, right=right)
         if lying:
@@ -276,6 +310,8 @@ def lay_out_chart(
             set_legend(ax, ax.bbox.width, renderer)
         if beside:
             legend_beside(ax, page.width, renderer)
+        if ends:
+            place_end_names(ax, panel["legend"], page.width, renderer, NOTE["fontSize"])
         if counted:
             fit_counts(ax, panel, renderer)
             drop_legend(ax, renderer)
@@ -525,6 +561,9 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
             legend_beside(ax, slot.width * ax.figure.bbox.width, renderer)
         else:
             set_legend(ax, ax.bbox.width + beside, renderer)
+    if any("y" in entry for entry in drawn.get("legend", [])):
+        cell = slot.width * ax.figure.bbox.width
+        place_end_names(ax, drawn["legend"], cell, renderer, min(size, NOTE["fontSize"]))
     if counted:
         fit_counts(ax, drawn, renderer, size)
     else:

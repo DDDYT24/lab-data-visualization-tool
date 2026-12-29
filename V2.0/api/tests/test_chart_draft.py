@@ -143,6 +143,8 @@ TABLES: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {
             {"kind": "xy", **test_of("repeated_anova", "per_time")},
             {"kind": "xy", "auc": {}, **test_of("one_way_anova", "tukey")},
             {"kind": "xy", "auc": {"baseline": "first"}},
+            {"kind": "offset_lines"},
+            {"kind": "offset_lines", "offset": {"step": 2.5}},
         ],
     ),
     "R12 with a gap": (GAPPED, [{"kind": "xy", **test_of("mixed_model", "levels_first")}]),

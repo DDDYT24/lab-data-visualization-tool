@@ -163,6 +163,12 @@ class HeatSpec(ResearchModel):
     show: Literal["mean", "pearson", "spearman"] = "mean"
 
 
+class OffsetSpec(ResearchModel):
+    #: How much higher each curve is drawn than the one below it; without it a round step at
+    #: which no curve touches the next.
+    step: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class ScientificChartSpec(ResearchModel):
     schema_version: Literal[1] = 1
     point_rendering: Literal["auto", "vector", "raster"] = "auto"
@@ -196,6 +202,8 @@ class ScientificChartSpec(ResearchModel):
     bins: BinSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: What a heat map shows; no other kind has it.
     heat: HeatSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: How curves stand above each other; no other kind has it.
+    offset: OffsetSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of factor B's text levels; charts without it keep V2.5's, as text.
     level_order: LevelOrder | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The order of the groups on the axis and in the legend, and of the lists of results; charts
@@ -267,6 +275,8 @@ class ScientificChartSpec(ResearchModel):
             self.bins = BinSpec()
         if "heat" in layer.options and self.heat is None:
             self.heat = HeatSpec()
+        if "offset" in layer.options and self.offset is None:
+            self.offset = OffsetSpec()
         if not layer.points:
             self.show_points = False
         layer.check(self)

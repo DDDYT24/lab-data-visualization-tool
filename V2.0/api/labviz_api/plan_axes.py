@@ -110,6 +110,15 @@ def apply_axis_controls(
                 raise PreparationError(
                     "axis-residuals-linear", "The residuals under the peaks need a linear axis."
                 )
+            if (
+                dimension == "y"
+                and not axis["ticks"]
+                and (wanted.get("scale", "linear") != "linear" or wanted.get("ticks"))
+            ):
+                raise PreparationError(
+                    "axis-offset-linear",
+                    "Offset curves have a linear vertical axis without numbers.",
+                )
             zero = axis.get("zero")
             if zero and wanted.get("scale", "log10") != "log10":
                 # These scales have a 0 of their own.

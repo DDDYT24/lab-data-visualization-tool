@@ -37,7 +37,7 @@ export type ChartSettings = {
   legendPlace: "right" | "none" | null; lineScale: number | null; markerScale: number | null;
   peakFit: PeakFit;
   /** As typed; empty leaves the width to the server. */
-  barWidth: string; barHeight: BarHeight;
+  barWidth: string; barHeight: BarHeight; curveStep: string;
   /** Null shows means, or how the groups correlate where there are more rows than a map of means has. */
   cells: CellShow | null;
   /** The control as named in the list of groups or beside the test, kept while no test asks for one. */
@@ -50,7 +50,7 @@ export const newChartSettings = (): ChartSettings => ({
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
   points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false, fitWeights: false, joinMeans: null,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
-  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", cells: null, control: null, base: null,
+  valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", curveStep: "", cells: null, control: null, base: null,
 });
 
 /** Settings stored by the desktop session, of this version or another: only what this one knows. */
@@ -105,7 +105,7 @@ export function settingsOfChart(chart: Pick<ScientificChart, "spec" | "groups" |
     valueTitle: own ? null : spec.valueTitle ?? null, styles: chart.chosenStyles,
     marks: spec.marks && { show: spec.marks.show, label: spec.marks.label }, countLabels: spec.countLabels, orientation: spec.orientation,
     legendPlace: spec.legend, lineScale: spec.lineScale, markerScale: spec.markerScale, peakFit: spec.peakFit && { ...spec.peakFit, positions: spec.peakFit.positions ?? null },
-    barWidth: spec.bins?.width ? String(spec.bins.width) : "", barHeight: spec.bins?.height, cells: spec.heat?.show, control: spec.marks?.control,
+    barWidth: spec.bins?.width ? String(spec.bins.width) : "", barHeight: spec.bins?.height, curveStep: spec.offset?.step == null ? "" : String(spec.offset.step), cells: spec.heat?.show, control: spec.marks?.control,
     base: { spec, groups: chart.groups.map(({ label }) => label) },
   });
 }
@@ -180,6 +180,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const chosenSummary = summary === "none" ? requiresSummary ? "mean" : "none"
     : summary !== null && availableSummaries.includes(summary) ? summary : givenError && takes("summary") ? givenError : layer.defaultSummary === "none" ? "none" : null;
   const badBandwidth = takes("bandwidth") && bandwidth !== "" && !(Number(bandwidth) > 0);
+  const badCurveStep = takes("offset") && settings.curveStep !== "" && !(Number(settings.curveStep) >= 0);
   const badBarWidth = takes("bins") && settings.barWidth !== "" && !(Number(settings.barWidth) > 0);
   const badSeed = !numericX && !noPoints && !takes("pairTimes") && !seed;
   // A test chosen for another kind or design is not sent.
@@ -237,7 +238,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   // The two chosen, or the first two there are while the data hold no such times.
   const chosenTimes = [settings.first, settings.second];
   const pairTimes = times.length < 2 || (settings.first !== settings.second && chosenTimes.every((time) => times.includes(time))) ? chosenTimes : times.slice(0, 2);
-  const spec: NewChartSpec | null = badBandwidth || badBarWidth || badSeed || badNormalise || badConditions || emptyXY ? null : {
+  const spec: NewChartSpec | null = badBandwidth || badBarWidth || badCurveStep || badSeed || badNormalise || badConditions || emptyXY ? null : {
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX || noPoints ? geometryContract.jitter.defaultSeed : seed,
     jitterWidth: from?.jitterWidth ?? geometryContract.jitter.defaultWidth,
@@ -260,6 +261,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(takes("peakFit") && { peakFit: askedPeakFit(settings.peakFit) }),
     ...(takes("bins") && { bins: { height: settings.barHeight, ...(settings.barWidth && { width: Number(settings.barWidth) }) } }),
     ...(takes("heat") && { heat: { show: cells } }),
+    ...(takes("offset") && { offset: settings.curveStep === "" ? {} : { step: Number(settings.curveStep) } }),
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
@@ -269,7 +271,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   };
   return {
     spec, layer, takes, joinsMeans, numericX, noPoints, requiresSummary, availableSummaries, chosenSummary, chosenTest, ordersLevels, listedLevels, listedGroups, cells,
-    coloursLevels, pairTimes, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badBarWidth, badSeed,
+    coloursLevels, pairTimes, control, markable, marks, fit, auc, canEnableAuc, emptyXY, missingRoles, badBandwidth, badBarWidth, badCurveStep, badSeed,
   };
 }
 export type ChartChoices = ReturnType<typeof chartChoices>;

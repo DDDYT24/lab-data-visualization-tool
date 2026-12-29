@@ -11,6 +11,7 @@ from .render_contract import GEOMETRY, GRID_COLOR, LINE_STYLES
 NOTE = GEOMETRY["annotation"]
 # Starts the label of each artist a note draws; legends leave out labels with an underscore.
 NOTE_LABEL = "_note:"
+END_NAME = "_end-name"
 LAYER_STEP: int = GEOMETRY["layers"]["step"]
 
 # A mark with more bars than this is drawn as one collection, and the legend then takes a fixed
@@ -235,6 +236,26 @@ def draw_box(ax: Any, mark: dict[str, Any]) -> None:
         medianprops={"color": mark["medianColor"], "linewidth": mark["width"]},
         flierprops={"markeredgecolor": mark["color"]},
     )
+
+
+def draw_end_names(ax: Any, entries: list[dict[str, Any]], lift: float = 0) -> None:
+    """The names of a legend that stand right of the plot, each at the height of its line's end;
+    `place_end_names` writes them in their size and keeps one from the next."""
+    for entry in entries:
+        ax.annotate(
+            entry["label"],
+            (1, entry["y"]),
+            xycoords=ax.get_yaxis_transform(),
+            xytext=(NOTE["labelGap"], 0),
+            textcoords="offset points",
+            color=entry["color"],
+            fontsize=NOTE["fontSize"],
+            fontweight="bold",
+            verticalalignment="center",
+            annotation_clip=False,
+            label=END_NAME,
+            zorder=7 + lift,
+        )
 
 
 def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:

@@ -79,7 +79,14 @@ def drawn(result: dict[str, Any]) -> list[tuple[float, float]]:
 
 
 def test_the_kinds_with_offsets_are_those_tested() -> None:
-    assert set(KINDS) == set(LAYERS) - {"paired", "xy", "peaks", "frequency", "heat_grid"}
+    assert set(KINDS) == set(LAYERS) - {
+        "paired",
+        "xy",
+        "peaks",
+        "frequency",
+        "heat_grid",
+        "offset_lines",
+    }
 
 
 @pytest.mark.parametrize("kind", KINDS)

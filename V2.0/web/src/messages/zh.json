@@ -925,6 +925,7 @@
     "axis-control-invalid": "坐标轴界限和刻度必须递增，且至少有两个刻度。",
     "axis-log-bars": "柱形从零开始，只能使用线性坐标轴。",
     "axis-log-nonpositive": "对数轴的数值和界限都必须大于零。",
+    "axis-offset-linear": "错开的曲线用线性纵轴，轴上不标数字。",
     "axis-residuals-linear": "峰下方的残差需要线性的纵轴。",
     "axis-ticks-outside": "所有刻度都必须位于坐标轴范围内。",
     "axis-zero-dose": "剂量 0 画在 {at} 处，断轴在 {breakAt} 处。坐标轴须从 {at} 或更低处开始，刻度须大于 {breakAt}。",
@@ -1033,6 +1034,7 @@
     "figure-source-changed": "已保存面板的数据与其指纹不一致。",
     "figure-type": "请在主工作台选择折线、散点、箱线或相关图。",
     "file-count-limit": "请选择 1 到 5 个文件。",
+    "offset-many-curves": "最多错开 {limit} 条曲线，这里有 {n} 条。请先去掉一些组。",
     "heat-one-group": "计算相关至少需要两个分组。",
     "histogram-many-bins": "区间太窄，会分成 {n} 个，最多可以画 {limit} 个。请调宽一些。",
     "incompatible-pair": "一对读数必须属于同一样本和同一单位。",
@@ -1390,6 +1392,10 @@
       "pearson": "Pearson r",
       "spearman": "Spearman ρ"
     },
+    "offset": {
+      "title": "错开",
+      "step": "曲线之间的间距"
+    },
     "bins": {
       "title": "区间",
       "height": "柱高",
@@ -1493,6 +1499,7 @@
     "points": { "title": "数据点", "small": "小", "usual": "标准", "large": "大" },
     "seed": "抖动种子",
     "bandwidth": "带宽（留空使用 Scott）",
+    "notNegative": "请输入 0 或更大的数。",
     "positive": "必须大于零",
     "density": "密度缩放",
     "equalWidth": "等最大宽度",
@@ -1849,6 +1856,7 @@
       "analysisUnit": "分析单位",
       "tidy": "整理表格",
       "cells": "单元格内容",
+      "curveStep": "曲线间距",
       "barWidth": "区间宽度",
       "barHeight": "柱高",
       "peakShape": "峰形",

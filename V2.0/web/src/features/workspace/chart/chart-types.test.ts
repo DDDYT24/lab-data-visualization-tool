@@ -10,12 +10,12 @@ const told = (asked: Parameters<typeof chartTypes>[0]) => chartTypes(asked).map(
 it.each([
   ["a column table", { table: "column", mapping: { value: "Value", group: "Group", experimentalUnit: "Unit" } }, [
     "grouped_strip", "violin", "bar_points", "box_points", "frequency",
-    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "peaks: x", "heat_grid: factorB", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "xy: x", "peaks: x", "heat_grid: factorB", "offset_lines: x", "contingency: contingency", "survival: survival"]],
   ["a grouped table", { table: "grouped", mapping: { value: "Value", group: "Group", factorB: "Time" } }, [
     "factor_strip", "factor_bar", "heat_grid", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
-    "paired: sample+pair+time", "xy: x", "peaks: x", "contingency: contingency", "survival: survival"]],
+    "paired: sample+pair+time", "xy: x", "peaks: x", "offset_lines: x", "contingency: contingency", "survival: survival"]],
   ["an XY table", { table: "xy", mapping: { value: "Value", group: "Group", x: "Dose", factorB: null } }, [
-    "xy", "peaks", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
+    "xy", "peaks", "offset_lines", "grouped_strip", "violin", "bar_points", "box_points", "frequency",
     "paired: sample+pair+time", "factor_strip: factorB", "factor_bar: factorB", "heat_grid: factorB", "contingency: contingency", "survival: survival"]],
   ["a counts table", { table: "contingency" }, ["contingency", ...layerKinds.map((key) => `${key}: measured`), "survival: survival"]],
   ["a survival table", { table: "survival" }, ["survival", ...layerKinds.map((key) => `${key}: measured`), "contingency: contingency"]],
@@ -26,7 +26,7 @@ it.each([
 it("fits no type to files whose measurement is not named", () => {
   const files = (mapping: Record<string, string | null>) => chartTypes({ files: true, mapping }).filter(({ lacks }) => !lacks).map(({ key }) => key);
   expect(files({ group: "Group", x: "Dose" })).toEqual([]);
-  expect(files({ value: "Value", x: "Dose" })).toEqual(["xy", "peaks", "grouped_strip", "violin", "bar_points", "box_points", "frequency"]);
+  expect(files({ value: "Value", x: "Dose" })).toEqual(["xy", "peaks", "offset_lines", "grouped_strip", "violin", "bar_points", "box_points", "frequency"]);
 });
 
 it("names what only the registry says a type needs", () => {

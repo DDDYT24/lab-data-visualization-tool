@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Box, ButtonBase, Fade, Tooltip, Typography } from "@mui/material";
 
@@ -33,7 +33,7 @@ type StripProps = {
 /** A plain sign of a type, from what the registry says of it. */
 function Sign({ type }: { type: ChartTypeKey }) {
   const layer = isOwnChart(type) ? null : layers[type];
-  const lines = type === "survival" ? "M14 12H34V22H54V34H82" : layer?.options.includes("peakFit") ? "M12 48C26 48 28 24 34 24S42 46 50 46S58 11 65 11S74 48 88 48" : layer?.xAxis === "numeric" ? "M14 46C40 44 44 14 82 13" : layer?.xAxis === "pairTimes" ? "M30 40L66 16M30 32L66 24M30 46L66 34" : null;
+  const lines = type === "survival" ? "M14 12H34V22H54V34H82" : layer?.options.includes("peakFit") ? "M12 48C26 48 28 24 34 24S42 46 50 46S58 11 65 11S74 48 88 48" : layer?.options.includes("offset") ? "M12 48C32 48 33 37 40 37S48 48 88 48M12 33C32 33 33 21 40 21S48 33 88 33M12 18C32 18 33 6 40 6S48 18 88 18" : layer?.xAxis === "numeric" ? "M14 46C40 44 44 14 82 13" : layer?.xAxis === "pairTimes" ? "M30 40L66 16M30 32L66 24M30 46L66 34" : null;
   const counts = layer?.xAxis === "value", bars = !layer || counts || !!layer.limits.minimumSummaries;
   const places = counts ? [22, 34, 46, 58, 70] : layer?.xAxis === "groupFactorB" ? [20, 33, 58, 71] : [24, 48, 72];
   const top = (at: number) => (counts ? [42, 26, 12, 22, 38] : [30, 16, 24, 34])[at]!;
@@ -90,6 +90,9 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, p
   /** Where the pointer went down. A key and a screen reader click without one. */
   const press = useRef<{ x: number; y: number }>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Where the pointer was last, and the type that slid under it while it rested: that one is not pointed at. */
+  const rest = useRef<{ x: number; y: number }>(undefined);
+  const slid = useRef<ChartTypeKey>(undefined);
   const [stop, setStop] = useState<ChartTypeKey | null>(null);
   /** The type whose lack is told. */
   const [told, setTold] = useState<ChartTypeKey | null>(null);
@@ -106,6 +109,12 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, p
     clearTimeout(timer.current);
     if (after) timer.current = setTimeout(() => onPoint(key), after); else onPoint(key);
   };
+  function over(event: PointerEvent, key: ChartTypeKey, entered: boolean) {
+    if (event.pointerType === "touch" || (!entered && slid.current !== key)) return;
+    const moved = rest.current?.x !== event.clientX || rest.current.y !== event.clientY;
+    slid.current = moved ? undefined : key;
+    if (moved) { onInside(true); point(key, POINT_MS); }
+  }
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const tiles = Array.from(strip.current!.querySelectorAll<HTMLElement>("button"));
     const at = tiles.indexOf(document.activeElement as HTMLElement);
@@ -116,6 +125,7 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, p
   }
   const reached = stop ?? chosen;
   return <Box ref={strip} role="group" aria-label={t("label")} data-testid="chart-types" onKeyDown={move}
+    onPointerMove={(event) => { rest.current = { x: event.clientX, y: event.clientY }; }}
     onPointerLeave={() => { point(null); onInside(false); }}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { point(null); onInside(false); setStop(null); } }}
     sx={{ position: "relative", display: "flex", gap: 1, minWidth: 0, minHeight: HEIGHT + 42, overflowX: "auto", overscrollBehaviorX: "contain", scrollbarWidth: "thin", mx: -0.5, px: 0.5, pt: 0.5, pb: 0.5 }}>
@@ -137,7 +147,7 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, p
             if (from && Math.max(Math.abs(clientX - from.x), Math.abs(clientY - from.y)) > SLIP) return;
             if (closed) setTold(key); else onTake(key);
           }}
-          onPointerEnter={(event) => { if (event.pointerType === "touch") return; onInside(true); point(key, POINT_MS); }}
+          onPointerEnter={(event) => over(event, key, true)} onPointerMove={(event) => over(event, key, false)}
           onFocus={(event) => { setStop(key); if (event.target.matches(":focus-visible")) { onInside(true); point(key); } }}
           sx={{ flex: "none", width: WIDTH, flexDirection: "column", justifyContent: "flex-start", gap: 0.5, borderRadius: 1, cursor: closed ? "default" : "pointer",
             // A press is on the button: one on a sign that its picture replaces meanwhile would be no click.

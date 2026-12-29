@@ -13,6 +13,7 @@ from . import (
     frequency,
     grouped_strip,
     heat_grid,
+    offset_lines,
     paired,
     peaks,
     violin,
@@ -41,6 +42,7 @@ LAYERS: dict[str, Layer] = Layers(
         peaks,
         frequency,
         heat_grid,
+        offset_lines,
     )
 )
 

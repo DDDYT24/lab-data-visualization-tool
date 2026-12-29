@@ -22,6 +22,8 @@ export type ChartSettingsProps = {
   marksFit: MarksShown;
   /** How wide the bins of the histogram on the screen are. */
   barWidth?: number;
+  /** How much higher each curve on the screen is than the one below it. */
+  curveStep?: number;
   /** The rows of a heat map as it is drawn. */
   rows?: string[];
   /** Whether the figure on the screen names its colours in a legend. */
