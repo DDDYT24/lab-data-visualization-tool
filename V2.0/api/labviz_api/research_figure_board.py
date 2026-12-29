@@ -215,13 +215,6 @@ def board_sources(
     return panels, spec, layers
 
 
-def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
-    """Replay the immutable layout and full source layers without creating an artifact row."""
-    panels, spec, layers = board_sources(store, project_id, board)
-    artifacts, _ = render_board(panels, spec, layers=layers, tiff_dpi=dpi)
-    return artifacts["tiff"]
-
-
 def list_boards(store: ResearchStore, project_id: str) -> dict[str, Any]:
     def header(row: Any) -> dict[str, Any]:
         saved_work.figure(row["spec_json"])

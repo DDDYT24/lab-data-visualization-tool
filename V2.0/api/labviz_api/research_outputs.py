@@ -36,14 +36,14 @@ from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
 from .research_contract import ResearchModel
-from .research_figure_board import board_tiff, read_board
+from .research_figure_board import read_board
 from .research_figure_sources import source
 from .research_figure_store import artifact_row, read_panel_plan, tiff_is_redrawn
 from .research_output_store import insert_output, output_draft, stage_output
 from .research_preparation import UNSPECIFIED_UNIT
 from .research_reuse import now
 from .research_store import ResearchStore
-from .research_tiff import DEFAULT_TIFF_DPI, tiff_resolution
+from .research_tiff import tiff_resolution
 from .table_charts import TableChart, group_sizes, number, table_chart
 
 #: `manifest_json` names the kind of an output; those saved before bundles existed have none.
@@ -520,21 +520,20 @@ def workbook_bytes(workbook: Any, created_at: str) -> bytes:
 
 
 def materialize(
-    store: ResearchStore, project_id: str, board_id: str, tiff_dpi: int | None = DEFAULT_TIFF_DPI
+    store: ResearchStore, project_id: str, board_id: str, tiff: bytes
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
     from openpyxl import Workbook
 
     board = read_board(store, project_id, board_id)
     artifacts = artifact_row(store, project_id, board_id)
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}
-    if tiff_dpi is not None:
-        files["figure.tiff"] = board_tiff(store, project_id, board, tiff_dpi)
+    files["figure.tiff"] = tiff
     panels: list[dict[str, Any]] = []
     legends_en, legends_zh, methods_en, methods_zh = [], [], [], []
     workbook = Workbook(write_only=True)
     used_sheet_names = {ANALYSIS_SHEET.casefold()}
     analysis_rows: list[list[Any]] = []
-    if tiff_dpi is not None and tiff_is_redrawn(store, board_id):
+    if tiff_is_redrawn(store, board_id):
         _, zh, en = MESSAGES["tiff-redrawn"]
         methods_en.append(en)
         methods_zh.append(zh)
@@ -925,9 +924,10 @@ def save_bundle(store: ResearchStore, project_id: str, board_id: str) -> dict[st
 
 
 def preview_output(
-    store: ResearchStore, project_id: str, board_id: str, dpi: int = DEFAULT_TIFF_DPI
+    store: ResearchStore, project_id: str, board_id: str, dpi: int, tiff: bytes
 ) -> dict[str, Any]:
-    manifest, notes, files = materialize(store, project_id, board_id, dpi)
+    """What a package will hold; `tiff` is the figure at `dpi`."""
+    manifest, notes, files = materialize(store, project_id, board_id, tiff)
     # Bind the resolution and file set the user saw in the opaque draft token.
     token = f"{uuid4().hex}.{dpi}.{OUTPUT_DRAFT_VERSION}"
     stage_output(store, project_id, token, board_id, now())
@@ -946,9 +946,8 @@ def preview_output(
     }
 
 
-def freeze_output(
-    store: ResearchStore, project_id: str, token: str, notes: OutputNotes
-) -> dict[str, Any]:
+def previewed_output(store: ResearchStore, project_id: str, token: str) -> tuple[str, int]:
+    """The figure and the resolution of the TIFF that a preview showed."""
     draft = output_draft(store, project_id, token)
     parts = token.split(".")
     if (
@@ -958,8 +957,14 @@ def freeze_output(
         or datetime.fromisoformat(draft["created_at"]) < datetime.now(UTC) - timedelta(minutes=30)
     ):
         raise PreparationError("preview-expired", "Preview the included output data again.")
-    dpi = tiff_resolution(parts[1])
-    manifest, defaults, files = materialize(store, project_id, draft["board_id"], dpi)
+    return draft["board_id"], tiff_resolution(parts[1])
+
+
+def freeze_output(
+    store: ResearchStore, project_id: str, token: str, notes: OutputNotes, tiff: bytes
+) -> dict[str, Any]:
+    board_id, _ = previewed_output(store, project_id, token)
+    manifest, defaults, files = materialize(store, project_id, board_id, tiff)
     identifier, timestamp = uuid4().hex, now()
     files["notes.en.txt"] = (notes.legend_en + "\n\n" + notes.methods_en).encode("utf-8")
     files["notes.zh.txt"] = (notes.legend_zh + "\n\n" + notes.methods_zh).encode("utf-8")
@@ -983,7 +988,7 @@ def freeze_output(
     insert_output(
         store,
         project_id,
-        draft["board_id"],
+        board_id,
         identifier,
         payload,
         timestamp,
@@ -994,7 +999,7 @@ def freeze_output(
     return {
         "id": identifier,
         "kind": RESEARCH_OUTPUT,
-        "boardId": draft["board_id"],
+        "boardId": board_id,
         "sha256": sha(payload),
         "createdAt": timestamp,
         "manifest": manifest,

@@ -18,9 +18,11 @@ import pytest
 from fastapi.testclient import TestClient
 from test_chart_draft import Workbench, column
 from test_research_api import settings, unlock
+from test_research_figure_jobs import wait_state
 
 import labviz_api.export_process as exports
 from labviz_api.cancellation import Cancelled, CancelToken
+from labviz_api.error_origin import origin
 from labviz_api.export_process import ExportProcess
 from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
@@ -124,6 +126,79 @@ def test_an_export_is_drawn_again_once_when_its_process_was_ended(
         shared.run(None, end)
     assert refused.value.code == "export-stopped"
     assert shared.run(None, double, 6)[1] == 12
+
+
+@pytest.mark.parametrize("size", [1, 5_000_000])
+@pytest.mark.parametrize("after", [0.0, 0.5])
+def test_one_that_ends_while_it_starts_is_noticed(size: int, after: float) -> None:
+    """On Windows its end of the pipe stays open then; a large work would never be read."""
+    process = ExportProcess()
+    process.warm()
+    child = running(process)
+    threading.Timer(after, child.kill).start()
+    assert process.run(None, len, b"x" * size) == size
+    assert running(process) is not child
+    process.close()
+
+
+def test_a_cancel_does_not_wait_for_the_start() -> None:
+    process, token = ExportProcess(), CancelToken()
+    threading.Timer(0.2, token.cancel).start()
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        process.run(token, len, b"x" * 5_000_000)
+    assert time.monotonic() - started < 1.5
+    assert process._running is None
+
+
+def test_an_error_there_tells_where_it_arose(shared: ExportProcess) -> None:
+    with pytest.raises(KeyError) as failed:
+        shared.run(None, draw_plan, {"kind": "none"})
+    assert re.fullmatch(r"[A-Za-z]+ in [a-z_/]+\.py:\d+", origin(failed.value))
+    assert "export_process" not in origin(failed.value)
+
+
+def test_a_chart_is_saved_though_the_process_cannot_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_: Any) -> None:
+        raise OSError(1455, "The paging file is too small")
+
+    monkeypatch.setattr(ExportProcess, "_start", refused)
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        bench = Workbench(client, config)
+        view, _, _ = bench.chart(bench.save(column("R01", "group")), {})
+        answer = client.get(f"{bench.url}/charts/{view['id']}/artifact/tiff")
+        assert (answer.status_code, answer.json()["code"]) == (503, "export-stopped")
+
+
+def started(process: ExportProcess) -> Any:
+    deadline = time.monotonic() + 30
+    while process._running is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    return process._running[0]
+
+
+def test_a_figure_is_cancelled_while_its_process_starts_and_drawn_again(tmp_path: Path) -> None:
+    config = settings(tmp_path)
+    with TestClient(create_app(config)) as client:
+        unlock(client)
+        bench = Workbench(client, config)
+        view, _, _ = bench.chart(bench.save(column("R01", "group")), {})
+        exports = client.app.state.research.exports  # type: ignore[attr-defined]
+        exports.close()
+        body = {"panelChartIds": [view["id"]]}
+        board = bench.send("POST", "/figure-boards?deferArtifacts=true", json=body)["id"]
+        started(exports)
+        bench.send("POST", f"/figure-boards/{board}/cancel")
+        cancelled = wait_state(client, f"{bench.url}/figure-boards/{board}", "failed")
+        assert cancelled["artifactRefusal"] == "job-cancelled"
+        bench.send("POST", f"/figure-boards/{board}/retry")
+        started(exports).kill()
+        wait_state(client, f"{bench.url}/figure-boards/{board}")
 
 
 def test_the_process_is_given_back_when_nothing_was_exported_for_a_while(

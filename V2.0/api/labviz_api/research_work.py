@@ -14,6 +14,8 @@ from .export_process import ExportProcess
 from .http_access import GuestCookie, OptionalUser, project_store, require_project_access
 from .refusals import PreparationError
 from .research_chart_draft import ChartDrafts
+from .research_figure_board import board_sources, read_board
+from .research_figure_render import render_board
 from .research_figure_work import FigureWork
 from .research_store import ResearchStore
 
@@ -49,6 +51,18 @@ class ResearchWork:
             yield
         finally:
             self.slots.release()
+
+    def figure_tiff(self, project_id: str, board_id: str, dpi: int) -> bytes:
+        """Of a saved figure, drawn in the export process. The caller holds a place, no turn."""
+        store = self.available()
+        with self.execution:
+            panels, spec, layers = board_sources(
+                store, project_id, read_board(store, project_id, board_id)
+            )
+        artifacts, _ = self.exports.run(
+            None, render_board, panels, spec, layers=layers, tiff_dpi=dpi
+        )
+        return artifacts["tiff"]
 
     @contextmanager
     def turn(self) -> Iterator[None]:

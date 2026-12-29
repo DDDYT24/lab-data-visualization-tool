@@ -18,6 +18,7 @@ from .research_outputs import (
     OutputNotes,
     freeze_output,
     preview_output,
+    previewed_output,
     save_bundle,
 )
 from .research_preparation import parse_sources
@@ -220,8 +221,12 @@ def apply(
 def output_preview(
     project_id: str, body: OutputRequest, work: Work, dpi: str = "600"
 ) -> dict[str, Any]:
-    with work.turn():
-        return preview_output(work.available(), project_id, body.board_id, tiff_resolution(dpi))
+    resolution = tiff_resolution(dpi)
+    with work.place():
+        tiff = work.figure_tiff(project_id, body.board_id, resolution)
+        # Without the turn, here and below: it writes the data as a workbook, for seconds when
+        # they are many, and reads only what is saved for good.
+        return preview_output(work.available(), project_id, body.board_id, resolution, tiff)
 
 
 @router.post("/outputs")
@@ -230,8 +235,10 @@ def freeze(
 ) -> dict[str, Any]:
     if not body.reviewed_included_data:
         raise PreparationError("output-review", "Review included data and identifiers first.")
-    with work.turn():
-        output = freeze_output(work.available(), project_id, body.token, body.notes)
+    with work.place():
+        store = work.available()
+        tiff = work.figure_tiff(project_id, *previewed_output(store, project_id, body.token))
+        output = freeze_output(store, project_id, body.token, body.notes, tiff)
         repository.mark_changed(project_id)
         return output
 
@@ -242,7 +249,7 @@ def bundle(
 ) -> dict[str, Any]:
     if not body.reviewed_included_data:
         raise PreparationError("output-review", "Review included data and identifiers first.")
-    with work.turn():
+    with work.place():
         output = save_bundle(work.available(), project_id, body.board_id)
         repository.mark_changed(project_id)
         return output

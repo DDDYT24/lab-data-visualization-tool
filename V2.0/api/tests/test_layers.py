@@ -22,6 +22,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "cancellation",
         "config",
         "dates",
+        "error_origin",
         "installed_profile",
         "persistence_types",
         "rate_limits",

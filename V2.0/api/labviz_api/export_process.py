@@ -6,6 +6,7 @@ holds no store and publishes nothing: it is sent plain data and sends the files 
 
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 import signal
@@ -13,16 +14,22 @@ import threading
 import traceback
 from collections.abc import Callable
 from multiprocessing import get_context
+from multiprocessing.connection import wait
 from multiprocessing.context import SpawnProcess
 from typing import Any
 
 from .cancellation import WAIT, CancelToken
+from .error_origin import origin
 from .refusals import PreparationError
+
+LOGGER = logging.getLogger(__name__)
 
 #: One end of a pipe; Windows and Linux have a class each.
 type Pipe = Any
 #: Seconds without an export after which the process and its memory are given back.
 IDLE = 300.0
+#: What the process sends once, when it can draw.
+READY = b"ready"
 #: The time a cancelled export may still run on.
 LOOK = 0.05
 
@@ -34,9 +41,18 @@ def _draw(pipe: Pipe) -> None:
     # Drawing gains nothing from more threads, and each reserves memory from the start.
     for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ[name] = "1"
-    # The slow part of the first drawing, done before anyone waits for it.
+    # The slow part of the first drawing, done before anyone waits for it: libraries and fonts.
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
     from . import research_figure_render  # noqa: F401
 
+    figure = Figure()
+    figure.subplots().set_title("0")
+    canvas: Any = FigureCanvasAgg(figure)
+    canvas.draw()
+    del figure, canvas
+    pipe.send_bytes(READY)
     while True:
         try:
             function, args, options = pickle.loads(pipe.recv_bytes())
@@ -46,17 +62,26 @@ def _draw(pipe: Pipe) -> None:
         try:
             answer = True, function(*args, **options)
         except Exception as error:
-            error.add_note("In the export process:\n" + traceback.format_exc())
-            answer = False, error
+            answer = False, _sendable(error)
         try:
-            payload = pickle.dumps(answer)
-        except Exception as error:
-            # Errors of other libraries cannot always be sent; their words can.
-            payload = pickle.dumps((False, RuntimeError(f"{answer[1]!r}, not sent: {error!r}")))
-        try:
-            pipe.send_bytes(payload)
+            pipe.send_bytes(pickle.dumps(answer))
         except OSError:
             return
+        # Not kept until the next drawing: a large figure is hundreds of megabytes.
+        del function, args, options, answer
+
+
+def _sendable(error: Exception) -> Exception:
+    """The error with where it arose, which its traceback would tell only here."""
+    error.add_note("In the export process:\n" + traceback.format_exc())
+    place = origin(error)
+    try:
+        pickle.loads(pickle.dumps(error))
+    except Exception:
+        # Errors of other libraries cannot always be sent; their words can.
+        error = RuntimeError(repr(error))
+    error.__dict__["origin"] = place
+    return error
 
 
 class ExportProcess:
@@ -65,14 +90,18 @@ class ExportProcess:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: tuple[SpawnProcess, Pipe] | None = None
+        self._ready = False
         self._rest: threading.Timer | None = None
 
     def warm(self) -> None:
         """Start the process ahead of the export that probably follows; nobody waits for it."""
         if self._lock.acquire(blocking=False):
             try:
-                self._pipe()
+                self._start()
                 self._rest_later()
+            except OSError:
+                # Such as too little memory. What was asked for is done; an export will say so.
+                LOGGER.warning("The export process could not be started", exc_info=True)
             finally:
                 self._lock.release()
 
@@ -97,7 +126,11 @@ class ExportProcess:
         finally:
             self._lock.release()
         if not done:
-            raise answer
+            try:
+                raise answer
+            finally:
+                # The error leads to this frame: without a circle both go at once.
+                del answer, work
         result: T = answer
         return result
 
@@ -109,12 +142,14 @@ class ExportProcess:
         # Someone may have ended the process, or the system for want of memory: once more, then.
         for _ in range(2):
             try:
-                pipe = self._pipe()
-                pipe.send_bytes(work)
-                while not pipe.poll(LOOK):
-                    if cancellation is not None:
-                        cancellation.check()
-                answer: tuple[bool, Any] = pickle.loads(pipe.recv_bytes())
+                self._start()
+                # Sent only to a process that reads: nothing can end a send that is not read.
+                if not self._ready:
+                    self._receive(cancellation)
+                    self._ready = True
+                assert self._running is not None
+                self._running[1].send_bytes(work)
+                answer: tuple[bool, Any] = pickle.loads(self._receive(cancellation))
                 return answer
             except (EOFError, OSError):
                 self._end()
@@ -122,8 +157,20 @@ class ExportProcess:
             "export-stopped", "The process that draws the files ended before they were finished."
         )
 
-    def _pipe(self) -> Pipe:
-        """The way to the running process, which is started if there is none."""
+    def _receive(self, cancellation: CancelToken | None) -> bytes:
+        assert self._running is not None
+        process, pipe = self._running
+        # The process too: one that ends while it starts leaves the pipe open on Windows.
+        while not (ready := wait([pipe, process.sentinel], LOOK)):
+            if cancellation is not None:
+                cancellation.check()
+        if pipe not in ready and not pipe.poll():
+            raise EOFError
+        payload: bytes = pipe.recv_bytes()
+        return payload
+
+    def _start(self) -> None:
+        """Start the process unless it runs."""
         if self._rest is not None:
             self._rest.cancel()
             self._rest = None
@@ -132,10 +179,8 @@ class ExportProcess:
             here, there = spawn.Pipe()
             process = spawn.Process(target=_draw, args=(there,), name="labviz-export", daemon=True)
             process.start()
-            # Held open here as well, it would hide that the process has ended.
             there.close()
-            self._running = process, here
-        return self._running[1]
+            self._running, self._ready = (process, here), False
 
     def _rest_later(self) -> None:
         self._rest = threading.Timer(IDLE, self._rest_now)

@@ -327,9 +327,10 @@ def count_table_chart(
     require_project_access(repository, project_id, user, guest_token, ready=True)
     work.available()
     resolution = tiff_resolution(dpi) if format == "tiff" else DEFAULT_TIFF_DPI
-    with work.turn():
-        table = requested(body)
-        chart = table.compute(body.new())
+    with work.place():
+        with work.execution:
+            table = requested(body)
+            chart = table.compute(body.new())
         if format is None:
             return chart
         plan = chart["plan"]
@@ -340,7 +341,7 @@ def count_table_chart(
             "tiff": "image/tiff",
         }
         return Response(
-            draw_plan(plan, formats=(format,), tiff_dpi=resolution)[format],
+            work.exports.run(None, draw_plan, plan, formats=(format,), tiff_dpi=resolution)[format],
             media_type=media[format],
             headers={
                 "Content-Disposition": f'attachment; filename="{table.filename}.{format}"',

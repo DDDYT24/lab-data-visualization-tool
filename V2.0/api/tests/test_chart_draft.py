@@ -197,7 +197,7 @@ class Workbench:
 
     def draft(self, **body: Any) -> dict[str, Any]:
         response = self.ask(**body)
-        assert response.status_code in (200, 202), response.text
+        assert response.status_code == 200, response.text
         view = dict(response.json())
         assert view.pop("superseded") is False
         del view["sequence"]

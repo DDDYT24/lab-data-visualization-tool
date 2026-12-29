@@ -89,9 +89,9 @@ def create_chart(
                 work.available_figures().evict,
             )
             repository.mark_changed(project_id)
-            # Its files and figures are asked for next.
-            work.exports.warm()
-            return view
+        # Its files and figures are asked for next.
+        work.exports.warm()
+        return view
     finally:
         if large:
             gc.collect()

@@ -19,11 +19,11 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .error_origin import origin
 from .installed_profile import atomic_json
 
 LIMIT = 30
 MAX_BODY = 65536
-PACKAGE = Path(__file__).resolve().parent
 CODE = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+){0,9}")
 PLACE = re.compile(
     r"(?:[A-Z]{3,7} (?:/[a-z0-9-]+|/\{[a-z_]+\})+)?(?: ?[A-Za-z]{1,60} in [a-z0-9_/]+\.py:\d+)?"
@@ -35,18 +35,6 @@ def system() -> str:
         build = sys.getwindowsversion().build
         return f"Windows {11 if build >= 22000 else 10} ({build})"
     return sys.platform
-
-
-def origin(error: BaseException) -> str:
-    """The kind of an error and the last line of this package it passed."""
-    found = ""
-    step = error.__traceback__
-    while step is not None:
-        path = Path(step.tb_frame.f_code.co_filename)
-        if path.is_relative_to(PACKAGE):
-            found = f" in {path.relative_to(PACKAGE).as_posix()}:{step.tb_lineno}"
-        step = step.tb_next
-    return type(error).__name__ + found if found else ""
 
 
 def wellformed(entry: Any) -> bool:

@@ -251,6 +251,30 @@ def test_r20_paragraphs_annotations_and_workbook_reproduce_stored_results(tmp_pa
         xlsx.close()
 
 
+def test_a_package_is_written_while_the_table_can_be_edited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workbook of thousands of values takes seconds; the turn belongs to the next edit."""
+    held: list[bool] = []
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        base = f"/api/v1/projects/{identifier}/research"
+        chart = save_chart(client, base, applied(client, identifier), {})
+        board = client.post(base + "/figure-boards", json=figure([chart["id"]], "A")).json()["id"]
+        turn = client.app.state.research.execution  # type: ignore[attr-defined]
+
+        def written(workbook: Any, created_at: str) -> bytes:
+            held.append(turn.locked())
+            return workbook_bytes(workbook, created_at)
+
+        monkeypatch.setattr("labviz_api.research_outputs.workbook_bytes", written)
+        shown = preview_output(client, base, board)
+        body = {"token": shown["token"], "notes": shown["notes"], "reviewedIncludedData": True}
+        assert client.post(base + "/outputs", json=body).status_code == 200
+    assert held == [False, False]
+
+
 def test_correlation_annotation_follows_the_selected_saved_analysis(tmp_path: Path) -> None:
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
