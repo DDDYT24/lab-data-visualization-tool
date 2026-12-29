@@ -132,6 +132,35 @@ it.each([["en", "assay.xlsx has changed", "1 cell changed", "Row 3, KO: 4 → 40
     expect(grid()).not.toContain("40");
   });
 
+it("keeps the labels it was told of, without the data below them, and the names as they were typed", async () => {
+  const labelled = [["Control", "Drug"], ["mV", "mV"], ["1", "2"], ["3", "4"], ["5", "6"]];
+  vi.mocked(researchApi.savedTable).mockResolvedValue({ table: { tableType: "column", replicates: "experimental_units", unit: "unspecified", xUnit: "unspecified",
+    batchLabel: "Batch", cells: labelled, workbook: origin() } });
+  vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => ({ ...drawnChart(input), data: null, refusal: { code: "table-labels-open", message: "", params: { files: 0 } } }) as never);
+  const column = { tableType: "column" as const, kind: null };
+  const typed = ["Drug rep1", "Drug rep2"];
+  const proposal = vi.spyOn(researchApi, "proposal").mockImplementation(async (_, cells, said) => cells.length === labelled.length
+    ? { ...column, header: said?.names ?? ["Control (mV)", "Drug (mV)"], labels: { roles: ["unit", "data"], groups: [], clear: true, refusal: null } }
+    // What the program would make of these names.
+    : { ...column, header: ["Drug", "Drug"] });
+  await open();
+  await until(() => expect(button("Say what they are")).toBeTruthy());
+  await click("Say what they are");
+  await until(() => expect(document.querySelector('[data-testid="table-labels"] input[aria-label]')).toBeTruthy());
+  const names = [...document.querySelectorAll<HTMLInputElement>('[data-testid="table-labels"] input[aria-label]')];
+  for (const [at, name] of typed.entries()) await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(names[at], name);
+    names[at]!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Read it this way");
+  await until(() => expect(grid()).toContain("Drug rep1"));
+  await until(() => expect(proposal.mock.lastCall![1]).toHaveLength(labelled.length - 1));
+  await until(() => expect(grid()).toEqual(expect.arrayContaining(typed)));
+  await save(shas.saved);
+  await until(() => expect(compare).toHaveBeenCalled());
+  expect(compare.mock.calls[0]![2]).toMatchObject({ table: { workbook: { labels: { rows: labelled.slice(0, 2), roles: ["unit"], names: typed } } } });
+});
+
 it("takes the save over as one step with its exclusions, and undo brings back both the table and the notice", async () => {
   await open();
   await save(shas.saved);

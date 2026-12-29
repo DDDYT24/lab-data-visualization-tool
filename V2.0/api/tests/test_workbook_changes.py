@@ -718,6 +718,13 @@ def test_a_confirmed_reading_holds_for_the_next_version(linked: Linked) -> None:
     assert answer["workbook"]["labels"] == table["workbook"]["labels"]
 
 
+def test_the_first_value_below_the_labels_can_change(linked: Linked) -> None:
+    new = edited([*LABELS, *SIGNALS], r3c1="1.5")
+    answer = linked.grid([READ, *SIGNALS], new, (), "xy", 0, table=confirmed(), spec=XY_SPEC)
+    assert told(answer) == {"cells"} and answer["result"]["difference"]
+    assert [item["line"] for item in answer["changes"]["cells"]["items"]] == [4]
+
+
 def test_other_labels_are_asked_about_again_and_nothing_is_computed(linked: Linked) -> None:
     new = edited([*LABELS, *SIGNALS], r2c1="7")
     answer = linked.grid([READ, *SIGNALS], new, (), "xy", 0, table=confirmed(), spec=XY_SPEC)

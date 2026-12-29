@@ -117,6 +117,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   const [pasted, setPasted] = useState<string[][]>();
   /** The cells of a table that was pasted before the project was open, to be read as what they seem to be. */
   const [unread, setUnread] = useState<string[][] | null>(null);
+  const confirmedNames = useRef<string[][] | null>(null);
   /** The table whose rows below the names wait for the user to say what they are. */
   const [labelQuestion, setLabelQuestion] = useState<LabelQuestion | null>(null);
   // The files handed over or chosen last. A step back to the files keeps these again, not the table.
@@ -637,8 +638,10 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     const moved = <T extends { row: number }>(marks: T[] | undefined) => marks && orNone(marks.filter(({ row }) => !gone.includes(row))
       .map((mark) => ({ ...mark, row: mark.row - gone.filter((row) => row < mark.row).length })));
     const left = [[...header, ...cells[0]!.slice(header.length)], ...cells.slice(1).filter((_, at) => !gone.includes(at + 1))];
-    const said = roles.slice(0, -1).flatMap((role, at) => role === "data" ? [cells[at + 1]!] : []);
-    const near = left.slice(1, roles.length + 1);
+    const own = (row: string[]) => row.slice(0, header.length);
+    const said = roles.slice(0, -1).flatMap((role, at) => role === "data" ? [own(cells[at + 1]!)] : []);
+    const near = left.slice(1, roles.length + 1).map(own);
+    const last = gone.at(-1);
     const kept = replicates ?? (fitsReplicates(tableType, table.replicates) ? table.replicates : "experimental_units");
     const { workbook } = table;
     const next: TableDraft = { ...table, tableType, replicates: kept, cells: left, origin: undefined,
@@ -646,10 +649,11 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       dataRows: orNone([...(table.dataRows ?? []).filter((row) => near.some((other) => sameValue(other, row)) && !said.includes(row)), ...said]),
       // The next version of the workbook is read in the same way while these cells stay as they are.
       workbook: workbook && (workbook.labels ? { ...workbook, labels: undefined, edited: true }
-        : { ...workbook, labels: { rows: cells.slice(0, roles.length + 1).map((row) => row.map((cell) => cell.trim())), roles, names: left[0]! } }) };
+        : last ? { ...workbook, labels: { rows: cells.slice(0, last + 1).map((row) => own(row).map((cell) => cell.trim())), roles: roles.slice(0, last), names: header } }
+          : sameValue(own(cells[0]!), header) ? workbook : { ...workbook, edited: true }) };
     takeWithChart(next, kind ?? settings.kind, "tableType");
     // Without its labels it can be a list of names and values, or records.
-    if (tableType === "column" && !replicates) setUnread(left);
+    if (tableType === "column" && !replicates) { confirmedNames.current = left; setUnread(left); }
   }
   function takeProposal({ tableType, kind, replicates, header, long, records }: TableProposal) {
     if (records) return readTableAs("records");
@@ -670,6 +674,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     const found = await (dataRows ? researchApi.proposal(projectId, cells, { dataRows }) : researchApi.proposal(projectId, cells)).catch(() => null);
     const now = latest.current;
     if (now.entry !== "table" || now.saving) return;
+    // The names were just confirmed: they stand as they are.
+    if (found?.header && !found.records && confirmedNames.current === cells) return;
     if (found?.labels) return now.table.cells === cells ? now.askWhatLabelsAre(now.table, found) : undefined;
     // Whoever has edited the table or chosen something meanwhile has said what it is.
     if (found && now.table.cells === cells && now.table.tableType === "column" && sameValue(now.settings, settings)) now.takeProposal(found);

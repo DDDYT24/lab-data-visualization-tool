@@ -9,8 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from labviz_api.main import create_app
+from labviz_api.research_preparation import parse_sources
 from labviz_api.research_tables import TableRequest, read_pasted, saved_table
-from labviz_api.table_labels import read_labels
+from labviz_api.table_labels import labels_in_files, read_labels
 
 CURVES = [["0", "1", "2", "3", "4"], ["5", "2", "3", "4", "6"], ["9", "3", "4", "6", "7"]]
 NAMES, UNITS = ["Time", "V", "V", "V", "V"], ["h", "mV", "mV", "mV", "mV"]
@@ -56,12 +57,61 @@ def test_rows_that_may_be_labels_are_asked_about(rows: list[list[str]]) -> None:
         "A|B/5%|6%/7%|8%/9%|1%",
         "A|B/1.2|high/2|3/3|4",
         "A|B/|/|",
+        "Characteristic|Control|Drug/Age|54|56/BMI|24.1|25.3/Weight|71|74/SBP|128|131",
+        "|Control|Drug/Age|20|21/Weight|7|8/BMI|20|22",
+        "Time|WT/0 h|1/|2",
+        "Group|A|B/x|10|20/y|11|21",
+        "Time|WT/0 h|1/2|2/4|3/6|4",
+        "ion|v/K|1/Na|2/K|3/Na|4",
+        "Dose|Viability/vehicle|100/vehicle|98/1|90/1|91/10|60/10|58",
+        "Dose|WT|KO/control|1.2|1.3/1|2|2.1/3|4|5/10|6|7",
+        "Time|A|B/baseline|10|11/1|12|13/2|14|15",
+        "Mouse|Weight|Tumour/m1|20|failed/m2|21|5/m3|22|6/m4|21|7",
     ],
 )
 def test_an_ordinary_table_has_no_step_more(text: str) -> None:
     cells = [line.split("|") for line in text.split("/")]
     assert read_labels(cells) is None
     assert refusal(cells) != "table-labels-open"
+
+
+@pytest.mark.parametrize(
+    ("text", "roles"),
+    [
+        ("Control|Drug/%|%/50|60/51|62/52|63/54|66", ["unit", "data"]),
+        ("Dose|WT|KO/|%|%/1|60|3/2|50|4/3|40|5", ["unit", "data"]),
+        ("Time|A|B/h|mV|mV/0,5|1,1|1,2/1,5|2,1|2,2/2,5|3,1|3,2/3,5|3,3|3,4", ["unit", "data"]),
+        ("Day|A|B/|10^6|10^6/1|2|3/2|3|4/3|4|5", ["comment", "data"]),
+        # A row with a name of its own is taken out only where it says what was set.
+        ("Dose|WT|KO/lowest|1.2|1.3/1|2|2.1/3|4|5/10|6|7", ["data", "data"]),
+        ("Strain|A|A|B|B/Dose|5|5|10|10/s1|1|2|3|4/s2|2|3|4|5", ["comment", "data"]),
+        ("Strain|A|B/Time|5|10/s1|1|2/s2|2|3/s3|3|4", ["data", "data"]),
+        ("Strain|A|A|B|B/Rep|1|2|1|2/s1|1|2|3|4/s2|2|3|4|5", None),
+    ],
+)
+def test_what_such_rows_are_taken_for(text: str, roles: list[str] | None) -> None:
+    cells = [line.split("|") for line in text.split("/")]
+    reading = read_labels(cells)
+    assert reading and (roles is None or reading.roles == roles)
+    assert refusal(cells) == "table-labels-open"
+    # Data keep their row, whatever was taken out.
+    kept = [cells[at] for at, role in enumerate(reading.roles, 1) if role == "data"]
+    assert cells[len(reading.roles)] in kept
+
+
+def test_a_row_said_to_be_data_is_known_when_its_signs_are_gone() -> None:
+    cells = [["Control", "Drug"], ["", "0,5"], ["1,1", "1,2"], ["2,1", "2,2"], ["3,1", "3,3"]]
+    assert refusal(cells, decimal_sign=",") == "table-labels-open"
+    plain = [[cell.replace(",", ".") for cell in row] for row in cells]
+    assert refusal(plain, data_rows=[cells[1]]) != "table-labels-open"
+
+
+def test_two_files_of_one_name_are_each_looked_at() -> None:
+    plain = "time,V\n" + "\n".join(f"{at},{at}.5" for at in range(5))
+    labelled = "time,V\n,50\n" + "\n".join(f"{at},{at}.1" for at in range(1, 6))
+    raw = parse_sources("p", [("a.csv", plain.encode()), ("a.csv", labelled.encode())])
+    assert labels_in_files(raw, None) == [{"file": "a.csv", "rows": [["", "50"]]}]
+    assert labels_in_files(raw, [["", "50"]]) == []
 
 
 def test_the_user_says_what_the_rows_are_and_how_the_columns_are_named() -> None:

@@ -50,16 +50,16 @@ test("a pasted table that cannot be saved yet arrives whole, with the reason", a
   expectConsoleError(/422/);
   await page.goto("/");
   await expect(page.getByTestId("examples")).toBeVisible();
-  await paste(page, "WT\tKO\nhigh\t2\n3\t4");
+  await paste(page, "WT\tKO\n3\t4\nhigh\t2");
   await expect(research.getByRole("alert").first()).toBeVisible();
-  expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+  expect(await cells(page)).toEqual([["WT", "KO"], ["3", "4"], ["high", "2"]]);
 });
 
 test("a table that was never saved comes back with its deleted project", async ({ page, expectConsoleError }) => {
   expectConsoleError(/422/);
   await unlock(page);
   await expect(page.getByTestId("examples")).toBeVisible();
-  await paste(page, "WT\tKO\nhigh\t2\n3\t4");
+  await paste(page, "WT\tKO\n3\t4\nhigh\t2");
   await expect(page.getByTestId("research-workspace").getByRole("alert").first()).toBeVisible();
   const project = projectOf(page);
   await page.getByRole("link", { name: "LabViz" }).first().click();
@@ -72,14 +72,14 @@ test("a table that was never saved comes back with its deleted project", async (
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await page.locator(`a[href*="${project}"]`).first().click();
   await expect(page.getByTestId("research-table-grid")).toBeVisible();
-  expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+  expect(await cells(page)).toEqual([["WT", "KO"], ["3", "4"], ["high", "2"]]);
 });
 
 test("a refused paste is still there after leaving, until it is saved or discarded", async ({ page, expectConsoleError }) => {
   expectConsoleError(/422/);
   await unlock(page);
   await expect(page.getByTestId("examples")).toBeVisible();
-  await paste(page, "WT\tKO\nhigh\t2\n3\t4");
+  await paste(page, "WT\tKO\n3\t4\nhigh\t2");
   const research = page.getByTestId("research-workspace");
   await expect(research.getByRole("alert").first()).toBeVisible();
   const own = recent(page, projectOf(page));
@@ -89,7 +89,7 @@ test("a refused paste is still there after leaving, until it is saved or discard
     await expect(page.getByTestId("research-table-grid")).toBeVisible();
   };
   await reopen();
-  expect(await cells(page)).toEqual([["WT", "KO"], ["high", "2"], ["3", "4"]]);
+  expect(await cells(page)).toEqual([["WT", "KO"], ["3", "4"], ["high", "2"]]);
   await expect(research.getByRole("alert").first()).toBeVisible();
 
   // What was put right since is kept as well.
@@ -98,7 +98,7 @@ test("a refused paste is still there after leaving, until it is saved or discard
   await page.keyboard.type("5");
   await page.keyboard.press("Enter");
   await reopen();
-  expect(await cells(page)).toEqual([["WT", "KO"], ["5", "2"], ["3", "4"]]);
+  expect(await cells(page)).toEqual([["WT", "KO"], ["3", "4"], ["5", "2"]]);
 
   await openDetails(page);
   await details(page).getByRole("button", { name: /^Discard/ }).click();
