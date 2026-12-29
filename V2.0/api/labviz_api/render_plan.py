@@ -358,6 +358,10 @@ class TextNote(ResearchModel):
     at: Literal["data"] | None = Field(
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
+    # Where it starts, instead of its middle.
+    align: Literal["left"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
 
 
 class RuleNote(ResearchModel):
@@ -694,7 +698,7 @@ def build_research_plan(
             tick["label"] = name[:36] + newline + count
     edges = drawn.x_axis.pop("edges", False)
     if drawn.x_axis.get("dates"):
-        x_domain = date_domain(*drawn.x_axis["domain"])
+        x_domain = drawn.x_axis["domain"] if edges else date_domain(*drawn.x_axis["domain"])
         drawn.x_axis.update(domain=x_domain, ticks=date_ticks(*x_domain), niceRule=None)
     elif edges:
         drawn.x_axis.update(ticks=axis_ticks(*drawn.x_axis["domain"]), niceRule=None)

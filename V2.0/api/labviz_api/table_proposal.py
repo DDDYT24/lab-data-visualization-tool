@@ -378,6 +378,29 @@ def one_name_each(rows: list[list[str]]) -> list[str] | None:
     return [first, *names]
 
 
+def _letters(row: list[str]) -> bool:
+    """M and F below the names of columns are as likely the sex as units: one letter each, not all
+    the same, and none for the first column."""
+    said = {cell for cell in row if cell}
+    return not row[0] and len(said) > 1 and all(len(cell) == 1 and cell.isupper() for cell in said)
+
+
+def _told_apart(names: list[str], rows: list[list[str]]) -> list[str]:
+    """Names that stand above several columns, by what the rows of labels say of each: Origin has
+    one long name above all samples and tells them apart in the comments."""
+    told, means = list(names), [0]
+    for index, name in enumerate(names[1:], 1):
+        # An error is found by its own name beside the mean it belongs to.
+        if not beside_mean(names[means[-1]], name):
+            means.append(index)
+    for name in dict.fromkeys(filter(None, names)):
+        at = [index for index in means if names[index] == name]
+        said = [row for row in rows if len({row[index] for index in at}) > 1]
+        for index in at:
+            told[index] = ", ".join(row[index] for row in said if row[index]) or name
+    return told
+
+
 def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     """The header with the units that stand in a row of their own below it, and how many rows of
     labels there are: Origin copies long names, units and comments below each other.
@@ -399,13 +422,13 @@ def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     units = next(
         (row for row in labels if all(_KNOWN.fullmatch(cell) for cell in row if cell)), None
     )
-    if units is None:
+    if units is None or _letters(units):
         return None
     names = [
         f"{name} ({unit})" if name and unit and not _UNIT.search(name) else name or unit
         for name, unit in zip(map(str.strip, rows[0]), units, strict=True)
     ]
-    return names, len(labels)
+    return _told_apart(names, [row for row in labels if row is not units]), len(labels)
 
 
 def _parted(columns: list[Column]) -> tuple[Column, Column] | None:

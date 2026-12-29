@@ -156,7 +156,7 @@ export const scientificChartSchema = chartHeader.extend({
   offsetCurves: z.object({
     step: z.number(), chosen: z.boolean(),
     /** Where peaks are asked for: those of each curve, or why it has none. */
-    peakFit: z.array(z.object({ group: z.string().nullable(), fit: fittedPeaksSchema.optional(), refused: z.string().optional() })).optional(),
+    peakFit: z.array(z.object({ group: z.string().nullable(), fit: fittedPeaksSchema.optional(), refused: z.string().optional(), without: z.object({ en: z.string(), zh: z.string() }).optional() })).optional(),
   }).optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,

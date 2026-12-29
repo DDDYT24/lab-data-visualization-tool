@@ -12,8 +12,11 @@ import math
 from collections.abc import Sequence
 from typing import Any, Literal
 
+import numpy as np
+
 from .engine.layers import LAYERS
 from .engine.layers.grouping import group_domain
+from .engine.layers.xy import ends
 from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
 from .figure_spec import BoundBracket, FigurePanel, Layer
@@ -374,6 +377,41 @@ def check_note(note: dict[str, Any], axes: dict[str, Any], dimensions: tuple[str
             raise PreparationError("annotation-outside", "An annotation must lie inside the axes.")
 
 
+def numbers_are_clear(panel: dict[str, Any], width: float, height: float, size: float) -> bool:
+    """Whether the numbers written at places of the data touch no line and none of each other, in
+    a plot of this width and height and letters of this size, in points."""
+    axes = panel["axes"]["x"], panel["axes"]["y"]
+    notes = [note for note in panel.get("notes", []) if note.get("at") == "data"]
+
+    if not notes or any(axis["scale"] != "linear" for axis in axes):
+        return True
+
+    def along(axis: dict[str, Any], values: Any, length: float) -> Any:
+        low, high = axis["domain"]
+        return (np.asarray(values, dtype=float) - low) / (high - low) * length
+
+    lines = []
+    for mark in panel["marks"]:
+        if mark["kind"] == "polyline" and mark["x"]:
+            x, y = along(axes[0], mark["x"], width), along(axes[1], mark["y"], height)
+            order = np.argsort(x, kind="stable")
+            lines.append((x[order], y[order]))
+    # Digits are three quarters of their size high.
+    long, half = GEOMETRY["layout"]["names"]["latinEm"] * size, 0.75 * size / 2
+    boxes: list[tuple[float, float, float, float]] = []
+    for note in notes:
+        [x], [y] = along(axes[0], [note["x"]], width), along(axes[1], [note["y"]], height)
+        left = x - (0 if note.get("align") == "left" else long * len(note["text"]) / 2)
+        right = left + long * len(note["text"])
+        for line in lines:
+            if (span := ends(line, left, right)) and span[0] < y + half and span[1] > y - half:
+                return False
+        if any(a < right and left < b and c < y + half and y - half < d for a, b, c, d in boxes):
+            return False
+        boxes.append((left, right, y - half, y + half))
+    return True
+
+
 def planned_note(
     note: dict[str, Any], x_axis: dict[str, Any], y_axis: dict[str, Any], lying: bool
 ) -> Any:
@@ -394,7 +432,7 @@ def planned_note(
         xs, ys = [float(v) for v in note["x"]], [float(note["y"])]
     if kind == "text":
         placed = {"kind": kind, "x": xs[0], "y": ys[0], "text": note["text"]}
-        return placed | ({"at": note["at"]} if "at" in note else {})
+        return placed | {key: note[key] for key in ("at", "align") if key in note}
     label = note.get("label", "")
     if kind in ("hline", "vline"):
         return {"kind": kind, "value": (ys or xs)[0], "label": label}

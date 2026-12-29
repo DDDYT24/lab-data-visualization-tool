@@ -19,6 +19,7 @@ from .panel_texts import (
     drop_legend,
     fit_counts,
     fit_parameter_table,
+    thin_x_ticks,
     thin_y_ticks,
     wrap_results,
 )
@@ -32,6 +33,7 @@ from .plan_names import (
     title_lines,
     words_of,
 )
+from .plan_notes import numbers_are_clear
 from .render_contract import GEOMETRY
 from .render_plan_draw import END_NAME, NOTE, NOTE_LABEL
 from .table_charts import shows_counts
@@ -60,6 +62,28 @@ def wrapped(text: str, points: float, size: float) -> str:
         broken = flat_lines(line, room) or []
         lines += broken if len(broken) > 1 else [line]
     return "\n".join(lines)
+
+
+def cut_name(name: str, points: float, size: float, lines: int | None) -> str:
+    """The name on at most so many lines. What is left out is its middle: the names of samples
+    differ at either end."""
+    whole = wrapped(name, points, size)
+    if lines is None or whole.count("\n") < lines:
+        return whole
+    for kept in range(len(name) - 1, 1, -1):
+        end = kept // 2
+        short = wrapped(f"{name[: kept - end].rstrip()}…{name[-end:].lstrip()}", points, size)
+        if short.count("\n") < lines and "…" in short:
+            return short
+    return whole
+
+
+def write_value_title(ax: Any, panel: dict[str, Any], size: float, point: float) -> None:
+    """Break the title of a y axis that has no numbers: their room is free for further lines, and
+    a long title would take the height of the plot."""
+    axis = panel["axes"]["y"]
+    if axis["scale"] == "linear" and not axis["ticks"] and axis["title"]:
+        relabel(ax.yaxis.label, wrapped(axis["title"], ax.bbox.height / point, size))
 
 
 def relabel(text: Any, label: str) -> None:
@@ -218,8 +242,9 @@ def legend_beside(ax: Any, page: float, renderer: Any) -> None:
     )
 
 
-def spread(centres: list[float], heights: list[float]) -> list[float]:
-    """The centres of labels, from low to high, moved as little as keeps one from the next."""
+def spread(centres: list[float], heights: list[float], low: float, high: float) -> list[float]:
+    """The centres of labels, from low to high, moved as little as keeps one from the next and all
+    of them between two heights; labels that are higher together stand out at both by the same."""
     # Without the heights below them the places need only not fall: neighbours that would are
     # drawn together at their mean.
     below = [0.0, *itertools.accumulate((a + b) / 2 for a, b in itertools.pairwise(heights))]
@@ -230,7 +255,10 @@ def spread(centres: list[float], heights: list[float]) -> list[float]:
             other, more = pools.pop()
             place, count = (place * count + other * more) / (count + more), count + more
         pools.append((place, count))
-    places = [place for place, count in pools for _ in range(count)]
+    first, last = low + heights[0] / 2, high - below[-1] - heights[-1] / 2
+    if first > last:
+        first = last = (first + last) / 2
+    places = [min(max(place, first), last) for place, count in pools for _ in range(count)]
     return [place + under for place, under in zip(places, below, strict=True)]
 
 
@@ -241,13 +269,27 @@ def place_end_names(
     point = renderer.points_to_pixels(1)
     texts = [text for text in ax.texts if text.get_label() == END_NAME]
     named = sorted(zip(texts, entries, strict=True), key=lambda pair: pair[1]["y"])
-    for text, entry in named:
-        text.set_fontsize(size)
-        relabel(text, wrapped(entry["label"], LEGEND_SHARE * page / point, size))
-        text.xyann = (GAP_POINTS, 0)
+    room = LEGEND_SHARE * page / point
+
+    def written(size: float, lines: int | None = None) -> list[float]:
+        for text, entry in named:
+            text.set_fontsize(size)
+            relabel(text, cut_name(entry["label"], room, size, lines))
+            text.xyann = (GAP_POINTS, 0)
+        return [text.get_window_extent(renderer).height for text, _ in named]
+
+    # Names that are higher together than the plot get smaller letters, and then fewer lines.
+    heights = written(size)
+    if sum(heights) > ax.bbox.height:
+        size = min(size, SMALLEST_POINTS)
+        heights = written(size)
+    lines = max(text.get_text().count("\n") + 1 for text in texts)
+    while sum(heights) > ax.bbox.height and lines > 1:
+        lines -= 1
+        heights = written(size, lines)
     ends = [float(ax.transData.transform((0, entry["y"]))[1]) for _, entry in named]
-    heights = [text.get_window_extent(renderer).height for text, _ in named]
-    for (text, _), end, place in zip(named, ends, spread(ends, heights), strict=True):
+    places = spread(ends, heights, ax.bbox.y0, ax.bbox.y1)
+    for (text, _), end, place in zip(named, ends, places, strict=True):
         text.xyann = (GAP_POINTS, (place - end) / point)
 
 
@@ -310,6 +352,7 @@ def lay_out_chart(
             set_legend(ax, ax.bbox.width, renderer)
         if beside:
             legend_beside(ax, page.width, renderer)
+        write_value_title(ax, panel, ax.yaxis.label.get_fontsize(), point)
         if ends:
             place_end_names(ax, panel["legend"], page.width, renderer, NOTE["fontSize"])
         if counted:
@@ -403,10 +446,10 @@ def name_bracket_lines(ax: Any) -> None:
 
 
 def fit_notes(
-    ax: Any, notes: list[dict[str, Any]], size: float, point: float, lying: bool = False
+    ax: Any, panel: dict[str, Any], size: float, point: float, lying: bool = False
 ) -> None:
     """Draw the annotations in the figure's size; the labels of brackets fit under the next one."""
-    size = min(size, NOTE["fontSize"])
+    size, notes = min(size, NOTE["fontSize"]), panel.get("notes", [])
     # Where each starts and ends, how high its line is and how far down its feet reach.
     along = 0 if lying else 1
 
@@ -424,13 +467,20 @@ def fit_notes(
         if start <= right and end >= left and above - y > 0.5
     ]
     # Its digits are three quarters of its size high, and stand `labelGap` above the line.
+    at_data = size
+    while at_data > SMALLEST_NOTE_POINTS and not numbers_are_clear(
+        panel, ax.bbox.width / point, ax.bbox.height / point, at_data
+    ):
+        at_data = max(SMALLEST_NOTE_POINTS, at_data - 0.5)
     under = min([size, *(max(SMALLEST_NOTE_POINTS, room - NOTE["labelGap"] - 1) for room in rooms)])
     for text in ax.texts:
         if not (text.get_label() or "").startswith(NOTE_LABEL):
             continue
         note = notes[int(text.get_label().removeprefix(NOTE_LABEL))]
         text.set_fontsize(under if note["kind"] == "bracket" else size)
-        if note["kind"] == "text":
+        if note.get("at") == "data":
+            text.set_fontsize(at_data)
+        elif note["kind"] == "text":
             # A result stays on one line across a narrow plot where smaller letters do that.
             room = ax.bbox.width - 9 * point
             over = text.get_window_extent(text.figure.canvas.get_renderer()).width / room
@@ -535,6 +585,8 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     ax.tick_params(labelsize=size)
     ax.xaxis.label.set_fontsize(size)
     ax.yaxis.label.set_fontsize(size)
+    if drawn:
+        write_value_title(ax, drawn, size, point)
     if panel.plan is not None and "layout" in panel.plan["geometry"]:
         # The numbers of a colour scale are those of an axis. A captured chart keeps its own size.
         for bar in (image.colorbar for image in ax.images if image.colorbar is not None):
@@ -567,7 +619,7 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     if counted:
         fit_counts(ax, drawn, renderer, size)
     else:
-        fit_notes(ax, drawn.get("notes", []), size, point, lying)
+        fit_notes(ax, drawn, size, point, lying)
         if risk and panel.results:
             lift_result(ax, drawn["notes"][0], renderer)
     ax.title.set_fontsize(size + 1)
@@ -701,4 +753,8 @@ def lay_out_board(
         if panel.plan is None or "orientation" not in panel.plan["panels"][0]:
             thin_y_ticks(panel.ax, renderer)
         if panel.plan is not None:
-            wrap_results(panel.ax, panel.plan["panels"][0], renderer)
+            drawn = panel.plan["panels"][0]
+            # The numbers at risk stand under the ticks, and names have a rule of their own.
+            if drawn["axes"]["x"]["scale"] != "category" and not drawn.get("riskTable"):
+                thin_x_ticks(panel.ax, renderer)
+            wrap_results(panel.ax, drawn, renderer)

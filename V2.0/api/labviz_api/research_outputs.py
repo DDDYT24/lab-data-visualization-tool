@@ -19,6 +19,7 @@ from . import saved_work
 from .dates import date_text
 from .engine.layers import LAYERS, xy
 from .engine.layers.counts import count_text, drawn_summary, given_text, holds_means, unit_counts
+from .engine.layers.peaks import no_peaks
 from .engine.stats import SUMMARIES, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
@@ -516,14 +517,14 @@ def fitted_rows(science: dict[str, Any]) -> list[list[Any]]:
             if curve.get("r2") is not None:
                 rows.append([curve["group"], "R²", curve["r2"]])
     curves = science.get("offsetCurves", {}).get("curves", [])
-    found = [
-        ([curve["group"]], curve["peakFit"]["fit"])
-        for curve in curves
-        if "peakFit" in curve and "fit" in curve["peakFit"]
-    ]
+    found = [([curve["group"]], curve["peakFit"]) for curve in curves if "peakFit" in curve]
     if alone := science.get("peakFit"):
-        found = [([], alone)]
-    for of, fitted in found:
+        found = [([], {"fit": alone})]
+    for of, peaks in found:
+        if of and (why := no_peaks(peaks)):
+            rows.append(["Peaks", "none", why.en, *of])
+            continue
+        fitted = peaks["fit"]
         rows += [["Peaks", fitted["shape"], fitted["baseline"], *of]]
         rows += [["peak", "parameter", "estimate", "se"]]
         for index, peak in enumerate(fitted["components"], 1):

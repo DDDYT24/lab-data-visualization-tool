@@ -14,7 +14,7 @@ import { apart, besideNames, categoryNames, labelEm, titleLines } from "./catego
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
-  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip, spread,
+  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip, spread, cutName,
 } from "./render-plan-option";
 
 const text = planText(false);
@@ -426,7 +426,15 @@ describe("mesh marks", () => {
   });
 
   it.each([[[0, 50], [0, 50]], [[0, 4], [-3, 7]], [[0, 0, 0, 100], [-10, 0, 10, 100]]])("moves labels as little as keeps them apart, as the export does", (middles, placed) => {
-    spread(middles, middles.map(() => 10)).forEach((place, index) => expect(place).toBeCloseTo(placed[index]!));
+    spread(middles, middles.map(() => 10), -20, 120).forEach((place, index) => expect(place).toBeCloseTo(placed[index]!));
+  });
+
+  it("keeps the names of many lines between two heights, and cuts long ones in their middle", () => {
+    expect(spread([0, 4, 98], [10, 10, 10], 0, 100)).toEqual([5, 15, 95]);
+    expect(spread([0, 5, 10], [10, 10, 10], 0, 20)).toEqual([0, 10, 20]);
+    const written = (name: string) => name.match(/.{1,10}/g)!.join("\n");
+    expect(cutName("sample 01 at 37 °C, 24 h", written, 3)).toBe(written("sample 01 at 37 °C, 24 h"));
+    expect(cutName("sample 01 at 37 °C, 24 h", written, 1)).toBe("sampl…24 h");
   });
 
   // 101 x 101 with a peak at (1, 1) that the low-cost grid leaves out.

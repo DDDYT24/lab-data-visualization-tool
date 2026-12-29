@@ -38,6 +38,28 @@ VISIBLE = 0.002
 #: and from the data to the residuals. ``LABEL_WIDTH`` is a part of the x axis.
 LABEL_GAP, LABEL_STEP, RESIDUAL_GAP, LABEL_WIDTH = 0.06, 0.07, 0.08, 0.06
 
+#: Why the peaks of a curve cannot be fitted: beside others it is drawn without their numbers.
+UNFITTED = {
+    "fit-nonconvergent": Text("the fit did not converge", "拟合未收敛"),
+    "fit-parameter-boundary": Text(
+        "a peak or the baseline is not determined by the readings", "读数不足以确定某个峰或基线"
+    ),
+    "fit-too-few": Text("too few readings", "读数太少"),
+    "peaks-indistinct": Text("a peak does not stand out", "某个峰不明显"),
+    "peaks-many": Text("too many peaks", "峰太多"),
+    "peaks-many-points": Text("too many readings", "读数太多"),
+    "peaks-outside": Text("the top of a peak is outside the readings", "峰顶在读数范围之外"),
+}
+#: A curve that was fitted and has none.
+NO_PEAK = Text("no peak stands out", "没有明显的峰")
+
+
+def no_peaks(found: Result) -> Text | None:
+    """Why a curve whose peaks were asked for has none."""
+    if "refused" in found:
+        return UNFITTED[found["refused"]]
+    return None if found["fit"]["components"] else NO_PEAK
+
 
 def check(spec: ScientificChartSpec) -> None:
     if spec.test is not None:

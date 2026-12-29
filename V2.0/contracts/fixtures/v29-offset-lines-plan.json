@@ -278,10 +278,11 @@
    "notes": [
     {
      "kind": "text",
-     "x": 2.43,
+     "x": 1.35,
      "y": 57.25,
      "text": "10",
-     "at": "data"
+     "at": "data",
+     "align": "left"
     }
    ]
   }
@@ -289,5 +290,5 @@
  "disclosures": [
   "n = 10 per group"
  ],
- "planHash": "820c9e5c93d43520fc0c5b6f906203032b8d0b07145883b557167d174fbe4fc7"
+ "planHash": "4708d04ff232145ba0e103c1cd39d6c024b33d38fae4af500eec71e818a7fe20"
 }

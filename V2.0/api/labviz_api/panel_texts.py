@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import textwrap
 from typing import Any
@@ -187,6 +188,19 @@ def thin_y_ticks(ax: Any, renderer: Any) -> None:
         shown = {round(i * (len(ticks) - 1) / (capacity - 1)) for i in range(capacity)}
         for i, tick in enumerate(ticks):
             tick.set_visible(i in shown)
+
+
+def thin_x_ticks(ax: Any, renderer: Any) -> None:
+    """Keep every second label, or every third and so on, where the numbers of a narrow plot
+    would run into each other."""
+    boxes = [tick.get_window_extent(renderer) for tick in ax.get_xticklabels()]
+    apart = renderer.points_to_pixels(2)
+    for every in range(1, len(boxes) + 1):
+        shown = sorted(boxes[::every], key=lambda box: float(box.x0))
+        if all(a.x1 + apart <= b.x0 for a, b in itertools.pairwise(shown)):
+            break
+    for index, tick in enumerate(ax.get_xticklabels()):
+        tick.set_visible(index % every == 0)
 
 
 def redraw_legend(ax: Any, names: list[str], size: float, columns: int) -> Any:

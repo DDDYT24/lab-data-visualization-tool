@@ -1817,6 +1817,18 @@
             }
           ],
           "title": "At"
+        },
+        "align": {
+          "anyOf": [
+            {
+              "const": "left",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Align"
         }
       },
       "required": [

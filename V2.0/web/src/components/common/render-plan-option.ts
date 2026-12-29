@@ -435,7 +435,9 @@ function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame:
   const at = api.coord(anchor);
   switch (note.kind) {
     case "text":
-      return { type: "group", children: noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };
+      return { type: "group", children: note.align === "left"
+        ? noteLabel(note.text, at, 0, 0, "left", "middle", look)
+        : noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };
     case "hline": return ruleItem(note.label, !lying, at, frame, look);
     case "vline": return ruleItem(note.label, lying, at, frame, look);
     case "rect":
@@ -498,8 +500,10 @@ function noteSeries(panel: RenderPlanPanel, look: NoteStyle, countChart: boolean
   ];
 }
 
-/** The middles of labels, from low to high, moved as little as keeps one from the next; the export has the same rule. */
-export function spread(middles: number[], heights: number[]): number[] {
+/** The letters of names at the ends of many lines. */
+const SMALLEST_NAME = 9;
+/** The middles of labels, from low to high, moved as little as keeps one from the next and all between two heights; the export has the same rule. */
+export function spread(middles: number[], heights: number[], low: number, high: number): number[] {
   const under = heights.reduce<number[]>((sums, height, index) => [...sums, index ? sums[index - 1]! + (heights[index - 1]! + height) / 2 : 0], []);
   const pools: { place: number; count: number }[] = [];
   middles.forEach((middle, index) => {
@@ -510,30 +514,58 @@ export function spread(middles: number[], heights: number[]): number[] {
     }
     pools.push(pool);
   });
-  return pools.flatMap(({ place, count }) => Array<number>(count).fill(place)).map((place, index) => place + under[index]!);
+  let first = low + (heights[0] ?? 0) / 2, last = high - (under.at(-1) ?? 0) - (heights.at(-1) ?? 0) / 2;
+  if (first > last) first = last = (first + last) / 2;
+  return pools.flatMap(({ place, count }) => Array<number>(count).fill(Math.min(Math.max(place, first), last))).map((place, index) => place + under[index]!);
+}
+
+/** A name on at most so many lines, without its middle where it is longer: names of samples differ at either end. */
+export function cutName(name: string, written: (name: string) => string, lines: number): string {
+  const on = (text: string) => text.split("\n").length, letters = [...name];
+  if (on(written(name)) <= lines) return written(name);
+  for (let kept = letters.length - 1; kept > 1; kept -= 1) {
+    const end = Math.floor(kept / 2), short = written(`${letters.slice(0, kept - end).join("").trimEnd()}…${letters.slice(-end).join("").trimStart()}`);
+    if (on(short) <= lines) return short;
+  }
+  return written(name);
 }
 
 type LegendEntry = RenderPlanPanel["legend"][number];
 const atItsEnd = (entry: LegendEntry): entry is LegendEntry & { y: number } => entry.y !== undefined;
 
-/** The names of lines right of the plot, each at the height where its line ends. */
-function endNames(panel: RenderPlanPanel, written: (name: string) => string, fontFamily?: string) {
+/** The names of lines right of the plot, each at the height where its line ends. Names higher together than the plot get smaller letters and then fewer lines, as in the export. */
+function endNames(panel: RenderPlanPanel, written: (name: string, size?: number) => string, fontFamily?: string) {
   const entries = panel.legend.filter(atItsEnd).sort((a, b) => b.y - a.y);
-  const labels = entries.map((entry) => written(entry.label));
-  const rich = canvasLabels(labels, AXIS_FONT, fontFamily);
-  const line = AXIS_FONT * geometryContract.layout.names.lineEm;
-  const heights = labels.map((label) => label.split("\n").length * line);
+  const { lineEm } = geometryContract.layout.names;
+  const fitted = (room: number) => {
+    let size = AXIS_FONT, lines = Infinity, labels: string[] = [], heights: number[] = [];
+    const write = () => {
+      labels = entries.map((entry) => cutName(entry.label, (name) => written(name, size), lines));
+      heights = labels.map((label) => label.split("\n").length * size * lineEm);
+      return labels.join("\n").split("\n").length * size * lineEm <= room;
+    };
+    if (!write()) {
+      size = SMALLEST_NAME;
+      if (!write()) for (lines = Math.max(...labels.map((label) => label.split("\n").length)) - 1; lines > 0 && !write(); lines -= 1);
+    }
+    return { size, labels, heights, rich: canvasLabels(labels, size, fontFamily) };
+  };
+  let last = { room: -1, ...fitted(Infinity) };
   return entries.length ? [{
     id: `end-names-${panel.id}`, type: "custom", coordinateSystem: "cartesian2d", clip: false, silent: true, tooltip: { show: false }, z: 7 + layerLift(panel),
     data: entries.map((entry) => [panel.axes.x.domain[1], entry.y]),
-    renderItem: ({ dataIndex, coordSys }: { dataIndex: number; coordSys: Frame }, api: RenderApi) => ({
-      type: "text",
-      style: {
-        text: rich.format(labels[dataIndex]!), ...rich.style, x: coordSys.x + coordSys.width + NOTE_GAP,
-        y: spread(entries.map((entry) => api.coord([panel.axes.x.domain[1], entry.y])[1]!), heights)[dataIndex]!,
-        fill: entries[dataIndex]!.color, fontSize: AXIS_FONT, fontWeight: "bold", fontFamily, lineHeight: line, align: "left", verticalAlign: "middle",
-      },
-    }),
+    renderItem: ({ dataIndex, coordSys }: { dataIndex: number; coordSys: Frame }, api: RenderApi) => {
+      if (last.room !== coordSys.height) last = { room: coordSys.height, ...fitted(coordSys.height) };
+      const { size, labels, heights, rich } = last;
+      return {
+        type: "text",
+        style: {
+          text: rich.format(labels[dataIndex]!), ...rich.style, x: coordSys.x + coordSys.width + NOTE_GAP,
+          y: spread(entries.map((entry) => api.coord([panel.axes.x.domain[1], entry.y])[1]!), heights, coordSys.y, coordSys.y + coordSys.height)[dataIndex]!,
+          fill: entries[dataIndex]!.color, fontSize: size, fontWeight: "bold", fontFamily, lineHeight: size * lineEm, align: "left", verticalAlign: "middle",
+        },
+      };
+    },
   }] : [];
 }
 
@@ -782,7 +814,7 @@ export function buildSurfacePlanOption({
 const LEGEND = { symbol: 30, padding: 5, share: 0.3 };
 /** A legend right of the plot takes at most its share of the width, as in the export, and breaks longer names into lines. */
 function sideLegend(panel: RenderPlanPanel, width: number) {
-  const lines = (name: string) => titleLines(name, (LEGEND.share * width - LEGEND.symbol) / AXIS_FONT).join("\n");
+  const lines = (name: string, size = AXIS_FONT) => titleLines(name, (LEGEND.share * width - LEGEND.symbol) / size).join("\n");
   const names = [...panel.legend.map(({ label }) => label), ...(panel.legendCaption ? [panel.legendCaption] : [])];
   return { lines, width: Math.ceil(Math.max(...names.map((name) => labelEm(lines(name)))) * AXIS_FONT + LEGEND.symbol + 2 * LEGEND.padding + SIDE_GAP + SIDE_EDGE) };
 }

@@ -8,6 +8,9 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING, cast
 
+import numpy as np
+import numpy.typing as npt
+
 from ...refusals import PreparationError
 from ..fit import lines
 from ..fit.nonlinear import LOGISTIC, METHOD, Model, fit_model
@@ -259,6 +262,20 @@ def fit_table(fits: Result, context: PlanContext) -> Result:
         ],
         "rows": rows,
     }
+
+
+#: Places from left to right and the values there.
+Curve = tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]
+
+
+def ends(curve: Curve, left: float, right: float) -> tuple[float, float] | None:
+    """How low and high a curve is between two places."""
+    x, y = curve
+    left, right = max(left, float(x[0])), min(right, float(x[-1]))
+    if left > right:
+        return None
+    inside = np.concatenate([np.interp([left, right], x, y), y[(x >= left) & (x <= right)]])
+    return float(inside.min()), float(inside.max())
 
 
 def line(

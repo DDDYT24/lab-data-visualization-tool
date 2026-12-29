@@ -13,13 +13,14 @@ from functools import lru_cache
 from itertools import combinations, pairwise
 from typing import Any, Literal, cast
 
-from .clear_layout import BRACKET_LINE
+from .clear_layout import BRACKET_LINE, SMALLEST_NOTE_POINTS
 from .dates import place_on_x
 from .engine.layers.counts import holds_means
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
 from .plan_axes import mark_values
+from .plan_notes import numbers_are_clear
 from .plan_ticks import states
 from .render_plan import axis_below
 from .research_contract import ResearchModel
@@ -121,6 +122,12 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "风险人数表给生存曲线留下的高度不足。请加高图幅或这一行，或减少分组。",
         "The number-at-risk table leaves the survival curves too little height. "
         "Make the figure or its row higher, or show fewer groups.",
+    ),
+    "peak-numbers-overlap": (
+        "warning",
+        "图太小，有峰位的数字压在曲线或其他数字上。请加大图幅，或减少曲线。",
+        "The plot is too small: numbers of peaks lie on curves or on each other. "
+        "Enlarge the figure or show fewer curves.",
     ),
     "axis-label-rounded": (
         "warning",
@@ -669,7 +676,7 @@ def inspect_figure(
         if plan["panels"][0]["axes"]["x"]["scale"] == "category"
     }
     findings.extend(text_overlap(sections, categories, provenance, scale))
-    findings.extend(low_survival_plots(sections, plans, scale))
+    findings.extend(low_plots(sections, plans, scale))
     findings.extend(text_geometry(sections, native))
     warnings = sum(item.severity == "warning" for item in findings)
     return PreflightReport(
@@ -750,21 +757,32 @@ def rounded_ticks(ticks: list[dict[str, Any]]) -> list[float]:
     return [tick["value"] for tick in ticks if not states(tick["label"], tick["value"], step)]
 
 
-def low_survival_plots(
+def low_plots(
     sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
 ) -> list[PreflightFinding]:
-    """Survival plots that their number-at-risk table leaves too low to read."""
+    """Survival plots that their number-at-risk table leaves too low to read, and plots too small
+    for the numbers in them."""
     found = []
     for label, section in sections:
         plan = plans.get(label or "")
-        if plan is None or not plan["panels"][0].get("riskTable"):
+        if plan is None:
+            continue
+        panel = plan["panels"][0]
+        numbered = any(note.get("at") == "data" for note in panel.get("notes", []))
+        if not panel.get("riskTable") and not numbered:
             continue
         # The first path of a plot is its background. The table's own axes have none.
         frame = section.find(f"{SVG}g/{SVG}path")
         if frame is None or not section.get("id", "").startswith("axes_"):
             continue
-        ys = [float(y) for y in re.findall(r"[ML] [-\d.]+ ([-\d.]+)", frame.get("d", ""))]
-        height = (max(ys) - min(ys)) * scale / 72 * MILLIMETRES_PER_INCH
+        corners = re.findall(r"[ML] ([-\d.]+) ([-\d.]+)", frame.get("d", ""))
+        xs, ys = ([float(corner[along]) for corner in corners] for along in range(2))
+        size = max(xs) - min(xs), max(ys) - min(ys)
+        if numbered and not numbers_are_clear(panel, *size, SMALLEST_NOTE_POINTS):
+            found.append(finding("peak-numbers-overlap", label))
+        if not panel.get("riskTable"):
+            continue
+        height = size[1] * scale / 72 * MILLIMETRES_PER_INCH
         if height < THRESHOLDS["survival_plot_mm"]:
             found.append(
                 finding(

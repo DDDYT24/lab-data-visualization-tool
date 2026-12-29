@@ -393,6 +393,34 @@ def test_units_below_the_names_join_them(labels: list[list[str]], expected: int 
         assert found[0] == [first, "Control (mV)", "SD (mV)", "Drug (V)", "SD (mV)"]
 
 
+@pytest.mark.parametrize(
+    ("names", "comments", "expected"),
+    [
+        # One long name above all samples, as an instrument writes it.
+        (["Intensity"] * 4, ["0 h", "1 h", "4 h", "8 h"], ["0 h", "1 h", "4 h", "8 h"]),
+        # Repeats of two samples stay repeats of each.
+        (["Intensity"] * 4, ["wt", "wt", "ko", "ko"], ["wt", "wt", "ko", "ko"]),
+        (["Intensity"] * 4, ["", "1 h", "4 h", "8 h"], ["Intensity (a.u.)", "1 h", "4 h", "8 h"]),
+        (["Intensity"] * 4, ["same"] * 4, ["Intensity (a.u.)"] * 4),
+        (["A", "B", "C", "D"], ["1 h"] * 4, [f"{name} (a.u.)" for name in "ABCD"]),
+        # An error keeps the name it is known by.
+        (["Mean", "SD"] * 2, ["wt", "wt", "ko", "ko"], ["wt", "SD (a.u.)", "ko", "SD (a.u.)"]),
+    ],
+)
+def test_samples_under_one_long_name_are_told_apart_by_their_comments(
+    names: list[str], comments: list[str], expected: list[str]
+) -> None:
+    rows = [["Shift", *names], ["cm-1", *["a.u."] * 4], ["", *comments], *CURVES]
+    assert labels_below(rows) == (["Shift (cm-1)", *expected], 2)
+
+
+def test_two_letters_below_the_names_are_no_units() -> None:
+    header = ["", "m1", "m2", "m3", "m4"]
+    assert labels_below([header, ["", "M", "F", "M", "F"], *CURVES]) is None
+    assert labels_below([header, ["", "V", "V", "V", "V"], *CURVES]) is not None
+    assert labels_below([header, ["s", "A", "V", "A", "V"], *CURVES]) is not None
+
+
 def test_labels_are_only_looked_for_above_numbers() -> None:
     names = [["wt", "1", "2"], ["ko", "3", "4"], ["het", "5", "6"]]
     assert labels_below([["Strain", "Mass", "Width"], ["", "g", "mm"], *names]) is None

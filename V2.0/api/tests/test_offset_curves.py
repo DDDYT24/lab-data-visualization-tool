@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
+from test_clear_boards import found
 from test_figure_layout import figure
 from test_reproduction_bundle import same, saved_bundle
 from test_research_chart_api import applied
@@ -27,7 +28,7 @@ from labviz_api.render_plan_draw import END_NAME
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_figure_render import render_board
-from labviz_api.research_outputs import chart_caption
+from labviz_api.research_outputs import chart_caption, fitted_rows
 from labviz_api.result_difference import difference, result_facts
 
 __all__ = ["lab"]
@@ -182,7 +183,13 @@ def test_the_axis_of_steps_takes_no_numbers(control: dict[str, Any]) -> None:
     [([0, 50], [0, 50]), ([0, 4], [-3, 7]), ([0, 0, 0, 100], [-10, 0, 10, 100])],
 )
 def test_labels_move_as_little_as_keeps_them_apart(centres: Any, placed: Any) -> None:
-    assert spread(centres, [10.0] * len(centres)) == pytest.approx(placed)
+    assert spread(centres, [10.0] * len(centres), -20, 120) == pytest.approx(placed)
+
+
+def test_labels_stay_between_two_heights_where_they_fit() -> None:
+    assert spread([0, 4, 98], [10.0] * 3, 0, 100) == pytest.approx([5, 15, 95])
+    # Higher together than there is room: they stand out at both ends by the same.
+    assert spread([0, 5, 10], [10.0] * 3, 0, 20) == pytest.approx([0, 10, 20])
 
 
 def test_the_export_draws_the_names_apart_and_inside_the_page(
@@ -207,6 +214,74 @@ def test_the_export_draws_the_names_apart_and_inside_the_page(
     assert len(names) == 12
     assert all(a.y1 <= b.y0 + 1 for a, b in zip(names, names[1:], strict=False))
     assert all(name.x1 <= page.x1 for name in names)
+
+
+def drawn_texts(monkeypatch: pytest.MonkeyPatch, plan: dict[str, Any]) -> list[Any]:
+    """The names at the ends of the lines as the export writes them, and the box of its plot."""
+    found: list[Any] = []
+    save = Figure.savefig
+
+    def look(self: Any, *args: Any, **options: Any) -> Any:
+        renderer, ax = self.canvas.get_renderer(), self.axes[0]
+        named = [t for t in ax.texts if t.get_label() == END_NAME]
+        found[:] = [*((t.get_text(), t.get_window_extent(renderer)) for t in named), ax.bbox]
+        return save(self, *args, **options)
+
+    monkeypatch.setattr(Figure, "savefig", look)
+    draw_plan(plan, formats=("png",))
+    return found
+
+
+def test_many_long_names_are_cut_in_their_middle_and_stay_beside_the_plot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flat = {
+        f"Sample {n:02} treated with compound XYZ at 37 °C for {n} h": [n, 1, 2] * 3
+        for n in range(24)
+    }
+    *names, plot = drawn_texts(monkeypatch, marked_plan(chart(table(flat, range(9)))))
+    assert plot.height / plot.width > 0.5
+    assert all(plot.y0 - 1 <= box.y0 and box.y1 <= plot.y1 + 1 for _, box in names)
+    assert len({text for text, _ in names}) == 24
+    assert all("…" in text and text.endswith(" h") for text, _ in names)
+
+
+def test_readings_are_drawn_as_they_are_and_only_means_are_rounded() -> None:
+    x = [1766966400000 + 100 * n for n in range(6)]
+    y = [12345678901 + n for n in range(6)]
+    [curve] = chart(table({"a": y}, x))["offsetCurves"]["curves"]
+    assert (curve["x"], curve["y"]) == (x, y)
+    [joined] = chart(table({"a": [1, 1, 2, 5]}, [1, 1, 1, 2]))["offsetCurves"]["curves"]
+    assert joined["y"] == [1.333333333, 5]
+
+
+def test_a_curve_reaches_no_later_one_past_a_curve_elsewhere() -> None:
+    body = "shift,v,g\n" + "\n".join(
+        [f"{x},{90 if x == 5 else 0},A" for x in range(11)]
+        + [f"{x},{x % 2},B" for x in range(20, 31)]
+        + [f"{x},1,C" for x in range(11)]
+    )
+    assert 2 * chart(body)["offsetCurves"]["step"] + 1 > 90
+
+
+def test_the_bar_of_scale_and_all_of_its_number_are_over_the_curves() -> None:
+    result = chart(table({"a": [0, 10, 12, 13, 13], "b": [0, 60, 70, 72, 73]}, range(5)))
+    result["unit"] = "counts per second per mA"
+    drawn = marked_plan(result)["panels"][0]
+    [bar] = [mark for mark in drawn["marks"] if mark["id"] == "offset:scale"]
+    note = drawn["notes"][-1]
+    assert (note["align"], note["x"] - bar["x"][0]) == ("left", pytest.approx(0.04))
+    [top] = [mark for mark in drawn["marks"] if mark["id"] == "offset:1"]
+    # The number ends near the second reading, whose line rises under it.
+    assert bar["y"][0] > np.interp(0.02 * 4 + 0.012 * 2 * len(note["text"]) * 4, top["x"], top["y"])
+
+
+@pytest.mark.parametrize(("x", "y", "step"), [(1, 1e307, None), (1e307, 1, None), (1, 1, 1e307)])
+def test_values_no_axis_can_hold_are_refused(x: float, y: float, step: float | None) -> None:
+    body = table({"a": [0, y, 0], "b": [0, y, 0]}, [0, x, 2 * x])
+    with pytest.raises(PreparationError) as refused:
+        chart(body, offset={"step": step})
+    assert refused.value.code == "chart-axis-range"
 
 
 def spectra(count: int = 4, flat: bool = False) -> str:
@@ -296,6 +371,31 @@ def test_a_curve_without_peaks_is_named_and_refuses_nothing() -> None:
     assert any(line.startswith("Pseudo-Voigt peaks and a curved baseline, fitted") for line in said)
 
 
+def test_a_curve_without_peaks_has_its_reason_in_the_table_and_the_workbook() -> None:
+    result = chart(spectra(1, flat=True), offset={"peakFit": {"baseline": "line"}})
+    *_, last = LAYERS["offset_lines"].told(result)["offsetCurves"]["peakFit"]
+    assert (last["group"], set(last["without"])) == ("none", {"en", "zh"})
+    assert ["Peaks", "none", last["without"]["en"], "none"] in fitted_rows(result)
+
+
+@pytest.mark.parametrize(
+    ("rows", "cols", "page", "crowded"), [(2, 3, "journal_183", False), (1, 2, "journal_89", True)]
+)
+def test_small_panels_keep_their_numbers_clear_or_say_so(
+    rows: int, cols: int, page: str, crowded: bool
+) -> None:
+    peaks = {"peakFit": {"shape": "lorentzian", "baseline": "line"}}
+    count = rows * cols
+    names = "abcdef"[:count]
+    spec = figure(list(names), names.upper(), layout={"rows": rows, "cols": cols})
+    spec["canvas"] = {"sizePreset": page}
+    source = board_source(chart(spectra(), offset=peaks))
+    codes = found([source] * count, FigureSpec.model_validate(spec))
+    assert ("peak-numbers-overlap" in codes) == crowded
+    if not crowded:
+        assert not codes.keys() & {"text-overlap", "category-text-overlap", "text-outside-page"}
+
+
 def test_a_curve_that_the_shape_does_not_suit_is_named_in_the_chart_and_its_caption() -> None:
     # Lorentzian curves fitted as Gaussian ones leave a pattern.
     result = chart(spectra(1), offset={"peakFit": {"shape": "gaussian", "baseline": "line"}})
@@ -315,9 +415,8 @@ def test_places_of_peaks_are_for_one_curve_and_dates_have_none() -> None:
     assert refused.value.code == "fit-dates"
 
 
-def test_a_figure_holds_the_chart_and_its_caption_names_the_step() -> None:
-    result = chart()
-    source = {
+def board_source(result: dict[str, Any]) -> dict[str, Any]:
+    return {
         "revisionId": "revision",
         "kind": "offset_lines",
         "title": "",
@@ -330,6 +429,10 @@ def test_a_figure_holds_the_chart_and_its_caption_names_the_step() -> None:
         "xSignature": ["numeric"],
         "ySignature": ["offset"],
     }
+
+
+def test_a_figure_holds_the_chart_and_its_caption_names_the_step() -> None:
+    source = board_source(chart())
     spec = figure(["a", "b"], "AB", layout={"rows": 1, "cols": 2})
     spec["canvas"] = {"sizePreset": "journal_183"}
     artifacts, _ = render_board([source, source], FigureSpec.model_validate(spec))
