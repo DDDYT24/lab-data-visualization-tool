@@ -9,10 +9,25 @@ from .refusals import PreparationError
 from .research_store import ResearchStore
 
 
+def require_board(connection: sqlite3.Connection, project_id: str, board_id: str) -> None:
+    """Its files are read long before the output is kept: the project can be deleted for good
+    meanwhile."""
+    if (
+        connection.execute(
+            "SELECT 1 FROM research_figure_boards WHERE project_id=? AND id=?",
+            (project_id, board_id),
+        ).fetchone()
+        is None
+    ):
+        raise PreparationError("figure-not-found", "This generated revision is unavailable.")
+
+
 def stage_output(
     store: ResearchStore, project_id: str, token: str, board_id: str, created_at: str
 ) -> None:
     with store.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        require_board(connection, project_id, board_id)
         connection.execute(
             "INSERT INTO research_output_drafts (project_id,token,board_id,created_at) "
             "VALUES (?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET token=excluded.token,"
@@ -45,6 +60,7 @@ def insert_output(
     """Save an output; one frozen from a preview uses that preview up."""
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        require_board(connection, project_id, board_id)
         if (
             token is not None
             and connection.execute(

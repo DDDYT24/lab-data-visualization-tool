@@ -19,6 +19,7 @@ from test_research_chart_api import applied
 from test_research_charts import prepared_csv
 from test_research_xy import CSV, MAPPING
 
+from labviz_api import research_outputs
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.main import create_app
 from labviz_api.output_workbook import workbook_bytes
@@ -275,6 +276,42 @@ def test_a_package_is_written_while_the_table_can_be_edited(
         body = {"token": shown["token"], "notes": shown["notes"], "reviewedIncludedData": True}
         assert client.post(base + "/outputs", json=body).status_code == 200
     assert held == [False, False]
+
+
+@pytest.mark.parametrize("step", ["preview", "package", "bundle"])
+def test_a_project_deleted_for_good_before_its_output_is_kept_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        unlock(client)
+        identifier = project(client)
+        base = f"/api/v1/projects/{identifier}/research"
+        chart = save_chart(client, base, applied(client, identifier), {})
+        board = client.post(base + "/figure-boards", json=figure([chart["id"]], "A")).json()["id"]
+        shown = preview_output(client, base, board)
+        name = "build_bundle" if step == "bundle" else "materialize"
+        made = getattr(research_outputs, name)
+
+        def then_deleted(*args: Any) -> Any:
+            result = made(*args)
+            assert client.delete(f"/api/v1/projects/{identifier}").status_code == 204
+            purged = client.delete(f"/api/v1/recovery/projects/{identifier}")
+            assert purged.status_code == 204, purged.text
+            return result
+
+        monkeypatch.setattr(research_outputs, name, then_deleted)
+        reviewed = {"reviewedIncludedData": True}
+        answer = {
+            "preview": lambda: client.post(base + "/outputs/preview", json={"boardId": board}),
+            "package": lambda: client.post(
+                base + "/outputs",
+                json={"token": shown["token"], "notes": shown["notes"], **reviewed},
+            ),
+            "bundle": lambda: client.post(
+                base + "/outputs/bundle", json={"boardId": board, **reviewed}
+            ),
+        }[step]()
+        assert (answer.status_code, answer.json()["code"]) == (404, "figure-not-found")
 
 
 def test_correlation_annotation_follows_the_selected_saved_analysis(tmp_path: Path) -> None:
