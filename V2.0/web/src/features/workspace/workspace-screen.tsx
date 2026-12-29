@@ -18,7 +18,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { AppHeader, BAR_HEIGHT } from "@/components/layout/app-header";
-import { useDesktopDraft } from "@/components/layout/desktop-session";
+import { useSaveProjectFile } from "@/components/common/save-project-file";
+import { hasUnsavedDrafts, useDesktopDraft } from "@/components/layout/desktop-session";
+import { handedOver } from "@/lib/handoff";
 import { rememberResearchNavigation, researchTaskFromQuery, type ResearchTask } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { type WorkflowStep, useWorkspaceStore } from "@/lib/workspace-store";
@@ -50,6 +52,7 @@ export function WorkspaceScreen({
 }) {
   const t = useTranslations("workspace");
   const refusalText = useRefusalText();
+  const projectFile = useSaveProjectFile();
   const [researchTask, setResearchTask] = useState(initialResearchTask);
   const [researchChosen, setResearchMode] = useState(initialResearchMode);
   const [researchOpened, setResearchOpened] = useState(initialResearchMode);
@@ -210,8 +213,14 @@ export function WorkspaceScreen({
 
   // A project that began with a file has both; the others open in the research workspace only.
   const both = loadStatus === "ready" && !!projectId && !withoutFile;
+  const saveFile = (id: string) => projectFile.save({
+    id, title: useWorkspaceStore.getState().title ?? file?.name ?? "project", unsaved: Boolean(handedOver(id)) || hasUnsavedDrafts(id),
+  });
   return <BarPlaces bar={({ tabs, state, actions }) => <AppHeader
-    menu={both ? [{ label: t(researchMode ? "backToQuickPlot" : "researchWorkspace"), onClick: () => switchWorkspace(!researchMode) }] : []}>
+    menu={[
+      ...(both ? [{ label: t(researchMode ? "backToQuickPlot" : "researchWorkspace"), onClick: () => switchWorkspace(!researchMode) }] : []),
+      ...(loadStatus === "ready" && projectId ? [{ label: t("saveAsFile"), onClick: () => saveFile(projectId) }] : []),
+    ]}>
     <Box sx={{ order: 1, flex: "1 1 60px", minWidth: 0, maxWidth: "max-content" }}><ProjectTitle fallback={file?.name ?? initialProjectId ?? ""} /></Box>
     <Box ref={tabs} sx={{ order: { xs: 4, lg: 2 }, display: "flex", alignItems: "center", gap: 1.5, minWidth: 0, flex: { xs: "1 1 auto", lg: "0 10 auto" }, "&:empty": { display: "none" } }} />
     {/* Takes the free room of the row, so that what follows stands at its end. */}
@@ -234,5 +243,6 @@ export function WorkspaceScreen({
         </Box>}
       </Box>
     </Box>
+    {projectFile.dialog}
   </BarPlaces>;
 }

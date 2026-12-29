@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
+from labviz_api.figure_spec import renamed_charts
 from labviz_api.local_schema import connect
-from labviz_api.refusals import later_version
 
 from .rows import (
     iso_now,
@@ -257,22 +257,7 @@ class LocalCopying(LocalStore):
                 "SELECT * FROM research_figure_boards WHERE project_id=?",
                 (source_project_id,),
             ).fetchall():
-                board_spec = json.loads(board["spec_json"])
-                if board_spec.get("schemaVersion") == 2:
-                    for panel in board_spec["panels"]:
-                        for layer in panel["layers"]:
-                            if layer.get("chartId"):
-                                layer["chartId"] = chart_ids[layer["chartId"]]
-                        for note in panel.get("annotations", []):
-                            if note["kind"] == "bound_bracket":
-                                old_id = note["chartId"]
-                                note["chartId"] = chart_ids.get(old_id, old_id)
-                elif "panelChartIds" not in board_spec:
-                    raise later_version()
-                else:
-                    board_spec["panelChartIds"] = [
-                        chart_ids[key] for key in board_spec["panelChartIds"]
-                    ]
+                board_spec = renamed_charts(json.loads(board["spec_json"]), chart_ids)
                 new_board_id = uuid4().hex
                 board_ids[board["id"]] = new_board_id
                 connection.execute(

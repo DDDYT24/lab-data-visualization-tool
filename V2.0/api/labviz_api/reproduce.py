@@ -307,6 +307,39 @@ def without_median_notes(stored: Any, computed: dict[str, Any]) -> None:
         plan["disclosures"] = [note for note in plan["disclosures"] if note not in said]
 
 
+def without_later_fields(saved: Any, computed: dict[str, Any]) -> None:
+    """Take out of a chart's result what the version that saved it did not store."""
+    if not isinstance(saved, dict):
+        return
+    # LabViz 2.5 did not store the column that names the y axis, and drew "unspecified".
+    if "valueField" not in saved:
+        computed.pop("valueField", None)
+    # Nor did 2.8 store that a curved baseline came out straight.
+    if "straightCurve" not in (saved.get("peakFit") or {}):
+        (computed.get("peakFit") or {}).pop("straightCurve", None)
+
+
+def compared(
+    name: str, chart: BundleChart, saved: Any, computed: dict[str, Any], *copies: dict[str, Any]
+) -> Comparison:
+    """The stored result of a chart against the computed one. That one, and `copies` of it, lose
+    what the version that saved the chart said otherwise."""
+    comparison = Comparison(name)
+    if (computed.get("fits") or {}).get("method") in FIT_METHODS:
+        comparison.fitted = FROM_FITS
+    for set_aside in (pooled_test, random_dunnett, lost_tail, undetermined_fit):
+        if retired := set_aside(saved, computed):
+            comparison.retired.append(retired)
+    added: list[str] = []
+    for result in (*copies, computed):
+        if chart.survival:
+            without_median_notes(saved, result)
+        added = not_yet_said(saved, result)
+    comparison.added += added
+    comparison.check(saved, computed)
+    return comparison
+
+
 def reproduce(bundle: Bundle) -> list[Comparison]:
     """Compute each chart's result from its rows, then draw each panel from those results."""
     manifest = bundle.manifest
@@ -316,8 +349,8 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
     for index, chart in enumerate(manifest.charts):
         if chart.kind == "classic":
             continue
-        comparison = Comparison(f"result of {named(bundle, chart)}")
-        comparisons.append(comparison)
+        name = f"result of {named(bundle, chart)}"
+        saved = bundle.stored(result_name(index))
         try:
             if asked := chart.counts or chart.survival:
                 table = requested(asked)
@@ -330,35 +363,19 @@ def reproduce(bundle: Bundle) -> list[Comparison]:
                     raw = bundle.table(revision.table)
                     prepared[chart.revision] = as_stored(prepare(raw, revision.plan))
                 computed = as_stored(compute_chart(prepared[chart.revision], chart.spec))
-                # LabViz 2.5 did not store the column that names the y axis, and drew "unspecified".
-                saved = bundle.stored(result_name(index))
-                if isinstance(saved, dict) and "valueField" not in saved:
-                    computed.pop("valueField", None)
-                # Nor did 2.8 store that a curved baseline came out straight.
-                if isinstance(saved, dict) and "straightCurve" not in (saved.get("peakFit") or {}):
-                    (computed.get("peakFit") or {}).pop("straightCurve", None)
+                without_later_fields(saved, computed)
                 loaded[chart.id] = scientific_source(computed, revision.id)
         except PreparationError as error:
-            comparison.differences.append(f"could not be computed: {error}")
+            comparisons.append(Comparison(name, differences=[f"could not be computed: {error}"]))
         else:
-            saved = bundle.stored(result_name(index))
-            if (computed.get("fits") or {}).get("method") in FIT_METHODS:
-                comparison.fitted = FROM_FITS
-            for set_aside in (pooled_test, random_dunnett, lost_tail, undetermined_fit):
-                if retired := set_aside(saved, computed):
-                    comparison.retired.append(retired)
             # What is drawn from a table is a copy of its own.
-            for result in [loaded[chart.id][table.key], computed] if asked else [computed]:
-                if chart.survival:
-                    without_median_notes(saved, result)
-                added = not_yet_said(saved, result)
-            comparison.added += added
+            copies = [loaded[chart.id][table.key]] if asked else []
+            comparisons.append(compared(name, chart, saved, computed, *copies))
             if asked and isinstance(saved, dict):
                 # A figure names a table's chart by the digest of its result, compared above.
                 kind = "survival" if chart.survival else "counts"
                 stored = plan_hash({key: item for key, item in saved.items() if key != "request"})
                 loaded[chart.id]["revisionId"] = f"{kind}:{stored[:12]}"
-            comparison.check(saved, computed)
     if manifest.drawings and len(loaded) == len(manifest.charts):
         comparisons += drawings(bundle, loaded)
     return comparisons

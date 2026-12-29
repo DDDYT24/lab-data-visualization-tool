@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import Discriminator, Field, Tag, model_validator
 
-from .refusals import PreparationError
+from .refusals import PreparationError, later_version
 from .render_contract import GEOMETRY
 from .research_contract import Identifier, ResearchModel
 
@@ -417,6 +419,24 @@ AnyFigure = Annotated[
     Annotated[FigureBoardSpec, Tag("v1")] | Annotated[FigureSpec, Tag("v2")],
     Discriminator(figure_version),
 ]
+
+
+def renamed_charts(spec: dict[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
+    """A stored figure drawing other charts. What is not known in it stays as it is."""
+    spec = deepcopy(spec)
+    if spec.get("schemaVersion") == 2:
+        for panel in spec["panels"]:
+            for layer in panel["layers"]:
+                if layer.get("chartId"):
+                    layer["chartId"] = names[layer["chartId"]]
+            for note in panel.get("annotations", []):
+                if note["kind"] == "bound_bracket":
+                    note["chartId"] = names.get(note["chartId"], note["chartId"])
+    elif "panelChartIds" in spec:
+        spec["panelChartIds"] = [names[key] for key in spec["panelChartIds"]]
+    else:
+        raise later_version()
+    return spec
 
 
 def as_figure(spec: FigureBoardSpec | FigureSpec) -> FigureSpec:

@@ -180,6 +180,8 @@ RefusalCode = Literal[
     "prism-table-type",
     "prism-unreadable",
     "prism-unsafe",
+    "project-file-size",
+    "project-file-unreadable",
     "project-title-of-chart",
     "project-without-file",
     "row-limit",

@@ -1,4 +1,7 @@
 export const WEB_FILE_LIMIT_BYTES = 50 * 1024 * 1024;
+/** Of a project saved as a file, which the service reads whole (`MAX_FILE` there). */
+export const PROJECT_FILE_LIMIT_BYTES = 256 * 1024 * 1024;
+export const PROJECT_FILE = ".labviz";
 
 const supportedExtensions = new Set(["xlsx", "csv", "tsv", "txt", "json"]);
 

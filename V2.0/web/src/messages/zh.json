@@ -190,9 +190,23 @@
     "retry": "重试",
     "notTable": "粘贴的内容不是表格。请连同列名一起复制几行数据。",
     "emptyFile": "{file} 是空文件。",
-    "drawing": "正在绘制：{title}"
+    "drawing": "正在绘制：{title}",
+    "openProject": "打开项目",
+    "fileChanged": "{changed} 张图在这里算出的数字与文件里不同：{changedNames}{changed, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。",
+    "fileMissing": "这个版本画不出，已略过：{missingNames}{missing, plural, =1 {} =2 {} =3 {} =4 {} =5 {} other { 等}}。"
+  },
+  "projectFile": {
+    "leftOut": "以下内容不在文件里",
+    "unsaved": "还没有保存的修改",
+    "quickPlot": "导入文件的快速出图",
+    "panels": "{panels} 张截取的快速出图{figures, plural, =0 {} other {，以及用到它们的 # 张组合图}}",
+    "outputs": "{count} 个输出包",
+    "save": "保存",
+    "saving": "正在存成文件…",
+    "cancel": "取消"
   },
   "workspace": {
+    "saveAsFile": "存成文件",
     "backToQuickPlot": "返回快速出图",
     "researchWorkspace": "研究工作台",
     "projectName": "项目名称",
@@ -655,6 +669,7 @@
     "continueEditing": "继续编辑",
     "openExport": "打开导出",
     "duplicate": "复制项目",
+    "saveAsFile": "存成文件",
     "duplicateFailed": "无法复制项目，原项目未更改。",
     "delete": "删除项目",
     "deleteTitle": "删除这个已保存项目？",
@@ -1063,6 +1078,8 @@
     "prism-table-type": "暂不读取这种 Prism 表（{type}）。可读取列表、分组表、XY 表、计数表和生存表。",
     "prism-unreadable": "无法按 Prism .pzfx 文件读取。",
     "prism-unsafe": "已拒绝该文件：它的结构不是 Prism 文件的结构。",
+    "project-file-size": "项目太大，无法存成一个文件。",
+    "project-file-unreadable": "这不是 LabViz 项目文件，或者文件已损坏。",
     "project-title-of-chart": "这个项目以快速出图的标题命名，请在那里修改标题。",
     "project-without-file": "这个项目从表格开始，没有导入文件，因此没有快速出图。数据在研究工作台里。",
     "row-limit": "数据超过 100,000 行。",

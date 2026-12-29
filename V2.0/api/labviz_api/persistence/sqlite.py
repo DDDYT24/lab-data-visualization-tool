@@ -296,7 +296,11 @@ class SqliteProjectStore:
         return self.repository.save_project(project_id, owner_user_id)
 
     def save_local_project(
-        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+        self,
+        project_id: str,
+        owner_user_id: str,
+        *,
+        ready: tuple[str, str, str | None] | None = None,
     ) -> str:
         return self.repository.save_local_project(project_id, owner_user_id, ready=ready)
 

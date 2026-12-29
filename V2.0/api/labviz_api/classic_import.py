@@ -92,7 +92,7 @@ def import_file(
         if save_local:
             if not isinstance(repository, SqliteProjectStore):
                 raise RuntimeError("Local projects require SQLite persistence.")
-            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message, None))
         else:
             repository.update_job(job_id, stage="ready", progress=100, message=message)
     except ProcessingError as exc:

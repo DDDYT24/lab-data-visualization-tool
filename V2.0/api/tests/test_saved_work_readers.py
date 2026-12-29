@@ -33,7 +33,9 @@ IN_SQL = {
 #: Who may say that a later version saved something.
 NAMES_IT = {
     *("refusals.py", "saved_work.py"),
-    *("engine/layers/__init__.py", "local_projects/copying.py"),
+    *("engine/layers/__init__.py", "figure_spec.py"),
+    # A project file, which this version could not have written.
+    "project_file.py",
 }
 
 

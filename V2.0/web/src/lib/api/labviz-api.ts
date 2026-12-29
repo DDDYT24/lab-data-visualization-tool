@@ -10,6 +10,7 @@ import {
   exportJobSchema,
   figureSnapshotListSchema,
   processingJobSchema,
+  projectFileLeftOutSchema,
   projectListSchema,
   projectDescriptionResponseSchema,
   projectDescriptionTextSchema,
@@ -25,6 +26,7 @@ import {
   type ExportJob,
   type CleaningDecision,
   type ProcessingJob,
+  type ProjectFileLeftOut,
   type ProjectSession,
   type SampleCatalog,
   type SharedChart,
@@ -235,6 +237,20 @@ export const labvizApi = {
       projectSessionSchema,
       startRequest({ locale }, idempotencyKey, signal),
     );
+  },
+
+  projectFile(projectId: string): Promise<Blob> {
+    return requestBlob(`/projects/${encodeURIComponent(projectId)}/file`);
+  },
+
+  projectFileLeftOut(projectId: string): Promise<ProjectFileLeftOut> {
+    return request(`/projects/${encodeURIComponent(projectId)}/file/left-out`, projectFileLeftOutSchema);
+  },
+
+  openProjectFile(file: File, signal?: AbortSignal): Promise<ProjectSession> {
+    const body = new FormData();
+    body.append("file", file, file.name);
+    return request("/projects/file", projectSessionSchema, { method: "POST", body, signal });
   },
 
   getProject(projectId: string, signal?: AbortSignal): Promise<ProjectSession> {

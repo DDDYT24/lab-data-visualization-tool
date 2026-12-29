@@ -119,6 +119,8 @@ def walk(
     )
     ask("PATCH", "/title", json={"title": "Renamed"})
     ask("POST", "/duplicate")
+    ask("GET", "/file")
+    ask("GET", "/file/left-out")
     ask("POST", "/revisions/{revision_number}/restore")
     # The quick plot and what belongs to it.
     ask("GET", "/preview")

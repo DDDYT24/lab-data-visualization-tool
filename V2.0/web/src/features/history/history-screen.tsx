@@ -7,6 +7,7 @@ import AutoGraphRoundedIcon from "@mui/icons-material/AutoGraphRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import SaveAltRoundedIcon from "@mui/icons-material/SaveAltRounded";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
@@ -46,6 +47,7 @@ import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
 import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
+import { useSaveProjectFile } from "@/components/common/save-project-file";
 import { hasUnsavedDrafts, setAsideDesktopProject } from "@/components/layout/desktop-session";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
@@ -69,6 +71,7 @@ export function HistoryScreen() {
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const [justDeleted, setJustDeleted] = useState<{ id: string; title: string } | null>(null);
   const undoDelete = useRestoreProject();
+  const file = useSaveProjectFile();
   const [selectedHistoryProjectId, setSelectedHistoryProjectId] = useState<string | null>(null);
   const [deleteFigureId, setDeleteFigureId] = useState<string | null>(null);
   const [fullPreviewFigureId, setFullPreviewFigureId] = useState<string | null>(null);
@@ -456,6 +459,7 @@ export function HistoryScreen() {
       )}
 
       <DeletedProjects />
+      {file.dialog}
       <Snackbar
         action={<Button color="inherit" size="small" onClick={() => {
           if (justDeleted) undoDelete.mutate(justDeleted.id);
@@ -502,6 +506,19 @@ export function HistoryScreen() {
         >
           <ContentCopyRoundedIcon fontSize="small" sx={{ mr: 1 }} />
           {t("duplicate")}
+        </MenuItem>
+        <MenuItem
+          disabled={!activeProject}
+          onClick={() => {
+            if (activeProject) {
+              const { id, title } = activeProject;
+              file.save({ id, title, unsaved: Boolean(handedOver(id)) || hasUnsavedDrafts(id) });
+            }
+            closeMenu();
+          }}
+        >
+          <SaveAltRoundedIcon fontSize="small" sx={{ mr: 1 }} />
+          {t("saveAsFile")}
         </MenuItem>
         <MenuItem
           disabled={!activeProject}

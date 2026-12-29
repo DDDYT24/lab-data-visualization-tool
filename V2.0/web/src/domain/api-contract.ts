@@ -252,6 +252,14 @@ export const projectListSchema = z.object({
   projects: z.array(projectSummarySchema),
 });
 
+/** What a project has and its file would not. */
+export const projectFileLeftOutSchema = z.object({
+  quickPlot: z.boolean(),
+  panels: z.number().int().min(0),
+  figures: z.number().int().min(0),
+  outputs: z.number().int().min(0),
+});
+
 export const exampleProjectListSchema = z.object({
   apiVersion: apiVersionSchema,
   examples: z.array(z.object({
@@ -541,6 +549,7 @@ export type AuthState = z.infer<typeof authStateSchema>;
 export type ChartAnalysis = z.infer<typeof chartAnalysisSchema>;
 export type DataPreview = z.infer<typeof dataPreviewSchema>;
 export type SampleCatalog = z.infer<typeof sampleCatalogSchema>;
+export type ProjectFileLeftOut = z.infer<typeof projectFileLeftOutSchema>;
 export type ExampleProject = z.infer<typeof exampleProjectListSchema>["examples"][number];
 export type SampleExample = z.infer<typeof sampleExampleSchema>;
 export type ExperimentContext = z.infer<typeof experimentContextSchema>;

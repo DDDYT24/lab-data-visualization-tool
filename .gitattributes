@@ -9,3 +9,4 @@ V2.0/contracts/fixtures/v26/** -text -whitespace
 V2.0/contracts/fixtures/v25-store/** -text -whitespace
 # Edge fixtures are broken on purpose (empty, non-UTF-8, corrupt JSON); keep their bytes.
 V2.0/api/tests/fixtures/historical-v21/** -text -whitespace
+*.labviz binary

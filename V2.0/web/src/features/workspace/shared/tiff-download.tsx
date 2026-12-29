@@ -3,6 +3,7 @@
 import { Alert, Button, TextField } from "@mui/material";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { saveBlob } from "@/lib/save-blob";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 export const defaultTiffDpi = "600";
@@ -18,15 +19,6 @@ export function TiffDpiField({ value, onChange, disabled }: {
     disabled={disabled} error={invalid} helperText={invalid ? t("refusals.tiff-dpi") : undefined}
     slotProps={{ htmlInput: { min: 300, max: 1200, step: 1 } }}
     onChange={event => onChange(event.target.value)} />;
-}
-
-export function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function TiffDownload({ load, filename, disabled }: {

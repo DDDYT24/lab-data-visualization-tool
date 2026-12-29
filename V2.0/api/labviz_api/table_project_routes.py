@@ -27,6 +27,7 @@ from .http_access import (
     set_guest_cookie,
 )
 from .http_answers import model_json, project_session
+from .local_projects.rows import error_text
 from .models import ExampleProjectList, ProjectSession, SourceFile
 from .persistence.contracts import NewProjects
 from .persistence.sqlite import SqliteProjectStore
@@ -63,10 +64,12 @@ def start_project(
     title: str,
     source: SourceFile,
     request: BaseModel | str,
-    build: Callable[[Callable[[float], None]], None],
+    build: Callable[[Callable[[float], None]], tuple[str, dict[str, str | int]] | None],
     background_tasks: BackgroundTasks | None = None,
 ) -> ProjectSession:
     """Create a project without an imported file and fill it. A failure leaves no project.
+
+    What `build` gives back is a notice: a code with its values, kept by the finished job.
 
     With `background_tasks` it is filled after the answer, and its job tells how far it is.
     """
@@ -92,13 +95,22 @@ def start_project(
         )
 
     def fill() -> None:
-        build(progress)
+        code, params = build(progress) or (None, None)
         job_id, message = creation.job_id, "Your table is ready."
         if settings.local_access_key:
             assert isinstance(repository, SqliteProjectStore)
-            repository.save_local_project(project_id, LOCAL_USER_ID, ready=(job_id, message))
+            repository.save_local_project(
+                project_id, LOCAL_USER_ID, ready=(job_id, message, error_text(code, params))
+            )
         else:
-            repository.update_job(job_id, stage="ready", progress=100, message=message)
+            repository.update_job(
+                job_id,
+                stage="ready",
+                progress=100,
+                message=message,
+                error_code=code,
+                error_params=params,
+            )
 
     def fill_later() -> None:
         # What is not finished stays temporary: no list shows it, and it expires.

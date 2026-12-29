@@ -59,12 +59,17 @@ class LocalSaving(LocalStore):
         return [dict(row) for row in rows]
 
     def save_local_project(
-        self, project_id: str, owner_user_id: str, *, ready: tuple[str, str] | None = None
+        self,
+        project_id: str,
+        owner_user_id: str,
+        *,
+        ready: tuple[str, str, str | None] | None = None,
     ) -> str:
         """Durably retain a processed local import without preserving the original upload.
 
-        ``ready`` is the job that filled the project, and its last message. Both are written in one
-        transaction, so a project is never listed before it can be opened.
+        ``ready`` is the job that filled the project, its last message, and a notice as `error_text`
+        gives it. All is written in one transaction, so a project is never listed before it can be
+        opened.
         """
         updated_at = iso_now()
         with connect(self.database_path) as connection:
@@ -117,10 +122,10 @@ class LocalSaving(LocalStore):
                 connection.execute(
                     """
                     UPDATE jobs SET stage = 'ready', progress = 100, message = ?,
-                        error_code = NULL, updated_at = ?
+                        error_code = ?, updated_at = ?
                     WHERE id = ?
                     """,
-                    (ready[1], updated_at, ready[0]),
+                    (ready[1], ready[2], updated_at, ready[0]),
                 )
         return updated_at
 

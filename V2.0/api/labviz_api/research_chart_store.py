@@ -71,6 +71,45 @@ def insert_chart(
     )
 
 
+def record_chart(
+    connection: sqlite3.Connection,
+    store: ResearchStore,
+    project_id: str,
+    revision: str,
+    identifier: str,
+    *,
+    result: dict[str, Any],
+    packed: bytes,
+    artifacts: dict[str, bytes],
+    plan: bytes,
+    created_at: str,
+    more: dict[str, Any] | None = None,
+) -> None:
+    """Store a chart with its header, which holds the first page of its view, and `more`."""
+    insert_chart(
+        connection,
+        store,
+        project_id,
+        revision,
+        identifier,
+        result=result,
+        packed=packed,
+        artifacts=artifacts,
+        plan=plan,
+        created_at=created_at,
+    )
+    header = scientific_header(result, revision)
+    header["firstPage"] = {
+        key: value
+        for key, value in chart_view(
+            {"id": identifier, "revision_id": revision, "created_at": created_at}, result=result
+        ).items()
+        if key not in {"id", "revisionId", "createdAt"}
+    }
+    header["firstPageVersion"] = CHART_VIEW_VERSION
+    remember_header(connection, project_id, identifier, header | (more or {}))
+
+
 def save_chart(
     store: ResearchStore,
     project_id: str,
@@ -85,7 +124,7 @@ def save_chart(
     with store.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         store.check_head(connection, project_id, revision)
-        insert_chart(
+        record_chart(
             connection,
             store,
             project_id,
@@ -97,16 +136,6 @@ def save_chart(
             plan=plan_bytes(plan),
             created_at=created_at,
         )
-        header = scientific_header(result, revision)
-        header["firstPage"] = {
-            key: value
-            for key, value in chart_view(
-                {"id": identifier, "revision_id": revision, "created_at": created_at}, result=result
-            ).items()
-            if key not in {"id", "revisionId", "createdAt"}
-        }
-        header["firstPageVersion"] = CHART_VIEW_VERSION
-        remember_header(connection, project_id, identifier, header)
     return identifier
 
 

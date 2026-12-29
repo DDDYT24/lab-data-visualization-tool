@@ -11,12 +11,12 @@ import en from "@/messages/en.json";
 
 import { HomeScreen } from "./home-screen";
 
-const api = vi.hoisted(() => ({ createTableProject: vi.fn(), listProjects: vi.fn(async () => ({ projects: [] })), push: vi.fn(), signedIn: false }));
+const api = vi.hoisted(() => ({ createTableProject: vi.fn(), openProjectFile: vi.fn(), getJob: vi.fn(), listProjects: vi.fn(async () => ({ projects: [] as object[] })), push: vi.fn(), signedIn: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: api.push }) }));
 vi.mock("@/lib/api/labviz-api", async (original) => {
   const actual = await original<typeof import("@/lib/api/labviz-api")>();
   return { ...actual, labvizApi: {
-    ...actual.labvizApi, createTableProject: api.createTableProject, listProjects: api.listProjects,
+    ...actual.labvizApi, createTableProject: api.createTableProject, openProjectFile: api.openProjectFile, getJob: api.getJob, listProjects: api.listProjects,
     getAuthState: async () => ({ authenticated: api.signedIn }), listExamples: async () => ({ examples: [] }),
   } };
 });
@@ -244,4 +244,45 @@ it("leaves a word pasted into a cell to that cell", async () => {
   await start();
   await paste("hello", cell("0-0"));
   expect(document.body.textContent).not.toContain("The pasted text is not a table.");
+});
+
+async function choose(...files: File[]) {
+  const chooser = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(chooser, "files", { value: files, configurable: true });
+  await act(async () => { chooser.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+const saved = () => new File(["PK"], "Dose.LABVIZ");
+const job = (stage: string, errorCode: string | null = null, errorParams = {}) => ({ id: "j", projectId: "p9", stage, progress: 40, message: "", errorCode, errorParams });
+
+it("opens a project file where its work is", async () => {
+  api.openProjectFile.mockResolvedValueOnce({ projectId: "p9", job: job("queued") });
+  api.getJob.mockResolvedValueOnce(job("ready"));
+  api.listProjects.mockResolvedValue({ projects: [{ id: "p9", title: "Dose", view: "figures" }] });
+  await start();
+  await choose(saved());
+  await vi.waitFor(() => expect(api.push).toHaveBeenCalledWith("/workspace/p9?workspace=research&researchTask=figures"));
+  expect(api.createTableProject).not.toHaveBeenCalled();
+});
+
+it("stays to say what is not as in the project file, and then opens it", async () => {
+  const params = { changed: 1, changedNames: "Growth", missing: 7, missingNames: "A, B, C, D, E" };
+  api.openProjectFile.mockResolvedValueOnce({ projectId: "p9", job: job("ready", "project-file-differs", params) });
+  api.listProjects.mockResolvedValue({ projects: [{ id: "p9", title: "Dose", view: null, updatedAt: "2026-12-01T00:00:00Z" }] });
+  await start();
+  await choose(saved());
+  await vi.waitFor(() => expect(document.body.textContent).toContain("1 chart has other numbers here than in the file: Growth."));
+  expect(document.body.textContent).toContain("left out: A, B, C, D, E, ….");
+  expect(api.push).not.toHaveBeenCalled();
+  await click(button("Open project"));
+  expect(api.push).toHaveBeenCalledWith("/workspace/p9");
+});
+
+it("says why a project file does not open, and takes only one", async () => {
+  api.openProjectFile.mockClear().mockResolvedValueOnce({ projectId: "p9", job: job("failed", "project-file-unreadable") });
+  await start();
+  await choose(saved());
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This is not a LabViz project file, or it is damaged."));
+  await choose(saved(), saved());
+  expect(document.body.textContent).toContain("Research data are read from");
+  expect(api.openProjectFile).toHaveBeenCalledTimes(1);
 });

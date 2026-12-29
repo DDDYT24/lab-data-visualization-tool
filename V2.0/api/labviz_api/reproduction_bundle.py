@@ -399,11 +399,21 @@ drawings/     the stored drawing data, to compare with / 已保存的绘图数�
 def read_bundle(path: Path) -> Bundle:
     if path.stat().st_size > MAX_FILE:
         raise BundleError("The file is larger than a bundle can be.")
-    payload = path.read_bytes()
-    check_directory(payload)
+    entries = unpacked(path.read_bytes())
+    if MANIFEST not in entries:
+        raise BundleError("The file is not a LabViz reproduction bundle.")
+    manifest = parsed(BundleManifest, MANIFEST, entries[MANIFEST])
+    if set(entries) != set(manifest.names()):
+        raise BundleError("The bundle's entries are not the ones its manifest calls for.")
+    return Bundle(manifest, entries)
+
+
+def unpacked(payload: bytes, most: int = MAX_ENTRIES) -> dict[str, bytes]:
+    """The entries of a file as `packed` writes it, whoever wrote it."""
+    check_directory(payload, most)
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            entries = read_entries(archive)
+            return read_entries(archive)
     except BundleError:
         raise
     # A damaged file list also gives offsets, names and fields that cannot be read.
@@ -417,21 +427,15 @@ def read_bundle(path: Path) -> Bundle:
         ValueError,
     ) as error:
         raise BundleError("The file is not a readable ZIP.") from error
-    if MANIFEST not in entries:
-        raise BundleError("The file is not a LabViz reproduction bundle.")
-    manifest = parsed(BundleManifest, MANIFEST, entries[MANIFEST])
-    if set(entries) != set(manifest.names()):
-        raise BundleError("The bundle's entries are not the ones its manifest calls for.")
-    return Bundle(manifest, entries)
 
 
-def check_directory(payload: bytes) -> None:
+def check_directory(payload: bytes, most: int) -> None:
     """Refuse a file list too long to read: `zipfile` reads all of it on opening."""
     end = payload[-22:]
     if len(end) < 22 or end[:4] != b"PK\x05\x06" or payload[-42:-38] == b"PK\x06\x07":
         raise BundleError("The file is not a ZIP as LabViz writes it.")
     entries, size = struct.unpack("<HI", end[10:16])
-    if entries > MAX_ENTRIES or size > MAX_ENTRIES * 256:
+    if entries > most or size > most * 256:
         raise BundleError("The file has too many entries.")
 
 

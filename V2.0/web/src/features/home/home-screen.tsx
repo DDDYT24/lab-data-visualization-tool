@@ -6,14 +6,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import type { ExampleProject } from "@/domain/api-contract";
+import type { ExampleProject, ProcessingJob } from "@/domain/api-contract";
 import { refusals } from "@/domain/capabilities";
 import type { ResearchTable } from "@/domain/research-preparation";
-import { WEB_FILE_LIMIT_BYTES } from "@/lib/file-policy";
+import { PROJECT_FILE, PROJECT_FILE_LIMIT_BYTES, WEB_FILE_LIMIT_BYTES } from "@/lib/file-policy";
 import { forgetDesktopDraft, useDesktopDraft } from "@/components/layout/desktop-session";
 import { handOver, keepStartCells, markPasted, useStartCells } from "@/lib/handoff";
 import { pastedCells } from "@/lib/pasted-cells";
-import { researchHref } from "@/lib/research-navigation";
+import { projectHref, researchHref } from "@/lib/research-navigation";
 import { MAX_ROWS, newTableDraft, numericFirstRow, pasteInto, tableHasValues } from "@/domain/table-draft";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { RESEARCH_FILES } from "@/components/common/use-workbooks";
@@ -26,7 +26,7 @@ import { emptyStart, StartTable, usedCells } from "./start-table";
 
 const TABLE_FILES = /\.(csv|tsv|txt|xlsx|xlsm|xls)$/i;
 const PRISM_FILES = /\.(pzfx|pzf|prism)$/i;
-const CHOSEN = `${RESEARCH_FILES},.pzfx`;
+const CHOSEN = `${RESEARCH_FILES},.pzfx,${PROJECT_FILE}`;
 const MOST_FILES = 5;
 /** A project's title is shorter than the longest name Windows gives a file. */
 const LONGEST_TITLE = 200;
@@ -50,6 +50,9 @@ export function HomeScreen() {
   const [dragging, setDragging] = useState(false);
   const [opening, setOpening] = useState(false);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  // An opened project that is not all as in its file.
+  const [differs, setDiffers] = useState<{ project: Parameters<typeof projectHref>[0]; params: Record<string, string | number> } | null>(null);
   const [error, setError] = useState<{ of: "table" | "examples"; text: string } | null>(null);
   const busy = opening || drawn !== null;
   const typed = cells.some((row) => row.some((cell) => cell.trim()));
@@ -64,10 +67,12 @@ export function HomeScreen() {
     return () => unmounted.abort();
   }, []);
 
-  function open(projectId: string, task: "data" | "analysis" | "figures") {
+  const open = (projectId: string, task: "data" | "analysis" | "figures") => go(researchHref(projectId, task));
+
+  function go(href: string) {
     // Asked for again on the next visit: a list that comes now would push the table aside as it opens.
     void queryClient.invalidateQueries({ queryKey: ["projects"], refetchType: "none" });
-    if (!gone.current?.signal.aborted) router.push(researchHref(projectId, task));
+    if (!gone.current?.signal.aborted) router.push(href);
   }
 
   async function start(work: () => Promise<void>) {
@@ -86,6 +91,10 @@ export function HomeScreen() {
     if (!files.length || busy) return;
     const refuse = (code: string, params = {}) => setError({ of: "table", text: refusalText({ code, params, message: code }) });
     const [first] = files;
+    if (files.length === 1 && first.name.toLowerCase().endsWith(PROJECT_FILE)) {
+      if (first.size > PROJECT_FILE_LIMIT_BYTES) return refuse("project-file-size");
+      return void start(() => openProjectFile(first));
+    }
     const empty = files.find((file) => !file.size);
     const large = files.find((file) => file.size > WEB_FILE_LIMIT_BYTES);
     if (files.length > MOST_FILES) return refuse("file-count-limit");
@@ -99,6 +108,38 @@ export function HomeScreen() {
       handOver(projectId, { files });
       open(projectId, "data");
     });
+  }
+
+  /** Follows the job that fills a new project to its end. */
+  async function filled(queued: ProcessingJob | null | undefined, tell: (progress: number) => void, signal?: AbortSignal) {
+    let job = queued;
+    while (job && job.stage !== "ready") {
+      if (job.stage === "failed") throw { code: job.errorCode ?? "", message: job.message, params: job.errorParams };
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      job = await labvizApi.getJob(job.id, signal);
+      tell(job.progress);
+    }
+    return job;
+  }
+
+  async function openProjectFile(file: File) {
+    const signal = gone.current?.signal;
+    setDiffers(null);
+    try {
+      const { projectId, job: queued } = await labvizApi.openProjectFile(file, signal);
+      const job = await filled(queued, setProgress, signal);
+      // Asked anew: the list on screen may be from before the project.
+      const project = (await labvizApi.listProjects(signal)).projects.find(({ id }) => id === projectId) ?? { id: projectId, view: "data" as const };
+      if (job?.errorCode) {
+        void queryClient.invalidateQueries({ queryKey: ["projects"] });
+        setDiffers({ project, params: job.errorParams ?? {} });
+        setOpening(false);
+      } else go(projectHref(project));
+    } catch (cause) {
+      if (!signal?.aborted) throw cause;
+    } finally {
+      setProgress(null);
+    }
   }
 
   function openTable(table: string[][] | Promise<string[][]>) {
@@ -141,13 +182,7 @@ export function HomeScreen() {
     setDrawn({ slug, progress: 0 });
     try {
       const { projectId, job: queued } = await labvizApi.createExampleProject(slug, locale, undefined, signal);
-      let job = queued;
-      while (job && job.stage !== "ready") {
-        if (job.stage === "failed") throw { code: job.errorCode ?? "", message: job.message };
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        job = await labvizApi.getJob(job.id, signal);
-        setDrawn({ slug, progress: job.progress });
-      }
+      await filled(queued, (progress) => setDrawn({ slug, progress }), signal);
       open(projectId, view);
     } catch (cause) {
       if (signal?.aborted) return;
@@ -226,11 +261,11 @@ export function HomeScreen() {
         transition: moves, transform: dragging ? "scale(1.012)" : "none", ...still,
       }}>
         <StartTable cells={cells} onChange={keepStartCells} disabled={busy} />
-        {opening && <LinearProgress aria-label={t("opening")} sx={{ position: "absolute", inset: "0 0 auto", height: 3 }} />}
+        {opening && <LinearProgress aria-label={t("opening")} {...(progress !== null && { variant: "determinate", value: progress })} sx={{ position: "absolute", inset: "0 0 auto", height: 3 }} />}
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.25, p: 1.5 }}>
           <Button variant="outlined" disabled={busy} sx={typed ? plain : strong} onClick={() => chooser.current?.click()}>{t("openFile")}</Button>
           <Button variant="outlined" disabled={busy} sx={typed ? strong : plain} onClick={() => openTable(usedCells(cells))}>{t(typed ? "useTable" : "emptyTable")}</Button>
-          <Typography component="span" sx={{ color: "text.secondary", display: { xs: "none", sm: "inline" }, fontSize: 13, wordSpacing: 6 }}>.xlsx .csv .tsv .txt .pzfx</Typography>
+          <Typography component="span" sx={{ color: "text.secondary", display: { xs: "none", sm: "inline" }, fontSize: 13, wordSpacing: 6 }}>.xlsx .csv .tsv .txt .pzfx {PROJECT_FILE}</Typography>
           <input ref={chooser} type="file" hidden multiple accept={CHOSEN} aria-label={t("fileInput")} onChange={(event) => {
             const files = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = "";
@@ -240,6 +275,11 @@ export function HomeScreen() {
       </Paper>
       <Box role="status" sx={unseen}>{opening ? t("opening") : ""}</Box>
       {error?.of === "table" && <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setError(null)}>{error.text}</Alert>}
+      {differs && <Alert severity="warning" sx={{ mt: 1.5 }} onClose={() => setDiffers(null)}
+        action={<Button color="inherit" size="small" onClick={() => router.push(projectHref(differs.project))}>{t("openProject")}</Button>}>
+        {!!differs.params.changed && <div>{t("fileChanged", differs.params)}</div>}
+        {!!differs.params.missing && <div>{t("fileMissing", differs.params)}</div>}
+      </Alert>}
     </Box>
     {!alone && <RecentProjects {...projects} />}
     <ExampleCards drawn={drawn} disabled={busy} error={error?.of === "examples" ? error.text : null} onOpen={(example) => void openExample(example)} />

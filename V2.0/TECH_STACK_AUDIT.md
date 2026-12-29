@@ -102,7 +102,15 @@ itself through others. Imports of types and imports in tests count too.
 - ECharts preview and Matplotlib export share `contracts/chart-render-v1.json` for palette, line,
   grid, and confidence-band semantics. Pixel equality is not promised across SVG/canvas and
   Matplotlib; data, labels, series assignment, grayscale precedence, and styling intent are.
-- The files of a saved figure and every research TIFF are drawn in one child process of the API
+- A project travels as one `.labviz` file (`project_file.py`, since V2.9.5): a ZIP with the tables,
+  the preparation steps with their undo and redo, and the settings of charts, figures and
+  templates. Opening one computes and draws everything again and only compares the stored results,
+  so nothing drawn or computed elsewhere enters the store. The file is untrusted input: read in
+  memory within measured limits, exactly the entries its manifest calls for, each recipe by a
+  strict model. Not taken: a copy of the database rows and stored objects, which would tie the
+  file to one schema and carry foreign numbers into the store unseen.
+- The files of a saved figure, every research TIFF and the workbook of an output package are made in
+  one child process of the API
   (`export_process.py`, standard `multiprocessing`, since V2.9.5), because Matplotlib and an edit
   otherwise wait for each other's Python. The child gets plain data and returns bytes: it opens no
   store and decides nothing. It is ended by a cancel, after five minutes without work and with the
