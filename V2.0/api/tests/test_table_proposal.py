@@ -573,6 +573,104 @@ def test_a_row_of_numbers_without_x_is_no_reading(
     assert (refused.value.code, refused.value.params) == (expected, {"row": row})
 
 
+FOUR = [[str(at), "1.1", "1.2", "5.1", "5.2"] for at in range(4)]
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        # N is nitrogen beside C, and counts are measured: the labels name them as the others.
+        (
+            "Depth|C|C|N|N cm|%|%|%|% |WT|KO|WT|KO",
+            "Depth (cm)|C, WT (%)|C, KO (%)|N, WT (%)|N, KO (%)",
+        ),
+        (
+            "Time|OD|OD|Count|Count h|mM|mM|| |WT|KO|WT|KO",
+            "Time (h)|OD, WT (mM)|OD, KO (mM)|Count, WT|Count, KO",
+        ),
+        # A label by which two columns differ is not dropped.
+        (
+            "Time|WT|WT|KO|KO h||mV||mV |n|Mean|n|Mean",
+            "Time (h)|WT, n|WT, Mean (mV)|KO, n|KO, Mean (mV)",
+        ),
+        ("Time|V|V|V|V h|mV|%|mV|% |a|b|c|d", "Time (h)|a (mV)|b (%)|c (mV)|d (%)"),
+        # A and B are units as well, but not here.
+        ("Time|V|V|V|V |A|A|B|B h|mV|mV|mV|mV", "Time (h)|A (mV)|A (mV)|B (mV)|B (mV)"),
+        # The errors stand in an order that does not tell whose they are.
+        ("Time|Mean|Mean|SD|SD h|mV|mV|mV|mV |WT|KO|WT|KO", None),
+        # Of the last two nothing is said, though they stand beside others that are named.
+        ("Time|V|V|V|V h|mV|mV|mV|mV |WT|KO||", None),
+        ("Time|A|B|C|D h|mV|mV|mV|mV s|V|V|V|V", None),
+    ],
+)
+def test_every_label_that_tells_columns_apart_is_kept(head: str, expected: str | None) -> None:
+    found = labels_below([*rows(head), *FOUR])
+    assert (found and found[0]) == (expected and expected.split("|"))
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "WT|KO ng/mL|ng/mL <LOQ|<LOQ 1.2|2.5 2.3|3.1 3.4|4.2",
+        "WT|KO ng/mL|ng/mL NA|NA 1.2|2.5 2.3|3.1 3.4|4.2",
+        "Time|A|B min|mV|mV 0,5|1,5|2,5 1|2|3 2|3|4 3|4|5",
+        "Time|A|B min|%|% 1,5|10%|20% 2|12|22 3|14|24 4|15|25",
+    ],
+)
+def test_a_first_row_of_values_is_no_label(table: str) -> None:
+    found = labels_below(rows(table))
+    assert found and found[1] == 1
+
+
+@pytest.mark.parametrize(
+    ("table", "table_type"),
+    [
+        # The unit tells X also where a value is missing.
+        ("Shift_(cm-1)|A|B |5|10 100|1|2 200|2| 300|4|4 400|5|5", "xy"),
+        # Means below the values have no X.
+        ("Time|WT|WT|KO|KO 0|1|2|3|4 5|1|2|3|4 10|2|2|3|4 |1.3|2|3|4", "xy"),
+        # A comma may be the decimal sign; that is asked when the numbers are read.
+        ("Time|V|V 0,5|1,1|1,2 1,5|2,1|2,2 2,5|3,1|3,2", "xy"),
+        # The first of two groups that are lettered, and one that is smaller.
+        ("Plot_A|Plot_B 12|14 15|18 11|17 19|13", "column"),
+        ("Control|Drug 5.1|6 4.9|6.3 |7 |6.6", "column"),
+    ],
+)
+def test_x_is_told_from_a_group_that_lacks_values(table: str, table_type: str) -> None:
+    assert propose_table(rows(table)).table_type == table_type
+
+
+def test_an_n_without_a_unit_stands_beside_its_mean() -> None:
+    header = [
+        "Time (h)",
+        "WT mean (mV)",
+        "WT SD (mV)",
+        "WT n",
+        "KO mean (mV)",
+        "KO SD (mV)",
+        "KO n",
+    ]
+    body = [[str(at), "1", "0.1", "3", "2", "0.2", "4"] for at in range(4)]
+    assert propose_table([header, *body]) == ("xy", "xy", "mean_sd")
+    assert [block.label for block in canonical("xy", header, replicates="mean_sd")[2]] == [
+        "WT (mV)",
+        "KO (mV)",
+    ]
+
+
+def test_two_errors_in_a_row_are_not_averaged() -> None:
+    header = ["Time", "WT", "KO", "SD", "SD"]
+    found = propose_table([header, *FOUR])
+    read = read_pasted(
+        TableRequest(table_type=found.table_type, cells=[header, *FOUR], replicates="mean_sd")
+    )
+    assert found.replicates == "mean_sd"
+    if not read["refusal"]:
+        raw = parse_sources("a" * 32, [("table.tsv", read["table"]["text"].encode())])
+        with pytest.raises(PreparationError):
+            prepare(raw, PreparationPlan.model_validate(read["table"]["plan"]))
+
+
 def test_two_letters_below_the_names_are_no_units() -> None:
     header = ["", "m1", "m2", "m3", "m4"]
     assert labels_below([header, ["", "M", "F", "M", "F"], *CURVES]) is None

@@ -21,7 +21,11 @@ from test_research_chart_api import applied
 from test_research_tests import R12, r12_by_reading
 
 from labviz_api.main import create_app
+from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_preparation import PreparationPlan, parse_sources, prepare
 from labviz_api.research_styles import category_style
+from labviz_api.research_tables import TableRequest, read_pasted
+from labviz_api.result_difference import result_facts
 from labviz_api.table_rules import LIMITS, numbered
 from labviz_api.workflow_template import MAX_IMAGE, small_image
 
@@ -759,3 +763,16 @@ def test_colours_nobody_chose_are_not_saved_as_choices(lab: Lab) -> None:
     assert any(style != category_style(style["group"]) for style in filled)
     file = lab.client.get(f"{lab.base}/templates/{lab.template(lab.board([chart]))['id']}").json()
     assert file["charts"][0]["chart"]["categoryStyles"] == []
+
+
+@pytest.mark.parametrize("summary", ["none", "mean"])
+def test_given_means_along_x_say_their_n_at_each_place(summary: str) -> None:
+    cells = [["Time", "WT", "SD", "n"], ["0", "1", "0.1", "3"], ["1", "2", "0.1", "6"]]
+    cells.append(["2", "3", "0.1", "9"])
+    table = read_pasted(TableRequest(table_type="xy", cells=cells, replicates="mean_sd"))["table"]
+    raw = parse_sources("a" * 32, [(table["name"], table["text"].encode())])
+    prepared = prepare(raw, PreparationPlan.model_validate(table["plan"]))
+    spec = ScientificChartSpec.model_validate({"kind": "xy", "summary": summary})
+    facts = result_facts(compute_chart(prepared, spec)).facts
+    counts = sorted((fact.level, fact.value) for fact in facts if fact.name == "n")
+    assert counts == [(0, 3), (1, 6), (2, 9)]

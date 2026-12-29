@@ -118,16 +118,20 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
         facts += _analysis_facts(analysis)
     elif given and are_means(given):
         # Means that came with their errors: how many values each stands for, where it is known.
+        # A summary along X says so itself, below.
         facts += [
             Fact(
                 kind="n",
                 name="n",
                 group=item["group"],
-                level=item.get("factorB") or item.get("x"),
+                level=item.get("factorB")
+                if item.get("xValue") is None
+                else place_on_x(result, item["xValue"]),
                 value=item["n"],
             )
             for item in given
             if item.get("n") is not None
+            and not any(group.get("xySummaries") for group in result["groups"])
         ]
     else:
         facts += [

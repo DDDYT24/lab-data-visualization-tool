@@ -389,7 +389,7 @@ def _long_values(
     body = [
         [row["cells"][field] for field in fields] for row in rows if row["cells"][group].strip()
     ]
-    if any(map(_states_limit, words[group])) or (
+    if any(map(states_limit, words[group])) or (
         subjects and not _names_subjects(body, at, fields.index(repeated[1]))
     ):
         return [], []
@@ -418,8 +418,13 @@ _LIMITS_SAID = frozenset(
 )
 
 
-def _states_limit(text: str) -> bool:
-    return text[:1] in "<>\u2264\u2265" or text.casefold() in _LIMITS_SAID
+def is_value(text: str) -> bool:
+    """Whether a cell can stand for a measurement, though it may have to be written otherwise."""
+    return is_number(text) or _means_number(text) or no_value(text) or states_limit(text)
+
+
+def states_limit(text: str) -> bool:
+    return text.startswith(("<", ">", "\u2264", "\u2265")) or text.casefold() in _LIMITS_SAID
 
 
 def _names_subjects(body: list[list[str]], group: int, column: int) -> bool:
@@ -662,9 +667,9 @@ def beside_mean(name: str, label: str) -> str | None:
     an n, "" where it says nothing, None where it names something else."""
     if label in ("", name, f"{name} (2)", f"{name} (3)"):
         return ""
-    if (unit := _BRACKETS.search(name)) and label.endswith(unit[0]):
-        # The unit of the mean said again: "Control (mV)", "SD (mV)".
-        name, label = name[: unit.start()].rstrip(), label[: -len(unit[0])].rstrip()
+    if unit := _BRACKETS.search(name):
+        # The unit of the mean said again, "Control (mV)", "SD (mV)", or left out: "Control n".
+        name, label = name[: unit.start()].rstrip(), label.removesuffix(unit[0]).rstrip()
     word = label
     if label.casefold().startswith(name.casefold()):
         word = label[len(name) :].strip(" _-.,;，；")

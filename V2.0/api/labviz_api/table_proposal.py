@@ -25,7 +25,9 @@ from .table_rules import (
     given_error,
     group_of,
     is_number,
+    is_value,
     no_value,
+    states_limit,
 )
 
 ProposedTable = Literal["column", "xy", "grouped", "contingency", "survival"]
@@ -264,12 +266,20 @@ def _alike(numbers: list[float]) -> bool:
     return max(numbers) <= 1.25 * min(numbers)
 
 
+#: A number as much of Europe writes it. Which sign is meant is asked before it is read.
+_COMMA = re.compile(r"[+-]?\d*,\d+")
+
+
 def _columns(rows: list[list[str]], count: int | None = ROWS) -> list[Column]:
     header, body = rows[0], rows[1:] if count is None else rows[1 : count + 1]
     return [
-        Column(name.strip(), [row[at].strip() if at < len(row) else "" for row in body])
+        Column(name.strip(), [_plain(row[at].strip()) if at < len(row) else "" for row in body])
         for at, name in enumerate(header)
     ]
+
+
+def _plain(cell: str) -> str:
+    return cell.replace(",", ".") if _COMMA.fullmatch(cell) else cell
 
 
 def _as_pasted(header: list[str]) -> list[str]:
@@ -286,17 +296,20 @@ def _series(header: list[str]) -> int:
     return len({name for name in header if name})
 
 
+_LETTERED = re.compile(r"(?<=\S)[\s_-][A-Za-z]$")
+
+
 def _one_of_them(first: Column, header: list[str]) -> bool:
     """Whether the first column is a replicate as the others are: its name comes again, or stands
     above the next too, as another name does further on (``WT | | KO |``), or all are numbered in
-    the same way, as Run 1, Run 2, Run 3."""
+    the same way, as Run 1, Run 2, Run 3, or Plot A, Plot B."""
     if first.header and first.header in header:
         return True
     measured = not (first.x or first.identifies or first.numbered)
     if first.header and measured and not header[0] and any(header):
         return True
     names = [_UNIT.sub("", name).strip() for name in (first.header, *header)]
-    stems = {_NUMBERED.sub("", name) for name in names}
+    stems = {_LETTERED.sub("", _NUMBERED.sub("", name)) for name in names}
     return len(stems) == 1 and stems != {""} and stems != {names[0]}
 
 
@@ -305,13 +318,17 @@ def _curve(error: ErrorKind | None = None) -> TableProposal:
 
 
 def _above_x(rows: list[list[str]]) -> TableProposal | None:
-    """The proposal for a table whose first rows have numbers and nothing in the first column:
-    doses below the names, as a comment that is a number. Read as groups they would be measured
-    values. Such a table is read as it would be without them, which refuses a row without X."""
-    above = itertools.takewhile(lambda row: not row[0].strip() or no_value(row[0]), rows[1:])
-    if not (count := len(list(above))) or len(rows) - count < 2:
+    """The proposal for a table with rows that have numbers and nothing in the first column: doses
+    below the names, as a comment that is a number, or means below the values. Read as groups they
+    would be measured values. Such a table is read as it would be without them, which refuses a
+    row without X."""
+    without = [not row[0].strip() or no_value(row[0]) for row in rows]
+    rest = [rows[0], *(row for row, blank in zip(rows[1:], without[1:], strict=True) if not blank)]
+    if not any(without[1:]) or len(rest) < 2:
         return None
-    rest = [rows[0], *rows[1 + count :]]
+    # A group that is smaller than the others ends before them; only a name tells X from it.
+    if not without[1] and not _columns(rest)[0].x:
+        return None
     found = propose_table(rest)
     if found.table_type != "column":
         return found
@@ -334,6 +351,9 @@ def propose_table(rows: list[list[str]]) -> TableProposal:
         return TableProposal("survival")
     if (error := given_error(rows[0])) and (found := _means(rows, error)):
         return found
+    if error and any(a == b and given_error(["mean", a]) for a, b in itertools.pairwise(rows[0])):
+        # Two columns of errors in a row are of two means: read as given means, that is refused.
+        return _curve(error)
     if above := _above_x(rows):
         return above
     if parted := _parted(_columns(rows, None)):
@@ -440,6 +460,16 @@ def one_name_each(rows: list[list[str]]) -> list[str] | None:
     return [rows[0][0], *names]
 
 
+def _has_values(row: list[str]) -> bool:
+    """Whether a row below the names holds measurements, though some may be written otherwise:
+    "0,5", or "<LOQ". A share alone, as 10 %, can also be a dose that names a sample."""
+    cells = [cell.strip() for cell in row]
+    return is_value(cells[0]) or any(
+        is_number(cell) or no_value(cell) or states_limit(cell) or _COMMA.fullmatch(cell)
+        for cell in cells
+    )
+
+
 def _letters(row: list[str]) -> bool:
     """M and F below the names of columns are as likely the sex as units: one letter each, not all
     the same, and none for the first column."""
@@ -474,6 +504,39 @@ def _split(names: list[str], units: list[str], said: list[bool]) -> list[tuple[s
     return found
 
 
+def _means_of(names: list[str]) -> list[int] | None:
+    """The columns that a row of labels names: all but the errors, which are found by their own
+    names beside the mean they belong to. None where errors stand in another order.
+
+    N beside C is nitrogen and counts are measured too: only where each mean has the same words
+    beside it, and one of them says which error, are they no samples of their own.
+    """
+    means: list[int] = [0]
+    beside: list[list[str]] = [[]]
+    for index, name in enumerate(names[1:], 1):
+        if word := beside_mean(group_of(names[means[-1]], "mean"), name):
+            beside[-1].append(word.casefold())
+        else:
+            means.append(index)
+            beside.append([])
+    if not given_error(names):
+        return list(range(len(names)))
+    # The first column is X, or a mean as the others are.
+    told = beside if beside[0] else beside[1:]
+    alike = all(words == told[0] for words in told)
+    return means if alike and len(set(told[0])) == len(told[0]) else None
+
+
+def _differ(row: list[str], a: int, b: int, names: list[str]) -> bool:
+    """Whether a row of labels tells two columns apart, or names others of the same long name and
+    says nothing of these two."""
+    if row[a] != row[b]:
+        return True
+    return not row[a] and any(
+        cell for cell, name in zip(row, names, strict=True) if name == names[a]
+    )
+
+
 def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str] | None:
     """One name for each column, by its long name and what the rows of labels say of it. Origin
     has one long name above all samples and tells them apart in the comments, which then are the
@@ -483,11 +546,8 @@ def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str
     samples would look like any other.
     """
     names = [plain + unit for plain, unit in heads]
-    means = [0]
-    for index, name in enumerate(names[1:], 1):
-        # An error is found by its own name beside the mean it belongs to.
-        if not beside_mean(group_of(names[means[-1]], "mean"), name):
-            means.append(index)
+    if (means := _means_of([plain for plain, _ in heads])) is None:
+        return None
     if len(means) > 1 and heads[0][0] != heads[means[1]][0]:
         # The X of the others.
         del means[0]
@@ -496,11 +556,10 @@ def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str
     numbers = [_repeats([cell for cell in row if cell]) for row in said]
 
     def told(rows: list[list[str]]) -> list[str]:
-        whole = [name + unit for name, unit in zip(rows[0], units, strict=True)]
-        several = len(set(whole) - {""}) > 1
+        several = len(set(rows[0]) - {""}) > 1
         result = []
-        for column, name in enumerate(whole):
-            same = [index for index, other in enumerate(whole) if other == name]
+        for column, name in enumerate(rows[0]):
+            same = [index for index, other in enumerate(rows[0]) if other == name]
             words = [row[column] for row in rows[1:] if len({row[at] for at in same}) > 1]
             if several or not any(words):
                 words.insert(0, rows[0][column])
@@ -519,6 +578,9 @@ def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str
             result = told(said)
             if any(columns[a] == columns[b] for a, b in _of_one_name(result)):
                 return None
+            shared = said
+    if any(_differ(row, a, b, said[0]) for a, b in _of_one_name(result) for row in shared):
+        return None
     for at, name in zip(means, result, strict=True):
         names[at] = name
     return names
@@ -533,19 +595,24 @@ def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     """
     filled = [any(cell.strip() for cell in column) for column in zip(*rows, strict=True)]
     texts = itertools.takewhile(
-        lambda row: any(map(str.strip, row)) and not any(map(is_number, row)), rows[1:]
+        lambda row: any(map(str.strip, row)) and not _has_values(row), rows[1:]
     )
     labels = [list(map(str.strip, row)) for row in itertools.islice(texts, LABEL_ROWS + 1)]
     body = rows[1 + len(labels) :]
     if not 1 <= len(labels) <= LABEL_ROWS or len(body) < 3 or sum(filled) < 2:
         return None
     columns = _columns([rows[0], *body])
-    if not all(column.numeric for column, some in zip(columns, filled, strict=True) if some):
-        return None
-    units = next(
-        (row for row in labels if all(_KNOWN.fullmatch(cell) for cell in row if cell)), None
+    measured = (
+        any(map(is_number, column.said)) and all(map(is_value, column.said))
+        for column, some in zip(columns, filled, strict=True)
+        if some
     )
-    if units is None or _letters(units):
+    if not all(measured):
+        return None
+    known = [row for row in labels if all(_KNOWN.fullmatch(cell) for cell in row if cell)]
+    units = next((row for row in known if not _letters(row)), None)
+    # Of two rows of units neither is a comment.
+    if units is None or any(row[0] and row != units for row in known):
         return None
     # The words for a mean and its error end a name: "WT, Mean" beside "WT, SD".
     others = sorted(
@@ -690,11 +757,11 @@ def _is_x(first: Column, values: list[Column], replicates: bool) -> bool:
         return False
     if replicates or first.x:
         return True
+    if first.unit and {column.unit for column in values} != {first.unit}:
+        return True
     if any(len(column.said) < len(column.cells) for column in values):
         # Groups differ in size.
         return False
-    if first.unit and {column.unit for column in values} != {first.unit}:
-        return True
     # A strong effect, or values that somebody sorted, make no group an axis.
     if first.spaced:
         return True
