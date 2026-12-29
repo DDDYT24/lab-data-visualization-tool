@@ -20,9 +20,9 @@ from test_workbook_files import book
 
 from labviz_api import classic_chart_render
 from labviz_api.db.models import ProcessingRun
+from labviz_api.local_projects.rows import error_text
 from labviz_api.main import create_app
 from labviz_api.persistence.postgres import PostgresProjectStore, _api_job
-from labviz_api.repository import error_text
 
 API = "/api/v1"
 

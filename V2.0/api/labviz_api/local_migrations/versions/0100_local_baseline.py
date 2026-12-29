@@ -20,7 +20,7 @@ from uuid import uuid4
 from alembic import op
 
 from labviz_api.local_migrations import columns_of
-from labviz_api.repository import iso_now
+from labviz_api.local_projects.rows import iso_now
 
 revision: str = "0100_local_baseline"
 down_revision: str | Sequence[str] | None = None

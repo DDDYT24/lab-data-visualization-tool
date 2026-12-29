@@ -14,10 +14,10 @@ from fastapi import Cookie, Depends, Header, Request, Response
 from .auth import AuthRepository, AuthService
 from .config import Settings
 from .installed_profile import cookie_suffix
+from .local_projects.rows import TABLE_MODE
 from .models import SourceFile
 from .persistence.contracts import ProjectReader, ProjectStore
 from .refusals import PreparationError
-from .repository import TABLE_MODE
 
 # Cookies are shared across ports on the same host. Source development must
 # not replace a running V2.2 session; ordinary deployments retain their names.

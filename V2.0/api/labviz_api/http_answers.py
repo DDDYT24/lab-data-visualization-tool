@@ -8,9 +8,9 @@ from urllib.parse import quote
 from fastapi import Response
 
 from .http_access import LOCAL_USER_ID
+from .local_projects.rows import TABLE_MODE
 from .models import ExperimentContext, ProcessingJob, ProjectSession, SourceFile
 from .persistence.contracts import ProjectReader
-from .repository import TABLE_MODE
 
 LOCAL_STORAGE_CONTRACT_VERSION: Final[Literal["local-storage-v1"]] = "local-storage-v1"
 

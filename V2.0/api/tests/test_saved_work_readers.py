@@ -18,7 +18,7 @@ READERS = {
 }
 ELSEWHERE = {
     # Copies a project: it changes the ids inside the text and keeps what it does not know.
-    "repository.py",
+    "local_projects/copying.py",
 }
 #: What SQL takes out of the stored text. Each answers for what a later version may have put there.
 IN_SQL = {
@@ -31,7 +31,10 @@ IN_SQL = {
     "research_brought_charts.py",
 }
 #: Who may say that a later version saved something.
-NAMES_IT = {"refusals.py", "saved_work.py", "engine/layers/__init__.py", "repository.py"}
+NAMES_IT = {
+    *("refusals.py", "saved_work.py"),
+    *("engine/layers/__init__.py", "local_projects/copying.py"),
+}
 
 
 def modules() -> Iterator[tuple[str, ast.Module]]:

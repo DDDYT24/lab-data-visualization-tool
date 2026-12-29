@@ -28,7 +28,7 @@ from alembic import op
 
 from labviz_api.artifacts import local_artifact_store
 from labviz_api.local_migrations import columns_of
-from labviz_api.repository import iso_now
+from labviz_api.local_projects.rows import iso_now
 
 revision: str = "0106_freeze_legacy_decisions"
 down_revision: str | Sequence[str] | None = "0105_decision_row_sets"

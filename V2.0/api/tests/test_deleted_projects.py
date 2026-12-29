@@ -6,16 +6,17 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from test_research_api import project, settings, unlock
 from test_table_projects import API, COLUMN, table_project
 
-from labviz_api import repository
+from labviz_api.local_projects import rows
 from labviz_api.main import create_app
 from labviz_api.persistence.exceptions import PersistenceNotFound
 from labviz_api.persistence.sqlite import SqliteProjectStore
@@ -99,10 +100,10 @@ def test_it_goes_for_good_when_asked_or_after_its_time(
     assert client.delete(f"{API}/recovery/projects/{first}").status_code == 204
     assert few < files(tmp_path) < more
     assert [item["id"] for item in deleted(client)] == [second]
-    now = repository.utc_now()
-    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(days=29))
+    clock = Mock(now=Mock(return_value=datetime.now(UTC) + timedelta(days=29)))
+    monkeypatch.setattr(rows, "datetime", clock)
     assert [item["id"] for item in deleted(client)] == [second]
-    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(days=31))
+    clock.now.return_value += timedelta(days=2)
     unlock(client)
     assert deleted(client) == [] and listed(client) == [kept]
     assert client.post(f"{API}/projects/{second}/restore").status_code == 404

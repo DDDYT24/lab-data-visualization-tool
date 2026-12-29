@@ -13,8 +13,8 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple
 from uuid import uuid4
 
+from .local_projects.rows import DELETED
 from .refusals import PreparationError
-from .repository import DELETED
 from .research_dataset import copy_version
 from .research_panel_headers import remember_header, scientific_header, source_header
 from .research_store import ResearchStore

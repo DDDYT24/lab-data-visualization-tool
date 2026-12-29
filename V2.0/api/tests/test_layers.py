@@ -99,6 +99,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "daily_copies",
         "db",
         "local_migrations",
+        "local_projects",
         "local_schema",
         "parquet",
         "persistence",

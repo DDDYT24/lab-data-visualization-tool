@@ -17,7 +17,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from botocore.config import Config
 
 from .config import Settings
-from .repository import iso_at
+from .local_projects.rows import iso_at
 from .scientific_imports import desktop_module
 
 boto3 = desktop_module("boto3")

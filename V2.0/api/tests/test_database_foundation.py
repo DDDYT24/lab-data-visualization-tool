@@ -73,7 +73,7 @@ def alembic_config(url: str) -> Config:
 def test_programmatic_migration_preserves_application_logging(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    logger = logging.getLogger("labviz_api.repository")
+    logger = logging.getLogger("labviz_api.local_projects.saving")
     config = alembic_config("postgresql://localhost/labviz_test")
     sql = io.StringIO()
     config.output_buffer = sql

@@ -52,6 +52,7 @@ from labviz_api.db.models import (
     User,
 )
 from labviz_api.db.session import Database
+from labviz_api.local_projects.rows import iso_at
 from labviz_api.models import ChartSpec
 from labviz_api.parquet import (
     PARQUET_SCHEMA_VERSION,
@@ -67,7 +68,6 @@ from labviz_api.project_spec import (
     ProjectSpecV1,
 )
 from labviz_api.rate_limits import AuthRateLimitUnavailable, auth_bucket_specs, fixed_window
-from labviz_api.repository import iso_at
 from labviz_api.share_tokens import ShareTokenCodec
 from labviz_api.storage import ObjectStorage, StagedObject
 

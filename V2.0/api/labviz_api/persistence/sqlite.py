@@ -26,6 +26,7 @@ from labviz_api.cleaning_recipe import (
     recipe_from_sets,
     recipe_sha256,
 )
+from labviz_api.local_projects.rows import expires_in, iso_now
 from labviz_api.local_schema import connect
 from labviz_api.persistence.exceptions import (
     IdempotencyConflict,
@@ -41,7 +42,6 @@ from labviz_api.processing import (
     select_cleaned_rows,
 )
 from labviz_api.repository import ProjectRepository as SqliteReferenceRepository
-from labviz_api.repository import expires_in, iso_now
 from labviz_api.share_tokens import ShareTokenCodec
 
 

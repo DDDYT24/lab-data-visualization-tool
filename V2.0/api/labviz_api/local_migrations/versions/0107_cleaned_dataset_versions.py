@@ -33,7 +33,7 @@ from labviz_api.cleaning_recipe import (
     recipe_sha256,
 )
 from labviz_api.local_migrations import columns_of
-from labviz_api.repository import iso_now
+from labviz_api.local_projects.rows import iso_now
 
 revision: str = "0107_cleaned_dataset_versions"
 down_revision: str | Sequence[str] | None = "0106_freeze_legacy_decisions"

@@ -23,6 +23,7 @@ from .http_access import (
     without_file,
 )
 from .http_answers import LOCAL_STORAGE_CONTRACT_VERSION, job_of, project_session
+from .local_projects.rows import TABLE_MODE
 from .models import (
     ChartSpec,
     CleaningDecision,
@@ -42,7 +43,6 @@ from .models import (
 from .persistence.contracts import KeptProjects
 from .persistence.sqlite import SqliteProjectStore
 from .refusals import PreparationError
-from .repository import TABLE_MODE
 from .research_figure_store import newest_drawings
 from .research_work import Work
 from .scientific_imports import prefetch
