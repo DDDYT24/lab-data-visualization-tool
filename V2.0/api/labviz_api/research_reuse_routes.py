@@ -224,9 +224,10 @@ def output_preview(
     resolution = tiff_resolution(dpi)
     with work.place():
         tiff = work.figure_tiff(project_id, body.board_id, resolution)
-        # Without the turn, here and below: it writes the data as a workbook, for seconds when
-        # they are many, and reads only what is saved for good.
-        return preview_output(work.available(), project_id, body.board_id, resolution, tiff)
+        # Without the turn, here and below: it reads only what is saved for good.
+        return preview_output(
+            work.available(), project_id, body.board_id, resolution, tiff, work.apart
+        )
 
 
 @router.post("/outputs")
@@ -238,7 +239,7 @@ def freeze(
     with work.place():
         store = work.available()
         tiff = work.figure_tiff(project_id, *previewed_output(store, project_id, body.token))
-        output = freeze_output(store, project_id, body.token, body.notes, tiff)
+        output = freeze_output(store, project_id, body.token, body.notes, tiff, work.apart)
         repository.mark_changed(project_id)
         return output
 

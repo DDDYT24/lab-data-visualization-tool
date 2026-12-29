@@ -99,7 +99,7 @@ class ExportProcess:
             try:
                 self._start()
                 self._rest_later()
-            except OSError:
+            except Exception:
                 # Such as too little memory. What was asked for is done; an export will say so.
                 LOGGER.warning("The export process could not be started", exc_info=True)
             finally:
@@ -152,6 +152,7 @@ class ExportProcess:
                 answer: tuple[bool, Any] = pickle.loads(self._receive(cancellation))
                 return answer
             except (EOFError, OSError):
+                LOGGER.warning("The export process ended or could not start", exc_info=True)
                 self._end()
         raise PreparationError(
             "export-stopped", "The process that draws the files ended before they were finished."
@@ -185,7 +186,12 @@ class ExportProcess:
     def _rest_later(self) -> None:
         self._rest = threading.Timer(IDLE, self._rest_now)
         self._rest.daemon = True
-        self._rest.start()
+        try:
+            self._rest.start()
+        except RuntimeError:
+            # No thread to be had: the process stays until the next export, which is no reason
+            # to lose this one.
+            self._rest = None
 
     def _rest_now(self) -> None:
         # Busy again: that export sets the time anew.

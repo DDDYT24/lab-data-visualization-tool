@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Annotated, Any, cast
 
@@ -63,6 +63,10 @@ class ResearchWork:
             None, render_board, panels, spec, layers=layers, tiff_dpi=dpi
         )
         return artifacts["tiff"]
+
+    def apart[**P, T](self, function: Callable[P, T], *args: P.args, **options: P.kwargs) -> T:
+        """Call a function in the export process."""
+        return self.exports.run(None, function, *args, **options)
 
     @contextmanager
     def turn(self) -> Iterator[None]:

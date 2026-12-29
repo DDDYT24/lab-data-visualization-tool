@@ -136,7 +136,12 @@ def test_one_that_ends_while_it_starts_is_noticed(size: int, after: float) -> No
     process.warm()
     child = running(process)
     threading.Timer(after, child.kill).start()
-    assert process.run(None, len, b"x" * size) == size
+    # Fails after a while instead of waiting for good.
+    token = CancelToken()
+    limit = threading.Timer(60, token.cancel)
+    limit.start()
+    assert process.run(token, len, b"x" * size) == size
+    limit.cancel()
     assert running(process) is not child
     process.close()
 

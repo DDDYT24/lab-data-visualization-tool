@@ -8,7 +8,7 @@ import io
 import json
 import re
 import zipfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -32,6 +32,7 @@ from .engine.stats.methods import METHODS
 from .engine.stats.methods.base import level_name
 from .engine.text import Text
 from .figure_spec import as_figure, layer_ids, styled_label
+from .output_workbook import workbook_bytes
 from .preflight import MESSAGES
 from .refusals import PreparationError
 from .reproduction_bundle import build_bundle
@@ -416,6 +417,10 @@ PLOT_COLUMNS = (
 )
 
 
+#: Calls a function with its arguments in another process.
+type Apart = Callable[..., Any]
+
+
 def sheet_name(label: str, used: set[str]) -> str:
     base = re.sub(r"[\\/*?:\[\]\x00-\x1f]", "_", label).strip().strip("'") or "Panel"
     name, index = base[:31].rstrip("'"), 1
@@ -425,27 +430,6 @@ def sheet_name(label: str, used: set[str]) -> str:
         name = base[: 31 - len(suffix)] + suffix
     used.add(name.casefold())
     return name
-
-
-def xlsx_row(sheet: Any, values: Iterable[Any]) -> None:
-    # openpyxl takes a quarter of a second to load, so it is imported where it is used: the
-    # service starts without it.
-    from openpyxl.cell import WriteOnlyCell
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-
-    row = []
-    for value in values:
-        if isinstance(value, (dict, list)):
-            value = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        if isinstance(value, str):
-            safe = ILLEGAL_CHARACTERS_RE.sub(lambda match: repr(match[0])[1:-1], value)
-            if len(safe) > 32767:
-                safe = safe[:32735] + "… [see CSV or analysis JSON]"
-            cell = WriteOnlyCell(sheet, value=safe)
-            cell.data_type = "s"
-            value = cell
-        row.append(value)
-    sheet.append(row)
 
 
 def plot_rows(
@@ -502,35 +486,18 @@ def plot_rows(
             )
 
 
-def workbook_bytes(workbook: Any, created_at: str) -> bytes:
-    from openpyxl.writer.excel import ExcelWriter
-
-    # Fix metadata and member times so the preview and frozen file have the same digest.
-    timestamp = datetime.fromisoformat(created_at).replace(tzinfo=None)
-    workbook.properties.created = workbook.properties.modified = timestamp
-    raw = io.BytesIO()
-    ExcelWriter(workbook, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED)).save()
-    output = io.BytesIO()
-    with zipfile.ZipFile(raw) as source_zip, zipfile.ZipFile(output, "w") as archive:
-        for name in source_zip.namelist():
-            info = zipfile.ZipInfo(name)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, source_zip.read(name))
-    return output.getvalue()
-
-
 def materialize(
-    store: ResearchStore, project_id: str, board_id: str, tiff: bytes
+    store: ResearchStore, project_id: str, board_id: str, tiff: bytes, apart: Apart
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
-    from openpyxl import Workbook
-
+    """The files of a package; `apart` calls a function outside this process. Many values take
+    seconds to be written as a workbook, and all other work would be slow meanwhile."""
     board = read_board(store, project_id, board_id)
     artifacts = artifact_row(store, project_id, board_id)
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}
     files["figure.tiff"] = tiff
     panels: list[dict[str, Any]] = []
     legends_en, legends_zh, methods_en, methods_zh = [], [], [], []
-    workbook = Workbook(write_only=True)
+    sheets: list[tuple[str, list[Iterable[Any]]]] = []
     used_sheet_names = {ANALYSIS_SHEET.casefold()}
     analysis_rows: list[list[Any]] = []
     if tiff_is_redrawn(store, board_id):
@@ -749,15 +716,16 @@ def materialize(
                 test_methods_zh.append(f"{told(layer_science, True)}。")
             test_methods_en += xy.notices(layer_science, False)
             test_methods_zh += xy.notices(layer_science, True)
-        sheet = workbook.create_sheet(tab_name)
+        sheet: list[Iterable[Any]] = []
+        sheets.append((tab_name, sheet))
         means = science is not None and holds_means(science)
-        xlsx_row(sheet, ["Source means" if means else "Source observations"])
-        xlsx_row(sheet, headers)
+        sheet.append(["Source means" if means else "Source observations"])
+        sheet.append(headers)
         for row in csv_rows:
-            xlsx_row(sheet, (row.get(key) for key in headers))
-        xlsx_row(sheet, [])
-        xlsx_row(sheet, ["Plot values"])
-        xlsx_row(sheet, ["layer", "markId", "kind", "group", *PLOT_COLUMNS])
+            sheet.append([row.get(key) for key in headers])
+        sheet.append([])
+        sheet.append(["Plot values"])
+        sheet.append(["layer", "markId", "kind", "group", *PLOT_COLUMNS])
         try:
             plan = json.loads(read_panel_plan(store, project_id, board_id, label))
             marks = plan["panels"][0]["marks"]
@@ -781,15 +749,14 @@ def materialize(
                     layer["scientific"]["points"] if "scientific" in layer else layer["marks"]
                 ]
             ]
-        for values in plot_rows(marks, plan and plan["panels"][0]["axes"]):
-            xlsx_row(sheet, values)
+        sheet.extend(plot_rows(marks, plan and plan["panels"][0]["axes"]))
         if at_risk := plan and plan["panels"][0].get("riskTable"):
             ticks = plan["panels"][0]["axes"]["x"]["ticks"]
-            xlsx_row(sheet, [])
-            xlsx_row(sheet, ["Number at risk"])
-            xlsx_row(sheet, ["group", *(tick["value"] for tick in ticks)])
+            sheet.append([])
+            sheet.append(["Number at risk"])
+            sheet.append(["group", *(tick["value"] for tick in ticks)])
             for row in at_risk["rows"]:
-                xlsx_row(sheet, [row["group"], *row["counts"]])
+                sheet.append([row["group"], *row["counts"]])
         panels.append(
             {
                 "label": label,
@@ -839,23 +806,10 @@ def materialize(
                 test_methods_zh.append(entry.output_note.zh)
         methods_en.append(" ".join([f"{names_en[i]}:", *test_methods_en, processing_en]))
         methods_zh.append("".join([f"{names_zh[i]}：", *test_methods_zh, processing_zh]))
-    sheet = workbook.create_sheet(ANALYSIS_SHEET)
-    xlsx_row(
-        sheet,
-        [
-            "panel",
-            "sheet",
-            "chartId",
-            "revisionId",
-            "resultSha256",
-            "method",
-            "methodVersion",
-            "source",
-        ],
-    )
-    for analysis_row in analysis_rows:
-        xlsx_row(sheet, analysis_row)
-    files[SOURCE_WORKBOOK] = workbook_bytes(workbook, board["createdAt"])
+    head = ["panel", "sheet", "chartId", "revisionId", "resultSha256", "method"]
+    head += ["methodVersion", "source"]
+    sheets.append((ANALYSIS_SHEET, [head, *analysis_rows]))
+    files[SOURCE_WORKBOOK] = apart(workbook_bytes, sheets, board["createdAt"])
     notes = OutputNotes(
         legend_en="\n\n".join(legends_en),
         legend_zh="\n\n".join(legends_zh),
@@ -924,10 +878,10 @@ def save_bundle(store: ResearchStore, project_id: str, board_id: str) -> dict[st
 
 
 def preview_output(
-    store: ResearchStore, project_id: str, board_id: str, dpi: int, tiff: bytes
+    store: ResearchStore, project_id: str, board_id: str, dpi: int, tiff: bytes, apart: Apart
 ) -> dict[str, Any]:
     """What a package will hold; `tiff` is the figure at `dpi`."""
-    manifest, notes, files = materialize(store, project_id, board_id, tiff)
+    manifest, notes, files = materialize(store, project_id, board_id, tiff, apart)
     # Bind the resolution and file set the user saw in the opaque draft token.
     token = f"{uuid4().hex}.{dpi}.{OUTPUT_DRAFT_VERSION}"
     stage_output(store, project_id, token, board_id, now())
@@ -961,10 +915,10 @@ def previewed_output(store: ResearchStore, project_id: str, token: str) -> tuple
 
 
 def freeze_output(
-    store: ResearchStore, project_id: str, token: str, notes: OutputNotes, tiff: bytes
+    store: ResearchStore, project_id: str, token: str, notes: OutputNotes, tiff: bytes, apart: Apart
 ) -> dict[str, Any]:
     board_id, _ = previewed_output(store, project_id, token)
-    manifest, defaults, files = materialize(store, project_id, board_id, tiff)
+    manifest, defaults, files = materialize(store, project_id, board_id, tiff, apart)
     identifier, timestamp = uuid4().hex, now()
     files["notes.en.txt"] = (notes.legend_en + "\n\n" + notes.methods_en).encode("utf-8")
     files["notes.zh.txt"] = (notes.legend_zh + "\n\n" + notes.methods_zh).encode("utf-8")

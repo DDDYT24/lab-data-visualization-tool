@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
 from test_research_chart_api import applied
@@ -21,6 +21,7 @@ from test_research_xy import CSV, MAPPING
 
 from labviz_api.engine.stats.methods import METHODS, Inputs
 from labviz_api.main import create_app
+from labviz_api.output_workbook import workbook_bytes
 from labviz_api.research_chart_store import told_analysis
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
 from labviz_api.research_outputs import (
@@ -29,9 +30,8 @@ from labviz_api.research_outputs import (
     chart_caption,
     plot_rows,
     sheet_name,
-    workbook_bytes,
-    xlsx_row,
 )
+from labviz_api.research_work import ResearchWork
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/fixtures/v25"
 NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?")
@@ -254,7 +254,8 @@ def test_r20_paragraphs_annotations_and_workbook_reproduce_stored_results(tmp_pa
 def test_a_package_is_written_while_the_table_can_be_edited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The workbook of thousands of values takes seconds; the turn belongs to the next edit."""
+    """The workbook of thousands of values takes seconds: it is written in the export process,
+    and the turn belongs to the next edit."""
     held: list[bool] = []
     with TestClient(create_app(settings(tmp_path))) as client:
         unlock(client)
@@ -264,11 +265,12 @@ def test_a_package_is_written_while_the_table_can_be_edited(
         board = client.post(base + "/figure-boards", json=figure([chart["id"]], "A")).json()["id"]
         turn = client.app.state.research.execution  # type: ignore[attr-defined]
 
-        def written(workbook: Any, created_at: str) -> bytes:
+        def apart(work: ResearchWork, function: Any, *args: Any) -> Any:
+            assert function is workbook_bytes
             held.append(turn.locked())
-            return workbook_bytes(workbook, created_at)
+            return work.exports.run(None, function, *args)
 
-        monkeypatch.setattr("labviz_api.research_outputs.workbook_bytes", written)
+        monkeypatch.setattr(ResearchWork, "apart", apart)
         shown = preview_output(client, base, board)
         body = {"token": shown["token"], "notes": shown["notes"], "reviewedIncludedData": True}
         assert client.post(base + "/outputs", json=body).status_code == 200
@@ -327,15 +329,13 @@ def test_methods_use_the_recorded_yates_choice(yates: bool, en: str, zh: str) ->
 
 
 def test_workbook_names_and_text_remain_excel_safe() -> None:
-    workbook = Workbook(write_only=True)
     used = {"stored analyses"}
     names = [
         sheet_name(label, used) for label in ("Stored analyses", "A" * 35, "a" * 35, "B/:?*[]", "'")
     ]
     assert names == ["Stored analyses (2)", "A" * 31, "a" * 27 + " (2)", "B______", "Panel"]
-    for name in names:
-        xlsx_row(workbook.create_sheet(name), ["=1+1", "#N/A", -2.5])
-    result = load_workbook(io.BytesIO(workbook_bytes(workbook, "2026-12-06T00:00:00+00:00")))
+    sheets = [(name, [["=1+1", "#N/A", -2.5]]) for name in names]
+    result = load_workbook(io.BytesIO(workbook_bytes(sheets, "2026-12-06T00:00:00+00:00")))
     assert result.sheetnames == names
     for sheet in result:
         assert [(cell.value, cell.data_type) for cell in sheet[1]] == [
