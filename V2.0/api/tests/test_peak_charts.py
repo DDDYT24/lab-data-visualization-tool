@@ -106,12 +106,13 @@ def test_a_range_gives_the_numbers_of_the_data_in_it_alone() -> None:
     assert fitted.pop("range") == {"low": 5, "high": 20}
     assert fitted == alone and len(fitted["components"]) == 1
     # Everything is drawn, the curves only over the part that was fitted.
-    (panel,) = marked_plan(ranged)["panels"]
+    plan = marked_plan(ranged)
+    (panel,) = plan["panels"]
     marks = {mark["id"]: mark for mark in panel["marks"]}
     assert len(ranged["points"]) == 81 and panel["axes"]["x"]["domain"] == [-2, 42]
     for name in ("fit:total", "fit:baseline", "fit:residuals", "fit:zero"):
         assert (marks[name]["x"][0], marks[name]["x"][-1]) == (5, 20)
-    assert "to the 31 readings with X from 5 to 20." in " ".join(panel["disclosures"])
+    assert "to the 31 readings with X from 5 to 20." in " ".join(plan["disclosures"])
     assert "31 个读数" in chart_caption(source_of(ranged), "zh")
 
 
