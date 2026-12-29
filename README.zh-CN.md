@@ -14,7 +14,7 @@
 [![Windows](https://img.shields.io/badge/Windows-desktop-2563eb)](https://github.com/DDDYT24/lab-data-visualization-tool/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [使用指南](docs/GUIDE.zh-CN.md) · [更新记录](CHANGELOG.md) · [V2.8 发布说明](V2.0/RELEASE_NOTES_V2.8.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [使用指南](docs/GUIDE.zh-CN.md) · [更新记录](CHANGELOG.md) · [V2.9 发布说明](V2.0/RELEASE_NOTES_V2.9.md)
 
 </div>
 
@@ -243,12 +243,12 @@ X	Y
 从 [Releases](https://github.com/DDDYT24/lab-data-visualization-tool/releases) 下载安装程序和 `SHA256SUMS.txt`，先核对哈希：
 
 ```powershell
-Get-FileHash .\LabViz-2.8.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\LabViz-2.9.0-Setup.exe -Algorithm SHA256
 ```
 
 我自带 Python、Node.js、科研依赖和字体，在自己的窗口里运行。从开始菜单打开 **LabViz**。关闭窗口时我会保存检查点，下次打开回到同一个工作区。卸载时默认保留你的资料。
 
-覆盖 V2.7.0 或 V2.5.0 安装时会保留旧版程序和升级前的资料快照，退回步骤见 [V2.8 发布说明](V2.0/RELEASE_NOTES_V2.8.md)。
+覆盖 V2.8.0、V2.7.0 或 V2.5.0 安装时会保留旧版程序和升级前的资料快照。第一次启动会转换你的数据，之后旧版打不开；退回步骤见 [V2.9 发布说明](V2.0/RELEASE_NOTES_V2.9.md)。
 
 [数据放在哪里、怎样备份](docs/GUIDE.zh-CN.md#数据存放与备份)。
 
@@ -259,7 +259,7 @@ Get-FileHash .\LabViz-2.8.0-Setup.exe -Algorithm SHA256
 ```powershell
 git clone https://github.com/DDDYT24/lab-data-visualization-tool.git
 Set-Location -LiteralPath .\lab-data-visualization-tool
-git checkout v2.8.0
+git checkout v2.9.0
 .\start-labviz.cmd
 ```
 

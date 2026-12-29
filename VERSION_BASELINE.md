@@ -1,8 +1,8 @@
 # LabViz Version Baseline
 
-- **Last reviewed:** 2026-12-26
-- **Current release:** V2.8.0 Windows desktop release (dated on its GitHub release; single Windows profile; unsigned)
-- **Previous release:** V2.7.0 Windows desktop release (2026-12-26)
+- **Last reviewed:** 2026-12-29
+- **Current release:** V2.9.0 Windows desktop release (dated on its GitHub release; single Windows profile; unsigned)
+- **Previous release:** V2.8.0 Windows desktop release (2026-12-26)
 - **Never released on its own:** V2.6.0; its content is part of V2.7.0
 - **Future backlog and completion status:** kept by the maintainer outside this repository
 
@@ -39,6 +39,12 @@ on the figure, checked against NIST reference data and R. Horizontal charts go o
 stays 4. No researcher outside the project has tried it. See the [V2.8 notes](V2.0/RELEASE_NOTES_V2.8.md),
 and the GitHub release for its verification record.
 
+V2.9.0 takes tables as people have them: long tables, pairs, dates, a dose of 0, means with their errors, and
+files from R and pandas. It suggests the first chart and draws histograms, heat maps and offset curves with
+peaks. Saved work is copied once a day, a deleted project can be restored for 30 days, and a project can be
+saved as one file. It raises the data epoch to 5, which V2.8.0 refuses. No researcher outside the project has
+tried it. See the [V2.9 notes](V2.0/RELEASE_NOTES_V2.9.md), and the GitHub release for its verification record.
+
 V2.6.0 was not released on its own; it came out with V2.7.0. It is about coming in, doing it again and editing in place. Prism `.pzfx` tables and Excel sheets
 open in the research workspace; repeated measures with missing readings use a mixed model checked
 against R; templates redo a figure on new data and list what changed; a reproduction bundle can be
@@ -72,6 +78,7 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
 | **V2.6.0** | Part of V2.7.0, no release of its own | Prism `.pzfx` tables (column, grouped and XY with struck values as exclusions, survival, contingency) and Excel sheets in the research workspace; mixed model for repeated measures with missing readings, comparisons between levels, natural or chosen level order; templates of up to six panels with one file per source table and a view of what changed; reproduction bundle and its command; figure drawn as it is edited, with parts dragged or nudged on it; undo and redo of edits in the table grid, chart settings and figure editor; "+ / −" condition table; Regular weight for Chinese labels; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.6, and no file saved by a recent Prism was available. `.prism` files, horizontal charts, insets, broken axes and image panels are not included. Known issues are listed in the V2.6 notes |
 | **V2.7.0** | Windows desktop release | One home screen and one workspace for pasted tables, text files, Excel and Prism tables, with six examples; the figure redrawn as a cell is edited, chart types drawn from the user's own table, one undo history over table and chart; points, means, brackets and curves traced to their cells and back; a linked Excel workbook compared with the data after each save; bar, box, strip and violin charts lying on their side; survival charts on figures; exact Dunnett integration; the stored digits of numbers pasted from Excel; no p-value for EC50 without a full curve per experiment; drafts kept through forced exits; a guide and an account of the statistics in English and Chinese; a problem report without data; an update check on request; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.7. Clean Windows installation, two accounts, screen reader and OneDrive folders unchecked. Horizontal charts on figures, peaks, insets, broken axes and image panels are not included. Known issues are listed in the V2.7 notes |
 | **V2.8.0** | Windows desktop release | Peaks of one curve: Gaussian, Lorentzian or pseudo-Voigt, fitted together with a level, straight or curved baseline, found automatically or placed on the figure, with centre, width, height, area, standard errors and share, on single charts, figures and in templates; bar, strip, box and violin charts lying on their side on figures; every reader of saved work refuses what a later version wrote by name; data epoch 4, unchanged | Unsigned. No researcher outside the project has tried V2.8. Clean Windows installation, two accounts, screen reader and OneDrive folders unchecked. Several curves in one peak chart, offset spectra, insets, broken axes and image panels are not included. Known issues are listed in the V2.8 notes |
+| **V2.9.0** | Windows desktop release | One set of rules for files, pasted cells and workbooks: long tables, pairs in columns, row names, dates as X, words for no value, signs beside numbers; a dose of 0 beside a broken log axis; charts of given means with their errors; histograms, heat maps of means or correlations, offset curves with peaks; straight lines, polynomials, logarithmic and power fits with weights; a suggested first chart; packed storage with one owner of the schema; daily copies, deletion that can be undone for 30 days, a project as one file; exports in a process of their own | Data epoch 5; no return to V2.8.0 except from the snapshot taken before the upgrade; peaks point up only; installer unsigned |
 
 ## Release references
 
@@ -88,8 +95,8 @@ and distinguishes owner testimony from agent-observed and final-artifact evidenc
   [`V2.0/RELEASE_NOTES_V2.2.md`](V2.0/RELEASE_NOTES_V2.2.md), [`V2.0/RELEASE_NOTES_V2.3.md`](V2.0/RELEASE_NOTES_V2.3.md)
   (the V2.3 release candidates), [`V2.0/RELEASE_NOTES_V2.4.md`](V2.0/RELEASE_NOTES_V2.4.md),
   [`V2.0/RELEASE_NOTES_V2.5.md`](V2.0/RELEASE_NOTES_V2.5.md), [`V2.0/RELEASE_NOTES_V2.6.md`](V2.0/RELEASE_NOTES_V2.6.md)
-  (part of V2.7.0), [`V2.0/RELEASE_NOTES_V2.7.md`](V2.0/RELEASE_NOTES_V2.7.md) and
-  [`V2.0/RELEASE_NOTES_V2.8.md`](V2.0/RELEASE_NOTES_V2.8.md).
+  (part of V2.7.0), [`V2.0/RELEASE_NOTES_V2.7.md`](V2.0/RELEASE_NOTES_V2.7.md),
+  [`V2.0/RELEASE_NOTES_V2.8.md`](V2.0/RELEASE_NOTES_V2.8.md) and [`V2.0/RELEASE_NOTES_V2.9.md`](V2.0/RELEASE_NOTES_V2.9.md).
 
 ## Maintenance rule
 
