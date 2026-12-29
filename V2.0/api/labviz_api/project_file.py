@@ -12,6 +12,7 @@ limits, with exactly the entries its manifest calls for, and every recipe by a s
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -41,6 +42,7 @@ from .reproduction_bundle import (
     BundleRevision,
     BundleTable,
     Count,
+    long_list,
     package_versions,
     packed,
     result_name,
@@ -61,6 +63,7 @@ from .research_template_store import insert_template
 from .table_charts import requested, table_chart
 from .workflow_template import AnyTemplate
 
+LOGGER = logging.getLogger(__name__)
 SUFFIX = ".labviz"
 CONTENTS, README = "project.json", "README.txt"
 #: The contents, a note, and at most a table for each revision and a result for each chart.
@@ -70,6 +73,8 @@ ANY_TEMPLATE: TypeAdapter[AnyTemplate] = TypeAdapter(AnyTemplate)
 
 #: More charts than these are more entries than a file has.
 MOST_REVISIONS, MOST_FIGURES = 4000, 1000
+#: Values in the contents, which hold no table. It is read in the service itself.
+MOST_TOLD = 2_000_000
 
 
 def _time(value: str) -> str:
@@ -160,13 +165,13 @@ class ProjectContents(ResearchModel):
     title: Annotated[str, Field(max_length=1000)]
     description: Annotated[str, AfterValidator(_description)]
     tables: Count
-    revisions: list[FileRevision] = Field(max_length=MOST_REVISIONS)
+    revisions: list[FileRevision] = long_list(max_length=MOST_REVISIONS)
     #: The current revision, and those that can be redone, by their places.
     head: Count | None
-    future: list[Count]
-    charts: list[FileChart]
-    figures: list[FileFigure] = Field(max_length=MOST_FIGURES)
-    templates: list[FileTemplate] = Field(max_length=MOST_FIGURES)
+    future: list[Count] = long_list(max_length=MOST_REVISIONS)
+    charts: list[FileChart] = long_list(max_length=MOST_ENTRIES)
+    figures: list[FileFigure] = long_list(max_length=MOST_FIGURES)
+    templates: list[FileTemplate] = long_list(max_length=MOST_FIGURES)
 
     @model_validator(mode="after")
     def check_references(self) -> ProjectContents:
@@ -180,6 +185,7 @@ class ProjectContents(ResearchModel):
             or self.tables > revisions
             or {revision.table for revision in self.revisions} != set(range(self.tables))
             or any(place >= revisions for place in current)
+            or len(set(current)) != len(current)
             or (self.head is None and self.future)
             or any(chart.kind == "classic" for chart in self.charts)
             or any((chart.revision or 0) >= revisions for chart in self.charts if chart.spec)
@@ -369,6 +375,7 @@ def write_project(store: ResearchStore, project_id: str) -> tuple[str, bytes]:
         or len(contents.revisions) > MOST_REVISIONS
         or max(len(contents.figures), len(contents.templates)) > MOST_FIGURES
         or sum(map(len, entries.values())) > MAX_CONTENT
+        or too_many_values(entries[CONTENTS], MOST_TOLD)
         or any(map(too_many_values, entries.values()))
     ):
         raise PreparationError("project-file-size", "The project is too large for one file.")
@@ -407,6 +414,8 @@ def read_project(payload: bytes) -> ProjectFile:
         raise PreparationError("project-file-size", "The project is too large for one file.")
     try:
         entries = unpacked(payload, MOST_ENTRIES)
+        if too_many_values(entries.get(CONTENTS, b""), MOST_TOLD):
+            raise unreadable()
         told = from_json(entries.get(CONTENTS, b"null"), allow_inf_nan=False)
     except (BundleError, ValueError) as error:
         raise unreadable() from error
@@ -541,7 +550,8 @@ def open_project(
                     result = compute_chart(prepared, chart.spec)
                     plan = marked_plan(result)
                 artifacts = draw(draw_plan, plan)
-            except PreparationError:
+            except PreparationError as error:
+                _refused(error)
                 found.missing.append(_named(chart))
             else:
                 names[chart.id] = uuid4().hex
@@ -582,6 +592,12 @@ def open_project(
     return found
 
 
+def _refused(error: PreparationError) -> None:
+    """Goes on where this version cannot draw something, and not where drawing was cut off."""
+    if error.code == "export-stopped":
+        raise error
+
+
 def _named(chart: FileChart) -> str:
     return chart.title or chart.recipe
 
@@ -600,7 +616,8 @@ def _compare(file: ProjectFile, place: int, computed: dict[str, Any], found: Dif
         without_later_fields(saved, computed)
         comparison = compared("", chart, saved, computed)
     except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as error:
-        # The result of the file is no result.
+        # The result of the file is no result; or the fault is ours, which only the log can tell.
+        LOGGER.warning("A result of a project file cannot be compared", exc_info=error)
         raise unreadable() from error
     # Numbers that an older version told in another way are others too.
     if comparison.differences or comparison.retired:
@@ -630,7 +647,8 @@ def _figure(
     first = [panel(key, drawn) for key, drawn in zip(shown, item.drawn, strict=True)]
     try:
         artifacts, scene, _ = draw(draw_files, first, spec, layers)
-    except PreparationError:
+    except PreparationError as error:
+        _refused(error)
         return False
     renamed = renamed_charts(json.loads(spec.model_dump_json()), names)
     scene["panelMetadata"] = [

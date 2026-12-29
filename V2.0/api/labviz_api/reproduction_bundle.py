@@ -65,16 +65,22 @@ class BundleSource(ResearchModel):
     bytes: Count
 
 
+#: A list of a file that can be long: its first wrong item is enough, and telling of each would take
+#: far more memory than the list.
+def long_list(min_length: int | None = None, max_length: int | None = None) -> Any:
+    return Field(fail_fast=True, min_length=min_length, max_length=max_length)
+
+
 class BundleTable(ResearchModel):
     """Parsed rows as `research_dataset` keeps them: each row's id, its file and its line there."""
 
     namespace: str
     sources: list[BundleSource] = Field(min_length=1, max_length=LIMITS["filesPerImport"])
-    columns: list[str] = Field(min_length=1 + len(LABELS))
-    ids: list[str] = Field(min_length=1, max_length=LIMITS["aggregateRows"])
-    source_ids: list[str]
-    source_rows: list[Count]
-    cells: list[list[str]]
+    columns: list[str] = long_list(min_length=1 + len(LABELS))
+    ids: list[str] = long_list(min_length=1, max_length=LIMITS["aggregateRows"])
+    source_ids: list[str] = long_list()
+    source_rows: list[Count] = long_list()
+    cells: list[Annotated[list[str], long_list()]] = long_list()
 
     @model_validator(mode="after")
     def check_shape(self) -> BundleTable:
@@ -359,9 +365,9 @@ def build_bundle(
     return manifest, payload
 
 
-def too_many_values(content: bytes) -> bool:
+def too_many_values(content: bytes, most: int | None = None) -> bool:
     """Small values such as `[]` take far more memory once parsed than in the file."""
-    return sum(map(content.count, (b",", b"[", b"{"))) > MAX_VALUES
+    return sum(map(content.count, (b",", b"[", b"{"))) > (most or MAX_VALUES)
 
 
 def packed(entries: dict[str, bytes]) -> bytes:

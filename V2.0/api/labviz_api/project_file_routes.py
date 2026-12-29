@@ -90,7 +90,7 @@ def open_project_file(
     project_id = uuid4().hex
 
     def build(progress: Callable[[float], None]) -> tuple[str, dict[str, str | int]] | None:
-        with work.openings:
+        with work.opening(lambda: progress(0)):
             return notice(
                 open_project(
                     store,
@@ -110,7 +110,8 @@ def open_project_file(
         guest_cookie,
         idempotency_key,
         project_id=project_id,
-        title=" ".join(read.contents.title.replace("\0", "").split())[:200] or "LabViz",
+        title=" ".join(read.contents.title.replace("\0", "").splitlines()).strip()[:200].strip()
+        or "LabViz",
         source=SourceFile(
             name=(file.filename or f"project{SUFFIX}")[-255:],
             kind="table",

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterator
@@ -13,6 +15,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, ValidationError
 from test_chart_tables_beside_data import MEASUREMENTS, STRUCK, TABLES, Research, tables
 from test_figure_layout import figure
 from test_reproduction_bundle import changed
@@ -20,8 +23,14 @@ from test_research_api import project, settings, unlock
 from test_research_figure_jobs import wait_state
 from test_table_projects import table_project
 
-from labviz_api import __version__, project_file, reproduction_bundle
+from labviz_api import __version__, project_file, reproduction_bundle, research_work
 from labviz_api.main import create_app
+from labviz_api.project_file import ProjectContents
+from labviz_api.refusals import PreparationError
+from labviz_api.reproduction_bundle import BundleTable
+from labviz_api.research_chart_render import draw_plan
+from labviz_api.research_figure_jobs import draw_files
+from labviz_api.research_preparation import PreparationPlan
 
 API = "/api/v1"
 
@@ -336,6 +345,10 @@ HOSTILE: dict[str, Callable[[Any], None]] = {
         createdAt="0001-01-01T00:00:00+14:00"
     ),
     "no such head": lambda told: told.update(head=77),
+    "a place to redo twice": lambda told: told.update(future=[1, 1]),
+    "the head to redo": lambda told: told.update(future=[told["head"]]),
+    "too many to redo": lambda told: told.update(future=list(range(4001))),
+    "too many values": lambda told: told.update(packages={"a": [[]] * 700_000}),
     "a negative place": lambda told: told.update(future=[-1]),
     "a chart twice": lambda told: told["charts"].append(told["charts"][0]),
     "a chart of nothing": lambda told: told["charts"][0].update(revision=40),
@@ -488,6 +501,78 @@ def test_times_and_titles_are_kept_as_labviz_writes_them(here: TestClient) -> No
     assert project["title"].startswith("A long x") and len(project["title"]) == 200
     times = [item["createdAt"] for item in contents(saved(here, copy))["figures"]]
     assert times[0] == "2025-12-29T00:00:00+00:00"
+
+
+def test_a_long_list_of_wrong_items_is_told_once(here: TestClient) -> None:
+    """Each error takes more memory than its item: a few bytes of file would fill the memory."""
+    research, _ = small(here)
+    entries = unzipped(saved(here, research.url.split("/")[4]))
+    told, table = json.loads(entries["project.json"]), json.loads(entries["tables/1.json"])
+    wrong: list[tuple[type[BaseModel], dict[str, Any]]] = [
+        *((ProjectContents, told | {name: [{}] * 900}) for name in ("charts", "revisions")),
+        *((ProjectContents, told | {name: [{}] * 900}) for name in ("figures", "templates")),
+        (ProjectContents, told | {"future": [-1] * 900}),
+        (PreparationPlan, told["revisions"][0]["plan"] | {"exclusions": [{}] * 900}),
+        *((BundleTable, table | {name: [0] * 900}) for name in ("ids", "sourceIds", "cells")),
+        (BundleTable, table | {"sourceRows": [-1] * 900}),
+        (BundleTable, table | {"cells": [[0] * 900]}),
+    ]
+    for model, content in wrong:
+        with pytest.raises(ValidationError) as refused:
+            model.model_validate_json(json.dumps(content))
+        assert refused.value.error_count() < 20
+
+
+def test_drawing_that_is_cut_off_leaves_nothing_out(
+    here: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    research, _ = small(here)
+    file, before = saved(here, research.url.split("/")[4]), listed(here)
+    work = here.app.state.research  # type: ignore[attr-defined]
+    apart = work.apart
+
+    stopping = [draw_plan, draw_files]
+
+    def stops(function: Any, *args: Any, **options: Any) -> Any:
+        if function is stopping[0]:
+            raise PreparationError("export-stopped", "The process ended.")
+        return apart(function, *args, **options)
+
+    monkeypatch.setattr(work, "apart", stops)
+    for _ in range(2):
+        job = ready(here, sent(here, file).json())
+        assert (job["stage"], job["errorCode"]) == ("failed", "export-stopped")
+        stopping.reverse()
+    assert listed(here) == before
+
+
+def test_a_file_that_waits_is_heard_of_and_only_some_may_wait(
+    here: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    research, _ = small(here)
+    work = here.app.state.research  # type: ignore[attr-defined]
+    monkeypatch.setattr(research_work, "OPENING_HEARD", 0.01)
+    heard = threading.Event()
+    inside, most = [0], [0]
+
+    def opens() -> None:
+        with work.opening(heard.set):
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+            time.sleep(0.02)
+            inside[0] -= 1
+
+    with ThreadPoolExecutor(8) as pool:
+        for waiting in [pool.submit(opens) for _ in range(8)]:
+            waiting.result()
+    assert heard.is_set() and most == [1]
+    with contextlib.ExitStack() as taken:
+        for _ in range(8):
+            work.openings.acquire()
+            taken.callback(work.openings.release)
+        file = saved(here, research.url.split("/")[4])
+        job = ready(here, sent(here, file).json())
+        assert (job["stage"], job["errorCode"]) == ("failed", "research-busy")
 
 
 def test_files_are_opened_one_after_another_beside_other_work(here: TestClient) -> None:

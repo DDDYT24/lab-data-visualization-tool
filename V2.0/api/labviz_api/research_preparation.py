@@ -212,7 +212,8 @@ class PreparationPlan(ResearchModel):
     schema_version: Literal[1] = 1
     mapping: RoleMapping
     steps: Annotated[list[Step], Field(max_length=30)] = Field(default_factory=list)
-    exclusions: list[ExclusionDecision] = Field(default_factory=list)
+    #: A file can have many: the first wrong one is told.
+    exclusions: list[ExclusionDecision] = Field(default_factory=list, fail_fast=True)
     analysis_unit: Literal["experimental_unit", "sample", "observation"] = "observation"
     validate_pairs: bool = False
     pair_times: Annotated[list[str], Field(max_length=2)] = Field(default_factory=list)

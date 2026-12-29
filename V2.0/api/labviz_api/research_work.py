@@ -19,6 +19,9 @@ from .research_figure_render import render_board
 from .research_figure_work import FigureWork
 from .research_store import ResearchStore
 
+#: Seconds after which a file that waits to be opened says that it still does.
+OPENING_HEARD = 20.0
+
 
 class ResearchWork:
     """`store` is None with PostgreSQL, which has no research data: every use of it is refused."""
@@ -27,8 +30,9 @@ class ResearchWork:
         self.store = store
         self.slots = threading.BoundedSemaphore(2)
         self.execution = WorkTurn()
-        #: Files are opened as projects one after another, beside the two places.
-        self.openings = threading.Lock()
+        #: Files are opened as projects one after another, beside the two places. Those that wait
+        #: hold a thread of the service each, so only some may.
+        self.opening_turn, self.openings = threading.Lock(), threading.BoundedSemaphore(8)
         self.exports = ExportProcess()
         self.chart_drafts = ChartDrafts(store, self.execution) if store else None
         self.figures = (
@@ -53,6 +57,22 @@ class ResearchWork:
             yield
         finally:
             self.slots.release()
+
+    @contextmanager
+    def opening(self, waits: Callable[[], None]) -> Iterator[None]:
+        """The turn to open a file. `waits` is called again and again until it comes: a job that
+        nothing is heard of counts as given up."""
+        if not self.openings.acquire(blocking=False):
+            raise PreparationError("research-busy", "Research processing is busy. Retry shortly.")
+        try:
+            while not self.opening_turn.acquire(timeout=OPENING_HEARD):
+                waits()
+            try:
+                yield
+            finally:
+                self.opening_turn.release()
+        finally:
+            self.openings.release()
 
     def figure_tiff(self, project_id: str, board_id: str, dpi: int) -> bytes:
         """Of a saved figure, drawn in the export process. The caller holds a place, no turn."""
