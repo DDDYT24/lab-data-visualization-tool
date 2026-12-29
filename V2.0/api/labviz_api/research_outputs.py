@@ -486,6 +486,36 @@ def plot_rows(
             )
 
 
+def fitted_rows(science: dict[str, Any]) -> list[list[Any]]:
+    """The numbers of the fits and peaks of a chart as they are stored, not as a figure words
+    them; none where nothing is fitted."""
+    rows: list[list[Any]] = []
+    if fits := science.get("fits"):
+        rows += [["Fit parameters", fits["model"]]]
+        rows += [["group", "parameter", "estimate", "se", "lower", "upper", "confidence", "note"]]
+        for curve in fits["curves"]:
+            for parameter in curve["parameters"]:
+                doubtful = parameter["name"] in curve.get("undetermined", ())
+                rows.append(
+                    [curve["group"]]
+                    + [parameter[key] for key in ("name", "estimate", "se", "lower", "upper")]
+                    + [fits["confidence"], "not determined by the data" if doubtful else None]
+                )
+            if curve.get("r2") is not None:
+                rows.append([curve["group"], "R²", curve["r2"]])
+    if fitted := science.get("peakFit"):
+        rows += [["Peaks", fitted["shape"], fitted["baseline"]]]
+        rows += [["peak", "parameter", "estimate", "se"]]
+        for index, peak in enumerate(fitted["components"], 1):
+            rows += [
+                [index, name, value["estimate"], value["se"]]
+                for name, value in peak.items()
+                if isinstance(value, dict)
+            ]
+            rows.append([index, "share of the area", peak["share"]])
+    return rows
+
+
 def materialize(
     store: ResearchStore, project_id: str, board_id: str, tiff: bytes, apart: Apart
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
@@ -757,6 +787,10 @@ def materialize(
             sheet.append(["group", *(tick["value"] for tick in ticks)])
             for row in at_risk["rows"]:
                 sheet.append([row["group"], *row["counts"]])
+        for _, layer in layers:
+            if fitted := fitted_rows(layer.get("scientific") or {}):
+                sheet.append([])
+                sheet.extend(fitted)
         panels.append(
             {
                 "label": label,
@@ -823,8 +857,9 @@ def materialize(
         "only.\nIdentifiers, groups, source references, exclusion reasons and user notes "
         "may be included. Row 1 of a source table is its header row. CSV formula-like text "
         "is prefixed with an apostrophe; JSON "
-        "retains recorded values.\nSource Data.xlsx includes source rows, saved plot values "
-        "and an index of the tests. Workbook numeric cells use Excel precision.\n"
+        "retains recorded values.\nSource Data.xlsx includes source rows, saved plot values, "
+        "the parameters of fits and peaks and an index of the tests. "
+        "Workbook numeric cells use Excel precision.\n"
         "Generated statistical annotations in manifest.json refer to the stored analysis. "
         "Selection overlays are not exported.\n"
         "本包不是可恢复项目的备份。包含标识符、来源、排除理由及用户说明；"
