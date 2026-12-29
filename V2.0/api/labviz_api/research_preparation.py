@@ -16,6 +16,7 @@ from pydantic import Field, model_validator
 
 from .dates import DateOrder, date_order, date_text, either_order, means_date, read_date
 from .engine.stats.units import unit_mean
+from .prism_files import letter
 from .refusals import PreparationError
 from .research_contract import ResearchModel
 from .table_rules import (
@@ -267,6 +268,17 @@ def source_reader(name: str, payload: bytes) -> Any:
     return csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
 
 
+def named_columns(header: list[str]) -> list[str]:
+    """The header, its first column named when it has no name but others have one.
+
+    R (``write.csv``) and pandas (``to_csv``) write the names of the rows so.
+    """
+    if header[0].strip() or len(header) == 1:
+        return header
+    names = ("Row", *(f"Row ({count})" for count in range(2, len(header) + 2)))
+    return [next(name for name in names if name not in header), *header[1:]]
+
+
 def parse_sources(
     namespace: str,
     files: list[tuple[str, bytes]],
@@ -295,17 +307,20 @@ def parse_sources(
         try:
             # A workbook's rows above its column names come as blank lines, which keep Excel's
             # row numbers.
-            while not (columns := next(reader)):
-                pass
+            # Excel writes an empty row there as commas alone.
+            header = next(reader)
+            while not "".join(header).strip():
+                header = next(reader)
+            header = named_columns(header)
+            # Excel also writes columns that were only formatted: no name and no value.
+            unnamed = [at for at, field in enumerate(header) if not field.strip()]
+            columns = [field for field in header if field.strip()]
             if replicates:
                 columns = numbered(columns)
-            if (
-                not columns
-                or any(not field.strip() for field in columns)
-                or len(set(columns)) != len(columns)
-                or any(field.startswith("__labviz_") for field in columns)
+            if len(set(columns)) != len(columns) or any(
+                field.startswith("__labviz_") for field in columns
             ):
-                fail("invalid-columns", "Headers must be non-empty, unique and not reserved.")
+                fail("invalid-columns", "Headers must be unique and not reserved.")
             if len(columns) > LIMITS["columnsPerFile"]:
                 fail("column-limit", "A file has more than 128 columns.")
             if expected is not None and columns != expected:
@@ -321,13 +336,23 @@ def parse_sources(
                     break
                 if not values:
                     continue
-                if len(values) != len(columns):
+                if len(values) != len(header):
                     fail(
                         "row-width",
                         f"{name}, row {physical_row}: column count differs.",
                         file=name,
                         row=physical_row,
                     )
+                if unnamed:
+                    for at in unnamed:
+                        if values[at].strip():
+                            fail(
+                                "unnamed-column",
+                                f"{name}: column {letter(at)} holds values but has no name.",
+                                file=name,
+                                column=letter(at),
+                            )
+                    values = [value for at, value in enumerate(values) if at not in unnamed]
                 cells = dict(zip(columns, values, strict=True))
                 cells["__labviz_source"] = name
                 cells["__labviz_batch"] = batch or name

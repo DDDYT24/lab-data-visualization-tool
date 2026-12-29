@@ -86,8 +86,9 @@ def read_sheet(sheet: Any, header_row: int | None) -> Sheet:
 
     With None the column names are in row 1, unless that row cannot name the columns of the rows
     after it; those files were refused. Names that repeat are names when numbers follow them, not
-    when the next row tells them apart. A wider row further down is a stray cell, not a table below
-    a title, and is refused by its number.
+    when the next row tells them apart. The first may have none, above the names of the rows, as
+    pandas writes it, when the next row holds more than words. A wider row further down is a stray
+    cell, not a table below a title, and is refused by its number.
     """
     # Imported where it is used: the service starts without openpyxl (see ``xlsx_row``).
     from openpyxl.utils import get_column_letter
@@ -97,6 +98,7 @@ def read_sheet(sheet: Any, header_row: int | None) -> Sheet:
     read = Sheet()
     first = header_row or 1
     same: list[int] = []
+    unnamed = False
     blank = 0
     for number, values in enumerate(rows_of(sheet), 1):
         if number < first:
@@ -123,12 +125,18 @@ def read_sheet(sheet: Any, header_row: int | None) -> Sheet:
                     for at, value in enumerate(values)
                 )
             )
+            or (
+                len(read.filled) == 1
+                and unnamed
+                and all(value is None or isinstance(value, str) for value in values)
+            )
             if read.filled
-            else number > 1 or not all(cell.strip() for cell in cells)
+            else number > 1 or not all(cell.strip() for cell in cells[len(cells) > 2 :])
         ):
             return Sheet()
         if not read.filled:
             same = repeated(cells)
+            unnamed = not cells[0].strip()
         if not read.filled and number > first:
             fail("workbook-header", f"Row {first} is empty; row {number} is not.", row=number)
         stream.write("\r\n" * blank)

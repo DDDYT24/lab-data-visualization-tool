@@ -161,6 +161,7 @@ def test_wide_long_roundtrip_preserves_values_and_source_cells() -> None:
     ("files", "code"),
     [
         ([("a.csv", b"x,x\n1,2\n")], "invalid-columns"),
+        ([("a.csv", b"x,,y\n1,,2\n3,4,5\n")], "unnamed-column"),
         ([("a.csv", b"x\n1\n"), ("b.csv", b"y\n2\n")], "schema-mismatch"),
         ([("a.csv", b"x\n1\n"), ("b.csv", b"x\n1\n")], "duplicate-source"),
         ([("a.csv", b"x,y\n1\n")], "row-width"),
@@ -172,6 +173,34 @@ def test_import_failures(files: list[tuple[str, bytes]], code: str) -> None:
     with pytest.raises(PreparationError) as error:
         parse_sources("p", files)
     assert error.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("text", "columns", "first"),
+    [
+        # R: write.csv(mtcars); the names of the rows have no header.
+        ('"","mpg","cyl"\n"Mazda RX4",21,6\n', ["Row", "mpg", "cyl"], "Mazda RX4"),
+        # A column of that name is there already.
+        (",Row,mpg\n0,a,21\n", ["Row (2)", "Row", "mpg"], "0"),
+        # Excel: formatted columns and an empty first row are written as commas.
+        (",,,\nmpg,cyl,,\n21,6,,\n", ["mpg", "cyl"], "21"),
+    ],
+)
+def test_columns_that_r_pandas_and_excel_leave_without_a_name(
+    text: str, columns: list[str], first: str
+) -> None:
+    raw = parse_sources("p", [("a.csv", text.encode())])
+    assert raw["columns"][:-2] == columns
+    row = raw["rows"][0]
+    assert row["cells"][columns[0]] == first
+    assert list(row["origins"]) == columns
+    assert row["origins"][columns[0]][0]["row"] == len(text.splitlines())
+
+
+def test_a_column_with_values_and_no_name_is_told_by_its_letter() -> None:
+    with pytest.raises(PreparationError) as error:
+        parse_sources("p", [("a.csv", b"x,,y\n1,,2\n3,4,5\n")])
+    assert error.value.params == {"file": "a.csv", "column": "B"}
 
 
 def test_unknown_identity_is_not_invented_and_conflicts_are_rejected() -> None:

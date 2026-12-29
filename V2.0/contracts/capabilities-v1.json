@@ -1184,6 +1184,10 @@
     "unit-without-sample": [],
     "unknown-exclusion": [],
     "unknown-measurement-state": [],
+    "unnamed-column": [
+      "file",
+      "column"
+    ],
     "unreadable-file": [
       "file"
     ],

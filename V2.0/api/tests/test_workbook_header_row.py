@@ -37,9 +37,10 @@ def asked(rows: list[list[Any]], header_row: int | None = None) -> dict[str, Any
         [[], ["x"], [1]],
         # Two header rows, as under a merged group name.
         [["", "WT", ""], ["dose", "a", "b"], [1, 2, 3]],
+        [["", "WT", "KO"], ["dose", "a", "b"], [1, 2, 3]],
         [["x", "x"], ["a", "b"], [1, 2]],
     ],
-    ids=["title", "blank", "two-rows", "repeated"],
+    ids=["title", "blank", "two-rows", "two-full-rows", "repeated"],
 )
 def test_the_row_is_asked_for_where_row_1_cannot_name_the_columns(rows: list[list[Any]]) -> None:
     read = asked(rows)
@@ -69,6 +70,13 @@ def test_a_sheet_that_starts_with_its_names_is_not_asked_about() -> None:
     read, strict = asked(ROWS), asked(ROWS, 1)
     assert read["headerRow"] == 1
     assert read["text"] == strict["text"]
+
+
+def test_row_names_without_a_header_are_not_asked_about() -> None:
+    read = asked([["", "mpg", "am"], ["Mazda RX4", 21, "manual"], ["Duster 360", 14.3, "auto"]])
+    assert read["headerRow"] == 1
+    raw = parse_sources("p", [("run.xlsx [Data].tsv", read["text"].encode())])
+    assert raw["columns"][:3] == ["Row", "mpg", "am"]
 
 
 def test_names_over_readings_side_by_side_are_not_asked_about() -> None:
