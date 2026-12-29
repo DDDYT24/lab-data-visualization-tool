@@ -102,6 +102,13 @@ itself through others. Imports of types and imports in tests count too.
 - ECharts preview and Matplotlib export share `contracts/chart-render-v1.json` for palette, line,
   grid, and confidence-band semantics. Pixel equality is not promised across SVG/canvas and
   Matplotlib; data, labels, series assignment, grayscale precedence, and styling intent are.
+- The files of a saved figure and every research TIFF are drawn in one child process of the API
+  (`export_process.py`, standard `multiprocessing`, since V2.9.5), because Matplotlib and an edit
+  otherwise wait for each other's Python. The child gets plain data and returns bytes: it opens no
+  store and decides nothing. It is ended by a cancel, after five minutes without work and with the
+  API. Not taken: a queue product (one user, one computer), `ProcessPoolExecutor` (Python 3.12 has
+  no public way to end its worker) and `multiprocessing.Pool` (it waits for ever for a worker
+  that died).
 - PostgreSQL leases remain the worker/queue mechanism. Redis, Kafka, and Celery stay deferred
   until measured load demonstrates a need.
 

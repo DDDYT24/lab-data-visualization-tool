@@ -193,8 +193,10 @@ def read_board(store: ResearchStore, project_id: str, identifier: str) -> dict[s
     return board_view(store, row)
 
 
-def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
-    """Replay the immutable layout and full source layers without creating an artifact row."""
+def board_sources(
+    store: ResearchStore, project_id: str, board: dict[str, Any]
+) -> tuple[list[dict[str, Any]], FigureBoardSpec | FigureSpec, list[list[dict[str, Any]]]]:
+    """What `render_board` draws a saved figure from: its panels, its layout and every layer."""
     if not board["composed"]:
         raise PreparationError("figure-not-ready", "The saved figure artifacts are not ready.")
     spec = saved_work.figure(json.dumps(board["spec"]))
@@ -210,6 +212,12 @@ def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi
             raise PreparationError(
                 "figure-source-changed", "The frozen source fingerprint changed."
             )
+    return panels, spec, layers
+
+
+def board_tiff(store: ResearchStore, project_id: str, board: dict[str, Any], dpi: int) -> bytes:
+    """Replay the immutable layout and full source layers without creating an artifact row."""
+    panels, spec, layers = board_sources(store, project_id, board)
     artifacts, _ = render_board(panels, spec, layers=layers, tiff_dpi=dpi)
     return artifacts["tiff"]
 

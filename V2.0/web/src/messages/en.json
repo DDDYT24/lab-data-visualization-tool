@@ -981,6 +981,7 @@
     "empty-input": "No measurement rows were found.",
     "empty-selection": "No rows remain; change the filter before applying.",
     "example-not-found": "This example does not exist.",
+    "export-stopped": "The files were not finished: the process that draws them ended. Try again.",
     "exclusion-size": "The exclusions and their reasons take more than 1 MB, which is about 12,000 exclusions with short reasons. Leave rows out with a filter step, or remove their values from the table.",
     "figure-build-refused": "This revision cannot be drawn; change the draft and save a new revision.",
     "figure-build-state": "Only a failed generation can be retried.",

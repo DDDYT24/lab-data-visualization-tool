@@ -89,6 +89,8 @@ def create_chart(
                 work.available_figures().evict,
             )
             repository.mark_changed(project_id)
+            # Its files and figures are asked for next.
+            work.exports.warm()
             return view
     finally:
         if large:
@@ -286,15 +288,18 @@ def chart_artifact(
     active = work.available()
     if format == "tiff":
         resolution = tiff_resolution(dpi)
-        with work.turn():
-            try:
-                plan = json.loads(read_chart_plan(active, project_id, chart_id))
-            except PreparationError as error:
-                if error.code != "chart-plan-missing":
-                    raise
-                row = chart_row(active, project_id, chart_id, "json")
-                plan = marked_plan(chart_result(row["result_json"]))
-            payload = draw_plan(plan, formats=("tiff",), tiff_dpi=resolution)["tiff"]
+        with work.place():
+            with work.execution:
+                try:
+                    plan = json.loads(read_chart_plan(active, project_id, chart_id))
+                except PreparationError as error:
+                    if error.code != "chart-plan-missing":
+                        raise
+                    row = chart_row(active, project_id, chart_id, "json")
+                    plan = marked_plan(chart_result(row["result_json"]))
+            payload = work.exports.run(
+                None, draw_plan, plan, formats=("tiff",), tiff_dpi=resolution
+            )["tiff"]
             result_sha = plan["source"]["resultSha256"]
     elif format == "json":
         row = chart_row(active, project_id, chart_id, format)

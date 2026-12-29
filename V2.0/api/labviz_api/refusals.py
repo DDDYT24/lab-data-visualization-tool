@@ -7,6 +7,7 @@ carries the codes to it, and a test fails while a code has no text in zh.json or
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Any, Literal
 
 RefusalCode = Literal[
@@ -90,6 +91,7 @@ RefusalCode = Literal[
     "empty-input",
     "empty-selection",
     "example-not-found",
+    "export-stopped",
     "exclusion-size",
     "figure-build-refused",
     "figure-build-state",
@@ -409,6 +411,7 @@ STATUS: dict[RefusalCode, int] = {
     "research-conflict": 409,
     "research-busy": 429,
     "research-local-only": 501,
+    "export-stopped": 503,
 }
 
 
@@ -419,6 +422,10 @@ class PreparationError(ValueError):
         self.code: RefusalCode = code
         self.params = params
         super().__init__(message)
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Whole again after the way from the export process, notes included."""
+        return partial(PreparationError, self.code, str(self), **self.params), (), self.__dict__
 
     @property
     def status(self) -> int:

@@ -15,7 +15,8 @@ from uuid import uuid4
 from pydantic_core import to_json
 
 from . import saved_work
-from .cancellation import Cancelled, CancelStatus, CancelToken
+from .cancellation import Cancelled, CancelStatus, CancelToken, WorkTurn
+from .export_process import ExportProcess
 from .figure_spec import (
     FigureBoardSpec,
     FigureSpec,
@@ -49,26 +50,58 @@ LOGGER = logging.getLogger(__name__)
 
 
 # Preparation errors that depend on the machine or the moment, not on the saved figure.
-RETRYABLE_CODES = frozenset({"chart-cjk-font", "research-busy"})
+RETRYABLE_CODES = frozenset({"chart-cjk-font", "export-stopped", "research-busy"})
+
+
+@contextmanager
+def _no_scans() -> Iterator[None]:
+    """Without automatic scans of large live snapshots while many small objects are made."""
+    before = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if before:
+            gc.enable()
+
+
+def draw_files(
+    sources: list[dict[str, Any]],
+    spec: FigureBoardSpec | FigureSpec,
+    layers: list[list[dict[str, Any]]],
+    cancellation: CancelToken | None = None,
+) -> tuple[dict[str, bytes], dict[str, Any], dict[str, float]]:
+    """The files of a figure, its scene and what each file took; runs in the export process."""
+    formats: dict[str, float] = {}
+    with _no_scans():
+        artifacts, scene = render_board(
+            sources, spec, timings=formats, layers=layers, cancellation=cancellation
+        )
+    # The cycles of its small objects, once.
+    gc.collect()
+    return artifacts, scene, formats
 
 
 class FigureJobs:
     """One source API process, one executing job, at most one waiting job.
 
     The source launcher owns the database/profile mutex. This is not a multi-host worker.
-    Existing synchronous research requests share the same slots and execution lock.
+    Existing synchronous research requests share the same slots and, while a figure is read and
+    published but not while it is drawn, the execution lock.
     """
 
     def __init__(
         self,
         store: ResearchStore,
         slots: Any,
-        execution: Any,
+        execution: WorkTurn,
+        exports: ExportProcess,
         on_ready: Callable[[str, str, dict[str, Any], SceneIndex | None], None] | None = None,
         on_start: Callable[[], None] | None = None,
         on_preview: Callable[[str, str, bytes], None] | None = None,
     ) -> None:
         self.store, self.slots, self.execution = store, slots, execution
+        self.exports = exports
         self.on_ready = on_ready
         self.on_start = on_start
         self.on_preview = on_preview
@@ -203,8 +236,7 @@ class FigureJobs:
                         return
                 failure: str | None = None
                 try:
-                    with self.execution:
-                        self._build(identifier, token)
+                    self._build(identifier, token)
                 except Cancelled:
                     failure = CANCELLED_ERROR
                 except PreparationError as error:
@@ -250,25 +282,20 @@ class FigureJobs:
     def _build(self, identifier: str, token: CancelToken) -> None:
         attempt = uuid4().hex
         started = perf_counter()
-        row = claim_job(self.store, identifier, attempt, check=token.check)
-        if row is None:
-            return
-        if self.on_start:
-            self.on_start()
-        token.check()
-        spec = saved_work.figure(row["spec_json"])
-        charts, stacks = chart_ids(spec), layer_ids(spec)
-        # One bounded build holds the shared research execution lock. Avoid
-        # automatic scans of the large live snapshots while Matplotlib allocates
-        # its small objects; collect its cycles once after releasing the sources.
-        restore_gc = gc.isenabled()
-        if restore_gc:
-            gc.disable()
-        try:
-            loaded = {
-                key: source(self.store, row["project_id"], key)
-                for key in dict.fromkeys(charts + [key for stack in stacks for key in stack])
-            }
+        with self.execution:
+            row = claim_job(self.store, identifier, attempt, check=token.check)
+            if row is None:
+                return
+            if self.on_start:
+                self.on_start()
+            token.check()
+            spec = saved_work.figure(row["spec_json"])
+            charts, stacks = chart_ids(spec), layer_ids(spec)
+            with _no_scans():
+                loaded = {
+                    key: source(self.store, row["project_id"], key)
+                    for key in dict.fromkeys(charts + [key for stack in stacks for key in stack])
+                }
             token.check()
             panels = json.loads(row["panels_json"])
             for panel in panels:
@@ -276,53 +303,61 @@ class FigureJobs:
                     raise PreparationError(
                         "figure-source-changed", "The frozen source fingerprint changed."
                     )
-            load_end = perf_counter()
-            # Rendering runs without a SQLite connection or write transaction.
-            formats: dict[str, float] = {}
-            artifacts, scene = render_board(
-                [loaded[key] for key in charts],
-                spec,
-                timings=formats,
-                layers=[[loaded[key] for key in stack] for stack in stacks],
-                cancellation=token,
-            )
-            render_end = perf_counter()
-            scene["panelMetadata"] = panels
-            del loaded
-            gc.collect()
-            cleanup_end = perf_counter()
-        finally:
-            if restore_gc:
-                gc.enable()
-        token.check()
-        scene_json = to_json(scene, ensure_ascii=False, round_trip=True).decode("utf-8")
-        serialized = perf_counter()
-        # Prepare the bounded interaction cache before publication, without a writer lock.
-        # First inspection reuses these exact rows instead of decoding the large JSON again.
-        distinct = sum(len(rows) for rows in scene["rowSets"].values())
-        restore_index_gc = gc.isenabled()
-        if restore_index_gc:
-            gc.disable()
-        try:
-            index = SceneIndex.build(scene) if self.on_ready and distinct <= 200_000 else None
-        finally:
-            if restore_index_gc:
-                gc.enable()
+        load_end = perf_counter()
+        # Drawn without a SQLite connection, a write transaction or the turn: edits go on.
+        artifacts, scene, formats = self.exports.run(
+            token,
+            draw_files,
+            [loaded[key] for key in charts],
+            spec,
+            [[loaded[key] for key in stack] for stack in stacks],
+        )
+        render_end = perf_counter()
+        del loaded
+        self._publish(
+            row,
+            identifier,
+            attempt,
+            token,
+            (artifacts, scene, panels),
+            {
+                **formats,
+                "load": (load_end - started) * 1000,
+                "render": (render_end - load_end) * 1000,
+            },
+        )
+
+    def _publish(
+        self,
+        row: Any,
+        identifier: str,
+        attempt: str,
+        token: CancelToken,
+        drawn: tuple[dict[str, bytes], dict[str, Any], list[dict[str, Any]]],
+        spent: dict[str, float],
+    ) -> None:
+        artifacts, scene, panels = drawn
+        started = perf_counter()
+        scene["panelMetadata"] = panels
+        with self.execution:
+            taken = perf_counter()
+            scene_json = to_json(scene, ensure_ascii=False, round_trip=True).decode("utf-8")
+            serialized = perf_counter()
+            # Prepare the bounded interaction cache before publication, without a writer lock.
+            # First inspection reuses these exact rows instead of decoding the large JSON again.
+            distinct = sum(len(rows) for rows in scene["rowSets"].values())
+            with _no_scans():
+                index = SceneIndex.build(scene) if self.on_ready and distinct <= 200_000 else None
         indexed = perf_counter()
         token.check()
         commit_started = indexed
 
         def timings() -> dict[str, float]:
             return {
-                **formats,
-                "load": (load_end - started) * 1000,
-                "render": (render_end - load_end) * 1000,
+                **spent,
                 "index": (indexed - serialized) * 1000,
-                "cleanup": (cleanup_end - render_end) * 1000,
-                "serialization": (serialized - cleanup_end) * 1000,
-                "serializeAndWriteBeforeCommit": (
-                    serialized - render_end + perf_counter() - indexed
-                )
+                "serialization": (serialized - taken) * 1000,
+                "serializeAndWriteBeforeCommit": (serialized - taken + perf_counter() - indexed)
                 * 1000,
             }
 
@@ -348,7 +383,7 @@ class FigureJobs:
         LOGGER.info(
             "Figure artifacts committed: commit=%.2fms total=%.2fms",
             (perf_counter() - commit_started) * 1000,
-            (perf_counter() - started) * 1000,
+            spent["load"] + spent["render"] + (perf_counter() - started) * 1000,
         )
         preview_payload = artifacts["png"] if self.on_preview else None
         del artifacts, scene_json

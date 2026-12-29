@@ -197,7 +197,7 @@ class Workbench:
 
     def draft(self, **body: Any) -> dict[str, Any]:
         response = self.ask(**body)
-        assert response.status_code == 200, response.text
+        assert response.status_code in (200, 202), response.text
         view = dict(response.json())
         assert view.pop("superseded") is False
         del view["sequence"]
@@ -205,7 +205,7 @@ class Workbench:
 
     def send(self, method: str, path: str, **request: Any) -> Any:
         response = self.client.request(method, self.url + path, **request)
-        assert response.status_code == 200, response.text
+        assert response.status_code in (200, 202), response.text
         return response.json()
 
     def save(self, table: dict[str, Any]) -> str:

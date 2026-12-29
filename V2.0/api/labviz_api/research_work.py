@@ -10,6 +10,7 @@ from typing import Annotated, Any, cast
 from fastapi import Depends, Request
 
 from .cancellation import WorkTurn
+from .export_process import ExportProcess
 from .http_access import GuestCookie, OptionalUser, project_store, require_project_access
 from .refusals import PreparationError
 from .research_chart_draft import ChartDrafts
@@ -24,8 +25,11 @@ class ResearchWork:
         self.store = store
         self.slots = threading.BoundedSemaphore(2)
         self.execution = WorkTurn()
+        self.exports = ExportProcess()
         self.chart_drafts = ChartDrafts(store, self.execution) if store else None
-        self.figures = FigureWork(store, self.slots, self.execution) if store else None
+        self.figures = (
+            FigureWork(store, self.slots, self.execution, self.exports) if store else None
+        )
 
     def available(self) -> ResearchStore:
         return _local(self.store)

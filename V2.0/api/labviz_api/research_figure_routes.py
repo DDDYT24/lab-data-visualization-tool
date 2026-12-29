@@ -25,7 +25,7 @@ from .research_contract import ResearchModel
 from .research_count_chart import CountChartRequest, count_source
 from .research_figure_board import (
     board_preflight,
-    board_tiff,
+    board_sources,
     interaction,
     list_boards,
     read_board,
@@ -132,6 +132,8 @@ def draft(
     """Draw a figure that is not saved. A newer draft of the same editor ends this one."""
     require_project_access(repository, project_id, user, guest_token, ready=True)
     figures = work.available_figures()
+    # The figure is saved, and its files are drawn, a moment after the last change.
+    work.exports.warm()
     return interaction_response(figures.drafts.render(project_id, session, sequence, body))
 
 
@@ -346,10 +348,15 @@ def artifact(
     active = work.available()
     if format == "tiff":
         resolution = tiff_resolution(dpi)
-        with work.turn():
-            payload = board_tiff(
-                active, project_id, read_board(active, project_id, board_id), resolution
+        with work.place():
+            with work.execution:
+                panels, spec, layers = board_sources(
+                    active, project_id, read_board(active, project_id, board_id)
+                )
+            artifacts, _ = work.exports.run(
+                None, render_board, panels, spec, layers=layers, tiff_dpi=resolution
             )
+            payload = artifacts["tiff"]
     else:
         payload = artifact_row(active, project_id, board_id, format)[format]
     if preview and format == "png" and not download:

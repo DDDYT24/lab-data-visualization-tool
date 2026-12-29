@@ -10,6 +10,7 @@ from typing import Any
 from pydantic_core import from_json
 
 from .cancellation import WorkTurn
+from .export_process import ExportProcess
 from .preflight import PreflightReport
 from .research_figure_board import SceneIndex
 from .research_figure_draft import FigureDrafts
@@ -33,12 +34,18 @@ class FigureWork:
     """
 
     def __init__(
-        self, store: ResearchStore, slots: threading.BoundedSemaphore, execution: WorkTurn
+        self,
+        store: ResearchStore,
+        slots: threading.BoundedSemaphore,
+        execution: WorkTurn,
+        exports: ExportProcess,
     ) -> None:
         self.store = store
         self.execution = execution
         self.drafts = FigureDrafts(store, execution)
-        self.jobs = FigureJobs(store, slots, execution, self.publish, self.evict, self.warm)
+        self.jobs = FigureJobs(
+            store, slots, execution, exports, self.publish, self.evict, self.warm
+        )
         self._scene: OpenScene | None = None
         self._check: tuple[CheckKey, PreflightReport] | None = None
         self._check_lock = threading.Lock()
@@ -60,10 +67,9 @@ class FigureWork:
         self._scene = (project_id, board_id, scene, index) if index is not None else None
 
     def evict(self) -> None:
+        # A scene is a tree without cycles: it goes with its last name.
         self.drafts.forget()
-        if self._scene is not None:
-            self._scene = None
-            gc.collect()
+        self._scene = None
 
     def warm(self, project_id: str, board_id: str, payload: bytes) -> None:
         preview_png(project_id, board_id, payload, 1400)

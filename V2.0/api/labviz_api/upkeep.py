@@ -106,6 +106,7 @@ def upkeep(
                 await maintenance
             if figures is not None:
                 await asyncio.to_thread(figures.jobs.close)
+            await asyncio.to_thread(app.state.research.exports.close)
             package_log.removeHandler(problems)
             if installed_guard is not None:
                 installed_guard.close()

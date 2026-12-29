@@ -117,6 +117,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     "services": (
         "auth",
         "daily_backup",
+        "export_process",
         "figure_redraw",
         "reproduce",
         "reproduction_bundle",
