@@ -1394,7 +1394,8 @@
     },
     "offset": {
       "title": "Offset",
-      "step": "Step between curves"
+      "step": "Step between curves",
+      "peaks": "Peaks"
     },
     "bins": {
       "title": "Bins",
@@ -1857,6 +1858,7 @@
       "tidy": "tidy table",
       "cells": "what the cells show",
       "curveStep": "step between curves",
+      "curvePeaks": "peaks on the curves",
       "barWidth": "bin width",
       "barHeight": "height of the bars",
       "peakShape": "peak shape",

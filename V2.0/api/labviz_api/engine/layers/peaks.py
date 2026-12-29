@@ -16,7 +16,7 @@ from .base import RESIDUALS, Groups, Layer, LayerPlan, Mark, PlanContext, Result
 from .xy import observed_x, place_points
 
 if TYPE_CHECKING:
-    from ...research_charts import ScientificChartSpec
+    from ...research_charts import PeakFitSpec, ScientificChartSpec
 
 SHAPES = {
     "gaussian": Text("Gaussian", "高斯"),
@@ -49,8 +49,12 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         raise PreparationError("peaks-one-curve", "Peaks are fitted to one curve; keep one group.")
     assert spec.peak_fit is not None
     place_points(result, observed_x(result))
-    x, y = fit_values(next(iter(groups.values())))
-    request = spec.peak_fit
+    result["peakFit"] = fitted_peaks(next(iter(groups.values())), spec.peak_fit)
+
+
+def fitted_peaks(members: list[Result], request: PeakFitSpec) -> Result:
+    """The peaks of one curve, whatever chart it stands in."""
+    x, y = fit_values(members)
     limits = {end: at for end in ("low", "high") if (at := getattr(request, end)) is not None}
     if limits:
         low, high = limits.get("low", -math.inf), limits.get("high", math.inf)
@@ -63,7 +67,7 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         return {"estimate": canonical(estimate.value), "se": canonical(estimate.se)}
 
     order = np.argsort(x, kind="stable")
-    result["peakFit"] = {
+    return {
         "method": "peaks-least-squares-v1",
         "shape": request.shape,
         "baseline": request.baseline,
@@ -156,15 +160,15 @@ def fitted_range(fitted: Result, zh: bool) -> str:
     """The part of the x axis that was fitted, and how many readings lie in it."""
     if not (limits := fitted.get("range")):
         return ""
+    n, where = fitted["n"], limits_text(limits, zh)
+    return f"，只用 X 为 {where}的 {n} 个读数" if zh else f", to the {n} readings with X {where}"
+
+
+def limits_text(limits: Result, zh: bool) -> str:
     low, high = (f"{limits[end]:.10g}" if end in limits else None for end in ("low", "high"))
-    n = fitted["n"]
     if zh:
-        where = f"{low} 至 {high}" if low and high else f"{low} 及以上" if low else f"{high} 及以下"
-        return f"，只用 X 为 {where}的 {n} 个读数"
-    where = (
-        f"from {low} to {high}" if low and high else f"from {low} on" if low else f"up to {high}"
-    )
-    return f", to the {n} readings with X {where}"
+        return f"{low} 至 {high}" if low and high else f"{low} 及以上" if low else f"{high} 及以下"
+    return f"from {low} to {high}" if low and high else f"from {low} on" if low else f"up to {high}"
 
 
 def method(fitted: Result, zh: bool) -> str:

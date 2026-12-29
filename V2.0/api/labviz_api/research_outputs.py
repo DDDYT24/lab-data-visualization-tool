@@ -515,8 +515,16 @@ def fitted_rows(science: dict[str, Any]) -> list[list[Any]]:
                 )
             if curve.get("r2") is not None:
                 rows.append([curve["group"], "R²", curve["r2"]])
-    if fitted := science.get("peakFit"):
-        rows += [["Peaks", fitted["shape"], fitted["baseline"]]]
+    curves = science.get("offsetCurves", {}).get("curves", [])
+    found = [
+        ([curve["group"]], curve["peakFit"]["fit"])
+        for curve in curves
+        if "peakFit" in curve and "fit" in curve["peakFit"]
+    ]
+    if alone := science.get("peakFit"):
+        found = [([], alone)]
+    for of, fitted in found:
+        rows += [["Peaks", fitted["shape"], fitted["baseline"], *of]]
         rows += [["peak", "parameter", "estimate", "se"]]
         for index, peak in enumerate(fitted["components"], 1):
             rows += [

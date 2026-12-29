@@ -35,7 +35,10 @@ export function drawnPeaks(fitted: FittedPeak[] | undefined, plan: RenderPlan | 
 
 /** Where the readings that are drawn begin and end. */
 export function dataEnds(plan: RenderPlan | null | undefined): [number, number] | undefined {
-  const mark = plan?.panels[0]?.marks.find(({ kind }) => kind === "points");
+  const marks = plan?.panels[0]?.marks ?? [];
+  // Curves above each other have no points; the axis begins and ends with their readings.
+  if (marks.some(({ id }) => id.startsWith("offset:"))) return plan!.panels[0]!.axes.x.domain as [number, number];
+  const mark = marks.find(({ kind }) => kind === "points");
   if (mark?.kind !== "points" || !mark.x.length) return undefined;
   return [mark.x.reduce((a, b) => Math.min(a, b)), mark.x.reduce((a, b) => Math.max(a, b))];
 }
@@ -72,22 +75,12 @@ function RangeEnd({ label, value, placeholder, fits, onTake }: { label: string; 
     slotProps={{ htmlInput: { inputMode: "decimal" }, inputLabel: { shrink: true } }} />;
 }
 
-/** How the peaks are fitted, and which. An option that is pointed at is shown in the figure before it is taken. */
-export function ChartPeaks({ editor: { settings, change }, span, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
-  editor: ChartEditor;
-  hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
-}) {
+const heading = (text: string) => <Typography component="h3" variant="body2" sx={{ fontWeight: 600, px: 0.75, minHeight: 36, display: "flex", alignItems: "center", flex: 1 }}>{text}</Typography>;
+
+/** How peaks are fitted, of one curve or of each. An option that is pointed at is shown in the figure before it is taken. */
+export function PeakOptions({ editor: { settings, change }, span, onPeek }: Pick<PeakProps, "span" | "onPeek"> & { editor: ChartEditor }) {
   const t = useTranslations("chartSettings");
-  const fit = settings.peakFit, drawn = peaks ?? [];
-  const add = useRef<HTMLButtonElement>(null), placed = useRef(placing);
-  // What had the focus is gone when a peak is placed or taken out: the keyboard goes on from here.
-  useEffect(() => {
-    if (placed.current && !placing && document.activeElement === document.body) add.current?.focus({ preventScroll: true });
-    placed.current = placing;
-  }, [placing]);
-  // One that was taken out is gone at once, not when the next fit is there.
-  const listed = fit.positions ? drawn.filter(({ position }) => fit.positions!.some((place) => samePlace(place, position))) : drawn;
-  const heading = (text: string) => <Typography component="h3" variant="body2" sx={{ fontWeight: 600, px: 0.75, minHeight: 36, display: "flex", alignItems: "center", flex: 1 }}>{text}</Typography>;
+  const fit = settings.peakFit;
   const choice = <T extends string>(name: string, options: readonly T[], value: T, label: (key: T) => string, taken: (key: T) => PeakFit) => <Box>
     {heading(name)}
     <ToggleButtonGroup exclusive fullWidth size="small" aria-label={name} value={value} onPointerLeave={() => onPeek?.(null)}
@@ -96,7 +89,7 @@ export function ChartPeaks({ editor: { settings, change }, span, peaks, placing 
         onPointerEnter={(event) => { if (event.pointerType !== "touch") onPeek?.(key === value ? null : taken(key)); }}>{label(key)}</ToggleButton>)}
     </ToggleButtonGroup>
   </Box>;
-  return <Stack spacing={1.5} data-testid="chart-peaks">
+  return <>
     {choice(t("peak.shape"), peakShapes, fit.shape, (key) => t(`peak.shapes.${key}`), (shape) => ({ ...fit, shape }))}
     {choice(t("peak.baseline"), peakBaselines, fit.baseline, (key) => t(`peak.baselines.${key}`), (baseline) => ({ ...fit, baseline }))}
     <Box role="group" aria-label={t("peak.range")}>
@@ -106,6 +99,26 @@ export function ChartPeaks({ editor: { settings, change }, span, peaks, placing 
         <RangeEnd label={t("peak.high")} value={fit.high} placeholder={span && String(span[1])} fits={(high) => high > (fit.low ?? -Infinity)} onTake={(high) => change({ peakFit: ranged({ ...fit, high }) }, true)} />
       </Stack>
     </Box>
+  </>;
+}
+
+/** How the peaks are fitted, and which. */
+export function ChartPeaks({ editor, span, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
+  editor: ChartEditor;
+  hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
+}) {
+  const t = useTranslations("chartSettings");
+  const { settings, change } = editor, fit = settings.peakFit, drawn = peaks ?? [];
+  const add = useRef<HTMLButtonElement>(null), placed = useRef(placing);
+  // What had the focus is gone when a peak is placed or taken out: the keyboard goes on from here.
+  useEffect(() => {
+    if (placed.current && !placing && document.activeElement === document.body) add.current?.focus({ preventScroll: true });
+    placed.current = placing;
+  }, [placing]);
+  // One that was taken out is gone at once, not when the next fit is there.
+  const listed = fit.positions ? drawn.filter(({ position }) => fit.positions!.some((place) => samePlace(place, position))) : drawn;
+  return <Stack spacing={1.5} data-testid="chart-peaks">
+    <PeakOptions editor={editor} span={span} onPeek={onPeek} />
     <Box>
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {heading(t("peak.list"))}

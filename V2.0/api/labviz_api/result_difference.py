@@ -136,6 +136,19 @@ def result_facts(result: dict[str, Any]) -> ResultFacts:
             Fact(kind="fit", name=name, level=index, value=peak[name]["estimate"])
             for name in ("centre", "width", "area")
         ]
+    for curve in (result.get("offsetCurves") or {}).get("curves", []):
+        components = curve.get("peakFit", {}).get("fit", {}).get("components", [])
+        facts += [
+            Fact(
+                kind="fit",
+                name=name,
+                group=curve["group"],
+                level=index,
+                value=peak[name]["estimate"],
+            )
+            for index, peak in enumerate(components, 1)
+            for name in ("centre", "width", "area")
+        ]
     summary = result["spec"]["summary"]
     for group in result["groups"]:
         for cell in group.get("cells", [group]):
@@ -227,7 +240,6 @@ def difference(
     """
     if before is None:
         before = after.model_copy(update={"facts": [], "total": 0})
-    before, after = _peaks_by_place(before, after)
     same_method = before.method == after.method
     same_version = before.method_version == after.method_version
     same_unit = before.unit == after.unit
@@ -236,6 +248,8 @@ def difference(
     def renamed(side: Any) -> Any:
         # A comparison's sides are groups, or the levels compared within one.
         return level_name(side) if group_name(side) == side else group_name(side)
+
+    before, after = _peaks_by_place(before, after, renamed)
 
     def key(fact: Fact, *, old: bool) -> tuple[Any, ...]:
         group, other, level = fact.group, fact.other, fact.level
@@ -284,40 +298,46 @@ def difference(
     }
 
 
-def _peaks_by_place(before: ResultFacts, after: ResultFacts) -> tuple[ResultFacts, ResultFacts]:
+def _peaks_by_place(
+    before: ResultFacts, after: ResultFacts, renamed: Callable[[Any], Any]
+) -> tuple[ResultFacts, ResultFacts]:
     """Both results with each fitted peak named by its place instead of its number.
 
     One more peak on the left gives all others a new number. The two that stand nearest are the
-    same peak when they are no further apart than the narrower of them is wide.
+    same peak of the same curve when they are no further apart than the narrower of them is wide.
     """
 
     def peaks(side: ResultFacts) -> dict[Any, dict[str, float]]:
         found: dict[Any, dict[str, float]] = {}
         for fact in side.facts:
             if fact.kind == "fit" and fact.level is not None:
-                found.setdefault(fact.level, {})[fact.name] = fact.value
-        return found
+                found.setdefault((fact.group, fact.level), {})[fact.name] = fact.value
+        # The facts of a large result end somewhere, and may do so within a peak.
+        return {at: peak for at, peak in found.items() if {"centre", "width"} <= peak.keys()}
 
     def placed(side: ResultFacts, places: dict[Any, float]) -> ResultFacts:
         facts = [
-            fact.model_copy(update={"level": places[fact.level]})
-            if fact.kind == "fit" and fact.level is not None
+            fact.model_copy(update={"level": places[fact.group, fact.level]})
+            if fact.kind == "fit" and (fact.group, fact.level) in places
             else fact
             for fact in side.facts
         ]
         return side.model_copy(update={"facts": facts})
 
     was, now = peaks(before), peaks(after)
-    old_places = {level: peak["centre"] for level, peak in was.items()}
-    new_places = {level: peak["centre"] for level, peak in now.items()}
-    apart = sorted(
+    old_places = {at: peak["centre"] for at, peak in was.items()}
+    new_places = {at: peak["centre"] for at, peak in now.items()}
+    of_curve: dict[Any, list[Any]] = {}
+    for new in now:
+        of_curve.setdefault(new[0], []).append(new)
+    apart = [
         (abs(old_places[old] - new_places[new]), old, new)
         for old in was
-        for new in now
+        for new in of_curve.get(renamed(old[0]), [])
         if abs(old_places[old] - new_places[new]) <= min(was[old]["width"], now[new]["width"])
-    )
+    ]
     paired: dict[Any, Any] = {}
-    for _, old, new in apart:
+    for _, old, new in sorted(apart, key=lambda each: each[0]):
         if old not in paired and new not in paired.values():
             paired[old] = new
     places = {old: new_places[paired[old]] if old in paired else old_places[old] for old in was}

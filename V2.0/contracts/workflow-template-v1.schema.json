@@ -1018,6 +1018,17 @@
           ],
           "default": null,
           "title": "Step"
+        },
+        "peakFit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeakFitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "OffsetSpec",

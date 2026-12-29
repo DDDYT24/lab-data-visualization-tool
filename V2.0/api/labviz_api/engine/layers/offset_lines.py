@@ -14,16 +14,34 @@ from ...refusals import PreparationError
 from ..precision import canonical
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
+from .peaks import fitted_peaks, limits_text, named, place_label
+from .peaks import told as told_peaks
 from .xy import line, observed_x, place_points
 
 if TYPE_CHECKING:
-    from ...research_charts import ScientificChartSpec
+    from ...research_charts import PeakFitSpec, ScientificChartSpec
 
 #: More curves leave no room for the names and numbers of each.
 MAXIMUM_CURVES = 24
 #: Between a curve and the one above it, for the number of a peak: a part of the height of the
 #: whole drawing, and at most this part of the height of the curves without a step.
 ROOM, MOST_ROOM = 0.05, 0.5
+#: The same where each peak has its number, and from a peak to the middle of its number and from
+#: there to its end. In parts of the x axis: half of a letter of one.
+MOST_PEAK_ROOM = 1.0
+PEAK_ROOM, NUMBER_GAP, HALF_NUMBER, PEAK_LETTER = 0.07, 0.04, 0.025, 0.008
+#: Why the peaks of a curve cannot be fitted: it is then drawn without their numbers.
+UNFITTED = {
+    "fit-nonconvergent",
+    "fit-parameter-boundary",
+    "fit-too-few",
+    "peaks-indistinct",
+    "peaks-many",
+    "peaks-many-points",
+    "peaks-outside",
+}
+#: Of the fit of a curve, what only a chart of its own draws.
+DRAWN_ALONE = {"x", "baselineCurve", "curves", "residuals"}
 #: The zero of each curve is drawn where it is at most this part of their height away from them.
 NEAR_ZERO = 0.25
 RULE_COLOR, SCALE_COLOR = "#d9dde2", "#333333"
@@ -64,18 +82,76 @@ def reach_over(lower: Curve, upper: Curve) -> float:
     return float(np.max(np.interp(x, *lower) - np.interp(x, *upper)))
 
 
-def found_step(curves: list[Curve]) -> float:
+def ends(curve: Curve, left: float, right: float) -> tuple[float, float] | None:
+    """How low and high a curve is between two places."""
+    x, y = curve
+    left, right = max(left, float(x[0])), min(right, float(x[-1]))
+    if left > right:
+        return None
+    inside = np.concatenate([np.interp([left, right], x, y), y[(x >= left) & (x <= right)]])
+    return float(inside.min()), float(inside.max())
+
+
+def width_of(peak: Result, across: float) -> tuple[str, float, float]:
+    """The number of a peak, and from where to where it stands."""
+    text, centre = place_label(peak["centre"], across), peak["centre"]["estimate"]
+    half = PEAK_LETTER * len(text) * across
+    return text, centre - half, centre + half
+
+
+def shows_zero(low: float, high: float) -> bool:
+    """Readings on a high ground, as of many spectra, would leave no height to themselves."""
+    return low - NEAR_ZERO * (high - low) <= 0 <= high + NEAR_ZERO * (high - low)
+
+
+def peaks_over(curves: list[Curve], fits: list[Result], zero: bool) -> float:
+    """How far the peaks reach over the next curve and its zero line, as wide as their numbers
+    are."""
+    across = max(float(x[-1]) for x, _ in curves) - min(float(x[0]) for x, _ in curves)
+    most = -math.inf
+    for (lower, upper), fitted in zip(itertools.pairwise(curves), fits, strict=False):
+        for peak in fitted.get("fit", {}).get("components", []):
+            _, left, right = width_of(peak, across)
+            own, above = ends(lower, left, right), ends(upper, left, right)
+            if own and above:
+                most = max(most, own[1] - (min(above[0], 0.0) if zero else above[0]))
+    return most
+
+
+def found_step(curves: list[Curve], fits: list[Result] | None = None) -> float:
     """The smallest round step at which no curve touches the one above it, with room for a line
-    of numbers between them."""
-    height = max(float(y.max()) for _, y in curves) - min(float(y.min()) for _, y in curves)
+    of numbers between them. Where peaks are fitted it has room for the number of each, unless
+    that would leave little height to the curves."""
+    low, high = min(float(y.min()) for _, y in curves), max(float(y.max()) for _, y in curves)
+    height = high - low
     if height <= 0:
         return 1.0
     apart = max((reach_over(a, b) for a, b in itertools.pairwise(curves)), default=0.0)
-    # The drawing is as high as its steps and one curve, and the room is a part of all that.
-    lifted = ROOM * (len(curves) - 1)
-    room = (max(apart, 0.0) + ROOM * height) / (1 - lifted) if lifted < 1 else math.inf
-    step = min(room, max(apart, 0.0) + MOST_ROOM * height)
+    apart = max(apart, 0.0)
+
+    def whole(reach: float, room: float) -> float:
+        # The drawing is as high as its steps and one curve, and the room is a part of all that.
+        lifted = room * (len(curves) - 1)
+        return (reach + room * height) / (1 - lifted) if lifted < 1 else math.inf
+
+    step = min(whole(apart, ROOM), apart + MOST_ROOM * height)
+    if fits:
+        reach = max(apart, peaks_over(curves, fits, shows_zero(low, high)))
+        numbered = whole(reach, PEAK_ROOM)
+        if numbered <= reach + MOST_PEAK_ROOM * height:
+            step = max(step, numbered)
     return round_number(step, up=True)
+
+
+def peaks_of(members: list[Result], request: PeakFitSpec) -> Result:
+    """The fit of one curve as the chart of that curve alone has it, or why there is none."""
+    try:
+        fitted = fitted_peaks(members, request)
+    except PreparationError as error:
+        if error.code not in UNFITTED:
+            raise
+        return {"refused": error.code}
+    return {"fit": {name: value for name, value in fitted.items() if name not in DRAWN_ALONE}}
 
 
 def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
@@ -95,9 +171,12 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
         len(x) < len(groups[group["label"]])
         for (x, _), group in zip(curves, result["groups"], strict=True)
     )
-    step = spec.offset.step
+    step, request = spec.offset.step, spec.offset.peak_fit
+    fits = (
+        [peaks_of(groups[group["label"]], request) for group in result["groups"]] if request else []
+    )
     result["offsetCurves"] = {
-        "step": found_step(curves) if step is None else step,
+        "step": found_step(curves, fits) if step is None else step,
         "chosen": step is not None,
         **({"means": True} if joined else {}),
         "curves": [
@@ -105,8 +184,9 @@ def compute(result: Result, groups: Groups, spec: ScientificChartSpec) -> None:
                 "group": group["label"],
                 "x": [canonical(value) for value in x.tolist()],
                 "y": [canonical(value) for value in y.tolist()],
+                **({"peakFit": fits[index]} if fits else {}),
             }
-            for (x, y), group in zip(curves, result["groups"], strict=True)
+            for index, ((x, y), group) in enumerate(zip(curves, result["groups"], strict=True))
         ],
     }
 
@@ -125,17 +205,127 @@ def method(result: Result, zh: bool) -> str | None:
     lines = [lifted_by(result, zh)] if len(fitted["curves"]) > 1 else []
     if fitted.get("means"):
         lines.append("同一 X 的多个读数取均值" if zh else "readings at the same X are averaged")
+    if request := result["spec"]["offset"].get("peakFit"):
+        lines.append(fitted_by(request, zh))
+        lines += doubtful(result, zh)
     return sentence(("；" if zh else "; ").join(lines)) or None
 
 
+def doubtful(result: Result, zh: bool) -> list[str]:
+    """The curves whose fit leaves a pattern, as a chart of one of them says of itself."""
+    rough = [
+        curve["group"] or "-"
+        for curve in result["offsetCurves"]["curves"]
+        if curve["peakFit"].get("fit", {}).get("patterned")
+    ]
+    if not rough:
+        return []
+    names = ("、" if zh else ", ").join(rough)
+    if zh:
+        return [f"以下曲线的残差有规律，峰的实际误差更大：{names}"]
+    return [
+        "the residuals of these curves have a pattern, so the errors of their peaks are larger "
+        f"than stated: {names}"
+    ]
+
+
+def fitted_by(request: Result, zh: bool) -> str:
+    """How the peaks were fitted, in the words of the chart of one curve."""
+    limits = {end: request[end] for end in ("low", "high") if request.get(end) is not None}
+    where, peaks = limits_text(limits, zh) if limits else "", named(request, zh)
+    if zh:
+        under = {"constant": "水平基线", "line": "直线基线", "curve": "曲线基线"}
+        only = f"，只用 X 为 {where}的读数" if where else ""
+        return f"每条曲线各自用最小二乘法拟合{peaks}与{under[request['baseline']]}{only}"
+    under = {"constant": "a level", "line": "a straight", "curve": "a curved"}
+    only = f", to the readings with X {where}" if where else ""
+    return (
+        f"{peaks} and {under[request['baseline']]} baseline, fitted to each curve by least "
+        f"squares{only}"
+    )
+
+
 def told(result: Result) -> Result:
-    """The step, for the view of a chart; the curves are in its plan."""
+    """The step and the peaks, for the view of a chart; the curves are in its plan."""
     lifted = result["offsetCurves"]
-    return {"offsetCurves": {"step": lifted["step"], "chosen": lifted["chosen"]}}
+    peaks = [
+        {"group": curve["group"]}
+        | ({"fit": told_peaks(found["fit"])} if "fit" in found else {"refused": found["refused"]})
+        for curve in lifted["curves"]
+        if (found := curve.get("peakFit"))
+    ]
+    shown = {"step": lifted["step"], "chosen": lifted["chosen"]}
+    return {"offsetCurves": shown | ({"peakFit": peaks} if peaks else {})}
+
+
+def numbers(
+    curves: list[Mark], rules: list[Mark], fits: list[Result], across: float, height: float
+) -> tuple[list[Result], int]:
+    """The centre of each peak over it, and how many have no place that is clear of all curves,
+    of their zero lines and of the other numbers."""
+    placed: list[tuple[float, float, float, float]] = []
+    notes, crowded = [], 0
+    half = HALF_NUMBER * height
+    drawn = [(np.asarray(mark["x"]), np.asarray(mark["y"])) for mark in [*curves, *rules]]
+
+    for own, fitted in enumerate(fits):
+        for peak in fitted.get("fit", {}).get("components", []):
+            text, left, right = width_of(peak, across)
+            reached = [ends(curve, left, right) for curve in drawn]
+            if (over := reached[own]) is None:
+                crowded += 1
+                continue
+            y = over[1] + NUMBER_GAP * height
+            for _ in range(3):
+                met = [b for b in placed if b[0] < right and left < b[1] and b[2] < y + half]
+                met = [b for b in met if y - half < b[3]]
+                if not met:
+                    break
+                y = max(b[3] for b in met) + half
+            if met or any(
+                span and span[0] <= y + half and span[1] >= y - half
+                for index, span in enumerate(reached)
+                if index != own
+            ):
+                crowded += 1
+                continue
+            placed.append((left, right, y - half, y + half))
+            notes.append(
+                {
+                    "kind": "text",
+                    "x": peak["centre"]["estimate"],
+                    "y": y,
+                    "text": text,
+                    "at": "data",
+                }
+            )
+    return notes, crowded
+
+
+def left_out(result: Result, crowded: int, zh: bool) -> list[str]:
+    """What a reader may miss: numbers without room, and curves without peaks."""
+    lines = []
+    if crowded:
+        lines.append(
+            f"有 {crowded} 个峰的位置因没有空位未标出。"
+            if zh
+            else f"{crowded} peak{' has' if crowded == 1 else 's have'} no room for "
+            f"{'its' if crowded == 1 else 'their'} number."
+        )
+    curves = result["offsetCurves"]["curves"]
+    without = [
+        curve["group"] or "-"
+        for curve in curves
+        if "peakFit" in curve and not curve["peakFit"].get("fit", {}).get("components")
+    ]
+    if without:
+        names = ("、" if zh else ", ").join(without)
+        lines.append(f"未拟合出峰：{names}。" if zh else f"No peaks were fitted to: {names}.")
+    return lines
 
 
 def scale_bar(
-    curves: list[Mark], step: float, first: float, last: float
+    curves: list[Mark], notes: list[Result], step: float, first: float, last: float
 ) -> tuple[float, float, float]:
     """A bar over the curves at the left, and how high it is: the axis itself has no numbers."""
     across = last - first
@@ -150,6 +340,9 @@ def scale_bar(
         for curve in curves
         for x, value in zip(curve["x"], curve["y"], strict=True)
         if x <= reach
+    ]
+    under += [
+        note["y"] + HALF_NUMBER * height for note in notes if note["x"] <= reach + 0.05 * across
     ]
     foot = (max(under) if under else min(everything)) + ROOM / 2 * height
     at = first + BAR_AT * across
@@ -175,8 +368,7 @@ def plan(context: PlanContext) -> LayerPlan:
     )
     values = [value for curve in curves for value in curve["y"]]
     low, high = min(values), max(values)
-    # Readings on a high ground, as of many spectra, would leave no height to themselves.
-    grounded = low - NEAR_ZERO * (high - low) <= 0 <= high + NEAR_ZERO * (high - low)
+    grounded = shows_zero(low, high)
     for index, curve in enumerate(curves):
         name, zero = context.name(curve["group"]) or "", index * step
         color = context.colors[curve["group"]]
@@ -205,7 +397,11 @@ def plan(context: PlanContext) -> LayerPlan:
         built.y_values += y
     if grounded:
         built.y_values += [0.0, (len(curves) - 1) * step]
-    length, at, foot = scale_bar(built.above, step, first, last)
+    height = max(built.y_values) - min(built.y_values)
+    fits = [curve.get("peakFit", {}) for curve in curves]
+    notes, crowded = numbers(built.above, built.below, fits, last - first, height)
+    built.y_values += [note["y"] + HALF_NUMBER * height for note in notes]
+    length, at, foot = scale_bar(built.above, notes, step, first, last)
     top = foot + length
     built.above.append(
         line("offset:scale", "比例尺" if zh else "Scale", SCALE_COLOR, [at, at], [foot, top])
@@ -229,18 +425,25 @@ def plan(context: PlanContext) -> LayerPlan:
     }
     number = f"{length:.10g}" + (f" {unit}" if unit not in ("", "unspecified") else "")
     built.notes = [
+        *notes,
         {
             "kind": "text",
             "x": at + (BAR_GAP + HALF_LETTER * len(number)) * (last - first),
             "y": foot + length / 2,
             "text": number,
             "at": "data",
-        }
+        },
     ]
     if lifted.get("means"):
         built.disclosures = [
             "同一 X 的多个读数取均值。" if zh else "Readings at the same X are averaged."
         ]
+    if request := result["spec"]["offset"].get("peakFit"):
+        built.disclosures += [
+            sentence(text) + ("。" if zh else ".")
+            for text in [fitted_by(request, zh), *doubtful(result, zh)]
+        ]
+    built.disclosures += left_out(result, crowded, zh)
     return built
 
 

@@ -128,6 +128,18 @@ export function ChartNumbers({ chart, spec, language }: { chart: ScientificChart
         </span>;
       })}
     </Typography>)}
+    {chart.offsetCurves?.peakFit?.some(({ fit }) => fit?.components.length) && <TableContainer tabIndex={0}>
+      <Table size="small" aria-label={t("Peaks", "峰")} sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <TableHead><TableRow>
+          <TableCell scope="col">{t("Curve", "曲线")}</TableCell>
+          {[t("Centre ± SE", "中心 ± 标准误"), t("FWHM ± SE", "半高全宽 ± 标准误"), t("Area ± SE", "面积 ± 标准误")].map((name) => <TableCell key={name} scope="col" align="right">{name}</TableCell>)}
+        </TableRow></TableHead>
+        <TableBody>{chart.offsetCurves.peakFit.flatMap(({ group, fit }) => (fit?.components ?? []).map((peak) => <TableRow key={JSON.stringify([group, peak.position])}>
+          <TableCell component="th" scope="row">{group ?? t("Undeclared group", "未声明分组")}</TableCell>
+          {(["centre", "width", "area"] as const).map((key) => <TableCell key={key} align="right" sx={{ whiteSpace: "nowrap" }}>{peak[key].text}</TableCell>)}
+        </TableRow>))}</TableBody>
+      </Table>
+    </TableContainer>}
     {chart.densityMethods.map((d, i) => <Typography variant="body2" key={i}>
       {d.group ?? t("Undeclared", "未声明")} · Gaussian KDE · h={Number(d.bandwidth.toPrecision(8))} ({d.bandwidthRule}) ·
       {d.scale} · {t("Support", "范围")}=[{d.support.map((v) => Number(v.toPrecision(6))).join(", ")}] ·

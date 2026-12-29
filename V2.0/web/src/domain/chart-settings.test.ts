@@ -46,6 +46,16 @@ it("asks for the step between curves as typed, 0 too, and leaves an empty one to
   expect(settingsOfChart(saved({ ...asked("").spec!, offset: { step: null } })).curveStep).toBe("");
 });
 
+it("asks for the peaks of each curve where they are wanted, without the places chosen for one", () => {
+  const peakFit = { shape: "lorentzian" as const, baseline: "line" as const, positions: [3], low: 1 };
+  const asked = (over: Partial<ChartSettings>) => chartChoices({ ...newChartSettings(), kind: "offset_lines", peakFit, ...over }, { mapping: { x: "x" }, groups: [], levels: [] }, "en").spec!;
+  expect(asked({}).offset).toEqual({});
+  expect(asked({ curvePeaks: true, curveStep: "2" }).offset).toEqual({ step: 2, peakFit: { shape: "lorentzian", baseline: "line", low: 1 } });
+  expect(asked({ curvePeaks: true, kind: "xy" }).offset).toBeUndefined();
+  expect(settingsOfChart(saved(asked({ curvePeaks: true })))).toMatchObject({ curvePeaks: true, peakFit: { ...peakFit, positions: null } });
+  expect(settingsOfChart(saved(asked({}))).curvePeaks).toBe(false);
+});
+
 it("leaves the rows of a heat map to the table, and the levels of the next kind too", () => {
   const data = { mapping: { group: "sample", factorB: "gene" }, groups: ["S1"], levels: ["G1", "G2"] };
   const heat: ChartSettings = { ...newChartSettings(), kind: "heat_grid", cells: "pearson" };

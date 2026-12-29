@@ -16,6 +16,7 @@ from test_research_charts import prepared_csv
 from test_template_difference import Lab, checked, lab, plan_of, second_batch, source
 
 from labviz_api.clear_layout import spread
+from labviz_api.engine.layers import LAYERS
 from labviz_api.engine.layers.offset_lines import found_step, round_number
 from labviz_api.figure_spec import FigureSpec
 from labviz_api.plan_axes import apply_axis_controls
@@ -27,6 +28,7 @@ from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
 from labviz_api.research_figure_render import render_board
 from labviz_api.research_outputs import chart_caption
+from labviz_api.result_difference import difference, result_facts
 
 __all__ = ["lab"]
 
@@ -205,6 +207,112 @@ def test_the_export_draws_the_names_apart_and_inside_the_page(
     assert len(names) == 12
     assert all(a.y1 <= b.y0 + 1 for a, b in zip(names, names[1:], strict=False))
     assert all(name.x1 <= page.x1 for name in names)
+
+
+def spectra(count: int = 4, flat: bool = False) -> str:
+    """Two peaks that move and grow from curve to curve, with noise."""
+    rng, x = np.random.default_rng(7), np.linspace(1000, 1800, 201)
+    curves = {}
+    for index in range(count):
+        first = (60 + 25 * index) / (1 + ((x - 1350 - index) / 26) ** 2)
+        second = 90 / (1 + ((x - 1585 + index) / 17) ** 2)
+        curves[f"s{index}"] = (first + second + 5 + rng.normal(0, 1, x.size)).round(3).tolist()
+    if flat:
+        curves["none"] = [5.0] * x.size
+    return table(curves, x.tolist())
+
+
+def test_the_peaks_of_each_curve_are_those_of_a_chart_of_it_alone() -> None:
+    request = {"shape": "lorentzian", "baseline": "line", "low": 1200}
+    curves = chart(spectra(), offset={"peakFit": request})["offsetCurves"]["curves"]
+    assert len(curves) == 4
+    for curve in curves:
+        rows = [r for r in spectra().split("\n")[1:] if r.endswith("," + curve["group"])]
+        alone = prepared_csv("\n".join(["shift,v,g", *rows]), x="shift", group="g")
+        spec = ScientificChartSpec.model_validate({"kind": "peaks", "peakFit": request})
+        fitted = compute_chart(alone, new_chart_spec(alone, spec))["peakFit"]
+        assert curve["peakFit"]["fit"] == {key: fitted[key] for key in curve["peakFit"]["fit"]}
+        assert len(fitted["components"]) == 2
+
+
+def boxes(notes: list[dict[str, Any]], height: float) -> list[tuple[float, float, float, float]]:
+    return [
+        (n["x"] - 0.008 * len(n["text"]) * 800, n["x"] + 0.008 * len(n["text"]) * 800)
+        + (n["y"] - 0.025 * height, n["y"] + 0.025 * height)
+        for n in notes
+    ]
+
+
+@pytest.mark.parametrize("step", [None, 0, 20, 60])
+@pytest.mark.parametrize("count", [1, 4, 9])
+def test_numbers_of_peaks_lie_on_no_curve_and_what_has_no_room_is_told(
+    count: int, step: float | None
+) -> None:
+    peaks = {"shape": "lorentzian", "baseline": "line"}
+    plan = marked_plan(chart(spectra(count), offset={"step": step, "peakFit": peaks}))
+    drawn = plan["panels"][0]
+    *numbers, _ = drawn["notes"]
+    curves = [m for m in drawn["marks"] if m["id"].startswith("offset:") and m["group"] != "Scale"]
+    rules = [m["y"][0] for m in drawn["marks"] if m["id"].startswith("offset-zero:")]
+    assert len(rules) == count
+    values = [value for curve in curves for value in curve["y"]]
+    placed = boxes(numbers, max(values) - min(values))
+    for index, (left, right, low, high) in enumerate(placed):
+        for curve in curves:
+            fine = np.linspace(left, right, 200)
+            y = np.interp(fine, curve["x"], curve["y"])
+            assert not np.any((y > low) & (y < high))
+        assert not any(
+            a < right and left < b and c < high and low < d for a, b, c, d in placed[:index]
+        )
+        assert not any(low < rule < high for rule in rules)
+        assert high < drawn["axes"]["y"]["domain"][1]
+    told = [line for line in plan["disclosures"] if "no room" in line]
+    assert len(numbers) + (int(told[0].split()[0]) if told else 0) == 2 * count
+    if step is None and count <= 4:
+        assert len(numbers) == 2 * count
+
+
+def test_new_data_are_compared_peak_by_peak_within_each_curve() -> None:
+    asked = {"peakFit": {"shape": "lorentzian", "baseline": "line"}}
+    before = result_facts(chart(spectra(2), offset=asked))
+    # Another range leaves out the first peak: the second keeps its place and gets number 1.
+    after = result_facts(chart(spectra(2), offset={"peakFit": {**asked["peakFit"], "low": 1470}}))
+    rows = [r for r in difference(before, after)["rows"] if r["name"] == "centre"]
+    assert [(r["group"], round(r["level"])) for r in rows if r["before"] and r["after"]] == [
+        ("s0", 1585),
+        ("s1", 1584),
+    ]
+    assert all(abs(r["change"]) < 1 for r in rows if r["before"] and r["after"])
+    gone = [(r["group"], round(r["level"])) for r in rows if not r["after"]]
+    assert gone == [("s0", 1350), ("s1", 1351)]
+
+
+def test_a_curve_without_peaks_is_named_and_refuses_nothing() -> None:
+    result = chart(spectra(2, flat=True), offset={"peakFit": {}})
+    assert result["offsetCurves"]["curves"][2]["peakFit"] == {"refused": "fit-parameter-boundary"}
+    said = marked_plan(result)["disclosures"]
+    assert "No peaks were fitted to: none." in said
+    assert any(line.startswith("Pseudo-Voigt peaks and a curved baseline, fitted") for line in said)
+
+
+def test_a_curve_that_the_shape_does_not_suit_is_named_in_the_chart_and_its_caption() -> None:
+    # Lorentzian curves fitted as Gaussian ones leave a pattern.
+    result = chart(spectra(1), offset={"peakFit": {"shape": "gaussian", "baseline": "line"}})
+    said = "errors of their peaks are larger than stated: s0"
+    assert any(said in line for line in marked_plan(result)["disclosures"])
+    assert said in (LAYERS["offset_lines"].method(result, False) or "")
+
+
+def test_places_of_peaks_are_for_one_curve_and_dates_have_none() -> None:
+    with pytest.raises(ValueError, match="one curve"):
+        ScientificChartSpec.model_validate(
+            {"kind": "offset_lines", "offset": {"peakFit": {"positions": [3]}}}
+        )
+    dates = [f"2026-01-{day:02}" for day in range(1, 11)]
+    with pytest.raises(PreparationError) as refused:
+        chart(table({"a": HILL}, dates), offset={"peakFit": {}})
+    assert refused.value.code == "fit-dates"
 
 
 def test_a_figure_holds_the_chart_and_its_caption_names_the_step() -> None:

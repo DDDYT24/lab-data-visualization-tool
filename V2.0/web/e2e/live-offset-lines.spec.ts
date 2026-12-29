@@ -33,6 +33,19 @@ for (const locale of ["en", "zh"]) {
     // What the server found is told in the empty field.
     await expect(step).toHaveAttribute("placeholder", t("Automatic (20)", "自动（20）"));
     await look("found");
+    // Peaks of each curve: over them in the figure, with their errors in the results.
+    await charts.getByRole("checkbox", { name: t("Peaks", "标出峰位") }).check();
+    await charts.getByRole("button", { name: t("Lorentzian", "洛伦兹"), exact: true }).click();
+    await expect(step).not.toHaveAttribute("placeholder", t("Automatic (20)", "自动（20）"));
+    await page.mouse.move(5, 5);
+    await look("peaks");
+    await charts.getByRole("button", { name: t("Results", "结果"), exact: true }).click();
+    const peaks = charts.getByRole("table", { name: t("Peaks", "峰") });
+    await expect(peaks.getByRole("row")).toHaveCount(9);
+    await expect(peaks.getByRole("row").nth(1)).toContainText(/Untreated|未处理/);
+    await expect(peaks.getByRole("row").nth(1)).toContainText(/13\d\d\.\d+ ± /);
+    await peaks.scrollIntoViewIfNeeded();
+    await look("results");
     await step.fill("-1");
     await expect(charts.getByText(t("Enter 0 or more.", "请输入 0 或更大的数。"))).toBeVisible();
     await step.fill("120");

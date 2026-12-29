@@ -82,7 +82,7 @@ export type ScientificChartSpec = {
   /** Absent in every chart but a heat map. */
   heat?: { show: CellShow };
   /** Absent in every chart but curves above each other; without a step the server finds one. */
-  offset?: { step?: number | null };
+  offset?: { step?: number | null; peakFit?: PeakFit };
 };
 type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
 /**
@@ -153,7 +153,11 @@ export const scientificChartSchema = chartHeader.extend({
   peakFit: fittedPeaksSchema.optional(),
   bins: z.object({ width: z.number() }).optional(),
   heat: z.object({ rows: z.array(z.string()) }).optional(),
-  offsetCurves: z.object({ step: z.number(), chosen: z.boolean() }).optional(),
+  offsetCurves: z.object({
+    step: z.number(), chosen: z.boolean(),
+    /** Where peaks are asked for: those of each curve, or why it has none. */
+    peakFit: z.array(z.object({ group: z.string().nullable(), fit: fittedPeaksSchema.optional(), refused: z.string().optional() })).optional(),
+  }).optional(),
   sources: researchDataSchema.shape.sources,
   rows: researchDataSchema.shape.observations,
   groups: z.array(z.object({

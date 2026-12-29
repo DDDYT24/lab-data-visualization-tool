@@ -1394,7 +1394,8 @@
     },
     "offset": {
       "title": "错开",
-      "step": "曲线之间的间距"
+      "step": "曲线之间的间距",
+      "peaks": "标出峰位"
     },
     "bins": {
       "title": "区间",
@@ -1857,6 +1858,7 @@
       "tidy": "整理表格",
       "cells": "单元格内容",
       "curveStep": "曲线间距",
+      "curvePeaks": "曲线上的峰位",
       "barWidth": "区间宽度",
       "barHeight": "柱高",
       "peakShape": "峰形",

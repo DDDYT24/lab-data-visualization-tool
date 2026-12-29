@@ -294,7 +294,9 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     onTake: (kind) => { if (pairable && kind === pairedKind) onPairRows!(); else if (kind !== settings.kind) editor.change(changedKind(settings, kind), true); } });
   const peaks = useMemo(() => drawnPeaks(shownChart?.peakFit?.components, plan), [shownChart, plan]);
   const span = useMemo(() => dataEnds(plan), [plan]);
-  const peekInput = peek && spec?.peakFit && source ? JSON.stringify({ spec: { ...spec, peakFit: askedPeakFit(peek) }, ...source }) : null;
+  const peekSpec = !peek || !spec ? null : spec.peakFit ? { ...spec, peakFit: askedPeakFit(peek) }
+    : spec.offset?.peakFit ? { ...spec, offset: { ...spec.offset, peakFit: askedPeakFit({ ...peek, positions: null }) } } : null;
+  const peekInput = peekSpec && source ? JSON.stringify({ spec: peekSpec, ...source }) : null;
   const peeked = useTypePictures({ projectId, wanted: peekInput ? { [settings.kind]: peekInput } : {}, order: [settings.kind], idle: active && !busy && !computing && size <= LIVE_VALUES, drawn: null })[settings.kind];
   // One that was taken stays until its figure is drawn.
   const peekPlan = peekInput && peeked?.of === peekInput && !(upToDate && sameValue(peek, settings.peakFit)) ? peeked.plan : null;

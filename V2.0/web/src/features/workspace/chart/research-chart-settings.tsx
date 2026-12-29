@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { keyframes } from "@emotion/react";
-import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, Checkbox, Collapse, FormControlLabel, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslations } from "next-intl";
@@ -14,7 +14,7 @@ import { focusRing, moves, spring, still } from "@/components/common/styles";
 import { ChartDetails } from "./chart-details";
 import { ChartPartSettings, SummaryUnit, testProps, type ChartSettingsProps } from "./chart-part-settings";
 import { partKey, samePart, type ChartPart } from "./chart-parts";
-import { ChartPeaks } from "./chart-peaks";
+import { ChartPeaks, PeakOptions } from "./chart-peaks";
 import { OrderList } from "./order-list";
 import { ChartTestChoice, ChartTestNeeds, ChartTestTip } from "./research-chart-test";
 
@@ -146,6 +146,11 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
         helperText={choices.badCurveStep ? t("notNegative") : undefined} onChange={(event) => change({ curveStep: event.target.value })}
         placeholder={curveStep === undefined ? t("automatic") : t("bins.automatic", { width: String(curveStep) })}
         slotProps={{ htmlInput: { min: 0, step: "any" }, inputLabel: { shrink: true } }} />
+      <FormControlLabel label={t("offset.peaks")} sx={{ m: 0, mt: 1 }} slotProps={{ typography: { variant: "body2" } }}
+        control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.curvePeaks} onChange={(_, curvePeaks) => change({ curvePeaks }, true)} />} />
+      <Collapse in={settings.curvePeaks} timeout={200} unmountOnExit sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
+        <Stack spacing={1.5} sx={{ pt: 0.5 }}><PeakOptions editor={props.editor} span={props.span} onPeek={props.onPeek} /></Stack>
+      </Collapse>
     </Box>}
     {choices.takes("heat") && <Box>
       {heading(t("cells.title"))}

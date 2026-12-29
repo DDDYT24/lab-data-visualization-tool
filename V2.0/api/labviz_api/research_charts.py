@@ -167,6 +167,14 @@ class OffsetSpec(ResearchModel):
     #: How much higher each curve is drawn than the one below it; without it a round step at
     #: which no curve touches the next.
     step: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    #: Peaks fitted to each curve by itself, their centres written over them; absent, none are.
+    peak_fit: PeakFitSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def check_peaks(self) -> OffsetSpec:
+        if self.peak_fit is not None and self.peak_fit.positions is not None:
+            raise ValueError("Places of peaks are chosen in a chart of one curve.")
+        return self
 
 
 class ScientificChartSpec(ResearchModel):
@@ -641,7 +649,8 @@ def _compute_chart(
         if prepared.get("xKind"):
             # Absent for numbers, whose results stay as they were.
             result["xKind"] = prepared["xKind"]
-            if spec.fit is not None or spec.peak_fit is not None:
+            peaks = spec.peak_fit or (spec.offset and spec.offset.peak_fit)
+            if spec.fit is not None or peaks is not None:
                 raise PreparationError(
                     "fit-dates", "A curve needs X as numbers, such as the days since the start."
                 )
