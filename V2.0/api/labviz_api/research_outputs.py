@@ -85,6 +85,18 @@ def csv_bytes(rows: list[dict[str, Any]], headers: list[str]) -> bytes:
     return stream.getvalue().encode("utf-8-sig")
 
 
+def data_files(
+    contents: dict[str, Any], sheets: list[tuple[str, list[Any]]], created_at: str
+) -> dict[str, bytes]:
+    """The files of a package that are as long as its data, written where drawings are made:
+    rows with their headers as CSV, other values as JSON, and the workbook."""
+    files = {
+        name: csv_bytes(*value) if isinstance(value, tuple) else encoded(value)
+        for name, value in contents.items()
+    }
+    return {**files, SOURCE_WORKBOOK: workbook_bytes(sheets, created_at)}
+
+
 def chart_method(science: dict[str, Any]) -> dict[str, Any]:
     """How a research chart was computed; density grids stay in the analysis file."""
     return {
@@ -520,11 +532,12 @@ def materialize(
     store: ResearchStore, project_id: str, board_id: str, tiff: bytes, apart: Apart
 ) -> tuple[dict[str, Any], OutputNotes, dict[str, bytes]]:
     """The files of a package; `apart` calls a function outside this process. Many values take
-    seconds to be written as a workbook, and all other work would be slow meanwhile."""
+    seconds to be written as text and as a workbook, and all other work would be slow meanwhile."""
     board = read_board(store, project_id, board_id)
     artifacts = artifact_row(store, project_id, board_id)
     files = {"figure." + kind: bytes(artifacts[kind]) for kind in ("svg", "png", "pdf")}
     files["figure.tiff"] = tiff
+    contents: dict[str, Any] = {}
     panels: list[dict[str, Any]] = []
     legends_en, legends_zh, methods_en, methods_zh = [], [], [], []
     sheets: list[tuple[str, list[Iterable[Any]]]] = []
@@ -687,8 +700,8 @@ def materialize(
                     "method": chart_method(layer["scientific"]),
                 }
             )
-        files[f"panels/{label}-source.csv"] = csv_bytes(csv_rows, headers)
-        files[f"panels/{label}-analysis.json"] = encoded(analysis)
+        contents[f"panels/{label}-source.csv"] = csv_rows, headers
+        contents[f"panels/{label}-analysis.json"] = analysis
         annotations = []
         test_methods_en, test_methods_zh = [], []
         tab_name = sheet_name(label, used_sheet_names)
@@ -720,7 +733,7 @@ def materialize(
             filename = f"panels/{label}-analysis.json"
             if index:
                 filename = f"panels/{label}-layer-{index + 1}-analysis.json"
-                files[filename] = encoded(layer_science)
+                contents[filename] = layer_science
             if stored := layer_science.get("analysis"):
                 annotation = statistical_annotation(stored, identifier)
                 annotation["source"] = filename
@@ -843,7 +856,7 @@ def materialize(
     head = ["panel", "sheet", "chartId", "revisionId", "resultSha256", "method"]
     head += ["methodVersion", "source"]
     sheets.append((ANALYSIS_SHEET, [head, *analysis_rows]))
-    files[SOURCE_WORKBOOK] = apart(workbook_bytes, sheets, board["createdAt"])
+    files |= apart(data_files, contents, sheets, board["createdAt"])
     notes = OutputNotes(
         legend_en="\n\n".join(legends_en),
         legend_zh="\n\n".join(legends_zh),

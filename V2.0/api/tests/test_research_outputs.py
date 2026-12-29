@@ -29,6 +29,7 @@ from labviz_api.research_outputs import (
     PLOT_COLUMNS,
     analysis_method,
     chart_caption,
+    data_files,
     plot_rows,
     sheet_name,
 )
@@ -255,7 +256,7 @@ def test_r20_paragraphs_annotations_and_workbook_reproduce_stored_results(tmp_pa
 def test_a_package_is_written_while_the_table_can_be_edited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The workbook of thousands of values takes seconds: it is written in the export process,
+    """The files with thousands of values take seconds: they are written in the export process,
     and the turn belongs to the next edit."""
     held: list[bool] = []
     with TestClient(create_app(settings(tmp_path))) as client:
@@ -267,7 +268,7 @@ def test_a_package_is_written_while_the_table_can_be_edited(
         turn = client.app.state.research.execution  # type: ignore[attr-defined]
 
         def apart(work: ResearchWork, function: Any, *args: Any) -> Any:
-            assert function is workbook_bytes
+            assert function is data_files
             held.append(turn.locked())
             return work.exports.run(None, function, *args)
 
