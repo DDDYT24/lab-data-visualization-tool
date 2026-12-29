@@ -27,6 +27,8 @@ IN_SQL = {
     "research_chart_store.py",
     # The kind of a table, compared with those known here.
     "research_store.py",
+    # Where a chart of another project was made, which only this module writes.
+    "research_brought_charts.py",
 }
 #: Who may say that a later version saved something.
 NAMES_IT = {"refusals.py", "saved_work.py", "engine/layers/__init__.py", "repository.py"}

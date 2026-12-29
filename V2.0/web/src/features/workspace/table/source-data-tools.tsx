@@ -7,7 +7,7 @@ import { z } from "zod";
 import { useDesktopDraft } from "@/components/layout/desktop-session";
 import { request } from "@/lib/api/labviz-api";
 import { useRefusalText } from "@/lib/use-refusal-text";
-import { DesktopDataTools } from "./desktop-data-tools";
+import { DesktopDataTools } from "@/components/common/desktop-data-tools";
 
 const schema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false), reason: z.string() }),

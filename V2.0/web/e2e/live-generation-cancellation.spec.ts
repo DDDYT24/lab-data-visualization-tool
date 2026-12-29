@@ -34,7 +34,7 @@ for (const width of [1440, 390]) {
       const chart = board.getByRole("combobox", { name: "Chart for panel A", exact: true });
       await expect(chart).toBeEnabled();
       await chart.click();
-      await page.getByRole("option").last().click();
+      await page.getByRole("option").filter({ hasNotText: "From another project" }).last().click();
       await board.getByText("Figure appearance and shared axes", { exact: true }).click();
       await board.getByRole("combobox", { name: "Canvas width preset" }).click();
       await page.getByRole("option", { name: "Custom", exact: true }).click();

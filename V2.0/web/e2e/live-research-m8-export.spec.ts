@@ -68,14 +68,15 @@ async function download(control: Locator, file: string) {
   expect(await artifact.failure()).toBeNull();
 }
 
-async function expectPreflightAbove(preflight: Locator, control: Locator) {
-  await expect(preflight).toBeVisible();
-  await expect(control).toBeVisible();
+/** The files stand first, so that a check that arrives moves none of them. */
+async function expectAbove(upper: Locator, lower: Locator) {
+  await expect(upper).toBeVisible();
+  await expect(lower).toBeVisible();
   // The page still settles as a chart loads: two boxes taken apart are not of one layout.
   await expect(async () => {
-    const position = (await preflight.boundingBox())!;
-    const below = (await control.boundingBox())!;
-    expect(await preflight.boundingBox()).toEqual(position);
+    const position = (await upper.boundingBox())!;
+    const below = (await lower.boundingBox())!;
+    expect(await upper.boundingBox()).toEqual(position);
     expect(position.y + position.height).toBeLessThanOrEqual(below.y + 1);
   }).toPass({ timeout: 10_000 });
 }
@@ -182,7 +183,7 @@ for (const locale of ["en", "zh"] as const) {
       const cleanText = t("No problems found", "未发现问题");
       await select(charts, t("Saved charts", "已保存图表"), /^M8 /);
       const clean = charts.getByText(cleanText, { exact: true });
-      await expectPreflightAbove(clean, png);
+      await expectAbove(png, clean);
       const preview = charts.getByRole("img", { name: "M8 Rateindex α", exact: true });
       await expect(preview.locator("canvas")).toBeVisible();
       await expect.poll(() => preview.evaluate(() => {
@@ -203,7 +204,7 @@ for (const locale of ["en", "zh"] as const) {
       await expect(preflight.getByRole("heading", { name: t("Panel A", "面板 A"), exact: true })).toBeVisible();
       const warning = preflight.getByRole("listitem").filter({ hasText: t("Some SD bars use very small samples.", "部分 SD 误差线的样本量过小。") });
       await expectFits(page, warning, width);
-      await expectPreflightAbove(preflight, png);
+      await expectAbove(png, preflight);
       await expectFits(page, png, width);
       await expect(charts.getByRole("button", { name: t("Download TIFF", "下载 TIFF"), exact: true })).toBeEnabled();
       await preflight.screenshot({ path: testInfo.outputPath("chart-preflight.png"), animations: "disabled" });
@@ -229,7 +230,7 @@ for (const locale of ["en", "zh"] as const) {
       const figurePreflight = report.findings.length ? inspector.getByRole("region", { name: title, exact: true })
         : inspector.getByText(cleanText, { exact: true });
       const figurePng = inspector.getByRole("link", { name: t("Download figure PNG", "下载组合图 PNG"), exact: true });
-      await expectPreflightAbove(figurePreflight, figurePng);
+      await expectAbove(figurePreflight, figurePng);
       if (report.findings.length) {
         await expect(figurePreflight.getByRole("listitem")).toHaveCount(report.findings.length);
         const findings: string[] = report.findings.map((finding: { en: string; zh: string }) => finding[locale]);

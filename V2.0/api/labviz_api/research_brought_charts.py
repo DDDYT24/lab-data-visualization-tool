@@ -18,7 +18,7 @@ from .repository import DELETED
 from .research_dataset import copy_version
 from .research_panel_headers import remember_header, scientific_header, source_header
 from .research_store import ResearchStore
-from .saved_work import captured_panel, chart_choices, chart_result, panel_kind
+from .saved_work import captured_panel, chart_choices, chart_result, content, panel_kind
 
 
 class Origin(NamedTuple):
@@ -71,7 +71,7 @@ def bring_chart(store: ResearchStore, project_id: str, other: str, chart_id: str
         row = connection.execute(
             "SELECT header_json FROM research_panel_headers WHERE id=?", (chart_id,)
         ).fetchone()
-        header = json.loads(row["header_json"]) if row else None
+        header = content(row["header_json"]) if row else None
         # A chart that was brought there itself keeps the name of where it was made.
         origin = Origin(
             *(header or {}).get("origin", (other, chart_id, chart["revision_id"], titles[other]))

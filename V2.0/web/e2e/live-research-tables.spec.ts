@@ -248,7 +248,7 @@ test("edits of the grid, a chart's settings and a figure are taken back where th
   await page.getByRole("tab", { name: "Figures", exact: true }).click();
   const board = page.getByTestId("figure-workspace");
   await board.getByRole("combobox", { name: "Chart for panel A", exact: true }).click();
-  await page.getByRole("option").last().click();
+  await page.getByRole("option").filter({ hasNotText: "From another project" }).last().click();
   await page.getByRole("button", { name: "Save new layout revision" }).click();
   await expect(board.getByTestId("figure-save-state")).toHaveText("Saved locally");
   if (shots) await board.screenshot({ path: `${shots}/undo-figure.png` });

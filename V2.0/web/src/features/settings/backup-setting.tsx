@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 
 import { SettingsRow } from "./settings-row";
 
-const DesktopDataTools = dynamic(() => import("@/features/workspace/table/desktop-data-tools").then((module) => module.DesktopDataTools), { ssr: false });
+const DesktopDataTools = dynamic(() => import("@/components/common/desktop-data-tools").then((module) => module.DesktopDataTools), { ssr: false });
 const never = () => () => {};
 
 /** A backup on demand, and the way back from one: the data tools of a project, where they are looked for. */

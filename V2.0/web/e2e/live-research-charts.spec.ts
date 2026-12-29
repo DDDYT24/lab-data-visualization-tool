@@ -217,7 +217,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   await expect(rows.nth(2)).toHaveAttribute("aria-selected", "true");
   await select("Label style", "Stars");
   await dialog.getByRole("button", { name: "Add bracket" }).click();
-  await editor.getByRole("button", { name: /Drug − Vehicle/ }).press("Enter");
+  await editor.getByRole("button", { name: /Vehicle − Drug/ }).press("Enter");
   await expect(dialog.getByText(/Shapiro-Wilk/).first()).toBeVisible();
   await expect(dialog.getByRole("table", { name: "Chart source data" })).toContainText("comparison.csv");
   await expect(grid.locator('tr[aria-selected="true"]')).toHaveAttribute("tabindex", "0");
