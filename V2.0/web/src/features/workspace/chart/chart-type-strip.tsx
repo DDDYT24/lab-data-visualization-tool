@@ -97,13 +97,14 @@ export function ChartTypeStrip({ types, chosen, place = "table", ready = true, p
   /** The type whose lack is told. */
   const [told, setTold] = useState<ChartTypeKey | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
-  // One chosen elsewhere, as by undo, is brought into view, without moving the page.
+  // One chosen elsewhere, as by undo, or put in another place when the table is read, is brought into view, without moving the page.
+  const order = types.map(({ key }) => key).join();
   useEffect(() => {
     const list = strip.current, tile = list?.querySelector<HTMLElement>("[aria-pressed=true]");
     if (!list || !tile) return;
-    const left = tile.offsetLeft - list.offsetLeft;
+    const left = tile.offsetLeft;
     if (left < list.scrollLeft || left + tile.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = left - 8;
-  }, [chosen, ready]);
+  }, [chosen, ready, order]);
 
   const point = (key: ChartTypeKey | null, after = 0) => {
     clearTimeout(timer.current);
