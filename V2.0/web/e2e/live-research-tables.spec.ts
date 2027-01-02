@@ -105,7 +105,7 @@ test("a pasted grouped table gets canonical headers, and a header it cannot read
   await expect(research.getByTestId("research-table-status")).toContainText("21 cells pasted");
   await previewPreparation(page);
   await expect(page.getByTestId("research-counts")).toContainText("Independent units: 11");
-  await expect(details(page).getByText("Factor B: Time", { exact: true })).toBeVisible();
+  await expect(details(page).getByText("Second grouping (factor B): Time", { exact: true })).toBeVisible();
   const observations = page.getByRole("table", { name: "Research observations" });
   await expect(observations.getByRole("row").nth(2)).toContainText("WT 1.2");
   await expect(observations.getByRole("row").nth(2)).toContainText("Pasted table: 2, WT (2)");

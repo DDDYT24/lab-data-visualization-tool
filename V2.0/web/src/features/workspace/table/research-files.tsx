@@ -68,12 +68,13 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
       </Button>}
       <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
         {files.length ? files.map((file) => sourceName(file.name)).join(" + ")
-          : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? text("No research files yet.", "尚未选择研究文件。")}
+          : data?.sources.map((source) => sourceName(source.name)).join(" + ") ?? (busy ? "" : text("No research files yet.", "尚未选择研究文件。"))}
         {sourceRows !== null && ` · ${sourceRows} ${text("source rows", "原始行")}`}
       </Typography>
       {workbooks.notices(read)}
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))", gap: 2 }}>
         {roles.filter(([key]) => firstRoles.has(key)).map(roleInput)}
+        {newRoles.filter(([key]) => firstRoles.has(key)).map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
       </Box>
       <Accordion expanded={open} slotProps={{ transition: { onEntered: () => setUnfolded(true), onExit: () => setUnfolded(false) } }} onChange={(_, value) => change({ expandedSections: { ...form.expandedSections, metadata: value } })}>
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>{named ? tt("moreColumnsNamed", { count: named }) : tt("moreColumns")}</AccordionSummary>
@@ -84,7 +85,7 @@ export function ResearchFiles({ project, details: { form, change, wanted, lookFo
               onChange={(event) => edit({ ...plan, mapping: { ...plan.mapping, errorKind: event.target.value } })}>
               {errorKinds.map((kind) => <MenuItem key={kind} value={kind}>{tt(`errorKinds.${kind}`)}</MenuItem>)}
             </TextField>}
-            {newRoles.map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
+            {newRoles.filter(([key]) => !firstRoles.has(key)).map(([key, label]) => roleInput([key, tt(label), tt(label)]))}
             {plan.dateOrder && <Chip label={tt(`dateOrder.${plan.dateOrder}`)} disabled={busy} sx={{ alignSelf: "flex-start" }}
               onDelete={() => edit({ ...plan, dateOrder: undefined })} />}
             <TextField label={text("Unit when no unit column is mapped", "未映射单位列时使用的单位")}

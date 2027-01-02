@@ -67,7 +67,7 @@ const interactive = (chart: ScientificChart) => chart.hasPlan && chart.observati
 const UNFOLD_MS = 220;
 const reducible = { "@media (prefers-reduced-motion: reduce)": { transition: "none" } };
 
-export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false,
+export function ResearchChartWorkspace({ projectId, editor, revisionId, table = null, values = 0, saveTable, active = true, pending, unapplied = false, loading = false, onApply, restored: restoredData = false,
   place = "table", onNameColumn, onSaved, onColumns, onChart, onReadTable, trace, refreshKey = 0, mapping, groups = [], levels = [], times, fitGroupCount, onPairRows }: Partial<ChartData> & {
   projectId: string; editor: ChartEditor; revisionId: string | null; active?: boolean; onSaved?: () => void; refreshKey?: number;
   /** Told what the figure says of the table: the names of its columns in its order, their numbers, and the colours of its groups. */
@@ -86,6 +86,12 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   saveTable?: () => Promise<string | null>;
   /** What is on the screen cannot be drawn: nothing is there yet, or (`unapplied`) files wait to be applied. */
   pending: boolean; unapplied?: boolean;
+  /** Files are being read or saved: what they lack is not known yet. */
+  loading?: boolean;
+  /** Applies the files that wait, as they are set. */
+  onApply?: () => void;
+  /** The data on the screen are a draft of an earlier time. */
+  restored?: boolean;
   /** Whether the data are a table or files, and what leads to the field where a column of files gets a role. */
   place?: "table" | "files"; onNameColumn?: (role: string) => void;
 }) {
@@ -143,6 +149,10 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   const source: ChartDraftSource | null = useMemo(() => dataOf ? { chartId: dataOf } : table ? { table } : revisionId ? { revisionId } : null, [dataOf, table, revisionId]);
   const unchanged = opened !== null && opened.settings !== null && table === null && opened.revisionId === revisionId && sameChart(settings, opened.settings);
 
+  const [restored, setRestored] = useState(false);
+  if (restored && unchanged) setRestored(false);
+  const state = unchanged ? "saved" : restored || restoredData ? "restored" : "notSaved";
+
   // What waits to be saved is drawn and compared to the end: large as it is, and while another tab is shown.
   const input = !(active || saveAsked) || busy || !drawable || unchanged ? null
     : JSON.stringify({ spec, ...source! } satisfies ChartDraftInput);
@@ -163,6 +173,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     // Until 2.6 a saved chart was shown beside controls of its own. Those never used are the chart's now.
     if (!stored.openedSettings && sameValue(kept, newChartSettings())) return;
     setSettings(kept);
+    if (stored.unsaved !== false) setRestored(true);
     setOpened((old) => old && { ...old, settings: stored.openedSettings && !gone ? storedChartSettings(stored.openedSettings) : null });
     const { history: older } = stored as { history?: EditStack<ChartSettings> | null };
     if (older) editor.takeOver(older);
@@ -286,7 +297,8 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
   // A figure of another type, with its numbers, is not left standing for one that cannot be drawn.
   const dataPlace = older ? "chart" : place;
   const lacking = missingRoles(settings.kind, data.mapping, dataPlace === "files");
-  const unnamed = !upToDate && !busy && !draft.drawing && !draft.error && (table || older ? known !== null : revisionId !== null || unapplied) ? lacking : [];
+  const straight = [shownChart?.peakFit, ...(shownChart?.offsetCurves?.peakFit?.map(({ fit }) => fit) ?? [])].filter((fit) => !!fit);
+  const unnamed = !upToDate && !busy && !loading && !draft.drawing && !draft.error && (table || older ? known !== null : revisionId !== null || unapplied) ? lacking : [];
   const blank = unnamed.length > 0 || (!!draft.error && !upToDate && !!shownSpec && shownSpec.kind !== settings.kind);
   const pairable = !!onPairRows && dataPlace === "table" && missingRoles(pairedKind, data.mapping).length > 0;
   const types = useChartTypes({ projectId, source, place: dataPlace, data, onData, settings, language, known: older ? known !== null || !!draft.error : !table || known !== null || !!draft.error, live: size <= LIVE_VALUES,
@@ -365,7 +377,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
     "@media (min-width:1200px)": { gridTemplateColumns: "minmax(0,1fr) 288px" } }}>
     {/* Left of undo and details: what comes and goes here moves no button from under the pointer. */}
     {active && <InBar place="state">
-      {(shownChart || table) && <Tooltip describeChild title={text(unchanged ? "savedHere" : "notSavedHere")}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(unchanged ? "saved" : "notSaved")} /></Tooltip>}
+      {(shownChart || table) && <Tooltip describeChild title={text(`${state}Here`)}><Chip size="small" variant="outlined" data-testid="chart-state" color={unchanged ? "success" : "default"} label={text(state)} /></Tooltip>}
       {size > LIVE_VALUES && !unchanged && <Button size="small" variant="outlined" disabled={!drawable || busy || saveAsked || draft.drawing || draft.current} onClick={draft.redraw}>{text("redraw")}</Button>}
     </InBar>}
     {/* Stays while another tab is shown: a copy that is on its way is not given up. */}
@@ -375,9 +387,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       <Button size="small" variant="contained" disabled={!canSave && !saveAsked} onClick={() => setSaveAsked(true)}>{saveAsked ? text("saving") : text("saveChart")}</Button>
     </InBar>}
     <Stack component="section" aria-label={text("figure")} spacing={1} sx={{ minWidth: 0 }}>
-      {unapplied && <Alert severity="info">{t(
-        "Apply your research preparation before creating a chart. Existing charts keep their original revision.",
-        "请先应用研究数据准备，再创建图表。历史图表仍绑定原版本。")}</Alert>}
+      {unapplied && !busy && !loading && <Alert severity="info" data-testid="chart-unapplied" action={onApply && <Button color="inherit" size="small" onClick={onApply}>{text("apply")}</Button>}>{text("unapplied")}</Alert>}
       {error && <Alert severity="error">{error.tableSaved ? text("tableSavedOnly", { reason: refusalText(error.cause) })
         : <>{t("Chart unavailable: ", "图表暂不可用：")}{refusalText(error.cause)}</>}</Alert>}
       <LaterWork of="charts" count={history.later} />
@@ -415,7 +425,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
               <Box component="img" src={researchChartApi.artifact(projectId, chart.id, "png", false, true)}
                 alt={nameOf(savedSpec)} sx={{ width: "100%", height: "auto", bgcolor: "white" }} />
             </Stack>
-            : planOf || draft.drawing || busy ? <Skeleton height={CHART_HEIGHT} variant="rounded" />
+            : planOf || draft.drawing || busy || loading ? <Skeleton height={CHART_HEIGHT} variant="rounded" />
             : <Stack sx={{ height: CHART_HEIGHT, alignItems: "center", justifyContent: "center" }}>
               <Typography color="text.secondary">{text("figureHere")}</Typography></Stack>}
         </Box>
@@ -476,7 +486,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
           {history.charts.map((item) => <MenuItem key={item.id} value={item.id}>{nameOf(item.spec as ScientificChartSpec)} · {item.id.slice(0, 8)}</MenuItem>)}
         </TextField>}
         <ResearchChartSettings disabled={busy} editor={editor} choices={choices} data={data} showFit={showFit} language={language}
-          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} span={span} barWidth={shownChart?.bins?.width} curveStep={shownChart?.offsetCurves?.step} legend={!!plan?.panels[0]?.legend.length} rows={shownSpec?.heat?.show === "mean" ? shownChart?.heat?.rows : undefined} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
+          drawn={shownSpec} marksFit={compared?.marksFit ?? "all"} peaks={peaks} straight={straight.length > 0 && straight.every((fit) => fit.degree === 1)} onPairRows={pairable ? onPairRows : undefined} span={span} barWidth={shownChart?.bins?.width} curveStep={shownChart?.offsetCurves?.step} legend={!!plan?.panels[0]?.legend.length} rows={shownSpec?.heat?.show === "mean" ? shownChart?.heat?.rows : undefined} placing={placing} onPlacing={draft.error ? undefined : setPlacing} onPeek={setPeek} part={part} onPart={openPart} hovered={hovered} onHover={setHovered}
           numbers={part && <TraceNumbers part={part} tracing={tracing} language={language} current={part.kind === "test" ? resultsAreCurrent : upToDate} compared={resultsAreCurrent} />} />
       </Paper>
       {/* Below the figure, in a narrow window, the opened results hold the same comparisons. */}

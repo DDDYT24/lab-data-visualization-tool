@@ -199,7 +199,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
           mapping={entry === "files" ? project.plan.mapping : (view.data?.plan as PreparationPlan | undefined)?.mapping} groups={otherData ? none : chartGroups} levels={otherData ? none : chartLevels} times={otherData ? none : view.data?.times} fitGroupCount={otherData ? undefined : fitGroupCount}
           onPairRows={entry === "table" && table.tableType === "column" && groupColumns(table)?.map(({ columns }) => columns.length).join() === "1,1" ? project.pairRows : undefined}
           // While another revision takes over, a chart of the one before would be refused as out of date.
-          pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits}
+          pending={(waits && !draftTable) || (busy && operation !== "computing")} unapplied={entry === "files" && waits} loading={entry === "files" && busy} onApply={() => void project.applyFiles()} restored={project.restored}
           trace={entry === "table" ? trace : undefined} onColumns={tellTable} onChart={setSavedChart} onReadTable={project.readTableAs} onSaved={() => setChartGeneration((value) => value + 1)} />
       </Box>}
       </Box>

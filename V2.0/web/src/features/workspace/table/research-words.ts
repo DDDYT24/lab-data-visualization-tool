@@ -22,7 +22,7 @@ export const roles = [
   ["notes", "Notes", "实验备注"], ["recordLink", "Local record reference", "本地实验记录引用"],
 ] as const;
 /** What a first chart needs. The other roles are folded away. */
-export const firstRoles: ReadonlySet<string> = new Set(["value", "group"]);
+export const firstRoles: ReadonlySet<string> = new Set(["value", "group", "factorB"]);
 // Roles added in V2.5, worded from the messages.
 export const newRoles = [["factorB", "roleFactorB"], ["x", "roleX"]] as const;
 export const states: Record<string, [string, string]> = {

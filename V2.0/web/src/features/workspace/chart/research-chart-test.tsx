@@ -29,10 +29,10 @@ export type ChartTestProps = {
   value: TestSpec | null; mu: MuInput; onChange: (value: TestSpec | null, mu: MuInput, picked: boolean) => void;
 };
 
-/** What the chosen test assumes, or why none can be chosen. */
+/** What the chosen test assumes; before, which one is for what, or why none can be chosen. */
 export function ChartTestTip({ value, language, disabled }: Pick<ChartTestProps, "value" | "language"> & { disabled: boolean }) {
   const t = useTranslations("chartSettings");
-  if (!value) return disabled && <InfoTip label={t("part.test")}>{t("compareEc50First")}</InfoTip>;
+  if (!value) return <InfoTip label={t(disabled ? "part.test" : "whichTest")}><Box component="span" sx={{ display: "block", whiteSpace: "pre-line" }}>{t(disabled ? "compareEc50First" : "whichTestTip")}</Box></InfoTip>;
   const { assumes, note } = methods[value.method];
   return <InfoTip label={t("assumes")}>{assumes[language]}{note ? `${language === "zh" ? "" : " "}${note[language]}` : ""}</InfoTip>;
 }

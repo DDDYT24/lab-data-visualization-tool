@@ -160,7 +160,7 @@ test("new chart families and keyboard selection of a result-bound bracket", asyn
   await expect(research.getByText(/\d+ source rows/)).toBeVisible();
   await research.getByRole("button", { name: "Sample, unit, X and other columns" }).click();
   for (const [label, field] of [["Measurement value", "value"], ["Sample ID", "animal"],
-    ["Independent experimental unit", "animal"], ["Group", "genotype"], ["Factor B", "treatment"]]) {
+    ["Independent experimental unit", "animal"], ["Group", "genotype"], ["Second grouping (factor B)", "treatment"]]) {
     const control = research.getByRole("combobox", { name: label, exact: true });
     await control.fill(field);
     await control.press("Tab");

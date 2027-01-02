@@ -927,6 +927,40 @@ describe("a Prism file", () => {
     expect(container.querySelector('[data-testid="research-table-grid"]')!.textContent).toContain("supp");
   });
 
+  it("applies another column of a file beside the figure, in one step that can be undone", async () => {
+    const data = { ...savedView.data!, columns: ["v", "site", "depth"], plan: { ...(savedView.data!.plan as object), mapping: { value: "v", group: "site", factorB: "depth" } } };
+    const view = { ...savedView, data };
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
+    const preview = vi.spyOn(researchApi, "preview").mockResolvedValue({ token: "t", expectedRevision: view.revisionId, data } as never);
+    const apply = vi.spyOn(researchApi, "apply").mockResolvedValue(view as never);
+    await renderWorkspace("en", view as never);
+    const waiting = () => container.querySelector('[data-testid="chart-unapplied"]');
+    expect(waiting()).toBeNull();
+    // The second grouping is among the columns that are asked for first.
+    const field = container.querySelector<HTMLElement>('[data-role="factorB"]')!;
+    expect(field.closest('[role="region"]')).toBeNull();
+    await act(async () => field.querySelector<HTMLElement>('button[aria-label="Clear"]')!.click());
+    expect(preview).not.toHaveBeenCalled();
+    await vi.waitFor(async () => { await act(async () => {}); expect(waiting()).not.toBeNull(); });
+    await act(async () => waiting()!.querySelector("button")!.click());
+    expect(preview.mock.lastCall![1]).toMatchObject({ mapping: { value: "v", group: "site", factorB: null } });
+    expect(apply).toHaveBeenCalledExactlyOnceWith("empty-project", "t", view.revisionId);
+    expect(waiting()).toBeNull();
+  });
+
+  it("says nothing of missing files while they are being read", async () => {
+    vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: null } as never);
+    await renderWorkspace("en", emptyView as never);
+    await act(async () => button("Files")!.click());
+    expect(container.textContent).toContain("No research files yet.");
+    vi.spyOn(researchApi, "inspect").mockReturnValue(new Promise(() => {}) as never);
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Research source files"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["v,g\n1,a"], "long.csv", { type: "text/csv" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(container.textContent).not.toContain("No research files yet.");
+    expect(container.querySelector('[data-testid="chart-missing"]')).toBeNull();
+  });
+
   it("leaves out what a file has no value for, and takes it back", async () => {
     const data = { ...savedView.data!, summary: { ...savedView.data!.summary, states: { observed: 2, missing: 3 } } };
     const view = { ...savedView, data };

@@ -18,6 +18,8 @@ import { samePart, type ChartPart } from "./chart-parts";
 export type DrawnPeak = FittedPeak & { name: string; color?: string };
 
 export type PeakProps = {
+  /** The data gave a straight line under the peaks, also where a curve was asked for. */
+  straight?: boolean;
   /** Where the data begin and end on the x axis. */
   span?: [number, number];
   /** The fitted peaks of the figure on the screen, and what the workspace does with them. */
@@ -78,7 +80,7 @@ function RangeEnd({ label, value, placeholder, fits, onTake }: { label: string; 
 const heading = (text: string) => <Typography component="h3" variant="body2" sx={{ fontWeight: 600, px: 0.75, minHeight: 36, display: "flex", alignItems: "center", flex: 1 }}>{text}</Typography>;
 
 /** How peaks are fitted, of one curve or of each. An option that is pointed at is shown in the figure before it is taken. */
-export function PeakOptions({ editor: { settings, change }, span, onPeek }: Pick<PeakProps, "span" | "onPeek"> & { editor: ChartEditor }) {
+export function PeakOptions({ editor: { settings, change }, span, straight, onPeek }: Pick<PeakProps, "span" | "straight" | "onPeek"> & { editor: ChartEditor }) {
   const t = useTranslations("chartSettings");
   const fit = settings.peakFit;
   const choice = <T extends string>(name: string, options: readonly T[], value: T, label: (key: T) => string, taken: (key: T) => PeakFit) => <Box>
@@ -92,6 +94,7 @@ export function PeakOptions({ editor: { settings, change }, span, onPeek }: Pick
   return <>
     {choice(t("peak.shape"), peakShapes, fit.shape, (key) => t(`peak.shapes.${key}`), (shape) => ({ ...fit, shape }))}
     {choice(t("peak.baseline"), peakBaselines, fit.baseline, (key) => t(`peak.baselines.${key}`), (baseline) => ({ ...fit, baseline }))}
+    {fit.baseline === "curve" && straight && <Typography role="status" variant="body2" color="text.secondary" sx={{ px: 0.75 }}>{t("peak.straight")}</Typography>}
     <Box role="group" aria-label={t("peak.range")}>
       {heading(t("peak.range"))}
       <Stack direction="row" spacing={1} sx={{ pt: 0.75 }}>
@@ -103,7 +106,7 @@ export function PeakOptions({ editor: { settings, change }, span, onPeek }: Pick
 }
 
 /** How the peaks are fitted, and which. */
-export function ChartPeaks({ editor, span, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
+export function ChartPeaks({ editor, span, straight, peaks, placing = false, onPlacing, onPeek, hovered, onHover, onPart }: PeakProps & {
   editor: ChartEditor;
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void; onPart: (part: ChartPart) => void;
 }) {
@@ -118,7 +121,7 @@ export function ChartPeaks({ editor, span, peaks, placing = false, onPlacing, on
   // One that was taken out is gone at once, not when the next fit is there.
   const listed = fit.positions ? drawn.filter(({ position }) => fit.positions!.some((place) => samePlace(place, position))) : drawn;
   return <Stack spacing={1.5} data-testid="chart-peaks">
-    <PeakOptions editor={editor} span={span} onPeek={onPeek} />
+    <PeakOptions editor={editor} span={span} straight={straight} onPeek={onPeek} />
     <Box>
       <Stack direction="row" sx={{ alignItems: "center" }}>
         {heading(t("peak.list"))}

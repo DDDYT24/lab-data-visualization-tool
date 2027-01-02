@@ -43,10 +43,10 @@ it("adds a peak to those that were found, and takes out the one nearest to a pla
 
 describe("the list of peaks", () => {
   const change = vi.fn(), onPeek = vi.fn(), onHover = vi.fn(), onPart = vi.fn(), onPlacing = vi.fn();
-  const list = (peakFit: PeakFit = defaultPeakFit, drawn: DrawnPeak[] = peaks) => {
+  const list = (peakFit: PeakFit = defaultPeakFit, drawn: DrawnPeak[] = peaks, more = {}) => {
     [change, onPeek, onHover, onPart, onPlacing].forEach((one) => one.mockClear());
     const settings: ChartSettings = { ...newChartSettings(), peakFit };
-    const props = { editor: { settings, change }, peaks: drawn, onPeek, onPlacing, hovered: null, onHover, onPart } as unknown as Parameters<typeof ChartPeaks>[0];
+    const props = { editor: { settings, change }, peaks: drawn, onPeek, onPlacing, hovered: null, onHover, onPart, ...more } as unknown as Parameters<typeof ChartPeaks>[0];
     return show(<ChartPeaks {...props} />);
   };
   const rows = () => Array.from(container.querySelectorAll("li"), (row) => row.textContent);
@@ -81,6 +81,16 @@ describe("the list of peaks", () => {
     expect(container.textContent).toContain(en.chartSettings.peak.none);
     await press(en.chartSettings.peak.add);
     expect(onPlacing).toHaveBeenCalledWith(true);
+  });
+
+  it("says when the data gave a straight line where a curve was asked for", async () => {
+    const said = () => container.querySelector('[role="status"]')?.textContent;
+    await list({ ...defaultPeakFit, baseline: "curve" }, peaks, { straight: true });
+    expect(said()).toBe(en.chartSettings.peak.straight);
+    await list({ ...defaultPeakFit, baseline: "curve" });
+    expect(said()).toBeUndefined();
+    await list({ ...defaultPeakFit, baseline: "line" }, peaks, { straight: true });
+    expect(said()).toBeUndefined();
   });
 
   it("takes a range when its field is left, and never one that ends before it begins", async () => {

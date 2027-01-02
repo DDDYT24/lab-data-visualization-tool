@@ -927,6 +927,19 @@ describe("the figure on the screen and what is saved", () => {
     expect(container.querySelector('[data-testid="chart-unlike"]')?.textContent).toContain("Temperature (C), Nitrate");
   });
 
+  it("counts the known samples of a group only where the table names samples", async () => {
+    emptyHistory();
+    const groups = [["A", 0], ["B", 2]].map(([label, knownSamples]) => ({ label, observations: 3, knownSamples, unknownSamples: 0, independentUnits: null, summary: null, summaryN: null }));
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => {
+      const drawn = drawnChart(input);
+      return { ...drawn, chart: { ...drawn.chart, groups } } as never;
+    });
+    await render(); await settle();
+    await openResults();
+    expect(container.textContent).toContain("A · Independent units: unknown · Observations: 3");
+    expect(container.textContent).toContain("B · Independent units: unknown · Known samples: 2 · Observations: 3");
+  });
+
   it("offers to leave out the values of a file that have no group", async () => {
     emptyHistory();
     const groups = [{ label: "bc", observations: 3 }, { label: null, observations: 4 }];
@@ -1101,7 +1114,7 @@ describe("the figure on the screen and what is saved", () => {
     });
   });
 
-  it.each([[false, "Own", "Saved"], [true, "Theirs, changed", "Not saved"]] as const)(
+  it.each([[false, "Own", "Saved"], [true, "Theirs, changed", "Restored, not saved"]] as const)(
     "shows its own chart with its own settings where a later version's was open last (changed: %s)", async (unsaved, named, state) => {
       emptyHistory();
       const own = saved("own", { kind: "bar_points", title: "Own", locale: "en", jitterSeed: "s" });
@@ -1116,6 +1129,49 @@ describe("the figure on the screen and what is saved", () => {
         expect(container.querySelector<HTMLInputElement>('input[maxlength="160"]')!.value).toBe(named);
       });
     });
+
+  it("says that a draft was restored until it is saved", async () => {
+    emptyHistory();
+    vi.spyOn(researchChartApi, "create").mockImplementation(async (...[, , spec]) => saved("new", spec));
+    await withDesktopDraft({ ...newChartSettings(), title: "Mine", selectedChartId: null, unsaved: true }, async () => {
+      await settle();
+      expect(state()).toBe("Restored, not saved");
+      await generate();
+      expect(state()).toBe("Saved");
+      await title("Another");
+      expect(state()).toBe("Not saved");
+    });
+  });
+
+  it("says that files wait and applies them where the figure is, and nothing while they are read", async () => {
+    emptyHistory();
+    const onApply = vi.fn(), waiting = () => container.querySelector('[data-testid="chart-unapplied"]');
+    const files = { revisionId: null, place: "files", mapping: {}, unapplied: true, onApply } as const;
+    await render("en", 2, { ...files, loading: true });
+    await settle();
+    expect(waiting()).toBeNull();
+    expect(container.querySelector('[data-testid="chart-missing"]')).toBeNull();
+    await show("en", 2, files);
+    await settle();
+    expect(container.querySelector('[data-testid="chart-missing"]')).not.toBeNull();
+    await act(async () => waiting()!.querySelector("button")!.click());
+    expect(onApply).toHaveBeenCalledOnce();
+  });
+
+  it("offers to read rows as pairs beside the tests, and says which test is for what", async () => {
+    emptyHistory();
+    const onPairRows = vi.fn();
+    await render("en", 2, { revisionId: null, place: "table", table, mapping: {}, onPairRows });
+    await settle();
+    await open(null);
+    expect(buttonNamed("Which test?")).toBeDefined();
+    await act(async () => buttonNamed("Read each row as one pair")!.click());
+    expect(onPairRows).toHaveBeenCalledOnce();
+    await show("en", 2, { revisionId: null, place: "table", table, mapping: {} });
+    expect(buttonNamed("Read each row as one pair")).toBeUndefined();
+    await chooseTest("Welch's t-test");
+    expect(buttonNamed("Which test?")).toBeUndefined();
+  });
 
   it("keeps the step of an edit made while a saved chart is fetched", async () => {
     emptyHistory();
@@ -1338,14 +1394,14 @@ describe("the strip of chart types", () => {
     const onNameColumn = vi.fn();
     await render("en", 2, { place: "files", mapping: { value: "Value" }, onNameColumn });
     await vi.waitFor(async () => { await pause(20); expect(strip().querySelectorAll("img").length).toBe(5); });
-    expect(tile("factor_bar").title).toBe("Needs factor B");
+    expect(tile("factor_bar").title).toBe("Needs second grouping (factor B)");
     expect(line()).not.toBeNull();
     await act(async () => tile("factor_bar").click()); await pause(200);
     // Neither the old figure nor a number of it stays.
     expect(container.querySelector('[data-testid="drawing"]')).toBeNull();
     expect(line()).toBeNull();
     const missing = container.querySelector('[data-testid="chart-missing"]')!;
-    expect(missing.textContent).toContain("Map factor B in the data");
+    expect(missing.textContent).toContain("Map second grouping (factor B) in the data");
     await act(async () => buttonNamed("Choose the column")!.click());
     expect(onNameColumn).toHaveBeenCalledExactlyOnceWith("factorB");
     await show("en", 2, { place: "files", mapping: { value: "Value", factorB: "Time" }, onNameColumn }); await pause(400);

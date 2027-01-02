@@ -119,7 +119,8 @@ export function ChartNumbers({ chart, spec, language }: { chart: ScientificChart
     </Typography>}
     {chart.groups.map((g, i) => <Typography variant="body2" key={i}>
       {g.label ?? t("Undeclared group", "未声明分组")} · {t("Independent units", "独立单位")}: {g.independentUnits ?? t("unknown", "未知")} ·{" "}
-      {t("Known samples", "已知样本")}: {g.knownSamples} · {t("Observations", "观测")}: {g.observations}
+      {/* Without sample numbers in the table a 0 would read as data that were left out. */}
+      {g.knownSamples > 0 && <>{t("Known samples", "已知样本")}: {g.knownSamples} · </>}{t("Observations", "观测")}: {g.observations}
       {(g.cells ?? [g]).map((cell) => {
         const interval = cell.interval?.map((end) => Number(end.toPrecision(8))).join(", ");
         const label = g.cells ? `${cell.label} · ` : "";

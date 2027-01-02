@@ -215,9 +215,9 @@ test("files say in the place of the figure which column a type needs, and lead t
   await page.keyboard.type("reading");
   await page.keyboard.press("Escape");
   await tile(charts, "Grouped bar").click();
-  await expect(charts.getByTestId("chart-missing")).toContainText("Map factor B in the data");
+  await expect(charts.getByTestId("chart-missing")).toContainText("Map second grouping (factor B) in the data");
   await charts.getByRole("button", { name: "Choose the column", exact: true }).click();
-  const field = page.getByRole("combobox", { name: "Factor B", exact: true });
+  const field = page.getByRole("combobox", { name: "Second grouping (factor B)", exact: true });
   await expect(field).toBeFocused();
   await expect(field).toBeInViewport();
 });

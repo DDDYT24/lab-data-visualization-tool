@@ -22,6 +22,8 @@ type Props = ChartSettingsProps & {
   /** The part that is open; without one the settings of the whole figure are shown. */
   part: ChartPart | null; onPart: (part: ChartPart | null) => void;
   hovered: ChartPart | null; onHover: (part: ChartPart | null) => void;
+  /** Two columns of the same length may be pairs, which only the user can say. */
+  onPairRows?: () => void;
   /** What the open part says in numbers. */
   numbers?: ReactNode;
   /** Nothing can be set for the moment; an open part can still be left. */
@@ -95,7 +97,7 @@ export function ResearchChartSettings({ part: asked, onPart, hovered, onHover, n
 
 function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "part" | "numbers" | "disabled"> & { exists: (part: ChartPart) => boolean }) {
   const { editor: { settings, change }, choices, data, language, drawn, marksFit, barWidth, curveStep, rows } = props;
-  const t = useTranslations("chartSettings");
+  const t = useTranslations("chartSettings"), types = useTranslations("chartTypes");
   const xyText = useTranslations("researchChart");
   const { kind } = settings;
   const { layer, chosenSummary } = choices;
@@ -149,7 +151,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       <FormControlLabel label={t("offset.peaks")} sx={{ m: 0, mt: 1 }} slotProps={{ typography: { variant: "body2" } }}
         control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.curvePeaks} onChange={(_, curvePeaks) => change({ curvePeaks }, true)} />} />
       <Collapse in={settings.curvePeaks} timeout={200} unmountOnExit sx={{ "@media (prefers-reduced-motion: reduce)": { transition: "none !important" } }}>
-        <Stack spacing={1.5} sx={{ pt: 0.5 }}><PeakOptions editor={props.editor} span={props.span} onPeek={props.onPeek} /></Stack>
+        <Stack spacing={1.5} sx={{ pt: 0.5 }}><PeakOptions editor={props.editor} span={props.span} straight={props.straight} onPeek={props.onPeek} /></Stack>
       </Collapse>
     </Box>}
     {choices.takes("heat") && <Box>
@@ -169,6 +171,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
         <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
       </Stack>
       <ChartTestChoice {...testProps(props)} disabled={testsClosed} />
+      {props.onPairRows && <Button size="small" disabled={testsClosed} onClick={props.onPairRows} sx={{ alignSelf: "flex-start" }}>{types("pairRows")}</Button>}
       <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
     </Box>}
     {choices.markable && <Box>
