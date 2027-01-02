@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from openpyxl import load_workbook
 from test_figure_layout import figure
 from test_research_api import project, settings, unlock
@@ -118,6 +119,51 @@ def test_the_colours_turn_at_zero_only_where_values_lie_on_both_sides(
     cells = marks(chart([(values[0], "a", "x"), (values[1], "b", "x")]))["cells"]
     assert cells["colorDomain"] == domain
     assert ("#dddddd" in cells["palette"]) is middle
+
+
+def test_the_values_stand_in_the_cells_of_a_small_new_heat_map() -> None:
+    rows = [(0.0, "a", "x"), (-1.234, "a", "y"), (40.0, "b", "x")]
+    result = chart(rows)
+    panel = build_research_plan(result)["panels"][0]
+    # Three digits of the largest, all with the same decimals; the empty cell has its cross only.
+    assert [(note["x"], note["y"], note["text"]) for note in panel["notes"]] == [
+        (0.0, 0.0, "0.0"),
+        (1.0, 0.0, "40.0"),
+        (0.0, 1.0, "−1.2"),
+    ]
+    # Pale grey in the middle of the colours, dark red at their end.
+    assert [note.get("tone") for note in panel["notes"]] == [None, "light", None]
+    assert marks(result)["cells"]["colorTitle"] == "v"
+    related = chart([(float(i * i % 7), g, str(i)) for i in range(5) for g in "ab"], "pearson")
+    texts = [note["text"] for note in build_research_plan(related)["panels"][0]["notes"]]
+    assert texts == ["1.00"] * 4
+    # One saved before has none, and neither has one that is too fine for them.
+    result["spec"].pop("notes")
+    assert "notes" not in build_research_plan(result)["panels"][0]
+    for fine in (
+        [(float(i), "a", f"g{i}") for i in range(21)],
+        [(float(i), f"s{i}", "g") for i in range(25)],
+    ):
+        assert "notes" not in build_research_plan(chart(fine))["panels"][0]
+
+
+@pytest.mark.parametrize("grayscale", [False, True])
+def test_the_letters_stand_out_from_every_colour_of_a_cell(grayscale: bool) -> None:
+    def luminance(color: Any) -> float:
+        parts = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in color]
+        return float(sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), parts, strict=True)))
+
+    for values in ([float(i) for i in range(1, 21)], [float(i - 10) for i in range(20)]):
+        result = chart([(v, "a", f"g{i}") for i, v in enumerate(values)])
+        plan = build_research_plan(result, use_grayscale=grayscale)
+        cells, notes = plan["panels"][0]["marks"][0], plan["panels"][0]["notes"]
+        low, high = cells["colorDomain"]
+        colours = LinearSegmentedColormap.from_list("cells", cells["palette"], N=1024)
+        for value, note in zip(values, notes, strict=True):
+            ground = luminance(colours((value - low) / (high - low))[:3])
+            letters = luminance(to_rgb("#ffffff" if note.get("tone") else "#20252D"))
+            dark, light = sorted((ground, letters))
+            assert (light + 0.05) / (dark + 0.05) >= 3.9
 
 
 def test_what_a_heat_map_refuses() -> None:

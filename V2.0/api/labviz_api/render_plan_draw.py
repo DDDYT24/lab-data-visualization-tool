@@ -295,7 +295,7 @@ def draw_notes(ax: Any, notes: list[dict[str, Any]], lift: float = 0) -> None:
                 ha=note.get("align", "center"),
                 va="center",
                 clip_on=True,
-                **words,
+                **(words | {"color": "#ffffff"} if note.get("tone") == "light" else words),
             )
         elif kind == "hline":
             ax.axhline(note["value"], linestyle=LINE_STYLES[NOTE["ruleStyle"]], **line)

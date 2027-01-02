@@ -141,11 +141,52 @@
      "sourceRefs": []
     }
    ],
-   "legend": []
+   "legend": [],
+   "notes": [
+    {
+     "kind": "text",
+     "x": 0.0,
+     "y": 0.0,
+     "text": "44.6",
+     "at": "data"
+    },
+    {
+     "kind": "text",
+     "x": 1.0,
+     "y": 0.0,
+     "text": "28.2",
+     "at": "data",
+     "tone": "light"
+    },
+    {
+     "kind": "text",
+     "x": 0.0,
+     "y": 1.0,
+     "text": "24.0",
+     "at": "data",
+     "tone": "light"
+    },
+    {
+     "kind": "text",
+     "x": 0.0,
+     "y": 2.0,
+     "text": "24.6",
+     "at": "data",
+     "tone": "light"
+    },
+    {
+     "kind": "text",
+     "x": 1.0,
+     "y": 2.0,
+     "text": "18.8",
+     "at": "data",
+     "tone": "light"
+    }
+   ]
   }
  ],
  "disclosures": [
   "Each cell is a mean (n = 9); crossed cells have no value"
  ],
- "planHash": "e07b0b0d6dbaf0ff7ac16abdd1e8254628fa7906e99a5d72af17b6df54ab2a33"
+ "planHash": "5cdcd9b0bd022eae77785749feef007b6de1646c21c0053e04b85392548397e7"
 }

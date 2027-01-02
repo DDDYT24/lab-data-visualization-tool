@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { RenderPlan } from "@/domain/render-plan";
 
-import { buildPlanOption, PLAN_FOOT, PLAN_HEIGHT as HEIGHT, PLAN_ZOOM_IDS, planSelection, planText } from "./render-plan-option";
+import { buildPlanOption, PLAN_FOOT, PLAN_HEIGHT as HEIGHT, PLAN_ZOOM_IDS, planHeight, planSelection, planText } from "./render-plan-option";
 
 const ZOOM_STEP = 25;
 const RENDERER = { renderer: "canvas" } as const;
@@ -52,11 +52,12 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
   const measured = useCallback((box: HTMLElement | null) => { if (box?.clientWidth) setWidth(box.clientWidth); }, []);
   useEffect(() => { shown.current = { plan, onSelect }; }, [plan, onSelect]);
   const zoomed = view.start > 0 || view.end < 100;
+  const height = planHeight(plan.disclosures.length);
   const option = useMemo(() => {
-    const drawn = buildPlanOption({ fontFamily, plan, selected, zoomed, text: planText(zh), ...(width && { width }) });
+    const drawn = buildPlanOption({ fontFamily, plan, selected, zoomed, height, text: planText(zh), ...(width && { width }) });
     // Named for its plan, a mark of another plan replaces it whole instead of being merged with it.
     return { ...drawn, series: drawn.series.map((series) => "id" in series ? { ...series, id: `${plan.planHash}:${series.id}` } : series) };
-  }, [fontFamily, plan, selected, width, zh, zoomed]);
+  }, [fontFamily, height, plan, selected, width, zh, zoomed]);
   const events = useMemo(() => ({
     click: (params: { seriesIndex: number; dataIndex: number }) => {
       const ids = planSelection(shown.current.plan, params.seriesIndex, params.dataIndex);
@@ -81,7 +82,7 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
         data-testid="render-plan-chart"
         ref={measured}
         role="img"
-        sx={{ bgcolor: "white", minHeight: HEIGHT, touchAction: "pan-y", width: "100%" }}
+        sx={{ bgcolor: "white", minHeight: height, touchAction: "pan-y", width: "100%" }}
       >
         <ReactECharts
           notMerge={false}
@@ -90,12 +91,12 @@ export function RenderPlanChart({ fontFamily, label, onSelect, plan, selected, s
           onEvents={events}
           option={option}
           opts={RENDERER}
-          style={{ height: HEIGHT, width: "100%" }}
+          style={{ height, width: "100%" }}
         />
       </Box>
       {ready && over?.(ready)}
     </Box>
-    {/* One line with what the drawing discloses, so that the result below stays in view. */}
+    {/* What the drawing discloses. The drawing gives up the room of further lines, so that the result below stays where it is. */}
     <Stack direction="row" sx={{ gap: 0.5, alignItems: "flex-start", minHeight: PLAN_FOOT }}>
       <Stack sx={{ flex: 1, minWidth: 0, pt: 0.75 }}>
         {plan.disclosures.map((text) => <Typography key={text} variant="caption"><LabelMarkup label={text} /></Typography>)}

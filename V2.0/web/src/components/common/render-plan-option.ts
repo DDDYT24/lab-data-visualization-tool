@@ -16,6 +16,8 @@ export const PLAN_HEIGHT = 440;
 export const PLAN_FOOT = 30;
 /** A drawing with that line, for what stands in its place until it is there: what lies below then stays under the pointer. */
 export const CHART_HEIGHT = PLAN_HEIGHT + 8 + PLAN_FOOT;
+/** The height of the drawing above so many lines: both together stay as high as with one. */
+export const planHeight = (lines: number) => PLAN_HEIGHT - Math.max(0, Math.min(6, lines) * 20 + 6 - PLAN_FOOT);
 const POINT_PIXELS_PER_SIZE = 2;
 const LABEL_PIXELS = 8;
 const LONG_AXIS_TICKS = 4;
@@ -435,6 +437,7 @@ function noteItem(note: RenderPlanNote, anchor: number[], api: RenderApi, frame:
   const at = api.coord(anchor);
   switch (note.kind) {
     case "text":
+      if (note.tone === "light") look = { ...look, color: "#ffffff" };
       return { type: "group", children: note.align === "left"
         ? noteLabel(note.text, at, 0, 0, "left", "middle", look)
         : noteLabel(note.text, at, 0, 0, "center", "middle", look, frame.width - 2 * NOTE_GAP) };

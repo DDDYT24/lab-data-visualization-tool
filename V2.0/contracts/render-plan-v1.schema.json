@@ -1829,6 +1829,18 @@
             }
           ],
           "title": "Align"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "const": "light",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tone"
         }
       },
       "required": [

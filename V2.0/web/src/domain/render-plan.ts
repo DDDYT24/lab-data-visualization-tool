@@ -44,7 +44,7 @@ export type RenderPlanMark =
   | (MarkBase & { kind: "box"; medianColor: string; width: number; position: number; halfWidth: number; low: number; q1: number; median: number; q3: number; high: number; outliers: number[] })
   | { kind: "mesh"; id: string; group: string; layer?: number; shape: "cells" | "surface"; x: number[]; y: number[]; values: (number | null)[][]; colorDomain: [number, number]; palette: string[]; colorTitle: string; decimation: Decimation };
 export type RenderPlanNote =
-  | { kind: "text"; x: number; y: number; text: string; at?: "data" | null; align?: "left" | null }
+  | { kind: "text"; x: number; y: number; text: string; at?: "data" | null; align?: "left" | null; tone?: "light" | null }
   | { kind: "hline" | "vline"; value: number; label: string }
   | { kind: "rect"; x: [number, number]; y: [number, number]; label: string; labelAt: [number, number] }
   | { kind: "bracket"; x: [number, number]; y: number; foot: number; label: string; labelAt: [number, number] };

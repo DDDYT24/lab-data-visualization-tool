@@ -358,6 +358,10 @@ class TextNote(ResearchModel):
     align: Literal["left"] | None = Field(
         default_factory=lambda: None, exclude_if=lambda value: value is None
     )
+    # White letters, on a dark colour.
+    tone: Literal["light"] | None = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
 
 
 class RuleNote(ResearchModel):

@@ -386,7 +386,7 @@ def numbers_are_clear(panel: dict[str, Any], width: float, height: float, size: 
     axes = panel["axes"]["x"], panel["axes"]["y"]
     notes = [note for note in panel.get("notes", []) if note.get("at") == "data"]
 
-    if not notes or any(axis["scale"] != "linear" for axis in axes):
+    if not notes or any(axis["scale"] not in {"linear", "category"} for axis in axes):
         return True
 
     def along(axis: dict[str, Any], values: Any, length: float) -> Any:

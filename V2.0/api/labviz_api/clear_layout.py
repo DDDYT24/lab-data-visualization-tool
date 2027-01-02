@@ -86,13 +86,15 @@ def without_numbers(axis: dict[str, Any]) -> bool:
 
 def makes_room_for_numbers(panel: dict[str, Any]) -> bool:
     """Whether the numbers of a small plot give way to each other: in the charts that came with
-    2.9: dates as X, curves above each other and the histogram. A TIFF of a saved figure is drawn
-    again, and the others were saved without this."""
+    2.9: dates as X, curves above each other, the histogram and the heat map. A TIFF of a saved
+    figure is drawn again, and the others were saved without this."""
     axes = panel["axes"]
     return (
         bool(axes["x"].get("dates"))
         or without_numbers(axes["y"])
-        or any(mark["id"].startswith(BINS) for mark in panel["marks"])
+        or any(
+            mark["id"].startswith(BINS) or mark.get("shape") == "cells" for mark in panel["marks"]
+        )
     )
 
 

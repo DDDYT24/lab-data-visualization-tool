@@ -14,7 +14,7 @@ import { apart, besideNames, categoryNames, labelEm, titleLines } from "./catego
 import { canvasLabels, parseLabel } from "./label-markup";
 import { zoomedWindow } from "./render-plan-chart";
 import {
-  buildPlanOption, buildSurfacePlanOption, planAxisTooltip, planSelection, planText, planTooltip, spread, cutName,
+  buildPlanOption, buildSurfacePlanOption, PLAN_FOOT, planAxisTooltip, planHeight, planSelection, planText, planTooltip, spread, cutName,
 } from "./render-plan-option";
 
 const text = planText(false);
@@ -47,6 +47,26 @@ const plan: RenderPlan = {
     },
   }],
 };
+
+it("keeps the drawing and the lines below it at one height", () => {
+  const whole = planHeight(0) + PLAN_FOOT;
+  for (const lines of [0, 1]) expect(planHeight(lines)).toBe(whole - PLAN_FOOT);
+  // Lines of 20 pixels, 6 above them, and a list that scrolls from the seventh on.
+  for (const lines of [2, 4, 6]) expect(planHeight(lines) + 6 + 20 * lines).toBe(whole);
+  expect(planHeight(9)).toBe(planHeight(6));
+});
+
+it("writes the value of a dark cell in white", () => {
+  const notes = (buildPlanOption({ plan: heatGrid as unknown as RenderPlan, selected: [], text }).series as { id?: string }[]).find(({ id }) => id?.startsWith("notes-")) as unknown as
+    { renderItem: (params: object, api: object) => { children: { style: { fill: string; text: string } }[] } };
+  const api = { coord: ([x, y]: number[]) => [x! * 100, y! * 20], value: () => 0 };
+  const drawn = heatGrid.panels[0]!.notes.map((note, dataIndex) => ({ note, style: notes.renderItem({ dataIndex, coordSys: { x: 0, y: 0, width: 400, height: 400 } }, api).children[0]!.style }));
+  expect(new Set(drawn.map(({ style }) => style.fill)).size).toBe(2);
+  for (const { note, style } of drawn) {
+    expect(style.text).toBe(note.text);
+    expect(style.fill === "#ffffff").toBe("tone" in note);
+  }
+});
 
 it("formats displayed labels and keeps raw legend keys and unsupported syntax", () => {
   const title = String.raw`*Growth* H_{2} x^{n} \alpha`;

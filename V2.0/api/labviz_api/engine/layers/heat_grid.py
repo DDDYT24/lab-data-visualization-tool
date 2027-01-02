@@ -17,7 +17,7 @@ from ..levels import ordered_levels, table_levels
 from ..precision import canonical
 from ..stats.units import summarize
 from ..text import Text
-from .base import Groups, Layer, LayerPlan, PlanContext, Result
+from .base import Groups, Layer, LayerPlan, Mark, PlanContext, Result
 from .counts import averages_repeats, holds_means
 
 if TYPE_CHECKING:
@@ -34,6 +34,12 @@ COEFFICIENTS = {"pearson": "Pearson r", "spearman": "Spearman ρ"}
 #: Half the size of the cross in a cell without a value.
 CROSS = 0.28
 CROSS_COLOR = "#8a8a8a"
+
+#: Numbers stand in the cells of a grid of at most so many rows, and letters across it.
+NUMBERED_ROWS = 20
+NUMBERED_LETTERS = 45
+#: From this relative luminance (WCAG 2) on dark letters stand out more than white ones.
+LIGHT = 0.22
 
 Grid = list[list[float | None]]
 Column = npt.NDArray[np.float64]
@@ -133,10 +139,14 @@ def counted(result: Result) -> str:
     return str(low) if low == high else f"{low}–{high}"
 
 
+def one_value_each(result: Result) -> bool:
+    items = [point["observation"] for point in result["points"]]
+    return len({(item["group"], item["factorB"]) for item in items}) == len(items)
+
+
 def method(result: Result, zh: bool) -> str:
     show, n = result["spec"]["heat"]["show"], counted(result)
-    items = [point["observation"] for point in result["points"]]
-    single = len({(item["group"], item["factorB"]) for item in items}) == len(items)
+    single = one_value_each(result)
     if show == "mean" and holds_means(result):
         text = "每格为数据给出的均值" if zh else "Each cell is a mean given in the data"
         if n:
@@ -181,6 +191,42 @@ def colours(result: Result, use_grayscale: bool) -> tuple[tuple[float, float], t
     return (low, high), SURFACE_GRAYSCALE_PALETTE if use_grayscale else palette
 
 
+def is_dark(share: float, palette: tuple[str, ...]) -> bool:
+    """Whether white letters are read better than dark ones at this share of the scale."""
+    place = min(max(share, 0.0), 1.0) * (len(palette) - 1)
+    at = min(int(place), len(palette) - 2)
+    ends = [[int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)] for color in palette[at : at + 2]]
+    mixed = [low + (high - low) * (place - at) for low, high in zip(*ends, strict=True)]
+    red, green, blue = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in mixed)
+    return bool(0.2126 * red + 0.7152 * green + 0.0722 * blue < LIGHT)
+
+
+def numbers(result: Result, domain: tuple[float, float], palette: tuple[str, ...]) -> list[Mark]:
+    """The value of each cell, all with the same decimals, where the grid is small enough."""
+    heat = result["heat"]
+    cells = [
+        (x, y, value)
+        for y, row in enumerate(heat["values"])
+        for x, value in enumerate(row)
+        if value is not None
+    ]
+    largest = max((abs(value) for *_, value in cells), default=0.0)
+    decimals = 2
+    if result["spec"]["heat"]["show"] == "mean" and largest:
+        decimals = max(0, 2 - math.floor(math.log10(largest)))
+    shown = (round(value, decimals) + 0.0 for *_, value in cells)
+    texts = [f"{value:.{decimals}f}".replace("-", "−") for value in shown]
+    across = len(heat["columns"]) * max(map(len, texts), default=0)
+    if len(heat["rows"]) > NUMBERED_ROWS or across > NUMBERED_LETTERS:
+        return []
+    low, high = domain
+    return [
+        {"kind": "text", "x": float(x), "y": float(y), "text": text, "at": "data"}
+        | ({"tone": "light"} if is_dark((value - low) / (high - low), palette) else {})
+        for (x, y, value), text in zip(cells, texts, strict=True)
+    ]
+
+
 def names(labels: list[str], *, down: bool = False) -> dict[str, Any]:
     ends = (-0.5, len(labels) - 0.5)
     return {
@@ -199,11 +245,14 @@ def plan(context: PlanContext) -> LayerPlan:
     domain, palette = colours(result, context.use_grayscale)
     columns = [context.name(label) for label in heat["columns"]]
     rows = columns if show != "mean" else heat["rows"]
-    measured = result.get("valueField", result["unit"]) or ("均值" if zh else "Mean")
+    full = result["spec"].get("notes") == "full"
+    unnamed = ("值", "Value") if full and one_value_each(result) else ("均值", "Mean")
+    measured = result.get("valueField", result["unit"]) or unnamed[0 if zh else 1]
     built = LayerPlan(
         x_axis=names(columns),
         y_axis=names(rows, down=True),
         disclosures=[method(result, zh)],
+        notes=numbers(result, domain, palette) if full else [],
     )
     title = measured if show == "mean" else COEFFICIENTS[show]
     built.below.append(

@@ -132,9 +132,9 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
     ),
     "peak-numbers-overlap": (
         "warning",
-        "图太小，有峰位的数字压在曲线或其他数字上。请加大图幅，或减少曲线。",
-        "The plot is too small: numbers of peaks lie on curves or on each other. "
-        "Enlarge the figure or show fewer curves.",
+        "图太小，图中有数字压在曲线或其他数字上。请加大图幅，或减少内容。",
+        "The plot is too small: numbers in it lie on curves or on each other. "
+        "Enlarge the figure or show less in it.",
     ),
     "units-mixed": (
         "warning",
