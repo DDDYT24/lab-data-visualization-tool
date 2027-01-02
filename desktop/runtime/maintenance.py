@@ -23,7 +23,21 @@ DAILY = re.compile(r'^(own|chosen)-[0-9]{1,12}$')
 OWN_DAILY = 'appdata/LabVizV23/daily'
 #: The page asks from several threads, and the environment belongs to all of them.
 ENVIRONMENT = threading.RLock()
+#: The name of a backup in a folder the user picked, and the titles of the window's dialog for it.
+OUTSIDE = 'LabViz-backup-%Y-%m-%d-%H%M%S'
+TITLES = {'backup': 'Save the backup in this folder / 把备份保存到这个文件夹',
+          'restore': 'Folder of the backup / 备份所在的文件夹'}
+#: A record names each file of a backup; 100,000 files take about 15 MB.
+RECORD_BYTES = 100_000_000
 COPIES = {'backups/*': 'backup', 'appdata/LabVizV23/data.retained-*': 'set-aside', 'desktop.retained-*': 'set-aside'}
+
+
+class Refused(ValueError):
+    """What the page says in the user's language, by its code."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 def read(path):
@@ -105,10 +119,11 @@ def checkpoint_schema(owner, *, strict=False):
     return 1 if not check.warning else None
 
 
-def backup(owner, payload, reason='user'):
+def backup(owner, payload, reason='user', outside=None):
+    """Back up into the profile, or into a new folder `outside` it."""
     owner = identity(owner)
     identifier = uuid.uuid4().hex
-    destination = unlinked(owner / 'backups' / identifier)
+    destination = unlinked(Path(outside) if outside else owner / 'backups' / identifier)
     destination.mkdir(parents=True, exist_ok=False)
     try:
         return copied(owner, payload, identifier, destination, reason)
@@ -145,20 +160,35 @@ def copied(owner, payload, identifier, destination, reason):
 
 def verify(directory, payload):
     directory = unlinked(directory)
-    envelope = read(directory / 'desktop-backup.json')
-    record = envelope['manifest']
-    if envelope['sha256'] != hashlib.sha256(encoded(record)).hexdigest() or record['format'] != 'labviz-desktop-backup-v1' or record['appId'] != DESKTOP_ID:
-        raise ValueError('Desktop backup manifest differs')
+    told = unlinked(directory / 'desktop-backup.json')
+    try:
+        envelope = read(told) if told.stat().st_size <= RECORD_BYTES else {}
+        record = envelope['manifest']
+        known = envelope['sha256'] == hashlib.sha256(encoded(record)).hexdigest() and record['format'] == 'labviz-desktop-backup-v1' and record['appId'] == DESKTOP_ID
+    except (ValueError, KeyError, TypeError):
+        known = False
+    if not known:
+        raise Refused('backup-damaged', 'Desktop backup manifest differs')
     if type(record['dataEpoch']) is not int or not 1 <= record['dataEpoch'] <= DATA_EPOCH:
-        raise ValueError('A compatible application is required for this backup epoch')
+        raise Refused('backup-newer', 'A compatible application is required for this backup epoch')
     actual = {f.relative_to(directory).as_posix(): digest(f) for f in files(directory) if f.name != 'desktop-backup.json' or f.parent != directory}
     if record['files'] != actual:
-        raise ValueError('Desktop backup files differ; all copies retained')
+        raise Refused('backup-damaged', 'Desktop backup files differ; all copies retained')
     from labviz_api.desktop_data import verify_installed
     data = verify_installed(directory / 'data')
     if data['installed']['sourceProfileId'] != record['profileId']:
         raise ValueError('Backup profile identities differ')
     return record
+
+
+def backup_in(folder):
+    """The backup that is the picked folder, or the one in it: the folder it was saved in is picked too."""
+    found = [path for path in (folder, *folder.iterdir()) if unlinked(path / 'desktop-backup.json').is_file()]
+    if folder in found:
+        return folder
+    if len(found) != 1:
+        raise Refused('backups-in-folder' if found else 'backup-not-found', 'Choose the folder of one backup')
+    return found[0]
 
 
 def keep_known_shares(base, target):
@@ -203,7 +233,7 @@ def restore(directory, base, payload):
             value['profileId'] = profile.identifier
             atomic(checkpoint, encoded({'format': 'labviz-desktop-checkpoint-envelope-v1', 'payload': value, 'sha256': hashlib.sha256(encoded(value)).hexdigest()}))
         checkpoint_schema(target, strict=True)
-        atomic(target / 'desktop-restored-copy.json', encoded({'format': 'labviz-desktop-restored-copy-v1', 'appId': DESKTOP_ID, 'copyId': identifier, 'profileId': profile.identifier, 'sourceBackupId': record['backupId']}))
+        atomic(target / 'desktop-restored-copy.json', encoded({'format': 'labviz-desktop-restored-copy-v1', 'appId': DESKTOP_ID, 'copyId': identifier, 'profileId': profile.identifier, 'sourceBackupId': record['backupId'], 'createdUtcSeconds': record['createdUtcSeconds']}))
         return {'copyId': identifier, 'restoredProfileRoot': str(target), 'restoredProfileId': profile.identifier}
     finally:
         if previous is None:
@@ -362,8 +392,11 @@ class Maintenance:
 
     def discard_unfinished(self):
         parent = unlinked(self.owner / 'backups')
-        for path in parent.iterdir() if parent.exists() else []:
-            if HEX.fullmatch(path.name) and path.is_dir() and not unlinked(path / 'desktop-backup.json').exists():
+        begun = [path for path in parent.iterdir() if HEX.fullmatch(path.name)] if parent.exists() else []
+        if self.result.get('outside'):
+            begun.append(Path(self.result['outside']))
+        for path in begun:
+            if path.is_dir() and not unlinked(path / 'desktop-backup.json').exists():
                 shutil.rmtree(io_path(path), ignore_errors=True)
 
     def record(self):
@@ -384,7 +417,9 @@ class Maintenance:
                 try:
                     target = restored_copy(self.base, path.name)
                     receipt = read(target / 'desktop-restored-copy.json')
-                    copies.append({'copyId': path.name, 'profileId': receipt['profileId']})
+                    copies.append({'copyId': path.name, 'profileId': receipt['profileId'],
+                                   # Of the backup it was made from; copies of 2.8 do not say it.
+                                   'createdUtcSeconds': receipt.get('createdUtcSeconds')})
                 except (ValueError, KeyError, TypeError, OSError):
                     unavailable += 1
         selection = unlinked(self.base / 'profile-selection.json')
@@ -405,15 +440,19 @@ class Maintenance:
         with self.lock:
             if self.pending or self.exit_pending or self.suspension_pending:
                 raise ValueError('Wait for the current data operation or exit to finish before selecting a profile')
-            selection = unlinked(self.base / 'profile-selection.json')
-            if copy_id is None:
-                if selection.exists():
-                    selection.unlink()
-            else:
-                restored_copy(self.base, copy_id)
-                atomic(selection, encoded({'format': 'labviz-desktop-selection-v1',
-                    'appId': DESKTOP_ID, 'copyId': copy_id}))
+            self.open_next(copy_id)
             return {'selected': True, 'nextCopyId': copy_id}
+
+    def open_next(self, copy_id):
+        """The profile the next start of the program opens; None for the original one."""
+        selection = unlinked(self.base / 'profile-selection.json')
+        if copy_id is None:
+            if selection.exists():
+                selection.unlink()
+        else:
+            restored_copy(self.base, copy_id)
+            atomic(selection, encoded({'format': 'labviz-desktop-selection-v1',
+                'appId': DESKTOP_ID, 'copyId': copy_id}))
 
     def other_folder(self):
         with backend(self.owner, self.payload) as profile:
@@ -432,7 +471,7 @@ class Maintenance:
         if not own:
             if self.dialog is None:
                 raise ValueError('This window cannot choose a folder')
-            path = self.dialog.ask_folder()
+            path = self.dialog.ask_folder('Folder for the daily backups / 每日备份的文件夹')
             if path is None:
                 return self.daily()
             if unlinked(Path(path)).resolve().is_relative_to(self.base.resolve()):
@@ -449,10 +488,36 @@ class Maintenance:
             delete_copy(self.owner, identifier, self.other_folder())
             return self.space()
 
-    def submit(self, value):
+    def submit_outside(self, action):
+        """Back up into a folder, or restore from one. The page asks for the dialog, never for a path."""
+        if action not in TITLES:
+            raise ValueError('Unknown desktop maintenance operation')
+        if self.dialog is None:
+            raise ValueError('This window cannot choose a folder')
+        path = self.dialog.ask_folder(TITLES[action])
+        if path is None:
+            return self.result
+        try:
+            folder = unlinked(Path(path)).resolve(strict=True)
+            if action == 'restore':
+                place = backup_in(folder)
+            else:
+                if folder.is_relative_to(self.base.resolve()):
+                    raise ValueError('Choose a folder outside the data of LabViz')
+                place = folder / time.strftime(OUTSIDE)
+                # Whether anything may be written there is known before the services stop.
+                place.mkdir()
+                place.rmdir()
+        except Refused:
+            raise
+        except (OSError, ValueError) as error:
+            raise Refused('folder-unusable', 'This folder cannot be used') from error
+        return self.submit({'action': action}, str(place))
+
+    def submit(self, value, outside=None):
         if not isinstance(value, dict) or not set(value) <= {'action', 'backupId', 'copy', 'requestId'} or value.get('action') not in {'backup', 'verify', 'restore', 'prepare-update', 'clear-cache', 'go-back'}:
             raise ValueError('Unknown desktop maintenance operation')
-        if value['action'] in {'verify', 'restore'} and not HEX.fullmatch(value.get('backupId', '')):
+        if value['action'] in {'verify', 'restore'} and outside is None and not HEX.fullmatch(value.get('backupId', '')):
             raise ValueError('Choose an owned backup')
         if value['action'] == 'go-back' and not DAILY.fullmatch(str(value.get('copy'))):
             raise ValueError('Choose a daily copy')
@@ -467,6 +532,8 @@ class Maintenance:
             if not HEX.fullmatch(request_id):
                 raise ValueError('Invalid data operation identity')
             pending = {**value, 'requestId': request_id, 'startedUtcSeconds': time.time()}
+            if outside is not None:
+                pending['outside'] = outside
             waiting = {**pending, 'state': 'waiting'}
             atomic(self.status_path, encoded(waiting))
             self.pending, self.result = pending, waiting
@@ -511,13 +578,13 @@ class Maintenance:
         job = self.pending
         try:
             if job['action'] in {'backup', 'prepare-update'}:
-                result = backup(self.owner, self.payload)
+                result = backup(self.owner, self.payload, outside=job.get('outside'))
             elif job['action'] == 'clear-cache':
                 result = clear_cache(self.owner, self.payload)
             elif job['action'] == 'go-back':
                 result = go_back(self.owner, self.payload, job['copy'], self.warned == job['copy'])
             else:
-                directory = unlinked(self.owner / 'backups' / job['backupId'])
+                directory = unlinked(Path(job['outside']) if 'outside' in job else self.owner / 'backups' / job['backupId'])
                 if job['action'] == 'verify':
                     with backend(self.owner, self.payload):
                         verify(directory, self.payload)
@@ -525,6 +592,8 @@ class Maintenance:
                 else:
                     with backend(self.owner, self.payload):
                         result = restore(directory, self.base, self.payload)
+                    # Who restores a backup wants to work with it; the page says how to stay here.
+                    self.open_next(result['copyId'])
             with self.lock:
                 self.result = {**job, **result, 'state': 'completed'}
                 self.record()
@@ -550,7 +619,7 @@ class Maintenance:
                         if HEX.fullmatch(path.name) and unlinked(path / 'desktop-backup.json').exists():
                             record = read(path / 'desktop-backup.json')['manifest']
                             entries.append({key: record[key] for key in ('backupId', 'createdUtcSeconds')})
-                handler.respond(200, {'operation': self.result, 'backups': entries[:100],
+                handler.respond(200, {'operation': self.result, 'backups': entries[:100], 'canChoose': self.dialog is not None,
                                      'profiles': self.profile_status()})
             elif handler.command == 'POST':
                 count = int(handler.headers.get('Content-Length', '0'))
@@ -569,6 +638,10 @@ class Maintenance:
                     if set(value) != {'own'} or type(value['own']) is not bool:
                         raise ValueError('Choose a folder')
                     handler.respond(200, self.choose_daily_folder(value['own']))
+                elif handler.path == '/maintenance/submit-outside':
+                    if set(value) != {'action'}:
+                        raise ValueError('Unknown data operation')
+                    handler.respond(202, self.submit_outside(value['action']))
                 elif handler.path == '/maintenance/submit':
                     handler.respond(202, self.submit(value))
                 else:

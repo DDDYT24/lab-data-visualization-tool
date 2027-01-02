@@ -79,7 +79,6 @@ try{
  expect(restored.payload.profileId).toBe(operation.restoredProfileId);expect(restored.payload.profileId).not.toBe(captured.payload.profileId);
  expect(restored.payload.entries[`chart:${project}`].value.title).toBe('D6 retained after maintenance');
  check('independent-restore-keeps-scientific-identities-and-rebinds-desktop-session',{copyId:operation.copyId});
- await page.getByRole('button',{name:'Use restored copy on next launch',exact:true}).click();
  await expect.poll(()=>fs.existsSync(path.join(trial,'profile/profile-selection.json'))?read('profile/profile-selection.json').copyId:null).toBe(operation.copyId);
  await page.getByRole('button',{name:'Use original profile on next launch',exact:true}).click();
  await expect.poll(()=>fs.existsSync(path.join(trial,'profile/profile-selection.json'))).toBe(false);

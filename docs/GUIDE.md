@@ -327,10 +327,14 @@ To go back to one, open **Settings**, and under **Daily backup** click **Go back
 aside, not deleted. **Change…** puts the copies on another drive, where they also survive a broken disk.
 Drafts are not in them.
 
-**By hand.** Open **Settings**, **Back up and restore everything**, and click **Back up data and drafts**.
-LabViz restarts its services for a moment and then shows the folder of the backup. Copy that folder to
-another drive. Linked workbooks are not in it, but the places where they lie are: keep that in mind before
-you give a backup to somebody else.
+**By hand.** Open **Settings**, **Back up and restore everything**, and click **Back up to a folder…** to keep
+the backup on another drive, or **Back up data and drafts** to keep it with the data of LabViz. LabViz
+restarts its services for a moment and then says where the backup is. Linked workbooks are not in it, but the
+places where they lie are: keep that in mind before you give a backup to somebody else.
+
+To go back to it, choose it in the list or click **Restore from a folder…**, on this computer or another. The
+backup becomes a copy beside your current data. Exit LabViz and open it again to work with that copy. What
+you had before is kept: **Use original profile on next launch** returns to it.
 
 **One project.** **Save as file** in the menu at the top right writes a project as one `.labviz` file, with its
 tables, their history, the charts and the figures. **Open file** on the start screen makes a project of it, on this

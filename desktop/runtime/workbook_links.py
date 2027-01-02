@@ -267,8 +267,8 @@ class Dialog:
     def ask(self):
         return self.show("choose-workbook", extensions=list(EXTENSIONS))
 
-    def ask_folder(self):
-        return self.show("choose-folder")
+    def ask_folder(self, title):
+        return self.show("choose-folder", title=title)
 
     def show(self, kind, **fields):
         if not self.asking.acquire(blocking=False):

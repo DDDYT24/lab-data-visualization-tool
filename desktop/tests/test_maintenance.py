@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -194,6 +195,62 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(list((self.owner/'backups').iterdir()),[kept])
         self.assertEqual(m.read(jobs.status_path)['state'],'failed')
         self.assertEqual(jobs.submit({'action':'backup'})['state'],'waiting')
+
+    def picking(self,folder):
+        jobs=m.Maintenance(self.owner,self.owner,self.payload)
+        jobs.dialog=SimpleNamespace(ask_folder=lambda title:None if folder is None else str(folder))
+        return jobs
+
+    def test_a_backup_saved_in_a_picked_folder_is_restored_from_it_and_opened_next(self):
+        place=self.root/'外接硬盘';place.mkdir();jobs=self.picking(place)
+        self.assertEqual(jobs.submit_outside('backup')['state'],'waiting');made=jobs.execute()
+        self.assertEqual(made['state'],'completed');directory=Path(made['backupDirectory'])
+        self.assertEqual(directory.parent,place.resolve());self.assertRegex(directory.name,r'^LabViz-backup-\d{4}-\d\d-\d\d-\d{6}$')
+        self.assertFalse((self.owner/'backups').exists())
+        with closing(sqlite3.connect(self.profile.data/'labviz.db')) as db:db.execute('UPDATE scientific SET value=5.5');db.commit()
+        # The folder it was saved in, and the backup itself.
+        for picked in (place,directory):
+            jobs=self.picking(picked);jobs.submit_outside('restore');restored=jobs.execute()
+            self.assertEqual(restored['state'],'completed')
+            self.assertEqual(install.selected(self.owner),Path(restored['restoredProfileRoot']))
+            with closing(sqlite3.connect(Path(restored['restoredProfileRoot'])/'appdata/LabVizV23/data/labviz.db')) as db:
+                self.assertEqual(db.execute('SELECT value FROM scientific').fetchone(),(4.5,))
+            row=next(row for row in jobs.profile_status()['copies'] if row['copyId']==restored['copyId'])
+            self.assertEqual(row['createdUtcSeconds'],m.read(directory/'desktop-backup.json')['manifest']['createdUtcSeconds'])
+        with closing(sqlite3.connect(self.profile.data/'labviz.db')) as db:self.assertEqual(db.execute('SELECT value FROM scientific').fetchone(),(5.5,))
+        jobs.select_copy(None);self.assertEqual(install.selected(self.owner),self.owner)
+
+    def test_a_picked_folder_that_does_not_serve_is_refused_before_anything_stops(self):
+        empty=self.root/'empty';empty.mkdir();two=self.root/'two'
+        for name in 'ab':(two/name).mkdir(parents=True);(two/name/'desktop-backup.json').write_text('{}')
+        for action,folder,code in (('backup',self.owner,'folder-unusable'),('backup',self.root/'gone','folder-unusable'),
+                                   ('restore',empty,'backup-not-found'),('restore',two,'backups-in-folder'),
+                                   ('restore',self.root/'gone','folder-unusable')):
+            jobs=self.picking(folder)
+            with self.assertRaises(m.Refused) as refused:jobs.submit_outside(action)
+            self.assertEqual(refused.exception.code,code);self.assertIsNone(jobs.pending)
+        with patch.object(Path,'mkdir',side_effect=PermissionError(13,'Permission denied')):
+            with self.assertRaises(m.Refused):self.picking(empty).submit_outside('backup')
+        self.assertIsNone(self.picking(None).submit_outside('backup'))
+        with self.assertRaises(ValueError):self.picking(empty).submit_outside('clear-cache')
+        self.assertEqual(list(empty.iterdir()),[])
+
+    def test_a_backup_made_by_others_is_checked_before_it_is_restored(self):
+        place=self.root/'usb';place.mkdir();jobs=self.picking(place);jobs.submit_outside('backup')
+        directory=Path(jobs.execute()['backupDirectory']);told=(directory/'desktop-backup.json').read_bytes()
+        for wrong in (b'not json',b'[]',b'{"manifest":{}}',told.replace(b'a',b'b',1)):
+            (directory/'desktop-backup.json').write_bytes(wrong)
+            jobs=self.picking(place);jobs.submit_outside('restore');result=jobs.execute()
+            self.assertEqual((result['state'],result['code']),('failed','backup-damaged'))
+        (directory/'desktop-backup.json').write_bytes(told);(directory/'data/extra').write_bytes(b'x')
+        jobs=self.picking(place);jobs.submit_outside('restore');self.assertEqual(jobs.execute()['code'],'backup-damaged')
+        self.assertFalse((self.owner/'restored-profiles').exists());self.assertEqual(install.selected(self.owner),self.owner)
+
+    def test_a_backup_outside_cut_off_by_a_kill_leaves_nothing_there(self):
+        place=self.root/'usb';(place/'mine').mkdir(parents=True);jobs=self.picking(place);begun=Path(jobs.submit_outside('backup')['outside'])
+        (begun/'data').mkdir(parents=True);(begun/'data/labviz.db').write_bytes(b'half')
+        self.assertEqual(m.Maintenance(self.owner,self.owner,self.payload).result['code'],'interrupted')
+        self.assertEqual([path.name for path in place.iterdir()],['mine'])
 
     def test_linked_backup_directory_cannot_escape_profile(self):
         outside=self.root/'outside';outside.mkdir()

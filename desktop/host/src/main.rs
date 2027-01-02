@@ -391,10 +391,9 @@ fn choose_workbook(app: &AppHandle, request: &Value) {
     });
 }
 fn choose_folder(app: &AppHandle, request: &Value) {
-    choose(app, request, "folder-chosen", |dialog| {
-        dialog
-            .set_title("Folder for the daily backups / 每日备份的文件夹")
-            .pick_folder()
+    let title = request["title"].as_str().unwrap_or_default().to_string();
+    choose(app, request, "folder-chosen", move |dialog| {
+        dialog.set_title(title).pick_folder()
     });
 }
 /// The chosen path goes to the local controller only: not to the page and not to a log.

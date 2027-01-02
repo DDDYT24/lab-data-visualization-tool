@@ -4,6 +4,7 @@ import urllib.request
 import urllib.error
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 import test_maintenance
 import maintenance
 import installation
@@ -38,6 +39,19 @@ class MaintenanceHttpTests(unittest.TestCase):
         self.assertEqual(self.request('/maintenance/submit',{'action':'run','command':'cmd.exe'})[0],409)
         self.assertEqual(self.request('/maintenance/submit',{'action':'backup'})[0],202)
         self.assertEqual(self.request('/maintenance/submit',{'action':'backup'})[0],409)
+
+    def test_the_page_asks_for_a_folder_and_names_none(self):
+        self.assertFalse(self.request('/maintenance/status')[2]['canChoose'])
+        self.assertEqual(self.request('/maintenance/submit-outside',{'action':'backup'})[0],409)
+        place=self.root/'usb';place.mkdir();self.service.maintenance.dialog=SimpleNamespace(ask_folder=lambda title:str(place))
+        self.assertTrue(self.request('/maintenance/status')[2]['canChoose'])
+        for value in ({'action':'backup','outside':'C:/other'},{'action':'verify'},{'outside':'C:/other'}):
+            self.assertEqual(self.request('/maintenance/submit-outside',value)[0],409)
+        self.assertEqual(self.request('/maintenance/submit',{'action':'backup','outside':'C:/other'})[0],409)
+        status,_,answer=self.request('/maintenance/submit-outside',{'action':'restore'})
+        self.assertEqual((status,answer['code']),(409,'backup-not-found'))
+        status,_,answer=self.request('/maintenance/submit-outside',{'action':'backup'})
+        self.assertEqual((status,answer['state']),(202,'waiting'))
 
     def test_copies_are_listed_with_their_size_and_deleted_one_by_one(self):
         kept=Path(maintenance.backup(self.owner,self.payload)['backupDirectory'])

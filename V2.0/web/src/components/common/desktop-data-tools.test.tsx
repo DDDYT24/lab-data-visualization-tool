@@ -9,7 +9,9 @@ import {DesktopDataTools} from "./desktop-data-tools";
 let root: Root | undefined, container: HTMLDivElement;
 const first = "a".repeat(32), second = "b".repeat(32);
 let next: string | null;
-async function mount({waiting=false, fail=false}={}) {
+const asked: {route: string; body: unknown; signal: unknown}[] = [];
+async function mount({waiting=false, fail=false, locale="en", status={}, refuse=null as null | string}={}) {
+  asked.length = 0;
   next = second;
   Object.defineProperty(window, "labvizDesktopTransport", {configurable:true, value:{url:"http://127.0.0.1:51234/preferences",token:"test-only"}});
   vi.stubGlobal("fetch", vi.fn(async (url: URL, options: RequestInit) => {
@@ -18,10 +20,15 @@ async function mount({waiting=false, fail=false}={}) {
       next = JSON.parse(String(options.body)).copyId;
       return {ok:true,json:async()=>({selected:true,nextCopyId:next})};
     }
-    return {ok:true,json:async()=>({operation:{state:waiting?"waiting":"completed",action:"verify"},backups:[],profiles:{activeCopyId:null,nextCopyId:next,copies:[{copyId:first,profileId:"p1"},{copyId:second,profileId:"p2"}],unavailableCopies:1}})};
+    if (options.method === "POST") {
+      asked.push({route: new URL(url).pathname, body: JSON.parse(String(options.body)), signal: options.signal});
+      if (refuse) return {ok:false,json:async()=>({code:refuse,message:"Refused by the runtime"})};
+      return {ok:true,json:async()=>({state:"waiting",action:"backup"})};
+    }
+    return {ok:true,json:async()=>({operation:{state:waiting?"waiting":"completed",action:"verify"},backups:[],profiles:{activeCopyId:null,nextCopyId:next,copies:[{copyId:first,profileId:"p1"},{copyId:second,profileId:"p2"}],unavailableCopies:1},...status})};
   }));
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  await act(async()=>root!.render(<NextIntlClientProvider locale="en" messages={{}} timeZone="UTC"><DesktopDataTools/></NextIntlClientProvider>));
+  await act(async()=>root!.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone="UTC"><DesktopDataTools/></NextIntlClientProvider>));
 }
 function button(text:string) {return Array.from(container.querySelectorAll("button")).find(b=>b.textContent===text)!;}
 afterEach(async()=>{if(root) await act(async()=>root!.unmount());root=undefined;container?.remove();vi.unstubAllGlobals();});
@@ -40,6 +47,37 @@ it("shows current and next profiles and keeps older copies selectable after veri
   expect(container.querySelector('[data-testid="desktop-active-profile"]')?.textContent).toContain("Original profile");
   await act(async()=>button("Use original profile on next launch").click());expect(next).toBeNull();
   expect(container.textContent).toContain("Exit LabViz and reopen it");
+});
+it("saves a backup in a folder the user picks and restores one from there",async()=>{
+  await mount();expect(button("Back up to a folder…")).toBeUndefined();expect(button("Restore from a folder…")).toBeUndefined();
+  await act(async()=>root!.unmount());container.remove();
+  await mount({status:{canChoose:true,operation:null}});
+  await act(async()=>button("Back up to a folder…").click());
+  // The dialog of the window may stay open for longer than any other answer takes.
+  expect(asked).toEqual([{route:"/maintenance/submit-outside",body:{action:"backup"},signal:undefined}]);
+  await act(async()=>root!.unmount());container.remove();
+  await mount({status:{canChoose:true,operation:null}});
+  await act(async()=>button("Restore from a folder…").click());
+  expect(asked[0]).toMatchObject({route:"/maintenance/submit-outside",body:{action:"restore"}});
+});
+it.each([["backup-not-found","这个文件夹里没有 LabViz 备份"],["backups-in-folder","有多份备份"],["folder-unusable","这个文件夹不能用"],["backup-damaged","已损坏或不完整"],["backup-newer","请先更新 LabViz"]])("says %s in the interface language",async(code,words)=>{
+  await mount({locale:"zh",refuse:code,status:{canChoose:true,operation:null}});
+  await act(async()=>button("从文件夹恢复…").click());
+  expect(container.textContent).toContain(words);expect(container.textContent).not.toContain("Refused by the runtime");
+});
+it("says after restoring what opens next, and no longer once the original profile is chosen",async()=>{
+  await mount({status:{operation:{state:"completed",action:"restore",copyId:second}}});
+  expect(container.textContent).toContain("The backup is restored as a copy. Exit LabViz and open it again to work with it.");
+  await act(async()=>root!.unmount());container.remove();
+  await mount({status:{operation:{state:"completed",action:"restore",copyId:first}}});
+  expect(container.textContent).toContain("The backup is restored as a copy.");expect(container.textContent).not.toContain("to work with it");
+});
+it("keeps the backup of the last operation chosen and says where it is",async()=>{
+  const backups=[{backupId:first,createdUtcSeconds:1},{backupId:second,createdUtcSeconds:2}];
+  await mount({status:{backups,operation:{state:"completed",action:"backup",backupId:second,backupDirectory:"D:/USB/LabViz-backup"}}});
+  expect(container.textContent).toContain("Backed up to D:/USB/LabViz-backup");
+  await act(async()=>button("Verify backup").click());
+  expect(asked[0]?.body).toEqual({action:"verify",backupId:second});
 });
 it("disables profile switching while maintenance is waiting",async()=>{
   await mount({waiting:true}); expect(button("Use original profile on next launch").disabled).toBe(true);
