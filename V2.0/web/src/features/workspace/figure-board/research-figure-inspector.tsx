@@ -106,7 +106,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     {panelView && !!planned.length && <ResearchFigurePanels boardId={boardId} font={font} labels={planned} onSelect={selectPanelRow}
       projectId={projectId} selected={selection.row ? [selection.row] : []} />}
     <Box sx={{ overflowX: "auto", maxWidth: "100%", display: panelView && planned.length ? "none" : undefined }}>
-    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: !enlarged ? "calc(max(300px, 100dvh - 300px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
+    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: !enlarged ? "calc(max(300px, 100dvh - 340px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
       <Box component="img" alt={t("Saved composed figure", "已保存组合图")} src={visible ? researchFigureApi.artifact(projectId, boardId, "png", false, !enlarged) : undefined} sx={{ width: "100%", display: "block" }} />
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label={t("Figure selection overlay", "组合图选择层")}
         onClick={(event) => {

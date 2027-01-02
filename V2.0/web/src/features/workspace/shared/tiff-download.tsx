@@ -17,7 +17,7 @@ export function TiffDpiField({ value, onChange, disabled }: {
   const invalid = !validTiffDpi(value);
   return <TextField size="small" type="number" label={t("export.tiffDpi")} value={value}
     disabled={disabled} error={invalid} helperText={invalid ? t("refusals.tiff-dpi") : undefined}
-    slotProps={{ htmlInput: { min: 300, max: 1200, step: 1 } }}
+    slotProps={{ htmlInput: { min: 300, max: 1200, step: 1 } }} sx={{ minWidth: 176 }}
     onChange={event => onChange(event.target.value)} />;
 }
 

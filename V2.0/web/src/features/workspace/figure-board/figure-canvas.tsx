@@ -148,7 +148,8 @@ export function FigureCanvas({ drawn, drawing, error, lying = [], selected, onSe
     </Alert>}
     {moveError !== null && <Alert severity="error" sx={{ mb: 1 }} onClose={() => setMoveError(null)}>{refusalText(moveError)}</Alert>}
     <Box ref={figure} data-hold-place aria-busy={drawing || busy} sx={{ position: "relative", bgcolor: "white", border: "1px solid", borderColor: "divider", overflow: "hidden",
-      aspectRatio: drawn ? `${drawn.width} / ${drawn.height}` : undefined, minHeight: drawn ? undefined : 160 }}>
+      aspectRatio: drawn ? `${drawn.width} / ${drawn.height}` : undefined, minHeight: drawn ? undefined : 160,
+      maxWidth: drawn ? `calc(max(300px, 100dvh - 200px) * ${drawn.width / drawn.height})` : undefined, mx: "auto" }}>
       {(drawing || busy) && <LinearProgress aria-label={t("drawing")} sx={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, zIndex: 100 }} />}
       {drawn && <Box component="img" src={`data:image/png;base64,${drawn.image}`} alt={t("image")} draggable={false}
         sx={{ display: "block", width: "100%", height: "100%" }} />}
