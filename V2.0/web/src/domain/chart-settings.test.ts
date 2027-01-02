@@ -91,7 +91,7 @@ it("goes on from a saved chart: its settings ask for the same chart again", () =
   };
   const { spec } = chartChoices(chosen, data, "en");
   // What the server writes into a new chart comes back with it.
-  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "", wording: "plain",
+  const filled = { ...spec, palette: "distinct_12", errorLabel: "below_axis", jitterMethod: "group_position", valueTitle: "", wording: "plain", notes: "full",
     marks: { show: "all", label: "p", control: "Control" }, countLabels: "n" };
   const again = settingsOfChart(saved(filled));
   expect(again).toEqual({ ...chosen, valueTitle: "", marks: { show: "all", label: "p" }, countLabels: "n", control: "Control", base: expect.anything() });
@@ -110,11 +110,11 @@ const red: CategoryStyle = { group: "Drug", color: "#c00000", marker: "s" };
 it("keeps what the version of a saved chart left open, and what no control holds", () => {
   const data = { mapping: {}, groups: ["Drug", "Control"], levels: [] };
   const opened = settingsOfChart(saved(v25, [red]));
-  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null, marks: null, countLabels: null, wording: null };
+  const absent = { groupOrder: null, levelOrder: null, palette: null, errorLabel: null, jitterMethod: null, valueTitle: null, marks: null, countLabels: null, wording: null, notes: null };
   expect(chartChoices({ ...opened, title: "New" }, data, "en").spec).toEqual({ ...v25, ...absent, title: "New", categoryStyles: [red], test: null, normalise: null });
   // In a new chart nothing is said about them, so the server gives them today's defaults.
   const fresh = chartChoices(newChartSettings(), data, "en").spec!;
-  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary", "marks", "countLabels", "wording"]) expect(fresh).not.toHaveProperty(key);
+  for (const key of ["palette", "errorLabel", "jitterMethod", "valueTitle", "levelOrder", "categoryStyles", "summary", "marks", "countLabels", "wording", "notes"]) expect(fresh).not.toHaveProperty(key);
   const xy = { ...v25, kind: "xy", fit: { model: "four_parameter_logistic", confidence: 0.99, compareEc50: false }, auc: { baseline: "value", value: 3 } };
   expect(chartChoices({ ...settingsOfChart(saved(xy)), title: "New" }, { ...data, mapping: { x: "dose" } }, "en").spec)
     .toMatchObject({ fit: xy.fit, auc: xy.auc });

@@ -10,11 +10,12 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .chart_notes import bracket_label
 from .dates import place_on_x
 from .engine.layers import LAYERS
 from .engine.stats.fit_comparison import METHOD_LABELS as EC50_METHODS
 from .engine.stats.methods.base import WITHIN_GROUPS
-from .plan_notes import bracket_label, chart_marks
+from .plan_notes import chart_marks
 from .research_tables import from_table, table_columns
 
 #: The excluded values a draft names, as many as a page of a saved chart has rows.

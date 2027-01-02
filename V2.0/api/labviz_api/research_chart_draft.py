@@ -46,6 +46,7 @@ LOOKS = {
     "marks",
     "count_labels",
     "wording",
+    "notes",
     "orientation",
     "legend",
     "line_scale",

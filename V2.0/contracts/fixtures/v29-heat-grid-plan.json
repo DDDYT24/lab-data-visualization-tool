@@ -3,7 +3,7 @@
  "contract": "render-plan-v1",
  "source": {
   "kind": "heat_grid",
-  "resultSha256": "1e2fa812771b52e56c27168c652e6ac45fa00ea1404e023381d0afc2a52572d4",
+  "resultSha256": "1ece59e1f33634f7902c6e624ff90d971b263b50d2b09b3f2f0588c1d832727f",
   "algorithmVersion": "scientific-charts-v1"
  },
  "geometry": {
@@ -147,5 +147,5 @@
  "disclosures": [
   "Each cell is a mean (n = 9); crossed cells have no value"
  ],
- "planHash": "9040809ac6887624f4a0485dbab933455f87b16a8068da1be46a1d2ebfe7df4e"
+ "planHash": "e07b0b0d6dbaf0ff7ac16abdd1e8254628fa7906e99a5d72af17b6df54ab2a33"
 }

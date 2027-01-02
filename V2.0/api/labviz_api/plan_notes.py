@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from .chart_notes import bracket_label
 from .engine.layers import LAYERS
 from .engine.layers.grouping import group_domain
 from .engine.layers.xy import ends
@@ -40,17 +41,6 @@ BRACKET_STEP, MARK_STEP = 2.0, 3.5
 #: export and up to 0.02 in the preview.
 LYING_LETTER = 0.021
 STAR_LEGEND = "ns > 0.05   * ≤ 0.05   ** ≤ 0.01   *** ≤ 0.001   **** ≤ 0.0001"
-
-
-def bracket_label(p: float, style: str) -> str:
-    if style == "stars":
-        return "*" * sum(p <= level for level in (0.05, 0.01, 0.001, 0.0001)) or "ns"
-    value = f"{max(p, 0.0001):.4f}"
-    if style == "compact":
-        value = value.removeprefix("0")
-    if p < 0.0001:
-        return ("p < " if style == "p" else "< ") + value
-    return ("p = " if style == "p" else "") + value
 
 
 def beside_bracket(domain: Sequence[float], ends: list[float], label: str) -> tuple[float, float]:
@@ -154,10 +144,10 @@ def mark_top(mark: dict[str, Any], left: float, right: float) -> float:
     return -math.inf
 
 
-def with_control(result: dict[str, Any], row: dict[str, Any], comparisons: str) -> bool:
-    """Whether a comparison is one with the control group, or with the first level."""
+def control_of(result: dict[str, Any], comparisons: str) -> Any:
+    """The control group, or the first level, that the comparisons can be reduced to."""
     if comparisons in WITHIN_GROUPS:
-        return result.get("factorLevels", [None])[0] in row["groups"]
+        return result.get("factorLevels", [None])[0]
     spec = result["spec"]
     labels = [group["label"] for group in result["groups"]]
     named = [
@@ -166,8 +156,7 @@ def with_control(result: dict[str, Any], row: dict[str, Any], comparisons: str) 
         *(spec.get("comparisonOrder") or []),
     ]
     # The control named for the marks may have been renamed or left out of the data since.
-    control = next((label for label in named if label and label in labels), labels[0])
-    return control in row["groups"]
+    return next((label for label in named if label and label in labels), labels[0])
 
 
 def mark_levels(result: dict[str, Any], shown: str, chart_id: str) -> list[list[BoundBracket]]:
@@ -177,12 +166,13 @@ def mark_levels(result: dict[str, Any], shown: str, chart_id: str) -> list[list[
         return []
     followed = analysis["result"].get("comparisons")
     family = METHODS[analysis["method"]].family
+    control = control_of(result, followed["method"]) if followed else None
     pairs: list[tuple[list[Any], Any]] = []
     if followed:
         pairs = [
             (row["groups"], row.get("at"))
             for row in followed["rows"]
-            if shown == "all" or with_control(result, row, followed["method"])
+            if shown == "all" or control in row["groups"]
         ]
     elif family == "two_groups":
         pairs = [([group["group"] for group in analysis["groups"]], None)]
@@ -228,6 +218,19 @@ def widest_marks(result: dict[str, Any]) -> MarksShown:
         if len(mark_levels(result, shown, "chart")) <= MARK_LEVELS:
             return shown
     return "none"
+
+
+def marks_left_out(result: dict[str, Any]) -> dict[str, Any] | None:
+    """How many comparisons of the test have no bracket though all were asked for, or None."""
+    followed = result["analysis"]["result"].get("comparisons")
+    if not followed or result["spec"]["marks"]["show"] != "all":
+        return None
+    total, shown = len(followed["rows"]), result["marksFit"]
+    drawn = sum(map(len, mark_levels(result, shown, "chart")))
+    if drawn == total:
+        return None
+    control = control_of(result, followed["method"]) if shown == "control" else None
+    return {"total": total, "drawn": drawn, "control": control}
 
 
 def chart_marks(result: dict[str, Any], chart_id: str) -> list[BoundBracket]:

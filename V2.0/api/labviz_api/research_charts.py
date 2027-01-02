@@ -24,7 +24,7 @@ from .engine.stats.methods import METHODS
 from .engine.stats.normalise import normalise
 from .engine.stats.summaries import SD_MINIMUM
 from .engine.stats.units import are_means, summarize, summary_values
-from .plan_notes import MarksShown, widest_marks
+from .plan_notes import MarksShown, marks_left_out, widest_marks
 from .refusals import PreparationError, RefusalCode
 from .research_contract import ResearchModel
 from .research_preparation import UNSPECIFIED_UNIT, paired_table, table_groups
@@ -249,6 +249,9 @@ class ScientificChartSpec(ResearchModel):
     #: The texts of a figure for a paper: no title unless one was given, and a line under the
     #: chart that says what it draws; charts without it keep the name of their kind as title.
     wording: Literal["plain"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: What the line under a chart tells beside that: the test as a whole, the comparisons without
+    #: a bracket, how many values stand at one X; charts without it keep their hashes.
+    notes: Literal["full"] | None = Field(default=None, exclude_if=lambda value: value is None)
     #: Drawn lying, with the groups from the top down and the values to the right; charts without
     #: it stand upright. It changes no number.
     orientation: Literal["horizontal"] | None = Field(
@@ -389,6 +392,7 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         "marks": SignificanceMarks(),
         "count_labels": "n",
         "wording": "plain",
+        "notes": "full",
         # A fitted curve is the line; a second one would run beside it.
         "join_means": spec.fit is None,
     }
@@ -402,6 +406,16 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         defaults["value_title"] = name if name and len(name) <= MAX_VALUE_TITLE else ""
     left = {name: value for name, value in defaults.items() if name not in spec.model_fields_set}
     return spec.model_copy(update=left)
+
+
+def named_columns(prepared: dict[str, Any]) -> dict[str, str]:
+    """The columns that name the groups and the levels; those of a typed table are made by LabViz,
+    so their names say nothing."""
+    plan = prepared.get("plan", {})
+    if any(step["kind"] == "table_to_long" for step in plan.get("steps", [])):
+        return {}
+    mapping = plan.get("mapping", {})
+    return {name: mapping[name] for name in ("group", "factorB", "time") if mapping.get(name)}
 
 
 def with_direction(spec: ScientificChartSpec, table: list[str | None]) -> ScientificChartSpec:
@@ -607,6 +621,8 @@ def _compute_chart(
         result["valueField"] = column if spec.value_title is None else spec.value_title
     elif spec.value_title:
         result["valueField"] = f"{spec.value_title} ({result['unit']})"
+    if spec.notes and (columns := named_columns(prepared)):
+        result["columns"] = columns
     result["densities"] = []
     result["pairs"] = []
     observations = [point["observation"] for point in result["points"]]
@@ -728,6 +744,8 @@ def _compute_chart(
         }
     if spec.marks is not None and "analysis" in result:
         result["marksFit"] = widest_marks(result)
+        if spec.notes and (left_out := marks_left_out(result)):
+            result["marksLeftOut"] = left_out
     if areas is not None:
         gaps = (
             result["analysis"].get("aucMissingInternalTimes")

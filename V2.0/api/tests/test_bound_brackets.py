@@ -18,6 +18,7 @@ from test_research_reuse import preview, version_one
 from test_research_tables import COLUMN, table
 from test_research_tests import R09, R12, chart, r01, r12_by_reading, reference
 
+from labviz_api.chart_notes import bracket_label
 from labviz_api.figure_spec import (
     BoundBracket,
     BracketNote,
@@ -26,7 +27,7 @@ from labviz_api.figure_spec import (
     upgrade_board,
 )
 from labviz_api.main import create_app
-from labviz_api.plan_notes import STAR_LEGEND, apply_notes, bracket_label, comparison
+from labviz_api.plan_notes import STAR_LEGEND, apply_notes, comparison
 from labviz_api.plan_ticks import axis_position
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan

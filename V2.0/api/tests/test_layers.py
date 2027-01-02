@@ -45,6 +45,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
     # they take their allowed values from the registries of the engine.
     "compute": (
         "analysis_memo",
+        "chart_notes",
         "figure_spec",
         "line_runs",
         "plan_axes",

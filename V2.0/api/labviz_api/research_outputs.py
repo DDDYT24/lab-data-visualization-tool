@@ -16,6 +16,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from . import saved_work
+from .chart_notes import EFFECT_NAMES
 from .dates import date_text
 from .engine.layers import LAYERS, xy
 from .engine.layers.counts import count_text, drawn_summary, given_text, holds_means, unit_counts
@@ -233,14 +234,6 @@ def analysis_method(analysis: dict[str, Any], locale: str) -> str:
     sentence = f"We used {title.en}{options} to analyse {unit}"
     notice = pooling_notice(analysis, locale) if key in METHOD_LABELS else ""
     return f"{sentence}. {notice.removesuffix('.')}" if notice else sentence
-
-
-EFFECT_NAMES = {
-    "group": Text("Group", "组别"),
-    "factorB": Text("Factor B", "因素 B"),
-    "repeated": Text("Repeated factor", "重复测量因素"),
-    "interaction": Text("Interaction", "交互作用"),
-}
 
 
 def statistic_text(result: dict[str, Any]) -> str:

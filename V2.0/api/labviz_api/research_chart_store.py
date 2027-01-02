@@ -11,9 +11,9 @@ from uuid import uuid4
 from pydantic_core import to_json
 
 from .artifacts import MEDIA_TYPES, pack, remember
+from .chart_notes import bracket_label
 from .engine.layers import LAYERS
 from .engine.layers.counts import column_numbers, group_counts
-from .plan_notes import bracket_label
 from .refusals import PreparationError
 from .render_plan import check_stored_plan, plan_bytes
 from .research_charts import chosen_styles

@@ -25,6 +25,7 @@ AS_BEFORE = dict.fromkeys(
         "marks",
         "countLabels",
         "wording",
+        "notes",
     )
 )
 

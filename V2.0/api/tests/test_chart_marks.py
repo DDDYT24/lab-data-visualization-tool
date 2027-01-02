@@ -12,13 +12,14 @@ from test_group_order import GROUPS, TUMOUR, new_chart, prepared, tumour
 from test_research_charts import prepared_csv
 from test_research_tests import R09, R12, r12_by_reading, reference
 
+from labviz_api.chart_notes import bracket_label
 from labviz_api.figure_spec import (
     BoundBracket,
     FigureBoardSpec,
     FigureSpec,
     upgrade_board,
 )
-from labviz_api.plan_notes import STAR_LEGEND, bracket_label, marked_plan
+from labviz_api.plan_notes import STAR_LEGEND, marked_plan
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_chart_render import draw_plan
 from labviz_api.research_chart_store import told_analysis
@@ -222,7 +223,7 @@ def test_the_two_readings_of_a_pair_are_no_repeats() -> None:
     test = {"method": "paired_t"}
     result = new_chart(data, kind="paired", pairTimes=["x", "y"], test=test)
     plan = marked_plan(result)
-    assert plan["disclosures"] == ["n = 8"]
+    assert plan["disclosures"] == ["n = 8", "Paired t-test: t(7) = 13.13, p < 0.0001"]
     (mark,) = brackets(plan)
     assert mark["label"] == bracket_label(result["analysis"]["result"]["p"], "p")
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from ...refusals import PreparationError
 from ..text import Text
 from .base import Groups, Layer, LayerPlan, PlanContext, Result
+from .grouping import axis_name
 
 if TYPE_CHECKING:
     from ...research_charts import ScientificChartSpec
@@ -78,7 +79,7 @@ def plan(context: PlanContext) -> LayerPlan:
             "ticks": [
                 {"value": float(i), "label": t} for i, t in enumerate(result["spec"]["pairTimes"])
             ],
-            "title": "",
+            "title": axis_name(result, result["spec"]["pairTimes"], "time"),
             "niceRule": None,
             "grid": False,
         }

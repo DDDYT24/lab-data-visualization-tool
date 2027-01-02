@@ -8,10 +8,10 @@ from typing import Any, Literal, Self, cast
 
 from pydantic import Field
 
+from .chart_notes import bracket_label
 from .engine.stats.methods import METHODS, Inputs
 from .engine.stats.methods.base import SurvivalRow
 from .engine.text import Text
-from .plan_notes import bracket_label
 from .plan_ticks import AXIS_NICE_RULE, axis_ticks, bar_domain
 from .refusals import PreparationError
 from .render_contract import GEOMETRY

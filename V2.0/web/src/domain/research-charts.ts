@@ -67,6 +67,8 @@ export type ScientificChartSpec = {
   marks?: SignificanceMarks;
   /** The counts under the group names, and the texts of a paper's figure; charts saved before 2.7 have neither. */
   countLabels?: "n" | "none"; wording?: "plain";
+  /** The line under the chart tells the test as a whole and what has no bracket; charts saved before 2.9 have none. */
+  notes?: "full";
   /** The "+ / −" table under the axis: the groups it covers, and each condition's among them. */
   conditions?: ConditionTable;
   /** Drawn lying, with the groups from the top down; absent in an upright chart. */
@@ -84,7 +86,7 @@ export type ScientificChartSpec = {
   /** Absent in every chart but curves above each other; without a step the server finds one. */
   offset?: { step?: number | null; peakFit?: PeakFit };
 };
-type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording";
+type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valueTitle" | "errorLabel" | "jitterMethod" | "marks" | "countLabels" | "wording" | "notes";
 /**
  * What a new chart is asked for: the server gives what is left out today's default. Null keeps
  * what a chart means that was saved before the field existed.

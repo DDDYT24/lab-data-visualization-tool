@@ -11,6 +11,17 @@ def group_domain(count: int) -> tuple[float, float]:
     return -0.65, max(count - 0.35, 0.65)
 
 
+def axis_name(result: Result, labels: list[str | None], column: str) -> str:
+    """The name of the column whose labels stand on an axis, where they are only numbers: "0" and
+    "1" say nothing without it."""
+    try:
+        for label in labels:
+            float(label or "")
+    except ValueError:
+        return ""
+    return str(result.get("columns", {}).get(column, ""))
+
+
 def grouped(context: PlanContext) -> LayerPlan:
     groups = context.result["groups"]
     built = LayerPlan(
@@ -18,7 +29,7 @@ def grouped(context: PlanContext) -> LayerPlan:
             "scale": "category",
             "domain": group_domain(len(groups)),
             "ticks": [],
-            "title": "",
+            "title": axis_name(context.result, [group["label"] for group in groups], "group"),
             "niceRule": None,
             "grid": False,
         }

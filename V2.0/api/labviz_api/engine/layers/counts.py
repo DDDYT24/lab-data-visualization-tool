@@ -108,6 +108,31 @@ def unit_counts(result: Result) -> dict[Any, list[tuple[int | None, int]]]:
     return counts
 
 
+def place_counts(result: Result) -> list[tuple[int | None, int]]:
+    """`unit_counts` of every place a mean is drawn at: a group, its level and its X."""
+    field = UNIT_FIELDS.get(result["spec"]["summaryUnit"])
+    levels = [
+        name
+        for name, known in (("factorB", "factorLevels"), ("xValue", "xField"))
+        if known in result
+    ]
+    if result["spec"]["pairTimes"]:
+        levels.append("time")
+    found: dict[tuple[Any, ...], list[str | None]] = defaultdict(list)
+    for point in result["points"]:
+        item = point["observation"]
+        found[(item["group"], *(item[level] for level in levels))].append(
+            item[field or "experimentalUnit"]
+        )
+    counts: list[tuple[int | None, int]] = []
+    for units in found.values():
+        n = None if None in units else len(set(units))
+        if field is None and n != len(units):
+            n = len(units) if n is None else None
+        counts.append((n, len(units)))
+    return counts
+
+
 def group_counts(result: Result) -> list[dict[str, list[int] | None]]:
     """For each group as drawn, the least and the most n and readings of its places.
 

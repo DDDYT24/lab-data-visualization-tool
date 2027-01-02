@@ -14,19 +14,15 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
+from .chart_notes import plain_disclosures
 from .dates import date_domain, date_ticks
 from .engine.layers import LAYERS
 from .engine.layers.base import PlanContext
 from .engine.layers.counts import (
-    averages_repeats,
-    count_text,
-    drawn_summary,
-    given_text,
     holds_means,
-    unit_counts,
     weight_text,
 )
-from .engine.stats import SUMMARIES, SummaryKey, summary_label
+from .engine.stats import SummaryKey, summary_label
 from .engine.stats.fit_comparison import (
     INTERVALS_METHOD,
     METHOD_LABELS,
@@ -607,44 +603,6 @@ def check_stored_plan(payload: bytes) -> None:
         intact = False
     if not intact:
         raise PreparationError("plan-invalid", "The saved drawing data cannot be read.")
-
-
-def plain_disclosures(result: dict[str, Any]) -> list[str]:
-    """What a chart worded for a paper draws, in the line under it."""
-    spec, layer = result["spec"], LAYERS[result["spec"]["kind"]]
-    zh = spec["locale"] == "zh"
-    lines = []
-    source = given_text(result)
-    given = str(getattr(source, spec["locale"])) if source else ""
-    if spec["summary"] != "none":
-        text = str(getattr(SUMMARIES[drawn_summary(result)].label, spec["locale"]))
-        if averages_repeats(result):
-            text += (
-                "；同一单位的重复读数先取平均"
-                if zh
-                else "; repeated readings of a unit are averaged first"
-            )
-        if given:
-            text += ("；" if zh else "; ") + given
-        lines.append(text)
-    elif given:
-        lines.append(given[:1].upper() + given[1:])
-    if layer.plain_note:
-        lines.append(getattr(layer.plain_note, spec["locale"]))
-    # No group stands on these axes to have its n under it.
-    if layer.x_axis in {"pairTimes", "numeric", "value"} and spec.get("countLabels") != "none":
-        counts = [count for group in unit_counts(result).values() for count in group]
-        text = count_text(counts, spec["locale"]).replace("\n", "" if zh else " ")
-        if holds_means(result):
-            text = text and (f"每个均值 {text}" if zh else f"{text} for each mean")
-        elif len(result["groups"]) > 1:
-            text = f"每组 {text}" if zh else f"{text} per group"
-        if text:
-            lines.append(text)
-    if excluded := len(result["excluded"]):
-        noun = "value" if excluded == 1 else "values"
-        lines.append(f"已排除 {excluded} 个值" if zh else f"{excluded} {noun} excluded")
-    return lines
 
 
 def build_research_plan(

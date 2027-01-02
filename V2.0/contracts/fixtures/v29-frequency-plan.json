@@ -3,7 +3,7 @@
  "contract": "render-plan-v1",
  "source": {
   "kind": "frequency",
-  "resultSha256": "f7dfb426a5b1e627e3ff0e08904ff01e89932ff06be0ec4956b00cb93cd2ccbd",
+  "resultSha256": "ecafe901aaa9134191bcebc1d2cd286fe0189742ff291a9321fe1f1947231347",
   "algorithmVersion": "scientific-charts-v1"
  },
  "geometry": {
@@ -723,5 +723,5 @@
   "n = 50 per group",
   "Readings counted in bins 0.2 wide; a value on a limit counts in the bin above it"
  ],
- "planHash": "0ae162a8f84290676fc106c9018dd05911a2137a1e64570b84f58cc9847479fb"
+ "planHash": "15746a1f17ff979a50d38b23cfc0f1dbb49d1f53613bf3d9b2331ae7a6a245b3"
 }

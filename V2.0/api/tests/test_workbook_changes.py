@@ -14,7 +14,7 @@ from test_chart_tables_beside_data import TABLES, Research, research
 from test_figure_layout import figure
 from test_workbook_files import book
 
-from labviz_api.plan_notes import bracket_label
+from labviz_api.chart_notes import bracket_label
 from labviz_api.refusals import PreparationError
 from labviz_api.workbook_changes import read_version
 

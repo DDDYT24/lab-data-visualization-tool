@@ -270,7 +270,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     ...(settings.styles.length && { categoryStyles: settings.styles }),
     groupOrder, ...(levelOrder !== undefined && { levelOrder }), ...(compared && { comparisonOrder: compared }),
     ...(settings.valueTitle !== null ? { valueTitle: settings.valueTitle } : from && from.valueTitle == null && { valueTitle: null }),
-    ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null, wording: from.wording ?? null }),
+    ...(from && { palette: from.palette ?? null, errorLabel: from.errorLabel ?? null, jitterMethod: from.jitterMethod ?? null, wording: from.wording ?? null, notes: from.notes ?? null }),
     ...((from || settings.marks || named) && { marks: marks && { ...marks, control: named } }),
     ...((from || settings.countLabels) && { countLabels: settings.countLabels ?? from?.countLabels ?? null }),
   };
