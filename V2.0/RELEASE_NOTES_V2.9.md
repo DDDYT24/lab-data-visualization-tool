@@ -20,10 +20,14 @@ No researcher outside the project has tried V2.9 (see Known issues).
 - New: histograms on shared bins, heat maps of means or correlations, and curves above each other for spectra, with the peaks of each.
 - Curves: straight lines, polynomials, logarithmic and power functions, and weights from the errors of a table of means. Peaks can be fitted in a chosen range of X.
 - Line width, point size and the place of the legend can be changed.
+- New charts say below the figure which test was made, its overall statistic, and which comparisons have no bracket. Composite figures carry these notes below each panel; they can be switched off.
+- In a count chart each bar can be a row or a column of the table. Small heat maps show the value in each cell. Above 5,000 readings, violins, boxes and bars open without the single points.
+- A table with measurements in different units is drawn one measurement at a time, not on one axis.
 - New charts are made in one place, the research workspace. Projects made with Quick plot open as before.
 
 **Your work.**
-- LabViz copies your saved work once a day and keeps the last seven copies. You can go back to one in Settings.
+- LabViz copies your saved work once a day and keeps the last seven copies. You can go back to one in Settings. A backup can also be saved in a folder you choose and restored from there.
+- A pasted table gives its project a name from its columns until you name it.
 - A deleted project can be restored for 30 days.
 - A project can be saved as one `.labviz` file and opened on another computer. LabViz computes it again and says so if a number differs.
 - Files are drawn beside the program, so you can go on editing. Large tables are read faster: a workbook of 100,000 rows takes about 12 seconds instead of about a minute.
@@ -63,6 +67,7 @@ Download `LabViz-2.9.0-Setup.exe` and `SHA256SUMS.txt` from the release, check t
 Tables:
 - Years of two digits, names of months (`4-Mar-26`) and time offsets are not read as dates.
 - Groups that are plain numbers (month 5, 6, 7) in a pasted long table are read as values. As a file they work.
+- A file with two groupings opens with the first. Choose the second one under **Second grouping (factor B)**.
 - Two columns of numbers without a word that tells X, such as `carb` and `optden`, open as two groups. Choose the XY table.
 - Copying from Origin follows its documentation; the program itself was not available for a test.
 - Rows of units and comments are recognised by words above numbers, or by numbers with nothing or a quantity (Dose, Time) in the first column. Where a row of numbers can be either, LabViz proposes nothing and you choose. Among named rows this can also be a measurement, such as Temperature in the first row. Rows called control, vehicle or baseline above numbers are data and are not asked about. A row of numbers directly below the names that has a number in the first column too looks like data, and LabViz does not ask about it. Where the labels do not tell which columns are repeats, every column gets a name of its own; give repeats the same name. Several files opened at once can only be said to hold data in such rows; open a file with units or comments by itself. When the labels of a linked workbook change, LabViz asks again.
