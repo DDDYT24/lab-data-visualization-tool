@@ -230,7 +230,7 @@ for (const locale of ["en", "zh"] as const) {
       const figurePreflight = report.findings.length ? inspector.getByRole("region", { name: title, exact: true })
         : inspector.getByText(cleanText, { exact: true });
       const figurePng = inspector.getByRole("link", { name: t("Download figure PNG", "下载组合图 PNG"), exact: true });
-      await expectAbove(figurePreflight, figurePng);
+      await expectAbove(figurePng, figurePreflight);
       if (report.findings.length) {
         await expect(figurePreflight.getByRole("listitem")).toHaveCount(report.findings.length);
         const findings: string[] = report.findings.map((finding: { en: string; zh: string }) => finding[locale]);

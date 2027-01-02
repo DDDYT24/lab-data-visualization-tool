@@ -29,6 +29,8 @@ IN_SQL = {
     "research_store.py",
     # Where a chart of another project was made, which only this module writes.
     "research_brought_charts.py",
+    # The kinds of charts a project holds. The list leaves a kind it has no name for unnamed.
+    "research_figure_store.py",
 }
 #: Who may say that a later version saved something.
 NAMES_IT = {

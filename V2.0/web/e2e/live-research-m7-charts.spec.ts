@@ -150,8 +150,10 @@ for (const { locale, width } of variants) {
     await capture(research, directory, "survival-no-band", exports);
 
     await paste(research, "2", 1, 1);
-    await expect(cell(research, 1, 1)).toHaveText("2");
+    // Drawn by itself the table is refused without a word, and with one when it is asked for.
     expectConsoleError(/422/);
+    expectConsoleError(/422/);
+    await expect(cell(research, 1, 1)).toHaveText("2");
     await research.getByRole("button", { name: zh ? "预览图表" : "Preview chart", exact: true }).click();
     const warning = research.getByRole("alert").filter({
       hasText: zh ? "第 2 行：事件须填写 0 或 1。" : "Row 2: enter 0 or 1 for the event.",
