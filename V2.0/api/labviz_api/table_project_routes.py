@@ -184,7 +184,9 @@ def create_table_project(
         guest_cookie,
         idempotency_key,
         project_id=project_id,
-        title=body.title.strip() or (read and title_of(read)) or getattr(UNTITLED, body.locale),
+        title=body.title.strip()
+        or (read and body.table and title_of(read["cells"][0], body.table.table_type))
+        or getattr(UNTITLED, body.locale),
         source=SourceFile(
             name=body.file_name or getattr(TABLE_SOURCE, body.locale),
             kind="table",

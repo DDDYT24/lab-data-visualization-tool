@@ -78,7 +78,8 @@ const shown = (value: number) =>
 
 /** The ends of a range, to a hundredth of it: 10.47, not 10.4667. */
 const shownEnds = ([low, high]: readonly [number, number]) => {
-  const places = high > low ? Math.min(Math.max(2 - Math.floor(Math.log10(high - low)), 0), 20) : 6;
+  let places = 0;
+  for (let unit = 100; high - low < unit && places < 9; unit /= 10) places += 1;
   return [low, high].map((end) => shown(Number(end.toFixed(places)))) as [string, string];
 };
 

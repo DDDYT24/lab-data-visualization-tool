@@ -75,10 +75,10 @@ def titled(headers: Iterable[str]) -> str:
     return title
 
 
-def title_of(table: dict[str, Any]) -> str:
+def title_of(headers: list[str], table_type: str) -> str:
     """The same of a table as it is kept. A name that stands for an empty corner was not given."""
-    first, *others = table["cells"][0]
-    unnamed = first == ROW_HEADERS.get(table["tableType"])
+    first, *others = headers
+    unnamed = first == ROW_HEADERS.get(table_type)
     return titled(others if unnamed else [first, *others])
 
 
@@ -94,7 +94,7 @@ def saved_title(store: ResearchStore, project_id: str, title: str) -> str | None
         store.read_raw(project_id, revision),
         recipe(store.read_revision(project_id, revision)["plan_json"]),
     )
-    return title_of(table) or None if table else None
+    return title_of(table["cells"][0], table["tableType"]) or None if table else None
 
 
 def save_table(
