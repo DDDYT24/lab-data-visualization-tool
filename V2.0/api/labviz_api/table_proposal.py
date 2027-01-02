@@ -537,53 +537,95 @@ def _differ(row: list[str], a: int, b: int, names: list[str]) -> bool:
     )
 
 
-def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> list[str] | None:
+class LabelNames(NamedTuple):
+    #: One for each column; None where the labels leave open which columns are repeats of one
+    #: sample: a mean over two samples would look like any other.
+    names: list[str] | None
+    #: What all columns beside X hold, where one long name and one unit stand above them. It is the
+    #: title of their axis, so the names say only what tells the columns apart.
+    measure: str | None = None
+
+
+def _only_number(name: str) -> bool:
+    return is_number(name) or bool(_COMMA.fullmatch(name))
+
+
+def _measure(heads: list[tuple[str, str]], means: list[int]) -> str | None:
+    found = {heads[at] for at in means}
+    if len({unit for _, unit in found}) != 1:
+        return None
+    (name, unit), *others = found
+    # "rep1" and "Mean" are no quantities: of these the unit says all.
+    counted = all(_REPEATED.fullmatch(name) for name, _ in found)
+    if others and not counted:
+        return None
+    if counted or group_of(f"x {name}", "mean") == "x":
+        name = ""
+    return (name + unit).strip() if name else unit.strip(" ()") or None
+
+
+def _told_apart(heads: list[tuple[str, str]], rows: list[list[str]]) -> LabelNames:
     """One name for each column, by its long name and what the rows of labels say of it. Origin
     has one long name above all samples and tells them apart in the comments, which then are the
     names. Where there are several long names each keeps its own, or two groups would become one.
-
-    None where the labels leave open which columns are repeats of one sample: a mean over two
-    samples would look like any other.
     """
     names = [plain + unit for plain, unit in heads]
     if (means := _means_of([plain for plain, _ in heads])) is None:
-        return None
+        return LabelNames(None)
     if len(means) > 1 and heads[0][0] != heads[means[1]][0]:
         # The X of the others.
         del means[0]
+    measure = _measure(heads, means)
     units = [heads[at][1] for at in means]
     said = [[row[at] for at in means] for row in ([plain for plain, _ in heads], *rows)]
     numbers = [_repeats([cell for cell in row if cell]) for row in said]
 
-    def told(rows: list[list[str]]) -> list[str]:
+    def told(rows: list[list[str]], on_axis: bool) -> list[str]:
         several = len(set(rows[0]) - {""}) > 1
         result = []
         for column, name in enumerate(rows[0]):
             same = [index for index, other in enumerate(rows[0]) if other == name]
             words = [row[column] for row in rows[1:] if len({row[at] for at in same}) > 1]
-            if several or not any(words):
-                words.insert(0, rows[0][column])
+            words, unit = list(filter(None, words)), units[column]
+            if words and on_axis:
+                unit = ""
+            elif any(map(_only_number, words)):
+                # A dose of 5: the unit is that of what was measured.
+                words.insert(0, name + unit if name else unit.strip(" ()"))
+                unit = ""
+            elif name and (several or not words):
+                words.insert(0, name)
             word = ", ".join(filter(None, words))
             # A unit alone is the name of a column that has no other.
-            result.append(word + units[column] if word else units[column].strip(" ()"))
+            result.append(word + unit if word else unit.strip(" ()"))
         return result
 
     shared = [_without_numbers(row, found) for row, found in zip(said, numbers, strict=True)]
     if (found := numbers[0]) and all(said[0]):
         shared[0] = _series_of(said[0], found)
-    result = told(shared)
+    on_axis = measure is not None
+    result = told(shared, on_axis)
     if any(numbers):
         columns = list(zip(*said, strict=True))
         if not _one_series(result, columns):
-            result = told(said)
+            result = told(said, on_axis)
             if any(columns[a] == columns[b] for a, b in _of_one_name(result)):
-                return None
+                return LabelNames(None, measure)
             shared = said
     if any(_differ(row, a, b, said[0]) for a, b in _of_one_name(result) for row in shared):
-        return None
+        return LabelNames(None, measure)
+    if all(map(_only_number, result)) and (0 in means or _only_number(names[0])):
+        # A row of nothing but numbers would be taken for values.
+        result = told(shared, False)
+    elif on_axis:
+        # An error is in the unit of its mean, and is found by a name like that of the mean.
+        names[means[0] :] = [
+            plain if plain and unit == units[0] else plain + unit
+            for plain, unit in heads[means[0] :]
+        ]
     for at, name in zip(means, result, strict=True):
         names[at] = name
-    return names
+    return LabelNames(names, measure)
 
 
 def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
@@ -614,7 +656,7 @@ def labels_below(rows: list[list[str]]) -> tuple[list[str], int] | None:
     # Of two rows of units neither is a comment.
     if units is None or any(row[0] and row != units for row in known):
         return None
-    names = named_by(rows[0], [units], [row for row in labels if row is not units])
+    names = named_by(rows[0], [units], [row for row in labels if row is not units]).names
     return (names, len(labels)) if names else None
 
 
@@ -627,11 +669,9 @@ def says_quantity(cell: str) -> bool:
     return _says(_X, cell)
 
 
-def named_by(
-    header: list[str], units: list[list[str]], comments: list[list[str]]
-) -> list[str] | None:
-    """The names of the columns with the labels below them, or None where these leave open which
-    columns are repeats of one sample. Units of a second row are read as a comment."""
+def named_by(header: list[str], units: list[list[str]], comments: list[list[str]]) -> LabelNames:
+    """The names of the columns with the labels below them, and what all of them hold. Units of a
+    second row are read as a comment."""
     comments = [*units[1:], *comments]
     unit = units[0] if units else [""] * len(header)
     # The words for a mean and its error end a name: "WT, Mean" beside "WT, SD".

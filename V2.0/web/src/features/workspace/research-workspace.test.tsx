@@ -1677,6 +1677,27 @@ describe("a table nobody has said anything of yet", () => {
     expect(grid()).not.toContain("V (mV)");
   });
 
+  it("names the axis by what stood above all columns, as the user says it", async () => {
+    vi.spyOn(researchApi, "proposal").mockImplementation(async (_, __, said) => ({ ...curve, header: ["Time (h)", "5", "10"],
+      labels: { roles: said?.roles ?? ["unit", null, "data"], groups: [{ label: "5", columns: [1] }, { label: "10", columns: [2] }], clear: true, measure: "V (mV)", refusal: null } }));
+    const question = () => document.querySelector('[data-testid="table-labels"]');
+    const axis = () => [...question()!.querySelectorAll("label")].find((item) => item.textContent === "Name of the value axis")!.parentElement!.querySelector("input")!;
+    const drawn = vi.spyOn(researchChartApi, "draft");
+    await renderWorkspace("en");
+    await act(async () => button("Table").click());
+    await paste("Time\tV\tV\nh\tmV\tmV\nDose\t5\t10\n0\t1\t2\n2\t3\t4");
+    await vi.waitFor(() => expect(question()).not.toBeNull());
+    // Why this row is asked about, until it is said.
+    expect(question()!.textContent).toContain("“Dose” may be a condition or number of each column");
+    await act(async () => { question()!.querySelector('[aria-label="Row 3"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "Comment")!.click());
+    await vi.waitFor(() => expect(question()!.textContent).not.toContain("“Dose” may be"));
+    expect(axis().value).toBe("V (mV)");
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(axis(), "Voltage (mV)"); axis().dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => [...question()!.querySelectorAll("button")].find((item) => item.textContent === "Read it this way")!.click());
+    await vi.waitFor(async () => { await act(async () => {}); expect(drawn.mock.lastCall!.some((said) => JSON.stringify(said)?.includes("Voltage (mV)"))).toBe(true); }, 5_000);
+  });
+
   it("is read as a file and drawn where its rows are records, and stays as a table", async () => {
     vi.spyOn(researchApi, "proposal").mockResolvedValue({ tableType: "column", kind: "violin", records: true });
     const inspect = vi.spyOn(researchApi, "inspect").mockResolvedValue({ columns: ["weight", "Time", "Chick"], sources: [], rows: 2, proposal: { value: "weight", x: "Time", kind: "xy" } });

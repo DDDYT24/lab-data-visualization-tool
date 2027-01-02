@@ -400,10 +400,11 @@ def test_units_below_the_names_join_them(labels: list[list[str]], expected: int 
 @pytest.mark.parametrize(
     ("names", "comments", "expected"),
     [
-        # One long name above all samples, as an instrument writes it.
+        # One long name above all samples, as an instrument writes it: it and the unit are said by
+        # the axis.
         (["Intensity"] * 4, ["0 h", "1 h", "4 h", "8 h"], ["0 h", "1 h", "4 h", "8 h"]),
         # Numbers of repeats are no names, alone or behind the name of a sample.
-        (["Intensity"] * 4, ["rep1", "rep2", "rep3", "rep4"], ["Intensity"] * 4),
+        (["Intensity"] * 4, ["rep1", "rep2", "rep3", "rep4"], ["Intensity (a.u.)"] * 4),
         (
             ["Intensity"] * 4,
             ["wt 重复1", "wt 重复2", "ko 重复1", "ko 重复2"],
@@ -412,13 +413,21 @@ def test_units_below_the_names_join_them(labels: list[list[str]], expected: int 
         # Between other samples a repeat keeps its number: its name is taken.
         (["Intensity"] * 4, ["wt rep1", "ko rep1", "wt rep2", "ko rep2"], None),
         # Several long names are the groups, and what tells their columns apart joins them.
-        (["WT", "WT", "KO", "KO"], ["rep1", "rep2"] * 2, ["WT", "WT", "KO", "KO"]),
-        (["A", "A", "B", "B"], ["1 uM", "5 uM"] * 2, ["A, 1 uM", "A, 5 uM", "B, 1 uM", "B, 5 uM"]),
+        (
+            ["WT", "WT", "KO", "KO"],
+            ["rep1", "rep2"] * 2,
+            ["WT (a.u.)", "WT (a.u.)", "KO (a.u.)", "KO (a.u.)"],
+        ),
+        (
+            ["A", "A", "B", "B"],
+            ["1 uM", "5 uM"] * 2,
+            ["A, 1 uM (a.u.)", "A, 5 uM (a.u.)", "B, 1 uM (a.u.)", "B, 5 uM (a.u.)"],
+        ),
         # Repeats of two samples stay repeats of each.
         (["Intensity"] * 4, ["wt", "wt", "ko", "ko"], ["wt", "wt", "ko", "ko"]),
-        (["Intensity"] * 4, ["", "1 h", "4 h", "8 h"], ["Intensity", "1 h", "4 h", "8 h"]),
-        (["Intensity"] * 4, ["same"] * 4, ["Intensity"] * 4),
-        (["A", "B", "C", "D"], ["1 h"] * 4, ["A", "B", "C", "D"]),
+        (["Intensity"] * 4, ["", "1 h", "4 h", "8 h"], ["Intensity (a.u.)", "1 h", "4 h", "8 h"]),
+        (["Intensity"] * 4, ["same"] * 4, ["Intensity (a.u.)"] * 4),
+        (["A", "B", "C", "D"], ["1 h"] * 4, ["A (a.u.)", "B (a.u.)", "C (a.u.)", "D (a.u.)"]),
         # An error keeps the name it is known by.
         (["Mean", "SD"] * 2, ["wt", "wt", "ko", "ko"], ["wt", "SD", "ko", "SD"]),
     ],
@@ -427,8 +436,7 @@ def test_samples_under_one_long_name_are_told_apart_by_their_comments(
     names: list[str], comments: list[str], expected: list[str] | None
 ) -> None:
     rows = [["Shift", *names], ["cm-1", *["a.u."] * 4], ["", *comments], *CURVES]
-    found = [f"{name} (a.u.)" for name in expected or comments]
-    assert labels_below(rows) == (["Shift (cm-1)", *found], 2)
+    assert labels_below(rows) == (["Shift (cm-1)", *(expected or comments)], 2)
 
 
 @pytest.mark.parametrize(
@@ -439,28 +447,28 @@ def test_samples_under_one_long_name_are_told_apart_by_their_comments(
         ("WT||KO|", "mV|mV|mV|mV", ["rep1|rep2|rep1|rep2"], "WT (mV) 2|KO (mV) 2"),
         ("WT||KO|", "mV||mV|", ["rep1|rep2|rep1|rep2"], "WT (mV) 2|KO (mV) 2"),
         ("WT||KO|", "mV||mV|", [], "WT (mV) 2|KO (mV) 2"),
-        ("V|||", "mV|||", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
-        ("|||", "mV|mV|mV|mV", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
+        ("V|||", "mV|||", ["a|b|c|d"], "a 1|b 1|c 1|d 1"),
+        ("|||", "mV|mV|mV|mV", ["a|b|c|d"], "a 1|b 1|c 1|d 1"),
         (
             "WT||KO|",
             "mV||mV|",
             ["0 uM|5 uM|0 uM|5 uM"],
             "WT, 0 uM (mV) 1|WT, 5 uM (mV) 1|KO, 0 uM (mV) 1|KO, 5 uM (mV) 1",
         ),
-        ("V|V|V|V", "mV|||", ["a|b|c|d"], "a (mV) 1|b (mV) 1|c (mV) 1|d (mV) 1"),
+        ("V|V|V|V", "mV|||", ["a|b|c|d"], "a 1|b 1|c 1|d 1"),
         ("V|V|V|V", "mV|mV|%|%", ["rep1|rep2|rep1|rep2"], "V (mV) 2|V (%) 2"),
         # Which columns repeat each other can stand in any row.
-        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "rep1|rep2|rep1|rep2"], "A (mV) 2|B (mV) 2"),
-        ("rep1|rep2|rep1|rep2", "mV|mV|mV|mV", ["A|A|B|B"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "rep1|rep2|rep1|rep2"], "A 2|B 2"),
+        ("rep1|rep2|rep1|rep2", "mV|mV|mV|mV", ["A|A|B|B"], "A 2|B 2"),
         ("rep1|rep2|rep3|rep4", "mV|mV|mV|mV", [], "rep (mV) 4"),
-        ("V|V|V|V", "mV|mV|mV|mV", ["A, rep1|A, rep2|B, rep1|B, rep2"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A, rep1|A, rep2|B, rep1|B, rep2"], "A 2|B 2"),
         # A mean and its error, named in either row.
-        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A|A|B|B"], "A (mV) 2|B (mV) 2"),
-        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A||B|"], "A (mV) 2|B (mV) 2"),
+        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A|A|B|B"], "A 2|B 2"),
+        ("Mean|SD|Mean|SD", "mV|mV|mV|mV", ["A||B|"], "A 2|B 2"),
         ("A||B|", "mV||mV|", ["Mean|SD|Mean|SD"], "A (mV) 2|B (mV) 2"),
-        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "Mean|SD|Mean|SD"], "A (mV) 2|B (mV) 2"),
-        ("V|V|V|V", "mV|mV|mV|mV", ["Mean|SD|Mean|SD", "A|A|B|B"], "A (mV) 2|B (mV) 2"),
-        ("V|V|V|V", "mV|mV|mV|mV", ["A mean|A SD|B mean|B SD"], "A (mV) 2|B (mV) 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A|A|B|B", "Mean|SD|Mean|SD"], "A 2|B 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["Mean|SD|Mean|SD", "A|A|B|B"], "A 2|B 2"),
+        ("V|V|V|V", "mV|mV|mV|mV", ["A mean|A SD|B mean|B SD"], "A 2|B 2"),
         ("A Mean|A SD|B Mean|B SD", "mV|mV|mV|mV", [], "A (mV) 2|B (mV) 2"),
         # A number that comes twice begins a second sample, and nothing says which.
         ("V|V|V|V", "mV|mV|mV|mV", ["rep1|rep2|rep1|rep2"], None),
@@ -472,7 +480,7 @@ def test_samples_under_one_long_name_are_told_apart_by_their_comments(
             "V|V|V|V",
             "mV|mV|mV|mV",
             ["CAG repeat 20|CAG repeat 45|CAG repeat 72|CAG repeat 90"],
-            "CAG repeat 20 (mV) 1|CAG repeat 45 (mV) 1|CAG repeat 72 (mV) 1|CAG repeat 90 (mV) 1",
+            "CAG repeat 20 1|CAG repeat 45 1|CAG repeat 72 1|CAG repeat 90 1",
         ),
         ("As|Se|Pb|Cd", "mV|mV|mV|mV", [], "As (mV) 1|Se (mV) 1|Pb (mV) 1|Cd (mV) 1"),
     ],
@@ -600,7 +608,7 @@ FOUR = [[str(at), "1.1", "1.2", "5.1", "5.2"] for at in range(4)]
         ),
         ("Time|V|V|V|V h|mV|%|mV|% |a|b|c|d", "Time (h)|a (mV)|b (%)|c (mV)|d (%)"),
         # A and B are units as well, but not here.
-        ("Time|V|V|V|V |A|A|B|B h|mV|mV|mV|mV", "Time (h)|A (mV)|A (mV)|B (mV)|B (mV)"),
+        ("Time|V|V|V|V |A|A|B|B h|mV|mV|mV|mV", "Time (h)|A|A|B|B"),
         # The errors stand in an order that does not tell whose they are.
         ("Time|Mean|Mean|SD|SD h|mV|mV|mV|mV |WT|KO|WT|KO", None),
         # Of the last two nothing is said, though they stand beside others that are named.

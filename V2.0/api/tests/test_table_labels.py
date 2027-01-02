@@ -18,6 +18,76 @@ NAMES, UNITS = ["Time", "V", "V", "V", "V"], ["h", "mV", "mV", "mV", "mV"]
 DOSES = ["", "5", "5", "10", "10"]
 
 
+@pytest.mark.parametrize(
+    ("header", "units", "comments", "names", "measure"),
+    [
+        # A dose is a number without the unit of what was measured (trial of 2.9, N1).
+        (
+            "Time|Signal|Signal|Signal|Signal",
+            "h|mV|mV|mV|mV",
+            "|5|5|10|10",
+            "5|5|10|10",
+            "Signal (mV)",
+        ),
+        (
+            "Time|V|V|V|V",
+            "h|a.u.|a.u.|a.u.|a.u.",
+            "|0 h|1 h|4 h|8 h",
+            "0 h|1 h|4 h|8 h",
+            "V (a.u.)",
+        ),
+        ("Time|V|V|V|V", "", "|0,5|0,5|1,5|1,5", "0,5|0,5|1,5|1,5", "V"),
+        ("Time||||", "h|mV|mV|mV|mV", "|5|5|10|10", "5|5|10|10", "mV"),
+        # Neither the word for a mean nor the number of a repeat is what was measured.
+        ("Time|Mean|SD|Mean|SD", "h|mV|mV|mV|mV", "|5|5|10|10", "5|SD|10|SD", "mV"),
+        ("Time|rep1|rep2|rep1|rep2", "h|mV|mV|mV|mV", "|5|5|10|10", "5|5|10|10", "mV"),
+        # Where the axis cannot say it, the unit stays with the long name.
+        (
+            "Time|WT|WT|KO|KO",
+            "h|mV|mV|mV|mV",
+            "|0|5|0|5",
+            "WT (mV), 0|WT (mV), 5|KO (mV), 0|KO (mV), 5",
+            None,
+        ),
+        (
+            "Time|V|V|V|V",
+            "h|mV|mV|%|%",
+            "|5|10|5|10",
+            "V (mV), 5|V (mV), 10|V (%), 5|V (%), 10",
+            None,
+        ),
+        # Nothing but numbers would be taken for a row of values.
+        (
+            "1|V|V|V|V",
+            "|mV|mV|mV|mV",
+            "|5|5|10|10",
+            "V (mV), 5|V (mV), 5|V (mV), 10|V (mV), 10",
+            "V (mV)",
+        ),
+        # The labels do not say which are repeats, but all are in mV.
+        (
+            "Time|V|V|V|V",
+            "h|mV|mV|mV|mV",
+            "|rep1|rep2|rep1|rep2",
+            "V (mV) rep1 [1]|V (mV) rep2 [2]|V (mV) rep1 [3]|V (mV) rep2 [4]",
+            "V (mV)",
+        ),
+    ],
+)
+def test_the_unit_is_said_of_what_was_measured(
+    header: str, units: str, comments: str, names: str, measure: str | None
+) -> None:
+    labels = [row.split("|") for row in (units, comments) if row]
+    roles: list[Any] = [*(["unit"] if units else []), "comment", "data"]
+    reading = read_labels([header.split("|"), *labels, *CURVES], roles)
+    assert reading
+    assert reading.names[1:] == names.split("|")
+    assert reading.measure == measure
+    # Names the user gives to the samples leave the axis as it is.
+    own = read_labels([header.split("|"), *labels, *CURVES], roles, ["Time", "a", "a", "b", "b"])
+    assert own and (own.names[1:], own.measure) == (["a", "a", "b", "b"], measure)
+
+
 def refusal(cells: list[list[str]], **more: Any) -> str | None:
     read = read_pasted(TableRequest(table_type="xy", cells=cells, **more))
     return str(read["refusal"]["code"]) if read["refusal"] else None

@@ -131,13 +131,15 @@ export const tableProposalSchema = z.object({ tableType: z.enum(tableTypes), kin
    * the names in `header`. The user confirms or corrects it. `clear` is false where every column got a name of its own.
    */
   labels: z.object({ roles: z.array(labelRoleSchema.nullable()), groups: z.array(z.object({ label: z.string(), columns: z.array(z.number()) })), clear: z.boolean(),
-    refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable() }).optional(),
+    // What all columns of values hold, for the title of their axis.
+    measure: z.string().optional(), refusal: z.object({ code: z.string(), message: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable() }).optional(),
   /** One reading in each row, with its subject and time: read as a file, whose columns have roles. */
   records: z.literal(true).optional() });
 export type TableProposal = z.infer<typeof tableProposalSchema>;
 export type LabelledTable = TableProposal & { header: string[]; labels: NonNullable<TableProposal["labels"]> };
 /** A table with rows below its names that may be units or comments, and how the server reads it. */
 export type LabelQuestion = { cells: string[][]; found: LabelledTable };
+export const VALUE_TITLE_LENGTH = 160;
 /** What an error beside a mean can be; also the readings of a table of means. */
 export const errorKinds = ["mean_sd", "mean_sem", "mean_ci95"] as const;
 export type TableOptions = { tableType: TableType; replicates: TableReplicates; unit: string; xUnit: string };

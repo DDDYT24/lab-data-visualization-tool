@@ -63,6 +63,8 @@ class Reading(NamedTuple):
     groups: list[tuple[str, list[int]]]
     #: False where the labels do not tell which columns are repeats: each has a name of its own.
     clear: bool
+    #: What all columns of values hold, the title of their axis; None where they say no one thing.
+    measure: str | None
     proposal: TableProposal
     refusal: dict[str, Any] | None
 
@@ -241,8 +243,8 @@ def read_labels(
     data = [row for row, role in zip(below, roles, strict=True) if role in ("data", None)]
     body = [*data, *rows[1 + len(roles) :]]
     clear = True
+    found, measure = named_by(rows[0], units, others)
     if names is None or len(names) != len(rows[0]):
-        found = named_by(rows[0], units, others)
         clear = found is not None
         names = found or _told_apart(rows[0], units, others)
         if clear and (repeats := one_name_each([names, *body])):
@@ -261,4 +263,4 @@ def read_labels(
             ]
         except PreparationError as error:
             refusal = error.body()
-    return Reading(roles, names, groups, clear, proposal, refusal)
+    return Reading(roles, names, groups, clear, measure, proposal, refusal)

@@ -1562,6 +1562,9 @@
     "comment": "Comment",
     "data": "Data",
     "choose": "Choose",
+    "measurement": "Name of the value axis",
+    "whyNamed": "“{name}” may be a condition or number of each column, or measured data.",
+    "whyBlank": "Row {row} has numbers and no name. They may be a condition or number of each column, or measured data.",
     "unclear": "The labels do not tell which columns are repeats, so each is its own group. Columns with the same name become one.",
     "later": "Not now",
     "confirm": "Read it this way"

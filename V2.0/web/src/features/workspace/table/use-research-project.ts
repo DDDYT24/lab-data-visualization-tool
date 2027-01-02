@@ -9,7 +9,7 @@ import { alongXKind, pairedKind } from "@/domain/capabilities";
 import { changedKind, newChartSettings, withRenamedGroup, withRenamedGroups, type ChartSettings } from "@/domain/chart-settings";
 import { joinEdits, MAX_HISTORY, sameValue, stackSize } from "@/domain/edit-history";
 import type { DraftTable } from "@/domain/research-charts";
-import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type LabelledTable, type LabelQuestion, type LabelRole, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal, type WorkbookOrigin } from "@/domain/research-preparation";
+import { emptyPlan, fitsReplicates, isGridStep, PASTED_TABLE, tablePlan, type DecimalSign, type LabelledTable, type LabelQuestion, type LabelRole, type PreparationPlan, type PrismTable, type ResearchPreview, type ResearchTable, type ResearchView, type TableProposal, VALUE_TITLE_LENGTH, type WorkbookOrigin } from "@/domain/research-preparation";
 import { clipboardText, letter, newTableDraft, numericFirstRow, orNone, strikes, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { rebaseSteps, tablePatch } from "@/domain/table-patch";
 import { chartEditor } from "@/features/workspace/shared/chart-editor";
@@ -23,7 +23,6 @@ import { startOf } from "@/lib/workspace-store";
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 
 /** What the server takes as the name of an axis. */
-const VALUE_TITLE_LENGTH = 160;
 const PRISM_FILE = /\.(pzfx|pzf|prism)$/i;
 // The type matters too: in a grouped or XY table the first column holds no observations.
 const sameTable = (a: TableDraft, b: TableDraft) => a.tableType === b.tableType && tablePatch({ cells: a.cells }, { cells: b.cells }) === null;
@@ -631,7 +630,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     return { ...found, header: found.header!, labels: found.labels! };
   }
   /** Takes the names into the header and the rows of labels out, as one step that undo takes back to the question. */
-  function takeLabels(cells: string[][], { tableType, kind, replicates, header }: LabelledTable, roles: LabelRole[]) {
+  function takeLabels(cells: string[][], { tableType, kind, replicates, header, labels: { measure } }: LabelledTable, roles: LabelRole[]) {
     setLabelQuestion(null);
     if (table.cells !== cells) return;
     const gone = roles.flatMap((role, at) => role === "data" ? [] : [at + 1]);
@@ -651,7 +650,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       workbook: workbook && (workbook.labels ? { ...workbook, labels: undefined, edited: true }
         : last ? { ...workbook, labels: { rows: cells.slice(0, last + 1).map((row) => own(row).map((cell) => cell.trim())), roles: roles.slice(0, last), names: header } }
           : sameValue(own(cells[0]!), header) ? workbook : { ...workbook, edited: true }) };
-    takeWithChart(next, kind ?? settings.kind, "tableType");
+    // What stood above all columns is no longer in the table, so it names the axis.
+    takeWithChart(next, kind ?? settings.kind, "tableType", settings.valueTitle === null && measure?.trim() ? { valueTitle: measure.trim() } : undefined);
     // Without its labels it can be a list of names and values, or records.
     if (tableType === "column" && !replicates) { confirmedNames.current = left; setUnread(left); }
   }

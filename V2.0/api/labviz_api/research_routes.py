@@ -285,6 +285,7 @@ def propose_reading(
                 "roles": reading.roles,
                 "groups": [{"label": label, "columns": at} for label, at in reading.groups],
                 "clear": reading.clear,
+                **({"measure": reading.measure} if reading.measure else {}),
                 "refusal": reading.refusal,
             },
         }

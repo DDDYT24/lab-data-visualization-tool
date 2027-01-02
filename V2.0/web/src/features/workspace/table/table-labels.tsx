@@ -4,7 +4,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
-import { labelRoles, type LabelledTable, type LabelQuestion, type LabelRole } from "@/domain/research-preparation";
+import { labelRoles, type LabelledTable, type LabelQuestion, type LabelRole, VALUE_TITLE_LENGTH } from "@/domain/research-preparation";
 import { letter } from "@/domain/table-draft";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
@@ -43,6 +43,8 @@ function Question({ question: { cells, found: first }, project }: { question: La
   const [names, setNames] = useState<string[] | null>(null);
   /** Whether the labels tell the repeats; it stays said while the user names the columns. */
   const [clear, setClear] = useState(first.labels.clear);
+  /** What the axis of values is called, once the user writes it. */
+  const [measure, setMeasure] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [taking, setTaking] = useState(false);
   const asked = useRef(0), later = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -80,7 +82,7 @@ function Question({ question: { cells, found: first }, project }: { question: La
     if (open) return;
     setTaking(true);
     const last = await ask(roles, names);
-    if (last) project.takeLabels(cells, last, said); else setTaking(false);
+    if (last) project.takeLabels(cells, { ...last, labels: { ...last.labels, measure: measure ?? last.labels.measure } }, said); else setTaking(false);
   }
   const shown = names ?? found.header;
   const cell = { px: 1, py: 0.5, textAlign: "left", fontWeight: 400, whiteSpace: "nowrap", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", fontVariantNumeric: "tabular-nums" } as const;
@@ -119,6 +121,9 @@ function Question({ question: { cells, found: first }, project }: { question: La
           </tbody>
         </Box>
       </Box>
+      {(measure !== null || found.labels.measure) && <TextField size="small" label={t("measurement")} value={measure ?? found.labels.measure} disabled={taking} onChange={(event) => setMeasure(event.target.value)}
+        sx={{ maxWidth: 320 }} slotProps={{ htmlInput: { maxLength: VALUE_TITLE_LENGTH } }} />}
+      {roles.map((role, row) => role === null && <Alert key={row} severity="info">{cells[row + 1]?.[0]?.trim() ? t("whyNamed", { name: cells[row + 1]![0]!.trim() }) : t("whyBlank", { row: row + 2 })}</Alert>)}
       {!clear && !open && <Alert severity="warning">{t("unclear")}</Alert>}
       {!!found.labels.refusal && <Alert severity="error">{refusalText(found.labels.refusal)}</Alert>}
       {!!error && <Alert severity="error">{refusalText(error)}</Alert>}
