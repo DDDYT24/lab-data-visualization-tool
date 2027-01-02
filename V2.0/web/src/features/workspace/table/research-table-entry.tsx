@@ -10,7 +10,7 @@ import { InfoTip } from "@/components/common/info-tip";
 import { focusRing, moves, still, unseen } from "@/components/common/styles";
 import type { EditLabel } from "@/domain/edit-history";
 import { fitsReplicates, tableReplicates, tableTypes, type TableType } from "@/domain/research-preparation";
-import { clipboardText, emptyAmong, letter, MAX_ROWS, moveRows, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
+import { clipboardText, emptyAmong, letter, MAX_ROWS, moveMarks, numericFirstRow, orNone, pasteInto, sameAfterPaste, struckCells, tableHasValues, templateTable, type TableDraft } from "@/domain/table-draft";
 import { holds, movedCells, type TraceStore } from "@/features/workspace/shared/trace";
 import { pastedCells } from "@/lib/pasted-cells";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -62,7 +62,7 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
   // Null until the user opens or closes it: it is open while the table is empty.
   const [setupChosen, setSetupChosen] = useState<boolean | null>(null);
   const setupId = useId();
-  const [rowMenu, setRowMenu] = useState<{ row: number; anchor: HTMLElement } | null>(null);
+  const [menu, setMenu] = useState<{ line: "row" | "column"; at: number; anchor: HTMLElement } | null>(null);
   const [reading, setReading] = useState(false);
   const { cells } = value;
   const measurementTable = value.tableType !== "contingency" && value.tableType !== "survival";
@@ -86,12 +86,18 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
   const columns: GridColDef[] = [
     { field: "row", headerName: t("rowNumber"), width: 56, sortable: false, valueGetter: (_value, row) => String(row.id + 1),
       renderCell: ({ id, tabIndex, value: shownRow }) => {
-        const open = (event: MouseEvent<HTMLElement>) => { event.preventDefault(); setRowMenu({ row: Number(id), anchor: event.currentTarget }); };
+        const open = (event: MouseEvent<HTMLElement>) => { event.preventDefault(); setMenu({ line: "row", at: Number(id), anchor: event.currentTarget }); };
         return <ButtonBase tabIndex={tabIndex} disabled={disabled} aria-haspopup="menu" aria-label={t("rowMenu", { row: shownRow })} onClick={open} onContextMenu={open}
           sx={{ width: "100%", height: "100%", verticalAlign: "top", borderRadius: 0.5, transition: "background-color 130ms", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>{shownRow}</ButtonBase>;
       } },
     ...Array.from({ length: width }, (_, column): GridColDef => ({
       field: `c${column}`, headerName: letter(column), editable: !disabled, sortable: false, flex: 1, minWidth: 88,
+      // The columns of survival times are given.
+      ...(value.tableType !== "survival" && { renderHeader: () => {
+        const open = (event: MouseEvent<HTMLElement>) => { event.preventDefault(); setMenu({ line: "column", at: column, anchor: event.currentTarget }); };
+        return <ButtonBase tabIndex={-1} disabled={disabled} aria-haspopup="menu" aria-label={t("columnMenu", { column: letter(column) })} onClick={open} onContextMenu={open}
+          sx={{ px: 1, mx: -1, minWidth: 40, height: 30, borderRadius: 0.5, fontWeight: "inherit", fontSize: "inherit", transition: "background-color 130ms", "&:hover, &:focus-visible": { bgcolor: "action.hover" } }}>{letter(column)}</ButtonBase>;
+      } }),
       renderCell: ({ id, value: shownCell }) => <>{id === 0 ? <HeadName name={String(shownCell)} /> : shownCell}<TracedCell trace={trace} row={Number(id)} column={column} /></>,
     })),
   ];
@@ -116,13 +122,22 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
   // Exclusions are of measurements, so a counts or survival table shows none.
   const struck = new Set([...struckCells(value), ...((measurementTable && value.excluded) || [])].map(({ row, column }) => `${row}:c${column}`));
   function changeRow(at: number, by: 1 | -1) {
-    setRowMenu(null);
+    setMenu(null);
     const { picked } = trace.getState();
     if (picked) trace.setState({ picked: { by: picked.by, cells: movedCells(picked.cells, at, by) } });
     counted.current += by;
     set({ cells: by === 1 ? cells.toSpliced(at, 0, Array<string>(width).fill("")) : cells.toSpliced(at, 1),
-      struck: moveRows(value.struck, at, by), excluded: moveRows(value.excluded, at, by) },
+      struck: moveMarks(value.struck, "row", at, by), excluded: moveMarks(value.excluded, "row", at, by) },
     { key: by === 1 ? "insertRow" : "deleteRow", on: String(at + 1) });
+  }
+  function changeColumn(at: number, by: 1 | -1) {
+    setMenu(null);
+    trace.setState({ picked: null, pointed: null });
+    const changed = (row: string[]) => by === 1 ? row.toSpliced(at, 0, "") : row.toSpliced(at, 1);
+    set({ cells: resize(cells.length, width).map(changed), struck: moveMarks(value.struck, "column", at, by), excluded: moveMarks(value.excluded, "column", at, by),
+      // A row that the user has said is data stays said.
+      dataRows: value.dataRows?.map((row) => at < row.length ? changed(row) : row) },
+    { key: by === 1 ? "insertColumn" : "deleteColumn", on: letter(at) });
   }
   const resize = (rowsWanted: number, columnsWanted: number) =>
     Array.from({ length: rowsWanted }, (_, row) => Array.from({ length: columnsWanted }, (_, column) => cells[row]?.[column] ?? ""));
@@ -242,7 +257,11 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
       </Box>
       <Box data-testid="research-table-grid" {...ranging}
         // The grid copies its focused cell at the key; a range is copied by the event that follows.
-        onKeyDownCapture={(event) => { if (copyShortcut(event) && !inEditor(event.target) && chosenRange()) event.stopPropagation(); }}
+        onKeyDownCapture={(event) => {
+          // The focus is on the whole head of a column: its button opens from there.
+          const head = event.target as HTMLElement;
+          if ((event.key === "Enter" || event.key === " ") && head.role === "columnheader") { event.preventDefault(); head.querySelector("button")?.click(); }
+          if (copyShortcut(event) && !inEditor(event.target) && chosenRange()) event.stopPropagation(); }}
         onCopy={(event) => {
           const chosen = inEditor(event.target) ? null : chosenRange();
           if (!chosen) return;
@@ -313,12 +332,17 @@ export function ResearchTableEntry({ value, onChange, onPasted, disabled = false
         </Alert>)}
       {/* Said after a paste already; a header typed or opened again has nothing else that says it. */}
       {!shown && measurementTable && tableHasValues(cells) && numericFirstRow(cells) && <Alert severity="info" role="status">{t("numericHeader")}</Alert>}
-      <Menu open={rowMenu !== null} anchorEl={rowMenu?.anchor} onClose={() => setRowMenu(null)}>
-        {rowMenu && [
+      <Menu open={menu !== null} anchorEl={menu?.anchor} onClose={() => setMenu(null)}>
+        {menu?.line === "row" && [
           // The header row stays the first.
-          rowMenu.row > 0 && <MenuItem key="above" onClick={() => changeRow(rowMenu.row, 1)}>{t("insertRowAbove")}</MenuItem>,
-          <MenuItem key="below" onClick={() => changeRow(rowMenu.row + 1, 1)}>{t("insertRowBelow")}</MenuItem>,
-          rowMenu.row > 0 && <MenuItem key="delete" onClick={() => changeRow(rowMenu.row, -1)}>{t("deleteRow")}</MenuItem>,
+          menu.at > 0 && <MenuItem key="above" onClick={() => changeRow(menu.at, 1)}>{t("insertRowAbove")}</MenuItem>,
+          <MenuItem key="below" onClick={() => changeRow(menu.at + 1, 1)}>{t("insertRowBelow")}</MenuItem>,
+          menu.at > 0 && <MenuItem key="delete" onClick={() => changeRow(menu.at, -1)}>{t("deleteRow")}</MenuItem>,
+        ]}
+        {menu?.line === "column" && [
+          <MenuItem key="left" onClick={() => changeColumn(menu.at, 1)}>{t("insertColumnLeft")}</MenuItem>,
+          <MenuItem key="right" onClick={() => changeColumn(menu.at + 1, 1)}>{t("insertColumnRight")}</MenuItem>,
+          width > 1 && <MenuItem key="delete" onClick={() => changeColumn(menu.at, -1)}>{t("deleteColumn")}</MenuItem>,
         ]}
       </Menu>
       <Stack direction="row" useFlexGap sx={{ flex: "none", flexWrap: "wrap", alignItems: "center", "& .MuiButton-root": { px: 1.25, minHeight: 36 } }}>

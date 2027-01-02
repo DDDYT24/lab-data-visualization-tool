@@ -226,6 +226,8 @@ const drawnChartSchema = chartTraceSchema.extend({
     analysis: true, normalisation: true, marksFit: true, densityMethods: true, peakFit: true, bins: true, heat: true, offsetCurves: true,
   }).extend(chartDetailsSchema.shape.result.shape),
   notice: researchTableSchema.shape.notice, exclusionNotice: researchTableSchema.shape.exclusionNotice,
+  /** Names beside one axis of values that are of quantities with different units. */
+  unlike: z.array(z.string()).optional(),
   /** What the settings can name. */
   data: chartDataSchema,
 });

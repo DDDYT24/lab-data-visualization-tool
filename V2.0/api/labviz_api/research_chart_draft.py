@@ -10,6 +10,7 @@ from pydantic_core import from_json
 
 from .cancellation import Cancelled, LatestDrafts, checkpoint, stopped_by
 from .plan_notes import marked_plan
+from .preflight import unlike_quantities
 from .refusals import PreparationError
 from .research_chart_render import draw_plan
 from .research_chart_store import chart_row, result_view
@@ -163,9 +164,12 @@ class ChartDrafts(LatestDrafts):
                     project_id, request, prepared, compare=compare, keep=not idle
                 )
                 times.append(perf_counter())
+                plan = marked_plan(result)
+                if unlike := unlike_quantities(plan["panels"][0]):
+                    notices = {**notices, "unlike": unlike}
                 view = {
                     "pending": pending,
-                    "plan": marked_plan(result),
+                    "plan": plan,
                     "chart": result_view(result)
                     | {name: result[name] for name in ("fits", "auc", "xKind") if name in result},
                     "data": data,

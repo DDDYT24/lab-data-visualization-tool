@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 from .clear_layout import BRACKET_LINE, SMALLEST_NOTE_POINTS
 from .dates import place_on_x
 from .engine.layers.counts import holds_means
+from .engine.layers.heat_grid import COEFFICIENTS
 from .engine.stats import SUMMARIES, error_label
 from .engine.stats.summaries import SD_MINIMUM
 from .panel_texts import CONDITION_NAMES, COUNT_LABEL, RISK_TABLE
@@ -25,6 +26,7 @@ from .plan_ticks import states
 from .render_plan import axis_below
 from .research_contract import ResearchModel
 from .research_figure_render import MILLIMETRES_PER_INCH
+from .table_proposal import unlike_units
 
 THRESHOLDS = {
     # Nature final submission: at least 5 pt for text and 0.25 pt for strokes.
@@ -128,6 +130,12 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "图太小，有峰位的数字压在曲线或其他数字上。请加大图幅，或减少曲线。",
         "The plot is too small: numbers of peaks lie on curves or on each other. "
         "Enlarge the figure or show fewer curves.",
+    ),
+    "units-mixed": (
+        "warning",
+        "不同单位的量画在了同一根轴或同一个色标上。请每种量各画一张图。",
+        "Quantities of different units share one axis or one scale of colours. "
+        "Draw each in a figure of its own.",
     ),
     "axis-label-rounded": (
         "warning",
@@ -757,6 +765,22 @@ def rounded_ticks(ticks: list[dict[str, Any]]) -> list[float]:
     return [tick["value"] for tick in ticks if not states(tick["label"], tick["value"], step)]
 
 
+def unlike_quantities(panel: dict[str, Any]) -> list[str]:
+    """The names beside one axis of values or one scale of colours that tell of different
+    quantities, such as "Temperature (C)" beside "Nitrate"."""
+    axes = panel["axes"]
+    if axes.get("z") and axes["z"]["title"] in COEFFICIENTS.values():
+        # A correlation has no unit.
+        return []
+    drawn = {mark["group"] for mark in panel["marks"]}
+    named = [[entry["label"] for entry in panel["legend"] if entry["label"] in drawn]]
+    for axis in (axes["x"], axes["y"]):
+        if axis["scale"] == "category":
+            lines = (tick["label"].split("\n") for tick in axis["ticks"])
+            named.append([" ".join(x for x in name if not COUNT_LINE.match(x)) for name in lines])
+    return next(filter(None, map(unlike_units, named)), [])
+
+
 def low_plots(
     sections: list[tuple[str | None, ET.Element]], plans: dict[str, dict[str, Any]], scale: float
 ) -> list[PreflightFinding]:
@@ -805,6 +829,8 @@ def plan_checks(
         results.append(
             finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])
         )
+    if unlike := unlike_quantities(panel):
+        results.append(finding("units-mixed", label, names=unlike))
     for axis, spec in panel["axes"].items():
         # Figures saved before 2.7 rounded ticks set by hand at steps such as 2.5.
         plain = spec and spec["scale"] == "linear" and not spec.get("dates")

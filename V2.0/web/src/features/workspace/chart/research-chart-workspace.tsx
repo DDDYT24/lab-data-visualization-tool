@@ -385,6 +385,7 @@ export function ResearchChartWorkspace({ projectId, editor, revisionId, table = 
       {/* The header of numbers is told beside the table; an exclusion that finds no value is told here, where its value would show. */}
       {!!drawn?.exclusionNotice && <Alert severity="warning" data-testid="chart-exclusions-unplaced">
         {text("exclusionsUnplaced", { cells: drawn.exclusionNotice.cells.map(([row, column]) => `${letter(column)}${row + 1}`).join(", ") })}</Alert>}
+      {!!drawn?.unlike && !blank && <Alert severity="warning" data-testid="chart-unlike">{text("unlike", { names: new Intl.ListFormat(language, { type: "unit" }).format(drawn.unlike) })}</Alert>}
       {ungrouped > 0 && <Alert severity="info" data-testid="chart-ungrouped" action={<Button color="inherit" size="small" disabled={busy} onClick={() => onReadTable!("leftOut")}>{text("leaveOutUngrouped")}</Button>}>
         {text("ungrouped", { count: ungrouped })}</Alert>}
       {older && <Alert severity="info" data-testid="chart-older-data"

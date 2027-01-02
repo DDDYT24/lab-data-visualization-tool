@@ -294,6 +294,7 @@ def propose_reading(
         header = repeats
         rows = [header, *rows[1:]]
     found, long = propose_table(rows), names_and_values(rows)
+    plain = found.table_type in ("column", "grouped") and not found.replicates
     return {
         "tableType": found.table_type,
         "kind": found.kind,
@@ -301,7 +302,7 @@ def propose_reading(
         **({"replicates": found.replicates} if found.replicates else {}),
         **({"header": header} if header else {}),
         **({"long": long} if long else {}),
-        **({"records": True} if found.table_type == "column" and are_records(rows) else {}),
+        **({"records": True} if plain and are_records(rows) else {}),
     }
 
 

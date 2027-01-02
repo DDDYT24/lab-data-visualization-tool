@@ -262,6 +262,30 @@ class Column:
         return self.names and all(map(means_date, self.said[:20]))
 
 
+def _differ_in_kind(columns: list[Column]) -> bool:
+    """Whether columns of numbers hold different quantities: their units differ, or some are an
+    age, a time or a dose and the others none. "0 h" and "High dose" are names of groups."""
+    if len({column.unit for column in columns} - {None}) > 1:
+        return True
+    counted = [column.x and not _DEGREE.search(_UNIT.sub("", column.header)) for column in columns]
+    return any(counted) and not all(counted)
+
+
+def unlike_units(names: list[str]) -> list[str]:
+    """The names, where they are of quantities that have no axis in common: "Length (cm)" beside
+    "Mass (g)", or beside a name without a unit.
+
+    One letter is a unit only behind a quantity of its own: "Mice (F)" and "Weight (F)" beside
+    "Weight (M)" are females."""
+    plain = [_UNIT.sub("", name).strip() for name in names]
+    units = set()
+    for name, word in zip(names, plain, strict=True):
+        unit = Column(name, []).unit if word != name.strip() else None
+        quantity = plain.count(word) == 1 and (_says(_X, word) or _says(_QUANTITY, word))
+        units.add(unit if unit and (len(unit) > 1 or quantity) else None)
+    return names if len(units) > 1 else []
+
+
 def _alike(numbers: list[float]) -> bool:
     return max(numbers) <= 1.25 * min(numbers)
 
@@ -715,6 +739,8 @@ def are_records(rows: list[list[str]]) -> bool:
     """Whether a table holds one reading in each row, as R keeps them.
 
     One column has the names of the groups; among groups beside each other it would be none.
+    Columns of different quantities are no groups either: an age and a concentration have no axis
+    in common, so one of them is drawn and the others can be chosen.
     Of numbers alone, a time or a dose stands further on than in the first column, and another
     column crosses it, each pair of the two once. These are the subjects and their times; read as
     groups they would be measurements."""
@@ -734,7 +760,7 @@ def are_records(rows: list[list[str]]) -> bool:
                 or not (c.header == roles.x or (c.x and c.codes))
             )
         ]
-        return len(measured) == 1
+        return len(measured) == 1 or _differ_in_kind(measured)
     if len(rows) < 13:
         return False
     first, *others = _columns(rows)

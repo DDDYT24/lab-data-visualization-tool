@@ -16,7 +16,7 @@ import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 import { WithBar } from "./shared/bar-fixture";
 import { drawnChart } from "./chart/drawn-chart-fixture";
-import { clipboardCells, countsLeft, newTableDraft, moveRows, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
+import { clipboardCells, countsLeft, newTableDraft, moveMarks, pasteInto, sameAfterPaste, struckCells, tableHasValues, type TableDraft } from "@/domain/table-draft";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { traceStore } from "./shared/trace";
 import { tableFigureStore } from "./table/table-foot";
@@ -1512,11 +1512,11 @@ describe("a Prism file", () => {
 
   it("moves marks with their rows", () => {
     const marks = [{ row: 1, column: 0 }, { row: 3, column: 1 }];
-    expect(moveRows(marks, 1, 1)).toEqual([{ row: 2, column: 0 }, { row: 4, column: 1 }]);
-    expect(moveRows(marks, 2, 1)).toEqual([{ row: 1, column: 0 }, { row: 4, column: 1 }]);
-    expect(moveRows(marks, 2, -1)).toEqual([{ row: 1, column: 0 }, { row: 2, column: 1 }]);
-    expect(moveRows(marks, 3, -1)).toEqual([{ row: 1, column: 0 }]);
-    expect(moveRows(undefined, 3, -1)).toBeUndefined();
+    expect(moveMarks(marks, "row", 1, 1)).toEqual([{ row: 2, column: 0 }, { row: 4, column: 1 }]);
+    expect(moveMarks(marks, "row", 2, 1)).toEqual([{ row: 1, column: 0 }, { row: 4, column: 1 }]);
+    expect(moveMarks(marks, "row", 2, -1)).toEqual([{ row: 1, column: 0 }, { row: 2, column: 1 }]);
+    expect(moveMarks(marks, "row", 3, -1)).toEqual([{ row: 1, column: 0 }]);
+    expect(moveMarks(undefined, "row", 3, -1)).toBeUndefined();
   });
 
   it("is sure of a cell under a pasted range only where its row and heading read as before", () => {
@@ -1566,6 +1566,27 @@ describe("a Prism file", () => {
     await act(async () => items[0]!.click());
     expect(value.cells).toEqual([["A"], [""], ["1"]]);
     expect(edited).toEqual({ key: "insertRow", on: "2" });
+  });
+
+  it("puts a column in and takes one out, with its marks and with the rows said to be data", async () => {
+    const column = async (name: string, item: string) => {
+      await act(async () => container.querySelector<HTMLElement>(`[aria-label="Column ${name}: insert or delete"]`)!.click());
+      await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((found) => found.textContent === item)!.click());
+      await render(value);
+    };
+    await render({ ...draft([["Sex", "Age", "Kappa"], ["F", "97", "5.7"], ["M", "92", "0.87"]]), dataRows: [["F", "97", "5.7"]],
+      struck: [{ row: 1, column: 1, text: "97" }], excluded: [{ row: 2, column: 2, reason: "Spilled" }] });
+    await column("B", "Delete column");
+    expect(value).toMatchObject({ cells: [["Sex", "Kappa"], ["F", "5.7"], ["M", "0.87"]], dataRows: [["F", "5.7"]], excluded: [{ row: 2, column: 1, reason: "Spilled" }] });
+    expect(value.struck).toBeUndefined();
+    expect(edited).toEqual({ key: "deleteColumn", on: "B" });
+    // By keyboard the focus is on the head itself.
+    await act(async () => container.querySelectorAll('[role="columnheader"]')[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
+    await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await column("A", "Insert column right");
+    expect(value).toMatchObject({ cells: [["Sex", "", "Kappa"], ["F", "", "5.7"], ["M", "", "0.87"]], dataRows: [["F", "", "5.7"]], excluded: [{ row: 2, column: 2, reason: "Spilled" }] });
+    expect(edited).toEqual({ key: "insertColumn", on: "B" });
   });
 
   it("forgets the strike of a value that is replaced, and the origin of a table that is changed", () => {

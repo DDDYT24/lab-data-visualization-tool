@@ -20,6 +20,7 @@ from labviz_api.table_proposal import (
     one_name_each,
     propose_roles,
     propose_table,
+    unlike_units,
 )
 from labviz_api.table_rules import canonical
 
@@ -209,6 +210,38 @@ def test_names_that_only_number_repeats_are_one_name(header: str, named: str | N
     assert one_name_each([names, *body]) == (named and named.split("|"))
 
 
+def test_an_age_is_not_drawn_beside_a_concentration() -> None:
+    """Trial of 2.9, T3: sex, age and a light chain were two groups on one axis of values."""
+    file = [["性别", "年龄", "kappa 轻链 (mg/dL)"]] + [
+        ["女" if i % 2 else "男", str(50 + i * 7 % 41), f"{i * 13 % 50 / 10 + 0.4:.2f}"]
+        for i in range(60)
+    ]
+    assert are_records(file)
+    roles = propose_roles(file)
+    assert roles is not None
+    assert (roles.value, roles.group) == ("kappa 轻链 (mg/dL)", "性别")
+
+
+@pytest.mark.parametrize(
+    ("names", "mixed"),
+    [
+        ("Temperature (C)|Nitrate|Turbidity|Oxygen", True),
+        ("Length (cm)|Mass (g)", True),
+        ("温度（摄氏度）|硝酸盐 (mg/L)", True),
+        ("OD600|Glucose (mM)", True),
+        ("Sepal (cm)|Petal (cm)", False),
+        ("Control|Drug (10 mg/kg)|Drug (50 mg/kg)", False),
+        ("Mice (M)|Mice (F)", False),
+        ("Weight (M)|Weight (F)", False),
+        ("0 h|24 h|48 h", False),
+        ("min|max", False),
+        ("Ctrl (DMSO)|Drug A", False),
+    ],
+)
+def test_names_of_different_units_have_no_axis_in_common(names: str, mixed: bool) -> None:
+    assert unlike_units(names.split("|")) == (names.split("|") if mixed else [])
+
+
 def test_a_column_that_names_the_groups_makes_records_of_the_rows() -> None:
     # As ToothGrowth in R, with the number of the row in front and without.
     body = [
@@ -238,6 +271,10 @@ def test_a_column_that_names_the_groups_makes_records_of_the_rows() -> None:
         # One reading in each row, and at most the dose or time it was read at.
         ("Mouse|Weight|Sex", True),
         ("ID|Dose (mg/m2)|Weight|Sex", True),
+        # Columns of different quantities have no axis in common: one of them is drawn.
+        ("Age|Kappa (mg/dL)|Sex", True),
+        ("Height (cm)|Weight (kg)|Sex", True),
+        ("Sepal (cm)|Petal (cm)|Sex", False),
     ],
 )
 def test_groups_beside_a_column_of_names_stay_groups(header: str, expected: bool) -> None:

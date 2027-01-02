@@ -285,6 +285,43 @@ def test_the_cases_have_every_layer_and_every_test_of_a_chart() -> None:
     assert methods == {key for key, method in METHODS.items() if method.family not in beside}
 
 
+def test_quantities_of_different_units_on_one_axis_are_named(shared: Workbench) -> None:
+    """Trial of 2.9, T3: temperature, nitrate and oxygen of three rivers shared one axis."""
+    cells = [
+        ["Parameter", "River A", "River B", "River C"],
+        ["Temperature (C)", "21", "21", "22"],
+        ["Nitrate (mg/L)", "1.2", "2.3", "3.1"],
+        ["Turbidity", "4.1", "4.6", "4.9"],
+    ]
+    # The first row is asked about, as a row of labels could look like it: these are data.
+    table = {
+        "tableType": "grouped",
+        "cells": cells,
+        "replicates": "experimental_units",
+        "dataRows": [cells[1]],
+    }
+    names = sorted(row[0] for row in cells[1:])
+
+    def said(kind: str, **spec: Any) -> list[str]:
+        drawn = shared.draft(table=table, spec={"kind": kind, **spec})
+        saved, *_ = shared.chart(revision, {"kind": kind, **spec})
+        report = shared.send("GET", f"/charts/{saved['id']}/preflight")
+        found = [item for item in report["findings"] if item["code"] == "units-mixed"]
+        unlike = drawn.get("unlike", [])
+        assert [item["measured"]["names"] for item in found] == ([unlike] if unlike else [])
+        return sorted(unlike)
+
+    revision = shared.save(table)
+    for kind in ("factor_strip", "heat_grid"):
+        assert said(kind) == names, kind
+    # A correlation has no unit, whatever it is of.
+    assert said("heat_grid", heat={"show": "pearson"}) == []
+    bare = [[name.split(" (")[0] for name in row] for row in cells]
+    table |= {"cells": bare, "dataRows": [bare[1]]}
+    revision = shared.save(table)
+    assert said("factor_strip") == []
+
+
 @pytest.mark.parametrize("name", TABLES)
 def test_a_draft_equals_the_chart_saved_afterwards(shared: Workbench, name: str) -> None:
     table, specs = TABLES[name]

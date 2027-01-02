@@ -920,6 +920,13 @@ describe("the figure on the screen and what is saved", () => {
     expect(container.querySelector('[data-testid="chart-exclusions-unplaced"]')?.textContent).toContain("A10, B3");
   });
 
+  it("says when quantities of different units are drawn together", async () => {
+    emptyHistory();
+    vi.mocked(researchChartApi.draft).mockImplementation(async (...[, , , , input]) => ({ ...drawnChart(input), unlike: ["Temperature (C)", "Nitrate"] }));
+    await render("en", 2, { table, values: 2 }); await settle();
+    expect(container.querySelector('[data-testid="chart-unlike"]')?.textContent).toContain("Temperature (C), Nitrate");
+  });
+
   it("offers to leave out the values of a file that have no group", async () => {
     emptyHistory();
     const groups = [{ label: "bc", observations: 3 }, { label: null, observations: 4 }];

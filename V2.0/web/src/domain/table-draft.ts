@@ -127,9 +127,9 @@ type Cell = { row: number; column: number };
 /** A table without marks has no list, so one whose last mark is gone is as it was before the first. */
 export const orNone = <T,>(marks: T[] | undefined) => (marks?.length ? marks : undefined);
 
-/** The marks after a row is put in at `at` (`by` 1) or the row there is taken out (`by` -1), with its marks. */
-export const moveRows = <T extends Cell>(marks: T[] | undefined, at: number, by: 1 | -1): T[] | undefined =>
-  orNone(marks?.filter(({ row }) => by === 1 || row !== at).map((mark) => (mark.row >= at ? { ...mark, row: mark.row + by } : mark)));
+/** The marks after a row or column is put in at `at` (`by` 1) or the one there is taken out (`by` -1), with its marks. */
+export const moveMarks = <T extends Cell>(marks: T[] | undefined, line: "row" | "column", at: number, by: 1 | -1): T[] | undefined =>
+  orNone(marks?.filter((mark) => by === 1 || mark[line] !== at).map((mark) => (mark[line] >= at ? { ...mark, [line]: mark[line] + by } : mark)));
 
 /** What a column is called: a header left blank, or that repeats the one to its left, continues that one, as the API names it. */
 function heading([header]: string[][], column: number): string {
