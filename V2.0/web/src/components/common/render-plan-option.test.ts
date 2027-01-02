@@ -392,6 +392,9 @@ describe("mesh marks", () => {
     expect(built.visualMap).toEqual([expect.objectContaining({
       seriesIndex: 0, dimension: 2, min: -1, max: 1, inRange: { color: cells.palette }, text: ["1", "−1"],
     })]);
+    const fine = structuredClone(heatmap);
+    Object.assign(fine.panels[0]!.marks[0]!, { colorDomain: [4.57333, 10.4667] });
+    expect((buildPlanOption({ plan: fine, text }) as Series).visualMap[0].text).toEqual(["10.47", "4.57"]);
     expect(built.yAxis[0]).toMatchObject({ min: -0.5, max: 1.5, inverse: true });
     expect(built.xAxis[0]).toMatchObject({ inverse: false, axisLabel: { rotate: 45 } });
     const coord = (point: number[]) => [point[0]! * 10, point[1]! * 10];

@@ -523,6 +523,8 @@ def test_a_table_gives_its_project_a_name_until_it_has_one(client: TestClient) -
 
     named = titled(COLUMN["cells"][0])
     assert named and title(table_project(client, COLUMN)) == named
+    corner = {"tableType": "grouped", "cells": [["", "WT", "KO"], ["a", "1", "2"], ["b", "3", "4"]]}
+    assert title(table_project(client, corner)) == "WT, KO"
 
     typed = table_project(client, None, locale="zh")
     first = apply_table(client, f"{API}/projects/{typed}/research", COLUMN, None)

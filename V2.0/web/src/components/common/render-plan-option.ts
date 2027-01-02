@@ -76,6 +76,12 @@ function tooltipLabel(line: string) {
 const shown = (value: number) =>
   Number(value.toPrecision(6)).toString().replace(/-/g, "−");
 
+/** The ends of a range, to a hundredth of it: 10.47, not 10.4667. */
+const shownEnds = ([low, high]: readonly [number, number]) => {
+  const places = high > low ? Math.min(Math.max(2 - Math.floor(Math.log10(high - low)), 0), 20) : 6;
+  return [low, high].map((end) => shown(Number(end.toFixed(places)))) as [string, string];
+};
+
 /** Each cell that has a value, as [x, y, value]. */
 const meshCells = (mark: MeshMark) =>
   mark.values.flatMap((row, j) =>
@@ -899,7 +905,7 @@ export function buildPlanOption({ colors = DEFAULT_COLORS, fontFamily, plan, sel
       type: "continuous", seriesIndex, dimension: 2, calculable: false, orient: "vertical", right: 8, top: "middle",
       min: mark.colorDomain[0], max: mark.colorDomain[1], inRange: { color: mark.palette },
       // The name of the colours stands above them, as wide as the room beside the plot.
-      text: [[...(clear ? titleLines(mark.colorTitle, 84 / AXIS_FONT) : []), shown(mark.colorDomain[1])].join("\n"), shown(mark.colorDomain[0])], textStyle: { color: colors.text },
+      text: [[...(clear ? titleLines(mark.colorTitle, 84 / AXIS_FONT) : []), shownEnds(mark.colorDomain)[1]].join("\n"), shownEnds(mark.colorDomain)[0]], textStyle: { color: colors.text },
     }] : []),
     series: [
       ...seriesIn.map(({ mark, index }) => {

@@ -30,7 +30,7 @@ from .research_store import ResearchStore
 from .research_tables import TableRequest, read_pasted, saved_table
 from .saved_work import recipe
 from .table_charts import TABLE_CHARTS
-from .table_rules import PASTED_NAME
+from .table_rules import PASTED_NAME, ROW_HEADERS
 
 EXAMPLES_PATH = Path(__file__).with_name("example_projects.json")
 Locale = Literal["en", "zh"]
@@ -75,6 +75,13 @@ def titled(headers: Iterable[str]) -> str:
     return title
 
 
+def title_of(table: dict[str, Any]) -> str:
+    """The same of a table as it is kept. A name that stands for an empty corner was not given."""
+    first, *others = table["cells"][0]
+    unnamed = first == ROW_HEADERS.get(table["tableType"])
+    return titled(others if unnamed else [first, *others])
+
+
 def saved_title(store: ResearchStore, project_id: str, title: str) -> str | None:
     """What a project that still has no name of its own is called after its first table."""
     revision = store.head(project_id)
@@ -87,7 +94,7 @@ def saved_title(store: ResearchStore, project_id: str, title: str) -> str | None
         store.read_raw(project_id, revision),
         recipe(store.read_revision(project_id, revision)["plan_json"]),
     )
-    return titled(table["cells"][0]) or None if table else None
+    return title_of(table) or None if table else None
 
 
 def save_table(
