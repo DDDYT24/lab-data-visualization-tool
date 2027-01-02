@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import math
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -349,7 +350,8 @@ def interaction(
     *,
     highlights_only: bool = False,
 ) -> dict[str, Any]:
-    marks = scene["marks"]
+    # A figure saved by 2.8 can hold points without a place on its log axis.
+    marks = [m for m in scene["marks"] if math.isfinite(m["cx"]) and math.isfinite(m["cy"])]
     references = index.references if index else scene_row_references(scene)
     selected = next((m for m in marks if m["id"] == mark_id), None)
     ids = set(selected["rowIds"] if selected else [row_id] if row_id else [])

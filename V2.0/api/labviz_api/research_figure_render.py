@@ -1646,6 +1646,8 @@ def record_scene(drawing: Drawing) -> dict[str, Any]:
         scene["rowSets"].setdefault(row_key, panel["rows"])
         scene["panelRowSets"][label] = row_key
         raw = panel["marks"]
+        plan = drawing.plans[i]
+        zero = plan and plan["panels"][0]["axes"]["x"].get("zero")
         # Sample only point hit targets; retain every aggregate and all input/export values.
         point_indices = [j for j, m in enumerate(raw) if m["kind"] == "point"]
         stride = max(1, (len(point_indices) + 499) // 500)
@@ -1655,6 +1657,9 @@ def record_scene(drawing: Drawing) -> dict[str, Any]:
             if mark["kind"] == "point" and j not in shown:
                 continue
             x, y = drawing.x_positions[i].get(str(mark["x"]), mark["x"]), mark["y"]
+            if zero and x == 0:
+                # A dose of 0 is drawn at a place of its own.
+                x = zero["at"]
             if is_lying(drawing.plans[i]):
                 x, y = y, x
             x, y = cast(Any, ax).convert_xunits(x), cast(Any, ax).convert_yunits(y)
@@ -1662,6 +1667,9 @@ def record_scene(drawing: Drawing) -> dict[str, Any]:
                 (float(np.asarray(x).item()), float(np.asarray(y).item()))
             )
             normalized = drawing.figure.transFigure.inverted().transform(pixel)
+            if not np.isfinite(normalized).all():
+                # A value below 0 has no place on a log axis; only what is drawn can be pointed at.
+                continue
             scene["marks"].append(
                 {
                     **mark,

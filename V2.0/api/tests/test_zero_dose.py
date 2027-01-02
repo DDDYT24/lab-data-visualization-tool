@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import pytest
 
-from labviz_api.figure_spec import FigureBoardSpec
+from labviz_api.figure_spec import FigureBoardSpec, FigureSpec
 from labviz_api.plan_axes import apply_axis_controls
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan, check_stored_plan, merge_layers, plan_bytes
 from labviz_api.research_charts import ScientificChartSpec, compute_chart
+from labviz_api.research_figure_board import interaction
 from labviz_api.research_figure_render import render_board, shared_zero
 from labviz_api.research_figure_sources import scientific_source
 from labviz_api.research_outputs import PLOT_COLUMNS, plot_rows
@@ -199,3 +201,42 @@ def test_a_panel_without_a_zero_shows_the_axis_it_shares() -> None:
     artifacts, _ = render_board(panels, board)
     axes = [x_axis(json.loads(artifacts["plan:" + label])) for label in "AB"]
     assert axes[0] == axes[1] and axes[1]["ticks"][0]["label"] == "0"
+
+
+def test_every_point_of_a_figure_can_be_asked_for_its_source() -> None:
+    """A dose of 0 and a value without a place on a log axis gave targets at NaN, which no
+    browser reads (trial of 2.9, T2)."""
+    means = {"summary": "mean", "summaryUnit": "observation"}
+    dosed = chart(RYEGRASS, **means)
+    below = chart({1: [-1, 4], 2: [-1, 6], 3: [5, 7]}, fit=None, showPoints=False, **means)
+    sources = [scientific_source(result, f"r{at}") for at, result in enumerate((dosed, below))]
+    panels = [
+        {
+            "id": name,
+            "label": name,
+            "layers": [{"kind": "chart", "chartId": f"r{at}"}],
+            "axes": axes,
+        }
+        for at, (name, axes) in enumerate((("A", {}), ("B", {"y": {"scale": "log10"}})))
+    ]
+    spec = FigureSpec.model_validate({"layout": {"rows": 1, "cols": 2}, "panels": panels})
+    _, scene = render_board(sources, spec)
+    json.dumps(scene, allow_nan=False)
+    at = {
+        dose: {mark["cx"] for mark in scene["marks"] if mark["panel"] == "A" and mark["x"] == dose}
+        for dose in RYEGRASS
+    }
+    # All stand where they are drawn: the doses in their order, and 0 left of them by the factor
+    # of 5 that the axis keeps.
+    places = [place for (place,) in at.values()]
+    assert places == sorted(places) and len(set(places)) == len(places)
+    decade = (places[5] - places[1]) / math.log10(15 / 0.94)
+    assert places[1] - places[0] == pytest.approx(decade * math.log10(5))
+    assert sum(mark["kind"] == "point" and mark["x"] == 0 for mark in scene["marks"]) == 6
+    # The values below 0 are not drawn, so there is nothing of them to point at.
+    assert all(mark["y"] > 0 for mark in scene["marks"] if mark["panel"] == "B")
+    # Saved with such a point, a figure answers for its others.
+    scene["marks"][0]["cx"] = math.nan
+    answer = interaction(scene, scene["marks"][1]["id"], None, 0, "", False)
+    json.dumps(answer, allow_nan=False)
+    assert len(answer["marks"]) == len(scene["marks"]) - 1 and answer["selectedInputs"] == 1
