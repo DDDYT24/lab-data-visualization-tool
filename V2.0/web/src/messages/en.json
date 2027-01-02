@@ -1,7 +1,7 @@
 {
   "figurePreflight": {
-    "title": "Figure preflight",
-    "clean": "No problems found",
+    "title": "Layout check",
+    "clean": "No layout problems found",
     "warnings": "{count, plural, one {# warning} other {# warnings}}",
     "notes": "{count, plural, one {# note} other {# notes}}",
     "panel": "Panel {panel}",

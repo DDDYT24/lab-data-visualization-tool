@@ -59,7 +59,7 @@ for (const locale of ["en", "zh"]) {
     await page.goto(`/workspace/${projectId}?workspace=research&researchTask=figures`);
     await expect(page.getByText(t("Files ready", "文件已就绪"))).toBeVisible({ timeout: 60_000 });
     // The faint lines at zero count as no curves whose colours are too close.
-    await expect(page.getByText(t("No problems found", "未发现问题"))).toBeVisible();
+    await expect(page.getByText(t("No layout problems found", "版面未发现问题"))).toBeVisible();
     await look("figure");
     await page.goto("/about");
     await page.request.delete(`/api/v1/projects/${projectId}`);

@@ -139,6 +139,7 @@ def seed(request: pytest.FixtureRequest) -> dict[str, Any]:
                         "axes": {
                             "x": {"scale": xscale, "title": "", "ticks": []},
                             "y": {
+                                "title": "Signal",
                                 "scale": "log10" if code == "log-nonpositive" else "linear",
                                 "ticks": [
                                     {"value": 2.5, "label": "2"},

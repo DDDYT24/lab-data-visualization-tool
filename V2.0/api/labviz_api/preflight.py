@@ -83,6 +83,11 @@ MESSAGES: dict[str, tuple[Severity, str, str]] = {
         "红绿色觉缺陷模拟下的系列颜色过于接近。",
         "Series colors are too similar under red-green color vision deficiency simulation.",
     ),
+    "value-axis-unnamed": (
+        "warning",
+        "数值轴没有名称。请写明测量的量和单位。",
+        "The value axis has no name. Say what was measured, and its unit.",
+    ),
     "errorbar-type-undisclosed": (
         "warning",
         "图例或说明未标明误差线类型。",
@@ -835,6 +840,9 @@ def plan_checks(
         results.append(
             finding("series-colors-close", label, pairs=close, minimum=THRESHOLDS["color_delta_e"])
         )
+    value = panel["axes"]["y"]
+    if value["scale"] != "category" and not value["title"].strip():
+        results.append(finding("value-axis-unnamed", label))
     if unlike := unlike_quantities(panel):
         results.append(finding("units-mixed", label, names=unlike))
     for axis, spec in panel["axes"].items():

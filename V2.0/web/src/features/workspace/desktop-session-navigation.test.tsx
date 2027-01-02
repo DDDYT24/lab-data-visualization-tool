@@ -130,7 +130,7 @@ it('places the saved chart preflight under the downloads, so that it moves none 
   const tiff = Array.from(container.querySelectorAll('button')).find(button => button.textContent === "Download TIFF")!;
   expect(png.href).toContain(`/research/charts/${chartId}/artifact/png?download=true`);
   expect(tiff.disabled).toBe(false);
-  expect(container.querySelector('section[aria-label="Figure preflight"]')).toBeNull();
+  expect(container.querySelector('section[aria-label="Layout check"]')).toBeNull();
   await act(async () => finish({
     findings: [{
       code: "sd-small-n", severity: "warning", panel: "A", measured: { minimum: 3 },
@@ -138,8 +138,8 @@ it('places the saved chart preflight under the downloads, so that it moves none 
     }],
     warningCount: 1, noteCount: 0, widthMm: 203.2, heightMm: 139.7, unavailablePanels: [],
   }));
-  await vi.waitFor(() => expect(container.querySelector('section[aria-label="Figure preflight"]')).not.toBeNull());
-  const panel = container.querySelector('section[aria-label="Figure preflight"]')!;
+  await vi.waitFor(() => expect(container.querySelector('section[aria-label="Layout check"]')).not.toBeNull());
+  const panel = container.querySelector('section[aria-label="Layout check"]')!;
   expect(panel.textContent).toContain("Some SD bars use very small samples.");
   expect(panel.compareDocumentPosition(png) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(tiff.disabled).toBe(false);

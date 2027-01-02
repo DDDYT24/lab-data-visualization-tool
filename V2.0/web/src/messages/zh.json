@@ -1,7 +1,7 @@
 {
   "figurePreflight": {
-    "title": "组合图预检",
-    "clean": "未发现问题",
+    "title": "版面检查",
+    "clean": "版面未发现问题",
     "warnings": "{count} 条警告",
     "notes": "{count} 条提示",
     "panel": "面板 {panel}",

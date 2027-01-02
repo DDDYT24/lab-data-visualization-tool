@@ -180,7 +180,7 @@ for (const locale of ["en", "zh"] as const) {
       const charts = page.getByTestId("research-charts");
       await openResults(charts);
       const png = charts.getByRole("link", { name: t("Download PNG", "下载 PNG"), exact: true });
-      const cleanText = t("No problems found", "未发现问题");
+      const cleanText = t("No layout problems found", "版面未发现问题");
       await select(charts, t("Saved charts", "已保存图表"), /^M8 /);
       const clean = charts.getByText(cleanText, { exact: true });
       await expectAbove(png, clean);
@@ -198,7 +198,7 @@ for (const locale of ["en", "zh"] as const) {
       await preview.screenshot({ path: testInfo.outputPath("rich-text-preview.png"), animations: "disabled" });
 
       await select(charts, t("Saved charts", "已保存图表"), /^Small SD /);
-      const title = t("Figure preflight", "组合图预检");
+      const title = t("Layout check", "版面检查");
       const preflight = charts.getByRole("region", { name: title, exact: true });
       await expect(preflight.getByRole("status")).toHaveText(t("1 warning · 0 notes", "1 条警告 · 0 条提示"));
       await expect(preflight.getByRole("heading", { name: t("Panel A", "面板 A"), exact: true })).toBeVisible();

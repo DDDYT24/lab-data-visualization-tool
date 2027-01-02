@@ -603,7 +603,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
         await page.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
         await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
         // The check of the saved figure, above, is the last thing that makes the page longer.
-        await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
+        await expect(board.getByText(t("No layout problems found", "版面未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
         const open = board.getByRole("button", { name: t("Edit on the figure", "在图上编辑"), exact: true });
         if (await open.isVisible()) await open.click();
         await expect(note).toBeVisible({ timeout: 60_000 });
@@ -650,7 +650,7 @@ for (const [width, locale] of [[1440, "en"], [390, "zh"]] as const) {
     await page.getByRole("button", { name: t("Save new layout revision", "保存新的布局版本"), exact: true }).click();
     const saved = (await saving).postDataJSON() as { panels: { annotations: { x: number }[] }[] };
     await expect(board.getByTestId("figure-save-state")).toHaveText(t("Saved locally", "已保存到本地"), { timeout: 60_000 });
-    await expect(board.getByText(t("No problems found", "未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(board.getByText(t("No layout problems found", "版面未发现问题"), { exact: true })).toBeVisible({ timeout: 60_000 });
     await settled();
     expect((await middle(note))[0] - was[0]).toBeCloseTo(-15, 0);
     expect(saved.panels[0]!.annotations[0]!.x).not.toBe(1);
@@ -685,7 +685,7 @@ test("the draft drawn above a field does not move the field", async ({ page }) =
   await expect(board.getByRole("img", { name: "Saved composed figure", exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(canvas).toHaveCount(0);
   // The check of the saved figure, above, adds a line when it arrives.
-  await expect(board.getByText("No problems found", { exact: true })).toBeVisible();
+  await expect(board.getByText("No layout problems found", { exact: true })).toBeVisible();
   await title.click();
   const before = (await title.boundingBox())!.y;
   await title.press("R");

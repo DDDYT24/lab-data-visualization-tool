@@ -35,7 +35,7 @@ const note = {
   zh: "部分小样本柱未显示个体点。",
 } as const satisfies PreflightReport["findings"][number];
 
-it.each([["en", "No problems found"], ["zh", "未发现问题"]] as const)(
+it.each([["en", "No layout problems found"], ["zh", "版面未发现问题"]] as const)(
   "renders a single status line for a clean figure in %s", (locale, message) => {
     const content = render([], locale);
     expect(content.querySelector("[role=status]")?.textContent).toBe(message);
@@ -61,7 +61,7 @@ it("groups interleaved findings by panel and labels figure-wide warnings", () =>
     zh: "PDF 含 Type 3 字体。", en: "The PDF contains Type 3 fonts.",
   } as const;
   const content = render([textWarning, note, pdfWarning, { ...note, panel: "A" }], "en");
-  expect(content.querySelector("section")?.getAttribute("aria-label")).toBe("Figure preflight");
+  expect(content.querySelector("section")?.getAttribute("aria-label")).toBe("Layout check");
   expect(content.querySelector("[role=status]")?.textContent).toBe("2 warnings · 2 notes");
   expect(Array.from(content.querySelectorAll("h4"), (heading) => heading.textContent))
     .toEqual(["Panel A", "Panel B", "Whole figure"]);

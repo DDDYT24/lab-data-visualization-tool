@@ -165,7 +165,7 @@ LabViz only reads the workbook and never writes to it.
    panel B** to the XY chart.
 5. Open **Figure appearance and shared axes**. Set **Canvas width preset** to **Journal · 183 mm** and
    **Fit parameter table** to **Leave out**.
-6. Click **Save new layout revision**. **No problems found** under the figure means that text and lines
+6. Click **Save new layout revision**. **No layout problems found** under the figure means that text and lines
    passed the size check. **Download figure PDF** gives a page 183 mm wide.
 
 A notice says that some panels use historical data revisions. That is expected here, because the panels
